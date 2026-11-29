@@ -5,7 +5,7 @@
   "description": "Dish Windows client for the Satellite wireless-gamepad protocol",
   "homepage": "https://github.com/TinkerNorth/dish-windows",
   "license": "LGPL-3.0-or-later",
-  "builtin-baseline": "277978ad2eddc3b05ecf288dcd33071968cd2f79",
+  "builtin-baseline": "9eec002df1cd109f8f104cd966a763daf9751489",
   "dependencies": [
     "libsodium",
     "openssl",
