@@ -71,34 +71,47 @@ Kit.Page {
 
     ColumnLayout {
         id: bodyColumn
-        width: parent.width
+        // D-080 Law 5: single-column host list rows cap at contentMaxReading (680 px).
+        width: Math.min(Tokens.contentMaxReading, parent ? parent.width : Tokens.contentMaxReading)
         spacing: Tokens.s5
 
         // ---- FOUND ----------------------------------------------------------
-        RowLayout {
+        GridLayout {
             Layout.fillWidth: true
-            spacing: Tokens.s4
+            columns: bodyColumn.width < Math.round(560 * Tokens.textScale) ? 1 : 2
+            columnSpacing: Tokens.s4
+            rowSpacing: Tokens.s3
 
-            Kit.SectionHeader { glyph: "satellite"; label: qsTr("Found") }
-            Item { Layout.fillWidth: true }
-            Kit.LiveStat {
-                live: App.scanning
-                text: App.scanning ? qsTr("scanning…")
-                                   : qsTr("%n found", "", App.foundCount)
+            Kit.SectionHeader {
+                glyph: "satellite"
+                label: qsTr("Found")
+                Layout.fillWidth: bodyColumn.width >= Math.round(560 * Tokens.textScale)
             }
-            // ONE control. Discovery here is a bounded ~4 s sweep with no
-            // cancel seam, so there is no scan to stop — the verb reports the
-            // sweep and the bar below is the busy cue.
-            Kit.DishButton {
-                text: qsTr("Add by IP…")
-                variant: Kit.DishButton.Outline
-                onClicked: manualAddDialog.open()
-            }
-            Kit.DishButton {
-                text: App.scanning ? qsTr("Scanning…") : qsTr("Scan")
-                variant: Kit.DishButton.Outline
-                enabled: !App.scanning
-                onClicked: App.startDiscovery()
+
+            Flow {
+                Layout.fillWidth: bodyColumn.width < Math.round(560 * Tokens.textScale)
+                Layout.alignment: Qt.AlignVCenter
+                spacing: Tokens.s4
+
+                Kit.LiveStat {
+                    live: App.scanning
+                    text: App.scanning ? qsTr("scanning…")
+                                       : qsTr("%n found", "", App.foundCount)
+                }
+                // ONE control. Discovery here is a bounded ~4 s sweep with no
+                // cancel seam, so there is no scan to stop — the verb reports the
+                // sweep and the bar below is the busy cue.
+                Kit.DishButton {
+                    text: qsTr("Add by IP…")
+                    variant: Kit.DishButton.Outline
+                    onClicked: manualAddDialog.open()
+                }
+                Kit.DishButton {
+                    text: App.scanning ? qsTr("Scanning…") : qsTr("Scan")
+                    variant: Kit.DishButton.Outline
+                    enabled: !App.scanning
+                    onClicked: App.startDiscovery()
+                }
             }
         }
 
@@ -133,11 +146,13 @@ Kit.Page {
 
             // Two next steps, so the state is a way forward rather than a
             // dead end. EmptyState offers one action slot; the pair rides its
-            // column as a row.
-            RowLayout {
+            // column as a responsive grid.
+            GridLayout {
                 Layout.alignment: Qt.AlignHCenter
                 Layout.topMargin: Tokens.s3
-                spacing: Tokens.s4
+                columns: bodyColumn.width < Math.round(360 * Tokens.textScale) ? 1 : 2
+                columnSpacing: Tokens.s4
+                rowSpacing: Tokens.s3
 
                 Kit.DishButton {
                     text: qsTr("Get Satellite ↗")
@@ -172,50 +187,58 @@ Kit.Page {
                 Accessible.name: qsTr("%1, found, %2")
                                      .arg(foundRow.displayName).arg(foundRow.modelData.ip)
 
-                contentItem: RowLayout {
-                    spacing: Tokens.s4
+                contentItem: ColumnLayout {
+                    spacing: Tokens.s3
 
-                    Kit.BrandGlyph {
-                        glyph: "satellite"
-                        Layout.preferredWidth: Tokens.glyphSm
-                        Layout.preferredHeight: Tokens.glyphSm
-                        Layout.alignment: Qt.AlignVCenter
-                    }
-                    // Dot and chip always travel together: hue alone is not a
-                    // status.
-                    Kit.StatusDot {
-                        token: "muted"
-                        Layout.alignment: Qt.AlignVCenter
-                    }
-                    Label {
-                        text: foundRow.displayName
-                        color: Theme.onSurface
-                        font.pixelSize: Tokens.textBase
-                        elide: Text.ElideRight
+                    RowLayout {
                         Layout.fillWidth: true
-                        Layout.alignment: Qt.AlignVCenter
+                        spacing: Tokens.s4
+
+                        Kit.BrandGlyph {
+                            glyph: "satellite"
+                            Layout.preferredWidth: Tokens.glyphSm
+                            Layout.preferredHeight: Tokens.glyphSm
+                            Layout.alignment: Qt.AlignVCenter
+                        }
+                        // Dot and chip always travel together: hue alone is not a
+                        // status.
+                        Kit.StatusDot {
+                            token: "muted"
+                            Layout.alignment: Qt.AlignVCenter
+                        }
+                        Label {
+                            text: foundRow.displayName
+                            color: Theme.onSurface
+                            font.pixelSize: Tokens.textBase
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            Layout.alignment: Qt.AlignVCenter
+                        }
+                        Kit.DishButton {
+                            text: qsTr("Pair…")
+                            variant: Kit.DishButton.Primary
+                            Layout.alignment: Qt.AlignVCenter
+                            onClicked: pairDialog.openFor(foundRow.modelData.id,
+                                                          foundRow.displayName)
+                        }
                     }
-                    Kit.LiveStat {
-                        text: foundRow.modelData.ip + " · " + foundRow.modelData.source
-                        elide: Text.ElideRight
-                        Layout.alignment: Qt.AlignVCenter
-                    }
-                    Kit.CapabilityChip {
-                        text: linkVocab.tierText(foundRow.modelData.tier)
-                        tone: linkVocab.tierTone(foundRow.modelData.tier)
-                        Layout.alignment: Qt.AlignVCenter
-                    }
-                    Kit.CapabilityChip {
-                        text: qsTr("Found")
-                        tone: Kit.CapabilityChip.Neutral
-                        Layout.alignment: Qt.AlignVCenter
-                    }
-                    Kit.DishButton {
-                        text: qsTr("Pair…")
-                        variant: Kit.DishButton.Primary
-                        Layout.alignment: Qt.AlignVCenter
-                        onClicked: pairDialog.openFor(foundRow.modelData.id,
-                                                      foundRow.displayName)
+
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: Tokens.s3
+
+                        Kit.LiveStat {
+                            text: foundRow.modelData.ip + " · " + foundRow.modelData.source
+                        }
+                        Kit.CapabilityChip {
+                            text: linkVocab.tierText(foundRow.modelData.tier)
+                            tone: linkVocab.tierTone(foundRow.modelData.tier)
+                        }
+                        Kit.CapabilityChip {
+                            text: qsTr("Found")
+                            tone: Kit.CapabilityChip.Neutral
+                        }
                     }
                 }
             }
@@ -310,64 +333,71 @@ Kit.Page {
                 contentItem: ColumnLayout {
                     spacing: Tokens.s5
 
-                    // ── Header row: glyph · dot · name · address · chip ──────
-                    RowLayout {
+                    // ── Header row: glyph · dot · name · status chip + wrapping meta ──
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        spacing: Tokens.s4
+                        spacing: Tokens.s3
 
-                        Kit.BrandGlyph {
-                            id: hostGlyph
-                            glyph: hostGlyph.glyphForToken(host.glyph)
-                            Layout.preferredWidth: Tokens.glyphSm
-                            Layout.preferredHeight: Tokens.glyphSm
-                            Layout.alignment: Qt.AlignVCenter
-                        }
-                        Kit.StatusDot {
-                            token: host.dotColor
-                            Layout.alignment: Qt.AlignVCenter
-                        }
-                        Label {
-                            text: host.label
-                            color: Theme.onSurface
-                            font.pixelSize: Tokens.textBase
-                            font.weight: Font.DemiBold
-                            elide: Text.ElideRight
+                        RowLayout {
                             Layout.fillWidth: true
-                            Layout.alignment: Qt.AlignVCenter
+                            spacing: Tokens.s4
+
+                            Kit.BrandGlyph {
+                                id: hostGlyph
+                                glyph: hostGlyph.glyphForToken(host.glyph)
+                                Layout.preferredWidth: Tokens.glyphSm
+                                Layout.preferredHeight: Tokens.glyphSm
+                                Layout.alignment: Qt.AlignVCenter
+                            }
+                            Kit.StatusDot {
+                                token: host.dotColor
+                                Layout.alignment: Qt.AlignVCenter
+                            }
+                            Label {
+                                text: host.label
+                                color: Theme.onSurface
+                                font.pixelSize: Tokens.textBase
+                                font.weight: Font.DemiBold
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                Layout.alignment: Qt.AlignVCenter
+                            }
+                            Kit.CapabilityChip {
+                                text: linkVocab.chipText(host.chip)
+                                tone: linkVocab.chipTone(host.chip)
+                                Layout.alignment: Qt.AlignVCenter
+                            }
                         }
-                        // The ONE "•" in the app: the contract-defined detail
-                        // composition. Everything else separates with "·".
-                        Kit.LiveStat {
-                            text: qsTr("%1 • UDP %2").arg(host.ip).arg(host.udpPort)
-                            elide: Text.ElideRight
-                            Layout.alignment: Qt.AlignVCenter
-                        }
-                        Kit.LiveStat {
-                            visible: host.showLatency
-                            live: true
-                            text: qsTr("%1 · last %2 pings")
-                                      .arg(host.latencyText).arg(host.latencySamples)
-                            Layout.alignment: Qt.AlignVCenter
-                        }
-                        // The rank cue and, when the negotiation said so,
-                        // the protocol chip: soft for a satellite that still
-                        // works at an older version, red when a side must
-                        // update. Nothing for current or never-negotiated.
-                        Kit.CapabilityChip {
-                            text: linkVocab.tierText(host.tier)
-                            tone: linkVocab.tierTone(host.tier)
-                            Layout.alignment: Qt.AlignVCenter
-                        }
-                        Kit.CapabilityChip {
-                            visible: text.length > 0
-                            text: linkVocab.compatText(host.compat)
-                            tone: linkVocab.compatTone(host.compat)
-                            Layout.alignment: Qt.AlignVCenter
-                        }
-                        Kit.CapabilityChip {
-                            text: linkVocab.chipText(host.chip)
-                            tone: linkVocab.chipTone(host.chip)
-                            Layout.alignment: Qt.AlignVCenter
+
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: Tokens.s3
+
+                            // The ONE "•" in the app: the contract-defined detail
+                            // composition. Everything else separates with "·".
+                            Kit.LiveStat {
+                                text: qsTr("%1 • UDP %2").arg(host.ip).arg(host.udpPort)
+                            }
+                            Kit.LiveStat {
+                                visible: host.showLatency
+                                live: true
+                                text: qsTr("%1 · last %2 pings")
+                                          .arg(host.latencyText).arg(host.latencySamples)
+                            }
+                            // The rank cue and, when the negotiation said so,
+                            // the protocol chip: soft for a satellite that still
+                            // works at an older version, red when a side must
+                            // update. Nothing for current or never-negotiated.
+                            Kit.CapabilityChip {
+                                text: linkVocab.tierText(host.tier)
+                                tone: linkVocab.tierTone(host.tier)
+                            }
+                            Kit.CapabilityChip {
+                                visible: text.length > 0
+                                text: linkVocab.compatText(host.compat)
+                                tone: linkVocab.compatTone(host.compat)
+                            }
                         }
                     }
 
@@ -556,22 +586,20 @@ Kit.Page {
 
     // ---- Telemetry footer ---------------------------------------------------
     footer: Item {
-        implicitHeight: telemetryRow.implicitHeight + Tokens.s8
+        implicitHeight: telemetryFlow.implicitHeight + Tokens.s8
 
-        RowLayout {
-            id: telemetryRow
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.leftMargin: Tokens.pagePadding
-            anchors.rightMargin: Tokens.pagePadding
-            spacing: Tokens.s9
+        Flow {
+            id: telemetryFlow
+            x: Tokens.pagePadding
+            y: Tokens.s0
+            width: Math.min(Tokens.contentMaxReading,
+                            Math.max(0, (parent ? parent.width : 0) - 2 * Tokens.pagePadding))
+            spacing: Tokens.s6
 
             Kit.LiveStat {
                 text: qsTr("%n online", "", App.onlineCount) + " · "
                       + qsTr("%n bindings", "", App.boundSlotCount)
             }
-            Item { Layout.fillWidth: true }
             Kit.LiveStat {
                 text: qsTr("%n paired", "", App.connectionCount)
             }
@@ -586,7 +614,8 @@ Kit.Page {
 
         eyebrow: qsTr("Manual host")
         heading: qsTr("Add a Satellite PC by IP")
-        bodyText: qsTr("Enter the IP address or hostname of a PC running Dish Satellite.")
+        acceptText: qsTr("Add PC")
+        rejectText: qsTr("Cancel")
 
         onOpened: {
             manualAddDialog.addressError = "";
@@ -595,10 +624,28 @@ Kit.Page {
             manualIpField.forceActiveFocus();
         }
 
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: Tokens.s4
+        onAccepted: {
+            const ip = manualIpField.text.trim();
+            if (ip.length === 0) {
+                manualAddDialog.addressError = qsTr("Enter an IP address or hostname.");
+                return;
+            }
+            if (!App.addManualSatellite(ip, manualNameField.text.trim())) {
+                manualAddDialog.addressError = qsTr("Could not add that address. Check the IP and try again.");
+                return;
+            }
+            manualAddDialog.close();
+        }
 
+        body: [
+            Label {
+                text: qsTr("Enter the IP address or hostname of a PC running Dish Satellite.")
+                color: Theme.muted
+                font.pixelSize: Tokens.textSummary
+                lineHeight: 1.5
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            },
             Kit.KitTextField {
                 id: manualIpField
                 Layout.fillWidth: true
@@ -607,41 +654,14 @@ Kit.Page {
                 errorText: manualAddDialog.addressError
                 Accessible.name: qsTr("PC IP address")
                 onTextChanged: manualAddDialog.addressError = ""
-            }
-
+            },
             Kit.KitTextField {
                 id: manualNameField
                 Layout.fillWidth: true
                 placeholderText: qsTr("Optional name (e.g. Living room PC)")
                 Accessible.name: qsTr("Optional PC name")
             }
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: Tokens.s4
-
-                Item { Layout.fillWidth: true }
-                Kit.OutlineButton {
-                    text: qsTr("Cancel")
-                    onClicked: manualAddDialog.close()
-                }
-                Kit.KitButton {
-                    text: qsTr("Add PC")
-                    onClicked: {
-                        const ip = manualIpField.text.trim();
-                        if (ip.length === 0) {
-                            manualAddDialog.addressError = qsTr("Enter an IP address or hostname.");
-                            return;
-                        }
-                        if (!App.addManualSatellite(ip, manualNameField.text.trim())) {
-                            manualAddDialog.addressError = qsTr("Could not add that address. Check the IP and try again.");
-                            return;
-                        }
-                        manualAddDialog.close();
-                    }
-                }
-            }
-        }
+        ]
     }
 
     // ---- PAIRING: the shared both-paths-at-once sheet ------------------------

@@ -22,7 +22,17 @@ Popup {
     signal connectPcRequested(string pcId, string kind)
     signal disconnectPcRequested(string pcId, string kind)
 
-    width: 320
+    readonly property real maxPopoverWidth: Overlay.overlay && Overlay.overlay.width > 0
+        ? Math.min(Tokens.sheetMaxWidth, Math.max(240, Overlay.overlay.width - Tokens.s8))
+        : Tokens.sheetMaxWidth
+    readonly property real maxPopoverHeight: Overlay.overlay && Overlay.overlay.height > 0
+        ? Math.max(180, Overlay.overlay.height - Tokens.s16)
+        : 480
+
+    width: Math.min(Math.round(320 * Math.min(Tokens.textScale, 1.5)), popover.maxPopoverWidth)
+    height: Math.min(popoverLayout.implicitHeight + popover.topPadding + popover.bottomPadding,
+                     popover.maxPopoverHeight)
+    margins: Tokens.s4
     padding: Tokens.cardInset
     modal: false
     focus: true
@@ -36,6 +46,7 @@ Popup {
     }
 
     contentItem: ColumnLayout {
+        id: popoverLayout
         spacing: Tokens.s4
 
         Text {
@@ -43,6 +54,7 @@ Popup {
             font.pixelSize: Tokens.textHeading
             font.weight: Font.DemiBold
             color: Theme.onSurface
+            wrapMode: Text.WordWrap
             Layout.fillWidth: true
         }
 
@@ -57,92 +69,122 @@ Popup {
             Layout.fillWidth: true
         }
 
-        Repeater {
-            model: popover.entries
-            delegate: Rectangle {
-                id: rowItem
-                required property var modelData
-                readonly property bool isLive: Boolean(modelData.liveLink)
-                readonly property string pcId: String(modelData.id || "")
-                readonly property string pcKind: String(modelData.kind || "satellite")
+        ScrollView {
+            id: entriesScroll
+            clip: true
+            contentWidth: availableWidth
+            focusPolicy: Qt.NoFocus
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            ScrollBar.vertical.policy: ScrollBar.AsNeeded
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.minimumHeight: 0
+            Layout.preferredHeight: entriesColumn.implicitHeight
 
-                Layout.fillWidth: true
-                implicitHeight: rowLayout.implicitHeight + Tokens.s4
-                radius: Tokens.radiusButton
-                color: Theme.surfaceDim
-                border.width: Theme.contrastThemeActive ? 1 : 0
-                border.color: Theme.onSurface
+            ColumnLayout {
+                id: entriesColumn
+                width: entriesScroll.availableWidth
+                spacing: Tokens.s3
 
-                RowLayout {
-                    id: rowLayout
-                    anchors.fill: parent
-                    anchors.margins: Tokens.s2
-                    spacing: Tokens.s3
+                Repeater {
+                    model: popover.entries
+                    delegate: Rectangle {
+                        id: rowItem
+                        required property var modelData
+                        readonly property bool isLive: Boolean(modelData.liveLink)
+                        readonly property string pcId: String(modelData.id || "")
+                        readonly property string pcKind: String(modelData.kind || "satellite")
 
-                    StatusMark {
-                        stateToken: rowItem.isLive ? "live"
-                                  : String(rowItem.modelData.linkState) === "connecting" ? "connecting"
-                                  : String(rowItem.modelData.linkState) === "stale" ? "error"
-                                  : "ready"
-                    }
-
-                    ColumnLayout {
-                        spacing: Tokens.s0
                         Layout.fillWidth: true
+                        implicitHeight: rowLayout.implicitHeight + Tokens.s4
+                        radius: Tokens.radiusButton
+                        color: Theme.surfaceDim
+                        border.width: Theme.contrastThemeActive ? 1 : 0
+                        border.color: Theme.onSurface
 
-                        Text {
-                            text: String(rowItem.modelData.label || "")
-                            font.pixelSize: Tokens.textBody
-                            font.weight: Font.DemiBold
-                            color: Theme.onSurface
-                            elide: Text.ElideRight
-                            Layout.fillWidth: true
-                        }
-                        Text {
-                            text: rowItem.isLive
-                                  ? qsTr("%1 of %2 slots")
-                                      .arg(Number(rowItem.modelData.ownSlots || 0) + Number(rowItem.modelData.otherSlots || 0))
-                                      .arg(Number(rowItem.modelData.maxControllers || 16))
-                                  : qsTr("Offline")
-                            font.pixelSize: Tokens.textDetail
-                            color: Theme.mutedStrong
-                            elide: Text.ElideRight
-                            Layout.fillWidth: true
-                        }
-                    }
+                        ColumnLayout {
+                            id: rowLayout
+                            anchors.fill: parent
+                            anchors.margins: Tokens.s2
+                            spacing: Tokens.s2
 
-                    DishButton {
-                        text: rowItem.isLive ? qsTr("Disconnect") : qsTr("Connect")
-                        variant: DishButton.Outline
-                        size: DishButton.Small
-                        onClicked: {
-                            if (rowItem.isLive) {
-                                popover.disconnectPcRequested(rowItem.pcId, rowItem.pcKind);
-                            } else {
-                                popover.connectPcRequested(rowItem.pcId, rowItem.pcKind);
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: Tokens.s3
+
+                                StatusMark {
+                                    stateToken: rowItem.isLive ? "live"
+                                              : String(rowItem.modelData.linkState) === "connecting" ? "connecting"
+                                              : String(rowItem.modelData.linkState) === "stale" ? "error"
+                                              : "ready"
+                                }
+
+                                ColumnLayout {
+                                    spacing: Tokens.s0
+                                    Layout.fillWidth: true
+
+                                    Text {
+                                        text: String(rowItem.modelData.label || "")
+                                        font.pixelSize: Tokens.textBody
+                                        font.weight: Font.DemiBold
+                                        color: Theme.onSurface
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+                                    Text {
+                                        text: rowItem.isLive
+                                              ? qsTr("%1 of %2 slots")
+                                                  .arg(Number(rowItem.modelData.ownSlots || 0) + Number(rowItem.modelData.otherSlots || 0))
+                                                  .arg(Number(rowItem.modelData.maxControllers || 16))
+                                              : qsTr("Offline")
+                                        font.pixelSize: Tokens.textDetail
+                                        color: Theme.mutedStrong
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+                                }
+                            }
+
+                            Flow {
+                                Layout.fillWidth: true
+                                spacing: Tokens.s2
+
+                                DishButton {
+                                    text: rowItem.isLive ? qsTr("Disconnect") : qsTr("Connect")
+                                    variant: DishButton.Outline
+                                    size: DishButton.Small
+                                    onClicked: {
+                                        if (rowItem.isLive) {
+                                            popover.disconnectPcRequested(rowItem.pcId, rowItem.pcKind);
+                                        } else {
+                                            popover.connectPcRequested(rowItem.pcId, rowItem.pcKind);
+                                        }
+                                    }
+                                }
+
+                                DishButton {
+                                    text: qsTr("Open")
+                                    variant: DishButton.Outline
+                                    size: DishButton.Small
+                                    onClicked: {
+                                        popover.close();
+                                        popover.openPcRequested(rowItem.pcId);
+                                    }
+                                }
                             }
                         }
                     }
+                }
 
-                    DishButton {
-                        text: qsTr("Open")
-                        variant: DishButton.Outline
-                        size: DishButton.Small
-                        onClicked: {
-                            popover.close();
-                            popover.openPcRequested(rowItem.pcId);
-                        }
-                    }
+                Text {
+                    visible: popover.entries.length === 0
+                    text: qsTr("No PCs connected yet.")
+                    font.pixelSize: Tokens.textDetail
+                    color: Theme.muted
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
                 }
             }
-        }
-
-        Text {
-            visible: popover.entries.length === 0
-            text: qsTr("No PCs connected yet.")
-            font.pixelSize: Tokens.textDetail
-            color: Theme.muted
-            Layout.fillWidth: true
         }
     }
 }

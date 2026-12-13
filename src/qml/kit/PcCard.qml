@@ -33,7 +33,8 @@ Face.ControlFace {
     signal secondaryActionRequested()
 
     implicitWidth: Tokens.cardWidth
-    implicitHeight: Tokens.pcCardHeight
+    implicitHeight: Math.max(Tokens.pcCardHeight,
+                             card.implicitContentHeight + card.topPadding + card.bottomPadding)
 
     cornerRadius: Tokens.radiusCard
     fillColor: Theme.surface
@@ -91,6 +92,8 @@ Face.ControlFace {
                 font.family: Tokens.monoFamily
                 font.pixelSize: Tokens.textMonoDetail
                 color: Theme.mutedStrong
+                elide: Text.ElideRight
+                Layout.maximumWidth: Math.max(Tokens.s24 * 2, Math.floor(card.availableWidth * 0.5))
             }
         }
 

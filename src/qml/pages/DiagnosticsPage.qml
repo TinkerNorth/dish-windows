@@ -27,8 +27,8 @@ Kit.Page {
     readonly property var shellView: StackView.view
     readonly property var shellApi: page.shellView ? page.shellView.shellApi : null
 
-    // The key column every card's facts line up on.
-    readonly property int keyColumn: 150
+    // The key column every card's facts line up on, scaled cleanly with textScale.
+    readonly property int keyColumn: Math.min(Math.round(150 * Tokens.textScale), 240)
     // The log shows its newest lines; Copy takes all of them.
     readonly property int shownEvents: 30
 
@@ -551,7 +551,8 @@ Kit.Page {
     }
 
     ColumnLayout {
-        width: parent ? parent.width : implicitWidth
+        id: bodyColumn
+        width: Math.min(Tokens.contentMaxReading, parent ? parent.width : Tokens.contentMaxReading)
         spacing: Tokens.s8
 
         // ── Hosts ────────────────────────────────────────────────────────────
@@ -720,27 +721,37 @@ Kit.Page {
                     contentItem: ColumnLayout {
                         spacing: Tokens.s3
 
-                        RowLayout {
+                        GridLayout {
                             Layout.fillWidth: true
-                            spacing: Tokens.s4
+                            columns: bodyColumn.width < Math.round(520 * Tokens.textScale) ? 1 : 2
+                            columnSpacing: Tokens.s4
+                            rowSpacing: Tokens.s2
 
                             Label {
                                 Layout.fillWidth: true
+                                Layout.minimumWidth: 0
                                 text: pad.name
                                 color: Theme.onSurface
                                 font.pixelSize: Tokens.textBase
                                 font.weight: Font.DemiBold
                                 elide: Text.ElideRight
                             }
-                            Kit.CapabilityChip {
-                                visible: pad.record.matched === true
-                                text: page.chipText(pad.record.chip)
-                                tone: page.chipTone(pad.record.chip)
-                            }
-                            Kit.OutlineButton {
-                                size: Kit.DishButton.Small
-                                text: qsTr("Inspect input")
-                                onClicked: page.openInspector(pad.slotId, pad.name)
+
+                            Flow {
+                                Layout.fillWidth: bodyColumn.width < Math.round(520 * Tokens.textScale)
+                                Layout.alignment: Qt.AlignVCenter
+                                spacing: Tokens.s3
+
+                                Kit.CapabilityChip {
+                                    visible: pad.record.matched === true
+                                    text: page.chipText(pad.record.chip)
+                                    tone: page.chipTone(pad.record.chip)
+                                }
+                                Kit.OutlineButton {
+                                    size: Kit.DishButton.Small
+                                    text: qsTr("Inspect input")
+                                    onClicked: page.openInspector(pad.slotId, pad.name)
+                                }
                             }
                         }
 
@@ -840,9 +851,9 @@ Kit.Page {
                         wrapMode: Text.WordWrap
                     }
 
-                    RowLayout {
+                    Flow {
                         Layout.fillWidth: true
-                        spacing: Tokens.s6
+                        spacing: Tokens.s4
 
                         Kit.KitButton {
                             size: Kit.DishButton.Small
@@ -859,7 +870,6 @@ Kit.Page {
                             text: qsTr("Save diagnostics")
                             onClicked: page.saveDiagnostics()
                         }
-                        Item { Layout.fillWidth: true }
                     }
                 }
             }

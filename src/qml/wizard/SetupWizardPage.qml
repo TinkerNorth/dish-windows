@@ -3,8 +3,9 @@
 //
 // The setup wizard — the ONE way a binding is created; a pushed page on Home's
 // content stack, never a dialog. Layout law: the banner and the footer are
-// PINNED outside a scrolling body, so the primary action stays reachable at the
-// 900x620 minimum. Review's single App.applyBinding() carries every answer.
+// PINNED outside a scrolling body, centered in setupColumn (600 px), so the
+// primary action stays reachable at the 640x560 minimum. Review's single
+// App.applyBinding() carries every answer.
 
 // Bound: the host-row watcher's delegate reads the outer `wizard` id.
 pragma ComponentBehavior: Bound
@@ -408,8 +409,9 @@ Kit.Page {
     // ── The page ────────────────────────────────────────────────────────────
     ColumnLayout {
         id: root
-        width: parent.width
-        height: parent.height
+        width: Math.min(Tokens.setupColumn, parent ? parent.width : Tokens.setupColumn)
+        x: parent ? Math.max(0, Math.floor((parent.width - root.width) / 2)) : 0
+        height: parent ? parent.height : root.implicitHeight
         spacing: Tokens.s6
 
         // The one rate formatter; Kit.LiveStat owns the ~ rule.
@@ -454,14 +456,11 @@ Kit.Page {
             stage: wizard.stage
             subStep: wizard.subStep
             subStepCount: wizard.subStepCount
-            // Below four-fifths of the minimum window the banner drops its slot
-            // sub-lines and marker labels rather than eating the body. Measured
-            // on the WINDOW, whose minimum the threshold is 0.8 of — this column
-            // runs ~150px shorter (title bar, shell header, page padding), so
-            // reading it against the same threshold held the banner compact at
-            // the 980x640 default. Attached height is 0 until parented; that
-            // must not read as short.
-            compact: Window.height > 0 && Window.height < Tokens.minWindowHeight * 0.8
+            // Below 640 px window height (active across the 560..639 px range)
+            // the banner drops its slot sub-lines and marker labels rather than
+            // eating the scrolling body. Attached height is 0 until parented;
+            // that must not read as short.
+            compact: Window.height > 0 && Window.height < 640
             Layout.fillWidth: true
 
             onStageClicked: function (clickedStage) { wizard.jumpToStage(clickedStage); }
@@ -472,8 +471,12 @@ Kit.Page {
             id: bodyScroll
             clip: true
             contentWidth: availableWidth
+            focusPolicy: Qt.NoFocus
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            ScrollBar.vertical.policy: ScrollBar.AsNeeded
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.minimumHeight: 0
 
             Item {
                 id: stepHost
@@ -577,6 +580,7 @@ Kit.Page {
                 font.pixelSize: Tokens.textDetail
                 elide: Text.ElideRight
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 Layout.leftMargin: Tokens.s2
             }
             Kit.DishButton {

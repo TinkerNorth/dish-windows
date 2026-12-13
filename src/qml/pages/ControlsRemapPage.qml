@@ -28,7 +28,8 @@ Kit.Page {
         ? qsTr("%1 · raw DirectInput remap").arg(page.slotName)
         : qsTr("Raw DirectInput remap")
 
-    readonly property int bodyWidth: 760
+    readonly property bool twoColumns:
+        page.availableWidth >= Math.round(Tokens.stackBreakpoint * Tokens.textScale)
 
     // How long an armed row waits for a deliberate input before giving up. Long
     // enough to reach across a desk, short enough that a mis-click self-heals.
@@ -260,7 +261,7 @@ Kit.Page {
                 id: armButton
 
                 Layout.fillWidth: true
-                implicitHeight: Tokens.minTouch
+                implicitHeight: Math.max(Tokens.minTouch, armButton.implicitContentHeight + Tokens.s2)
                 focusPolicy: Qt.StrongFocus
                 hoverEnabled: true
 
@@ -351,7 +352,8 @@ Kit.Page {
 
     // ---- Body ---------------------------------------------------------------
     ColumnLayout {
-        width: Math.min(page.bodyWidth, parent ? parent.width : 0)
+        width: Math.min(page.twoColumns ? Tokens.contentMaxGrid : Tokens.contentMaxReading,
+                        parent ? parent.width : Tokens.contentMaxReading)
         spacing: Tokens.s5
 
         // Not remappable: the ControllersPage entry gates on the `remappable`
@@ -440,7 +442,7 @@ Kit.Page {
         GridLayout {
             visible: page.hasRemap
             Layout.fillWidth: true
-            columns: page.availableWidth < Tokens.stackBreakpoint ? 1 : 2
+            columns: page.twoColumns ? 2 : 1
             columnSpacing: Tokens.s6
             rowSpacing: Tokens.s6
 

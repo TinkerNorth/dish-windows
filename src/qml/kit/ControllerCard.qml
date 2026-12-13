@@ -40,7 +40,8 @@ Face.ControlFace {
     signal micMuteToggled()
 
     implicitWidth: Tokens.cardWidth
-    implicitHeight: Tokens.controllerCardHeight
+    implicitHeight: Math.max(Tokens.controllerCardHeight,
+                             card.implicitContentHeight + card.topPadding + card.bottomPadding)
 
     cornerRadius: Tokens.radiusCard
     fillColor: Theme.surface

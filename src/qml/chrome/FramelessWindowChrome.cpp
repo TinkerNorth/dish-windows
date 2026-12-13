@@ -66,6 +66,20 @@ Rect toPhysical(const QRect& logical, qreal dpr) {
                 static_cast<int>(logical.bottom() * dpr) + 1};
 }
 
+// DPI-aware resize-frame thickness for a maximized WS_THICKFRAME window.
+int resizeFrameThickness(HWND hwnd, int sizeFrameMetric) {
+#if defined(WINVER) && WINVER >= 0x0605
+    const UINT dpi = ::GetDpiForWindow(hwnd);
+    if (dpi > 0U) {
+        return ::GetSystemMetricsForDpi(sizeFrameMetric, dpi) +
+               ::GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+    }
+#else
+    static_cast<void>(hwnd);
+#endif
+    return ::GetSystemMetrics(sizeFrameMetric) + ::GetSystemMetrics(SM_CXPADDEDBORDER);
+}
+
 } // namespace
 
 FramelessWindowChrome::FramelessWindowChrome(QWindow* window, QObject* parent)
@@ -172,10 +186,38 @@ bool FramelessWindowChrome::nativeEventFilter(const QByteArray& eventType, void*
     case WM_NCCALCSIZE: {
         if (!canAnswer) { return false; }
         // 0 with wParam==TRUE means the whole window is client area, so the OS
-        // draws no title bar while the extended frame keeps shadow and snap. The
-        // proposed client rect must not be inset, or a maximized window clips
-        // its top edge.
+        // draws no title bar while the extended frame keeps shadow and snap.
+        // When maximized, Windows extends a WS_THICKFRAME window past the
+        // monitor work area by the sizing frame on all four edges; clamp/inset
+        // rgrc[0] back to the visible work area so none of the UI clips off-screen.
         if (msg->wParam == TRUE) {
+            if (::IsZoomed(target) != FALSE) {
+                auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(msg->lParam);
+                if (params != nullptr) {
+                    RECT& r = params->rgrc[0];
+                    const Rect proposed{static_cast<int>(r.left), static_cast<int>(r.top),
+                                        static_cast<int>(r.right), static_cast<int>(r.bottom)};
+                    Rect workArea{0, 0, 0, 0};
+                    if (HMONITOR monitor = ::MonitorFromWindow(target, MONITOR_DEFAULTTONEAREST)) {
+                        MONITORINFO mi{};
+                        mi.cbSize = sizeof(mi);
+                        if (::GetMonitorInfoW(monitor, &mi) != FALSE) {
+                            workArea = Rect{static_cast<int>(mi.rcWork.left),
+                                            static_cast<int>(mi.rcWork.top),
+                                            static_cast<int>(mi.rcWork.right),
+                                            static_cast<int>(mi.rcWork.bottom)};
+                        }
+                    }
+                    const int frameX = resizeFrameThickness(target, SM_CXSIZEFRAME);
+                    const int frameY = resizeFrameThickness(target, SM_CYSIZEFRAME);
+                    const Rect adjusted =
+                        adjustMaximizedClientRect(proposed, workArea, frameX, frameY);
+                    r.left = adjusted.left;
+                    r.top = adjusted.top;
+                    r.right = adjusted.right;
+                    r.bottom = adjusted.bottom;
+                }
+            }
             *result = 0;
             return true;
         }
@@ -183,21 +225,22 @@ bool FramelessWindowChrome::nativeEventFilter(const QByteArray& eventType, void*
     }
     case WM_NCHITTEST: {
         if (!canAnswer) { return false; }
-        RECT rc{};
-        ::GetWindowRect(target, &rc);
+        RECT clientRc{};
+        ::GetClientRect(target, &clientRc);
+        POINT clientOrigin{0, 0};
+        ::ClientToScreen(target, &clientOrigin);
 
         const int gx = GET_X_LPARAM(msg->lParam);
         const int gy = GET_Y_LPARAM(msg->lParam);
 
         const qreal dpr = m_window != nullptr ? m_window->devicePixelRatio() : 1.0;
-
-        WINDOWPLACEMENT wp{sizeof(wp), 0, 0, {}, {}, {}};
-        ::GetWindowPlacement(target, &wp);
-        const bool maximized = wp.showCmd == SW_SHOWMAXIMIZED;
+        const bool maximized = ::IsZoomed(target) != FALSE;
 
         HitTestInput in{};
-        in.cursor = Point{gx - rc.left, gy - rc.top};
-        in.window = Rect{0, 0, rc.right - rc.left, rc.bottom - rc.top};
+        in.cursor =
+            Point{gx - static_cast<int>(clientOrigin.x), gy - static_cast<int>(clientOrigin.y)};
+        in.window = Rect{0, 0, static_cast<int>(clientRc.right - clientRc.left),
+                         static_cast<int>(clientRc.bottom - clientRc.top)};
         in.caption = toPhysical(m_captionRect, dpr);
         in.maximizeButton = toPhysical(m_maximizeButtonRect, dpr);
         in.minimizeButton = toPhysical(m_minimizeButtonRect, dpr);

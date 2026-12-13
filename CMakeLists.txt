@@ -570,6 +570,7 @@ set(DISH_CORE_SOURCES
     # Theme and FontStacks are in dish_core, not the exe, so ThemeController,
     # ThemeBridge/TokensBridge and the tests can all reach them; the tests
     # cannot link the exe target.
+    src/UI/AdaptiveLayout.h
     src/UI/DishTokens.h
     src/UI/Theme.h
     src/UI/Theme.cpp

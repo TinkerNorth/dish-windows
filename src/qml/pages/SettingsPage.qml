@@ -111,6 +111,13 @@ Kit.Page {
 
     readonly property var shellView: StackView.view
     readonly property var shellApi: settingsPage.shellView ? settingsPage.shellView.shellApi : null
+    // D-080: textScale-aware 2-column threshold against actual content width;
+    // 1-column caps at contentMaxReading (680), 2-column at contentMaxGrid (1440).
+    readonly property bool twoColumns:
+        settingsPage.availableWidth >= Math.round(920 * Tokens.textScale)
+    readonly property bool stackCardControls:
+        (settingsPage.twoColumns ? (settingsGrid.width - Tokens.pagePadding) / 2
+                                   : settingsGrid.width) < Math.round(480 * Tokens.textScale)
 
     function pushDetail(file, title) {
         if (!settingsPage.shellView)
@@ -125,8 +132,10 @@ Kit.Page {
     Component.onCompleted: App.refreshBluetoothState()
 
     GridLayout {
-        width: parent ? parent.width : implicitWidth
-        columns: settingsPage.width < Tokens.wideBreakpoint ? 1 : 2
+        id: settingsGrid
+        width: Math.min(settingsPage.twoColumns ? Tokens.contentMaxGrid : Tokens.contentMaxReading,
+                        parent ? parent.width : Tokens.contentMaxReading)
+        columns: settingsPage.twoColumns ? 2 : 1
         columnSpacing: Tokens.pagePadding
         rowSpacing: Tokens.pagePadding
 
@@ -336,9 +345,11 @@ Kit.Page {
                             color: Theme.outlineSubtle
                         }
 
-                        RowLayout {
+                        GridLayout {
                             Layout.fillWidth: true
-                            spacing: Tokens.s6
+                            columns: settingsPage.stackCardControls ? 1 : 2
+                            columnSpacing: Tokens.s6
+                            rowSpacing: Tokens.s3
 
                             ColumnLayout {
                                 Layout.fillWidth: true
@@ -388,8 +399,10 @@ Kit.Page {
 
                 Kit.Card {
                     Layout.fillWidth: true
-                    contentItem: RowLayout {
-                        spacing: Tokens.s6
+                    contentItem: GridLayout {
+                        columns: settingsPage.stackCardControls ? 1 : 2
+                        columnSpacing: Tokens.s6
+                        rowSpacing: Tokens.s3
 
                         ColumnLayout {
                             Layout.fillWidth: true
@@ -483,8 +496,10 @@ Kit.Page {
 
                 Kit.Card {
                     Layout.fillWidth: true
-                    contentItem: RowLayout {
-                        spacing: Tokens.s6
+                    contentItem: GridLayout {
+                        columns: settingsPage.stackCardControls ? 1 : 2
+                        columnSpacing: Tokens.s6
+                        rowSpacing: Tokens.s3
 
                         ColumnLayout {
                             Layout.fillWidth: true
@@ -513,6 +528,7 @@ Kit.Page {
                             visible: App.bluetoothPresent
                             size: Kit.DishButton.Small
                             text: qsTr("Bluetooth settings")
+                            Layout.alignment: Qt.AlignVCenter
                             onClicked: App.openBluetoothSettings()
                         }
                     }
@@ -573,7 +589,7 @@ Kit.Page {
                             wrapMode: Text.WordWrap
                         }
 
-                        RowLayout {
+                        Flow {
                             Layout.fillWidth: true
                             spacing: Tokens.s4
 
@@ -585,7 +601,6 @@ Kit.Page {
                                 onClicked: App.checkForUpdatesNow()
                             }
                             Kit.LoadingSpinner {
-                                Layout.alignment: Qt.AlignVCenter
                                 visible: App.updatePhase === "checking"
                                 running: App.updatePhase === "checking"
                             }
@@ -610,7 +625,6 @@ Kit.Page {
                                                          : qsTr("Release notes")
                                 onClicked: App.openReleaseNotes()
                             }
-                            Item { Layout.fillWidth: true }
                         }
                     }
                 }
@@ -728,7 +742,8 @@ Kit.Page {
                                     font.family: Tokens.monoFamily
                                     font.pixelSize: Tokens.textDetail
                                     font.weight: Font.Medium
-                                    Layout.preferredWidth: Tokens.s24 * 2
+                                    Layout.preferredWidth: Math.round(Tokens.s24 * 2 * Tokens.textScale)
+                                    Layout.alignment: Qt.AlignTop
                                 }
                                 Label {
                                     Layout.fillWidth: true

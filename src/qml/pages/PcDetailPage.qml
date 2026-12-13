@@ -92,7 +92,8 @@ Kit.Page {
     }
 
     ColumnLayout {
-        width: parent ? parent.width : implicitWidth
+        id: bodyColumn
+        width: Math.min(Tokens.contentMaxReading, parent ? parent.width : Tokens.contentMaxReading)
         spacing: Tokens.sectionGap
 
         // ── Status & Actions ────────────────────────────────────────────────
@@ -101,70 +102,87 @@ Kit.Page {
             contentItem: ColumnLayout {
                 spacing: Tokens.s4
 
-                RowLayout {
+                GridLayout {
                     Layout.fillWidth: true
-                    spacing: Tokens.s3
+                    columns: bodyColumn.width < Math.round(560 * Tokens.textScale) ? 1 : 2
+                    columnSpacing: Tokens.s3
+                    rowSpacing: Tokens.s3
 
-                    Kit.StatusMark {
-                        stateToken: page.isLive ? "live"
-                                  : page.detail.serverBusy === true ? "warning"
-                                  : String(page.detail.linkState) === "stale" ? "error"
-                                  : String(page.detail.linkState) === "connecting" ? "connecting"
-                                  : "ready"
-                    }
-
-                    ColumnLayout {
-                        spacing: Tokens.s1
+                    RowLayout {
                         Layout.fillWidth: true
+                        spacing: Tokens.s3
 
-                        Label {
-                            text: page.isLive ? qsTr("Connected")
-                                : page.detail.serverBusy === true ? qsTr("PC is busy")
-                                : String(page.detail.linkState) === "stale" ? qsTr("Needs pairing")
-                                : String(page.detail.linkState) === "connecting" ? qsTr("Connecting…")
-                                : qsTr("Offline")
-                            font.pixelSize: Tokens.textHeading
-                            font.weight: Font.DemiBold
-                            color: Theme.onSurface
+                        Kit.StatusMark {
+                            stateToken: page.isLive ? "live"
+                                      : page.detail.serverBusy === true ? "warning"
+                                      : String(page.detail.linkState) === "stale" ? "error"
+                                      : String(page.detail.linkState) === "connecting" ? "connecting"
+                                      : "ready"
                         }
-                        Label {
-                            visible: !page.isMoonlight
-                            text: Number(page.detail.settledProtocol || 0) > 0
-                                  ? qsTr("Protocol v%1 · %2")
-                                      .arg(Number(page.detail.settledProtocol))
-                                      .arg(String(page.detail.backendName || qsTr("virtual driver")))
-                                  : qsTr("Satellite PC · %1:%2")
-                                      .arg(String(page.detail.ip || ""))
-                                      .arg(Number(page.detail.udpPort || 9876))
-                            font.family: Tokens.monoFamily
-                            font.pixelSize: Tokens.textMonoDetail
-                            color: Theme.mutedStrong
-                        }
-                    }
 
-                    Kit.DishButton {
-                        text: page.isLive ? qsTr("Disconnect") : qsTr("Connect")
-                        variant: page.isLive ? Kit.DishButton.Outline : Kit.DishButton.Primary
-                        onClicked: {
-                            if (page.isMoonlight) {
-                                if (page.isLive)
-                                    App.disconnectMoonlightHost(page.pcId);
-                                else
-                                    App.connectMoonlightHost(page.pcId, "");
-                            } else {
-                                if (page.isLive)
-                                    App.disconnectConnection(page.pcId);
-                                else
-                                    App.reconnectConnection(page.pcId);
+                        ColumnLayout {
+                            spacing: Tokens.s1
+                            Layout.fillWidth: true
+
+                            Label {
+                                text: page.isLive ? qsTr("Connected")
+                                    : page.detail.serverBusy === true ? qsTr("PC is busy")
+                                    : String(page.detail.linkState) === "stale" ? qsTr("Needs pairing")
+                                    : String(page.detail.linkState) === "connecting" ? qsTr("Connecting…")
+                                    : qsTr("Offline")
+                                font.pixelSize: Tokens.textHeading
+                                font.weight: Font.DemiBold
+                                color: Theme.onSurface
+                                wrapMode: Text.WordWrap
+                                Layout.fillWidth: true
+                            }
+                            Label {
+                                visible: !page.isMoonlight
+                                text: Number(page.detail.settledProtocol || 0) > 0
+                                      ? qsTr("Protocol v%1 · %2")
+                                          .arg(Number(page.detail.settledProtocol))
+                                          .arg(String(page.detail.backendName || qsTr("virtual driver")))
+                                      : qsTr("Satellite PC · %1:%2")
+                                          .arg(String(page.detail.ip || ""))
+                                          .arg(Number(page.detail.udpPort || 9876))
+                                font.family: Tokens.monoFamily
+                                font.pixelSize: Tokens.textMonoDetail
+                                color: Theme.mutedStrong
+                                wrapMode: Text.WordWrap
+                                Layout.fillWidth: true
                             }
                         }
                     }
 
-                    Kit.DishButton {
-                        visible: !page.isMoonlight
-                        text: qsTr("Pair again")
-                        variant: Kit.DishButton.Outline
-                        onClicked: pairDialog.openFor(page.pcId, page.pcLabel)
+                    Flow {
+                        Layout.fillWidth: bodyColumn.width < Math.round(560 * Tokens.textScale)
+                        Layout.alignment: Qt.AlignVCenter
+                        spacing: Tokens.s3
+
+                        Kit.DishButton {
+                            text: page.isLive ? qsTr("Disconnect") : qsTr("Connect")
+                            variant: page.isLive ? Kit.DishButton.Outline : Kit.DishButton.Primary
+                            onClicked: {
+                                if (page.isMoonlight) {
+                                    if (page.isLive)
+                                        App.disconnectMoonlightHost(page.pcId);
+                                    else
+                                        App.connectMoonlightHost(page.pcId, "");
+                                } else {
+                                    if (page.isLive)
+                                        App.disconnectConnection(page.pcId);
+                                    else
+                                        App.reconnectConnection(page.pcId);
+                                }
+                            }
+                        }
+
+                        Kit.DishButton {
+                            visible: !page.isMoonlight
+                            text: qsTr("Pair again")
+                            variant: Kit.DishButton.Outline
+                            onClicked: pairDialog.openFor(page.pcId, page.pcLabel)
+                        }
                     }
                 }
 
@@ -244,6 +262,8 @@ Kit.Page {
                         text: qsTr("No local controllers bound to this PC.")
                         font.pixelSize: Tokens.textDetail
                         color: Theme.muted
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
                     }
                 }
             }
@@ -309,22 +329,35 @@ Kit.Page {
             Layout.fillWidth: true
             spacing: Tokens.s4
 
-            RowLayout {
+            GridLayout {
                 Layout.fillWidth: true
-                Kit.SectionHeader { label: qsTr("Moonlight apps") }
-                Item { Layout.fillWidth: true }
-                Kit.DishButton {
-                    text: qsTr("Refresh apps")
-                    variant: Kit.DishButton.Outline
-                    size: Kit.DishButton.Small
-                    onClicked: App.refreshMoonlightApps(page.pcId)
+                columns: bodyColumn.width < Math.round(520 * Tokens.textScale) ? 1 : 2
+                columnSpacing: Tokens.s4
+                rowSpacing: Tokens.s3
+
+                Kit.SectionHeader {
+                    label: qsTr("Moonlight apps")
+                    Layout.fillWidth: bodyColumn.width >= Math.round(520 * Tokens.textScale)
                 }
-                Kit.DishButton {
-                    visible: String(page.detail.moonlightRunningApp || "").length > 0
-                    text: qsTr("Quit app")
-                    variant: Kit.DishButton.Destructive
-                    size: Kit.DishButton.Small
-                    onClicked: App.quitMoonlightApp(page.pcId)
+
+                Flow {
+                    Layout.fillWidth: bodyColumn.width < Math.round(520 * Tokens.textScale)
+                    Layout.alignment: Qt.AlignVCenter
+                    spacing: Tokens.s3
+
+                    Kit.DishButton {
+                        text: qsTr("Refresh apps")
+                        variant: Kit.DishButton.Outline
+                        size: Kit.DishButton.Small
+                        onClicked: App.refreshMoonlightApps(page.pcId)
+                    }
+                    Kit.DishButton {
+                        visible: String(page.detail.moonlightRunningApp || "").length > 0
+                        text: qsTr("Quit app")
+                        variant: Kit.DishButton.Destructive
+                        size: Kit.DishButton.Small
+                        onClicked: App.quitMoonlightApp(page.pcId)
+                    }
                 }
             }
 
@@ -338,6 +371,8 @@ Kit.Page {
                         text: qsTr("Selected app: %1").arg(String(page.detail.moonlightAppName || ""))
                         font.pixelSize: Tokens.textBody
                         color: Theme.onSurface
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
                     }
 
                     Repeater {
@@ -358,6 +393,8 @@ Kit.Page {
                         text: qsTr("Refresh to load apps from this Moonlight host.")
                         font.pixelSize: Tokens.textDetail
                         color: Theme.muted
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
                     }
                 }
             }

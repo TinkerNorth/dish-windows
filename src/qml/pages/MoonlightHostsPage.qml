@@ -90,31 +90,45 @@ Kit.Page {
     }
 
     ColumnLayout {
-        width: parent.width
+        id: bodyColumn
+        // D-080 Law 5: single-column host list rows cap at contentMaxReading (680 px).
+        width: Math.min(Tokens.contentMaxReading, parent ? parent.width : Tokens.contentMaxReading)
         spacing: Tokens.s5
 
         // ---- FOUND + manual add ---------------------------------------------
-        RowLayout {
+        GridLayout {
             Layout.fillWidth: true
-            spacing: Tokens.s4
+            columns: bodyColumn.width < Math.round(580 * Tokens.textScale) ? 1 : 2
+            columnSpacing: Tokens.s4
+            rowSpacing: Tokens.s3
 
-            Kit.SectionHeader { glyph: "dish-logo"; label: qsTr("Found") }
-            Item { Layout.fillWidth: true }
-            Kit.LiveStat {
-                live: App.moonlightScanning()
-                text: App.moonlightScanning() ? qsTr("scanning…")
-                                              : qsTr("%n found", "", page.foundCount)
+            Kit.SectionHeader {
+                glyph: "dish-logo"
+                label: qsTr("Found")
+                Layout.fillWidth: bodyColumn.width >= Math.round(580 * Tokens.textScale)
             }
-            Kit.DishButton {
-                text: qsTr("Add by address…")
-                variant: Kit.DishButton.Outline
-                onClicked: addSheet.open()
-            }
-            Kit.DishButton {
-                text: App.moonlightScanning() ? qsTr("Scanning…") : qsTr("Scan")
-                variant: Kit.DishButton.Outline
-                enabled: !App.moonlightScanning()
-                onClicked: App.startMoonlightDiscovery()
+
+            Flow {
+                Layout.fillWidth: bodyColumn.width < Math.round(580 * Tokens.textScale)
+                Layout.alignment: Qt.AlignVCenter
+                spacing: Tokens.s4
+
+                Kit.LiveStat {
+                    live: App.moonlightScanning()
+                    text: App.moonlightScanning() ? qsTr("scanning…")
+                                                  : qsTr("%n found", "", page.foundCount)
+                }
+                Kit.DishButton {
+                    text: qsTr("Add by address…")
+                    variant: Kit.DishButton.Outline
+                    onClicked: addSheet.open()
+                }
+                Kit.DishButton {
+                    text: App.moonlightScanning() ? qsTr("Scanning…") : qsTr("Scan")
+                    variant: Kit.DishButton.Outline
+                    enabled: !App.moonlightScanning()
+                    onClicked: App.startMoonlightDiscovery()
+                }
             }
         }
 
@@ -192,60 +206,66 @@ Kit.Page {
                 contentItem: ColumnLayout {
                     spacing: Tokens.s5
 
-                    // ── Header: glyph, dot, name, address, chip ──────────────
-                    RowLayout {
+                    // ── Header: glyph, name/subtitle + wrapping meta chips ───
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        spacing: Tokens.s4
+                        spacing: Tokens.s3
 
-                        Kit.BrandGlyph {
-                            glyph: "dish-logo"
-                            Layout.preferredWidth: Tokens.glyphSm
-                            Layout.preferredHeight: Tokens.glyphSm
-                            Layout.alignment: Qt.AlignVCenter
-                        }
-                        ColumnLayout {
-                            spacing: Tokens.s0
+                        RowLayout {
                             Layout.fillWidth: true
-                            Layout.alignment: Qt.AlignVCenter
+                            spacing: Tokens.s4
 
-                            Label {
-                                text: host.label
-                                color: Theme.onSurface
-                                font.pixelSize: Tokens.textBase
-                                font.weight: Font.DemiBold
-                                elide: Text.ElideRight
-                                Layout.fillWidth: true
+                            Kit.BrandGlyph {
+                                glyph: "dish-logo"
+                                Layout.preferredWidth: Tokens.glyphSm
+                                Layout.preferredHeight: Tokens.glyphSm
+                                Layout.alignment: Qt.AlignVCenter
                             }
-                            // The kind, in words: a glyph alone would not say it.
-                            Label {
-                                text: qsTr("Moonlight host (Sunshine, Apollo or Wolf)")
-                                color: Theme.muted
-                                font.pixelSize: Tokens.textDetail
-                                elide: Text.ElideRight
+                            ColumnLayout {
+                                spacing: Tokens.s0
                                 Layout.fillWidth: true
+                                Layout.alignment: Qt.AlignVCenter
+
+                                Label {
+                                    text: host.label
+                                    color: Theme.onSurface
+                                    font.pixelSize: Tokens.textBase
+                                    font.weight: Font.DemiBold
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                }
+                                // The kind, in words: a glyph alone would not say it.
+                                Label {
+                                    text: qsTr("Moonlight host (Sunshine, Apollo or Wolf)")
+                                    color: Theme.muted
+                                    font.pixelSize: Tokens.textDetail
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                }
                             }
                         }
-                        Kit.LiveStat {
-                            text: host.modelData.ip
-                            elide: Text.ElideRight
-                            Layout.alignment: Qt.AlignVCenter
-                        }
-                        Kit.CapabilityChip {
-                            text: linkVocab.tierText(host.modelData.tier)
-                            tone: linkVocab.tierTone(host.modelData.tier)
-                            Layout.alignment: Qt.AlignVCenter
-                        }
-                        Kit.CapabilityChip {
-                            text: vocab.trustText(host.trust)
-                            tone: vocab.trustTone(host.trust)
-                            Layout.alignment: Qt.AlignVCenter
-                        }
-                        Kit.CapabilityChip {
-                            visible: host.controllers > 0
-                            text: qsTr("In use by %1")
-                                    .arg(qsTr("%n controllers", "", host.controllers))
-                            tone: Kit.CapabilityChip.Ok
-                            Layout.alignment: Qt.AlignVCenter
+
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: Tokens.s3
+
+                            Kit.LiveStat {
+                                text: host.modelData.ip
+                            }
+                            Kit.CapabilityChip {
+                                text: linkVocab.tierText(host.modelData.tier)
+                                tone: linkVocab.tierTone(host.modelData.tier)
+                            }
+                            Kit.CapabilityChip {
+                                text: vocab.trustText(host.trust)
+                                tone: vocab.trustTone(host.trust)
+                            }
+                            Kit.CapabilityChip {
+                                visible: host.controllers > 0
+                                text: qsTr("In use by %1")
+                                        .arg(qsTr("%n controllers", "", host.controllers))
+                                tone: Kit.CapabilityChip.Ok
+                            }
                         }
                     }
 
@@ -491,8 +511,8 @@ Kit.Page {
                         id: pinCell
                         required property int index
 
-                        implicitWidth: 40
-                        implicitHeight: 48
+                        implicitWidth: Math.max(40, Math.round(Tokens.textHero * 1.6))
+                        implicitHeight: Math.max(48, Math.round(Tokens.textHero * 2.0))
                         radius: Tokens.radiusButton
                         color: Theme.surfaceDim
                         border.width: 1

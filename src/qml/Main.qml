@@ -15,10 +15,10 @@ import "kit" as Kit
 
 ApplicationWindow {
     id: root
-    width: Tokens.defaultWindowWidth
-    height: Tokens.defaultWindowHeight
-    minimumWidth: Tokens.minWindowWidth
-    minimumHeight: Tokens.minWindowHeight
+    width: Tokens.windowDefaultWidth
+    height: Tokens.windowDefaultHeight
+    minimumWidth: Tokens.windowMinWidth
+    minimumHeight: Tokens.windowMinHeight
     visible: true
     title: qsTr("Dish")
 
@@ -101,6 +101,7 @@ ApplicationWindow {
     WindowTitleBar {
         id: titleBar
         window: root
+        railAutoCollapsed: shell.autoCollapsed
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
@@ -137,8 +138,20 @@ ApplicationWindow {
         }
     }
 
-    // Skip is a completion too, or the welcome loops forever.
+    // Clamp launch window size to available screen work area minus inset (D-080)
+    // and launch first-run onboarding if needed. Skip is a completion too, or the
+    // welcome loops forever.
     Component.onCompleted: {
+        if (Screen.desktopAvailableWidth > 0) {
+            root.width = Math.max(Tokens.windowMinWidth,
+                                  Math.min(Tokens.windowDefaultWidth,
+                                           Screen.desktopAvailableWidth - Tokens.pageInset));
+        }
+        if (Screen.desktopAvailableHeight > 0) {
+            root.height = Math.max(Tokens.windowMinHeight,
+                                   Math.min(Tokens.windowDefaultHeight,
+                                            Screen.desktopAvailableHeight - Tokens.pageInset));
+        }
         if (App.onboardingNeeded) {
             const flow = appRoot.push(Qt.resolvedUrl("onboarding/OnboardingFlow.qml"));
             flow.completed.connect(function (runSetup) {

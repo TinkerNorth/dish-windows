@@ -70,12 +70,13 @@ Kit.Page {
     }
 
     // ── Metrics ─────────────────────────────────────────────────────────────
-    // Below the min-window content width the matrix goes full width underneath
-    // the editor instead of shrinking it toward zero.
-    readonly property int labelColumn: 82
-    readonly property int matrixWidth: 292
-    readonly property int matrixMinWidth: 260
-    readonly property bool stacked: page.availableWidth < Tokens.minWindowWidth
+    // D-080 Law 5: 2-column editor activates against pre-inset content pane
+    // width (>= 720 px at 1.0x), so widening past 993 px stays monotonically
+    // 2-column while narrow or scaled panes stack cleanly.
+    readonly property int labelColumn: Math.round(82 * Tokens.textScale)
+    readonly property int matrixWidth: Math.round(292 * Math.min(Tokens.textScale, 1.35))
+    readonly property int matrixMinWidth: Math.round(260 * Math.min(Tokens.textScale, 1.25))
+    readonly property bool stacked: page.width < Math.round(720 * Tokens.textScale)
 
     // Two segments, never three: `auto` is a setSlotPath INPUT and never appears
     // in desiredPath, so it is not an answer this page can offer.
@@ -715,8 +716,10 @@ Kit.Page {
 
     // ── Body ────────────────────────────────────────────────────────────────
     ColumnLayout {
-        width: parent.width
-        height: parent.height
+        id: pageRoot
+        width: Math.min(page.stacked ? Tokens.contentMaxReading : Tokens.contentMaxGrid,
+                        parent ? parent.width : Tokens.contentMaxGrid)
+        height: parent ? parent.height : pageRoot.implicitHeight
         spacing: Tokens.s6
 
         // ── Scrolling body ──────────────────────────────────────────────────
@@ -724,8 +727,10 @@ Kit.Page {
             id: bodyScroll
             clip: true
             contentWidth: availableWidth
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.minimumHeight: 0
 
             ColumnLayout {
                 width: bodyScroll.availableWidth
@@ -786,38 +791,42 @@ Kit.Page {
                                         mutedTone: true
                                         text: qsTr("Connection")
                                         Layout.preferredWidth: page.labelColumn
+                                        Layout.alignment: Qt.AlignTop
                                     }
-                                    Kit.CapabilityChip {
-                                        tone: Kit.CapabilityChip.Neutral
-                                        text: page.padBluetooth ? qsTr("Bluetooth") : qsTr("USB")
-                                    }
-                                    Kit.LiveStat {
-                                        id: padRate
-                                        live: page.padLive
-                                        text: page.padRow
-                                              ? padRate.rateText(page.padRow.gamepadHz,
-                                                                 page.padRow.gamepadHzLive)
-                                              : ""
-                                        visible: padRate.text.length > 0
-                                    }
-                                    Item { Layout.fillWidth: true }
+                                    Flow {
+                                        Layout.fillWidth: true
+                                        spacing: Tokens.s3
 
-                                    Kit.SegmentedControl {
-                                        visible: page.padClaimable
-                                        small: true
-                                        busy: page.padClaiming
-                                        options: page.pathOptions
-                                        value: page.pathOptions[draft.desiredPath === "direct" ? 1 : 0]
-                                        onPicked: option => draft.choosePath(
-                                                      page.pathOptions.indexOf(option) === 1
-                                                      ? "direct" : "standard")
-                                    }
-                                    // The trust judgement rides the PATH, not the pad:
-                                    // the risk it names exists only on Direct.
-                                    Kit.CapabilityChip {
-                                        visible: page.padClaimable && !page.padVerified
-                                        tone: Kit.CapabilityChip.Warn
-                                        text: qsTr("Layout guessed")
+                                        Kit.CapabilityChip {
+                                            tone: Kit.CapabilityChip.Neutral
+                                            text: page.padBluetooth ? qsTr("Bluetooth") : qsTr("USB")
+                                        }
+                                        Kit.LiveStat {
+                                            id: padRate
+                                            live: page.padLive
+                                            text: page.padRow
+                                                  ? padRate.rateText(page.padRow.gamepadHz,
+                                                                     page.padRow.gamepadHzLive)
+                                                  : ""
+                                            visible: padRate.text.length > 0
+                                        }
+                                        Kit.SegmentedControl {
+                                            visible: page.padClaimable
+                                            small: true
+                                            busy: page.padClaiming
+                                            options: page.pathOptions
+                                            value: page.pathOptions[draft.desiredPath === "direct" ? 1 : 0]
+                                            onPicked: option => draft.choosePath(
+                                                          page.pathOptions.indexOf(option) === 1
+                                                          ? "direct" : "standard")
+                                        }
+                                        // The trust judgement rides the PATH, not the pad:
+                                        // the risk it names exists only on Direct.
+                                        Kit.CapabilityChip {
+                                            visible: page.padClaimable && !page.padVerified
+                                            tone: Kit.CapabilityChip.Warn
+                                            text: qsTr("Layout guessed")
+                                        }
                                     }
                                 }
 
@@ -1312,10 +1321,12 @@ Kit.Page {
                                     color: Theme.outlineSubtle
                                 }
 
-                                RowLayout {
+                                GridLayout {
                                     visible: page.trackpadsTunable
                                     Layout.fillWidth: true
-                                    spacing: Tokens.s5
+                                    columns: bodyScroll.availableWidth < Math.round(520 * Tokens.textScale) ? 1 : 2
+                                    columnSpacing: Tokens.s5
+                                    rowSpacing: Tokens.s2
 
                                     Label {
                                         Layout.fillWidth: true
@@ -1331,10 +1342,12 @@ Kit.Page {
                                     }
                                 }
 
-                                RowLayout {
+                                GridLayout {
                                     visible: page.touchpadTunable && !page.trackpadsTunable
                                     Layout.fillWidth: true
-                                    spacing: Tokens.s5
+                                    columns: bodyScroll.availableWidth < Math.round(520 * Tokens.textScale) ? 1 : 2
+                                    columnSpacing: Tokens.s5
+                                    rowSpacing: Tokens.s2
 
                                     Label {
                                         Layout.fillWidth: true
@@ -1433,8 +1446,8 @@ Kit.Page {
                     Kit.Card {
                         Layout.alignment: Qt.AlignTop
                         Layout.fillWidth: page.stacked
-                        Layout.minimumWidth: page.matrixMinWidth
-                        Layout.preferredWidth: page.matrixWidth
+                        Layout.minimumWidth: page.stacked ? 0 : page.matrixMinWidth
+                        Layout.preferredWidth: page.stacked ? -1 : page.matrixWidth
 
                         contentItem: ColumnLayout {
                             spacing: Tokens.s4
@@ -1502,6 +1515,7 @@ Kit.Page {
             Label {
                 visible: !page.noHosts
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 text: page.actionHint
                 color: Theme.mutedStrong
                 font.pixelSize: Tokens.textDetail

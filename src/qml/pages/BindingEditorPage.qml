@@ -44,6 +44,11 @@ Kit.Page {
     readonly property var shellStack: StackView.view
     readonly property var shellApi: shellStack ? shellStack.shellApi : null
 
+    // D-080 Law 5: activate 2-column side-by-side against pre-inset content
+    // pane width (>= 720 px at 1.0x), so widening past 993 px stays
+    // monotonically 2-column while narrow or scaled panes stack cleanly.
+    readonly property bool stacked: page.width < Math.round(720 * Tokens.textScale)
+
     BindingDraft {
         id: draftHelper
         slotId: page.slotId
@@ -192,7 +197,9 @@ Kit.Page {
     }
 
     ColumnLayout {
-        width: parent ? parent.width : implicitWidth
+        id: editorBody
+        width: Math.min(page.stacked ? Tokens.contentMaxReading : Tokens.contentMaxGrid,
+                        parent ? parent.width : Tokens.contentMaxGrid)
         spacing: Tokens.sectionGap
 
         Kit.ErrorBanner {
@@ -205,102 +212,119 @@ Kit.Page {
             Layout.fillWidth: true
         }
 
-        // ── Destination PC picker ───────────────────────────────────────────
-        ColumnLayout {
+        GridLayout {
             Layout.fillWidth: true
-            spacing: Tokens.s4
+            columns: page.stacked ? 1 : 2
+            columnSpacing: Tokens.sectionGap
+            rowSpacing: Tokens.sectionGap
 
-            Kit.SectionHeader {
-                glyph: "satellite"
-                label: qsTr("Destination PC")
-            }
-
-            Repeater {
-                model: page.pcChoices
-                delegate: Kit.OptionCard {
-                    id: pcOpt
-                    required property var modelData
-                    readonly property string optId: String(modelData.id || "")
-                    readonly property string optKind: String(modelData.kind || "satellite")
-                    readonly property int cap: App.hostSlotCapacityFor(optId)
-                    readonly property int used: App.hostBoundSlotCount(optId) + App.hostOtherSlotCount(optId)
-                    readonly property int freeSlots: Math.max(0, cap - used)
-
-                    Layout.fillWidth: true
-                    title: String(modelData.label || "")
-                    body: qsTr("%1 · %2 of %3 slots used · %n free", "", pcOpt.freeSlots)
-                        .arg(pcOpt.optKind === "moonlight" ? qsTr("Moonlight") : qsTr("Satellite"))
-                        .arg(pcOpt.used).arg(pcOpt.cap)
-                    selected: page.draftHostId === pcOpt.optId
-                    onClicked: page.selectHost(pcOpt.optId, pcOpt.optKind)
-                }
-            }
-        }
-
-        // ── Emulate as (with D-5 per-PC memory note) ────────────────────────
-        ColumnLayout {
-            visible: page.draftHostId.length > 0
-            Layout.fillWidth: true
-            spacing: Tokens.s4
-
-            RowLayout {
+            // ── Left column: Destination PC + Emulate as ────────────────────
+            ColumnLayout {
                 Layout.fillWidth: true
-                spacing: Tokens.s3
-                Kit.SectionHeader { label: qsTr("Emulate as") }
-                Kit.CapabilityChip {
-                    visible: page.rememberedForPc
-                    text: qsTr("Last used on %1").arg(page.selectedHostLabel)
-                    tone: Kit.CapabilityChip.Present
+                Layout.minimumWidth: 0
+                Layout.preferredWidth: page.stacked ? -1 : 1
+                Layout.alignment: Qt.AlignTop
+                spacing: Tokens.sectionGap
+
+                // ── Destination PC picker ───────────────────────────────────
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: Tokens.s4
+
+                    Kit.SectionHeader {
+                        glyph: "satellite"
+                        label: qsTr("Destination PC")
+                    }
+
+                    Repeater {
+                        model: page.pcChoices
+                        delegate: Kit.OptionCard {
+                            id: pcOpt
+                            required property var modelData
+                            readonly property string optId: String(modelData.id || "")
+                            readonly property string optKind: String(modelData.kind || "satellite")
+                            readonly property int cap: App.hostSlotCapacityFor(optId)
+                            readonly property int used: App.hostBoundSlotCount(optId) + App.hostOtherSlotCount(optId)
+                            readonly property int freeSlots: Math.max(0, cap - used)
+
+                            Layout.fillWidth: true
+                            title: String(modelData.label || "")
+                            body: qsTr("%1 · %2 of %3 slots used · %n free", "", pcOpt.freeSlots)
+                                .arg(pcOpt.optKind === "moonlight" ? qsTr("Moonlight") : qsTr("Satellite"))
+                                .arg(pcOpt.used).arg(pcOpt.cap)
+                            selected: page.draftHostId === pcOpt.optId
+                            onClicked: page.selectHost(pcOpt.optId, pcOpt.optKind)
+                        }
+                    }
                 }
-                Item { Layout.fillWidth: true }
+
+                // ── Emulate as (with D-5 per-PC memory note) ────────────────
+                ColumnLayout {
+                    visible: page.draftHostId.length > 0
+                    Layout.fillWidth: true
+                    spacing: Tokens.s4
+
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: Tokens.s3
+                        Kit.SectionHeader { label: qsTr("Emulate as") }
+                        Kit.CapabilityChip {
+                            visible: page.rememberedForPc
+                            text: qsTr("Last used on %1").arg(page.selectedHostLabel)
+                            tone: Kit.CapabilityChip.Present
+                        }
+                    }
+
+                    Repeater {
+                        model: page.typeOptions
+                        delegate: Kit.OptionCard {
+                            id: typeOpt
+                            required property var modelData
+                            readonly property int optType: Number(modelData.type !== undefined ? modelData.type : -1)
+
+                            Layout.fillWidth: true
+                            title: page.draftHostKind === "moonlight"
+                                   ? page.moonlightTypeTitle(String(modelData.token || ""))
+                                   : String(modelData.name || "")
+                            body: page.draftHostKind === "moonlight"
+                                  ? qsTr("Moonlight virtual controller")
+                                  : String(modelData.description || "")
+                            selected: page.draftType === typeOpt.optType
+                            onClicked: {
+                                page.draftType = typeOpt.optType;
+                                page.revision += 1;
+                            }
+                        }
+                    }
+                }
             }
 
-            Repeater {
-                model: page.typeOptions
-                delegate: Kit.OptionCard {
-                    id: typeOpt
-                    required property var modelData
-                    readonly property int optType: Number(modelData.type !== undefined ? modelData.type : -1)
+            // ── Right column: Live 12-Feature Canonical Capability Matrix (D-70)
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Layout.preferredWidth: page.stacked ? -1 : 1
+                Layout.alignment: Qt.AlignTop
+                spacing: Tokens.s4
 
+                Kit.SectionHeader { label: qsTr("What carries (12 features)") }
+
+                Kit.Card {
                     Layout.fillWidth: true
-                    title: page.draftHostKind === "moonlight"
-                           ? page.moonlightTypeTitle(String(modelData.token || ""))
-                           : String(modelData.name || "")
-                    body: page.draftHostKind === "moonlight"
-                          ? qsTr("Moonlight virtual controller")
-                          : String(modelData.description || "")
-                    selected: page.draftType === typeOpt.optType
-                    onClicked: {
-                        page.draftType = typeOpt.optType;
-                        page.revision += 1;
+                    contentItem: Kit.CapabilityTable {
+                        rows: page.canonicalRows
+                        compact: false
+                        Layout.fillWidth: true
                     }
                 }
             }
         }
 
-        // ── Live 12-Feature Canonical Capability Matrix (D-70) ──────────────
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: Tokens.s4
-
-            Kit.SectionHeader { label: qsTr("What carries (12 features)") }
-
-            Kit.Card {
-                Layout.fillWidth: true
-                contentItem: Kit.CapabilityTable {
-                    rows: page.canonicalRows
-                    compact: false
-                    Layout.fillWidth: true
-                }
-            }
-        }
-
         // ── Footer Save / Cancel ────────────────────────────────────────────
-        RowLayout {
-            Layout.fillWidth: true
+        Flow {
+            Layout.alignment: Qt.AlignRight
+            Layout.maximumWidth: editorBody.width
             spacing: Tokens.s4
-
-            Item { Layout.fillWidth: true }
 
             Kit.DishButton {
                 text: qsTr("Cancel")

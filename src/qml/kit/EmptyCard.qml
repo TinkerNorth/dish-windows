@@ -21,7 +21,8 @@ Face.ControlFace {
     signal actionRequested()
 
     implicitWidth: Tokens.cardWidth
-    implicitHeight: emptyCard.cardHeight
+    implicitHeight: Math.max(emptyCard.cardHeight,
+                             emptyCard.implicitContentHeight + emptyCard.topPadding + emptyCard.bottomPadding)
 
     cornerRadius: Tokens.radiusCard
     fillColor: Theme.surface

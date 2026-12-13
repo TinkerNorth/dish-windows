@@ -25,34 +25,41 @@ Card {
     contentItem: ColumnLayout {
         spacing: Tokens.s4
 
-        RowLayout {
+        GridLayout {
             Layout.fillWidth: true
-            spacing: Tokens.s4
+            columns: offer.availableWidth < Math.round(480 * Tokens.textScale) ? 1 : 2
+            columnSpacing: Tokens.s4
+            rowSpacing: Tokens.s3
 
-            BrandGlyph {
-                glyph: "pad"
-                Layout.preferredWidth: Tokens.glyphMd
-                Layout.preferredHeight: Tokens.glyphMd
-            }
-
-            ColumnLayout {
-                spacing: Tokens.s1
+            RowLayout {
                 Layout.fillWidth: true
+                spacing: Tokens.s4
 
-                Text {
-                    text: offer.title
-                    font.pixelSize: Tokens.textBody
-                    font.weight: Font.DemiBold
-                    color: Theme.onSurface
-                    elide: Text.ElideRight
-                    Layout.fillWidth: true
+                BrandGlyph {
+                    glyph: "pad"
+                    Layout.preferredWidth: Tokens.glyphMd
+                    Layout.preferredHeight: Tokens.glyphMd
                 }
-                Text {
-                    text: offer.subtitle
-                    font.pixelSize: Tokens.textDetail
-                    color: Theme.mutedStrong
-                    wrapMode: Text.WordWrap
+
+                ColumnLayout {
+                    spacing: Tokens.s1
                     Layout.fillWidth: true
+
+                    Text {
+                        text: offer.title
+                        font.pixelSize: Tokens.textBody
+                        font.weight: Font.DemiBold
+                        color: Theme.onSurface
+                        elide: Text.ElideRight
+                        Layout.fillWidth: true
+                    }
+                    Text {
+                        text: offer.subtitle
+                        font.pixelSize: Tokens.textDetail
+                        color: Theme.mutedStrong
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
                 }
             }
 
@@ -61,6 +68,7 @@ Card {
                 variant: offer.activeDirect ? DishButton.Outline : DishButton.Primary
                 size: DishButton.Small
                 enabled: !offer.busy
+                Layout.alignment: Qt.AlignVCenter
                 onClicked: offer.activeDirect ? offer.stopReadingRequested() : offer.useDirectRequested()
             }
         }

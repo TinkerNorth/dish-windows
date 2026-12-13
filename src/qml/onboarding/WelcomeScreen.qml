@@ -71,98 +71,120 @@ Item {
     Component.onCompleted: primaryButton.forceActiveFocus(Qt.TabFocusReason)
 
     ColumnLayout {
-        anchors.centerIn: parent
-        anchors.verticalCenterOffset: -Tokens.s9
-        width: Math.min(460, parent.width - 80)
-        spacing: Tokens.s6
+        anchors.fill: parent
+        spacing: Tokens.s0
 
-        Kit.BrandGlyph {
-            glyph: "dish-master"
-            Layout.preferredWidth: Tokens.glyphHero
-            Layout.preferredHeight: Tokens.glyphHero
-            Layout.alignment: Qt.AlignHCenter
-            visible: screen.currentPage.showMark
-        }
-        Kit.Eyebrow {
-            text: qsTr(screen.currentPage.eyebrow)
-            Layout.alignment: Qt.AlignHCenter
-        }
-        Label {
-            text: qsTr(screen.currentPage.title)
-            color: Theme.onSurface
-            font.pixelSize: Tokens.textHero
-            font.bold: true
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap
+        ScrollView {
+            id: welcomeScroll
+            clip: true
+            contentWidth: availableWidth
+            focusPolicy: Qt.NoFocus
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            ScrollBar.vertical.policy: ScrollBar.AsNeeded
             Layout.fillWidth: true
-        }
-        Label {
-            text: qsTr(screen.currentPage.body)
-            color: Theme.muted
-            font.pixelSize: Tokens.textBase
-            lineHeight: 1.55
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap
-            Layout.fillWidth: true
-        }
-        Kit.DishButton {
-            text: screen.currentPage.ctaLabel.length > 0
-                  ? qsTr(screen.currentPage.ctaLabel) : ""
-            visible: screen.currentPage.ctaLabel.length > 0
-            Layout.alignment: Qt.AlignHCenter
-            Layout.topMargin: Tokens.s2
-            onClicked: App.openExternalUrl(screen.satelliteUrl)
-        }
-    }
+            Layout.fillHeight: true
 
-    Row {
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: Tokens.s11 * 2
-        spacing: Tokens.s4
+            Item {
+                width: welcomeScroll.availableWidth
+                height: Math.max(welcomeScroll.availableHeight,
+                                 heroColumn.implicitHeight + Tokens.s16)
 
-        Repeater {
-            model: screen.pageCount
-            delegate: Rectangle {
-                required property int index
-                width: Tokens.dotSize
-                height: Tokens.dotSize
-                radius: Tokens.dotSize / 2
-                color: index === screen.currentIndex ? Theme.primary : Theme.surfaceDim
-                border.width: index === screen.currentIndex ? 0 : 1
-                border.color: Theme.outline
+                ColumnLayout {
+                    id: heroColumn
+                    anchors.centerIn: parent
+                    width: Math.min(Math.round(460 * Tokens.textScale),
+                                    Tokens.setupColumn,
+                                    Math.max(240, welcomeScroll.availableWidth - Tokens.s24))
+                    spacing: Tokens.s6
+
+                    Kit.BrandGlyph {
+                        glyph: "dish-master"
+                        Layout.preferredWidth: Tokens.glyphHero
+                        Layout.preferredHeight: Tokens.glyphHero
+                        Layout.alignment: Qt.AlignHCenter
+                        visible: screen.currentPage.showMark
+                    }
+                    Kit.Eyebrow {
+                        text: qsTr(screen.currentPage.eyebrow)
+                        Layout.alignment: Qt.AlignHCenter
+                    }
+                    Label {
+                        text: qsTr(screen.currentPage.title)
+                        color: Theme.onSurface
+                        font.pixelSize: Tokens.textHero
+                        font.bold: true
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
+                    Label {
+                        text: qsTr(screen.currentPage.body)
+                        color: Theme.muted
+                        font.pixelSize: Tokens.textBase
+                        lineHeight: 1.55
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
+                    Kit.DishButton {
+                        text: screen.currentPage.ctaLabel.length > 0
+                              ? qsTr(screen.currentPage.ctaLabel) : ""
+                        visible: screen.currentPage.ctaLabel.length > 0
+                        Layout.alignment: Qt.AlignHCenter
+                        Layout.topMargin: Tokens.s2
+                        onClicked: App.openExternalUrl(screen.satelliteUrl)
+                    }
+                }
             }
         }
-    }
 
-    RowLayout {
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        anchors.leftMargin: Tokens.pagePadding
-        anchors.rightMargin: Tokens.pagePadding
-        anchors.bottomMargin: Tokens.s8
-        spacing: Tokens.s4
+        Row {
+            Layout.alignment: Qt.AlignHCenter
+            Layout.topMargin: Tokens.s4
+            Layout.bottomMargin: Tokens.s4
+            spacing: Tokens.s4
 
-        Kit.DishButton {
-            text: qsTr("Back")
-            visible: screen.currentIndex > 0
-            onClicked: screen.currentIndex -= 1
+            Repeater {
+                model: screen.pageCount
+                delegate: Rectangle {
+                    required property int index
+                    width: Tokens.dotSize
+                    height: Tokens.dotSize
+                    radius: Tokens.dotSize / 2
+                    color: index === screen.currentIndex ? Theme.primary : Theme.surfaceDim
+                    border.width: index === screen.currentIndex ? 0 : 1
+                    border.color: Theme.outline
+                }
+            }
         }
-        Item { Layout.fillWidth: true }
-        Kit.DishButton {
-            text: qsTr("Skip")
-            onClicked: screen.finished(false)
-        }
-        Kit.DishButton {
-            id: primaryButton
-            variant: Kit.DishButton.Primary
-            text: screen.onFinalPage ? qsTr("Finish") : qsTr("Next")
-            onClicked: {
-                if (screen.onFinalPage)
-                    screen.finished(true);
-                else
-                    screen.currentIndex += 1;
+
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: Tokens.pagePadding
+            Layout.rightMargin: Tokens.pagePadding
+            Layout.bottomMargin: Tokens.s8
+            spacing: Tokens.s4
+
+            Kit.DishButton {
+                text: qsTr("Back")
+                visible: screen.currentIndex > 0
+                onClicked: screen.currentIndex -= 1
+            }
+            Item { Layout.fillWidth: true }
+            Kit.DishButton {
+                text: qsTr("Skip")
+                onClicked: screen.finished(false)
+            }
+            Kit.DishButton {
+                id: primaryButton
+                variant: Kit.DishButton.Primary
+                text: screen.onFinalPage ? qsTr("Finish") : qsTr("Next")
+                onClicked: {
+                    if (screen.onFinalPage)
+                        screen.finished(true);
+                    else
+                        screen.currentIndex += 1;
+                }
             }
         }
     }

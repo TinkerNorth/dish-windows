@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// Home — Dish 1.0 2-column GridView of desktop Controller cards (340x242 at 1.0x)
-// and unified PC cards (340x174 at 1.0x, Satellite + Moonlight). Cards scale
-// cleanly with Tokens.textScale and reflow from 2 columns to 1 without overflow.
+// Home — Dish 1.0 responsive Flow grid of desktop Controller cards (340x242 at
+// 1.0x) and unified PC cards (340x174 at 1.0x, Satellite + Moonlight). Cards
+// scale cleanly with Tokens.textScale and reflow monotonically without overlap.
 
 pragma ComponentBehavior: Bound
 
@@ -31,10 +31,6 @@ Kit.Page {
 
     property int pcRevision: 0
     readonly property var pcList: page.pcRevision >= 0 ? App.unifiedPcCards() : []
-
-    readonly property int gridColumns: Math.max(
-        1,
-        Math.floor((bodyColumn.width + Tokens.cardGap) / (Tokens.cardWidth + Tokens.cardGap)))
 
     Connections {
         target: App
@@ -218,10 +214,10 @@ Kit.Page {
 
     ColumnLayout {
         id: bodyColumn
-        width: parent ? parent.width : implicitWidth
+        width: Math.min(Tokens.contentMaxGrid, parent ? parent.width : Tokens.contentMaxGrid)
         spacing: Tokens.sectionGap
 
-        // ── Controllers section (2-column GridView of 340x242 cards) ────────
+        // ── Controllers section (responsive Flow of 340x242 cards) ──────────
         ColumnLayout {
             Layout.fillWidth: true
             spacing: Tokens.s4
@@ -245,6 +241,7 @@ Kit.Page {
 
             Kit.EmptyCard {
                 visible: App.slotCount === 0
+                Layout.preferredWidth: Math.min(Tokens.cardWidth, bodyColumn.width)
                 glyph: "pad"
                 title: qsTr("No controllers connected")
                 body: qsTr("Plug in a controller over USB or pair one over Bluetooth to start playing.")
@@ -253,96 +250,99 @@ Kit.Page {
                 onActionRequested: if (page.shellApi) page.shellApi.openSetupWizard("")
             }
 
-            GridView {
-                id: controllerGrid
+            Flow {
+                id: controllerFlow
                 visible: App.slotCount > 0
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.ceil(count / page.gridColumns) * cellHeight
-                interactive: false
-                clip: false
-                cellWidth: Tokens.cardWidth + Tokens.cardGap
-                cellHeight: Tokens.controllerCardHeight + Tokens.cardGap
-                model: App.slotModel
+                spacing: Tokens.cardGap
 
-                delegate: Item {
-                    id: ctrlCell
-                    width: controllerGrid.cellWidth
-                    height: controllerGrid.cellHeight
+                Repeater {
+                    model: App.slotModel
 
-                    required property string slotId
-                    required property string name
-                    required property bool bound
-                    required property string boundLabel
-                    required property string emulateName
-                    required property bool registering
-                    required property bool live
-                    required property bool bluetooth
-                    required property bool hasMotion
-                    required property bool hasTouchpad
-                    required property bool hasLightbar
-                    required property int batteryLevel
-                    required property int batteryStatus
-                    required property int gamepadHz
-                    required property bool gamepadHzLive
-                    required property bool gamepadHzShown
-                    required property string pathPhase
-                    required property bool pathSupported
-                    required property bool claimInProgress
-                    required property string directFailure
-                    required property bool waitingForController
-                    required property bool bindable
-                    required property bool micArmed
-                    required property bool micMuted
+                    delegate: Item {
+                        id: ctrlCell
+                        width: ctrlCard.width
+                        height: ctrlCard.height
 
-                    Kit.ControllerCard {
-                        name: ctrlCell.name
-                        transportMeta: page.controllerTransportMeta(ctrlCell)
-                        statusToken: page.controllerStatusToken(ctrlCell)
-                        statusLabel: page.controllerStatusLabel(ctrlCell)
-                        destinationText: ctrlCell.bound
-                                         ? qsTr("→ %1").arg(ctrlCell.boundLabel)
-                                         : (ctrlCell.bindable ? qsTr("Not bound to a PC")
-                                                              : qsTr("Wireless receiver"))
-                        emulateText: ctrlCell.bound && ctrlCell.emulateName.length > 0
-                                     ? qsTr("as %1").arg(ctrlCell.emulateName) : ""
-                        issueText: page.controllerIssueText(ctrlCell)
-                        issueIsError: ctrlCell.directFailure.length > 0
-                        batteryLevel: ctrlCell.batteryLevel
-                        batteryStatus: ctrlCell.batteryStatus
-                        featureBadges: page.controllerBadges(ctrlCell)
-                        bound: ctrlCell.bound
-                        bindable: ctrlCell.bindable
-                        micArmed: ctrlCell.micArmed
-                        micMuted: ctrlCell.micMuted
-                        primaryActionLabel: !ctrlCell.bindable ? qsTr("Open")
-                                          : ctrlCell.bound ? qsTr("Open")
-                                          : qsTr("Bind…")
-                        primaryEmphasized: ctrlCell.bindable && !ctrlCell.bound
-                        secondaryActionLabel: ctrlCell.bound ? qsTr("Configure") : ""
+                        required property string slotId
+                        required property string name
+                        required property bool bound
+                        required property string boundLabel
+                        required property string emulateName
+                        required property bool registering
+                        required property bool live
+                        required property bool bluetooth
+                        required property bool hasMotion
+                        required property bool hasTouchpad
+                        required property bool hasLightbar
+                        required property int batteryLevel
+                        required property int batteryStatus
+                        required property int gamepadHz
+                        required property bool gamepadHzLive
+                        required property bool gamepadHzShown
+                        required property string pathPhase
+                        required property bool pathSupported
+                        required property bool claimInProgress
+                        required property string directFailure
+                        required property bool waitingForController
+                        required property bool bindable
+                        required property bool micArmed
+                        required property bool micMuted
 
-                        onOpenRequested: {
-                            if (page.shellApi)
-                                page.shellApi.openControllerDetail(ctrlCell.slotId, ctrlCell.name);
+                        Kit.ControllerCard {
+                            id: ctrlCard
+                            width: controllerFlow.width > 0
+                                   ? Math.min(Tokens.cardWidth, controllerFlow.width)
+                                   : Tokens.cardWidth
+                            name: ctrlCell.name
+                            transportMeta: page.controllerTransportMeta(ctrlCell)
+                            statusToken: page.controllerStatusToken(ctrlCell)
+                            statusLabel: page.controllerStatusLabel(ctrlCell)
+                            destinationText: ctrlCell.bound
+                                             ? qsTr("→ %1").arg(ctrlCell.boundLabel)
+                                             : (ctrlCell.bindable ? qsTr("Not bound to a PC")
+                                                                  : qsTr("Wireless receiver"))
+                            emulateText: ctrlCell.bound && ctrlCell.emulateName.length > 0
+                                         ? qsTr("as %1").arg(ctrlCell.emulateName) : ""
+                            issueText: page.controllerIssueText(ctrlCell)
+                            issueIsError: ctrlCell.directFailure.length > 0
+                            batteryLevel: ctrlCell.batteryLevel
+                            batteryStatus: ctrlCell.batteryStatus
+                            featureBadges: page.controllerBadges(ctrlCell)
+                            bound: ctrlCell.bound
+                            bindable: ctrlCell.bindable
+                            micArmed: ctrlCell.micArmed
+                            micMuted: ctrlCell.micMuted
+                            primaryActionLabel: !ctrlCell.bindable ? qsTr("Open")
+                                              : ctrlCell.bound ? qsTr("Open")
+                                              : qsTr("Bind…")
+                            primaryEmphasized: ctrlCell.bindable && !ctrlCell.bound
+                            secondaryActionLabel: ctrlCell.bound ? qsTr("Configure") : ""
+
+                            onOpenRequested: {
+                                if (page.shellApi)
+                                    page.shellApi.openControllerDetail(ctrlCell.slotId, ctrlCell.name);
+                            }
+                            onPrimaryActionRequested: {
+                                if (!page.shellApi)
+                                    return;
+                                if (ctrlCell.bindable && !ctrlCell.bound)
+                                    page.shellApi.openBindingEditor(ctrlCell.slotId, "");
+                                else
+                                    page.shellApi.openControllerDetail(ctrlCell.slotId, ctrlCell.name);
+                            }
+                            onSecondaryActionRequested: {
+                                if (page.shellApi)
+                                    page.shellApi.openBindingEditor(ctrlCell.slotId, "");
+                            }
+                            onMicMuteToggled: App.toggleSlotMicMute(ctrlCell.slotId)
                         }
-                        onPrimaryActionRequested: {
-                            if (!page.shellApi)
-                                return;
-                            if (ctrlCell.bindable && !ctrlCell.bound)
-                                page.shellApi.openBindingEditor(ctrlCell.slotId, "");
-                            else
-                                page.shellApi.openControllerDetail(ctrlCell.slotId, ctrlCell.name);
-                        }
-                        onSecondaryActionRequested: {
-                            if (page.shellApi)
-                                page.shellApi.openBindingEditor(ctrlCell.slotId, "");
-                        }
-                        onMicMuteToggled: App.toggleSlotMicMute(ctrlCell.slotId)
                     }
                 }
             }
         }
 
-        // ── PCs section (2-column GridView of 340x174 unified Satellite + Moonlight cards) ──
+        // ── PCs section (responsive Flow of 340x174 unified Satellite + Moonlight cards) ──
         ColumnLayout {
             Layout.fillWidth: true
             spacing: Tokens.s4
@@ -366,6 +366,7 @@ Kit.Page {
 
             Kit.EmptyCard {
                 visible: page.pcList.length === 0
+                Layout.preferredWidth: Math.min(Tokens.cardWidth, bodyColumn.width)
                 glyph: "satellite"
                 title: qsTr("No PCs paired yet")
                 body: qsTr("Pair a PC running Satellite or Moonlight to send controller input over your network.")
@@ -374,69 +375,72 @@ Kit.Page {
                 onActionRequested: if (page.shellApi) page.shellApi.selectDestination(2)
             }
 
-            GridView {
-                id: pcGrid
+            Flow {
+                id: pcFlow
                 visible: page.pcList.length > 0
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.ceil(count / page.gridColumns) * cellHeight
-                interactive: false
-                clip: false
-                cellWidth: Tokens.cardWidth + Tokens.cardGap
-                cellHeight: Tokens.pcCardHeight + Tokens.cardGap
-                model: page.pcList
+                spacing: Tokens.cardGap
 
-                delegate: Item {
-                    id: pcCell
-                    width: pcGrid.cellWidth
-                    height: pcGrid.cellHeight
+                Repeater {
+                    model: page.pcList
 
-                    required property var modelData
-                    readonly property string pcId: String(modelData.id || "")
-                    readonly property string pcKind: String(modelData.kind || "satellite")
-                    readonly property string pcLabel: String(modelData.label || "")
+                    delegate: Item {
+                        id: pcCell
+                        width: pcCard.width
+                        height: pcCard.height
 
-                    Kit.PcCard {
-                        label: pcCell.pcLabel
-                        kindBadge: pcCell.pcKind === "moonlight" ? qsTr("Moonlight") : qsTr("Satellite")
-                        metaText: String(pcCell.modelData.latencyText || "").length > 0
-                                  ? String(pcCell.modelData.latencyText)
-                                  : String(pcCell.modelData.ip || "")
-                        statusToken: page.pcStatusToken(pcCell.modelData)
-                        statusLabel: page.pcStatusLabel(pcCell.modelData)
-                        noteText: page.pcNoteText(pcCell.modelData)
-                        noteIsWarning: pcCell.modelData.pointerRefused === true
-                                       || String(pcCell.modelData.mouseControlStatus) === "disabledByHost"
-                        ownSlots: Number(pcCell.modelData.ownSlots || 0)
-                        otherSlots: Number(pcCell.modelData.otherSlots || 0)
-                        maxControllers: Number(pcCell.modelData.maxControllers || 16)
-                        showSlotMeter: true
-                        primaryActionLabel: page.pcPrimaryActionLabel(pcCell.modelData)
-                        primaryEmphasized: !pcCell.modelData.liveLink
-                        secondaryActionLabel: pcCell.modelData.liveLink ? qsTr("Disconnect") : qsTr("Open")
+                        required property var modelData
+                        readonly property string pcId: String(modelData.id || "")
+                        readonly property string pcKind: String(modelData.kind || "satellite")
+                        readonly property string pcLabel: String(modelData.label || "")
 
-                        onOpenRequested: {
-                            if (page.shellApi)
-                                page.shellApi.openPcDetail(pcCell.pcId, pcCell.pcLabel);
-                        }
-                        onPrimaryActionRequested: {
-                            if (pcCell.modelData.liveLink) {
+                        Kit.PcCard {
+                            id: pcCard
+                            width: pcFlow.width > 0
+                                   ? Math.min(Tokens.cardWidth, pcFlow.width)
+                                   : Tokens.cardWidth
+                            label: pcCell.pcLabel
+                            kindBadge: pcCell.pcKind === "moonlight" ? qsTr("Moonlight") : qsTr("Satellite")
+                            metaText: String(pcCell.modelData.latencyText || "").length > 0
+                                      ? String(pcCell.modelData.latencyText)
+                                      : String(pcCell.modelData.ip || "")
+                            statusToken: page.pcStatusToken(pcCell.modelData)
+                            statusLabel: page.pcStatusLabel(pcCell.modelData)
+                            noteText: page.pcNoteText(pcCell.modelData)
+                            noteIsWarning: pcCell.modelData.pointerRefused === true
+                                           || String(pcCell.modelData.mouseControlStatus) === "disabledByHost"
+                            ownSlots: Number(pcCell.modelData.ownSlots || 0)
+                            otherSlots: Number(pcCell.modelData.otherSlots || 0)
+                            maxControllers: Number(pcCell.modelData.maxControllers || 16)
+                            showSlotMeter: true
+                            primaryActionLabel: page.pcPrimaryActionLabel(pcCell.modelData)
+                            primaryEmphasized: !pcCell.modelData.liveLink
+                            secondaryActionLabel: pcCell.modelData.liveLink ? qsTr("Disconnect") : qsTr("Open")
+
+                            onOpenRequested: {
                                 if (page.shellApi)
                                     page.shellApi.openPcDetail(pcCell.pcId, pcCell.pcLabel);
-                                return;
                             }
-                            if (pcCell.pcKind === "moonlight")
-                                App.connectMoonlightHost(pcCell.pcId, "");
-                            else
-                                App.reconnectConnection(pcCell.pcId);
-                        }
-                        onSecondaryActionRequested: {
-                            if (pcCell.modelData.liveLink) {
+                            onPrimaryActionRequested: {
+                                if (pcCell.modelData.liveLink) {
+                                    if (page.shellApi)
+                                        page.shellApi.openPcDetail(pcCell.pcId, pcCell.pcLabel);
+                                    return;
+                                }
                                 if (pcCell.pcKind === "moonlight")
-                                    App.disconnectMoonlightHost(pcCell.pcId);
+                                    App.connectMoonlightHost(pcCell.pcId, "");
                                 else
-                                    App.disconnectConnection(pcCell.pcId);
-                            } else if (page.shellApi) {
-                                page.shellApi.openPcDetail(pcCell.pcId, pcCell.pcLabel);
+                                    App.reconnectConnection(pcCell.pcId);
+                            }
+                            onSecondaryActionRequested: {
+                                if (pcCell.modelData.liveLink) {
+                                    if (pcCell.pcKind === "moonlight")
+                                        App.disconnectMoonlightHost(pcCell.pcId);
+                                    else
+                                        App.disconnectConnection(pcCell.pcId);
+                                } else if (page.shellApi) {
+                                    page.shellApi.openPcDetail(pcCell.pcId, pcCell.pcLabel);
+                                }
                             }
                         }
                     }

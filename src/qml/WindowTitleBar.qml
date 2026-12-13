@@ -19,6 +19,7 @@ Item {
     height: Tokens.titleBarHeight
 
     required property var window
+    property bool railAutoCollapsed: false
 
     // Rects are window-local logical px; C++ scales by DPR. The hamburger,
     // minimize and close rects are CLIENT CARVE-OUTS: without them the whole
@@ -77,11 +78,19 @@ Item {
             id: hamburger
             width: Tokens.railCompact
             height: bar.height
+            readonly property bool effectiveCollapsed: bar.railAutoCollapsed || App.railCollapsed
+            enabled: !bar.railAutoCollapsed
+            hoverEnabled: true
+            opacity: hamburger.enabled ? 1.0 : Tokens.disabledOpacity
+
+            Accessible.role: Accessible.Button
+            Accessible.name: hamburger.effectiveCollapsed ? qsTr("Expand navigation")
+                                                          : qsTr("Collapse navigation")
 
             onClicked: App.setRailCollapsed(!App.railCollapsed)
 
             background: Rectangle {
-                color: hamburger.hovered ? Theme.primaryHover : "transparent"
+                color: hamburger.hovered && hamburger.enabled ? Theme.primaryHover : "transparent"
             }
             // Canvas 2D parses a stringified colour as #RRGGBBAA, so only an
             // OPAQUE Theme role may be handed to it this way — every role used
@@ -114,8 +123,8 @@ Item {
                 id: hamburgerTip
                 visible: hamburger.hovered
                 delay: 800
-                text: App.railCollapsed ? qsTr("Expand navigation")
-                                        : qsTr("Collapse navigation")
+                text: hamburger.effectiveCollapsed ? qsTr("Expand navigation")
+                                                   : qsTr("Collapse navigation")
                 y: hamburger.height + Tokens.s2
             }
         }
@@ -136,6 +145,7 @@ Item {
                 color: Theme.onSurface
                 font.pixelSize: Tokens.textSummary
                 font.weight: Font.DemiBold
+                elide: Text.ElideRight
                 anchors.verticalCenter: parent.verticalCenter
             }
         }

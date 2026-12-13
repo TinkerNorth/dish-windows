@@ -30,7 +30,7 @@ Kit.Page {
     readonly property real triggerRange: 255
     readonly property int percentMax: 30
 
-    readonly property int bodyWidth: 640
+    readonly property int bodyWidth: Tokens.contentMaxReading
 
     function toPercent(raw, range) { return Math.round(raw / range * 100); }
     function fromPercent(pct, range) { return Math.round(pct / 100 * range); }
@@ -85,7 +85,8 @@ Kit.Page {
     }
 
     ColumnLayout {
-        width: Math.min(deadzonePage.bodyWidth, parent ? parent.width : 0)
+        id: deadzoneBody
+        width: Math.min(deadzonePage.bodyWidth, parent ? parent.width : deadzonePage.bodyWidth)
         spacing: Tokens.s6
 
         Kit.EmptyState {
@@ -115,12 +116,15 @@ Kit.Page {
                 contentItem: ColumnLayout {
                     spacing: Tokens.s3
 
-                    RowLayout {
+                    GridLayout {
                         Layout.fillWidth: true
-                        spacing: Tokens.s5
+                        columns: deviceCard.availableWidth < Math.round(460 * Tokens.textScale) ? 1 : 2
+                        columnSpacing: Tokens.s5
+                        rowSpacing: Tokens.s2
 
                         Label {
                             Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                             text: deviceCard.modelData.name.length > 0
                                   ? deviceCard.modelData.name : deviceCard.deviceId
                             color: Theme.onSurface
@@ -128,18 +132,25 @@ Kit.Page {
                             font.weight: Font.DemiBold
                             elide: Text.ElideRight
                         }
-                        Kit.CapabilityChip {
-                            tone: deviceCard.hasGyro ? Kit.CapabilityChip.Present
-                                                     : Kit.CapabilityChip.Absent
-                            text: deviceCard.hasGyro ? qsTr("Gyro") : qsTr("No gyro")
-                        }
-                        // The repository's own default is a zero flat on both axes.
-                        Kit.DishButton {
-                            size: Kit.DishButton.Small
-                            text: qsTr("Reset")
-                            Accessible.name: qsTr("Reset dead zones for %1")
-                                             .arg(deviceCard.modelData.name)
-                            onClicked: deadzonePage.commit(deviceCard.deviceId, 0, 0)
+
+                        Flow {
+                            Layout.fillWidth: deviceCard.availableWidth < Math.round(460 * Tokens.textScale)
+                            Layout.alignment: Qt.AlignVCenter
+                            spacing: Tokens.s4
+
+                            Kit.CapabilityChip {
+                                tone: deviceCard.hasGyro ? Kit.CapabilityChip.Present
+                                                         : Kit.CapabilityChip.Absent
+                                text: deviceCard.hasGyro ? qsTr("Gyro") : qsTr("No gyro")
+                            }
+                            // The repository's own default is a zero flat on both axes.
+                            Kit.DishButton {
+                                size: Kit.DishButton.Small
+                                text: qsTr("Reset")
+                                Accessible.name: qsTr("Reset dead zones for %1")
+                                                 .arg(deviceCard.modelData.name)
+                                onClicked: deadzonePage.commit(deviceCard.deviceId, 0, 0)
+                            }
                         }
                     }
 
@@ -147,15 +158,19 @@ Kit.Page {
                         id: tuningGrid
                         Layout.fillWidth: true
                         Layout.topMargin: Tokens.s3
-                        columns: 2
+                        readonly property bool twoColumns:
+                            deadzoneBody.width >= Math.round(600 * Math.min(Tokens.textScale, 1.5))
+                        columns: tuningGrid.twoColumns ? 2 : 1
                         columnSpacing: Tokens.s10
+                        rowSpacing: Tokens.s5
 
                         // Layouts split surplus from the PREFERRED widths, so
                         // without an equal preference the column boundary would
                         // follow the label lengths, then twitch as the live %
                         // readout changes width.
-                        readonly property int cellWidth:
-                            (deadzonePage.bodyWidth - 2 * Tokens.s7 - Tokens.s10) / 2
+                        readonly property int cellWidth: tuningGrid.twoColumns
+                            ? Math.max(180, Math.floor((deviceCard.availableWidth - tuningGrid.columnSpacing) / 2))
+                            : -1
 
                         Kit.SliderRow {
                             Layout.fillWidth: true

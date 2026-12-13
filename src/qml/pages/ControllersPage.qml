@@ -61,7 +61,8 @@ Kit.Page {
     ColumnLayout {
         id: bodyColumn
         visible: App.slotCount > 0
-        width: parent.width
+        // D-080 Law 5: single-column ListView rows cap at contentMaxReading (680 px).
+        width: Math.min(Tokens.contentMaxReading, parent ? parent.width : Tokens.contentMaxReading)
         spacing: Tokens.s5
 
         // Eligible USB Direct HID pads and wireless receivers (D-67, D-70).
@@ -204,43 +205,55 @@ Kit.Page {
                         Layout.fillWidth: true
                     }
 
-                    RowLayout {
+                    GridLayout {
                         visible: !card.registering
                         Layout.fillWidth: true
-                        spacing: Tokens.s4
+                        columns: card.availableWidth < Math.round(580 * Tokens.textScale) ? 1 : 2
+                        columnSpacing: Tokens.s4
+                        rowSpacing: Tokens.s2
 
-                        Kit.StatusDot {
-                            token: card.dotColor
-                            Layout.alignment: Qt.AlignVCenter
-                        }
-                        Label {
-                            text: card.name
-                            color: Theme.onSurface
-                            font.pixelSize: Tokens.textBase
-                            font.weight: Font.DemiBold
-                            elide: Text.ElideRight
+                        RowLayout {
                             Layout.fillWidth: true
-                            Layout.alignment: Qt.AlignVCenter
-                        }
-                        Kit.LiveStat {
-                            live: card.live
-                            text: page.metaText(card)
-                            Layout.alignment: Qt.AlignVCenter
+                            spacing: Tokens.s4
+
+                            Kit.StatusDot {
+                                token: card.dotColor
+                                Layout.alignment: Qt.AlignVCenter
+                            }
+                            Label {
+                                text: card.name
+                                color: Theme.onSurface
+                                font.pixelSize: Tokens.textBase
+                                font.weight: Font.DemiBold
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                Layout.alignment: Qt.AlignVCenter
+                            }
                         }
 
-                        Kit.DishButton {
-                            visible: card.bound
-                            text: qsTr("Bound · %1 ›").arg(card.boundLabel)
-                            variant: Kit.DishButton.Outline
-                            size: Kit.DishButton.Small
+                        Flow {
+                            Layout.fillWidth: card.availableWidth < Math.round(580 * Tokens.textScale)
                             Layout.alignment: Qt.AlignVCenter
-                            onClicked: page.openBindingEditor(card.slotId)
-                        }
-                        // A card that carries no binding (a receiver's) is neither.
-                        Kit.LiveStat {
-                            visible: !card.bound && card.bindable
-                            text: qsTr("not bound")
-                            Layout.alignment: Qt.AlignVCenter
+                            spacing: Tokens.s4
+
+                            Kit.LiveStat {
+                                live: card.live
+                                text: page.metaText(card)
+                            }
+
+                            Kit.DishButton {
+                                visible: card.bound
+                                text: qsTr("Bound · %1 ›").arg(card.boundLabel)
+                                variant: Kit.DishButton.Outline
+                                size: Kit.DishButton.Small
+                                onClicked: page.openBindingEditor(card.slotId)
+                            }
+                            // A card that carries no binding (a receiver's) is neither.
+                            Kit.LiveStat {
+                                visible: !card.bound && card.bindable
+                                text: qsTr("not bound")
+                            }
                         }
                     }
 
@@ -307,54 +320,63 @@ Kit.Page {
                         }
                     }
 
-                    RowLayout {
+                    GridLayout {
                         visible: !card.registering
                         Layout.fillWidth: true
-                        spacing: Tokens.s4
+                        columns: card.availableWidth < Math.round(640 * Tokens.textScale) ? 1 : 2
+                        columnSpacing: Tokens.s4
+                        rowSpacing: Tokens.s3
 
-                        Kit.DishButton {
-                            text: qsTr("Open")
-                            variant: Kit.DishButton.Outline
-                            onClicked: page.openControllerDetail(card.slotId, card.name)
-                        }
-                        Kit.DishButton {
-                            text: qsTr("Dead zones…")
-                            variant: Kit.DishButton.Outline
-                            onClicked: page.openDeadzones()
-                        }
-                        // Raw-DirectInput pads only: slotRemap() returns {} for
-                        // anything SDL already maps.
-                        Kit.DishButton {
-                            visible: card.remappable
-                            text: qsTr("Remap…")
-                            variant: Kit.DishButton.Outline
-                            onClicked: page.openRemap(card.slotId, card.name)
-                        }
+                        Flow {
+                            Layout.fillWidth: true
+                            Layout.alignment: Qt.AlignVCenter
+                            spacing: Tokens.s4
 
-                        Item { Layout.fillWidth: true }
+                            Kit.DishButton {
+                                text: qsTr("Open")
+                                variant: Kit.DishButton.Outline
+                                onClicked: page.openControllerDetail(card.slotId, card.name)
+                            }
+                            Kit.DishButton {
+                                text: qsTr("Dead zones…")
+                                variant: Kit.DishButton.Outline
+                                onClicked: page.openDeadzones()
+                            }
+                            // Raw-DirectInput pads only: slotRemap() returns {} for
+                            // anything SDL already maps.
+                            Kit.DishButton {
+                                visible: card.remappable
+                                text: qsTr("Remap…")
+                                variant: Kit.DishButton.Outline
+                                onClicked: page.openRemap(card.slotId, card.name)
+                            }
+                        }
 
                         // Hidden entirely, never disabled, for a pad the raw-HID
                         // path cannot claim (a Bluetooth pad never can).
-                        Kit.Eyebrow {
+                        Flow {
                             visible: card.pathSupported
-                            mutedTone: true
-                            text: qsTr("Input path")
+                            Layout.fillWidth: card.availableWidth < Math.round(640 * Tokens.textScale)
                             Layout.alignment: Qt.AlignVCenter
-                        }
-                        // Two segments only: `auto` is a setSlotPath INPUT and
-                        // never appears in desiredPath, so it is never offered.
-                        Kit.SegmentedControl {
-                            visible: card.pathSupported
-                            small: true
-                            busy: card.claimInProgress
-                            options: [qsTr("Standard"), qsTr("Direct")]
-                            value: card.desiredPath === "direct" ? qsTr("Direct")
-                                                                 : qsTr("Standard")
-                            Layout.alignment: Qt.AlignVCenter
-                            onPicked: function(option) {
-                                App.setSlotPath(card.slotId,
-                                                option === qsTr("Direct") ? "direct"
-                                                                          : "standard");
+                            spacing: Tokens.s4
+
+                            Kit.Eyebrow {
+                                mutedTone: true
+                                text: qsTr("Input path")
+                            }
+                            // Two segments only: `auto` is a setSlotPath INPUT and
+                            // never appears in desiredPath, so it is never offered.
+                            Kit.SegmentedControl {
+                                small: true
+                                busy: card.claimInProgress
+                                options: [qsTr("Standard"), qsTr("Direct")]
+                                value: card.desiredPath === "direct" ? qsTr("Direct")
+                                                                     : qsTr("Standard")
+                                onPicked: function(option) {
+                                    App.setSlotPath(card.slotId,
+                                                    option === qsTr("Direct") ? "direct"
+                                                                              : "standard");
+                                }
                             }
                         }
                     }
@@ -397,16 +419,15 @@ Kit.Page {
 
     // Pinned outside the scroller so it holds while the slot list moves.
     footer: Item {
-        implicitHeight: telemetryRow.implicitHeight + Tokens.s8
+        implicitHeight: telemetryFlow.implicitHeight + Tokens.s8
 
-        RowLayout {
-            id: telemetryRow
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.leftMargin: Tokens.pagePadding
-            anchors.rightMargin: Tokens.pagePadding
-            spacing: Tokens.s9
+        Flow {
+            id: telemetryFlow
+            x: Tokens.pagePadding
+            y: Tokens.s0
+            width: Math.min(Tokens.contentMaxReading,
+                            Math.max(0, (parent ? parent.width : 0) - 2 * Tokens.pagePadding))
+            spacing: Tokens.s6
 
             Kit.LiveStat {
                 text: qsTr("%n connected", "", App.slotCount)
@@ -416,7 +437,6 @@ Kit.Page {
                 text: qsTr("events/s %1   sends/s %2")
                           .arg(App.eventsPerSec).arg(App.sendsPerSec)
             }
-            Item { Layout.fillWidth: true }
             Kit.LiveStat {
                 text: qsTr("total %1").arg(App.totalSent)
             }

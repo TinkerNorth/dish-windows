@@ -32,11 +32,22 @@ Popup {
     signal accepted()
     signal rejected()
 
+    readonly property real maxDialogWidth: Overlay.overlay && Overlay.overlay.width > 0
+        ? Math.min(Tokens.sheetMaxWidth, Math.max(240, Overlay.overlay.width - Tokens.s16))
+        : Math.min(Tokens.sheetMaxWidth, dialog.preferredWidth)
+    readonly property real maxDialogHeight: Overlay.overlay && Overlay.overlay.height > 0
+        ? Math.max(200, Overlay.overlay.height - Tokens.s24)
+        : 600
+    readonly property bool hasFooterButtons:
+        dialog.rejectText.length > 0 || dialog.acceptText.length > 0
+
     modal: true
     dim: true
     anchors.centerIn: Overlay.overlay
-    width: Math.min(preferredWidth, (parent ? parent.width : preferredWidth) - 48)
-    padding: 0
+    width: Math.min(Math.round(dialog.preferredWidth * Math.min(Tokens.textScale, 1.35)),
+                    dialog.maxDialogWidth)
+    height: Math.min(dialogLayout.implicitHeight, dialog.maxDialogHeight)
+    padding: Tokens.s0
     closePolicy: Popup.CloseOnEscape
 
     // Palette-derived, so a theme flip re-tints the scrim too.
@@ -52,6 +63,7 @@ Popup {
     }
 
     contentItem: ColumnLayout {
+        id: dialogLayout
         spacing: Tokens.s6
 
         Eyebrow {
@@ -77,15 +89,30 @@ Popup {
             Layout.rightMargin: Tokens.s9
         }
 
-        ColumnLayout {
-            id: bodyColumn
-            spacing: Tokens.s6
+        ScrollView {
+            id: bodyScroll
+            clip: true
+            contentWidth: availableWidth
+            focusPolicy: Qt.NoFocus
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            ScrollBar.vertical.policy: ScrollBar.AsNeeded
             Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.minimumHeight: 0
+            Layout.preferredHeight: bodyColumn.implicitHeight
             Layout.leftMargin: Tokens.s9
             Layout.rightMargin: Tokens.s9
+            Layout.bottomMargin: dialog.hasFooterButtons ? Tokens.s0 : Tokens.s9
+
+            ColumnLayout {
+                id: bodyColumn
+                width: bodyScroll.availableWidth
+                spacing: Tokens.s6
+            }
         }
 
         RowLayout {
+            visible: dialog.hasFooterButtons
             spacing: Tokens.s4
             Layout.alignment: Qt.AlignRight
             Layout.bottomMargin: Tokens.s9

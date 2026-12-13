@@ -118,7 +118,7 @@ Kit.Page {
     }
 
     ColumnLayout {
-        width: parent ? parent.width : implicitWidth
+        width: Math.min(Tokens.contentMaxReading, parent ? parent.width : Tokens.contentMaxReading)
         spacing: Tokens.s8
 
         Label {
@@ -265,7 +265,7 @@ Kit.Page {
                 wrapMode: Text.WordWrap
             }
 
-            RowLayout {
+            Flow {
                 Layout.fillWidth: true
                 spacing: Tokens.s6
 
@@ -281,7 +281,6 @@ Kit.Page {
                     enabled: App.reportReady
                     onClicked: page.togglePreview()
                 }
-                Item { Layout.fillWidth: true }
             }
 
             Kit.Card {

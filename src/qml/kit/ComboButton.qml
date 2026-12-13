@@ -94,12 +94,38 @@ AbstractButton {
         }
     }
 
+    TextMetrics {
+        id: longestOptionMetrics
+        font.family: Tokens.sansFamily
+        font.pixelSize: Tokens.textSummary
+        text: {
+            let best = control.value || "";
+            const opts = control.options || [];
+            for (let i = 0; i < opts.length; ++i) {
+                const s = String(opts[i] || "");
+                if (s.length > best.length)
+                    best = s;
+            }
+            return best;
+        }
+    }
+
     Menu {
         id: menu
         y: control.height + Tokens.s1
+        margins: Tokens.s4
+
+        readonly property real maxMenuWidth: Overlay.overlay && Overlay.overlay.width > 0
+            ? Math.max(180, Overlay.overlay.width - Tokens.s8)
+            : Tokens.sheetMaxWidth
 
         background: Rectangle {
-            implicitWidth: Math.max(control.width, 140)
+            implicitWidth: Math.min(
+                Math.max(control.width,
+                         Math.round(140 * Tokens.textScale),
+                         Math.ceil(longestOptionMetrics.advanceWidth) + Tokens.s12
+                         + menu.leftPadding + menu.rightPadding),
+                menu.maxMenuWidth)
             color: Theme.surface
             border.width: 1
             border.color: Theme.outline
@@ -120,6 +146,7 @@ AbstractButton {
                     text: item.modelData
                     font.pixelSize: Tokens.textSummary
                     color: item.modelData === control.value ? Theme.primary : Theme.onSurface
+                    elide: Text.ElideRight
                     verticalAlignment: Text.AlignVCenter
                 }
                 background: Rectangle {

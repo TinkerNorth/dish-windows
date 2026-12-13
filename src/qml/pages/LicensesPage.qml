@@ -24,7 +24,7 @@ Kit.Page {
     // Read once: the manifest is a static resource, so there is nothing to notify on.
     readonly property var entries: App.licenses()
 
-    readonly property int bodyWidth: 640
+    readonly property int bodyWidth: Tokens.contentMaxReading
 
     // `·` is the app's one separator outside the contract's "<ip> • UDP <port>".
     function metaLine(entry) {

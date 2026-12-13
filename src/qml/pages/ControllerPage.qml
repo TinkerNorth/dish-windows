@@ -85,7 +85,8 @@ Kit.Page {
     }
 
     ColumnLayout {
-        width: parent ? parent.width : implicitWidth
+        id: bodyColumn
+        width: Math.min(Tokens.contentMaxReading, parent ? parent.width : Tokens.contentMaxReading)
         spacing: Tokens.sectionGap
 
         // ── Hardware & Input Path ───────────────────────────────────────────
@@ -94,37 +95,47 @@ Kit.Page {
             contentItem: ColumnLayout {
                 spacing: Tokens.s4
 
-                RowLayout {
+                GridLayout {
                     Layout.fillWidth: true
-                    spacing: Tokens.s4
+                    columns: bodyColumn.width < Math.round(520 * Tokens.textScale) ? 1 : 2
+                    columnSpacing: Tokens.s4
+                    rowSpacing: Tokens.s3
 
-                    Kit.BrandGlyph {
-                        glyph: "pad"
-                        Layout.preferredWidth: Tokens.glyphLg
-                        Layout.preferredHeight: Tokens.glyphLg
-                    }
-
-                    ColumnLayout {
-                        spacing: Tokens.s1
+                    RowLayout {
                         Layout.fillWidth: true
+                        spacing: Tokens.s4
 
-                        Label {
-                            text: page.controllerName
-                            font.pixelSize: Tokens.textHeading
-                            font.weight: Font.DemiBold
-                            color: Theme.onSurface
+                        Kit.BrandGlyph {
+                            glyph: "pad"
+                            Layout.preferredWidth: Tokens.glyphLg
+                            Layout.preferredHeight: Tokens.glyphLg
                         }
 
-                        RowLayout {
-                            spacing: Tokens.s3
+                        ColumnLayout {
+                            spacing: Tokens.s1
+                            Layout.fillWidth: true
+
                             Label {
-                                text: page.headerSub
-                                font.pixelSize: Tokens.textDetail
-                                color: Theme.mutedStrong
+                                text: page.controllerName
+                                font.pixelSize: Tokens.textHeading
+                                font.weight: Font.DemiBold
+                                color: Theme.onSurface
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
                             }
-                            Kit.BatteryIndicator {
-                                level: Number(page.detail.batteryLevel !== undefined ? page.detail.batteryLevel : 255)
-                                status: Number(page.detail.batteryStatus || 0)
+
+                            Flow {
+                                Layout.fillWidth: true
+                                spacing: Tokens.s3
+                                Label {
+                                    text: page.headerSub
+                                    font.pixelSize: Tokens.textDetail
+                                    color: Theme.mutedStrong
+                                }
+                                Kit.BatteryIndicator {
+                                    level: Number(page.detail.batteryLevel !== undefined ? page.detail.batteryLevel : 255)
+                                    status: Number(page.detail.batteryStatus || 0)
+                                }
                             }
                         }
                     }
@@ -132,6 +143,7 @@ Kit.Page {
                     Kit.SegmentedControl {
                         visible: Boolean(page.detail.pathSupported) && !Boolean(page.detail.bluetooth)
                         small: true
+                        Layout.alignment: Qt.AlignVCenter
                         options: [qsTr("Standard"), qsTr("Direct")]
                         value: String(page.detail.desiredPath) === "direct" ? qsTr("Direct") : qsTr("Standard")
                         onPicked: function (option) {
@@ -153,8 +165,10 @@ Kit.Page {
 
             Kit.Card {
                 Layout.fillWidth: true
-                contentItem: RowLayout {
-                    spacing: Tokens.s4
+                contentItem: GridLayout {
+                    columns: bodyColumn.width < Math.round(540 * Tokens.textScale) ? 1 : 2
+                    columnSpacing: Tokens.s4
+                    rowSpacing: Tokens.s3
 
                     ColumnLayout {
                         spacing: Tokens.s1
@@ -167,6 +181,8 @@ Kit.Page {
                             font.pixelSize: Tokens.textBody
                             font.weight: Font.DemiBold
                             color: Theme.onSurface
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
                         }
                         Label {
                             text: page.isBound && String(page.detail.emulateName || "").length > 0
@@ -174,31 +190,39 @@ Kit.Page {
                                   : qsTr("Choose a PC and emulated controller type.")
                             font.pixelSize: Tokens.textDetail
                             color: Theme.mutedStrong
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
                         }
                     }
 
-                    Kit.DishButton {
-                        text: page.isBound ? qsTr("Configure binding") : qsTr("Bind…")
-                        variant: Kit.DishButton.Primary
-                        size: Kit.DishButton.Small
-                        onClicked: {
-                            if (page.shellApi) {
-                                page.shellApi.openBindingEditor(page.slotId,
-                                                                String(page.detail.boundConnectionId || ""));
+                    Flow {
+                        Layout.fillWidth: bodyColumn.width < Math.round(540 * Tokens.textScale)
+                        Layout.alignment: Qt.AlignVCenter
+                        spacing: Tokens.s3
+
+                        Kit.DishButton {
+                            text: page.isBound ? qsTr("Configure binding") : qsTr("Bind…")
+                            variant: Kit.DishButton.Primary
+                            size: Kit.DishButton.Small
+                            onClicked: {
+                                if (page.shellApi) {
+                                    page.shellApi.openBindingEditor(page.slotId,
+                                                                    String(page.detail.boundConnectionId || ""));
+                                }
                             }
                         }
-                    }
 
-                    Kit.DishButton {
-                        visible: page.isBound
-                        text: qsTr("Unbind")
-                        variant: Kit.DishButton.Destructive
-                        size: Kit.DishButton.Small
-                        onClicked: {
-                            if (page.isLive)
-                                unbindConfirm.open();
-                            else
-                                page.doUnbindNow();
+                        Kit.DishButton {
+                            visible: page.isBound
+                            text: qsTr("Unbind")
+                            variant: Kit.DishButton.Destructive
+                            size: Kit.DishButton.Small
+                            onClicked: {
+                                if (page.isLive)
+                                    unbindConfirm.open();
+                                else
+                                    page.doUnbindNow();
+                            }
                         }
                     }
                 }

@@ -15,7 +15,18 @@ import "kit" as Kit
 Popup {
     id: popover
 
-    width: 320
+    readonly property real maxPopoverWidth: Overlay.overlay && Overlay.overlay.width > 0
+        ? Math.min(Tokens.sheetMaxWidth, Math.max(240, Overlay.overlay.width - Tokens.s8))
+        : Tokens.sheetMaxWidth
+    readonly property real maxPopoverHeight: Overlay.overlay && Overlay.overlay.height > 0
+        ? Math.max(180, Overlay.overlay.height - Tokens.s16)
+        : 480
+
+    width: Math.min(Math.round(Tokens.desktopCardWidth * Math.min(Tokens.textScale, 1.5)),
+                    popover.maxPopoverWidth)
+    height: Math.min(popoverLayout.implicitHeight + popover.topPadding + popover.bottomPadding,
+                     popover.maxPopoverHeight)
+    margins: Tokens.s4
     padding: Tokens.s7
 
     modal: false
@@ -35,6 +46,7 @@ Popup {
     }
 
     contentItem: ColumnLayout {
+        id: popoverLayout
         spacing: Tokens.s4
 
         Label {
@@ -48,124 +60,143 @@ Popup {
             wrapMode: Text.WordWrap
         }
 
-        // The offer's facts: version and weight, in the mono voice the app uses
-        // for every machine reading.
-        Label {
+        ScrollView {
+            id: bodyScroll
+            clip: true
+            contentWidth: availableWidth
+            focusPolicy: Qt.NoFocus
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            ScrollBar.vertical.policy: ScrollBar.AsNeeded
             Layout.fillWidth: true
-            visible: !popover.ready && !popover.busy
-            text: qsTr("Dish %1 · %2").arg(App.updateVersion).arg(App.updateTotalText)
-            color: Theme.muted
-            font.family: Tokens.monoFamily
-            font.pixelSize: Tokens.textDetail
-        }
+            Layout.fillHeight: true
+            Layout.minimumHeight: 0
+            Layout.preferredHeight: bodyColumn.implicitHeight
 
-        Label {
-            Layout.fillWidth: true
-            visible: popover.ready
-            text: qsTr("Dish %1 is ready. Restart now, or it will be installed the next time Dish starts.")
-                  .arg(App.updateVersion)
-            color: Theme.muted
-            font.pixelSize: Tokens.textSummary
-            wrapMode: Text.WordWrap
-        }
+            ColumnLayout {
+                id: bodyColumn
+                width: bodyScroll.availableWidth
+                spacing: Tokens.s4
 
-        Label {
-            Layout.fillWidth: true
-            visible: !popover.ready && !popover.busy && App.updatePortable
-            text: qsTr("You're running the portable version. Get the new zip from the releases page.")
-            color: Theme.muted
-            font.pixelSize: Tokens.textSummary
-            wrapMode: Text.WordWrap
-        }
-
-        Label {
-            Layout.fillWidth: true
-            visible: !popover.ready && !popover.busy && !App.updatePortable
-                     && App.updateMeteredDeferred
-            text: qsTr("Waiting for an unmetered connection.")
-            color: Theme.muted
-            font.pixelSize: Tokens.textSummary
-            wrapMode: Text.WordWrap
-        }
-
-        // D-79: show the unsupported-version warning during BOTH `available`
-        // (e.g. portable zip or auto-download off) AND `ready`.
-        Kit.Callout {
-            Layout.fillWidth: true
-            visible: (App.updatePhase === "available" || popover.ready) && App.updateRequired
-            tone: Kit.Callout.Warning
-            text: qsTr("This version is no longer supported.")
-        }
-
-        Kit.DishProgressBar {
-            Layout.fillWidth: true
-            visible: popover.busy
-            indeterminate: App.updateProgress < 0
-            value: App.updateProgress
-        }
-
-        Label {
-            Layout.fillWidth: true
-            visible: popover.busy
-            text: qsTr("%1 of %2").arg(App.updateReceivedText).arg(App.updateTotalText)
-            color: Theme.muted
-            font.family: Tokens.monoFamily
-            font.pixelSize: Tokens.textDetail
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.topMargin: Tokens.s2
-            spacing: Tokens.s4
-
-            Kit.KitButton {
-                visible: popover.ready
-                text: qsTr("Restart now")
-                onClicked: {
-                    popover.close();
-                    App.restartToApplyUpdate();
+                // The offer's facts: version and weight, in the mono voice the app uses
+                // for every machine reading.
+                Label {
+                    Layout.fillWidth: true
+                    visible: !popover.ready && !popover.busy
+                    text: qsTr("Dish %1 · %2").arg(App.updateVersion).arg(App.updateTotalText)
+                    color: Theme.muted
+                    font.family: Tokens.monoFamily
+                    font.pixelSize: Tokens.textDetail
+                    wrapMode: Text.WordWrap
                 }
-            }
-            Kit.OutlineButton {
-                visible: popover.ready
-                text: qsTr("Later")
-                onClicked: popover.close()
-            }
 
-            // Portable copies never download: the releases page is the whole
-            // update path for them.
-            Kit.KitButton {
-                visible: !popover.ready && !popover.busy && App.updatePortable
-                text: qsTr("Open download page")
-                onClicked: {
-                    popover.close();
-                    App.openReleaseNotes();
+                Label {
+                    Layout.fillWidth: true
+                    visible: popover.ready
+                    text: qsTr("Dish %1 is ready. Restart now, or it will be installed the next time Dish starts.")
+                          .arg(App.updateVersion)
+                    color: Theme.muted
+                    font.pixelSize: Tokens.textSummary
+                    wrapMode: Text.WordWrap
                 }
-            }
-            Kit.KitButton {
-                visible: !popover.ready && !popover.busy && !App.updatePortable
-                text: qsTr("Download")
-                onClicked: App.downloadUpdateNow()
-            }
 
-            Kit.OutlineButton {
-                visible: !popover.busy
-                text: qsTr("Release notes")
-                onClicked: App.openReleaseNotes()
-            }
+                Label {
+                    Layout.fillWidth: true
+                    visible: !popover.ready && !popover.busy && App.updatePortable
+                    text: qsTr("You're running the portable version. Get the new zip from the releases page.")
+                    color: Theme.muted
+                    font.pixelSize: Tokens.textSummary
+                    wrapMode: Text.WordWrap
+                }
 
-            Item { Layout.fillWidth: true }
-        }
+                Label {
+                    Layout.fillWidth: true
+                    visible: !popover.ready && !popover.busy && !App.updatePortable
+                             && App.updateMeteredDeferred
+                    text: qsTr("Waiting for an unmetered connection.")
+                    color: Theme.muted
+                    font.pixelSize: Tokens.textSummary
+                    wrapMode: Text.WordWrap
+                }
 
-        // Hidden while the update is required: there is nothing to skip to.
-        Kit.OutlineButton {
-            Layout.alignment: Qt.AlignLeft
-            visible: !popover.ready && !popover.busy && !App.updateRequired
-            size: Kit.DishButton.Small
-            text: qsTr("Skip this version")
-            onClicked: {
-                popover.close();
-                App.skipUpdate();
+                // D-79: show the unsupported-version warning during BOTH `available`
+                // (e.g. portable zip or auto-download off) AND `ready`.
+                Kit.Callout {
+                    Layout.fillWidth: true
+                    visible: (App.updatePhase === "available" || popover.ready) && App.updateRequired
+                    tone: Kit.Callout.Warning
+                    text: qsTr("This version is no longer supported.")
+                }
+
+                Kit.DishProgressBar {
+                    Layout.fillWidth: true
+                    visible: popover.busy
+                    indeterminate: App.updateProgress < 0
+                    value: App.updateProgress
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    visible: popover.busy
+                    text: qsTr("%1 of %2").arg(App.updateReceivedText).arg(App.updateTotalText)
+                    color: Theme.muted
+                    font.family: Tokens.monoFamily
+                    font.pixelSize: Tokens.textDetail
+                    wrapMode: Text.WordWrap
+                }
+
+                Flow {
+                    Layout.fillWidth: true
+                    Layout.topMargin: Tokens.s2
+                    spacing: Tokens.s4
+
+                    Kit.KitButton {
+                        visible: popover.ready
+                        text: qsTr("Restart now")
+                        onClicked: {
+                            popover.close();
+                            App.restartToApplyUpdate();
+                        }
+                    }
+                    Kit.OutlineButton {
+                        visible: popover.ready
+                        text: qsTr("Later")
+                        onClicked: popover.close()
+                    }
+
+                    // Portable copies never download: the releases page is the whole
+                    // update path for them.
+                    Kit.KitButton {
+                        visible: !popover.ready && !popover.busy && App.updatePortable
+                        text: qsTr("Open download page")
+                        onClicked: {
+                            popover.close();
+                            App.openReleaseNotes();
+                        }
+                    }
+                    Kit.KitButton {
+                        visible: !popover.ready && !popover.busy && !App.updatePortable
+                        text: qsTr("Download")
+                        onClicked: App.downloadUpdateNow()
+                    }
+
+                    Kit.OutlineButton {
+                        visible: !popover.busy
+                        text: qsTr("Release notes")
+                        onClicked: App.openReleaseNotes()
+                    }
+                }
+
+                // Hidden while the update is required: there is nothing to skip to.
+                Kit.OutlineButton {
+                    Layout.alignment: Qt.AlignLeft
+                    visible: !popover.ready && !popover.busy && !App.updateRequired
+                    size: Kit.DishButton.Small
+                    text: qsTr("Skip this version")
+                    onClicked: {
+                        popover.close();
+                        App.skipUpdate();
+                    }
+                }
             }
         }
     }

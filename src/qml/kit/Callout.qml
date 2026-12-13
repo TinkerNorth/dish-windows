@@ -41,32 +41,37 @@ Face.ControlFace {
     Accessible.role: Accessible.StaticText
     Accessible.name: callout.text
 
-    contentItem: RowLayout {
-        spacing: Tokens.s5
+    contentItem: ColumnLayout {
+        spacing: Tokens.s3
 
-        BrandGlyph {
-            glyph: callout.glyph
-            visible: callout.glyph.length > 0
-            Layout.preferredWidth: Tokens.glyphSm
-            Layout.preferredHeight: Tokens.glyphSm
-            Layout.alignment: Qt.AlignTop
-        }
-
-        Text {
-            text: callout.text
-            color: Theme.contrastThemeActive ? Theme.onSurface : callout.toneColor
-            font.pixelSize: Tokens.textDetail
-            lineHeight: 1.5
-            wrapMode: Text.WordWrap
+        RowLayout {
             Layout.fillWidth: true
-            Layout.alignment: Qt.AlignVCenter
+            spacing: Tokens.s5
+
+            BrandGlyph {
+                glyph: callout.glyph
+                visible: callout.glyph.length > 0
+                Layout.preferredWidth: Tokens.glyphSm
+                Layout.preferredHeight: Tokens.glyphSm
+                Layout.alignment: Qt.AlignTop
+            }
+
+            Text {
+                text: callout.text
+                color: Theme.contrastThemeActive ? Theme.onSurface : callout.toneColor
+                font.pixelSize: Tokens.textDetail
+                lineHeight: 1.5
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+                Layout.alignment: Qt.AlignVCenter
+            }
         }
 
-        Row {
+        Flow {
             id: actionRow
+            Layout.fillWidth: true
             spacing: Tokens.s4
-            visible: actionRow.implicitWidth > 0
-            Layout.alignment: Qt.AlignVCenter
+            visible: actionRow.implicitHeight > 0
         }
     }
 }

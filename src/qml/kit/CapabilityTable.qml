@@ -22,15 +22,17 @@ Item {
     property bool showHeader: true
     property bool compact: false
 
-    readonly property int layerColumnWidth: 40
-    readonly property int verdictColumnWidth: 66
-    // A 292px panel cannot carry the name, four 40px layer columns and the
-    // verdict on one line — the names elide to three letters. So the full form
-    // stacks the layers under the name; only the compact table, where the
-    // shared header is the point, keeps aligned columns.
+    readonly property int layerColumnWidth: Math.round(44 * Tokens.textScale)
+    readonly property int verdictColumnWidth: Math.round(92 * Tokens.textScale)
+    // A 292px panel (or a scaled compact table that can no longer fit four
+    // layer columns beside the name and verdict) stacks the layers under the
+    // name so nothing collides or elides to three letters.
     readonly property bool stacked: !table.compact
+        || (table.width > 0
+            && table.width < Math.round(120 * Tokens.textScale)
+                             + 4 * table.layerColumnWidth + table.verdictColumnWidth)
 
-    implicitWidth: 60 + 4 * table.layerColumnWidth + table.verdictColumnWidth
+    implicitWidth: Math.round(60 * Tokens.textScale) + 4 * table.layerColumnWidth + table.verdictColumnWidth
     implicitHeight: column.implicitHeight
 
     // "Off" means the user turned it off and nothing else — a pad with no gyro
@@ -238,7 +240,7 @@ Item {
                             id: verdictLabel
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
-                            width: table.verdictColumnWidth
+                            width: Math.min(table.verdictColumnWidth, Math.floor(topLine.width * 0.45))
                             horizontalAlignment: Text.AlignRight
                             elide: Text.ElideRight
                             text: table.verdictText(capRow.verdict)
@@ -248,9 +250,10 @@ Item {
                         }
                     }
 
-                    Row {
+                    Flow {
                         id: stackedCells
                         visible: table.stacked
+                        width: parent.width
                         spacing: Tokens.s5
 
                         Repeater {

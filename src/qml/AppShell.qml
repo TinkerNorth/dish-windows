@@ -29,9 +29,12 @@ Item {
     ]
 
     property int currentIndex: 0
-    // D-65 reactive rail auto-collapse: collapses automatically when content space
-    // drops below max(cardWidth(s), 640), preserving manual pin when wide.
-    readonly property bool autoCollapsed: Tokens.shouldAutoCollapseRail(Math.round(shell.width), Tokens.s8)
+    // D-080 Law 1 (amending D-65): monotonic reactive rail auto-collapse.
+    // Reading Tokens.textScale registers a live QML binding dependency so scale
+    // changes re-evaluate autoCollapsed immediately.
+    readonly property bool autoCollapsed:
+        Tokens.textScale > 0
+        && Tokens.shouldAutoCollapseRail(Math.round(shell.width), Tokens.s8)
     readonly property bool collapsed: App.railCollapsed || shell.autoCollapsed
 
     property string currentTitle: destinations[0].label
@@ -186,6 +189,7 @@ Item {
             Layout.fillHeight: true
             Layout.preferredWidth: shell.collapsed ? Tokens.railCompact : Tokens.railExpanded
             color: Theme.surface
+            clip: true
 
             Behavior on Layout.preferredWidth {
                 NumberAnimation {
@@ -207,7 +211,7 @@ Item {
                 readonly property var dest: shell.destinations[destIndex]
                 readonly property bool active: destIndex === shell.currentIndex
 
-                implicitHeight: Tokens.navItemHeight
+                implicitHeight: Math.max(Tokens.navItemHeight, railLabel.implicitHeight + Tokens.s4)
                 padding: Tokens.s0
                 focusPolicy: Qt.StrongFocus
 
@@ -257,6 +261,7 @@ Item {
                 }
 
                 contentItem: Item {
+                    clip: true
                     Kit.BrandGlyph {
                         glyph: railItem.dest.glyph
                         width: Tokens.glyphSm
@@ -265,14 +270,19 @@ Item {
                         x: (Tokens.railCompact - Tokens.s4) / 2 - width / 2
                     }
                     Label {
+                        id: railLabel
                         text: railItem.dest.label
                         color: railItem.active
                              ? (Theme.contrastThemeActive ? Theme.onPrimaryFill : Theme.onSurface)
                              : Theme.muted
                         font.pixelSize: Tokens.textBody
                         font.weight: railItem.active ? Font.DemiBold : Font.Normal
+                        elide: Text.ElideRight
                         anchors.verticalCenter: parent.verticalCenter
-                        x: Tokens.railCompact - Tokens.s4
+                        anchors.left: parent.left
+                        anchors.leftMargin: Tokens.railCompact - Tokens.s4
+                        anchors.right: parent.right
+                        anchors.rightMargin: Tokens.s4
                         opacity: shell.collapsed ? 0 : 1
                         visible: opacity > 0
                         Behavior on opacity {
@@ -313,7 +323,7 @@ Item {
                     Layout.rightMargin: Tokens.s3
                     Layout.topMargin: Tokens.s1
                     Layout.bottomMargin: Tokens.s4
-                    implicitHeight: Tokens.minTouch
+                    implicitHeight: Math.max(Tokens.minTouch, railAddLabel.implicitHeight + Tokens.s4)
                     hoverEnabled: true
                     focusPolicy: Qt.StrongFocus
 
@@ -341,6 +351,7 @@ Item {
                         }
                     }
                     contentItem: Item {
+                        clip: true
                         Text {
                             text: "+"
                             color: Theme.contrastThemeActive ? Theme.onPrimaryFill : Theme.primary
@@ -349,12 +360,17 @@ Item {
                             x: (Tokens.railCompact - Tokens.s6) / 2 - width / 2
                         }
                         Label {
+                            id: railAddLabel
                             text: qsTr("Set up")
                             color: Theme.contrastThemeActive ? Theme.onPrimaryFill : Theme.primary
                             font.pixelSize: Tokens.textBody
                             font.weight: Font.DemiBold
+                            elide: Text.ElideRight
                             anchors.verticalCenter: parent.verticalCenter
-                            x: Tokens.railCompact - Tokens.s6
+                            anchors.left: parent.left
+                            anchors.leftMargin: Tokens.railCompact - Tokens.s6
+                            anchors.right: parent.right
+                            anchors.rightMargin: Tokens.s3
                             opacity: shell.collapsed ? 0 : 1
                             visible: opacity > 0
                             Behavior on opacity {
@@ -390,7 +406,10 @@ Item {
                     font.family: Tokens.monoFamily
                     font.pixelSize: Tokens.textMonoDetail
                     color: Theme.muted
+                    elide: Text.ElideRight
+                    Layout.fillWidth: true
                     Layout.leftMargin: Tokens.s4
+                    Layout.rightMargin: Tokens.s4
                     Layout.topMargin: Tokens.s3
                     Layout.bottomMargin: Tokens.s1
                     opacity: shell.collapsed ? 0 : 1
@@ -409,198 +428,228 @@ Item {
             spacing: Tokens.s0
 
             ColumnLayout {
+                id: headerColumn
                 Layout.fillWidth: true
                 Layout.leftMargin: Tokens.pageInset
                 Layout.rightMargin: Tokens.pageInset
                 Layout.topMargin: Tokens.s5
                 Layout.bottomMargin: Tokens.s2
                 spacing: Tokens.s2
+                readonly property bool stackedHeader:
+                    headerColumn.width < Math.round(620 * Tokens.textScale)
 
-                RowLayout {
+                GridLayout {
                     Layout.fillWidth: true
-                    spacing: Tokens.s6
+                    columns: headerColumn.stackedHeader ? 1 : 2
+                    columnSpacing: Tokens.s6
+                    rowSpacing: Tokens.s3
 
-                    AbstractButton {
-                        id: backChevron
-                        visible: shell.backVisible
-                        implicitWidth: Tokens.minTouch
-                        implicitHeight: Tokens.minTouch
-                        hoverEnabled: true
-                        focusPolicy: Qt.StrongFocus
+                    RowLayout {
+                        Layout.fillWidth: headerColumn.stackedHeader
+                        Layout.maximumWidth: headerColumn.width
+                        Layout.alignment: Qt.AlignVCenter
+                        spacing: Tokens.s4
 
-                        Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("Back")
+                        AbstractButton {
+                            id: backChevron
+                            visible: shell.backVisible
+                            implicitWidth: Tokens.minTouch
+                            implicitHeight: Tokens.minTouch
+                            hoverEnabled: true
+                            focusPolicy: Qt.StrongFocus
 
-                        onClicked: shell.requestNavigation(function () { contentStack.pop(); })
+                            Accessible.role: Accessible.Button
+                            Accessible.name: qsTr("Back")
 
-                        background: Rectangle {
-                            visible: backChevron.visualFocus
-                            radius: Tokens.radiusChip
-                            color: "transparent"
-                            border.width: 1
-                            border.color: Theme.primary
+                            onClicked: shell.requestNavigation(function () { contentStack.pop(); })
 
-                            Rectangle {
-                                anchors.fill: parent
-                                anchors.margins: -Tokens.s1
-                                radius: Tokens.radiusChip + Tokens.s1
+                            background: Rectangle {
+                                visible: backChevron.visualFocus
+                                radius: Tokens.radiusChip
                                 color: "transparent"
-                                border.width: 2
-                                border.color: Theme.focusRing
+                                border.width: 1
+                                border.color: Theme.primary
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    anchors.margins: -Tokens.s1
+                                    radius: Tokens.radiusChip + Tokens.s1
+                                    color: "transparent"
+                                    border.width: 2
+                                    border.color: Theme.focusRing
+                                }
+                            }
+                            contentItem: Text {
+                                text: "‹"
+                                font.family: Tokens.sansFamily
+                                font.pixelSize: Tokens.textTitle
+                                color: backChevron.hovered ? Theme.primary : Theme.muted
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
                             }
                         }
-                        contentItem: Text {
-                            text: "‹"
-                            font.family: Tokens.sansFamily
+
+                        Label {
+                            text: shell.headerTitle
+                            color: Theme.onSurface
                             font.pixelSize: Tokens.textTitle
-                            color: backChevron.hovered ? Theme.primary : Theme.muted
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
+                            font.bold: true
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                         }
                     }
 
-                    Label {
-                        text: shell.headerTitle
-                        color: Theme.onSurface
-                        font.pixelSize: Tokens.textTitle
-                        font.bold: true
-                        elide: Text.ElideRight
-                    }
-
-                    // Multi-PC header session pill (D-69, S0..S9) backed by
-                    // Theme.sessionPillFill / Theme.sessionPillText + SessionPopover.
-                    AbstractButton {
-                        id: sessionPill
-                        visible: shell.headerPillText.length > 0
-                        implicitWidth: sessionPillRow.implicitWidth + Tokens.s8
-                        implicitHeight: Math.max(Tokens.minTouch, sessionPillRow.implicitHeight + Tokens.s3)
-                        hoverEnabled: true
-                        focusPolicy: Qt.StrongFocus
+                    // Multi-PC header session pill, keep-awake shortcut, and global Mic chip;
+                    // wrapped in Flow so narrow/scaled headers never clip or overlap.
+                    Flow {
+                        id: headerBadgesFlow
+                        visible: sessionPill.visible || configureKeepAwakeBtn.visible || micChip.visible
+                        Layout.fillWidth: true
                         Layout.alignment: Qt.AlignVCenter
+                        spacing: Tokens.s4
 
-                        Accessible.role: Accessible.Button
-                        Accessible.name: shell.headerPillText
+                        AbstractButton {
+                            id: sessionPill
+                            visible: shell.headerPillText.length > 0
+                            leftPadding: Tokens.s4
+                            rightPadding: Tokens.s4
+                            topPadding: Tokens.s1
+                            bottomPadding: Tokens.s1
+                            implicitWidth: Math.min(
+                                sessionPillRow.implicitWidth + sessionPill.leftPadding + sessionPill.rightPadding,
+                                Math.max(Tokens.s24 * 2, headerBadgesFlow.width))
+                            implicitHeight: Math.max(
+                                Tokens.minTouch,
+                                sessionPillRow.implicitHeight + sessionPill.topPadding + sessionPill.bottomPadding)
+                            hoverEnabled: true
+                            focusPolicy: Qt.StrongFocus
 
-                        onClicked: sessionPopover.opened ? sessionPopover.close() : sessionPopover.open()
+                            Accessible.role: Accessible.Button
+                            Accessible.name: shell.headerPillText
 
-                        background: Rectangle {
-                            radius: Tokens.radiusPill
-                            color: Theme.contrastThemeActive
-                                 ? Theme.surface
-                                 : shell.sessionStateToken === "error" ? Theme.errorFill
-                                 : shell.sessionStateToken === "warning" ? Theme.warningFill
-                                 : shell.sessionStateToken === "connecting" ? Theme.primaryFill
-                                 : Theme.sessionPillFill
-                            border.width: sessionPill.visualFocus ? 2 : Theme.bandBorderWidth
-                            border.color: sessionPill.visualFocus ? Theme.focusRing
-                                        : Theme.contrastThemeActive ? Theme.onSurface
-                                        : Theme.outline
-                        }
+                            onClicked: sessionPopover.opened ? sessionPopover.close() : sessionPopover.open()
 
-                        contentItem: Row {
-                            id: sessionPillRow
-                            anchors.centerIn: parent
-                            spacing: Tokens.s2
-
-                            Kit.StatusMark {
-                                anchors.verticalCenter: parent.verticalCenter
-                                stateToken: shell.sessionStateToken === "error" ? "error"
-                                          : shell.sessionStateToken === "warning" ? "warning"
-                                          : shell.sessionStateToken === "connecting" ? "connecting"
-                                          : "live"
+                            background: Rectangle {
+                                radius: Tokens.radiusPill
+                                color: Theme.contrastThemeActive
+                                     ? Theme.surface
+                                     : shell.sessionStateToken === "error" ? Theme.errorFill
+                                     : shell.sessionStateToken === "warning" ? Theme.warningFill
+                                     : shell.sessionStateToken === "connecting" ? Theme.primaryFill
+                                     : Theme.sessionPillFill
+                                border.width: sessionPill.visualFocus ? 2 : Theme.bandBorderWidth
+                                border.color: sessionPill.visualFocus ? Theme.focusRing
+                                            : Theme.contrastThemeActive ? Theme.onSurface
+                                            : Theme.outline
                             }
 
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: shell.headerPillText
-                                font.pixelSize: Tokens.textDetail
-                                font.weight: Font.DemiBold
+                            contentItem: RowLayout {
+                                id: sessionPillRow
+                                spacing: Tokens.s2
+
+                                Kit.StatusMark {
+                                    Layout.alignment: Qt.AlignVCenter
+                                    stateToken: shell.sessionStateToken === "error" ? "error"
+                                              : shell.sessionStateToken === "warning" ? "warning"
+                                              : shell.sessionStateToken === "connecting" ? "connecting"
+                                              : "live"
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    Layout.alignment: Qt.AlignVCenter
+                                    elide: Text.ElideRight
+                                    text: shell.headerPillText
+                                    font.pixelSize: Tokens.textDetail
+                                    font.weight: Font.DemiBold
+                                    color: Theme.contrastThemeActive ? Theme.onSurface
+                                         : shell.sessionStateToken === "error" ? Theme.error
+                                         : shell.sessionStateToken === "warning" ? Theme.warning
+                                         : Theme.sessionPillText
+                                }
+                            }
+
+                            Kit.SessionPopover {
+                                id: sessionPopover
+                                x: 0
+                                y: sessionPill.height + Tokens.s2
+                                summaryTitle: shell.headerPillText
+                                keepAwakeReach: App.keepAwakeReach
+                                entries: shell.sessionSummary.entries || []
+                                onOpenPcRequested: function (pcId) {
+                                    shell.requestNavigation(function () { shell.openPcDetail(pcId, ""); });
+                                }
+                                onConnectPcRequested: function (pcId, kind) {
+                                    if (kind === "moonlight")
+                                        App.connectMoonlightHost(pcId, "");
+                                    else
+                                        App.reconnectConnection(pcId);
+                                }
+                                onDisconnectPcRequested: function (pcId, kind) {
+                                    if (kind === "moonlight")
+                                        App.disconnectMoonlightHost(pcId);
+                                    else
+                                        App.disconnectConnection(pcId);
+                                }
+                            }
+                        }
+
+                        Kit.OutlineButton {
+                            id: configureKeepAwakeBtn
+                            visible: App.streamingSlotCount > 0
+                            size: Kit.DishButton.Small
+                            text: qsTr("Configure")
+                            Accessible.name: qsTr("Configure keep-awake")
+                            onClicked: shell.requestNavigation(function () {
+                                shell.selectDestination(3);
+                            })
+                        }
+
+                        // Global microphone indicator chip (Theme.micChipLive when live, arrow cursor).
+                        AbstractButton {
+                            id: micChip
+                            readonly property bool live: App.micIndicator === "live"
+                            visible: App.micIndicator !== "hidden"
+                            implicitWidth: Math.min(micChipText.implicitWidth + Tokens.s8,
+                                                    Math.max(Tokens.s24 * 2, headerBadgesFlow.width))
+                            implicitHeight: Math.max(Tokens.minTouch, micChipText.implicitHeight + Tokens.s3)
+                            hoverEnabled: true
+                            focusPolicy: Qt.StrongFocus
+
+                            Accessible.role: Accessible.Button
+                            Accessible.name: micChip.live
+                                             ? qsTr("Microphone is live. Click to mute it.")
+                                             : qsTr("Microphone muted. Click to unmute it.")
+
+                            onClicked: App.toggleAllMics()
+
+                            background: Rectangle {
+                                radius: Tokens.radiusChip
+                                color: Theme.contrastThemeActive
+                                     ? Theme.surface
+                                     : (micChip.live ? Theme.errorFill : Theme.surfaceDim)
+                                border.width: micChip.visualFocus ? 2 : Theme.bandBorderWidth
+                                border.color: micChip.visualFocus ? Theme.focusRing
+                                            : Theme.contrastThemeActive ? Theme.onSurface
+                                            : Theme.outline
+                            }
+                            contentItem: Text {
+                                id: micChipText
+                                text: micChip.live ? qsTr("Mic live") : qsTr("Mic muted")
+                                font.family: Tokens.monoFamily
+                                font.pixelSize: Tokens.textCaption
+                                font.letterSpacing: Tokens.sectionLetterSpacing
+                                font.capitalization: Font.AllUppercase
+                                elide: Text.ElideRight
                                 color: Theme.contrastThemeActive ? Theme.onSurface
-                                     : shell.sessionStateToken === "error" ? Theme.error
-                                     : shell.sessionStateToken === "warning" ? Theme.warning
-                                     : Theme.sessionPillText
-                            }
-                        }
-
-                        Kit.SessionPopover {
-                            id: sessionPopover
-                            x: 0
-                            y: sessionPill.height + Tokens.s2
-                            summaryTitle: shell.headerPillText
-                            keepAwakeReach: App.keepAwakeReach
-                            entries: shell.sessionSummary.entries || []
-                            onOpenPcRequested: function (pcId) {
-                                shell.requestNavigation(function () { shell.openPcDetail(pcId, ""); });
-                            }
-                            onConnectPcRequested: function (pcId, kind) {
-                                if (kind === "moonlight")
-                                    App.connectMoonlightHost(pcId, "");
-                                else
-                                    App.reconnectConnection(pcId);
-                            }
-                            onDisconnectPcRequested: function (pcId, kind) {
-                                if (kind === "moonlight")
-                                    App.disconnectMoonlightHost(pcId);
-                                else
-                                    App.disconnectConnection(pcId);
+                                     : (micChip.live ? Theme.micChipLive : Theme.mutedStrong)
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
                             }
                         }
                     }
-
-                    Kit.OutlineButton {
-                        Layout.alignment: Qt.AlignVCenter
-                        visible: App.streamingSlotCount > 0
-                        size: Kit.DishButton.Small
-                        text: qsTr("Configure")
-                        Accessible.name: qsTr("Configure keep-awake")
-                        onClicked: shell.requestNavigation(function () {
-                            shell.selectDestination(3);
-                        })
-                    }
-
-                    // Global microphone indicator chip (Theme.micChipLive when live, arrow cursor).
-                    AbstractButton {
-                        id: micChip
-                        readonly property bool live: App.micIndicator === "live"
-                        visible: App.micIndicator !== "hidden"
-                        implicitWidth: micChipText.implicitWidth + Tokens.s8
-                        implicitHeight: Math.max(Tokens.minTouch, micChipText.implicitHeight + Tokens.s3)
-                        hoverEnabled: true
-                        focusPolicy: Qt.StrongFocus
-                        Layout.alignment: Qt.AlignVCenter
-
-                        Accessible.role: Accessible.Button
-                        Accessible.name: micChip.live
-                                         ? qsTr("Microphone is live. Click to mute it.")
-                                         : qsTr("Microphone muted. Click to unmute it.")
-
-                        onClicked: App.toggleAllMics()
-
-                        background: Rectangle {
-                            radius: Tokens.radiusChip
-                            color: Theme.contrastThemeActive
-                                 ? Theme.surface
-                                 : (micChip.live ? Theme.errorFill : Theme.surfaceDim)
-                            border.width: micChip.visualFocus ? 2 : Theme.bandBorderWidth
-                            border.color: micChip.visualFocus ? Theme.focusRing
-                                        : Theme.contrastThemeActive ? Theme.onSurface
-                                        : Theme.outline
-                        }
-                        contentItem: Text {
-                            id: micChipText
-                            text: micChip.live ? qsTr("Mic live") : qsTr("Mic muted")
-                            font.family: Tokens.monoFamily
-                            font.pixelSize: Tokens.textCaption
-                            font.letterSpacing: Tokens.sectionLetterSpacing
-                            font.capitalization: Font.AllUppercase
-                            color: Theme.contrastThemeActive ? Theme.onSurface
-                                 : (micChip.live ? Theme.micChipLive : Theme.mutedStrong)
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                        }
-                    }
-
-                    Item { Layout.fillWidth: true }
                 }
 
                 RowLayout {

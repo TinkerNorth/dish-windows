@@ -5,12 +5,14 @@
 // DishTokens.h verbatim, respect the >= 12 px typography floor (D-75), and map
 // Windows Contrast Theme system colours cleanly (D-46).
 
+#include "UI/AdaptiveLayout.h"
 #include "UI/DishTokens.h"
 #include "UI/Theme.h"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <array>
 
 using dish::ui::darkPalette;
@@ -78,7 +80,7 @@ TEST_CASE("DishTokens typography enforces the hard >= 12 px floor (D-75)", "[tok
     for (const int px : sizes) { CHECK(px >= 12); }
 }
 
-TEST_CASE("DishTokens Windows radii, motion, and shell metrics match Dish 1.0",
+TEST_CASE("DishTokens Windows radii, motion, and shell metrics match Dish 1.0 (D-080)",
           "[tokens][metrics]") {
     CHECK(DishTokens::Radius::controlWindows == 4);
 #ifdef Q_OS_WIN
@@ -87,12 +89,82 @@ TEST_CASE("DishTokens Windows radii, motion, and shell metrics match Dish 1.0",
     CHECK(DishTokens::Motion::disabledOpacity == Catch::Approx(0.38));
     CHECK(DishTokens::Motion::normal == 250);
     CHECK(DishTokens::Motion::busy == 1200);
-    CHECK(DishTokens::Layout::windowDefaultWidth == 1040);
-    CHECK(DishTokens::Layout::windowDefaultHeight == 680);
-    CHECK(DishTokens::Layout::windowMinWidth == 900);
-    CHECK(DishTokens::Layout::windowMinHeight == 620);
-    CHECK(DishTokens::Layout::desktopCardWidth == 340);
     CHECK(DishTokens::Size::railCompact == 48);
+    CHECK(DishTokens::Size::railExpanded == 236);
+
+    // All 16 canonical D-080 layout tokens.
+    CHECK(DishTokens::Layout::windowMedium == 600);
+    CHECK(DishTokens::Layout::windowExpanded == 840);
+    CHECK(DishTokens::Layout::windowLarge == 1200);
+    CHECK(DishTokens::Layout::windowXlarge == 1600);
+    CHECK(DishTokens::Layout::windowHeightCompact == 480);
+    CHECK(DishTokens::Layout::windowHeightMedium == 900);
+    CHECK(DishTokens::Layout::cardMinWidth == 328);
+    CHECK(DishTokens::Layout::contentMaxReading == 680);
+    CHECK(DishTokens::Layout::contentMaxGrid == 1440);
+    CHECK(DishTokens::Layout::sheetMaxWidth == 560);
+    CHECK(DishTokens::Layout::windowMinWidth == 640);
+    CHECK(DishTokens::Layout::windowMinHeight == 560);
+    CHECK(DishTokens::Layout::windowDefaultWidth == 1040);
+    CHECK(DishTokens::Layout::windowDefaultHeight == 660);
+    CHECK(DishTokens::Layout::desktopCardWidth == 340);
+    CHECK(DishTokens::Layout::setupColumn == 600);
+}
+
+TEST_CASE("D-080 monotonic desktop rail auto-collapse prevents 2->1 column drops",
+          "[tokens][layout][d080]") {
+    // Card width scaling: 340 at 1.0x, 4 * ceil(340 * s / 4) above 1.0x.
+    CHECK(dish::ui::cardWidthForScale(1.0) == 340);
+    CHECK(dish::ui::cardWidthForScale(1.25) == 428);
+    CHECK(dish::ui::cardWidthForScale(1.50) == 512);
+    CHECK(dish::ui::cardWidthForScale(2.25) == 768);
+
+    // Exact 1.0x boundary: 236 + 1 + 48 + (2*340 + 12) + 16 = 993 px.
+    CHECK(dish::ui::railShouldAutoCollapse(640, 1.0));
+    CHECK(dish::ui::railShouldAutoCollapse(900, 1.0));
+    CHECK(dish::ui::railShouldAutoCollapse(992, 1.0));
+    CHECK_FALSE(dish::ui::railShouldAutoCollapse(993, 1.0));
+    CHECK_FALSE(dish::ui::railShouldAutoCollapse(1040, 1.0));
+
+    // Scaled thresholds follow 2 * cardWidth(s) + cardGap monotonically.
+    CHECK(dish::ui::railShouldAutoCollapse(1168, 1.25));
+    CHECK_FALSE(dish::ui::railShouldAutoCollapse(1169, 1.25));
+    CHECK(dish::ui::railShouldAutoCollapse(1336, 1.50));
+    CHECK_FALSE(dish::ui::railShouldAutoCollapse(1337, 1.50));
+    CHECK(dish::ui::railShouldAutoCollapse(1848, 2.25));
+    CHECK_FALSE(dish::ui::railShouldAutoCollapse(1849, 2.25));
+
+    // Monotonicity invariant: widening by 1 px never drops the grid column count.
+    constexpr int kGap = DishTokens::Space::cardGap;
+    for (const double scale : {1.0, 1.25, 1.50, 2.25}) {
+        const int cardW = dish::ui::cardWidthForScale(scale);
+        int prevCols = 0;
+        for (int winW = DishTokens::Layout::windowMinWidth; winW <= 2560; ++winW) {
+            const int railW = dish::ui::railShouldAutoCollapse(winW, scale)
+                                  ? DishTokens::Size::railCompact
+                                  : DishTokens::Size::railExpanded;
+            const int rawCanvasW = winW - railW - 1 - (2 * DishTokens::Space::pageInset) - 16;
+            const int canvasW = std::min(DishTokens::Layout::contentMaxGrid, rawCanvasW);
+            const int cols = dish::ui::gridColumnCount(canvasW, cardW, kGap, 4);
+            INFO("scale=" << scale << " winW=" << winW << " prevCols=" << prevCols);
+            CHECK(cols >= prevCols);
+            prevCols = cols;
+        }
+    }
+}
+
+TEST_CASE("D-080 launch dimension clamp respects screen work area and minimum floor",
+          "[tokens][layout][d080]") {
+    constexpr int kDefH = DishTokens::Layout::windowDefaultHeight;
+    constexpr int kMinH = DishTokens::Layout::windowMinHeight;
+    // 1920x1080 (work area height 1032) -> default 660.
+    CHECK(dish::ui::clampLaunchDimension(kDefH, kMinH, 1032) == 660);
+    // 1280x720 (work area height 672) -> 672 - 24 = 648.
+    CHECK(dish::ui::clampLaunchDimension(kDefH, kMinH, 672) == 648);
+    // 1366x768 at 125% (usable height 566) -> clamped to minimum floor 560.
+    CHECK(dish::ui::clampLaunchDimension(kDefH, kMinH, 566) == 560);
+    // Unknown/zero screen metric -> default 660.
+    CHECK(dish::ui::clampLaunchDimension(kDefH, kMinH, 0) == 660);
 }
 
 TEST_CASE("Windows Contrast Theme maps all 8 Win32 system colours through DishTokens (D-46)",

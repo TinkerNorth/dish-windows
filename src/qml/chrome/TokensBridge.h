@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include "UI/AdaptiveLayout.h"
 #include "UI/DishTokens.h"
 
 #include <QObject>
@@ -121,6 +122,20 @@ class TokensBridge : public QObject {
     Q_PROPERTY(int minWindowHeight READ minWindowHeight CONSTANT)
     Q_PROPERTY(int defaultWindowWidth READ defaultWindowWidth CONSTANT)
     Q_PROPERTY(int defaultWindowHeight READ defaultWindowHeight CONSTANT)
+    Q_PROPERTY(int windowMedium READ windowMedium CONSTANT)
+    Q_PROPERTY(int windowExpanded READ windowExpanded CONSTANT)
+    Q_PROPERTY(int windowLarge READ windowLarge CONSTANT)
+    Q_PROPERTY(int windowXlarge READ windowXlarge CONSTANT)
+    Q_PROPERTY(int windowHeightCompact READ windowHeightCompact CONSTANT)
+    Q_PROPERTY(int windowHeightMedium READ windowHeightMedium CONSTANT)
+    Q_PROPERTY(int cardMinWidth READ cardMinWidth CONSTANT)
+    Q_PROPERTY(int contentMaxReading READ contentMaxReading CONSTANT)
+    Q_PROPERTY(int contentMaxGrid READ contentMaxGrid CONSTANT)
+    Q_PROPERTY(int sheetMaxWidth READ sheetMaxWidth CONSTANT)
+    Q_PROPERTY(int windowMinWidth READ windowMinWidth CONSTANT)
+    Q_PROPERTY(int windowMinHeight READ windowMinHeight CONSTANT)
+    Q_PROPERTY(int windowDefaultWidth READ windowDefaultWidth CONSTANT)
+    Q_PROPERTY(int windowDefaultHeight READ windowDefaultHeight CONSTANT)
     Q_PROPERTY(int setupColumn READ setupColumn CONSTANT)
     Q_PROPERTY(int narrowBreakpoint READ narrowBreakpoint CONSTANT)
     Q_PROPERTY(int stackBreakpoint READ stackBreakpoint CONSTANT)
@@ -145,18 +160,15 @@ class TokensBridge : public QObject {
 
     // D-40 / qt-kit.md: 340 at 1.0x, else 4 * ceil(340 * s / 4).
     static int cardWidthForScale(qreal scale) noexcept {
-        if (scale <= 1.0001) { return DishTokens::Layout::desktopCardWidth; }
-        const double raw = static_cast<double>(DishTokens::Layout::desktopCardWidth) * scale;
-        return 4 * static_cast<int>(std::ceil(raw / 4.0));
+        return dish::ui::cardWidthForScale(static_cast<double>(scale));
     }
 
-    // D-65: auto-collapse expanded rail to 48 px whenever content space falls
-    // below max(cardWidth(s), 640).
+    // D-080 Law 1 (amending D-65): monotonic auto-collapse whenever content
+    // space beside the expanded rail falls below max(2 * cardWidth(s) + cardGap, 640).
     static bool railShouldAutoCollapse(int windowWidth, qreal scale,
                                        int scrollbarWidth = 16) noexcept {
-        const int available = windowWidth - DishTokens::Size::railExpanded - 1 -
-                              (2 * DishTokens::Space::pageInset) - scrollbarWidth;
-        return available < std::max(cardWidthForScale(scale), 640);
+        return dish::ui::railShouldAutoCollapse(windowWidth, static_cast<double>(scale),
+                                                scrollbarWidth);
     }
 
     int textDisplay() const { return scaledTextPx(DishTokens::Text::display.size, textScale()); }
@@ -259,6 +271,20 @@ class TokensBridge : public QObject {
     int minWindowHeight() const { return DishTokens::Layout::windowMinHeight; }
     int defaultWindowWidth() const { return DishTokens::Layout::windowDefaultWidth; }
     int defaultWindowHeight() const { return DishTokens::Layout::windowDefaultHeight; }
+    int windowMedium() const { return DishTokens::Layout::windowMedium; }
+    int windowExpanded() const { return DishTokens::Layout::windowExpanded; }
+    int windowLarge() const { return DishTokens::Layout::windowLarge; }
+    int windowXlarge() const { return DishTokens::Layout::windowXlarge; }
+    int windowHeightCompact() const { return DishTokens::Layout::windowHeightCompact; }
+    int windowHeightMedium() const { return DishTokens::Layout::windowHeightMedium; }
+    int cardMinWidth() const { return DishTokens::Layout::cardMinWidth; }
+    int contentMaxReading() const { return DishTokens::Layout::contentMaxReading; }
+    int contentMaxGrid() const { return DishTokens::Layout::contentMaxGrid; }
+    int sheetMaxWidth() const { return DishTokens::Layout::sheetMaxWidth; }
+    int windowMinWidth() const { return DishTokens::Layout::windowMinWidth; }
+    int windowMinHeight() const { return DishTokens::Layout::windowMinHeight; }
+    int windowDefaultWidth() const { return DishTokens::Layout::windowDefaultWidth; }
+    int windowDefaultHeight() const { return DishTokens::Layout::windowDefaultHeight; }
     int setupColumn() const { return DishTokens::Layout::setupColumn; }
     int narrowBreakpoint() const { return 860; }
     int stackBreakpoint() const { return 760; }
