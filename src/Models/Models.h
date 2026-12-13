@@ -129,7 +129,8 @@ struct ControllerApplyDto {
 // Server policy, returned in the PUT/GET response.
 struct HostFeatureGrant {
     bool granted = false;
-    std::optional<QString> reason; // notSupported|backendUnavailable|denied, when !granted
+    // disabledByHost|notSupported|backendUnavailable|denied, when !granted.
+    std::optional<QString> reason;
 
     static HostFeatureGrant fromJson(const QJsonObject& obj);
 };

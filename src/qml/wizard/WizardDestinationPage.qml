@@ -16,7 +16,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import QtQuick.Layouts
 import Dish.Chrome
 import "../kit" as Kit
@@ -111,8 +111,10 @@ ColumnLayout {
     // Never assert a slot NUMBER before bindSlot allocates one. The zero case is
     // its own message: it states a consequence rather than counting anything.
     function slotsFreeText(connectionId) {
+        const cap = App.hostSlotCapacityFor(connectionId);
         const free = page.accounting >= 0
-                   ? App.hostSlotCapacity() - App.hostBoundSlotCount(connectionId) : 0;
+                   ? Math.max(0, cap - App.hostBoundSlotCount(connectionId)
+                                     - App.hostOtherSlotCount(connectionId)) : 0;
         if (free <= 0)
             return qsTr("0 slots free — one pad will be unbound");
         return qsTr("%n slots free", "", free);
@@ -206,7 +208,7 @@ ColumnLayout {
             text: qsTr("%n found", "", page.hostCount)
             color: Theme.mutedStrong
             font.family: Tokens.monoFamily
-            font.pixelSize: Tokens.textChip
+            font.pixelSize: Tokens.textCaption
 
             Accessible.role: Accessible.StaticText
             Accessible.name: text
@@ -397,7 +399,7 @@ ColumnLayout {
         visible: page.hostCount > 0
         text: qsTr("Pairing is one-time. After this, Dish reconnects to it by itself.")
         color: Theme.mutedStrong
-        font.pixelSize: Tokens.textMeta
+        font.pixelSize: Tokens.textDetail
         wrapMode: Text.WordWrap
         Layout.fillWidth: true
     }

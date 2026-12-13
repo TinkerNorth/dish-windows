@@ -281,6 +281,11 @@ begin
   Result := CompareText(SwitchValue(Name), 'no') <> 0;
 end;
 
+function SwitchEnabledDefaultOff(const Name: String): Boolean;
+begin
+  Result := CompareText(SwitchValue(Name), 'yes') = 0;
+end;
+
 function WritesInstallDefaults: Boolean;
 begin
   Result := (not WantsOTA) and
@@ -329,7 +334,7 @@ begin
   if PrivacyChoicesOffered then
     Result := DwordText(PrivacyPage.Values[1])
   else
-    Result := DwordText(SwitchEnabled('CRASHREPORTS'));
+    Result := DwordText(SwitchEnabledDefaultOff('CRASHREPORTS'));
 end;
 
 function ControllerUpdatesValue(Param: String): String;
@@ -353,7 +358,7 @@ begin
   PrivacyPage.Add(CustomMessage('PrivacyCrashReports'));
   PrivacyPage.Add(CustomMessage('PrivacyControllerUpdates'));
   PrivacyPage.Values[0] := SwitchEnabled('UPDATECHECK');
-  PrivacyPage.Values[1] := SwitchEnabled('CRASHREPORTS');
+  PrivacyPage.Values[1] := SwitchEnabledDefaultOff('CRASHREPORTS');
   PrivacyPage.Values[2] := SwitchEnabled('CONTROLLERUPDATES');
   PrivacyChoicesOffered := True;
 end;

@@ -43,8 +43,7 @@
       leaving it to the portable-bundle smoke test. Same staging as
       cmake/DishSetupImage.cmake section 3.
     * licenses/: LGPLv3 s4(b) requires the licence to travel with the
-      Combined Work, and Qt is linked under it; OFL-1.1 s2 requires the same
-      for the Inter faces compiled in as resources.
+      Combined Work, and Qt is linked under it.
 
 .PARAMETER BuildDir
     The Release build tree to stage from (the release preset's
@@ -114,11 +113,16 @@ if ((Get-Content $qmldir -Raw) -notmatch '(?m)^Main 1\.0 ') { throw "$qmldir doe
 New-Item -ItemType Directory -Force -Path (Join-Path $OutDir 'Dish/Chrome') | Out-Null
 Copy-Item $qmldir (Join-Path $OutDir 'Dish/Chrome/')
 
+$faceQmldir = Join-Path $BuildDir 'qml/Dish/Kit/Face/qmldir'
+if (Test-Path $faceQmldir) {
+    New-Item -ItemType Directory -Force -Path (Join-Path $OutDir 'Dish/Kit/Face') | Out-Null
+    Copy-Item $faceQmldir (Join-Path $OutDir 'Dish/Kit/Face/')
+}
+
 New-Item -ItemType Directory -Force -Path (Join-Path $OutDir 'licenses') | Out-Null
 Copy-Item LICENSE            (Join-Path $OutDir 'licenses/LICENSE.LGPL-3.0.txt')
 Copy-Item COPYING.GPL3       (Join-Path $OutDir 'licenses/LICENSE.GPL-3.0.txt')
 Copy-Item THIRD_PARTY.md     (Join-Path $OutDir 'licenses/')
-Copy-Item packaging/fonts/Inter-LICENSE.txt (Join-Path $OutDir 'licenses/')
 # Each linked library's own licence text (packaging/licenses/<artifact>.txt, one per
 # assets/licenses/licenses.json entry that ships; scripts/check-versions.ps1 keeps the set whole).
 Copy-Item packaging/licenses/*.txt (Join-Path $OutDir 'licenses/')

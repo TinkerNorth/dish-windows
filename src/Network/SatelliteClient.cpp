@@ -127,6 +127,7 @@ void SatelliteClient::setConnectionParams(const std::array<std::uint8_t, 4>& tok
     backendAvailable_.store(-1, std::memory_order_relaxed);
     activeControllerCount_.store(-1, std::memory_order_relaxed);
     sessionCloseReason_.store(-1, std::memory_order_relaxed);
+    pointerRefused_.store(false, std::memory_order_relaxed);
     // A stale in-flight stamp must not pair with the new session's first ack.
     pingSentUs_.store(0, std::memory_order_relaxed);
     {
@@ -259,6 +260,34 @@ SatelliteClient::encodePointerPayload(std::uint8_t controllerIndex,
     bits::storeLe32(out.data() + 13, f.eventTimeMs);
     storeLe16(17, f.scrollV);
     return out;
+}
+
+std::array<std::uint8_t, 18>
+SatelliteClient::encodeSessionPointerPayload(const reducer::TouchpadForward& f) {
+    std::array<std::uint8_t, 18> out{};
+    out[0] = reducer::pointerFingerFlags(f);
+    out[1] = reducer::pointerButtons(f);
+    auto storeLe16 = [&out](int off, std::int16_t v) {
+        bits::storeLe16(out.data() + off, bits::asUint16(v));
+    };
+    out[2] = f.finger0Id;
+    storeLe16(3, f.finger0X);
+    storeLe16(5, f.finger0Y);
+    out[7] = f.finger1Id;
+    storeLe16(8, f.finger1X);
+    storeLe16(10, f.finger1Y);
+    bits::storeLe32(out.data() + 12, f.eventTimeMs);
+    storeLe16(16, f.scrollV);
+    return out;
+}
+
+bool SatelliteClient::sendSessionPointer(const reducer::TouchpadForward& f) {
+    if (!proto::settledSpeaksSessionPointer(
+            settledProtocolVersion_.load(std::memory_order_relaxed))) {
+        return false;
+    }
+    const auto payload = encodeSessionPointerPayload(f);
+    return sendEncrypted(kMsgPointer, payload.data(), payload.size());
 }
 
 void SatelliteClient::sendTouchpad(int controllerIndex, bool finger0Active, std::uint8_t finger0Id,
@@ -527,6 +556,13 @@ void SatelliteClient::onSessionClose(const std::uint8_t* body, std::size_t bodyL
     if (handlers_->close) { handlers_->close(reason); }
 }
 
+void SatelliteClient::onPointerRefused(const std::uint8_t* body, std::size_t bodyLen) {
+    const auto msg = parsePointerRefusedMessage(body, bodyLen);
+    if (!msg) { return; }
+    pointerRefused_.store(msg->refused, std::memory_order_relaxed);
+    callHandler(handlers_->pointerRefused, msg);
+}
+
 void SatelliteClient::dispatchIncoming(std::uint16_t msgType, const std::uint8_t* body,
                                        std::size_t bodyLen) {
     if (auto next = handlersBox_.take()) { handlers_ = std::move(next); }
@@ -562,6 +598,9 @@ void SatelliteClient::dispatchIncoming(std::uint16_t msgType, const std::uint8_t
         return;
     case kMsgSessionClose:
         onSessionClose(body, bodyLen);
+        return;
+    case kMsgPointerRefused:
+        onPointerRefused(body, bodyLen);
         return;
     default:
         return;
@@ -625,6 +664,19 @@ void SatelliteClient::setHeartbeatAckHandler(HeartbeatAckHandler handler) {
 
 void SatelliteClient::setCloseHandler(CloseHandler handler) {
     editHandlers([&handler](Handlers& h) { h.close = std::move(handler); });
+}
+
+void SatelliteClient::setPointerRefusedHandler(PointerRefusedHandler handler) {
+    editHandlers([&handler](Handlers& h) { h.pointerRefused = std::move(handler); });
+}
+
+std::optional<SatelliteClient::PointerRefusedMessage>
+SatelliteClient::parsePointerRefusedMessage(const std::uint8_t* payload, std::size_t len) {
+    if (payload == nullptr || len != kPointerRefusedPayloadLen) { return std::nullopt; }
+    if (payload[0] != proto::kPointerRefusedCleared && payload[0] != proto::kPointerRefusedActive) {
+        return std::nullopt;
+    }
+    return PointerRefusedMessage{payload[0] == proto::kPointerRefusedActive};
 }
 
 SatelliteClient::LatencySnapshot SatelliteClient::latencySnapshot() const {

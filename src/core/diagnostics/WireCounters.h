@@ -80,7 +80,11 @@ struct WireCounts {
 class WireCounters {
   public:
     void countSent(std::uint16_t msgType) noexcept {
-        bump(sent_, wireKindIndex(kSentKinds, msgType));
+        // Protocol 5 session pointer (0x0016) shares the "pointer" wire-counter bucket
+        // with slot-scoped touchpad/pointer frames (0x000C).
+        const std::uint16_t normalized =
+            msgType == proto::kMsgPointer ? proto::kMsgTouchpad : msgType;
+        bump(sent_, wireKindIndex(kSentKinds, normalized));
     }
     void countReceived(std::uint16_t msgType) noexcept {
         bump(received_, wireKindIndex(kReceivedKinds, msgType));

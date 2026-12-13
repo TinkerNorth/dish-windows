@@ -156,8 +156,16 @@ class AppViewModel : public QObject {
     Q_PROPERTY(QString micIndicator READ micIndicator NOTIFY stateChanged)
     Q_PROPERTY(
         bool railCollapsed READ railCollapsed WRITE setRailCollapsed NOTIFY railCollapsedChanged)
+    Q_PROPERTY(double uiScale READ uiScale WRITE setUiScale NOTIFY uiScaleChanged)
+    Q_PROPERTY(QString deviceName READ deviceName WRITE setDeviceName NOTIFY deviceNameChanged)
     Q_PROPERTY(bool lightbarFollowGame READ lightbarFollowGame WRITE setLightbarFollowGame NOTIFY
                    lightbarChanged)
+    Q_PROPERTY(bool motionForwardingEnabled READ motionForwardingEnabled WRITE
+                   setMotionForwardingEnabled NOTIFY forwardedFeaturesChanged)
+    Q_PROPERTY(bool rumbleForwardingEnabled READ rumbleForwardingEnabled WRITE
+                   setRumbleForwardingEnabled NOTIFY forwardedFeaturesChanged)
+    Q_PROPERTY(bool touchpadForwardingEnabled READ touchpadForwardingEnabled WRITE
+                   setTouchpadForwardingEnabled NOTIFY forwardedFeaturesChanged)
 
     // ── Settings: keep awake ─────────────────────────────────────────────────
     // 0 Off, 1 While a controller is active, 2 While connected — the
@@ -531,6 +539,12 @@ class AppViewModel : public QObject {
                                                     const QString& desiredPath, bool motionOn,
                                                     bool rumbleOn, int touchpadMode, bool micOn,
                                                     bool speakerOn) const;
+    // Dish 1.0 canonical 12-feature matrix (D-70) in exact model order, folding
+    // the 4 global forwarded-feature switches and per-pad/type/host facts.
+    Q_INVOKABLE QVariantList canonicalCapabilityForCandidate(
+        const QString& slotId, int type, const QString& hostKind, const QString& hostId,
+        const QString& desiredPath, bool motionOn, bool rumbleOn, int touchpadMode, bool micOn,
+        bool speakerOn) const;
 
     // { feature, supported } rows for the type picker's preview pills. Empty
     // while the catalog is unresolved: a guessed pill is worse than none.
@@ -539,13 +553,35 @@ class AppViewModel : public QObject {
     // False means every capability row renders Pending, never a cross.
     Q_INVOKABLE bool catalogResolvedFor(const QString& hostId) const;
 
-    // ── Host slot accounting ─────────────────────────────────────────────────
-    // Counts only. A slot NUMBER must never be asserted before bindSlot
-    // allocates one.
+    // ── Host slot accounting (dynamic up to 16 Satellite / 4 Moonlight, D-66) ─
     Q_INVOKABLE int hostBoundSlotCount(const QString& connectionId) const;
     Q_INVOKABLE int hostSlotCapacity() const;
+    Q_INVOKABLE int hostSlotCapacityFor(const QString& connectionId) const;
+    Q_INVOKABLE int hostOtherSlotCount(const QString& connectionId) const;
     // The pad that would be unbound if this host is already full, "" when none.
     Q_INVOKABLE QString displacedSlotName(const QString& connectionId) const;
+    // D-5 per-PC Emulate-as memory: true when the user previously chose a type
+    // for (connectionId, slotId).
+    Q_INVOKABLE bool hasPerPcEmulateMemory(const QString& connectionId,
+                                           const QString& slotId) const;
+
+    // ── Unified Dish 1.0 PC & Controller detail + session summary surfaces ───
+    Q_INVOKABLE QVariantList unifiedPcCards() const;
+    Q_INVOKABLE QVariantMap pcDetail(const QString& pcId) const;
+    Q_INVOKABLE QVariantMap slotDetail(const QString& slotId) const;
+    Q_INVOKABLE QVariantMap sessionHeaderSummary() const;
+    Q_INVOKABLE bool addManualSatellite(const QString& ip, const QString& name = QString());
+
+    double uiScale() const;
+    Q_INVOKABLE void setUiScale(double scale);
+    QString deviceName() const;
+    Q_INVOKABLE void setDeviceName(const QString& name);
+    bool motionForwardingEnabled() const;
+    Q_INVOKABLE void setMotionForwardingEnabled(bool enabled);
+    bool rumbleForwardingEnabled() const;
+    Q_INVOKABLE void setRumbleForwardingEnabled(bool enabled);
+    bool touchpadForwardingEnabled() const;
+    Q_INVOKABLE void setTouchpadForwardingEnabled(bool enabled);
 
     // ── Binding-draft helpers ───────────────────────────────────────────────
     // Re-resolve by (vid, pid) immediately before binding: a Direct claim retires
@@ -752,9 +788,12 @@ class AppViewModel : public QObject {
     void emulateStateChanged();
     void deadzonesChanged();
     void railCollapsedChanged();
+    void uiScaleChanged();
+    void deviceNameChanged();
 
     // Folds FeatureSettings::changed so an external mutation re-reads too.
     void lightbarChanged();
+    void forwardedFeaturesChanged();
 
     void keepAwakePrefsChanged();
 

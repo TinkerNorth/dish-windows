@@ -11,7 +11,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import QtQuick.Layouts
 import "../kit" as Kit
 import Dish.Chrome
@@ -89,6 +89,11 @@ Kit.Page {
             // ONE control. Discovery here is a bounded ~4 s sweep with no
             // cancel seam, so there is no scan to stop — the verb reports the
             // sweep and the bar below is the busy cue.
+            Kit.DishButton {
+                text: qsTr("Add by IP…")
+                variant: Kit.DishButton.Outline
+                onClicked: manualAddDialog.open()
+            }
             Kit.DishButton {
                 text: App.scanning ? qsTr("Scanning…") : qsTr("Scan")
                 variant: Kit.DishButton.Outline
@@ -282,6 +287,9 @@ Kit.Page {
                 required property int latencySamples
                 required property string tier
                 required property string compat
+                required property int maxControllers
+                required property int ownSlots
+                required property int otherSlots
 
                 readonly property bool needsPairing: chip === "needsPairing"
                 readonly property bool connecting: linkState === "connecting"
@@ -363,6 +371,13 @@ Kit.Page {
                         }
                     }
 
+                    Kit.SlotMeter {
+                        Layout.fillWidth: true
+                        yours: host.ownSlots
+                        elsewhere: host.otherSlots
+                        capacity: host.maxControllers
+                    }
+
                     // ── CARRYING: the read-only manifest, never a link ───────
                     Kit.Card {
                         filled: false
@@ -388,7 +403,7 @@ Kit.Page {
                                 visible: host.carrying.length === 0
                                 text: qsTr("Nothing bound yet")
                                 color: Theme.mutedStrong
-                                font.pixelSize: Tokens.textMeta
+                                font.pixelSize: Tokens.textDetail
                             }
                             Repeater {
                                 model: host.carrying
@@ -399,7 +414,7 @@ Kit.Page {
                                     text: manifestLine.modelData
                                     color: manifestLine.index === 0 ? Theme.onSurface
                                                                     : Theme.mutedStrong
-                                    font.pixelSize: Tokens.textMeta
+                                    font.pixelSize: Tokens.textDetail
                                     elide: Text.ElideRight
                                     Layout.fillWidth: true
                                 }
@@ -407,10 +422,16 @@ Kit.Page {
                         }
                     }
 
-                    // ── Action row: one primary inline, Forget behind ⋯ ──────
+                    // ── Action row: Open detail + primary link control + ⋯ ───
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: Tokens.s4
+
+                        Kit.DishButton {
+                            text: qsTr("Open")
+                            variant: Kit.DishButton.Outline
+                            onClicked: if (page.shellApi) page.shellApi.openPcDetail(host.connectionId, host.label)
+                        }
 
                         Item { Layout.fillWidth: true }
 
@@ -553,6 +574,72 @@ Kit.Page {
             Item { Layout.fillWidth: true }
             Kit.LiveStat {
                 text: qsTr("%n paired", "", App.connectionCount)
+            }
+        }
+    }
+
+    // ---- Manual Satellite IP dialog -----------------------------------------
+    Kit.ContentDialog {
+        id: manualAddDialog
+
+        property string addressError: ""
+
+        eyebrow: qsTr("Manual host")
+        heading: qsTr("Add a Satellite PC by IP")
+        bodyText: qsTr("Enter the IP address or hostname of a PC running Dish Satellite.")
+
+        onOpened: {
+            manualAddDialog.addressError = "";
+            manualIpField.text = "";
+            manualNameField.text = "";
+            manualIpField.forceActiveFocus();
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: Tokens.s4
+
+            Kit.KitTextField {
+                id: manualIpField
+                Layout.fillWidth: true
+                placeholderText: qsTr("192.168.1.50")
+                hasError: manualAddDialog.addressError.length > 0
+                errorText: manualAddDialog.addressError
+                Accessible.name: qsTr("PC IP address")
+                onTextChanged: manualAddDialog.addressError = ""
+            }
+
+            Kit.KitTextField {
+                id: manualNameField
+                Layout.fillWidth: true
+                placeholderText: qsTr("Optional name (e.g. Living room PC)")
+                Accessible.name: qsTr("Optional PC name")
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Tokens.s4
+
+                Item { Layout.fillWidth: true }
+                Kit.OutlineButton {
+                    text: qsTr("Cancel")
+                    onClicked: manualAddDialog.close()
+                }
+                Kit.KitButton {
+                    text: qsTr("Add PC")
+                    onClicked: {
+                        const ip = manualIpField.text.trim();
+                        if (ip.length === 0) {
+                            manualAddDialog.addressError = qsTr("Enter an IP address or hostname.");
+                            return;
+                        }
+                        if (!App.addManualSatellite(ip, manualNameField.text.trim())) {
+                            manualAddDialog.addressError = qsTr("Could not add that address. Check the IP and try again.");
+                            return;
+                        }
+                        manualAddDialog.close();
+                    }
+                }
             }
         }
     }

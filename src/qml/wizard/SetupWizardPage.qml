@@ -10,7 +10,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import QtQuick.Layouts
 // BindingDraft comes from Dish.Chrome, NOT from a `import "../shared"` directory
 // import: the module copy and the source-tree copy are two distinct types, so a
@@ -188,8 +188,10 @@ Kit.Page {
             return qsTr("moonlight · %n free", "",
                         Math.max(0, App.moonlightMaxControllers() - taken));
         }
+        const cap = App.hostSlotCapacityFor(wizard.draft.hostId);
         const free = wizard.accounting >= 0
-                   ? App.hostSlotCapacity() - App.hostBoundSlotCount(wizard.draft.hostId) : 0;
+                   ? Math.max(0, cap - App.hostBoundSlotCount(wizard.draft.hostId)
+                                     - App.hostOtherSlotCount(wizard.draft.hostId)) : 0;
         if (free <= 0)
             return qsTr("satellite · 0 slots free");
         return qsTr("satellite · %n slots free", "", free);
@@ -572,7 +574,7 @@ Kit.Page {
             Label {
                 text: wizard.hintText
                 color: Theme.muted
-                font.pixelSize: Tokens.textMeta
+                font.pixelSize: Tokens.textDetail
                 elide: Text.ElideRight
                 Layout.fillWidth: true
                 Layout.leftMargin: Tokens.s2

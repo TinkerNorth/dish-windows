@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// The Settings destination: one scrolling column that reflows to two above
-// Tokens.wideBreakpoint. The page renders no local title — the shell header
-// shows `headerTitle`.
+// The Settings destination: canonical 9-section Dish 1.0 taxonomy (D-72) in
+// fixed order across narrow (1 column) and wide (2 columns: sections 1-5 left,
+// sections 6-9 right so About and Support Dish always lands last).
 
-// Bound: nested handlers/delegates reference the outer `settingsPage` id.
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import QtQuick.Layouts
 import "../kit" as Kit
 import Dish.Chrome
@@ -22,14 +21,35 @@ Kit.Page {
 
     // Order is load-bearing: an option's index IS its App.themeMode value.
     readonly property var themeOptions: [qsTr("Light"), qsTr("Dark"), qsTr("System")]
+    readonly property var scaleOptions: [qsTr("100%"), qsTr("110%"), qsTr("125%"), qsTr("150%")]
+    readonly property var scaleValues: [1.0, 1.1, 1.25, 1.5]
     readonly property string lightbarOn: qsTr("Follow game")
     readonly property string lightbarOff: qsTr("Off")
     // Order is load-bearing: an option's index IS its App.keepAwakeMode value.
     readonly property var keepAwakeOptions: [qsTr("Never"), qsTr("While playing"), qsTr("While connected")]
 
+    readonly property string currentScaleOption: {
+        let bestIdx = 0;
+        let bestDiff = 99.0;
+        for (let i = 0; i < settingsPage.scaleValues.length; ++i) {
+            const diff = Math.abs(App.uiScale - settingsPage.scaleValues[i]);
+            if (diff < bestDiff) {
+                bestDiff = diff;
+                bestIdx = i;
+            }
+        }
+        return settingsPage.scaleOptions[bestIdx];
+    }
+
+    readonly property var shortcutRows: [
+        { "keys": "Ctrl+1–4", "action": qsTr("Switch between Home, Controllers, Connections, and Settings") },
+        { "keys": "Ctrl+N", "action": qsTr("Open Setup") },
+        { "keys": "Ctrl+,", "action": qsTr("Open Settings") },
+        { "keys": "F6", "action": qsTr("Move focus between the rail and page") },
+        { "keys": "Alt+Left", "action": qsTr("Go back from a detail page") }
+    ]
+
     // ── Updates ──────────────────────────────────────────────────────────────
-    // One sentence per phase, assembled here rather than in C++ so every word
-    // stays in the qsTr catalogues.
     readonly property string updateStatusText: {
         switch (App.updatePhase) {
         case "disabled":
@@ -53,8 +73,6 @@ Kit.Page {
         }
     }
 
-    // A diagnosis plus what happens next, never a bare error: the retry is
-    // automatic in every case except an apply that gave up.
     readonly property string updateFailureText: {
         switch (App.updateErrorToken) {
         case "offline":
@@ -84,7 +102,6 @@ Kit.Page {
             return qsTr("Checking for controller updates…");
         if (db.lastCheckAtMs <= 0)
             return qsTr("Controller list v%1 · last checked %2").arg(db.activeVersion).arg(qsTr("never"));
-        // The result beside the time, as Diagnostics shows it: a time alone reads as success.
         const checked = Qt.formatDateTime(new Date(db.lastCheckAtMs), Locale.ShortFormat);
         return qsTr("Controller list v%1 · last checked %2: %3").arg(db.activeVersion).arg(checked)
                                                                 .arg(dbWords.resultText(db.lastCheckResult));
@@ -92,16 +109,12 @@ Kit.Page {
 
     ControllerDbVocabulary { id: dbWords }
 
-    // var-typed: `shellApi` is a dynamic property, resolved at runtime.
     readonly property var shellView: StackView.view
     readonly property var shellApi: settingsPage.shellView ? settingsPage.shellView.shellApi : null
 
-    // Resolve the URL HERE: the shell's own Qt.resolvedUrl resolves against
-    // AppShell.qml, which would miss ../onboarding/.
     function pushDetail(file, title) {
-        if (!settingsPage.shellView) {
+        if (!settingsPage.shellView)
             return;
-        }
         if (settingsPage.shellApi) {
             settingsPage.shellApi.pushDetail(Qt.resolvedUrl(file), title);
         } else {
@@ -109,50 +122,94 @@ Kit.Page {
         }
     }
 
+    Component.onCompleted: App.refreshBluetoothState()
+
     GridLayout {
         width: parent ? parent.width : implicitWidth
         columns: settingsPage.width < Tokens.wideBreakpoint ? 1 : 2
         columnSpacing: Tokens.pagePadding
         rowSpacing: Tokens.pagePadding
 
+        // ── Left column (Sections 1–5) ───────────────────────────────────────
         ColumnLayout {
             Layout.fillWidth: true
             Layout.preferredWidth: 1
             Layout.alignment: Qt.AlignTop
             spacing: Tokens.s8
 
+            // ── 1. This device ───────────────────────────────────────────────
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: Tokens.s4
 
-                Kit.SectionHeader { label: qsTr("Setup & help") }
+                Kit.SectionHeader { label: qsTr("This device") }
 
-                Kit.RowButton {
+                Kit.Card {
                     Layout.fillWidth: true
-                    title: qsTr("Set up Dish")
-                    subtitle: qsTr("Walk through input, destination and binding. Re-run any time.")
-                    onClicked: if (settingsPage.shellApi) settingsPage.shellApi.openSetupWizard("")
-                }
-                Kit.RowButton {
-                    Layout.fillWidth: true
-                    title: qsTr("Help & FAQ")
-                    subtitle: qsTr("Concepts, performance tips, and troubleshooting.")
-                    onClicked: settingsPage.pushDetail("../onboarding/HelpScreen.qml",
-                                                       qsTr("Help & FAQ"))
+                    contentItem: ColumnLayout {
+                        spacing: Tokens.s3
+
+                        Label {
+                            text: qsTr("Device name")
+                            color: Theme.onSurface
+                            font.pixelSize: Tokens.textBase
+                            font.weight: Font.DemiBold
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: qsTr("Shown to PCs during pairing and live sessions.")
+                            color: Theme.muted
+                            font.pixelSize: Tokens.textDetail
+                            wrapMode: Text.WordWrap
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: Tokens.s3
+
+                            Kit.KitTextField {
+                                id: deviceNameField
+                                Layout.fillWidth: true
+                                text: App.deviceName
+                                placeholderText: App.machineModel
+                                Accessible.name: qsTr("Device name")
+                                onEditingFinished: App.setDeviceName(deviceNameField.text)
+                            }
+                            Kit.OutlineButton {
+                                size: Kit.DishButton.Small
+                                text: qsTr("Save")
+                                enabled: deviceNameField.text.trim() !== App.deviceName
+                                onClicked: App.setDeviceName(deviceNameField.text)
+                            }
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: qsTr("%1 · %2").arg(App.machineModel).arg(App.osVersion)
+                            color: Theme.muted
+                            font.family: Tokens.monoFamily
+                            font.pixelSize: Tokens.textDetail
+                            wrapMode: Text.WordWrap
+                        }
+                    }
                 }
             }
 
+            // ── 2. Appearance ────────────────────────────────────────────────
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: Tokens.s4
 
                 Kit.SectionHeader { label: qsTr("Appearance") }
 
+                Kit.Callout {
+                    Layout.fillWidth: true
+                    visible: Theme.contrastThemeActive
+                    tone: Kit.Callout.Info
+                    text: qsTr("A Windows Contrast Theme is active. Dish follows your Windows system colors and high-contrast borders.")
+                }
+
                 Kit.Card {
                     Layout.fillWidth: true
                     contentItem: ColumnLayout {
-                        // Flush: the rows carry their own top margins, so a
-                        // layout gap would double-space the label stack.
                         spacing: Tokens.s0
 
                         Label {
@@ -166,19 +223,66 @@ Kit.Page {
                             Layout.topMargin: Tokens.s1
                             text: qsTr("Choose how Dish looks. System matches your Windows light or dark setting.")
                             color: Theme.muted
-                            font.pixelSize: Tokens.textMeta
+                            font.pixelSize: Tokens.textDetail
                             wrapMode: Text.WordWrap
                         }
                         Kit.SegmentedControl {
                             Layout.topMargin: Tokens.s5
                             options: settingsPage.themeOptions
                             value: settingsPage.themeOptions[App.themeMode]
+                            enabled: !Theme.contrastThemeActive
                             onPicked: (option) => App.setThemeMode(settingsPage.themeOptions.indexOf(option))
                         }
                     }
                 }
+
+                Kit.Card {
+                    Layout.fillWidth: true
+                    contentItem: ColumnLayout {
+                        spacing: Tokens.s0
+
+                        Label {
+                            text: qsTr("UI scale")
+                            color: Theme.onSurface
+                            font.pixelSize: Tokens.textBase
+                            font.weight: Font.DemiBold
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            Layout.topMargin: Tokens.s1
+                            text: Tokens.osTextScale > 1.01
+                                ? qsTr("Scales Dish text and controls on top of your Windows %1% text size setting.")
+                                      .arg(Math.round(Tokens.osTextScale * 100))
+                                : qsTr("Scale Dish text and controls for comfortable reading on this screen.")
+                            color: Theme.muted
+                            font.pixelSize: Tokens.textDetail
+                            wrapMode: Text.WordWrap
+                        }
+                        Kit.SegmentedControl {
+                            Layout.topMargin: Tokens.s5
+                            options: settingsPage.scaleOptions
+                            value: settingsPage.currentScaleOption
+                            onPicked: (option) => {
+                                const idx = settingsPage.scaleOptions.indexOf(option);
+                                if (idx >= 0)
+                                    App.setUiScale(settingsPage.scaleValues[idx]);
+                            }
+                        }
+                    }
+                }
+
+                Kit.Card {
+                    Layout.fillWidth: true
+                    contentItem: Kit.LabeledSwitch {
+                        label: qsTr("Compact navigation rail")
+                        description: qsTr("Keep the left rail collapsed to icons even in a wide window.")
+                        checked: App.railCollapsed
+                        onToggled: (checked) => App.setRailCollapsed(checked)
+                    }
+                }
             }
 
+            // ── 3. Forwarded features (D-4: all 4 global switches) ───────────
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: Tokens.s4
@@ -187,94 +291,100 @@ Kit.Page {
 
                 Kit.Card {
                     Layout.fillWidth: true
-                    contentItem: RowLayout {
-                        spacing: Tokens.s6
+                    contentItem: ColumnLayout {
+                        spacing: Tokens.s5
 
-                        ColumnLayout {
+                        Kit.LabeledSwitch {
                             Layout.fillWidth: true
-                            spacing: Tokens.s1
-
-                            Label {
-                                text: qsTr("Light bar")
-                                color: Theme.onSurface
-                                font.pixelSize: Tokens.textBase
-                                font.weight: Font.DemiBold
-                            }
-                            Label {
-                                Layout.fillWidth: true
-                                text: qsTr("Follow game: the controller LED matches the host game. Off: leave the LED untouched.")
-                                color: Theme.muted
-                                font.pixelSize: Tokens.textMeta
-                                wrapMode: Text.WordWrap
-                            }
+                            label: qsTr("Motion")
+                            description: qsTr("Allow gyro and accelerometer forwarding when a controller and binding have it on.")
+                            checked: App.motionForwardingEnabled
+                            onToggled: (checked) => App.setMotionForwardingEnabled(checked)
                         }
 
-                        Kit.ComboButton {
-                            Layout.alignment: Qt.AlignVCenter
-                            options: [settingsPage.lightbarOn, settingsPage.lightbarOff]
-                            value: App.lightbarFollowGame ? settingsPage.lightbarOn
-                                                          : settingsPage.lightbarOff
-                            onPicked: (option) => App.setLightbarFollowGame(option === settingsPage.lightbarOn)
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: 1
+                            color: Theme.outlineSubtle
+                        }
+
+                        Kit.LabeledSwitch {
+                            Layout.fillWidth: true
+                            label: qsTr("Rumble")
+                            description: qsTr("Allow host vibration and haptics when a controller and binding have it on.")
+                            checked: App.rumbleForwardingEnabled
+                            onToggled: (checked) => App.setRumbleForwardingEnabled(checked)
+                        }
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: 1
+                            color: Theme.outlineSubtle
+                        }
+
+                        Kit.LabeledSwitch {
+                            Layout.fillWidth: true
+                            label: qsTr("Touchpad")
+                            description: qsTr("Allow touchpad and mouse-control forwarding for controllers that have a touchpad.")
+                            checked: App.touchpadForwardingEnabled
+                            onToggled: (checked) => App.setTouchpadForwardingEnabled(checked)
+                        }
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: 1
+                            color: Theme.outlineSubtle
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: Tokens.s6
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: Tokens.s1
+
+                                Label {
+                                    text: qsTr("Light bar")
+                                    color: Theme.onSurface
+                                    font.pixelSize: Tokens.textBase
+                                    font.weight: Font.DemiBold
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: qsTr("Follow game: the controller LED matches the host game. Off: leave the LED untouched.")
+                                    color: Theme.muted
+                                    font.pixelSize: Tokens.textDetail
+                                    wrapMode: Text.WordWrap
+                                }
+                            }
+
+                            Kit.ComboButton {
+                                Layout.alignment: Qt.AlignVCenter
+                                options: [settingsPage.lightbarOn, settingsPage.lightbarOff]
+                                value: App.lightbarFollowGame ? settingsPage.lightbarOn
+                                                              : settingsPage.lightbarOff
+                                onPicked: (option) => App.setLightbarFollowGame(option === settingsPage.lightbarOn)
+                            }
                         }
                     }
                 }
 
                 Label {
                     Layout.fillWidth: true
-                    text: qsTr("Features only apply when your controller’s hardware supports them — the controller list shows what was detected.")
+                    text: qsTr("Features only apply when your controller’s hardware supports them. Microphone and speaker are controlled per controller.")
                     color: Theme.muted
-                    font.pixelSize: Tokens.textMeta
+                    font.pixelSize: Tokens.textDetail
                     wrapMode: Text.WordWrap
                 }
             }
-        }
 
-        ColumnLayout {
-            Layout.fillWidth: true
-            Layout.preferredWidth: 1
-            Layout.alignment: Qt.AlignTop
-            spacing: Tokens.s8
-
+            // ── 4. Power and screen ──────────────────────────────────────────
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: Tokens.s4
 
-                Kit.SectionHeader { label: qsTr("Controller tuning") }
-
-                Kit.RowButton {
-                    Layout.fillWidth: true
-                    title: qsTr("Dead zones & motion…")
-                    subtitle: qsTr("Per-device stick / trigger flats and gyro forwarding.")
-                    onClicked: settingsPage.pushDetail("DeadzoneSettingsPage.qml",
-                                                       qsTr("Dead zones & motion"))
-                }
-            }
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: Tokens.s4
-
-                Kit.SectionHeader { label: qsTr("Window") }
-
-                Kit.Card {
-                    Layout.fillWidth: true
-                    contentItem: Kit.LabeledSwitch {
-                        label: qsTr("Keep running in the background")
-                        description: App.trayAvailable
-                            ? qsTr("Closing the window keeps controllers streaming. Quit from the tray icon.")
-                            : qsTr("The notification area refused the icon, so closing the window quits Dish.")
-                        enabled: App.trayAvailable
-                        checked: App.runInBackground
-                        onToggled: (checked) => App.setRunInBackground(checked)
-                    }
-                }
-            }
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: Tokens.s4
-
-                Kit.SectionHeader { label: qsTr("Power") }
+                Kit.SectionHeader { label: qsTr("Power and screen") }
 
                 Kit.Card {
                     Layout.fillWidth: true
@@ -295,7 +405,7 @@ Kit.Page {
                                 Layout.fillWidth: true
                                 text: qsTr("While playing: hold only while a bound controller is being used. While connected: hold for as long as a controller is streaming, however long it sits still.")
                                 color: Theme.muted
-                                font.pixelSize: Tokens.textMeta
+                                font.pixelSize: Tokens.textDetail
                                 wrapMode: Text.WordWrap
                             }
                         }
@@ -334,46 +444,95 @@ Kit.Page {
                     }
                 }
 
-                // Microsoft's PowerSetRequest remarks: a request is cleared when
-                // the user starts sleep directly, closing the lid included.
-                Label {
+                // Windows lid-sleep honesty callout (D-69, D-72): Microsoft's
+                // PowerSetRequest is cleared when the user closes the lid.
+                Kit.Callout {
                     Layout.fillWidth: true
+                    tone: Kit.Callout.Info
                     text: qsTr("Closing the lid still puts the computer to sleep, the way the Windows power plan says. Keeping it awake only stops idle sleep, and Windows lets go of it when the lid closes. To keep streaming with the lid closed, change “When I close the lid” in Windows’ “Choose what closing the lid does”.")
-                    color: Theme.muted
-                    font.pixelSize: Tokens.textMeta
-                    wrapMode: Text.WordWrap
                 }
             }
 
+            // ── 5. Platform and input ────────────────────────────────────────
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: Tokens.s4
 
-                Kit.SectionHeader { label: qsTr("Diagnostics") }
-
-                Kit.RowButton {
-                    Layout.fillWidth: true
-                    title: qsTr("Diagnostics…")
-                    subtitle: qsTr("Each host's session, each controller down to the wire, and a log of what changed.")
-                    onClicked: settingsPage.pushDetail("DiagnosticsPage.qml", qsTr("Diagnostics"))
-                }
+                Kit.SectionHeader { label: qsTr("Platform and input") }
 
                 Kit.Card {
                     Layout.fillWidth: true
                     contentItem: Kit.LabeledSwitch {
-                        label: qsTr("Share crash reports")
-                        description: qsTr("Share anonymized crash logs and stack traces with TinkerNorth to help fix bugs. No gameplay or controller input is included.")
-                        checked: App.crashReportingEnabled
-                        onToggled: (checked) => App.setCrashReportingEnabled(checked)
+                        label: qsTr("Keep running in the background")
+                        description: App.trayAvailable
+                            ? qsTr("Closing the window keeps controllers streaming. Quit from the tray icon.")
+                            : qsTr("The notification area refused the icon, so closing the window quits Dish.")
+                        enabled: App.trayAvailable
+                        checked: App.runInBackground
+                        onToggled: (checked) => App.setRunInBackground(checked)
+                    }
+                }
+
+                Kit.RowButton {
+                    Layout.fillWidth: true
+                    title: qsTr("Dead zones & motion…")
+                    subtitle: qsTr("Per-device stick / trigger flats and gyro forwarding.")
+                    onClicked: settingsPage.pushDetail("DeadzoneSettingsPage.qml",
+                                                       qsTr("Dead zones & motion"))
+                }
+
+                Kit.Card {
+                    Layout.fillWidth: true
+                    contentItem: RowLayout {
+                        spacing: Tokens.s6
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: Tokens.s1
+
+                            Label {
+                                text: qsTr("Bluetooth radio")
+                                color: Theme.onSurface
+                                font.pixelSize: Tokens.textBase
+                                font.weight: Font.DemiBold
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                text: !App.bluetoothPresent
+                                      ? qsTr("No Bluetooth adapter detected on this PC.")
+                                      : App.bluetoothEnabled
+                                        ? qsTr("Bluetooth is on. Pair wireless controllers in Windows Settings.")
+                                        : qsTr("Bluetooth is turned off. Turn it on in Windows Settings to connect wireless controllers.")
+                                color: Theme.muted
+                                font.pixelSize: Tokens.textDetail
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+
+                        Kit.OutlineButton {
+                            visible: App.bluetoothPresent
+                            size: Kit.DishButton.Small
+                            text: qsTr("Bluetooth settings")
+                            onClicked: App.openBluetoothSettings()
+                        }
                     }
                 }
             }
+        }
 
+        // ── Right column (Sections 6–9; About & Support Dish strictly LAST) ──
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.preferredWidth: 1
+            Layout.alignment: Qt.AlignTop
+            spacing: Tokens.s8
+
+            // ── 6. Updates and controller database ───────────────────────────
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: Tokens.s4
 
-                Kit.SectionHeader { label: qsTr("Updates") }
+                Kit.SectionHeader { label: qsTr("Updates and controller database") }
 
                 Kit.Card {
                     Layout.fillWidth: true
@@ -388,16 +547,13 @@ Kit.Page {
                             wrapMode: Text.WordWrap
                         }
 
-                        // Absolute, never "3 hours ago": a relative time needs a
-                        // counted string, and this line is not worth a plural
-                        // form in six catalogues.
                         Label {
                             Layout.fillWidth: true
                             text: qsTr("Dish %1 · last checked %2").arg(App.appVersion)
                                   .arg(settingsPage.lastCheckText)
                             color: Theme.muted
                             font.family: Tokens.monoFamily
-                            font.pixelSize: Tokens.textMeta
+                            font.pixelSize: Tokens.textDetail
                             wrapMode: Text.WordWrap
                         }
 
@@ -413,7 +569,7 @@ Kit.Page {
                             visible: App.updatePortable
                             text: qsTr("You're running the portable version. Get the new zip from the releases page.")
                             color: Theme.muted
-                            font.pixelSize: Tokens.textMeta
+                            font.pixelSize: Tokens.textDetail
                             wrapMode: Text.WordWrap
                         }
 
@@ -509,7 +665,7 @@ Kit.Page {
                                 text: settingsPage.controllerDbText
                                 color: Theme.muted
                                 font.family: Tokens.monoFamily
-                                font.pixelSize: Tokens.textMeta
+                                font.pixelSize: Tokens.textDetail
                                 wrapMode: Text.WordWrap
                             }
                         }
@@ -520,19 +676,112 @@ Kit.Page {
                     Layout.fillWidth: true
                     text: qsTr("Checking connects to github.com and sends no account data.")
                     color: Theme.muted
-                    font.pixelSize: Tokens.textMeta
+                    font.pixelSize: Tokens.textDetail
                     wrapMode: Text.WordWrap
                 }
             }
 
+            // ── 7. Setup and help ────────────────────────────────────────────
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: Tokens.s4
 
-                Kit.SectionHeader { label: qsTr("About") }
+                Kit.SectionHeader { label: qsTr("Setup and help") }
 
-                // Only after this run upgraded the app, and only until the user
-                // reads the notes: a permanent "what's new" row would be noise.
+                Kit.RowButton {
+                    Layout.fillWidth: true
+                    title: qsTr("Set up Dish")
+                    subtitle: qsTr("Walk through input, destination and binding. Re-run any time.")
+                    onClicked: if (settingsPage.shellApi) settingsPage.shellApi.openSetupWizard("")
+                }
+                Kit.RowButton {
+                    Layout.fillWidth: true
+                    title: qsTr("Help & FAQ")
+                    subtitle: qsTr("Concepts, performance tips, and troubleshooting.")
+                    onClicked: settingsPage.pushDetail("../onboarding/HelpScreen.qml",
+                                                       qsTr("Help & FAQ"))
+                }
+
+                Kit.Card {
+                    Layout.fillWidth: true
+                    contentItem: ColumnLayout {
+                        spacing: Tokens.s3
+
+                        Label {
+                            text: qsTr("Keyboard shortcuts")
+                            color: Theme.onSurface
+                            font.pixelSize: Tokens.textBase
+                            font.weight: Font.DemiBold
+                        }
+
+                        Repeater {
+                            model: settingsPage.shortcutRows
+                            delegate: RowLayout {
+                                id: scRow
+                                required property var modelData
+                                Layout.fillWidth: true
+                                spacing: Tokens.s4
+
+                                Label {
+                                    text: scRow.modelData.keys
+                                    color: Theme.onSurface
+                                    font.family: Tokens.monoFamily
+                                    font.pixelSize: Tokens.textDetail
+                                    font.weight: Font.Medium
+                                    Layout.preferredWidth: Tokens.s24 * 2
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: scRow.modelData.action
+                                    color: Theme.muted
+                                    font.pixelSize: Tokens.textDetail
+                                    wrapMode: Text.WordWrap
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── 8. Diagnostics and support ───────────────────────────────────
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: Tokens.s4
+
+                Kit.SectionHeader { label: qsTr("Diagnostics and support") }
+
+                Kit.RowButton {
+                    Layout.fillWidth: true
+                    title: qsTr("Diagnostics…")
+                    subtitle: qsTr("Each host's session, each controller down to the wire, and a log of what changed.")
+                    onClicked: settingsPage.pushDetail("DiagnosticsPage.qml", qsTr("Diagnostics"))
+                }
+
+                Kit.RowButton {
+                    Layout.fillWidth: true
+                    title: qsTr("Report a problem…")
+                    subtitle: qsTr("Bundle diagnostics logs and snapshots to attach to a bug report.")
+                    onClicked: settingsPage.pushDetail("ReportProblemPage.qml", qsTr("Report a problem"))
+                }
+
+                Kit.Card {
+                    Layout.fillWidth: true
+                    contentItem: Kit.LabeledSwitch {
+                        label: qsTr("Share crash reports")
+                        description: qsTr("Off by default. When turned on, Dish shares anonymized crash logs and stack traces with TinkerNorth to help fix bugs — no gameplay or controller input is included.")
+                        checked: App.crashReportingEnabled
+                        onToggled: (checked) => App.setCrashReportingEnabled(checked)
+                    }
+                }
+            }
+
+            // ── 9. About and Support Dish (LAST) ─────────────────────────────
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: Tokens.s4
+
+                Kit.SectionHeader { label: qsTr("About and Support Dish") }
+
                 Kit.RowButton {
                     Layout.fillWidth: true
                     visible: App.updatedFromVersion.length > 0
@@ -550,19 +799,20 @@ Kit.Page {
                     onClicked: settingsPage.pushDetail("LicensesPage.qml",
                                                        qsTr("Open source licenses"))
                 }
-                Kit.RowButton {
-                    Layout.fillWidth: true
-                    title: qsTr("Support Dish")
-                    subtitle: qsTr("Donate via GitHub Sponsors, Ko-fi, or Buy Me a Coffee.")
-                    onClicked: settingsPage.pushDetail("DonatePage.qml", qsTr("Support Dish"))
-                }
 
                 Label {
                     Layout.topMargin: Tokens.s1
                     text: qsTr("Dish %1 · TinkerNorth · LGPL-3.0").arg(App.appVersion)
                     color: Theme.muted
                     font.family: Tokens.monoFamily
-                    font.pixelSize: Tokens.textMeta
+                    font.pixelSize: Tokens.textDetail
+                }
+
+                Kit.RowButton {
+                    Layout.fillWidth: true
+                    title: qsTr("Support Dish")
+                    subtitle: qsTr("Donate via GitHub Sponsors, Ko-fi, or Buy Me a Coffee.")
+                    onClicked: settingsPage.pushDetail("DonatePage.qml", qsTr("Support Dish"))
                 }
             }
         }

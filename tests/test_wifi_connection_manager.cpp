@@ -1177,6 +1177,39 @@ TEST_CASE("wifi manager: a pair's 409 that names no lower version ends the attem
     requireOneError(f, kVersionMsg);
 }
 
+TEST_CASE("wifi manager: concurrent Path A + Path B v5->v4 409 replies both retry without "
+          "false versionMismatch",
+          "[manager][protocol]") {
+    ManagerFixture f;
+    // Both Path B (approval request) and Path A (PIN submit) go out concurrently at v5.
+    // Both get 409 (supported = kOneBehind). The first lowers conn->offeredProtocolVersion();
+    // the second must compare against its own captured v5 offer and retry at kOneBehind too.
+    f.rest->answerOnce("POST", kPairPath, CannedAnswer{409, versionConflict(kOneBehind)});
+    f.rest->answerOnce("POST", kPairPath, CannedAnswer{409, versionConflict(kOneBehind)});
+    f.rest->answerOnce("POST", kPairPath, CannedAnswer{200, R"({"ok":false,"pending":true})"});
+    f.rest->answer("POST", kPairPath, CannedAnswer{200, kPairGranted});
+    f.rest->answer("PUT", kSessionsPath, CannedAnswer{503, kShuttingDown});
+
+    f.rest->hold();
+    f.manager->requestReversePairing(f.server);
+    f.manager->pairWithPin(f.server, QStringLiteral("1234"));
+    REQUIRE(f.rest->count("POST", kPairPath) == 2);
+    f.rest->release();
+
+    REQUIRE(pumpUntil([&f] { return f.rest->count("PUT", kSessionsPath) == 1; }));
+    f.manager->cancelReversePairing();
+    REQUIRE(f.settles());
+
+    const auto posts = pairPosts(f);
+    REQUIRE(posts.size() == 4);
+    CHECK(offeredVersionOf(posts[0]) == dish::proto::kProtocolVersion);
+    CHECK(offeredVersionOf(posts[1]) == dish::proto::kProtocolVersion);
+    CHECK(offeredVersionOf(posts[2]) == kOneBehind);
+    CHECK(offeredVersionOf(posts[3]) == kOneBehind);
+    CHECK(f.pairingFailures.empty());
+    CHECK(offeredVersionOf(f.sessionPuts()[0]) == kOneBehind);
+}
+
 // ---- The satellite is IPv4 only ----
 
 TEST_CASE("wifi manager: a user connect to an IPv6 satellite is refused before any request",

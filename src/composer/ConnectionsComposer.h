@@ -14,6 +14,7 @@
 #include "core/reducer/LinkTier.h"
 #include "core/reducer/ProtocolNegotiation.h"
 #include "core/reducer/SatelliteLinkState.h"
+#include "core/reducer/SlotOccupancy.h"
 
 #include <cstdint>
 #include <string>
@@ -35,11 +36,28 @@ struct SessionSnapshot {
     int latencySamples = 0;
     // What the last session negotiation said about this satellite's version.
     reducer::ProtocolCompat compat = reducer::ProtocolCompat::Unknown;
+    int maxControllers = reducer::kDefaultSatelliteMaxControllers;
+    int ownSlots = 0;
+    int otherSlots = 0;
+    int settledProtocol = 1;
+    reducer::MouseControlStatus mouseControlStatus = reducer::MouseControlStatus::Unknown;
+    bool pointerRefused = false;
+    bool serverBusy = false;
+    bool backendAvailable = true;
+    int lastCloseReason = -1;
+    std::string serverVersion;
+    std::string backendName;
 
     bool operator==(const SessionSnapshot& o) const {
         return id == o.id && presence == o.presence && name == o.name && ip == o.ip &&
                udpPort == o.udpPort && latencyOneWayMs == o.latencyOneWayMs &&
-               latencySamples == o.latencySamples && compat == o.compat;
+               latencySamples == o.latencySamples && compat == o.compat &&
+               maxControllers == o.maxControllers && ownSlots == o.ownSlots &&
+               otherSlots == o.otherSlots && settledProtocol == o.settledProtocol &&
+               mouseControlStatus == o.mouseControlStatus && pointerRefused == o.pointerRefused &&
+               serverBusy == o.serverBusy && backendAvailable == o.backendAvailable &&
+               lastCloseReason == o.lastCloseReason && serverVersion == o.serverVersion &&
+               backendName == o.backendName;
     }
     bool operator!=(const SessionSnapshot& o) const { return !(*this == o); }
 };
@@ -82,13 +100,30 @@ struct ConnectionRow {
     reducer::LinkTier tier = reducer::LinkTier::Fastest;
     // The protocol chip; Unknown for a remembered-only row (nothing negotiated).
     reducer::ProtocolCompat compat = reducer::ProtocolCompat::Unknown;
+    int maxControllers = reducer::kDefaultSatelliteMaxControllers;
+    int ownSlots = 0;
+    int otherSlots = 0;
+    int settledProtocol = 1;
+    reducer::MouseControlStatus mouseControlStatus = reducer::MouseControlStatus::Unknown;
+    bool pointerRefused = false;
+    bool serverBusy = false;
+    bool backendAvailable = true;
+    int lastCloseReason = -1;
+    std::string serverVersion;
+    std::string backendName;
 
     bool operator==(const ConnectionRow& o) const {
         return id == o.id && label == o.label && live == o.live && kind == o.kind &&
                detailKey == o.detailKey && ip == o.ip && udpPort == o.udpPort &&
                boundSlotId == o.boundSlotId && glyph == o.glyph && dotColor == o.dotColor &&
                chip == o.chip && latencyOneWayMs == o.latencyOneWayMs &&
-               latencySamples == o.latencySamples && tier == o.tier && compat == o.compat;
+               latencySamples == o.latencySamples && tier == o.tier && compat == o.compat &&
+               maxControllers == o.maxControllers && ownSlots == o.ownSlots &&
+               otherSlots == o.otherSlots && settledProtocol == o.settledProtocol &&
+               mouseControlStatus == o.mouseControlStatus && pointerRefused == o.pointerRefused &&
+               serverBusy == o.serverBusy && backendAvailable == o.backendAvailable &&
+               lastCloseReason == o.lastCloseReason && serverVersion == o.serverVersion &&
+               backendName == o.backendName;
     }
     bool operator!=(const ConnectionRow& o) const { return !(*this == o); }
 };

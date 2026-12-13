@@ -5,7 +5,7 @@
 // switch, because the description is the text explaining why it is dead.
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import QtQuick.Layouts
 import Dish.Chrome
 
@@ -34,7 +34,7 @@ RowLayout {
             text: row.description
             visible: row.description.length > 0
             color: Theme.mutedStrong
-            font.pixelSize: Tokens.textMeta
+            font.pixelSize: Tokens.textDetail
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
         }

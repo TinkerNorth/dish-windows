@@ -281,6 +281,7 @@ set(DISH_CORE_SOURCES
     src/core/reducer/DirectPadKey.h
     src/core/reducer/UsbTwinDedup.h
     src/core/reducer/SatelliteLinkState.h
+    src/core/reducer/SlotOccupancy.h
     src/core/reducer/ConnectionRows.h
     src/core/reducer/LateSlotConverge.h
     src/core/reducer/ResendPacer.h
@@ -569,6 +570,7 @@ set(DISH_CORE_SOURCES
     # Theme and FontStacks are in dish_core, not the exe, so ThemeController,
     # ThemeBridge/TokensBridge and the tests can all reach them; the tests
     # cannot link the exe target.
+    src/UI/DishTokens.h
     src/UI/Theme.h
     src/UI/Theme.cpp
     src/UI/FontStacks.h
@@ -814,6 +816,29 @@ target_sources(Dish PRIVATE
     # QML_FOREIGN declarations for dish_core's view-model types; see the header.
     src/qml/chrome/ForeignTypes.h)
 
+# --- Dish.Kit.Face: 3-file Windows FluentWinUI3 face adapter (D-26, D-76) ---
+set_source_files_properties(src/qml/kit/face/ButtonFace.qml PROPERTIES QT_RESOURCE_ALIAS ButtonFace.qml)
+set_source_files_properties(src/qml/kit/face/ControlFace.qml PROPERTIES QT_RESOURCE_ALIAS ControlFace.qml)
+set_source_files_properties(src/qml/kit/face/FocusFace.qml PROPERTIES QT_RESOURCE_ALIAS FocusFace.qml)
+qt_add_library(dish_kit_face STATIC)
+qt_add_qml_module(dish_kit_face
+    URI Dish.Kit.Face
+    VERSION 1.0
+    RESOURCE_PREFIX /qt/qml
+    OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/qml/Dish/Kit/Face"
+    CLASS_NAME DishKitFacePlugin
+    DEPENDENCIES QtQuick QtQuick.Controls.FluentWinUI3
+    QML_FILES
+        src/qml/kit/face/ButtonFace.qml
+        src/qml/kit/face/ControlFace.qml
+        src/qml/kit/face/FocusFace.qml)
+target_link_libraries(dish_kit_face PRIVATE Qt6::Quick Qt6::Qml Qt6::QuickControls2)
+if(MSVC)
+    get_target_property(_dish_face_qmlcache_sources dish_kit_face SOURCES)
+    list(FILTER _dish_face_qmlcache_sources INCLUDE REGEX "/\\.rcc/qmlcache/")
+    set_source_files_properties(${_dish_face_qmlcache_sources} PROPERTIES COMPILE_OPTIONS /wd4702)
+endif()
+
 # DISH_KIT_QML_FILES: the canonical design-kit file list, kept in its own
 # file so the kit reads as a unit rather than as lines lost in this one.
 include(src/qml/kit/KitFiles.cmake)
@@ -823,7 +848,7 @@ qt_add_qml_module(Dish
     VERSION 1.0
     # So qmllint/qmlcachegen load QtQuick's type database when analysing this
     # module; without it the singletons' QColor properties don't resolve.
-    DEPENDENCIES QtQuick
+    DEPENDENCIES QtQuick Dish.Kit.Face
     QML_FILES
         src/qml/Main.qml
         src/qml/WindowTitleBar.qml
@@ -842,6 +867,9 @@ qt_add_qml_module(Dish
         src/qml/pages/SettingsPage.qml
         # Detail pages pushed via Qt.resolvedUrl, so they must be listed in the
         # module or the resolved URL maps to no registered component.
+        src/qml/pages/PcDetailPage.qml
+        src/qml/pages/ControllerPage.qml
+        src/qml/pages/BindingEditorPage.qml
         src/qml/pages/DeadzoneSettingsPage.qml
         src/qml/pages/DonatePage.qml
         src/qml/pages/LicensesPage.qml
@@ -881,6 +909,7 @@ if(MSVC)
 endif()
 
 target_link_libraries(Dish PRIVATE
+    dish_kit_face dish_kit_faceplugin
     Qt6::Quick Qt6::Qml Qt6::QuickControls2
     # Mica/dark mode + the shadow and resize frame.
     dwmapi)
@@ -901,6 +930,7 @@ add_custom_target(dish_setup_image
         -DIMAGE_DIR=${CMAKE_BINARY_DIR}/setup-image
         -DDISH_EXE=$<TARGET_FILE:Dish>
         -DQMLDIR_FILE=${CMAKE_BINARY_DIR}/Dish/Chrome/qmldir
+        -DFACE_QMLDIR_FILE=${CMAKE_BINARY_DIR}/qml/Dish/Kit/Face/qmldir
         -DQT_BIN_DIR=${_dish_image_qt_bin}
         -DSRC_DIR=${CMAKE_SOURCE_DIR}
         -DDEPLOY_CONFIG=$<CONFIG>

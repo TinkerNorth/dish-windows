@@ -6,7 +6,7 @@
 // ←/→ move AND select among sibling cards.
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import QtQuick.Layouts
 import Dish.Chrome
 
@@ -38,7 +38,7 @@ AbstractButton {
     Keys.onLeftPressed: control.stepSelection(false)
     Keys.onRightPressed: control.stepSelection(true)
 
-    HoverHandler { cursorShape: Qt.PointingHandCursor }
+    HoverHandler { cursorShape: Qt.ArrowCursor }
 
     // Clamped at both ends; the sibling test is structural (same parent,
     // exposes `selected`) so it never escapes the group into the footer.
@@ -124,7 +124,7 @@ AbstractButton {
             text: control.body
             visible: control.body.length > 0
             color: Theme.mutedStrong
-            font.pixelSize: Tokens.textMeta
+            font.pixelSize: Tokens.textDetail
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
         }

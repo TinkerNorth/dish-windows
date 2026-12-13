@@ -4,61 +4,97 @@
 #include "Theme.h"
 
 #include <QGuiApplication>
+#include <QPalette>
 #include <QStyleHints>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+#include <QAccessibilityHints>
+#endif
 
 #ifdef Q_OS_WIN
 #include <QSettings>
 #include <QVariant>
+#include <windows.h>
 #endif
 
 namespace dish::ui {
 
-const ThemePalette& darkPalette() {
-    static const ThemePalette kDark{
-        /*background*/ 0xFF060818,
-        /*surface*/ 0xFF0C1027,
-        /*surfaceDim*/ 0xFF131A3A,
-        /*primary*/ 0xFF4FE3FF,
-        /*primaryDark*/ 0xFF2C93AD,
-        /*onPrimary*/ 0xFF060818,
-        /*onSurface*/ 0xFFE6ECFF,
-        /*muted*/ 0xFF93A0C8,
-        // outline is web rgba(79,227,255,0.18) expressed as ARGB (alpha 0x2E).
-        /*outline*/ 0x2E4FE3FF,
-        /*success*/ 0xFF22C55E,
-        /*error*/ 0xFFE74C3C,
-        /*warning*/ 0xFFF59E0B,
-        /*pulse*/ 0xFFFF6FB5,
-        /*glyph*/ 0xFF8FCFE3,       // 11.0:1 here, but 1.7:1 on white — hence a token
-        /*disabledFg*/ 0xFF6C7799,  // 4.2:1 on surface
-        /*mutedStrong*/ 0xFF7E8CB4, // 5.6:1 on surface
+namespace {
+
+Appearance g_activeAppearance = Appearance::Dark;
+bool g_contrastThemeActive = false;
+
+#ifdef Q_OS_WIN
+QRgb colorRefToRgb(COLORREF c) noexcept {
+    return qRgb(static_cast<int>(GetRValue(c)), static_cast<int>(GetGValue(c)),
+                static_cast<int>(GetBValue(c)));
+}
+#endif
+
+} // namespace
+
+ThemePalette paletteFromDishTokens(const DishTokens::Palette& p,
+                                   const DishTokens::ComponentPalette& c, QRgb hotlight) noexcept {
+    return ThemePalette{
+        /*background*/ p.background,
+        /*surface*/ p.surface,
+        /*surfaceDim*/ p.surfaceDim,
+        /*controlFill*/ p.controlFill,
+        /*primary*/ p.primary,
+        /*primaryDark*/ p.primaryStrong,
+        /*onPrimary*/ p.onPrimary,
+        /*primaryFill*/ p.primaryFill,
+        /*onPrimaryFill*/ p.onPrimaryFill,
+        /*onSurface*/ p.onSurface,
+        /*muted*/ p.muted,
+        /*outline*/ p.outline,
+        /*outlineStrong*/ p.outlineStrong,
+        /*outlineSubtle*/ p.outlineSubtle,
+        /*success*/ p.success,
+        /*successFill*/ p.successFill,
+        /*error*/ p.error,
+        /*errorFill*/ p.errorFill,
+        /*warning*/ p.warning,
+        /*warningFill*/ p.warningFill,
+        /*pulse*/ p.pulse,
+        /*pulseFill*/ p.pulseFill,
+        /*glyph*/ p.brandGlyph,
+        /*disabledFg*/ p.disabled,
+        /*disabledFill*/ p.disabledFill,
+        /*mutedStrong*/ p.mutedStrong,
+        /*scrim*/ p.scrim,
+        /*hoverWash*/ p.hoverWash,
+        /*pressWash*/ p.pressWash,
+        /*dimBackground*/ p.dimBackground,
+        /*dimText*/ p.dimText,
+        /*dimCard*/ p.dimCard,
+        /*sessionPillFill*/ c.sessionPillFill,
+        /*sessionPillText*/ c.sessionPillText,
+        /*micChipLive*/ c.micChipLive,
+        /*hotlight*/ hotlight,
     };
+}
+
+ThemePalette windowsContrastPalette(const WindowsSystemColors& sys) noexcept {
+    const DishTokens::Palette p = DishTokens::paletteFromWindowsSystemColors(
+        sys.window, sys.windowText, sys.buttonFace, sys.buttonText, sys.highlight,
+        sys.highlightText, sys.grayText, sys.hotlight);
+    const DishTokens::ComponentPalette c{
+        /*sessionPillFill*/ sys.window,
+        /*sessionPillText*/ sys.windowText,
+        /*micChipLive*/ sys.windowText,
+    };
+    return paletteFromDishTokens(p, c, p.hotlight);
+}
+
+const ThemePalette& darkPalette() {
+    static const ThemePalette kDark = paletteFromDishTokens(
+        DishTokens::kDark, DishTokens::kDarkComponents, DishTokens::kDark.primary);
     return kDark;
 }
 
 const ThemePalette& lightPalette() {
-    // The cyan accent darkens here because a bright cyan on white is illegible;
-    // status hues stay in family but shift to AA-contrast-on-light variants.
-    static const ThemePalette kLight{
-        /*background*/ 0xFFF5F7FC,
-        /*surface*/ 0xFFFFFFFF,
-        /*surfaceDim*/ 0xFFE7ECF6,
-        /*primary*/ 0xFF0E7C97,
-        /*primaryDark*/ 0xFF0A5E73,
-        /*onPrimary*/ 0xFFFFFFFF,
-        /*onSurface*/ 0xFF0C1430,
-        /*muted*/ 0xFF5A6680,
-        /*outline*/ 0x330E7C97, // darkened-cyan @ ~20% alpha
-        /*success*/ 0xFF1B873F,
-        /*error*/ 0xFFC0392B,
-        /*warning*/ 0xFFB7791F,
-        /*pulse*/ 0xFFC2417F,
-        /*glyph*/ 0xFF2F7E96,
-        // Deliberately LIGHTER than its dark counterpart: "disabled" reads as
-        // receding, which on a white card means paler.
-        /*disabledFg*/ 0xFF8A93A6,  // 3.1:1 on surface
-        /*mutedStrong*/ 0xFF4B566E, // 7.4:1 on surface
-    };
+    static const ThemePalette kLight = paletteFromDishTokens(
+        DishTokens::kLight, DishTokens::kLightComponents, DishTokens::kLight.primary);
     return kLight;
 }
 
@@ -66,51 +102,177 @@ const ThemePalette& paletteFor(Appearance appearance) {
     return appearance == Appearance::Light ? lightPalette() : darkPalette();
 }
 
+const DishTokens::Shadows& activeShadows() {
+    return g_activeAppearance == Appearance::Light ? DishTokens::kLightShadows
+                                                   : DishTokens::kDarkShadows;
+}
+
 QRgb Theme::background = darkPalette().background;
 QRgb Theme::surface = darkPalette().surface;
 QRgb Theme::surfaceDim = darkPalette().surfaceDim;
+QRgb Theme::controlFill = darkPalette().controlFill;
 QRgb Theme::primary = darkPalette().primary;
 QRgb Theme::primaryDark = darkPalette().primaryDark;
 QRgb Theme::onPrimary = darkPalette().onPrimary;
+QRgb Theme::primaryFill = darkPalette().primaryFill;
+QRgb Theme::onPrimaryFill = darkPalette().onPrimaryFill;
 QRgb Theme::onSurface = darkPalette().onSurface;
 QRgb Theme::muted = darkPalette().muted;
 QRgb Theme::outline = darkPalette().outline;
+QRgb Theme::outlineStrong = darkPalette().outlineStrong;
+QRgb Theme::outlineSubtle = darkPalette().outlineSubtle;
 QRgb Theme::success = darkPalette().success;
+QRgb Theme::successFill = darkPalette().successFill;
 QRgb Theme::error = darkPalette().error;
+QRgb Theme::errorFill = darkPalette().errorFill;
 QRgb Theme::warning = darkPalette().warning;
+QRgb Theme::warningFill = darkPalette().warningFill;
 QRgb Theme::pulse = darkPalette().pulse;
+QRgb Theme::pulseFill = darkPalette().pulseFill;
 QRgb Theme::glyph = darkPalette().glyph;
 QRgb Theme::disabledFg = darkPalette().disabledFg;
+QRgb Theme::disabledFill = darkPalette().disabledFill;
 QRgb Theme::mutedStrong = darkPalette().mutedStrong;
-
-namespace {
-Appearance g_activeAppearance = Appearance::Dark;
-} // namespace
+QRgb Theme::scrim = darkPalette().scrim;
+QRgb Theme::hoverWash = darkPalette().hoverWash;
+QRgb Theme::pressWash = darkPalette().pressWash;
+QRgb Theme::dimBackground = darkPalette().dimBackground;
+QRgb Theme::dimText = darkPalette().dimText;
+QRgb Theme::dimCard = darkPalette().dimCard;
+QRgb Theme::sessionPillFill = darkPalette().sessionPillFill;
+QRgb Theme::sessionPillText = darkPalette().sessionPillText;
+QRgb Theme::micChipLive = darkPalette().micChipLive;
+QRgb Theme::hotlight = darkPalette().hotlight;
 
 void setActivePalette(const ThemePalette& palette) {
     Theme::background = palette.background;
     Theme::surface = palette.surface;
     Theme::surfaceDim = palette.surfaceDim;
+    Theme::controlFill = palette.controlFill;
     Theme::primary = palette.primary;
     Theme::primaryDark = palette.primaryDark;
     Theme::onPrimary = palette.onPrimary;
+    Theme::primaryFill = palette.primaryFill;
+    Theme::onPrimaryFill = palette.onPrimaryFill;
     Theme::onSurface = palette.onSurface;
     Theme::muted = palette.muted;
     Theme::outline = palette.outline;
+    Theme::outlineStrong = palette.outlineStrong;
+    Theme::outlineSubtle = palette.outlineSubtle;
     Theme::success = palette.success;
+    Theme::successFill = palette.successFill;
     Theme::error = palette.error;
+    Theme::errorFill = palette.errorFill;
     Theme::warning = palette.warning;
+    Theme::warningFill = palette.warningFill;
     Theme::pulse = palette.pulse;
+    Theme::pulseFill = palette.pulseFill;
     Theme::glyph = palette.glyph;
     Theme::disabledFg = palette.disabledFg;
+    Theme::disabledFill = palette.disabledFill;
     Theme::mutedStrong = palette.mutedStrong;
+    Theme::scrim = palette.scrim;
+    Theme::hoverWash = palette.hoverWash;
+    Theme::pressWash = palette.pressWash;
+    Theme::dimBackground = palette.dimBackground;
+    Theme::dimText = palette.dimText;
+    Theme::dimCard = palette.dimCard;
+    Theme::sessionPillFill = palette.sessionPillFill;
+    Theme::sessionPillText = palette.sessionPillText;
+    Theme::micChipLive = palette.micChipLive;
+    Theme::hotlight = palette.hotlight;
 }
 
 Appearance activeAppearance() { return g_activeAppearance; }
 
+bool contrastThemeActive() { return g_contrastThemeActive; }
+
+void setContrastThemeActive(bool active) { g_contrastThemeActive = active; }
+
+bool detectWindowsContrastTheme() {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+    if (auto* hints = QGuiApplication::styleHints()) {
+        if (auto* accessibility = hints->accessibility()) {
+            if (accessibility->contrastPreference() == Qt::ContrastPreference::HighContrast) {
+                return true;
+            }
+        }
+    }
+#endif
+#ifdef Q_OS_WIN
+    HIGHCONTRASTW hc{};
+    hc.cbSize = sizeof(hc);
+    if (SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0) != FALSE) {
+        return (hc.dwFlags & HCF_HIGHCONTRASTON) != 0U;
+    }
+#endif
+    return false;
+}
+
+WindowsSystemColors readWindowsSystemColors() {
+    WindowsSystemColors sys;
+#ifdef Q_OS_WIN
+    sys.window = colorRefToRgb(GetSysColor(COLOR_WINDOW));
+    sys.windowText = colorRefToRgb(GetSysColor(COLOR_WINDOWTEXT));
+    sys.buttonFace = colorRefToRgb(GetSysColor(COLOR_BTNFACE));
+    sys.buttonText = colorRefToRgb(GetSysColor(COLOR_BTNTEXT));
+    sys.highlight = colorRefToRgb(GetSysColor(COLOR_HIGHLIGHT));
+    sys.highlightText = colorRefToRgb(GetSysColor(COLOR_HIGHLIGHTTEXT));
+    sys.grayText = colorRefToRgb(GetSysColor(COLOR_GRAYTEXT));
+    sys.hotlight = colorRefToRgb(GetSysColor(COLOR_HOTLIGHT));
+#endif
+    return sys;
+}
+
+void applyApplicationStylePalette(Appearance appearance, bool contrastActive) {
+    if (QGuiApplication::instance() == nullptr) { return; }
+    auto* hints = QGuiApplication::styleHints();
+    if (contrastActive) {
+        // D-46: stand down explicit colorScheme and palette overrides so
+        // FluentWinUI3 and Windows own every system colour cleanly.
+        if (hints != nullptr) { hints->setColorScheme(Qt::ColorScheme::Unknown); }
+        QGuiApplication::setPalette(QPalette());
+        return;
+    }
+    if (hints != nullptr) {
+        hints->setColorScheme(appearance == Appearance::Light ? Qt::ColorScheme::Light
+                                                              : Qt::ColorScheme::Dark);
+    }
+    const ThemePalette& p = paletteFor(appearance);
+    QPalette pal;
+    pal.setColor(QPalette::Window, QColor::fromRgba(p.background));
+    pal.setColor(QPalette::WindowText, QColor::fromRgba(p.onSurface));
+    pal.setColor(QPalette::Base, QColor::fromRgba(p.surface));
+    pal.setColor(QPalette::AlternateBase, QColor::fromRgba(p.surfaceDim));
+    pal.setColor(QPalette::Text, QColor::fromRgba(p.onSurface));
+    pal.setColor(QPalette::Button, QColor::fromRgba(p.controlFill));
+    pal.setColor(QPalette::ButtonText, QColor::fromRgba(p.onSurface));
+    pal.setColor(QPalette::Midlight, QColor::fromRgba(p.outline));
+    pal.setColor(QPalette::Dark, QColor::fromRgba(p.outlineStrong));
+    pal.setColor(QPalette::Accent, QColor::fromRgba(p.primary));
+    pal.setColor(QPalette::Highlight, QColor::fromRgba(p.primary));
+    pal.setColor(QPalette::HighlightedText, QColor::fromRgba(p.onPrimary));
+    pal.setColor(QPalette::PlaceholderText, QColor::fromRgba(p.muted));
+    pal.setColor(QPalette::Link, QColor::fromRgba(p.hotlight));
+    pal.setColor(QPalette::Disabled, QPalette::WindowText, QColor::fromRgba(p.disabledFg));
+    pal.setColor(QPalette::Disabled, QPalette::Text, QColor::fromRgba(p.disabledFg));
+    pal.setColor(QPalette::Disabled, QPalette::ButtonText, QColor::fromRgba(p.disabledFg));
+    QGuiApplication::setPalette(pal);
+}
+
 void setActiveAppearance(Appearance appearance) {
     g_activeAppearance = appearance;
-    setActivePalette(paletteFor(appearance));
+    if (g_contrastThemeActive) {
+        setActivePalette(windowsContrastPalette(readWindowsSystemColors()));
+    } else {
+        setActivePalette(paletteFor(appearance));
+    }
+    applyApplicationStylePalette(appearance, g_contrastThemeActive);
+}
+
+void syncSystemContrastTheme() {
+    g_contrastThemeActive = detectWindowsContrastTheme();
+    setActiveAppearance(g_activeAppearance);
 }
 
 Appearance detectSystemAppearance() {

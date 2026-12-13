@@ -22,7 +22,10 @@ namespace dish::proto {
 // frame shape changed, so a session settled on 2 is byte-identical on the wire.
 // 4 appends the extended-buttons word to INPUT (kInputExtendedPayloadBytes +
 // kCapExtendedButtons); a session settled on 3 keeps the 13-byte frame.
-inline constexpr int kProtocolVersion = 4;
+// 5 adds session-scoped MSG_POINTER (0x0016, 18-byte TouchpadReportV2 without
+// ctrlIdx), MSG_POINTER_REFUSED (0x0017, 1-byte UIPI status), and host deny
+// reason "disabledByHost" distinct from "notSupported".
+inline constexpr int kProtocolVersion = 5;
 
 // The oldest version this client still speaks end to end. A session that
 // settles on 1 streams the 16-byte TOUCHPAD frame and gets no feedback return
@@ -39,6 +42,13 @@ inline constexpr bool settledSpeaksV2(int settledVersion) { return settledVersio
 inline constexpr int kProtocolVersionExtendedButtons = 4;
 inline constexpr bool settledCarriesExtendedButtons(int settledVersion) {
     return settledVersion >= kProtocolVersionExtendedButtons;
+}
+
+// Protocol 5 adds session-scoped pointer packets (0x0016) independent of any
+// controller slot, and UIPI refusal notifications (0x0017).
+inline constexpr int kProtocolVersionSessionPointer = 5;
+inline constexpr bool settledSpeaksSessionPointer(int settledVersion) {
+    return settledVersion >= kProtocolVersionSessionPointer;
 }
 
 // ── UDP opcodes ─────────────────────────────────────────────────────────────
@@ -76,6 +86,11 @@ inline constexpr std::uint16_t kMsgMicLed = 0x0014;
 // channel 1). Gated on kCapHapticAudio: a client that never advertises it
 // gets the host's reduction of the same lanes to kMsgRumble instead.
 inline constexpr std::uint16_t kMsgHapticAudio = 0x0015;
+// Protocol 5 session-scoped pointer (c→s, 18-byte TouchpadReportV2 with NO
+// ctrlIdx byte) and Windows UIPI pointer refusal status (s→c, 1-byte state:
+// 1 = refused, 0 = cleared).
+inline constexpr std::uint16_t kMsgPointer = 0x0016;
+inline constexpr std::uint16_t kMsgPointerRefused = 0x0017;
 
 // After the 4-byte inner type+len header: backendAvailable(1) +
 // totalActiveControllers(1) + epoch(u16 BE) + activeBitmap(u16 BE).
@@ -118,6 +133,12 @@ inline constexpr int kTouchpadPayloadBytes = 15;
 // After ctrlIdx: fingerFlags(1) + buttons(1) + f0(id1+x2+y2) + f1(id1+x2+y2) +
 // eventTimeMs(u32 LE) + scrollV(i16 LE).
 inline constexpr int kPointerPayloadBytes = 18;
+// Protocol 5 MSG_POINTER (0x0016) carries TouchpadReportV2 with NO ctrlIdx byte.
+inline constexpr int kSessionPointerPayloadBytes = kPointerPayloadBytes;
+// Protocol 5 MSG_POINTER_REFUSED (0x0017): 1-byte state (1=refused, 0=cleared).
+inline constexpr int kPointerRefusedPayloadBytes = 1;
+inline constexpr std::uint8_t kPointerRefusedCleared = 0;
+inline constexpr std::uint8_t kPointerRefusedActive = 1;
 
 // POINTER buttons byte.
 inline constexpr std::uint8_t kPointerButtonLeft = 0x01;
@@ -321,6 +342,7 @@ inline constexpr std::string_view kAuthCodeBadProof = "BAD_PROOF";
 
 // ── Host-feature deny reasons (wire strings, never localized) ───────────────
 inline constexpr std::string_view kHostDenyNotSupported = "notSupported";
+inline constexpr std::string_view kHostDenyDisabledByHost = "disabledByHost";
 inline constexpr std::string_view kHostDenyBackendUnavailable = "backendUnavailable";
 inline constexpr std::string_view kHostDenyDenied = "denied";
 

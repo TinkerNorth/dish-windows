@@ -196,6 +196,7 @@ class SlotRouter final : public input::GamepadInputProcessor::InputSink,
         std::shared_ptr<net::SatelliteClient> client;
         int controllerIndex = 0;
         bool motion = false;
+        bool touchpad = true;
     };
     struct FeedbackRoute {
         QString connectionId;

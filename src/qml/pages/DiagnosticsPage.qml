@@ -10,7 +10,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import QtQuick.Layouts
 // BindingDraft and LinkVocabulary resolve through Dish.Chrome; a `../shared`
 // directory import would shadow them with second copies of the same files.
@@ -536,7 +536,7 @@ Kit.Page {
                 Layout.alignment: Qt.AlignTop
                 text: line.modelData.key
                 color: Theme.muted
-                font.pixelSize: Tokens.textMeta
+                font.pixelSize: Tokens.textDetail
                 wrapMode: Text.WordWrap
             }
             Label {
@@ -544,7 +544,7 @@ Kit.Page {
                 text: line.modelData.value
                 color: Theme.onSurface
                 font.family: Tokens.monoFamily
-                font.pixelSize: Tokens.textMeta
+                font.pixelSize: Tokens.textDetail
                 wrapMode: Text.WordWrap
             }
         }
@@ -618,7 +618,7 @@ Kit.Page {
                                 Layout.preferredWidth: page.keyColumn
                                 text: qsTr("Controller audio")
                                 color: Theme.muted
-                                font.pixelSize: Tokens.textMeta
+                                font.pixelSize: Tokens.textDetail
                             }
                             Flow {
                                 Layout.fillWidth: true
@@ -812,7 +812,7 @@ Kit.Page {
                             visible: !App.controllerDbChecksEnabled
                             text: qsTr("Automatic controller checks are off in Settings, so Dish sends no request for the list.")
                             color: Theme.muted
-                            font.pixelSize: Tokens.textMeta
+                            font.pixelSize: Tokens.textDetail
                             wrapMode: Text.WordWrap
                         }
                     }
@@ -836,7 +836,7 @@ Kit.Page {
                         Layout.fillWidth: true
                         text: qsTr("Report a problem writes a file of what this page shows and what each Satellite says about its side, and opens your own mail app addressed to support@tinkernorth.com with the file attached. Nothing is sent until you click Send.")
                         color: Theme.muted
-                        font.pixelSize: Tokens.textMeta
+                        font.pixelSize: Tokens.textDetail
                         wrapMode: Text.WordWrap
                     }
 
@@ -922,7 +922,7 @@ Kit.Page {
                             text: page.eventLine(eventRow.modelData)
                             color: Theme.onSurface
                             font.family: Tokens.monoFamily
-                            font.pixelSize: Tokens.textMeta
+                            font.pixelSize: Tokens.textDetail
                             wrapMode: Text.WordWrap
                         }
                     }
@@ -942,7 +942,7 @@ Kit.Page {
                             Layout.fillWidth: true
                             text: qsTr("Newest first. The log covers this run of Dish and is not saved.")
                             color: Theme.muted
-                            font.pixelSize: Tokens.textMeta
+                            font.pixelSize: Tokens.textDetail
                             wrapMode: Text.WordWrap
                         }
                     }

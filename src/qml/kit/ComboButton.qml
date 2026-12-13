@@ -11,7 +11,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import Dish.Chrome
 
 AbstractButton {
@@ -45,7 +45,7 @@ AbstractButton {
     onClicked: menu.open()
     Keys.onDownPressed: menu.open()
 
-    HoverHandler { cursorShape: Qt.PointingHandCursor }
+    HoverHandler { cursorShape: Qt.ArrowCursor }
 
     background: Item {
         Rectangle {
@@ -88,7 +88,7 @@ AbstractButton {
         Text {
             text: "▾"
             font.family: Tokens.monoFamily
-            font.pixelSize: Tokens.textChip
+            font.pixelSize: Tokens.textCaption
             color: control.enabled ? Theme.muted : Theme.disabledFg
             anchors.verticalCenter: parent.verticalCenter
         }

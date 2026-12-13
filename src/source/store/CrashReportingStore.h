@@ -4,12 +4,10 @@
 // CrashReportingStore — owns the persisted crash-reporting "collection enabled"
 // flag and republishes it reactively.
 //
-// This is an opt-OUT toggle: kDefaultEnabled is true, so a fresh store reads
-// true and flipping the toggle turns collection OFF. Do not invert it — the
-// default is deliberate and matches the Android client.
+// This is an opt-IN toggle (D-72): kDefaultEnabled is false, so a fresh install
+// never uploads crash reports until the user explicitly enables it in Settings.
 //
-// The persisted key is kept verbatim from the Android client for cross-client
-// schema continuity; renaming it is a migration.
+// The persisted key is kept verbatim for cross-client schema continuity.
 
 #pragma once
 
@@ -24,7 +22,7 @@ namespace dish::source {
 class CrashReportingStore : public arch::StateSource<bool> {
   public:
     static constexpr const char* kKeyCollectionEnabled = "crashlytics_collection_enabled";
-    static constexpr bool kDefaultEnabled = true;
+    static constexpr bool kDefaultEnabled = false;
 
     // Production ctor: a QSettings under the app org. Test ctor: inject a store.
     CrashReportingStore();

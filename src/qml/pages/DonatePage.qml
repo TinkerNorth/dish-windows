@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// Support Dish — a rail destination (hero column plus the three donation rails).
+// Support Dish — pushed from Settings › About (hero column plus the three donation rails).
 //
 // Pulse pink (Theme.pulse / pulseFill / pulseEdge) is the ONE hue Dish uses
-// beyond cyan and is scoped to THIS surface and the rail heart — nowhere else.
+// beyond cyan and is scoped to THIS surface — nowhere else.
 
 // Bound: the rail delegates reference the outer `donatePage` id.
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import QtQuick.Layouts
 import "../kit" as Kit
 import Dish.Chrome
@@ -179,7 +179,7 @@ Kit.Page {
                 Layout.fillWidth: true
                 text: qsTr("Recommended — lowest fees, matched by GitHub where eligible.")
                 color: Theme.muted
-                font.pixelSize: Tokens.textChip
+                font.pixelSize: Tokens.textCaption
                 wrapMode: Text.WordWrap
             }
 
@@ -188,7 +188,7 @@ Kit.Page {
                 Layout.topMargin: Tokens.s8
                 text: qsTr("Thank you. Every dollar, every star, every shared link. — Emir")
                 color: Theme.muted
-                font.pixelSize: Tokens.textMeta
+                font.pixelSize: Tokens.textDetail
                 wrapMode: Text.WordWrap
             }
         }
@@ -231,7 +231,7 @@ Kit.Page {
                             Label {
                                 text: rail.modelData.cadence
                                 color: Theme.onSurface
-                                font.pixelSize: Tokens.textMeta
+                                font.pixelSize: Tokens.textDetail
                             }
                         }
                         ColumnLayout {
@@ -240,7 +240,7 @@ Kit.Page {
                             Label {
                                 text: rail.modelData.currencies
                                 color: Theme.onSurface
-                                font.pixelSize: Tokens.textMeta
+                                font.pixelSize: Tokens.textDetail
                             }
                         }
                         Item { Layout.fillWidth: true }
@@ -275,7 +275,7 @@ Kit.Page {
                                  + "listings and policy upkeep. <b>Time</b> — honest answer: most "
                                  + "of it.")
                         color: Theme.muted
-                        font.pixelSize: Tokens.textMeta
+                        font.pixelSize: Tokens.textDetail
                         lineHeight: 1.4
                         wrapMode: Text.WordWrap
                     }

@@ -369,11 +369,11 @@ void WifiConnectionManager::sendPinPair(WifiConnection* conn,
                                         const QString& pin) {
     pairingInFlight_.insert(conn->id());
     emit pairingInFlightChanged();
-    http_->pair(server.ip, server.pairPort, deviceId_, deviceName_, pin, QString(),
-                conn->offeredProtocolVersion(),
-                [this, id = conn->id(), sentOn = QPointer<WifiConnection>(conn), server,
-                 pin](const models::PairResponse& response, bool pinMismatch) {
-                    onPinPairReply(id, sentOn, server, pin,
+    const int offered = conn->offeredProtocolVersion();
+    http_->pair(server.ip, server.pairPort, deviceId_, deviceName_, pin, QString(), offered,
+                [this, id = conn->id(), sentOn = QPointer<WifiConnection>(conn), server, pin,
+                 offered](const models::PairResponse& response, bool pinMismatch) {
+                    onPinPairReply(id, sentOn, server, pin, offered,
                                    PairingOutcome::classify(response, pinMismatch));
                 });
 }
@@ -382,7 +382,8 @@ void WifiConnectionManager::sendPinPair(WifiConnection* conn,
 void WifiConnectionManager::onPinPairReply(const QString& id,
                                            const QPointer<WifiConnection>& sentOn,
                                            const models::DiscoveredServer& server,
-                                           const QString& pin, const PairingOutcome::Arm& outcome) {
+                                           const QString& pin, int offered,
+                                           const PairingOutcome::Arm& outcome) {
     endPairingRequest(id, sentOn);
     // Forgotten while the POST was out, or forgotten and paired afresh: keeping the key would pair
     // a satellite the user removed, or key a newer attempt with an older answer.
@@ -402,7 +403,7 @@ void WifiConnectionManager::onPinPairReply(const QString& id,
                 emit connectionEvent(makeError(identityChangedMsg()));
             } else if constexpr (std::is_same_v<T, PairingOutcome::VersionMismatch>) {
                 // Refused before the satellite reads the PIN, so the same PIN is still good.
-                if (lowerOfferOrFail(conn, ConnectIntent::UserInitiated, arm.supported,
+                if (lowerOfferOrFail(conn, ConnectIntent::UserInitiated, offered, arm.supported,
                                      arm.supportedMin)) {
                     sendPinPair(conn, server, pin);
                 } else {
@@ -493,7 +494,7 @@ void WifiConnectionManager::adoptReverseGrant(const models::DiscoveredServer& se
     openSession(conn, server, ConnectIntent::UserInitiated);
 }
 
-void WifiConnectionManager::applyReverseOutcome(const models::DiscoveredServer& server,
+void WifiConnectionManager::applyReverseOutcome(const models::DiscoveredServer& server, int offered,
                                                 const models::PairResponse& pair,
                                                 bool pinMismatch) {
     std::visit(
@@ -507,7 +508,7 @@ void WifiConnectionManager::applyReverseOutcome(const models::DiscoveredServer& 
             } else if constexpr (std::is_same_v<T, PairingOutcome::VersionMismatch>) {
                 // Refused before the satellite reads the PIN, so the code on screen stays.
                 auto* conn = ensureConnection(server);
-                if (lowerOfferOrFail(conn, ConnectIntent::UserInitiated, arm.supported,
+                if (lowerOfferOrFail(conn, ConnectIntent::UserInitiated, offered, arm.supported,
                                      arm.supportedMin)) {
                     sendReversePair(conn, server, reversePin_);
                 } else {
@@ -532,11 +533,11 @@ void WifiConnectionManager::applyReverseOutcome(const models::DiscoveredServer& 
 void WifiConnectionManager::onReversePairReply(const QString& id,
                                                const QPointer<WifiConnection>& sentOn,
                                                const models::DiscoveredServer& server,
-                                               const QString& pin, const models::PairResponse& pair,
-                                               bool pinMismatch) {
+                                               const QString& pin, int offered,
+                                               const models::PairResponse& pair, bool pinMismatch) {
     endPairingRequest(id, sentOn);
     if (!reverseAttemptIsCurrent(server, pin)) { return; }
-    applyReverseOutcome(server, pair, pinMismatch);
+    applyReverseOutcome(server, offered, pair, pinMismatch);
 }
 
 void WifiConnectionManager::requestReversePairing(const models::DiscoveredServer& server) {
@@ -558,12 +559,12 @@ void WifiConnectionManager::sendReversePair(WifiConnection* conn,
     // The happy-path reply is {ok:false, pending:true}, which then gets polled.
     pairingInFlight_.insert(conn->id());
     emit pairingInFlightChanged();
+    const int offered = conn->offeredProtocolVersion();
     // Empty operator pin, displayed pin as clientPin: that is what selects Path B server-side.
-    http_->pair(server.ip, server.pairPort, deviceId_, deviceName_, QString(), pin,
-                conn->offeredProtocolVersion(),
-                [this, id = conn->id(), sentOn = QPointer<WifiConnection>(conn), server,
-                 pin](const models::PairResponse& response, bool pinMismatch) {
-                    onReversePairReply(id, sentOn, server, pin, response, pinMismatch);
+    http_->pair(server.ip, server.pairPort, deviceId_, deviceName_, QString(), pin, offered,
+                [this, id = conn->id(), sentOn = QPointer<WifiConnection>(conn), server, pin,
+                 offered](const models::PairResponse& response, bool pinMismatch) {
+                    onReversePairReply(id, sentOn, server, pin, offered, response, pinMismatch);
                 });
 }
 
@@ -673,11 +674,11 @@ void WifiConnectionManager::pairAndConnect(WifiConnection* conn,
                                            ConnectIntent intent) {
     pairingInFlight_.insert(conn->id());
     emit pairingInFlightChanged();
-    http_->pair(server.ip, server.pairPort, deviceId_, deviceName_, QString(), QString(),
-                conn->offeredProtocolVersion(),
-                [this, id = conn->id(), sentOn = QPointer<WifiConnection>(conn), server,
-                 intent](const models::PairResponse& response, bool pinMismatch) {
-                    onConnectPairReply(id, sentOn, server, intent,
+    const int offered = conn->offeredProtocolVersion();
+    http_->pair(server.ip, server.pairPort, deviceId_, deviceName_, QString(), QString(), offered,
+                [this, id = conn->id(), sentOn = QPointer<WifiConnection>(conn), server, intent,
+                 offered](const models::PairResponse& response, bool pinMismatch) {
+                    onConnectPairReply(id, sentOn, server, intent, offered,
                                        PairingOutcome::classify(response, pinMismatch));
                 });
 }
@@ -686,7 +687,7 @@ void WifiConnectionManager::pairAndConnect(WifiConnection* conn,
 void WifiConnectionManager::onConnectPairReply(const QString& id,
                                                const QPointer<WifiConnection>& sentOn,
                                                const models::DiscoveredServer& server,
-                                               ConnectIntent intent,
+                                               ConnectIntent intent, int offered,
                                                const PairingOutcome::Arm& outcome) {
     endPairingRequest(id, sentOn);
     auto* conn = replyTarget(id, sentOn);
@@ -708,7 +709,7 @@ void WifiConnectionManager::onConnectPairReply(const QString& id,
                     conn->markStale();
                 }
             } else if constexpr (std::is_same_v<T, PairingOutcome::VersionMismatch>) {
-                if (lowerOfferOrFail(conn, intent, arm.supported, arm.supportedMin)) {
+                if (lowerOfferOrFail(conn, intent, offered, arm.supported, arm.supportedMin)) {
                     pairAndConnect(conn, server, intent);
                 }
             } else if constexpr (std::is_same_v<T, PairingOutcome::IdentityChanged>) {
@@ -741,19 +742,22 @@ void WifiConnectionManager::openSession(WifiConnection* conn,
     // std::function, and that copy can throw out of the closure's move ctor.
     auto sentDescriptors = descriptorsToDesired(descriptors);
 
-    http_->putSession(
-        server.ip, server.httpPort, deviceId_, deviceName_, creds->proof, descriptors,
-        conn->wantsMouseControl(), conn->offeredProtocolVersion(),
-        [this, id, sentOn = QPointer<WifiConnection>(conn), server, intent, sent = *creds,
-         sentDescriptors](const models::SessionResponse& resp, bool pinMismatch) {
-            onSessionReply(id, sentOn, server, intent, sent, sentDescriptors, resp, pinMismatch);
-        });
+    const int offered = conn->offeredProtocolVersion();
+    http_->putSession(server.ip, server.httpPort, deviceId_, deviceName_, creds->proof, descriptors,
+                      conn->wantsMouseControl(), offered,
+                      [this, id, sentOn = QPointer<WifiConnection>(conn), server, intent, offered,
+                       sent = *creds,
+                       sentDescriptors](const models::SessionResponse& resp, bool pinMismatch) {
+                          onSessionReply(id, sentOn, server, intent, offered, sent, sentDescriptors,
+                                         resp, pinMismatch);
+                      });
 }
 
 void WifiConnectionManager::onSessionReply(const QString& id,
                                            const QPointer<WifiConnection>& sentOn,
                                            const models::DiscoveredServer& server,
-                                           ConnectIntent intent, const Credentials& sent,
+                                           ConnectIntent intent, int offered,
+                                           const Credentials& sent,
                                            const std::vector<reducer::DesiredSlot>& sentDescriptors,
                                            const models::SessionResponse& resp, bool pinMismatch) {
     // Forgotten while the PUT was out, or forgotten and paired afresh: a session started now would
@@ -767,7 +771,7 @@ void WifiConnectionManager::onSessionReply(const QString& id,
     const auto verdict = reducer::classifyRest(restReplyOf(resp, pinMismatch));
     if (verdict != reducer::RestVerdict::Ok || !resp.connectionId || !resp.token ||
         !resp.sessionSalt) {
-        onSessionRefused(conn, server, intent, verdict, resp);
+        onSessionRefused(conn, server, intent, offered, verdict, resp);
         return;
     }
     const auto material = sessionMaterialFrom(resp, sent.pairingKey);
@@ -787,14 +791,15 @@ void WifiConnectionManager::onSessionReply(const QString& id,
 // Each refusal has its own way out. An Ok arrives here only when it is missing part of the session.
 void WifiConnectionManager::onSessionRefused(WifiConnection* conn,
                                              const models::DiscoveredServer& server,
-                                             ConnectIntent intent, reducer::RestVerdict verdict,
+                                             ConnectIntent intent, int offered,
+                                             reducer::RestVerdict verdict,
                                              const models::SessionResponse& resp) {
     switch (verdict) {
     case reducer::RestVerdict::Unauthorized:
         onTerminalAuthFailure(conn, conn->id(), intent);
         return;
     case reducer::RestVerdict::VersionMismatch:
-        onVersionRejected(conn, server, intent, resp);
+        onVersionRejected(conn, server, intent, offered, resp);
         return;
     case reducer::RestVerdict::IdentityChanged:
         // The pin still guards the OLD cert, so no retry can succeed: it
@@ -804,11 +809,22 @@ void WifiConnectionManager::onSessionRefused(WifiConnection* conn,
         resetRetry(conn->id());
         emitErrorIfUserInitiated(intent, identityChangedMsg());
         return;
-    case reducer::RestVerdict::Ok:
     case reducer::RestVerdict::ShuttingDown:
+        conn->setServerBusy(true);
+        if (intent == ConnectIntent::UserInitiated) {
+            conn->markDisconnected();
+            emit connectionEvent(
+                makeError(WifiConnectionManager::tr("PC is busy. Try again in a moment.")));
+        } else {
+            conn->markStale();
+        }
+        scheduleRetry(server, intent, resp.failure);
+        return;
+    case reducer::RestVerdict::Ok:
     case reducer::RestVerdict::Unreachable:
     case reducer::RestVerdict::ServerError:
-        // Unreachable, 503 or malformed: park and back off.
+        conn->setServerBusy(false);
+        // Unreachable or malformed: park and back off.
         if (intent == ConnectIntent::UserInitiated) {
             conn->markDisconnected();
             emit connectionEvent(makeError(unreachableMsgFor(resp.failure)));
@@ -833,6 +849,9 @@ void WifiConnectionManager::startSession(WifiConnection* conn,
     const auto negotiated = reducer::settleAccepted(resp.protocolVersion);
     conn->setSettledProtocolVersion(negotiated.settledVersion, negotiated.satelliteBehind);
     conn->setProtocolCompat(reducer::compatForOutcome(negotiated));
+    conn->setMaxControllers(resp.maxControllers);
+    conn->setMouseControlGrant(resp.mouseControl.granted,
+                               resp.mouseControl.reason.value_or(QString()));
     client->setConnectionParams(material.token, material.sessionKey, negotiated.settledVersion);
     store_->remember(server);
     resetRetry(id);
@@ -876,23 +895,30 @@ void WifiConnectionManager::convergeLateSlots(WifiConnection* conn,
 
 void WifiConnectionManager::onVersionRejected(WifiConnection* conn,
                                               const models::DiscoveredServer& server,
-                                              ConnectIntent intent,
+                                              ConnectIntent intent, int offered,
                                               const models::SessionResponse& resp) {
-    if (lowerOfferOrFail(conn, intent, resp.supportedProtocol, resp.supportedProtocolMin)) {
+    if (lowerOfferOrFail(conn, intent, offered, resp.supportedProtocol,
+                         resp.supportedProtocolMin)) {
         openSession(conn, server, intent);
     }
 }
 
 bool WifiConnectionManager::lowerOfferOrFail(WifiConnection* conn, ConnectIntent intent,
-                                             int supported, int supportedMin) {
+                                             int offered, int supported, int supportedMin) {
     const auto negotiated = reducer::settleRejected(supported, supportedMin);
     const bool rangesOverlap = negotiated.verdict == reducer::ProtocolVerdict::RetryLower;
-    // Strictly lower, so a satellite that rejects its own ceiling ends the attempt, not loops.
-    const bool offersSomethingNew = negotiated.settledVersion < conn->offeredProtocolVersion();
+    // Compare against the version THIS request actually offered, not the live connection's
+    // current offer: if concurrent Path A + Path B requests both went out at v5 and one 409
+    // already lowered conn->offeredProtocolVersion() to v4, the sibling 409 still offered v5
+    // and must retry at v4 instead of falsely failing with versionMismatch.
+    const bool offersSomethingNew = negotiated.settledVersion < offered;
     if (rangesOverlap && offersSomethingNew) {
         // Re-offered at once, for every intent, as dish-android does: the answer is already
-        // known, so a backoff would only delay it. The lowered offer sticks to this connection.
-        conn->setOfferedProtocolVersion(negotiated.settledVersion);
+        // known, so a backoff would only delay it. The lowered offer sticks to this connection
+        // monotonically (never raised back up by an older reply).
+        if (negotiated.settledVersion < conn->offeredProtocolVersion()) {
+            conn->setOfferedProtocolVersion(negotiated.settledVersion);
+        }
         return true;
     }
     // The row keeps saying which end must update after the attempt is torn down; an unreadable
@@ -938,6 +964,9 @@ void WifiConnectionManager::reconcile(WifiConnection* conn,
                               c->matchesAppliedView(view)) {
                               // Benign drift, e.g. our own standalone PUT raced an ack.
                               c->adoptEpoch(view.epoch);
+                              c->setMaxControllers(view.maxControllers);
+                              c->setMouseControlGrant(view.mouseControl.granted,
+                                                      view.mouseControl.reason.value_or(QString()));
                               return;
                           }
                           // Tear the UDP tuple down first, since the converging PUT
@@ -1038,6 +1067,8 @@ void WifiConnectionManager::probeHostAudio(const QString& id,
             if (c == nullptr || c->state() != SessionState::Live) { return; }
             if (!caps.reachable || caps.httpStatus < 200 || caps.httpStatus > 299) { return; }
             c->setLastCapabilities(caps);
+            c->setMaxControllers(caps.maxControllers);
+            c->setBackendAvailable(caps.backendAvailable);
             const auto verdict = reducer::resolveHostControllerAudio(caps);
             c->setHostControllerAudio(verdict.mic, verdict.speaker, verdict.hapticAudio);
         });
@@ -1112,6 +1143,7 @@ void WifiConnectionManager::handleServerClose(WifiConnection* conn,
                                               const models::DiscoveredServer& server,
                                               std::uint8_t reason) {
     const QString id = conn->id();
+    conn->setLastCloseReason(reason);
     switch (reducer::closeActionForReason(reason)) {
     case reducer::CloseAction::DropKeyRePair:
         // unpaired: trust revoked.

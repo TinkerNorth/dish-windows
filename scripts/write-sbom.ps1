@@ -14,7 +14,6 @@
       * Qt, at the version scripts/tools.ps1 pins;
       * ENet, at the commit CMakeLists.txt fetches;
       * Crashpad, as vendored by the sentry-native above;
-      * the Inter faces compiled into dish.exe;
       * the Microsoft binaries the bundle carries (the Visual C++ runtime and
         the Windows SDK's shader compiler), at the file versions in the bundle.
 
@@ -111,7 +110,6 @@ Add-Package -Name 'enet' -PackageVersion $enetCommit -License 'MIT' `
     -Download "git+https://github.com/cgutman/enet@$enetCommit" -Purl "pkg:github/cgutman/enet@$enetCommit"
 Add-Package -Name 'crashpad' -PackageVersion "as vendored by sentry-native $sentryVersion" `
     -License 'Apache-2.0 AND BSD-3-Clause' -Download 'https://github.com/getsentry/crashpad'
-Add-Package -Name 'inter' -PackageVersion '4.001' -License 'OFL-1.1' -Download 'https://github.com/rsms/inter'
 
 foreach ($file in 'vcruntime140.dll', 'dxcompiler.dll') {
     $path = Join-Path $Bundle $file

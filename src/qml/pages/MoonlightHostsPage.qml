@@ -21,7 +21,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import QtQuick.Layouts
 import "../kit" as Kit
 import Dish.Chrome
@@ -45,6 +45,8 @@ Kit.Page {
     // Bumped on every host move so the invokable-backed trust and controller
     // counts re-evaluate: a call is not a binding dependency.
     property int accounting: 0
+    readonly property var shellStack: StackView.view
+    readonly property var shellApi: shellStack ? shellStack.shellApi : null
 
     readonly property int pairedCount: page.countWhere(true)
     readonly property int foundCount: page.countWhere(false)
@@ -218,7 +220,7 @@ Kit.Page {
                             Label {
                                 text: qsTr("Moonlight host (Sunshine, Apollo or Wolf)")
                                 color: Theme.muted
-                                font.pixelSize: Tokens.textMeta
+                                font.pixelSize: Tokens.textDetail
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
@@ -256,9 +258,17 @@ Kit.Page {
                               ? qsTr("Session · %1").arg(host.modelData.appName)
                               : qsTr("Session · whatever the host lists first")
                         color: Theme.mutedStrong
-                        font.pixelSize: Tokens.textMeta
+                        font.pixelSize: Tokens.textDetail
                         elide: Text.ElideRight
                         Layout.fillWidth: true
+                    }
+
+                    Kit.SlotMeter {
+                        visible: host.paired
+                        Layout.fillWidth: true
+                        yours: host.controllers
+                        elsewhere: 0
+                        capacity: App.moonlightMaxControllers()
                     }
 
                     // ── Actions ─────────────────────────────────────────────
@@ -268,6 +278,13 @@ Kit.Page {
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: Tokens.s4
+
+                        Kit.DishButton {
+                            visible: host.paired
+                            text: qsTr("Open")
+                            variant: Kit.DishButton.Outline
+                            onClicked: if (page.shellApi) page.shellApi.openPcDetail(host.hostId, host.label)
+                        }
 
                         Item { Layout.fillWidth: true }
 

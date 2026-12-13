@@ -85,7 +85,7 @@ QVariant roleOf(const ConnectionListModel& model, int row, int role) {
 TEST_CASE("ConnectionListModel: roleNames covers every Roles enumerator", "[connmodel][roles]") {
     ConnectionListModel model;
     const auto names = model.roleNames();
-    REQUIRE(names.size() == 14);
+    REQUIRE(names.size() == 25);
     REQUIRE(names.value(ConnectionListModel::IdRole) == QByteArray("connectionId"));
     REQUIRE(names.value(ConnectionListModel::TierRole) == QByteArray("tier"));
     REQUIRE(names.value(ConnectionListModel::CompatRole) == QByteArray("compat"));
@@ -93,6 +93,12 @@ TEST_CASE("ConnectionListModel: roleNames covers every Roles enumerator", "[conn
     REQUIRE(names.value(ConnectionListModel::LiveLinkRole) == QByteArray("liveLink"));
     REQUIRE(names.value(ConnectionListModel::LatencyTextRole) == QByteArray("latencyText"));
     REQUIRE(names.value(ConnectionListModel::LatencySamplesRole) == QByteArray("latencySamples"));
+    REQUIRE(names.value(ConnectionListModel::MaxControllersRole) == QByteArray("maxControllers"));
+    REQUIRE(names.value(ConnectionListModel::OwnSlotsRole) == QByteArray("ownSlots"));
+    REQUIRE(names.value(ConnectionListModel::OtherSlotsRole) == QByteArray("otherSlots"));
+    REQUIRE(names.value(ConnectionListModel::MouseControlStatusRole) ==
+            QByteArray("mouseControlStatus"));
+    REQUIRE(names.value(ConnectionListModel::PointerRefusedRole) == QByteArray("pointerRefused"));
     QSet<QByteArray> unique;
     for (const auto& n : names) { unique.insert(n); }
     REQUIRE(unique.size() == names.size());

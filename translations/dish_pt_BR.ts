@@ -16,10 +16,6 @@
         <translation>Conexões</translation>
     </message>
     <message>
-        <source>Support Dish</source>
-        <translation>Apoiar o Dish</translation>
-    </message>
-    <message>
         <source>Settings</source>
         <translation>Configurações</translation>
     </message>
@@ -30,14 +26,6 @@
     <message>
         <source>Set up Dish</source>
         <translation>Configurar o Dish</translation>
-    </message>
-    <message>
-        <source>Streaming · display kept awake</source>
-        <translation>Transmitindo · tela mantida ativa</translation>
-    </message>
-    <message>
-        <source>Streaming · computer kept awake</source>
-        <translation>Transmitindo · computador mantido ativo</translation>
     </message>
     <message>
         <source>Streaming</source>
@@ -95,6 +83,65 @@
         <source>Mic muted</source>
         <translation>Microfone mudo</translation>
     </message>
+    <message>
+        <source>PC</source>
+        <translation>PC</translation>
+    </message>
+    <message>
+        <source>Controller</source>
+        <translation>Controle</translation>
+    </message>
+    <message>
+        <source>Configure binding</source>
+        <translation>Configurar vínculo</translation>
+    </message>
+    <message>
+        <source>%1 · display awake</source>
+        <translation>%1 · tela ativa</translation>
+    </message>
+    <message>
+        <source>Streaming · display awake</source>
+        <translation>Transmitindo · tela ativa</translation>
+    </message>
+    <message>
+        <source>%1 · PC awake</source>
+        <translation>%1 · PC ativo</translation>
+    </message>
+    <message>
+        <source>Streaming · PC awake</source>
+        <translation>Transmitindo · PC ativo</translation>
+    </message>
+    <message>
+        <source>%1 · streaming</source>
+        <translation>%1 · transmitindo</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n PCs live</source>
+        <translation>
+            <numerusform>%n PC ativo</numerusform>
+            <numerusform>%n PCs ativos</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>%1 · connected</source>
+        <translation>%1 · conectado</translation>
+    </message>
+    <message>
+        <source>Connection issue</source>
+        <translation>Problema de conexão</translation>
+    </message>
+    <message>
+        <source>Needs attention</source>
+        <translation>Precisa de atenção</translation>
+    </message>
+    <message>
+        <source>Connecting…</source>
+        <translation>Conectando…</translation>
+    </message>
+    <message>
+        <source>Set up (Ctrl+N)</source>
+        <translation>Configurar (Ctrl+N)</translation>
+    </message>
 </context>
 <context>
     <name>ApplyOverlay</name>
@@ -113,6 +160,33 @@
     <message>
         <source>Sending each setting to the host.</source>
         <translation>Enviando cada configuração ao host.</translation>
+    </message>
+</context>
+<context>
+    <name>BatteryIndicator</name>
+    <message>
+        <source>Wired power</source>
+        <translation>Alimentação com fio</translation>
+    </message>
+    <message>
+        <source>Battery %1%, charging</source>
+        <translation>Bateria %1%, carregando</translation>
+    </message>
+    <message>
+        <source>Battery %1%</source>
+        <translation>Bateria %1 %</translation>
+    </message>
+    <message>
+        <source>Wired</source>
+        <translation>Com fio</translation>
+    </message>
+    <message>
+        <source>%1% ⚡</source>
+        <translation>%1% ⚡</translation>
+    </message>
+    <message>
+        <source>%1%</source>
+        <translation>%1 %</translation>
     </message>
 </context>
 <context>
@@ -270,8 +344,174 @@
         <translation>O Dish não pode usar o touchpad como mouse.</translation>
     </message>
     <message>
-        <source>Haptics</source>
-        <translation>Háptica</translation>
+        <source>Trigger rumble</source>
+        <translation>Vibração dos gatilhos</translation>
+    </message>
+    <message>
+        <source>Mic LED</source>
+        <translation>LED do microfone</translation>
+    </message>
+    <message>
+        <source>Haptic audio</source>
+        <translation>Áudio háptico</translation>
+    </message>
+    <message>
+        <source>trigger rumble motors</source>
+        <translation>motores de vibração dos gatilhos</translation>
+    </message>
+    <message>
+        <source>microphone mute LED</source>
+        <translation>LED de mudo do microfone</translation>
+    </message>
+    <message>
+        <source>haptic audio</source>
+        <translation>áudio háptico</translation>
+    </message>
+    <message>
+        <source>extra buttons</source>
+        <translation>botões extras</translation>
+    </message>
+    <message>
+        <source>Turned off globally in Settings.</source>
+        <translation>Desativado globalmente nas Configurações.</translation>
+    </message>
+</context>
+<context>
+    <name>BindingEditorPage</name>
+    <message>
+        <source>Configure binding</source>
+        <translation>Configurar vínculo</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>Automático</translation>
+    </message>
+    <message>
+        <source>Xbox</source>
+        <translation>Xbox</translation>
+    </message>
+    <message>
+        <source>PlayStation</source>
+        <translation>PlayStation</translation>
+    </message>
+    <message>
+        <source>Nintendo</source>
+        <translation>Nintendo</translation>
+    </message>
+    <message>
+        <source>Bound to %1 (fell back to Standard path).</source>
+        <translation>Vinculado a %1 (voltou ao caminho padrão).</translation>
+    </message>
+    <message>
+        <source>Bound to %1.</source>
+        <translation>Vinculado a %1.</translation>
+    </message>
+    <message>
+        <source>Could not reach %1</source>
+        <translation>Não foi possível alcançar %1</translation>
+    </message>
+    <message>
+        <source>Check that the PC is awake and reachable on your network, then try again.</source>
+        <translation>Verifique se o PC está ligado e acessível na rede e tente novamente.</translation>
+    </message>
+    <message>
+        <source>Controller disconnected</source>
+        <translation>Controle desconectado</translation>
+    </message>
+    <message>
+        <source>Reconnect the controller and try applying again.</source>
+        <translation>Reconecte o controle e tente aplicar novamente.</translation>
+    </message>
+    <message>
+        <source>No free controller slots on %1</source>
+        <translation>Não há espaços livres para controle em %1</translation>
+    </message>
+    <message>
+        <source>Unbind another controller on that PC first.</source>
+        <translation>Desvincule outro controle nesse PC primeiro.</translation>
+    </message>
+    <message>
+        <source>The PC refused this binding</source>
+        <translation>O PC recusou este vínculo</translation>
+    </message>
+    <message>
+        <source>The virtual controller driver may be unavailable or busy (HTTP 503 / replug failed).</source>
+        <translation>O driver de controle virtual pode estar indisponível ou ocupado (HTTP 503 / falha ao reconectar).</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Tentar de novo</translation>
+    </message>
+    <message>
+        <source>Destination PC</source>
+        <translation>PC de destino</translation>
+    </message>
+    <message numerus="yes">
+        <source>%1 · %2 of %3 slots used · %n free</source>
+        <translation>
+            <numerusform>%1 · %2 de %3 espaços usados · %n livre</numerusform>
+            <numerusform>%1 · %2 de %3 espaços usados · %n livres</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Moonlight</source>
+        <translation>Moonlight</translation>
+    </message>
+    <message>
+        <source>Satellite</source>
+        <translation>Satélite</translation>
+    </message>
+    <message>
+        <source>Emulate as</source>
+        <translation>Emular como</translation>
+    </message>
+    <message>
+        <source>Last used on %1</source>
+        <translation>Usado por último em %1</translation>
+    </message>
+    <message>
+        <source>Moonlight virtual controller</source>
+        <translation>Controle virtual do Moonlight</translation>
+    </message>
+    <message>
+        <source>What carries (12 features)</source>
+        <translation>O que é transmitido (12 recursos)</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancelar</translation>
+    </message>
+    <message>
+        <source>Apply binding</source>
+        <translation>Aplicar vínculo</translation>
+    </message>
+    <message>
+        <source>Connection</source>
+        <translation>Conexão</translation>
+    </message>
+    <message>
+        <source>Destination</source>
+        <translation>Destino</translation>
+    </message>
+    <message>
+        <source>Unsaved changes</source>
+        <translation>Alterações não salvas</translation>
+    </message>
+    <message>
+        <source>Discard binding changes?</source>
+        <translation>Descartar alterações no vínculo?</translation>
+    </message>
+    <message>
+        <source>Your changes to destination or emulated controller type haven’t been applied yet.</source>
+        <translation>Suas alterações de destino ou tipo de controle emulado ainda não foram aplicadas.</translation>
+    </message>
+    <message>
+        <source>Discard</source>
+        <translation>Descartar</translation>
+    </message>
+    <message>
+        <source>Keep editing</source>
+        <translation>Continuar editando</translation>
     </message>
 </context>
 <context>
@@ -471,10 +711,6 @@
     <message>
         <source>Off</source>
         <translation>Desligado</translation>
-    </message>
-    <message>
-        <source>Pad</source>
-        <translation>Pad</translation>
     </message>
     <message>
         <source>Mouse</source>
@@ -1020,6 +1256,54 @@
         <source>Stream to a PC running Sunshine, Apollo or Wolf instead of a satellite.</source>
         <translation>Transmita para um PC com Sunshine, Apollo ou Wolf em vez de um satélite.</translation>
     </message>
+    <message>
+        <source>Add by IP…</source>
+        <translation>Adicionar por IP…</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Abrir</translation>
+    </message>
+    <message>
+        <source>Manual host</source>
+        <translation>Host manual</translation>
+    </message>
+    <message>
+        <source>Add a Satellite PC by IP</source>
+        <translation>Adicionar um PC Satellite por IP</translation>
+    </message>
+    <message>
+        <source>Enter the IP address or hostname of a PC running Dish Satellite.</source>
+        <translation>Digite o endereço IP ou nome de host de um PC executando o Dish Satellite.</translation>
+    </message>
+    <message>
+        <source>192.168.1.50</source>
+        <translation>192.168.1.50</translation>
+    </message>
+    <message>
+        <source>PC IP address</source>
+        <translation>Endereço IP do PC</translation>
+    </message>
+    <message>
+        <source>Optional name (e.g. Living room PC)</source>
+        <translation>Nome opcional (ex.: PC da sala)</translation>
+    </message>
+    <message>
+        <source>Optional PC name</source>
+        <translation>Nome opcional do PC</translation>
+    </message>
+    <message>
+        <source>Add PC</source>
+        <translation>Adicionar PC</translation>
+    </message>
+    <message>
+        <source>Enter an IP address or hostname.</source>
+        <translation>Digite um endereço IP ou nome de host.</translation>
+    </message>
+    <message>
+        <source>Could not add that address. Check the IP and try again.</source>
+        <translation>Não foi possível adicionar esse endereço. Verifique o IP e tente novamente.</translation>
+    </message>
 </context>
 <context>
     <name>ContentDialog</name>
@@ -1030,6 +1314,25 @@
     <message>
         <source>Cancel</source>
         <translation>Cancelar</translation>
+    </message>
+</context>
+<context>
+    <name>ControllerCard</name>
+    <message>
+        <source>Open</source>
+        <translation>Abrir</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>Unmute</source>
+        <translation>Ativar som</translation>
+    </message>
+    <message>
+        <source>Mute</source>
+        <translation>Mudo</translation>
     </message>
 </context>
 <context>
@@ -1053,6 +1356,197 @@
     <message>
         <source>checks are off</source>
         <translation>as verificações estão desligadas</translation>
+    </message>
+</context>
+<context>
+    <name>ControllerPage</name>
+    <message>
+        <source>Controller</source>
+        <translation>Controle</translation>
+    </message>
+    <message>
+        <source>Bluetooth</source>
+        <translation>Bluetooth</translation>
+    </message>
+    <message>
+        <source>USB</source>
+        <translation>USB</translation>
+    </message>
+    <message>
+        <source>Direct</source>
+        <translation>Direto</translation>
+    </message>
+    <message>
+        <source>Standard</source>
+        <translation>Padrão</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>Off</source>
+        <translation>Desligado</translation>
+    </message>
+    <message>
+        <source>Touchpad</source>
+        <translation>Touchpad</translation>
+    </message>
+    <message>
+        <source>Mouse</source>
+        <translation>Mouse</translation>
+    </message>
+    <message>
+        <source>Right stick</source>
+        <translation>Analógico direito</translation>
+    </message>
+    <message>
+        <source>Unbound %1 from %2.</source>
+        <translation>%1 desvinculado de %2.</translation>
+    </message>
+    <message>
+        <source>PC</source>
+        <translation>PC</translation>
+    </message>
+    <message>
+        <source>Binding</source>
+        <translation>Vínculo</translation>
+    </message>
+    <message>
+        <source>Bound to %1</source>
+        <translation>Vinculado a %1</translation>
+    </message>
+    <message>
+        <source>Not bound to a PC</source>
+        <translation>Não vinculado a um PC</translation>
+    </message>
+    <message>
+        <source>Emulated as %1</source>
+        <translation>Emulado como %1</translation>
+    </message>
+    <message>
+        <source>Choose a PC and emulated controller type.</source>
+        <translation>Escolha um PC e o tipo de controle emulado.</translation>
+    </message>
+    <message>
+        <source>Configure binding</source>
+        <translation>Configurar vínculo</translation>
+    </message>
+    <message>
+        <source>Bind…</source>
+        <translation>Vincular…</translation>
+    </message>
+    <message>
+        <source>Unbind</source>
+        <translation>Desvincular</translation>
+    </message>
+    <message>
+        <source>Trackpads</source>
+        <translation>Trackpads</translation>
+    </message>
+    <message>
+        <source>Choose how the right trackpad behaves (Steam Controller 2015).</source>
+        <translation>Escolha como o trackpad direito se comporta (Steam Controller 2015).</translation>
+    </message>
+    <message>
+        <source>Choose how the trackpads behave (Steam Controller 2026).</source>
+        <translation>Escolha como os trackpads se comportam (Steam Controller 2026).</translation>
+    </message>
+    <message>
+        <source>Choose how this controller’s touchpad is routed to the PC.</source>
+        <translation>Escolha como o touchpad deste controle é enviado ao PC.</translation>
+    </message>
+    <message>
+        <source>Touchpad forwarding is turned off globally in Settings › Forwarded features.</source>
+        <translation>O envio do touchpad está desativado globalmente em Configurações › Recursos enviados.</translation>
+    </message>
+    <message>
+        <source>Controller features</source>
+        <translation>Recursos do controle</translation>
+    </message>
+    <message>
+        <source>Motion (gyro &amp; accelerometer)</source>
+        <translation>Movimento (giroscópio e acelerômetro)</translation>
+    </message>
+    <message>
+        <source>Forward gyro and accelerometer samples from this controller.</source>
+        <translation>Envie dados de giroscópio e acelerômetro deste controle.</translation>
+    </message>
+    <message>
+        <source>Turned off globally in Settings › Forwarded features.</source>
+        <translation>Desativado globalmente em Configurações › Recursos enviados.</translation>
+    </message>
+    <message>
+        <source>Rumble</source>
+        <translation>Vibração</translation>
+    </message>
+    <message>
+        <source>Drive vibration motors on this controller from game feedback.</source>
+        <translation>Acione os motores de vibração deste controle com o retorno do jogo.</translation>
+    </message>
+    <message>
+        <source>Controller microphone</source>
+        <translation>Microfone do controle</translation>
+    </message>
+    <message>
+        <source>Stream this controller’s built-in or headset microphone to the PC.</source>
+        <translation>Transmita ao PC o microfone integrado ou do headset deste controle.</translation>
+    </message>
+    <message>
+        <source>Controller speaker &amp; haptics</source>
+        <translation>Alto-falante e háptica do controle</translation>
+    </message>
+    <message>
+        <source>Play game audio and HD haptics through this controller’s speaker or headset jack.</source>
+        <translation>Reproduza áudio do jogo e háptica HD pelo alto-falante ou conector de fone deste controle.</translation>
+    </message>
+    <message>
+        <source>Tuning &amp; diagnostics</source>
+        <translation>Ajustes e diagnóstico</translation>
+    </message>
+    <message>
+        <source>Dead zones</source>
+        <translation>Zonas mortas</translation>
+    </message>
+    <message>
+        <source>Adjust stick and trigger dead zones for this controller.</source>
+        <translation>Ajuste as zonas mortas dos analógicos e gatilhos deste controle.</translation>
+    </message>
+    <message>
+        <source>Configure controls</source>
+        <translation>Configurar comandos</translation>
+    </message>
+    <message>
+        <source>Remap buttons, sticks, and triggers.</source>
+        <translation>Remapeie botões, analógicos e gatilhos.</translation>
+    </message>
+    <message>
+        <source>Input inspector &amp; bench</source>
+        <translation>Inspetor de entrada e testes</translation>
+    </message>
+    <message>
+        <source>Inspect live inputs and test rumble, light bar, triggers, and audio.</source>
+        <translation>Inspecione entradas ao vivo e teste vibração, barra de luz, gatilhos e áudio.</translation>
+    </message>
+    <message>
+        <source>Input inspector</source>
+        <translation>Inspetor de entrada</translation>
+    </message>
+    <message>
+        <source>Unbind %1 while streaming?</source>
+        <translation>Desvincular %1 durante a transmissão?</translation>
+    </message>
+    <message>
+        <source>The controller will stop sending input to %1 immediately.</source>
+        <translation>O controle deixará de enviar entrada para %1 imediatamente.</translation>
+    </message>
+    <message>
+        <source>this PC</source>
+        <translation>este PC</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancelar</translation>
     </message>
 </context>
 <context>
@@ -1216,10 +1710,6 @@
         <translation>Caminho de entrada</translation>
     </message>
     <message>
-        <source>Configure binding</source>
-        <translation>Configurar vínculo</translation>
-    </message>
-    <message>
         <source>Configure controls</source>
         <translation>Configurar comandos</translation>
     </message>
@@ -1250,6 +1740,22 @@
     <message>
         <source>Microphone live, click to mute</source>
         <translation>Microfone ativo, clique para silenciar</translation>
+    </message>
+    <message>
+        <source>Reading this receiver directly over USB HID. Turn on a controller paired with it.</source>
+        <translation>Lendo este receptor diretamente via USB HID. Ligue um controle pareado com ele.</translation>
+    </message>
+    <message>
+        <source>Dish is reading this controller directly over USB HID for full gyro, touchpad, and haptics.</source>
+        <translation>O Dish está lendo este controle diretamente via USB HID para giroscópio, touchpad e háptica completos.</translation>
+    </message>
+    <message>
+        <source>USB Direct HID is available for full gyro, touchpad, and haptic support.</source>
+        <translation>USB Direct HID está disponível para suporte completo a giroscópio, touchpad e háptica.</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Abrir</translation>
     </message>
 </context>
 <context>
@@ -2160,6 +2666,17 @@
     </message>
 </context>
 <context>
+    <name>DirectOfferCard</name>
+    <message>
+        <source>Stop reading</source>
+        <translation>Parar de ler</translation>
+    </message>
+    <message>
+        <source>Use Direct</source>
+        <translation>Usar Direct</translation>
+    </message>
+</context>
+<context>
     <name>DonatePage</name>
     <message>
         <source>Support Dish</source>
@@ -2414,40 +2931,12 @@
         <translation>Início</translation>
     </message>
     <message>
-        <source>Plug in a controller and pair a Satellite to get started</source>
-        <translation>Conecte um controle e pareie um satélite para começar</translation>
-    </message>
-    <message>
-        <source> · nothing streaming</source>
-        <translation> · nada transmitindo</translation>
-    </message>
-    <message>
-        <source>Nothing streaming</source>
-        <translation>Nada transmitindo</translation>
-    </message>
-    <message>
-        <source>This PC</source>
-        <translation>Este PC</translation>
-    </message>
-    <message>
         <source>Satellite</source>
         <translation>Satélite</translation>
     </message>
     <message>
         <source>Bind…</source>
         <translation>Vincular…</translation>
-    </message>
-    <message>
-        <source>Choose a satellite for this pad</source>
-        <translation>Escolha um satélite para este controle</translation>
-    </message>
-    <message>
-        <source>Registering controller…</source>
-        <translation>Registrando o controle…</translation>
-    </message>
-    <message>
-        <source>Unbound</source>
-        <translation>Sem vínculo</translation>
     </message>
     <message>
         <source>as %1</source>
@@ -2458,227 +2947,285 @@
         <translation>Bluetooth</translation>
     </message>
     <message>
-        <source>Battery wired</source>
-        <translation>Bateria com fio</translation>
-    </message>
-    <message>
-        <source>Battery %1% ↑</source>
-        <translation>Bateria %1 % ↑</translation>
-    </message>
-    <message>
-        <source>Battery full</source>
-        <translation>Bateria cheia</translation>
-    </message>
-    <message>
-        <source>Battery %1%</source>
-        <translation>Bateria %1 %</translation>
-    </message>
-    <message>
-        <source>idle</source>
-        <translation>inativo</translation>
-    </message>
-    <message>
-        <source>live</source>
-        <translation>ativo</translation>
-    </message>
-    <message>
         <source>Set up a controller</source>
         <translation>Configurar um controle</translation>
-    </message>
-    <message>
-        <source>Plug one in, then pick where it goes</source>
-        <translation>Conecte um e escolha para onde ele vai</translation>
-    </message>
-    <message>
-        <source>nothing to draw</source>
-        <translation>nada para desenhar</translation>
-    </message>
-    <message>
-        <source>No destination</source>
-        <translation>Sem destino</translation>
-    </message>
-    <message>
-        <source>nothing paired</source>
-        <translation>nada pareado</translation>
-    </message>
-    <message>
-        <source>Nothing set up yet</source>
-        <translation>Nada configurado ainda</translation>
-    </message>
-    <message>
-        <source>Setup fills this diagram in, one answer at a time — and hands it back finished.</source>
-        <translation>A configuração preenche este diagrama, uma resposta por vez — e o devolve pronto.</translation>
-    </message>
-    <message>
-        <source>Set up Dish ›</source>
-        <translation>Configurar o Dish ›</translation>
-    </message>
-    <message>
-        <source>%1, bound to %2, %3</source>
-        <translation>%1, vinculado a %2, %3</translation>
-    </message>
-    <message>
-        <source>%1, not bound</source>
-        <translation>%1, sem vínculo</translation>
-    </message>
-    <message>
-        <source>Report rate: measured. Latency: median round-trip ÷ 2 over the last 64 pings.</source>
-        <translation>Taxa de relatórios: medida. Latência: mediana do tempo de ida e volta ÷ 2 nos últimos 64 pings.</translation>
-    </message>
-    <message>
-        <source>events/s %1   sends/s %2</source>
-        <translation>eventos/s %1   envios/s %2</translation>
-    </message>
-    <message>
-        <source>total %1</source>
-        <translation>total %1</translation>
-    </message>
-    <message>
-        <source>Configure binding</source>
-        <translation>Configurar vínculo</translation>
-    </message>
-    <message>
-        <source>Configure binding…</source>
-        <translation>Configurar vínculo…</translation>
-    </message>
-    <message>
-        <source>Unbind</source>
-        <translation>Desvincular</translation>
-    </message>
-    <message>
-        <source>Configure controls…</source>
-        <translation>Configurar controles…</translation>
-    </message>
-    <message>
-        <source>Dead zones…</source>
-        <translation>Zonas mortas…</translation>
-    </message>
-    <message>
-        <source>Binding removed</source>
-        <translation>Vínculo removido</translation>
-    </message>
-    <message>
-        <source>Configure controls</source>
-        <translation>Configurar comandos</translation>
-    </message>
-    <message>
-        <source>Dead zones &amp; motion</source>
-        <translation>Zonas mortas e movimento</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n controllers streaming</source>
-        <translation>
-            <numerusform>%n controle transmitindo</numerusform>
-            <numerusform>%n controles transmitindo</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>%n satellites online</source>
-        <translation>
-            <numerusform>%n satélite on-line</numerusform>
-            <numerusform>%n satélites on-line</numerusform>
-        </translation>
     </message>
     <message>
         <source>USB</source>
         <translation>USB</translation>
     </message>
-    <message>
-        <source>slot %1 of %2</source>
-        <translation>slot %1 de %2</translation>
+    <message numerus="yes">
+        <source>%n controller streaming</source>
+        <translation>
+            <numerusform>%n controle transmitindo</numerusform>
+            <numerusform>%n controles transmitindo</numerusform>
+        </translation>
     </message>
     <message>
-        <source>direct · raw HID</source>
-        <translation>direto · HID bruto</translation>
+        <source>Plug in a controller or add a PC to get started</source>
+        <translation>Conecte um controle ou adicione um PC para começar</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n connected</source>
+        <translation>
+            <numerusform>%n conectado</numerusform>
+            <numerusform>%n conectados</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n PCs</source>
+        <translation>
+            <numerusform>%n PC</numerusform>
+            <numerusform>%n PCs</numerusform>
+        </translation>
     </message>
     <message>
-        <source>standard</source>
-        <translation>padrão</translation>
+        <source>Registering…</source>
+        <translation>Registrando…</translation>
     </message>
     <message>
-        <source>no gyro · pad</source>
-        <translation>sem giroscópio · controle</translation>
+        <source>Switching to Direct…</source>
+        <translation>Mudando para Direct…</translation>
     </message>
     <message>
-        <source>No gyro on this controller.</source>
-        <translation>Este controle não tem giroscópio.</translation>
+        <source>Direct access failed</source>
+        <translation>Falha no acesso direto</translation>
     </message>
     <message>
-        <source>gyro off</source>
-        <translation>giroscópio desligado</translation>
+        <source>Replug to finish switching</source>
+        <translation>Reconecte para concluir a troca</translation>
     </message>
     <message>
-        <source>Motion forwarding is off for this device.</source>
-        <translation>O encaminhamento de movimento está desligado para este dispositivo.</translation>
+        <source>Standard mode not responding</source>
+        <translation>Modo padrão não responde</translation>
     </message>
     <message>
-        <source>gyro on</source>
-        <translation>giroscópio ligado</translation>
+        <source>Waiting for controller</source>
+        <translation>Aguardando controle</translation>
     </message>
     <message>
-        <source>no touchpad · pad</source>
-        <translation>sem touchpad · controle</translation>
+        <source>Streaming</source>
+        <translation>Transmitindo</translation>
     </message>
     <message>
-        <source>No touchpad on this controller.</source>
-        <translation>Este controle não tem touchpad.</translation>
+        <source>PC offline</source>
+        <translation>PC offline</translation>
     </message>
     <message>
-        <source>touchpad off</source>
-        <translation>touchpad desligado</translation>
+        <source>Ready to bind</source>
+        <translation>Pronto para vincular</translation>
     </message>
     <message>
-        <source>Touchpad routing is off for this binding.</source>
-        <translation>O roteamento do touchpad está desligado para este vínculo.</translation>
+        <source>Direct</source>
+        <translation>Direto</translation>
     </message>
     <message>
-        <source>touchpad → mouse</source>
-        <translation>touchpad → mouse</translation>
+        <source>Standard</source>
+        <translation>Padrão</translation>
     </message>
     <message>
-        <source>touchpad → pad</source>
-        <translation>touchpad → pad</translation>
+        <source>%1 Hz</source>
+        <translation>%1 Hz</translation>
     </message>
     <message>
-        <source>rumble on</source>
-        <translation>vibração ligada</translation>
+        <source>~%1 Hz</source>
+        <translation>~%1 Hz</translation>
     </message>
     <message>
-        <source>rumble off</source>
-        <translation>vibração desligada</translation>
+        <source>Direct access denied by another app.</source>
+        <translation>Acesso direto negado por outro aplicativo.</translation>
     </message>
     <message>
-        <source>Rumble is off for this binding.</source>
-        <translation>A vibração está desligada para este vínculo.</translation>
+        <source>Device is held by another app or driver.</source>
+        <translation>O dispositivo está sendo usado por outro app ou driver.</translation>
     </message>
     <message>
-        <source>no lightbar · pad</source>
-        <translation>sem barra de luz · controle</translation>
+        <source>Direct mode could not read this pad.</source>
+        <translation>O modo direto não conseguiu ler este controle.</translation>
     </message>
     <message>
-        <source>No lightbar on this controller.</source>
-        <translation>Este controle não tem barra de luz.</translation>
+        <source>Device dropped during switch — replug it.</source>
+        <translation>O dispositivo caiu durante a troca — reconecte-o.</translation>
     </message>
     <message>
-        <source>lightbar off</source>
-        <translation>barra de luz desligada</translation>
+        <source>Unplug and replug to apply path change.</source>
+        <translation>Desconecte e reconecte para aplicar a mudança de caminho.</translation>
     </message>
     <message>
-        <source>Lightbar following is off in Settings.</source>
-        <translation>O seguimento da barra de luz está desligado nas Configurações.</translation>
+        <source>Motion</source>
+        <translation>Movimento</translation>
     </message>
     <message>
-        <source>lightbar on</source>
-        <translation>barra de luz ligada</translation>
+        <source>Touchpad</source>
+        <translation>Touchpad</translation>
     </message>
     <message>
-        <source>dead zones stick %1% · trigger %2%</source>
-        <translation>zonas mortas analógico %1 % · gatilho %2 %</translation>
+        <source>Lightbar</source>
+        <translation>Barra de luz</translation>
     </message>
     <message>
-        <source>Pad</source>
-        <comment>the controller column of the wire diagram</comment>
-        <translation>Controle</translation>
+        <source>Mic muted</source>
+        <translation>Microfone mudo</translation>
+    </message>
+    <message>
+        <source>Mic live</source>
+        <translation>Microfone ativo</translation>
+    </message>
+    <message>
+        <source>Another device took over</source>
+        <translation>Outro dispositivo assumiu a conexão</translation>
+    </message>
+    <message>
+        <source>PC is busy</source>
+        <translation>O PC está ocupado</translation>
+    </message>
+    <message>
+        <source>Needs pairing</source>
+        <translation>Parear novamente</translation>
+    </message>
+    <message>
+        <source>Connecting…</source>
+        <translation>Conectando…</translation>
+    </message>
+    <message>
+        <source>Connection lost</source>
+        <translation>Conexão perdida</translation>
+    </message>
+    <message>
+        <source>Ready</source>
+        <translation>Pronto</translation>
+    </message>
+    <message>
+        <source>Virtual controller driver unavailable</source>
+        <translation>Driver de controle virtual indisponível</translation>
+    </message>
+    <message>
+        <source>Connected</source>
+        <translation>Conectado</translation>
+    </message>
+    <message>
+        <source>Connection unstable</source>
+        <translation>Conexão instável</translation>
+    </message>
+    <message>
+        <source>The PC forgot this device</source>
+        <translation>O PC esqueceu este dispositivo</translation>
+    </message>
+    <message>
+        <source>Satellite stopped</source>
+        <translation>Satellite parado</translation>
+    </message>
+    <message>
+        <source>Disconnected on the PC</source>
+        <translation>Desconectado no PC</translation>
+    </message>
+    <message>
+        <source>Replaced by a newer session</source>
+        <translation>Substituído por uma sessão mais recente</translation>
+    </message>
+    <message>
+        <source>Offline</source>
+        <translation>Off-line</translation>
+    </message>
+    <message>
+        <source>Pointer input blocked by elevated window</source>
+        <translation>Entrada do ponteiro bloqueada por janela elevada</translation>
+    </message>
+    <message>
+        <source>Mouse control is off on this PC</source>
+        <translation>O controle do mouse está desligado neste PC</translation>
+    </message>
+    <message>
+        <source>Mouse control not supported</source>
+        <translation>Controle do mouse não suportado</translation>
+    </message>
+    <message>
+        <source>Satellite update available</source>
+        <translation>Atualização do Satellite disponível</translation>
+    </message>
+    <message>
+        <source>Update Satellite to connect</source>
+        <translation>Atualize o Satellite para conectar</translation>
+    </message>
+    <message>
+        <source>Update Dish to connect</source>
+        <translation>Atualize o Dish para conectar</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Abrir</translation>
+    </message>
+    <message>
+        <source>Pair again</source>
+        <translation>Parear de novo</translation>
+    </message>
+    <message>
+        <source>Retry</source>
+        <translation>Tentar novamente</translation>
+    </message>
+    <message>
+        <source>Connect</source>
+        <translation>Conectar</translation>
+    </message>
+    <message>
+        <source>Controllers</source>
+        <translation>Controles</translation>
+    </message>
+    <message>
+        <source>Set up…</source>
+        <translation>Configurar…</translation>
+    </message>
+    <message>
+        <source>No controllers connected</source>
+        <translation>Nenhum controle conectado</translation>
+    </message>
+    <message>
+        <source>Plug in a controller over USB or pair one over Bluetooth to start playing.</source>
+        <translation>Conecte um controle por USB ou pareie um por Bluetooth para começar a jogar.</translation>
+    </message>
+    <message>
+        <source>→ %1</source>
+        <translation>→ %1</translation>
+    </message>
+    <message>
+        <source>Not bound to a PC</source>
+        <translation>Não vinculado a um PC</translation>
+    </message>
+    <message>
+        <source>Wireless receiver</source>
+        <translation>Receptor sem fio</translation>
+    </message>
+    <message>
+        <source>Configure</source>
+        <translation>Configurar</translation>
+    </message>
+    <message>
+        <source>PCs</source>
+        <translation>PCs</translation>
+    </message>
+    <message>
+        <source>Manage PCs</source>
+        <translation>Gerenciar PCs</translation>
+    </message>
+    <message>
+        <source>No PCs paired yet</source>
+        <translation>Nenhum PC pareado ainda</translation>
+    </message>
+    <message>
+        <source>Pair a PC running Satellite or Moonlight to send controller input over your network.</source>
+        <translation>Pareie um PC com Satellite ou Moonlight para enviar a entrada do controle pela sua rede.</translation>
+    </message>
+    <message>
+        <source>Add a PC</source>
+        <translation>Adicionar um PC</translation>
+    </message>
+    <message>
+        <source>Moonlight</source>
+        <translation>Moonlight</translation>
+    </message>
+    <message>
+        <source>Disconnect</source>
+        <translation>Desconectar</translation>
     </message>
 </context>
 <context>
@@ -3375,10 +3922,6 @@
         <translation>Desligado</translation>
     </message>
     <message>
-        <source>Pad</source>
-        <translation>Pad</translation>
-    </message>
-    <message>
         <source>Mouse</source>
         <translation>Mouse</translation>
     </message>
@@ -3979,6 +4522,10 @@
         <source>Moonlight host (Sunshine, Apollo or Wolf)</source>
         <translation>Host Moonlight (Sunshine, Apollo ou Wolf)</translation>
     </message>
+    <message>
+        <source>Open</source>
+        <translation>Abrir</translation>
+    </message>
 </context>
 <context>
     <name>MoonlightVocabulary</name>
@@ -4084,6 +4631,235 @@
     <message>
         <source>This satellite&apos;s security identity changed. If it was reinstalled, forget it here and pair again.</source>
         <translation>A identidade de segurança deste satélite mudou. Se ele foi reinstalado, esqueça-o aqui e pareie de novo.</translation>
+    </message>
+</context>
+<context>
+    <name>PcCard</name>
+    <message>
+        <source>Satellite</source>
+        <translation>Satélite</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Abrir</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+</context>
+<context>
+    <name>PcDetailPage</name>
+    <message>
+        <source>PC</source>
+        <translation>PC</translation>
+    </message>
+    <message>
+        <source>Moonlight</source>
+        <translation>Moonlight</translation>
+    </message>
+    <message>
+        <source>Satellite</source>
+        <translation>Satélite</translation>
+    </message>
+    <message>
+        <source>%1 · %2 · %3</source>
+        <translation>%1 · %2 · %3</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>On — allowed by this PC</source>
+        <translation>Ligado — permitido por este PC</translation>
+    </message>
+    <message>
+        <source>Off on this PC — enable “Allow mouse control” in Satellite.</source>
+        <translation>Desligado neste PC — ative “Permitir controle do mouse” no Satellite.</translation>
+    </message>
+    <message>
+        <source>Mouse control is not supported on this PC.</source>
+        <translation>O controle do mouse não é suportado neste PC.</translation>
+    </message>
+    <message>
+        <source>Mouse control backend is unavailable on this PC.</source>
+        <translation>O mecanismo de controle do mouse não está disponível neste PC.</translation>
+    </message>
+    <message>
+        <source>Mouse control was denied by this PC.</source>
+        <translation>O controle do mouse foi negado por este PC.</translation>
+    </message>
+    <message>
+        <source>Available once connected.</source>
+        <translation>Disponível após conectar.</translation>
+    </message>
+    <message>
+        <source>Remove %1 from Dish? You will need to pair again to reconnect.</source>
+        <translation>Remover %1 do Dish? Será preciso parear novamente para reconectar.</translation>
+    </message>
+    <message>
+        <source>Remove %1 from Dish? This will unbind: %2.</source>
+        <translation>Remover %1 do Dish? Isso desvinculará: %2.</translation>
+    </message>
+    <message>
+        <source>Connected</source>
+        <translation>Conectado</translation>
+    </message>
+    <message>
+        <source>PC is busy</source>
+        <translation>O PC está ocupado</translation>
+    </message>
+    <message>
+        <source>Needs pairing</source>
+        <translation>Parear novamente</translation>
+    </message>
+    <message>
+        <source>Connecting…</source>
+        <translation>Conectando…</translation>
+    </message>
+    <message>
+        <source>Offline</source>
+        <translation>Off-line</translation>
+    </message>
+    <message>
+        <source>Protocol v%1 · %2</source>
+        <translation>Protocolo v%1 · %2</translation>
+    </message>
+    <message>
+        <source>virtual driver</source>
+        <translation>driver virtual</translation>
+    </message>
+    <message>
+        <source>Satellite PC · %1:%2</source>
+        <translation>PC Satellite · %1:%2</translation>
+    </message>
+    <message>
+        <source>Disconnect</source>
+        <translation>Desconectar</translation>
+    </message>
+    <message>
+        <source>Connect</source>
+        <translation>Conectar</translation>
+    </message>
+    <message>
+        <source>Pair again</source>
+        <translation>Parear de novo</translation>
+    </message>
+    <message>
+        <source>Pointer input is blocked while an elevated or UAC window is in front on this PC.</source>
+        <translation>A entrada do ponteiro fica bloqueada enquanto uma janela elevada ou de UAC estiver em primeiro plano neste PC.</translation>
+    </message>
+    <message>
+        <source>This PC is temporarily busy (HTTP 503). Retry in a moment.</source>
+        <translation>Este PC está temporariamente ocupado (HTTP 503). Tente novamente em instantes.</translation>
+    </message>
+    <message>
+        <source>The virtual controller driver on this PC is unavailable. Check Satellite on the PC.</source>
+        <translation>O driver de controle virtual neste PC está indisponível. Verifique o Satellite no PC.</translation>
+    </message>
+    <message>
+        <source>Controller slots</source>
+        <translation>Espaços de controle</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n slot occupied elsewhere</source>
+        <translation>
+            <numerusform>%n espaço ocupado em outro lugar</numerusform>
+            <numerusform>%n espaços ocupados em outro lugar</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Emulated as %1</source>
+        <translation>Emulado como %1</translation>
+    </message>
+    <message>
+        <source>Bound to this PC</source>
+        <translation>Vinculados a este PC</translation>
+    </message>
+    <message>
+        <source>No local controllers bound to this PC.</source>
+        <translation>Nenhum controle local vinculado a este PC.</translation>
+    </message>
+    <message>
+        <source>PC features</source>
+        <translation>Recursos do PC</translation>
+    </message>
+    <message>
+        <source>Mouse control</source>
+        <translation>Controle de mouse</translation>
+    </message>
+    <message>
+        <source>Controller mic</source>
+        <translation>Microfone do controle</translation>
+    </message>
+    <message>
+        <source>No controller mic</source>
+        <translation>Sem microfone do controle</translation>
+    </message>
+    <message>
+        <source>Controller speaker</source>
+        <translation>Alto-falante do controle</translation>
+    </message>
+    <message>
+        <source>No controller speaker</source>
+        <translation>Sem alto-falante do controle</translation>
+    </message>
+    <message>
+        <source>Haptic audio</source>
+        <translation>Áudio háptico</translation>
+    </message>
+    <message>
+        <source>No haptic audio</source>
+        <translation>Sem áudio háptico</translation>
+    </message>
+    <message>
+        <source>Moonlight apps</source>
+        <translation>Aplicativos Moonlight</translation>
+    </message>
+    <message>
+        <source>Refresh apps</source>
+        <translation>Atualizar apps</translation>
+    </message>
+    <message>
+        <source>Quit app</source>
+        <translation>Encerrar app</translation>
+    </message>
+    <message>
+        <source>Selected app: %1</source>
+        <translation>Aplicativo selecionado: %1</translation>
+    </message>
+    <message>
+        <source>Selected</source>
+        <translation>Selecionado</translation>
+    </message>
+    <message>
+        <source>Use for new sessions</source>
+        <translation>Usar em novas sessões</translation>
+    </message>
+    <message>
+        <source>Refresh to load apps from this Moonlight host.</source>
+        <translation>Atualize para carregar os aplicativos deste host Moonlight.</translation>
+    </message>
+    <message>
+        <source>Forget %1</source>
+        <translation>Esquecer %1</translation>
+    </message>
+    <message>
+        <source>Forget PC</source>
+        <translation>Esquecer PC</translation>
+    </message>
+    <message>
+        <source>Forget %1?</source>
+        <translation>Esquecer %1?</translation>
+    </message>
+    <message>
+        <source>Forget</source>
+        <translation>Esquecer</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancelar</translation>
     </message>
 </context>
 <context>
@@ -4230,6 +5006,41 @@
     </message>
 </context>
 <context>
+    <name>SessionPopover</name>
+    <message>
+        <source>Keeping PC and display awake while active</source>
+        <translation>Mantendo o PC e a tela ativos enquanto em uso</translation>
+    </message>
+    <message>
+        <source>Keeping PC awake while active</source>
+        <translation>Mantendo o PC ativo enquanto em uso</translation>
+    </message>
+    <message>
+        <source>%1 of %2 slots</source>
+        <translation>%1 de %2 espaços</translation>
+    </message>
+    <message>
+        <source>Offline</source>
+        <translation>Off-line</translation>
+    </message>
+    <message>
+        <source>Disconnect</source>
+        <translation>Desconectar</translation>
+    </message>
+    <message>
+        <source>Connect</source>
+        <translation>Conectar</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Abrir</translation>
+    </message>
+    <message>
+        <source>No PCs connected yet.</source>
+        <translation>Nenhum PC conectado ainda.</translation>
+    </message>
+</context>
+<context>
     <name>SettingsPage</name>
     <message>
         <source>Settings</source>
@@ -4254,10 +5065,6 @@
     <message>
         <source>Off</source>
         <translation>Desligado</translation>
-    </message>
-    <message>
-        <source>Setup &amp; help</source>
-        <translation>Configuração e ajuda</translation>
     </message>
     <message>
         <source>Help &amp; FAQ</source>
@@ -4292,10 +5099,6 @@
         <translation>Seguir o jogo: o LED do controle acompanha o jogo no host. Desligado: deixa o LED intacto.</translation>
     </message>
     <message>
-        <source>Controller tuning</source>
-        <translation>Ajuste do controle</translation>
-    </message>
-    <message>
         <source>Dead zones &amp; motion…</source>
         <translation>Zonas mortas e movimento…</translation>
     </message>
@@ -4310,14 +5113,6 @@
     <message>
         <source>Diagnostics</source>
         <translation>Diagnóstico</translation>
-    </message>
-    <message>
-        <source>Share anonymized crash logs and stack traces with TinkerNorth to help fix bugs. No gameplay or controller input is included.</source>
-        <translation>Compartilhe logs de falhas anonimizados e stack traces com a TinkerNorth para ajudar a corrigir bugs. Nenhum jogo ou entrada de controle é incluído.</translation>
-    </message>
-    <message>
-        <source>About</source>
-        <translation>Sobre</translation>
     </message>
     <message>
         <source>Open source licenses</source>
@@ -4346,10 +5141,6 @@
     <message>
         <source>Walk through input, destination and binding. Re-run any time.</source>
         <translation>Percorra entrada, destino e vínculo. Refaça quando quiser.</translation>
-    </message>
-    <message>
-        <source>Features only apply when your controller’s hardware supports them — the controller list shows what was detected.</source>
-        <translation>Os recursos só se aplicam quando o hardware do seu controle os suporta — a lista de controles mostra o que foi detectado.</translation>
     </message>
     <message>
         <source>Share crash reports</source>
@@ -4424,10 +5215,6 @@
         <translation>nunca</translation>
     </message>
     <message>
-        <source>Power</source>
-        <translation>Energia</translation>
-    </message>
-    <message>
         <source>Keep the computer awake</source>
         <translation>Manter o computador ativo</translation>
     </message>
@@ -4454,10 +5241,6 @@
     <message>
         <source>Closing the lid still puts the computer to sleep, the way the Windows power plan says. Keeping it awake only stops idle sleep, and Windows lets go of it when the lid closes. To keep streaming with the lid closed, change “When I close the lid” in Windows’ “Choose what closing the lid does”.</source>
         <translation>Fechar a tampa ainda coloca o computador em suspensão, como define o plano de energia do Windows. Manter ativo só impede a suspensão por inatividade, e o Windows desfaz isso quando a tampa é fechada. Para continuar transmitindo com a tampa fechada, altere “Ao fechar a tampa” em “Escolher a função do fechamento da tampa” do Windows.</translation>
-    </message>
-    <message>
-        <source>Updates</source>
-        <translation>Atualizações</translation>
     </message>
     <message>
         <source>Dish %1 · last checked %2</source>
@@ -4520,10 +5303,6 @@
         <translation>Leia as notas desta versão.</translation>
     </message>
     <message>
-        <source>Window</source>
-        <translation>Janela</translation>
-    </message>
-    <message>
         <source>Keep running in the background</source>
         <translation>Continuar em execução em segundo plano</translation>
     </message>
@@ -4566,6 +5345,178 @@
     <message>
         <source>Check now</source>
         <translation>Verificar agora</translation>
+    </message>
+    <message>
+        <source>100%</source>
+        <translation>100%</translation>
+    </message>
+    <message>
+        <source>110%</source>
+        <translation>110%</translation>
+    </message>
+    <message>
+        <source>125%</source>
+        <translation>125%</translation>
+    </message>
+    <message>
+        <source>150%</source>
+        <translation>150%</translation>
+    </message>
+    <message>
+        <source>Switch between Home, Controllers, Connections, and Settings</source>
+        <translation>Alternar entre Início, Controles, Conexões e Configurações</translation>
+    </message>
+    <message>
+        <source>Open Setup</source>
+        <translation>Abrir configuração</translation>
+    </message>
+    <message>
+        <source>Open Settings</source>
+        <translation>Abrir Configurações</translation>
+    </message>
+    <message>
+        <source>Move focus between the rail and page</source>
+        <translation>Mover o foco entre a barra e a página</translation>
+    </message>
+    <message>
+        <source>Go back from a detail page</source>
+        <translation>Voltar de uma página de detalhes</translation>
+    </message>
+    <message>
+        <source>This device</source>
+        <translation>Este dispositivo</translation>
+    </message>
+    <message>
+        <source>Device name</source>
+        <translation>Nome do dispositivo</translation>
+    </message>
+    <message>
+        <source>Shown to PCs during pairing and live sessions.</source>
+        <translation>Exibido aos PCs durante o pareamento e sessões ativas.</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Salvar</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>A Windows Contrast Theme is active. Dish follows your Windows system colors and high-contrast borders.</source>
+        <translation>Um Tema de Contraste do Windows está ativo. O Dish segue as cores do sistema e bordas de alto contraste.</translation>
+    </message>
+    <message>
+        <source>UI scale</source>
+        <translation>Escala da interface</translation>
+    </message>
+    <message>
+        <source>Scales Dish text and controls on top of your Windows %1% text size setting.</source>
+        <translation>Ajusta texto e controles do Dish além do tamanho de texto de %1% do Windows.</translation>
+    </message>
+    <message>
+        <source>Scale Dish text and controls for comfortable reading on this screen.</source>
+        <translation>Ajuste a escala do texto e dos controles do Dish para leitura confortável nesta tela.</translation>
+    </message>
+    <message>
+        <source>Compact navigation rail</source>
+        <translation>Barra de navegação compacta</translation>
+    </message>
+    <message>
+        <source>Keep the left rail collapsed to icons even in a wide window.</source>
+        <translation>Manter a barra esquerda recolhida em ícones mesmo em janelas largas.</translation>
+    </message>
+    <message>
+        <source>Motion</source>
+        <translation>Movimento</translation>
+    </message>
+    <message>
+        <source>Allow gyro and accelerometer forwarding when a controller and binding have it on.</source>
+        <translation>Permitir o envio de giroscópio e acelerômetro quando ativados no controle e no vínculo.</translation>
+    </message>
+    <message>
+        <source>Rumble</source>
+        <translation>Vibração</translation>
+    </message>
+    <message>
+        <source>Allow host vibration and haptics when a controller and binding have it on.</source>
+        <translation>Permitir vibração e resposta háptica do host quando ativadas no controle e no vínculo.</translation>
+    </message>
+    <message>
+        <source>Touchpad</source>
+        <translation>Touchpad</translation>
+    </message>
+    <message>
+        <source>Allow touchpad and mouse-control forwarding for controllers that have a touchpad.</source>
+        <translation>Permitir o envio do touchpad e controle do mouse para controles com touchpad.</translation>
+    </message>
+    <message>
+        <source>Features only apply when your controller’s hardware supports them. Microphone and speaker are controlled per controller.</source>
+        <translation>Os recursos só se aplicam se o hardware do controle oferecer suporte. Microfone e alto-falante são controlados por controle.</translation>
+    </message>
+    <message>
+        <source>Power and screen</source>
+        <translation>Energia e tela</translation>
+    </message>
+    <message>
+        <source>Platform and input</source>
+        <translation>Plataforma e entrada</translation>
+    </message>
+    <message>
+        <source>Bluetooth radio</source>
+        <translation>Rádio Bluetooth</translation>
+    </message>
+    <message>
+        <source>No Bluetooth adapter detected on this PC.</source>
+        <translation>Nenhum adaptador Bluetooth detectado neste PC.</translation>
+    </message>
+    <message>
+        <source>Bluetooth is on. Pair wireless controllers in Windows Settings.</source>
+        <translation>O Bluetooth está ativado. Pareie controles sem fio nas Configurações do Windows.</translation>
+    </message>
+    <message>
+        <source>Bluetooth is turned off. Turn it on in Windows Settings to connect wireless controllers.</source>
+        <translation>O Bluetooth está desativado. Ative-o nas Configurações do Windows para conectar controles sem fio.</translation>
+    </message>
+    <message>
+        <source>Bluetooth settings</source>
+        <translation>Configurações de Bluetooth</translation>
+    </message>
+    <message>
+        <source>Updates and controller database</source>
+        <translation>Atualizações e banco de controles</translation>
+    </message>
+    <message>
+        <source>Setup and help</source>
+        <translation>Configuração e ajuda</translation>
+    </message>
+    <message>
+        <source>Keyboard shortcuts</source>
+        <translation>Atalhos de teclado</translation>
+    </message>
+    <message>
+        <source>Diagnostics and support</source>
+        <translation>Diagnóstico e suporte</translation>
+    </message>
+    <message>
+        <source>Report a problem…</source>
+        <translation>Relatar um problema…</translation>
+    </message>
+    <message>
+        <source>Bundle diagnostics logs and snapshots to attach to a bug report.</source>
+        <translation>Empacote registros e capturas de diagnóstico para anexar a um relato de bug.</translation>
+    </message>
+    <message>
+        <source>Report a problem</source>
+        <translation>Relatar um problema</translation>
+    </message>
+    <message>
+        <source>Off by default. When turned on, Dish shares anonymized crash logs and stack traces with TinkerNorth to help fix bugs — no gameplay or controller input is included.</source>
+        <translation>Desativado por padrão. Quando ativado, o Dish envia relatórios de falha anonimizados à TinkerNorth para corrigir bugs — sem dados de jogo ou entrada do controle.</translation>
+    </message>
+    <message>
+        <source>About and Support Dish</source>
+        <translation>Sobre e Apoiar o Dish</translation>
     </message>
 </context>
 <context>
@@ -4766,6 +5717,21 @@
     <message>
         <source>Couldn’t apply the binding.</source>
         <translation>Não foi possível aplicar o vínculo.</translation>
+    </message>
+</context>
+<context>
+    <name>SlotMeter</name>
+    <message>
+        <source>%1 of %2 · %3 yours · %4 elsewhere</source>
+        <translation>%1 de %2 · %3 seus · %4 em outro lugar</translation>
+    </message>
+    <message>
+        <source>%1 of %2 · %3 elsewhere</source>
+        <translation>%1 de %2 · %3 em outro lugar</translation>
+    </message>
+    <message>
+        <source>%1 of %2 slots</source>
+        <translation>%1 de %2 espaços</translation>
     </message>
 </context>
 <context>
@@ -5176,10 +6142,6 @@
     <message>
         <source>Off</source>
         <translation>Desligado</translation>
-    </message>
-    <message>
-        <source>Pad</source>
-        <translation>Pad</translation>
     </message>
     <message>
         <source>Mouse</source>
@@ -5887,6 +6849,10 @@
     <message>
         <source>This satellite&apos;s security identity changed. If it was reinstalled, forget it here and pair again.</source>
         <translation>A identidade de segurança deste satélite mudou. Se ele foi reinstalado, esqueça-o aqui e pareie de novo.</translation>
+    </message>
+    <message>
+        <source>PC is busy. Try again in a moment.</source>
+        <translation>O PC está ocupado. Tente novamente em instantes.</translation>
     </message>
 </context>
 <context>

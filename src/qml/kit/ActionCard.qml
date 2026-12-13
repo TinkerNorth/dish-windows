@@ -6,7 +6,7 @@
 // dead control and so never dims.
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import Dish.Chrome
 
 AbstractButton {
@@ -33,7 +33,7 @@ AbstractButton {
 
     HoverHandler {
         enabled: !card.placeholder
-        cursorShape: Qt.PointingHandCursor
+        cursorShape: Qt.ArrowCursor
     }
 
     background: Item {
@@ -122,7 +122,7 @@ AbstractButton {
                 visible: card.subtitle.length > 0
                 text: card.subtitle
                 color: Theme.muted
-                font.pixelSize: Tokens.textMeta
+                font.pixelSize: Tokens.textDetail
                 elide: Text.ElideRight
                 width: Math.min(implicitWidth,
                                 card.availableWidth

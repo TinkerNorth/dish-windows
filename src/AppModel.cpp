@@ -175,6 +175,7 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
     QObject::connect(
         &moonlight_, &net::MoonlightManager::rumbleReceived, this,
         [this](const QString& hostId, int controllerNumber, int lowFreq, int highFreq) {
+            if (!featureSettings_->rumbleForwardingEnabled()) { return; }
             const QString slotId = moonlight_.slotForController(hostId, controllerNumber);
             if (slotId.isEmpty()) { return; }
             // Duration 0: the host refreshes rumble on its own schedule and a
@@ -196,7 +197,8 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
     // A pad's Motion switch, for the slots bound to a Moonlight host: read when a slot binds and
     // again whenever the store moves, whoever moved it.
     moonlight_.setMotionSwitch([this](const QString& slotId) {
-        return motionEnabledStore_.isEnabled(slotId.toStdString());
+        return featureSettings_->motionForwardingEnabled() &&
+               motionEnabledStore_.isEnabled(slotId.toStdString());
     });
     motionSwitchSub_ = motionEnabledStore_.state().subscribe(
         [this](const source::MotionEnabledMap&) {
@@ -242,15 +244,14 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
     // streams (a bridge-only scan used to miss it, and the satellite dropped
     // every MOTION packet a Direct pad sent).
     hub_->setMotionCapabilityFn([this](const QString& slotId) {
-        return slotHardware(slotId).hasMotion &&
+        return featureSettings_->motionForwardingEnabled() && slotHardware(slotId).hasMotion &&
                motionEnabledStore_.isEnabled(slotId.toStdString());
     });
 
-    // CAP_RUMBLE follows the active path's real actuator: the SDL probe for a
-    // Standard slot, the claim's OUT report path for a Direct one, so the
-    // satellite only offers rumble where it actually fires.
+    // CAP_RUMBLE follows the active path's real actuator and the global rumble gate.
     hub_->setRumbleCapabilityFn([this](const QString& slotId) {
-        return reducer::slotCarriesFeedback(feedbackInputs(slotId), reducer::FeedbackKind::Rumble);
+        return featureSettings_->rumbleForwardingEnabled() &&
+               reducer::slotCarriesFeedback(feedbackInputs(slotId), reducer::FeedbackKind::Rumble);
     });
 
     // CAP_MIC / CAP_SPEAKER / CAP_HAPTIC_AUDIO are promises the host streams on,
@@ -296,6 +297,16 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
     // The rumble switch rides the published routes, so a flip republishes them.
     rumbleSwitchSub_ = rumbleEnabledStore_.state().subscribe(
         [this](const source::RumbleEnabledMap&) { republishRouting(); }, /*emitCurrent=*/false);
+    // D-4 global forwarded-feature switches republish lock-free routes and re-declare caps.
+    QObject::connect(featureSettings_, &FeatureSettings::changed, this, [this] {
+        republishRouting();
+        moonlight_.refreshMotionSwitches();
+        const auto bindings = hub_->bindings();
+        for (auto it = bindings.cbegin(); it != bindings.cend(); ++it) {
+            republishSlotCaps(it.key());
+            if (!featureSettings_->rumbleForwardingEnabled()) { stopMotors(it.key()); }
+        }
+    });
     // A trackpad pick moves the pad's decoder and the slot's declared touchpadMode.
     trackpadPickSub_ = trackpadPickStore_.state().subscribe(
         [this](const source::TrackpadPickMap&) { syncTrackpadPicks(); }, /*emitCurrent=*/false);
@@ -1045,6 +1056,7 @@ bool AppModel::slotCarriesHapticSink(const QString& slotId) const {
 }
 
 std::uint8_t AppModel::declaredTouchpadMode(const QString& slotId) const {
+    if (!featureSettings_->touchpadForwardingEnabled()) { return proto::kTouchpadModeOff; }
     const QString connId = hub_->bindings().value(slotId);
     const auto catalog = connId.isEmpty() ? std::nullopt : catalogRepo_.cached(connId);
     const input::usbparse::SteamTrackpads steam = steamTrackpadsFor(slotId);

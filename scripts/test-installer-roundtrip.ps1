@@ -84,14 +84,17 @@ try {
     $unins = Get-ChildItem -Path $installDir -Filter 'unins*.exe' -ErrorAction SilentlyContinue
     Assert ($null -ne $unins -and $unins.Count -ge 1) 'uninstaller present (the installed-vs-portable probe)'
 
-    # A first silent install answers every Privacy choice with its default, on.
+    # A first silent install answers every Privacy choice with its default
+    # (UpdateCheck=1, ControllerUpdates=1, CrashReports=0 opt-in per D-72).
     $defaults = Get-ItemProperty $defaultsKey -ErrorAction SilentlyContinue
     Assert ($null -ne $defaults) 'InstallDefaults key written'
     $firstStamp = if ($null -ne $defaults) { $defaults.Stamp } else { $null }
     Assert (-not [string]::IsNullOrWhiteSpace($firstStamp)) 'InstallDefaults stamp recorded'
+    $expectedDefaults = @{ UpdateCheck = 1; CrashReports = 0; ControllerUpdates = 1 }
     foreach ($name in $privacyValues) {
         $value = if ($null -ne $defaults) { $defaults.$name } else { $null }
-        Assert ($value -eq 1) "InstallDefaults $name is 1 (got '$value')"
+        $expected = $expectedDefaults[$name]
+        Assert ($value -eq $expected) "InstallDefaults $name is $expected (got '$value')"
     }
 
     # --- 2. ARP entry --------------------------------------------------------

@@ -7,7 +7,7 @@
 // so dismissing it costs the user nothing.
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import QtQuick.Layouts
 import Dish.Chrome
 import "kit" as Kit
@@ -30,8 +30,8 @@ Popup {
     background: Rectangle {
         radius: Tokens.radiusDialog
         color: Theme.surface
-        border.width: 1
-        border.color: Theme.outline
+        border.width: Theme.bandBorderWidth
+        border.color: Theme.contrastThemeActive ? Theme.onSurface : Theme.outlineStrong
     }
 
     contentItem: ColumnLayout {
@@ -56,7 +56,7 @@ Popup {
             text: qsTr("Dish %1 · %2").arg(App.updateVersion).arg(App.updateTotalText)
             color: Theme.muted
             font.family: Tokens.monoFamily
-            font.pixelSize: Tokens.textMeta
+            font.pixelSize: Tokens.textDetail
         }
 
         Label {
@@ -88,9 +88,11 @@ Popup {
             wrapMode: Text.WordWrap
         }
 
+        // D-79: show the unsupported-version warning during BOTH `available`
+        // (e.g. portable zip or auto-download off) AND `ready`.
         Kit.Callout {
             Layout.fillWidth: true
-            visible: popover.ready && App.updateRequired
+            visible: (App.updatePhase === "available" || popover.ready) && App.updateRequired
             tone: Kit.Callout.Warning
             text: qsTr("This version is no longer supported.")
         }
@@ -108,7 +110,7 @@ Popup {
             text: qsTr("%1 of %2").arg(App.updateReceivedText).arg(App.updateTotalText)
             color: Theme.muted
             font.family: Tokens.monoFamily
-            font.pixelSize: Tokens.textMeta
+            font.pixelSize: Tokens.textDetail
         }
 
         RowLayout {

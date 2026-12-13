@@ -65,6 +65,30 @@ QVariant ConnectionListModel::data(const QModelIndex& index, int role) const {
         return tierToken(r.tier);
     case CompatRole:
         return compatToken(r.compat);
+    case MaxControllersRole:
+        return r.maxControllers;
+    case OwnSlotsRole:
+        return r.ownSlots;
+    case OtherSlotsRole:
+        return r.otherSlots;
+    case SettledProtocolRole:
+        return r.settledProtocol;
+    case MouseControlStatusRole: {
+        const auto sv = rd::mouseControlStatusToken(r.mouseControlStatus);
+        return QString::fromUtf8(sv.data(), static_cast<qsizetype>(sv.size()));
+    }
+    case PointerRefusedRole:
+        return r.pointerRefused;
+    case ServerBusyRole:
+        return r.serverBusy;
+    case BackendAvailableRole:
+        return r.backendAvailable;
+    case LastCloseReasonRole:
+        return r.lastCloseReason;
+    case ServerVersionRole:
+        return QString::fromStdString(r.serverVersion);
+    case BackendNameRole:
+        return QString::fromStdString(r.backendName);
     default:
         return {};
     }
@@ -86,6 +110,17 @@ QHash<int, QByteArray> ConnectionListModel::roleNames() const {
         {LatencySamplesRole, "latencySamples"},
         {TierRole, "tier"},
         {CompatRole, "compat"},
+        {MaxControllersRole, "maxControllers"},
+        {OwnSlotsRole, "ownSlots"},
+        {OtherSlotsRole, "otherSlots"},
+        {SettledProtocolRole, "settledProtocol"},
+        {MouseControlStatusRole, "mouseControlStatus"},
+        {PointerRefusedRole, "pointerRefused"},
+        {ServerBusyRole, "serverBusy"},
+        {BackendAvailableRole, "backendAvailable"},
+        {LastCloseReasonRole, "lastCloseReason"},
+        {ServerVersionRole, "serverVersion"},
+        {BackendNameRole, "backendName"},
     };
 }
 

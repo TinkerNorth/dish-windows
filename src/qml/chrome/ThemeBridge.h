@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// Exposes the C++ design-token palette (dish::ui::Theme) to QML as a `Theme`
-// singleton.
+// Exposes the Dish 1.0 colour and shadow palette (backed by DishTokens.h and
+// Windows Contrast Themes, D-46) to QML as the `Theme` singleton.
 
 #pragma once
 
@@ -16,38 +16,63 @@ class ThemeBridge : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Theme)
     QML_SINGLETON
-    // NOTIFY, not CONSTANT: setThemeMode swaps the active palette live, so every
-    // token has to re-read. refresh() is what re-emits.
+
+    // NOTIFY, not CONSTANT: setThemeMode or QEvent::ThemeChange swaps the active
+    // palette live, so every token re-reads when refresh() fires.
     Q_PROPERTY(QColor background READ background NOTIFY paletteChanged)
     Q_PROPERTY(QColor surface READ surface NOTIFY paletteChanged)
     Q_PROPERTY(QColor surfaceDim READ surfaceDim NOTIFY paletteChanged)
+    Q_PROPERTY(QColor controlFill READ controlFill NOTIFY paletteChanged)
     Q_PROPERTY(QColor primary READ primary NOTIFY paletteChanged)
     Q_PROPERTY(QColor primaryDark READ primaryDark NOTIFY paletteChanged)
     Q_PROPERTY(QColor onPrimary READ onPrimary NOTIFY paletteChanged)
+    Q_PROPERTY(QColor primaryFill READ primaryFill NOTIFY paletteChanged)
+    Q_PROPERTY(QColor onPrimaryFill READ onPrimaryFill NOTIFY paletteChanged)
     Q_PROPERTY(QColor onSurface READ onSurface NOTIFY paletteChanged)
     Q_PROPERTY(QColor muted READ muted NOTIFY paletteChanged)
     Q_PROPERTY(QColor outline READ outline NOTIFY paletteChanged)
+    Q_PROPERTY(QColor outlineStrong READ outlineStrong NOTIFY paletteChanged)
+    Q_PROPERTY(QColor outlineSubtle READ outlineSubtle NOTIFY paletteChanged)
     Q_PROPERTY(QColor success READ success NOTIFY paletteChanged)
+    Q_PROPERTY(QColor successFill READ successFill NOTIFY paletteChanged)
     Q_PROPERTY(QColor error READ error NOTIFY paletteChanged)
+    Q_PROPERTY(QColor errorFill READ errorFill NOTIFY paletteChanged)
     Q_PROPERTY(QColor warning READ warning NOTIFY paletteChanged)
-    // disabledFg and mutedStrong are separate on purpose: a dead control is
-    // faded, an unavailable capability keeps full opacity.
+    Q_PROPERTY(QColor warningFill READ warningFill NOTIFY paletteChanged)
     Q_PROPERTY(QColor glyph READ glyph NOTIFY paletteChanged)
     Q_PROPERTY(QColor disabledFg READ disabledFg NOTIFY paletteChanged)
+    Q_PROPERTY(QColor disabledFill READ disabledFill NOTIFY paletteChanged)
     Q_PROPERTY(QColor mutedStrong READ mutedStrong NOTIFY paletteChanged)
     Q_PROPERTY(QColor primaryHover READ primaryHover NOTIFY paletteChanged)
     Q_PROPERTY(QColor primaryPress READ primaryPress NOTIFY paletteChanged)
-    Q_PROPERTY(QColor primaryFill READ primaryFill NOTIFY paletteChanged)
-    Q_PROPERTY(QColor warningFill READ warningFill NOTIFY paletteChanged)
     Q_PROPERTY(QColor accentWash24 READ accentWash24 NOTIFY paletteChanged)
-    Q_PROPERTY(QColor successFill READ successFill NOTIFY paletteChanged)
-    Q_PROPERTY(QColor errorFill READ errorFill NOTIFY paletteChanged)
+    Q_PROPERTY(QColor hoverWash READ hoverWash NOTIFY paletteChanged)
+    Q_PROPERTY(QColor pressWash READ pressWash NOTIFY paletteChanged)
     Q_PROPERTY(QColor scrim READ scrim NOTIFY paletteChanged)
     Q_PROPERTY(QColor focusRing READ focusRing NOTIFY paletteChanged)
-    Q_PROPERTY(QColor outlineSubtle READ outlineSubtle NOTIFY paletteChanged)
     Q_PROPERTY(QColor pulse READ pulse NOTIFY paletteChanged)
     Q_PROPERTY(QColor pulseFill READ pulseFill NOTIFY paletteChanged)
     Q_PROPERTY(QColor pulseEdge READ pulseEdge NOTIFY paletteChanged)
+    Q_PROPERTY(QColor dimBackground READ dimBackground NOTIFY paletteChanged)
+    Q_PROPERTY(QColor dimText READ dimText NOTIFY paletteChanged)
+    Q_PROPERTY(QColor dimCard READ dimCard NOTIFY paletteChanged)
+    Q_PROPERTY(QColor sessionPillFill READ sessionPillFill NOTIFY paletteChanged)
+    Q_PROPERTY(QColor sessionPillText READ sessionPillText NOTIFY paletteChanged)
+    Q_PROPERTY(QColor micChipLive READ micChipLive NOTIFY paletteChanged)
+    Q_PROPERTY(QColor hotlight READ hotlight NOTIFY paletteChanged)
+
+    // Windows Contrast Themes (D-46): cards take a 1 px WindowText border and
+    // warning/error bands take a 2 px WindowText border when active.
+    Q_PROPERTY(bool contrastThemeActive READ contrastThemeActive NOTIFY paletteChanged)
+    Q_PROPERTY(int bandBorderWidth READ bandBorderWidth NOTIFY paletteChanged)
+
+    // DishTokens::Shadows
+    Q_PROPERTY(QColor shadowFloatingColor READ shadowFloatingColor NOTIFY paletteChanged)
+    Q_PROPERTY(int shadowFloatingY READ shadowFloatingY NOTIFY paletteChanged)
+    Q_PROPERTY(int shadowFloatingBlur READ shadowFloatingBlur NOTIFY paletteChanged)
+    Q_PROPERTY(QColor shadowOverlayColor READ shadowOverlayColor NOTIFY paletteChanged)
+    Q_PROPERTY(int shadowOverlayY READ shadowOverlayY NOTIFY paletteChanged)
+    Q_PROPERTY(int shadowOverlayBlur READ shadowOverlayBlur NOTIFY paletteChanged)
 
   public:
     explicit ThemeBridge(QObject* parent = nullptr);
@@ -55,33 +80,56 @@ class ThemeBridge : public QObject {
     QColor background() const;
     QColor surface() const;
     QColor surfaceDim() const;
+    QColor controlFill() const;
     QColor primary() const;
     QColor primaryDark() const;
     QColor onPrimary() const;
+    QColor primaryFill() const;
+    QColor onPrimaryFill() const;
     QColor onSurface() const;
     QColor muted() const;
     QColor outline() const;
+    QColor outlineStrong() const;
+    QColor outlineSubtle() const;
     QColor success() const;
+    QColor successFill() const;
     QColor error() const;
+    QColor errorFill() const;
     QColor warning() const;
+    QColor warningFill() const;
     QColor glyph() const;
     QColor disabledFg() const;
+    QColor disabledFill() const;
     QColor mutedStrong() const;
     QColor primaryHover() const;
     QColor primaryPress() const;
-    QColor primaryFill() const;
-    QColor warningFill() const;
     QColor accentWash24() const;
-    QColor successFill() const;
-    QColor errorFill() const;
+    QColor hoverWash() const;
+    QColor pressWash() const;
     QColor scrim() const;
     QColor focusRing() const;
-    QColor outlineSubtle() const;
     QColor pulse() const;
     QColor pulseFill() const;
     QColor pulseEdge() const;
+    QColor dimBackground() const;
+    QColor dimText() const;
+    QColor dimCard() const;
+    QColor sessionPillFill() const;
+    QColor sessionPillText() const;
+    QColor micChipLive() const;
+    QColor hotlight() const;
 
-    // Call after setActiveAppearance has swapped the palette.
+    bool contrastThemeActive() const;
+    int bandBorderWidth() const;
+
+    QColor shadowFloatingColor() const;
+    int shadowFloatingY() const;
+    int shadowFloatingBlur() const;
+    QColor shadowOverlayColor() const;
+    int shadowOverlayY() const;
+    int shadowOverlayBlur() const;
+
+    // Call after setActiveAppearance or syncSystemContrastTheme swaps the palette.
     Q_INVOKABLE void refresh();
 
     Q_INVOKABLE QColor alpha(const QColor& c, qreal a) const;

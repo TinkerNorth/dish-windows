@@ -102,6 +102,10 @@ if(NOT _qmldir_text MATCHES "\nMain 1\\.0 |^Main 1\\.0 ")
 endif()
 file(MAKE_DIRECTORY "${IMAGE_DIR}/Dish/Chrome")
 file(COPY "${QMLDIR_FILE}" DESTINATION "${IMAGE_DIR}/Dish/Chrome")
+if(DEFINED FACE_QMLDIR_FILE AND EXISTS "${FACE_QMLDIR_FILE}")
+    file(MAKE_DIRECTORY "${IMAGE_DIR}/Dish/Kit/Face")
+    file(COPY "${FACE_QMLDIR_FILE}" DESTINATION "${IMAGE_DIR}/Dish/Kit/Face")
+endif()
 
 # --- 4. Non-Qt runtime DLLs, by name -----------------------------------------
 # windeployqt walks Qt's own dependency graph and nothing else, so the vcpkg
@@ -172,15 +176,12 @@ endforeach()
 
 # --- 6. Licence texts --------------------------------------------------------
 # Identical staging to release.yml's "Stage licence texts": LGPLv3 s4(b) needs
-# the licence to travel with the Combined Work, OFL-1.1 s2 the same for the
-# four Inter faces compiled into the exe. installer.iss also points its
+# the licence to travel with the Combined Work. installer.iss also points its
 # wizard's licence page at the LGPL text staged here.
 file(MAKE_DIRECTORY "${IMAGE_DIR}/licenses")
 configure_file("${SRC_DIR}/LICENSE"      "${IMAGE_DIR}/licenses/LICENSE.LGPL-3.0.txt" COPYONLY)
 configure_file("${SRC_DIR}/COPYING.GPL3" "${IMAGE_DIR}/licenses/LICENSE.GPL-3.0.txt"  COPYONLY)
 configure_file("${SRC_DIR}/THIRD_PARTY.md" "${IMAGE_DIR}/licenses/THIRD_PARTY.md"     COPYONLY)
-configure_file("${SRC_DIR}/packaging/fonts/Inter-LICENSE.txt"
-               "${IMAGE_DIR}/licenses/Inter-LICENSE.txt" COPYONLY)
 # Each linked library's own licence text, the set scripts/stage-bundle.ps1 stages too.
 file(GLOB _library_licences "${SRC_DIR}/packaging/licenses/*.txt")
 if(NOT _library_licences)

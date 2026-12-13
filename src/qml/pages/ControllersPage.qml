@@ -11,7 +11,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import QtQuick.Layouts
 import "../kit" as Kit
 import Dish.Chrome
@@ -63,6 +63,39 @@ Kit.Page {
         visible: App.slotCount > 0
         width: parent.width
         spacing: Tokens.s5
+
+        // Eligible USB Direct HID pads and wireless receivers (D-67, D-70).
+        Repeater {
+            id: directOffers
+            model: App.slotModel
+            delegate: Kit.DirectOfferCard {
+                id: directCard
+                required property string slotId
+                required property string name
+                required property bool registering
+                required property bool pathSupported
+                required property string pathPhase
+                required property string desiredPath
+                required property bool claimInProgress
+                required property string directFailure
+                required property bool waitingForController
+
+                visible: directCard.pathSupported && !directCard.registering
+                Layout.fillWidth: true
+                title: directCard.name
+                subtitle: directCard.desiredPath === "direct"
+                          ? (directCard.waitingForController
+                             ? qsTr("Reading this receiver directly over USB HID. Turn on a controller paired with it.")
+                             : qsTr("Dish is reading this controller directly over USB HID for full gyro, touchpad, and haptics."))
+                          : qsTr("USB Direct HID is available for full gyro, touchpad, and haptic support.")
+                activeDirect: directCard.desiredPath === "direct"
+                busy: directCard.claimInProgress
+                failureText: page.pathNoteText(directCard.pathPhase, directCard.directFailure,
+                                               directCard.waitingForController)
+                onUseDirectRequested: App.setSlotPath(directCard.slotId, "direct")
+                onStopReadingRequested: App.setSlotPath(directCard.slotId, "standard")
+            }
+        }
 
         RowLayout {
             Layout.fillWidth: true
@@ -161,7 +194,7 @@ Kit.Page {
                             Label {
                                 text: qsTr("Registering controller…")
                                 color: Theme.mutedStrong
-                                font.pixelSize: Tokens.textMeta
+                                font.pixelSize: Tokens.textDetail
                             }
                         }
                     }
@@ -280,6 +313,11 @@ Kit.Page {
                         spacing: Tokens.s4
 
                         Kit.DishButton {
+                            text: qsTr("Open")
+                            variant: Kit.DishButton.Outline
+                            onClicked: page.openControllerDetail(card.slotId, card.name)
+                        }
+                        Kit.DishButton {
                             text: qsTr("Dead zones…")
                             variant: Kit.DishButton.Outline
                             onClicked: page.openDeadzones()
@@ -338,7 +376,7 @@ Kit.Page {
                             visible: card.claimInProgress
                             text: qsTr("Claiming controller…")
                             color: Theme.mutedStrong
-                            font.pixelSize: Tokens.textMeta
+                            font.pixelSize: Tokens.textDetail
                             Layout.alignment: Qt.AlignVCenter
                         }
                         Label {
@@ -346,7 +384,7 @@ Kit.Page {
                             text: card.pathNote
                             color: page.pathNoteIsError(card.pathPhase, card.directFailure)
                                    ? Theme.error : Theme.warning
-                            font.pixelSize: Tokens.textMeta
+                            font.pixelSize: Tokens.textDetail
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
                             Layout.alignment: Qt.AlignVCenter
@@ -385,11 +423,16 @@ Kit.Page {
         }
     }
 
+    function openControllerDetail(slotId, slotName) {
+        if (!page.shellApi)
+            return;
+        page.shellApi.openControllerDetail(slotId, slotName);
+    }
+
     function openBindingEditor(slotId) {
         if (!page.shellApi)
             return;
-        page.shellApi.pushDetail(Qt.resolvedUrl("ConfigureBindingPage.qml"),
-                                 qsTr("Configure binding"), { slotId: slotId });
+        page.shellApi.openBindingEditor(slotId, "");
     }
 
     // Needs slotId / slotName BEFORE load — pushDetail's initial-property map.

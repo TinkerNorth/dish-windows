@@ -8,17 +8,15 @@
 // all of them run before the window may go.
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import QtQuick.Window
 import Dish.Chrome
 import "kit" as Kit
 
 ApplicationWindow {
     id: root
-    width: 980
-    height: 640
-    // The wizard is the tightest surface in the app: two 232px banner slots, a
-    // >=60px wire, the rail and the page padding. Below this it clips.
+    width: Tokens.defaultWindowWidth
+    height: Tokens.defaultWindowHeight
     minimumWidth: Tokens.minWindowWidth
     minimumHeight: Tokens.minWindowHeight
     visible: true
@@ -75,7 +73,7 @@ ApplicationWindow {
     // controls inside windows" preference; re-sample whenever we regain focus.
     onActiveChanged: {
         if (root.active)
-            Tokens.refreshMotionPreference();
+            Tokens.refreshSystemPreferences();
     }
 
     // Closing is an intent, not a fact: a page holding an unsaved draft gets

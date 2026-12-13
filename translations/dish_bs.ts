@@ -16,10 +16,6 @@
         <translation>Veze</translation>
     </message>
     <message>
-        <source>Support Dish</source>
-        <translation>Podržite Dish</translation>
-    </message>
-    <message>
         <source>Settings</source>
         <translation>Podešavanja</translation>
     </message>
@@ -30,14 +26,6 @@
     <message>
         <source>Set up Dish</source>
         <translation>Podesi Dish</translation>
-    </message>
-    <message>
-        <source>Streaming · display kept awake</source>
-        <translation>Striming · ekran ostaje budan</translation>
-    </message>
-    <message>
-        <source>Streaming · computer kept awake</source>
-        <translation>Striming · računar ostaje budan</translation>
     </message>
     <message>
         <source>Streaming</source>
@@ -95,6 +83,66 @@
         <source>Mic muted</source>
         <translation>Mikrofon utišan</translation>
     </message>
+    <message>
+        <source>PC</source>
+        <translation>Računar</translation>
+    </message>
+    <message>
+        <source>Controller</source>
+        <translation>Kontroler</translation>
+    </message>
+    <message>
+        <source>Configure binding</source>
+        <translation>Podesi povezivanje</translation>
+    </message>
+    <message>
+        <source>%1 · display awake</source>
+        <translation>%1 · ekran budan</translation>
+    </message>
+    <message>
+        <source>Streaming · display awake</source>
+        <translation>Striming · ekran budan</translation>
+    </message>
+    <message>
+        <source>%1 · PC awake</source>
+        <translation>%1 · računar budan</translation>
+    </message>
+    <message>
+        <source>Streaming · PC awake</source>
+        <translation>Striming · računar budan</translation>
+    </message>
+    <message>
+        <source>%1 · streaming</source>
+        <translation>%1 · striming</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n PCs live</source>
+        <translation>
+            <numerusform>%n računar aktivan</numerusform>
+            <numerusform>%n računara aktivna</numerusform>
+            <numerusform>%n računara aktivno</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>%1 · connected</source>
+        <translation>%1 · povezan</translation>
+    </message>
+    <message>
+        <source>Connection issue</source>
+        <translation>Problem sa vezom</translation>
+    </message>
+    <message>
+        <source>Needs attention</source>
+        <translation>Zahtijeva pažnju</translation>
+    </message>
+    <message>
+        <source>Connecting…</source>
+        <translation>Povezivanje…</translation>
+    </message>
+    <message>
+        <source>Set up (Ctrl+N)</source>
+        <translation>Podesi (Ctrl+N)</translation>
+    </message>
 </context>
 <context>
     <name>ApplyOverlay</name>
@@ -113,6 +161,33 @@
     <message>
         <source>Sending each setting to the host.</source>
         <translation>Šalje se svaka postavka hostu.</translation>
+    </message>
+</context>
+<context>
+    <name>BatteryIndicator</name>
+    <message>
+        <source>Wired power</source>
+        <translation>Žičano napajanje</translation>
+    </message>
+    <message>
+        <source>Battery %1%, charging</source>
+        <translation>Baterija %1%, puni se</translation>
+    </message>
+    <message>
+        <source>Battery %1%</source>
+        <translation>Baterija %1 %</translation>
+    </message>
+    <message>
+        <source>Wired</source>
+        <translation>Žičano</translation>
+    </message>
+    <message>
+        <source>%1% ⚡</source>
+        <translation>%1% ⚡</translation>
+    </message>
+    <message>
+        <source>%1%</source>
+        <translation>%1 %</translation>
     </message>
 </context>
 <context>
@@ -270,8 +345,175 @@
         <translation>Dish ne može koristiti dodirnu ploču kao miš.</translation>
     </message>
     <message>
-        <source>Haptics</source>
-        <translation>Haptika</translation>
+        <source>Trigger rumble</source>
+        <translation>Vibracija okidača</translation>
+    </message>
+    <message>
+        <source>Mic LED</source>
+        <translation>LED mikrofona</translation>
+    </message>
+    <message>
+        <source>Haptic audio</source>
+        <translation>Haptički zvuk</translation>
+    </message>
+    <message>
+        <source>trigger rumble motors</source>
+        <translation>motori vibracije okidača</translation>
+    </message>
+    <message>
+        <source>microphone mute LED</source>
+        <translation>LED za utišavanje mikrofona</translation>
+    </message>
+    <message>
+        <source>haptic audio</source>
+        <translation>haptički zvuk</translation>
+    </message>
+    <message>
+        <source>extra buttons</source>
+        <translation>dodatna dugmad</translation>
+    </message>
+    <message>
+        <source>Turned off globally in Settings.</source>
+        <translation>Globalno isključeno u Podešavanjima.</translation>
+    </message>
+</context>
+<context>
+    <name>BindingEditorPage</name>
+    <message>
+        <source>Configure binding</source>
+        <translation>Podesi povezivanje</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>Automatski</translation>
+    </message>
+    <message>
+        <source>Xbox</source>
+        <translation>Xbox</translation>
+    </message>
+    <message>
+        <source>PlayStation</source>
+        <translation>PlayStation</translation>
+    </message>
+    <message>
+        <source>Nintendo</source>
+        <translation>Nintendo</translation>
+    </message>
+    <message>
+        <source>Bound to %1 (fell back to Standard path).</source>
+        <translation>Povezan sa %1 (vraćen na standardnu putanju).</translation>
+    </message>
+    <message>
+        <source>Bound to %1.</source>
+        <translation>Povezan sa %1.</translation>
+    </message>
+    <message>
+        <source>Could not reach %1</source>
+        <translation>Nije moguće kontaktirati %1</translation>
+    </message>
+    <message>
+        <source>Check that the PC is awake and reachable on your network, then try again.</source>
+        <translation>Provjerite da je računar budan i dostupan na mreži, pa pokušajte ponovo.</translation>
+    </message>
+    <message>
+        <source>Controller disconnected</source>
+        <translation>Kontroler je isključen</translation>
+    </message>
+    <message>
+        <source>Reconnect the controller and try applying again.</source>
+        <translation>Ponovo priključite kontroler i pokušajte ponovo primijeniti.</translation>
+    </message>
+    <message>
+        <source>No free controller slots on %1</source>
+        <translation>Nema slobodnih slotova za kontroler na %1</translation>
+    </message>
+    <message>
+        <source>Unbind another controller on that PC first.</source>
+        <translation>Prvo prekinite povezivanje drugog kontrolera na tom računaru.</translation>
+    </message>
+    <message>
+        <source>The PC refused this binding</source>
+        <translation>Računar je odbio ovo povezivanje</translation>
+    </message>
+    <message>
+        <source>The virtual controller driver may be unavailable or busy (HTTP 503 / replug failed).</source>
+        <translation>Drajver virtuelnog kontrolera možda nije dostupan ili je zauzet (HTTP 503 / ponovno priključivanje nije uspjelo).</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Pokušaj ponovo</translation>
+    </message>
+    <message>
+        <source>Destination PC</source>
+        <translation>Odredišni računar</translation>
+    </message>
+    <message numerus="yes">
+        <source>%1 · %2 of %3 slots used · %n free</source>
+        <translation>
+            <numerusform>%1 · %2 od %3 slota zauzeto · %n slobodan</numerusform>
+            <numerusform>%1 · %2 od %3 slota zauzeto · %n slobodna</numerusform>
+            <numerusform>%1 · %2 od %3 slotova zauzeto · %n slobodno</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Moonlight</source>
+        <translation>Moonlight</translation>
+    </message>
+    <message>
+        <source>Satellite</source>
+        <translation>Satelit</translation>
+    </message>
+    <message>
+        <source>Emulate as</source>
+        <translation>Emuliraj kao</translation>
+    </message>
+    <message>
+        <source>Last used on %1</source>
+        <translation>Posljednje korišteno na %1</translation>
+    </message>
+    <message>
+        <source>Moonlight virtual controller</source>
+        <translation>Moonlight virtuelni kontroler</translation>
+    </message>
+    <message>
+        <source>What carries (12 features)</source>
+        <translation>Šta se prenosi (12 funkcija)</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Otkaži</translation>
+    </message>
+    <message>
+        <source>Apply binding</source>
+        <translation>Primijeni povezivanje</translation>
+    </message>
+    <message>
+        <source>Connection</source>
+        <translation>Veza</translation>
+    </message>
+    <message>
+        <source>Destination</source>
+        <translation>Odredište</translation>
+    </message>
+    <message>
+        <source>Unsaved changes</source>
+        <translation>Nesačuvane izmjene</translation>
+    </message>
+    <message>
+        <source>Discard binding changes?</source>
+        <translation>Odbaciti izmjene povezivanja?</translation>
+    </message>
+    <message>
+        <source>Your changes to destination or emulated controller type haven’t been applied yet.</source>
+        <translation>Vaše izmjene odredišta ili vrste emuliranog kontrolera još nisu primijenjene.</translation>
+    </message>
+    <message>
+        <source>Discard</source>
+        <translation>Odbaci</translation>
+    </message>
+    <message>
+        <source>Keep editing</source>
+        <translation>Nastavi uređivanje</translation>
     </message>
 </context>
 <context>
@@ -472,10 +714,6 @@
     <message>
         <source>Off</source>
         <translation>Isključeno</translation>
-    </message>
-    <message>
-        <source>Pad</source>
-        <translation>Pad</translation>
     </message>
     <message>
         <source>Mouse</source>
@@ -1028,6 +1266,54 @@
         <source>Stream to a PC running Sunshine, Apollo or Wolf instead of a satellite.</source>
         <translation>Strimaj na računar sa Sunshine, Apollo ili Wolf umjesto na satelit.</translation>
     </message>
+    <message>
+        <source>Add by IP…</source>
+        <translation>Dodaj po IP…</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Otvori</translation>
+    </message>
+    <message>
+        <source>Manual host</source>
+        <translation>Ručni domaćin</translation>
+    </message>
+    <message>
+        <source>Add a Satellite PC by IP</source>
+        <translation>Dodaj Satellite računar po IP adresi</translation>
+    </message>
+    <message>
+        <source>Enter the IP address or hostname of a PC running Dish Satellite.</source>
+        <translation>Unesite IP adresu ili naziv računara na kojem radi Dish Satellite.</translation>
+    </message>
+    <message>
+        <source>192.168.1.50</source>
+        <translation>192.168.1.50</translation>
+    </message>
+    <message>
+        <source>PC IP address</source>
+        <translation>IP adresa računara</translation>
+    </message>
+    <message>
+        <source>Optional name (e.g. Living room PC)</source>
+        <translation>Opcionalni naziv (npr. Računar u dnevnoj sobi)</translation>
+    </message>
+    <message>
+        <source>Optional PC name</source>
+        <translation>Opcionalni naziv računara</translation>
+    </message>
+    <message>
+        <source>Add PC</source>
+        <translation>Dodaj računar</translation>
+    </message>
+    <message>
+        <source>Enter an IP address or hostname.</source>
+        <translation>Unesite IP adresu ili naziv domaćina.</translation>
+    </message>
+    <message>
+        <source>Could not add that address. Check the IP and try again.</source>
+        <translation>Nije moguće dodati tu adresu. Provjerite IP i pokušajte ponovo.</translation>
+    </message>
 </context>
 <context>
     <name>ContentDialog</name>
@@ -1038,6 +1324,25 @@
     <message>
         <source>Cancel</source>
         <translation>Otkaži</translation>
+    </message>
+</context>
+<context>
+    <name>ControllerCard</name>
+    <message>
+        <source>Open</source>
+        <translation>Otvori</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>Unmute</source>
+        <translation>Uključi zvuk</translation>
+    </message>
+    <message>
+        <source>Mute</source>
+        <translation>Utišaj</translation>
     </message>
 </context>
 <context>
@@ -1061,6 +1366,197 @@
     <message>
         <source>checks are off</source>
         <translation>provjere su isključene</translation>
+    </message>
+</context>
+<context>
+    <name>ControllerPage</name>
+    <message>
+        <source>Controller</source>
+        <translation>Kontroler</translation>
+    </message>
+    <message>
+        <source>Bluetooth</source>
+        <translation>Bluetooth</translation>
+    </message>
+    <message>
+        <source>USB</source>
+        <translation>USB</translation>
+    </message>
+    <message>
+        <source>Direct</source>
+        <translation>Brzi</translation>
+    </message>
+    <message>
+        <source>Standard</source>
+        <translation>Standardni</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>Off</source>
+        <translation>Isključeno</translation>
+    </message>
+    <message>
+        <source>Touchpad</source>
+        <translation>Dodirna ploča</translation>
+    </message>
+    <message>
+        <source>Mouse</source>
+        <translation>Miš</translation>
+    </message>
+    <message>
+        <source>Right stick</source>
+        <translation>Desna palica</translation>
+    </message>
+    <message>
+        <source>Unbound %1 from %2.</source>
+        <translation>Prekinuto povezivanje %1 sa %2.</translation>
+    </message>
+    <message>
+        <source>PC</source>
+        <translation>Računar</translation>
+    </message>
+    <message>
+        <source>Binding</source>
+        <translation>Povezivanje</translation>
+    </message>
+    <message>
+        <source>Bound to %1</source>
+        <translation>Povezan sa %1</translation>
+    </message>
+    <message>
+        <source>Not bound to a PC</source>
+        <translation>Nije povezan sa računarom</translation>
+    </message>
+    <message>
+        <source>Emulated as %1</source>
+        <translation>Emuliran kao %1</translation>
+    </message>
+    <message>
+        <source>Choose a PC and emulated controller type.</source>
+        <translation>Odaberite računar i vrstu emuliranog kontrolera.</translation>
+    </message>
+    <message>
+        <source>Configure binding</source>
+        <translation>Podesi povezivanje</translation>
+    </message>
+    <message>
+        <source>Bind…</source>
+        <translation>Poveži…</translation>
+    </message>
+    <message>
+        <source>Unbind</source>
+        <translation>Odveži</translation>
+    </message>
+    <message>
+        <source>Trackpads</source>
+        <translation>Trackpadovi</translation>
+    </message>
+    <message>
+        <source>Choose how the right trackpad behaves (Steam Controller 2015).</source>
+        <translation>Odaberite kako se ponaša desni trekped (Steam Controller 2015).</translation>
+    </message>
+    <message>
+        <source>Choose how the trackpads behave (Steam Controller 2026).</source>
+        <translation>Odaberite kako se ponašaju trekpedovi (Steam Controller 2026).</translation>
+    </message>
+    <message>
+        <source>Choose how this controller’s touchpad is routed to the PC.</source>
+        <translation>Odaberite kako se tačped ovog kontrolera prosljeđuje na računar.</translation>
+    </message>
+    <message>
+        <source>Touchpad forwarding is turned off globally in Settings › Forwarded features.</source>
+        <translation>Prosljeđivanje tačpeda je globalno isključeno u Podešavanja › Proslijeđene funkcije.</translation>
+    </message>
+    <message>
+        <source>Controller features</source>
+        <translation>Mogućnosti kontrolera</translation>
+    </message>
+    <message>
+        <source>Motion (gyro &amp; accelerometer)</source>
+        <translation>Pokret (žiroskop i akcelerometar)</translation>
+    </message>
+    <message>
+        <source>Forward gyro and accelerometer samples from this controller.</source>
+        <translation>Prosljeđuj uzorke žiroskopa i akcelerometra sa ovog kontrolera.</translation>
+    </message>
+    <message>
+        <source>Turned off globally in Settings › Forwarded features.</source>
+        <translation>Globalno isključeno u Podešavanja › Proslijeđene funkcije.</translation>
+    </message>
+    <message>
+        <source>Rumble</source>
+        <translation>Vibracija</translation>
+    </message>
+    <message>
+        <source>Drive vibration motors on this controller from game feedback.</source>
+        <translation>Pokreni motore vibracije na ovom kontroleru na osnovu povratnih informacija iz igre.</translation>
+    </message>
+    <message>
+        <source>Controller microphone</source>
+        <translation>Mikrofon kontrolera</translation>
+    </message>
+    <message>
+        <source>Stream this controller’s built-in or headset microphone to the PC.</source>
+        <translation>Strimuj ugrađeni mikrofon ovog kontrolera ili mikrofon slušalica na računar.</translation>
+    </message>
+    <message>
+        <source>Controller speaker &amp; haptics</source>
+        <translation>Zvučnik i haptika kontrolera</translation>
+    </message>
+    <message>
+        <source>Play game audio and HD haptics through this controller’s speaker or headset jack.</source>
+        <translation>Reprodukuj zvuk igre i HD haptiku preko zvučnika ili priključka za slušalice ovog kontrolera.</translation>
+    </message>
+    <message>
+        <source>Tuning &amp; diagnostics</source>
+        <translation>Podešavanje i dijagnostika</translation>
+    </message>
+    <message>
+        <source>Dead zones</source>
+        <translation>Mrtve zone</translation>
+    </message>
+    <message>
+        <source>Adjust stick and trigger dead zones for this controller.</source>
+        <translation>Podesite mrtve zone palica i okidača za ovaj kontroler.</translation>
+    </message>
+    <message>
+        <source>Configure controls</source>
+        <translation>Podesi kontrole</translation>
+    </message>
+    <message>
+        <source>Remap buttons, sticks, and triggers.</source>
+        <translation>Promijenite raspored dugmadi, palica i okidača.</translation>
+    </message>
+    <message>
+        <source>Input inspector &amp; bench</source>
+        <translation>Inspektor ulaza i test</translation>
+    </message>
+    <message>
+        <source>Inspect live inputs and test rumble, light bar, triggers, and audio.</source>
+        <translation>Pregledajte ulaze uživo i testirajte vibraciju, svjetlosnu traku, okidače i zvuk.</translation>
+    </message>
+    <message>
+        <source>Input inspector</source>
+        <translation>Inspektor ulaza</translation>
+    </message>
+    <message>
+        <source>Unbind %1 while streaming?</source>
+        <translation>Prekinuti povezivanje %1 tokom striminga?</translation>
+    </message>
+    <message>
+        <source>The controller will stop sending input to %1 immediately.</source>
+        <translation>Kontroler će odmah prestati slati ulaz na %1.</translation>
+    </message>
+    <message>
+        <source>this PC</source>
+        <translation>ovaj računar</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Otkaži</translation>
     </message>
 </context>
 <context>
@@ -1226,10 +1722,6 @@
         <translation>Način unosa</translation>
     </message>
     <message>
-        <source>Configure binding</source>
-        <translation>Podesi povezivanje</translation>
-    </message>
-    <message>
         <source>Configure controls</source>
         <translation>Podesi kontrole</translation>
     </message>
@@ -1260,6 +1752,22 @@
     <message>
         <source>Microphone live, click to mute</source>
         <translation>Mikrofon je aktivan, kliknite da ga utišate</translation>
+    </message>
+    <message>
+        <source>Reading this receiver directly over USB HID. Turn on a controller paired with it.</source>
+        <translation>Ovaj prijemnik se čita direktno preko USB HID. Uključite kontroler uparen s njim.</translation>
+    </message>
+    <message>
+        <source>Dish is reading this controller directly over USB HID for full gyro, touchpad, and haptics.</source>
+        <translation>Dish direktno čita ovaj kontroler preko USB HID za puni žiroskop, tačped i haptiku.</translation>
+    </message>
+    <message>
+        <source>USB Direct HID is available for full gyro, touchpad, and haptic support.</source>
+        <translation>USB Direct HID je dostupan za punu podršku žiroskopa, tačpeda i haptike.</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Otvori</translation>
     </message>
 </context>
 <context>
@@ -2172,6 +2680,17 @@
     </message>
 </context>
 <context>
+    <name>DirectOfferCard</name>
+    <message>
+        <source>Stop reading</source>
+        <translation>Prekini čitanje</translation>
+    </message>
+    <message>
+        <source>Use Direct</source>
+        <translation>Koristi Direct</translation>
+    </message>
+</context>
+<context>
     <name>DonatePage</name>
     <message>
         <source>Support Dish</source>
@@ -2426,40 +2945,12 @@
         <translation>Početna</translation>
     </message>
     <message>
-        <source>Plug in a controller and pair a Satellite to get started</source>
-        <translation>Priključite kontroler i uparite satelit za početak</translation>
-    </message>
-    <message>
-        <source> · nothing streaming</source>
-        <translation> · ništa se ne strima</translation>
-    </message>
-    <message>
-        <source>Nothing streaming</source>
-        <translation>Ništa se ne strima</translation>
-    </message>
-    <message>
-        <source>This PC</source>
-        <translation>Ovaj PC</translation>
-    </message>
-    <message>
         <source>Satellite</source>
         <translation>Satelit</translation>
     </message>
     <message>
         <source>Bind…</source>
         <translation>Poveži…</translation>
-    </message>
-    <message>
-        <source>Choose a satellite for this pad</source>
-        <translation>Odaberite satelit za ovaj pad</translation>
-    </message>
-    <message>
-        <source>Registering controller…</source>
-        <translation>Registrovanje kontrolera…</translation>
-    </message>
-    <message>
-        <source>Unbound</source>
-        <translation>Nije povezano</translation>
     </message>
     <message>
         <source>as %1</source>
@@ -2470,229 +2961,288 @@
         <translation>Bluetooth</translation>
     </message>
     <message>
-        <source>Battery wired</source>
-        <translation>Napajanje kablom</translation>
-    </message>
-    <message>
-        <source>Battery %1% ↑</source>
-        <translation>Baterija %1 % ↑</translation>
-    </message>
-    <message>
-        <source>Battery full</source>
-        <translation>Baterija puna</translation>
-    </message>
-    <message>
-        <source>Battery %1%</source>
-        <translation>Baterija %1 %</translation>
-    </message>
-    <message>
-        <source>idle</source>
-        <translation>neaktivan</translation>
-    </message>
-    <message>
-        <source>live</source>
-        <translation>aktivan</translation>
-    </message>
-    <message>
         <source>Set up a controller</source>
         <translation>Postavi kontroler</translation>
-    </message>
-    <message>
-        <source>Plug one in, then pick where it goes</source>
-        <translation>Priključite ga, zatim odaberite gdje ide</translation>
-    </message>
-    <message>
-        <source>nothing to draw</source>
-        <translation>nema šta crtati</translation>
-    </message>
-    <message>
-        <source>No destination</source>
-        <translation>Nema odredišta</translation>
-    </message>
-    <message>
-        <source>nothing paired</source>
-        <translation>ništa upareno</translation>
-    </message>
-    <message>
-        <source>Nothing set up yet</source>
-        <translation>Još ništa nije postavljeno</translation>
-    </message>
-    <message>
-        <source>Setup fills this diagram in, one answer at a time — and hands it back finished.</source>
-        <translation>Postavljanje popunjava ovaj dijagram, jedan po jedan odgovor — i vraća ga gotovog.</translation>
-    </message>
-    <message>
-        <source>Set up Dish ›</source>
-        <translation>Postavi Dish ›</translation>
-    </message>
-    <message>
-        <source>%1, bound to %2, %3</source>
-        <translation>%1, povezan s %2, %3</translation>
-    </message>
-    <message>
-        <source>%1, not bound</source>
-        <translation>%1, nije povezan</translation>
-    </message>
-    <message>
-        <source>Report rate: measured. Latency: median round-trip ÷ 2 over the last 64 pings.</source>
-        <translation>Učestalost izvještaja: izmjereno. Kašnjenje: medijan povratnog vremena ÷ 2 kroz zadnjih 64 pinga.</translation>
-    </message>
-    <message>
-        <source>events/s %1   sends/s %2</source>
-        <translation>događaji/s %1   slanja/s %2</translation>
-    </message>
-    <message>
-        <source>total %1</source>
-        <translation>ukupno %1</translation>
-    </message>
-    <message>
-        <source>Configure binding</source>
-        <translation>Podesi povezivanje</translation>
-    </message>
-    <message>
-        <source>Configure binding…</source>
-        <translation>Podesi povezivanje…</translation>
-    </message>
-    <message>
-        <source>Unbind</source>
-        <translation>Odveži</translation>
-    </message>
-    <message>
-        <source>Configure controls…</source>
-        <translation>Podesi kontrole…</translation>
-    </message>
-    <message>
-        <source>Dead zones…</source>
-        <translation>Mrtve zone…</translation>
-    </message>
-    <message>
-        <source>Binding removed</source>
-        <translation>Povezivanje uklonjeno</translation>
-    </message>
-    <message>
-        <source>Configure controls</source>
-        <translation>Podesi kontrole</translation>
-    </message>
-    <message>
-        <source>Dead zones &amp; motion</source>
-        <translation>Mrtve zone i pokret</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n controllers streaming</source>
-        <translation>
-            <numerusform>%n kontroler strima</numerusform>
-            <numerusform>%n kontrolera strimaju</numerusform>
-            <numerusform>%n kontrolera strima</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>%n satellites online</source>
-        <translation>
-            <numerusform>%n satelit na vezi</numerusform>
-            <numerusform>%n satelita na vezi</numerusform>
-            <numerusform>%n satelita na vezi</numerusform>
-        </translation>
     </message>
     <message>
         <source>USB</source>
         <translation>USB</translation>
     </message>
-    <message>
-        <source>slot %1 of %2</source>
-        <translation>slot %1 od %2</translation>
+    <message numerus="yes">
+        <source>%n controller streaming</source>
+        <translation>
+            <numerusform>%n kontroler strimuje</numerusform>
+            <numerusform>%n kontrolera strimuju</numerusform>
+            <numerusform>%n kontrolera strimuje</numerusform>
+        </translation>
     </message>
     <message>
-        <source>direct · raw HID</source>
-        <translation>brzi · sirovi HID</translation>
+        <source>Plug in a controller or add a PC to get started</source>
+        <translation>Priključite kontroler ili dodajte računar za početak</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n connected</source>
+        <translation>
+            <numerusform>%n povezan</numerusform>
+            <numerusform>%n povezana</numerusform>
+            <numerusform>%n povezanih</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>%n PCs</source>
+        <translation>
+            <numerusform>%n računar</numerusform>
+            <numerusform>%n računara</numerusform>
+            <numerusform>%n računara</numerusform>
+        </translation>
     </message>
     <message>
-        <source>standard</source>
-        <translation>standardni</translation>
+        <source>Registering…</source>
+        <translation>Registracija…</translation>
     </message>
     <message>
-        <source>no gyro · pad</source>
-        <translation>nema žira · pad</translation>
+        <source>Switching to Direct…</source>
+        <translation>Prebacivanje na Direct…</translation>
     </message>
     <message>
-        <source>No gyro on this controller.</source>
-        <translation>Ovaj kontroler nema žiroskop.</translation>
+        <source>Direct access failed</source>
+        <translation>Direktan pristup nije uspio</translation>
     </message>
     <message>
-        <source>gyro off</source>
-        <translation>žiro isključen</translation>
+        <source>Replug to finish switching</source>
+        <translation>Ponovo priključite da završite promjenu</translation>
     </message>
     <message>
-        <source>Motion forwarding is off for this device.</source>
-        <translation>Prosljeđivanje pokreta je isključeno za ovaj uređaj.</translation>
+        <source>Standard mode not responding</source>
+        <translation>Standardni režim ne odgovara</translation>
     </message>
     <message>
-        <source>gyro on</source>
-        <translation>žiro uključen</translation>
+        <source>Waiting for controller</source>
+        <translation>Čekanje na kontroler</translation>
     </message>
     <message>
-        <source>no touchpad · pad</source>
-        <translation>nema dodirne ploče · pad</translation>
+        <source>Streaming</source>
+        <translation>Striming</translation>
     </message>
     <message>
-        <source>No touchpad on this controller.</source>
-        <translation>Ovaj kontroler nema dodirnu ploču.</translation>
+        <source>PC offline</source>
+        <translation>Računar nije na mreži</translation>
     </message>
     <message>
-        <source>touchpad off</source>
-        <translation>dodirna ploča isključena</translation>
+        <source>Ready to bind</source>
+        <translation>Spreman za povezivanje</translation>
     </message>
     <message>
-        <source>Touchpad routing is off for this binding.</source>
-        <translation>Prosljeđivanje dodirne ploče je isključeno za ovo povezivanje.</translation>
+        <source>Direct</source>
+        <translation>Brzi</translation>
     </message>
     <message>
-        <source>touchpad → mouse</source>
-        <translation>dodirna ploča → miš</translation>
+        <source>Standard</source>
+        <translation>Standardni</translation>
     </message>
     <message>
-        <source>touchpad → pad</source>
-        <translation>dodirna ploča → pad</translation>
+        <source>%1 Hz</source>
+        <translation>%1 Hz</translation>
     </message>
     <message>
-        <source>rumble on</source>
-        <translation>vibracija uključena</translation>
+        <source>~%1 Hz</source>
+        <translation>~%1 Hz</translation>
     </message>
     <message>
-        <source>rumble off</source>
-        <translation>vibracija isključena</translation>
+        <source>Direct access denied by another app.</source>
+        <translation>Druga aplikacija je blokirala direktan pristup.</translation>
     </message>
     <message>
-        <source>Rumble is off for this binding.</source>
-        <translation>Vibracija je isključena za ovo povezivanje.</translation>
+        <source>Device is held by another app or driver.</source>
+        <translation>Uređaj koristi druga aplikacija ili drajver.</translation>
     </message>
     <message>
-        <source>no lightbar · pad</source>
-        <translation>nema svjetlosne trake · pad</translation>
+        <source>Direct mode could not read this pad.</source>
+        <translation>Direktni režim nije mogao čitati ovaj kontroler.</translation>
     </message>
     <message>
-        <source>No lightbar on this controller.</source>
-        <translation>Ovaj kontroler nema svjetlosnu traku.</translation>
+        <source>Device dropped during switch — replug it.</source>
+        <translation>Uređaj je nestao tokom promjene — ponovo ga priključite.</translation>
     </message>
     <message>
-        <source>lightbar off</source>
-        <translation>svjetlosna traka isključena</translation>
+        <source>Unplug and replug to apply path change.</source>
+        <translation>Isključite i ponovo priključite da primijenite promjenu putanje.</translation>
     </message>
     <message>
-        <source>Lightbar following is off in Settings.</source>
-        <translation>Praćenje svjetlosne trake je isključeno u Podešavanjima.</translation>
+        <source>Motion</source>
+        <translation>Pokret</translation>
     </message>
     <message>
-        <source>lightbar on</source>
-        <translation>svjetlosna traka uključena</translation>
+        <source>Touchpad</source>
+        <translation>Dodirna ploča</translation>
     </message>
     <message>
-        <source>dead zones stick %1% · trigger %2%</source>
-        <translation>mrtve zone palica %1 % · okidač %2 %</translation>
+        <source>Lightbar</source>
+        <translation>Svjetlosna traka</translation>
     </message>
     <message>
-        <source>Pad</source>
-        <comment>the controller column of the wire diagram</comment>
-        <translation>Kontroler</translation>
+        <source>Mic muted</source>
+        <translation>Mikrofon utišan</translation>
+    </message>
+    <message>
+        <source>Mic live</source>
+        <translation>Mikrofon aktivan</translation>
+    </message>
+    <message>
+        <source>Another device took over</source>
+        <translation>Drugi uređaj je preuzeo vezu</translation>
+    </message>
+    <message>
+        <source>PC is busy</source>
+        <translation>Računar je zauzet</translation>
+    </message>
+    <message>
+        <source>Needs pairing</source>
+        <translation>Potrebno uparivanje</translation>
+    </message>
+    <message>
+        <source>Connecting…</source>
+        <translation>Povezivanje…</translation>
+    </message>
+    <message>
+        <source>Connection lost</source>
+        <translation>Veza prekinuta</translation>
+    </message>
+    <message>
+        <source>Ready</source>
+        <translation>Spreman</translation>
+    </message>
+    <message>
+        <source>Virtual controller driver unavailable</source>
+        <translation>Drajver virtuelnog kontrolera nije dostupan</translation>
+    </message>
+    <message>
+        <source>Connected</source>
+        <translation>Povezano</translation>
+    </message>
+    <message>
+        <source>Connection unstable</source>
+        <translation>Veza je nestabilna</translation>
+    </message>
+    <message>
+        <source>The PC forgot this device</source>
+        <translation>Računar je zaboravio ovaj uređaj</translation>
+    </message>
+    <message>
+        <source>Satellite stopped</source>
+        <translation>Satellite je zaustavljen</translation>
+    </message>
+    <message>
+        <source>Disconnected on the PC</source>
+        <translation>Prekinuto na računaru</translation>
+    </message>
+    <message>
+        <source>Replaced by a newer session</source>
+        <translation>Zamijenjeno novijom sesijom</translation>
+    </message>
+    <message>
+        <source>Offline</source>
+        <translation>Van veze</translation>
+    </message>
+    <message>
+        <source>Pointer input blocked by elevated window</source>
+        <translation>Unos pokazivača je blokiran zbog prozora sa administratorskim pravima</translation>
+    </message>
+    <message>
+        <source>Mouse control is off on this PC</source>
+        <translation>Kontrola miša je isključena na ovom računaru</translation>
+    </message>
+    <message>
+        <source>Mouse control not supported</source>
+        <translation>Kontrola miša nije podržana</translation>
+    </message>
+    <message>
+        <source>Satellite update available</source>
+        <translation>Dostupno ažuriranje za Satellite</translation>
+    </message>
+    <message>
+        <source>Update Satellite to connect</source>
+        <translation>Ažurirajte Satellite za povezivanje</translation>
+    </message>
+    <message>
+        <source>Update Dish to connect</source>
+        <translation>Ažurirajte Dish za povezivanje</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Otvori</translation>
+    </message>
+    <message>
+        <source>Pair again</source>
+        <translation>Upari ponovo</translation>
+    </message>
+    <message>
+        <source>Retry</source>
+        <translation>Pokušaj ponovo</translation>
+    </message>
+    <message>
+        <source>Connect</source>
+        <translation>Poveži se</translation>
+    </message>
+    <message>
+        <source>Controllers</source>
+        <translation>Kontroleri</translation>
+    </message>
+    <message>
+        <source>Set up…</source>
+        <translation>Podesi…</translation>
+    </message>
+    <message>
+        <source>No controllers connected</source>
+        <translation>Nema povezanih kontrolera</translation>
+    </message>
+    <message>
+        <source>Plug in a controller over USB or pair one over Bluetooth to start playing.</source>
+        <translation>Priključite kontroler preko USB-a ili uparite jedan preko Bluetootha da počnete igrati.</translation>
+    </message>
+    <message>
+        <source>→ %1</source>
+        <translation>→ %1</translation>
+    </message>
+    <message>
+        <source>Not bound to a PC</source>
+        <translation>Nije povezan sa računarom</translation>
+    </message>
+    <message>
+        <source>Wireless receiver</source>
+        <translation>Bežični prijemnik</translation>
+    </message>
+    <message>
+        <source>Configure</source>
+        <translation>Podesi</translation>
+    </message>
+    <message>
+        <source>PCs</source>
+        <translation>Računari</translation>
+    </message>
+    <message>
+        <source>Manage PCs</source>
+        <translation>Upravljaj računarima</translation>
+    </message>
+    <message>
+        <source>No PCs paired yet</source>
+        <translation>Još nema uparenih računara</translation>
+    </message>
+    <message>
+        <source>Pair a PC running Satellite or Moonlight to send controller input over your network.</source>
+        <translation>Uparite računar na kojem radi Satellite ili Moonlight da šaljete ulaz kontrolera preko mreže.</translation>
+    </message>
+    <message>
+        <source>Add a PC</source>
+        <translation>Dodaj računar</translation>
+    </message>
+    <message>
+        <source>Moonlight</source>
+        <translation>Moonlight</translation>
+    </message>
+    <message>
+        <source>Disconnect</source>
+        <translation>Prekini vezu</translation>
     </message>
 </context>
 <context>
@@ -3389,10 +3939,6 @@
         <translation>Isključeno</translation>
     </message>
     <message>
-        <source>Pad</source>
-        <translation>Pad</translation>
-    </message>
-    <message>
         <source>Mouse</source>
         <translation>Miš</translation>
     </message>
@@ -3996,6 +4542,10 @@
         <source>Moonlight host (Sunshine, Apollo or Wolf)</source>
         <translation>Moonlight host (Sunshine, Apollo ili Wolf)</translation>
     </message>
+    <message>
+        <source>Open</source>
+        <translation>Otvori</translation>
+    </message>
 </context>
 <context>
     <name>MoonlightVocabulary</name>
@@ -4101,6 +4651,236 @@
     <message>
         <source>This satellite&apos;s security identity changed. If it was reinstalled, forget it here and pair again.</source>
         <translation>Sigurnosni identitet ovog satelita se promijenio. Ako je ponovo instaliran, zaboravite ga ovdje i uparite ponovo.</translation>
+    </message>
+</context>
+<context>
+    <name>PcCard</name>
+    <message>
+        <source>Satellite</source>
+        <translation>Satelit</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Otvori</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+</context>
+<context>
+    <name>PcDetailPage</name>
+    <message>
+        <source>PC</source>
+        <translation>Računar</translation>
+    </message>
+    <message>
+        <source>Moonlight</source>
+        <translation>Moonlight</translation>
+    </message>
+    <message>
+        <source>Satellite</source>
+        <translation>Satelit</translation>
+    </message>
+    <message>
+        <source>%1 · %2 · %3</source>
+        <translation>%1 · %2 · %3</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>On — allowed by this PC</source>
+        <translation>Uključeno — dozvoljeno na ovom računaru</translation>
+    </message>
+    <message>
+        <source>Off on this PC — enable “Allow mouse control” in Satellite.</source>
+        <translation>Isključeno na ovom računaru — uključite „Dozvoli kontrolu miša“ u Satelliteu.</translation>
+    </message>
+    <message>
+        <source>Mouse control is not supported on this PC.</source>
+        <translation>Kontrola miša nije podržana na ovom računaru.</translation>
+    </message>
+    <message>
+        <source>Mouse control backend is unavailable on this PC.</source>
+        <translation>Pozadina za kontrolu miša nije dostupna na ovom računaru.</translation>
+    </message>
+    <message>
+        <source>Mouse control was denied by this PC.</source>
+        <translation>Ovaj računar je odbio kontrolu miša.</translation>
+    </message>
+    <message>
+        <source>Available once connected.</source>
+        <translation>Dostupno nakon povezivanja.</translation>
+    </message>
+    <message>
+        <source>Remove %1 from Dish? You will need to pair again to reconnect.</source>
+        <translation>Ukloniti %1 iz Disha? Morat ćete se ponovo upariti za ponovno povezivanje.</translation>
+    </message>
+    <message>
+        <source>Remove %1 from Dish? This will unbind: %2.</source>
+        <translation>Ukloniti %1 iz Disha? Ovo će prekinuti povezivanje za: %2.</translation>
+    </message>
+    <message>
+        <source>Connected</source>
+        <translation>Povezano</translation>
+    </message>
+    <message>
+        <source>PC is busy</source>
+        <translation>Računar je zauzet</translation>
+    </message>
+    <message>
+        <source>Needs pairing</source>
+        <translation>Potrebno uparivanje</translation>
+    </message>
+    <message>
+        <source>Connecting…</source>
+        <translation>Povezivanje…</translation>
+    </message>
+    <message>
+        <source>Offline</source>
+        <translation>Van veze</translation>
+    </message>
+    <message>
+        <source>Protocol v%1 · %2</source>
+        <translation>Protokol v%1 · %2</translation>
+    </message>
+    <message>
+        <source>virtual driver</source>
+        <translation>virtuelni drajver</translation>
+    </message>
+    <message>
+        <source>Satellite PC · %1:%2</source>
+        <translation>Satellite računar · %1:%2</translation>
+    </message>
+    <message>
+        <source>Disconnect</source>
+        <translation>Prekini vezu</translation>
+    </message>
+    <message>
+        <source>Connect</source>
+        <translation>Poveži se</translation>
+    </message>
+    <message>
+        <source>Pair again</source>
+        <translation>Upari ponovo</translation>
+    </message>
+    <message>
+        <source>Pointer input is blocked while an elevated or UAC window is in front on this PC.</source>
+        <translation>Unos pokazivača je blokiran dok je prozor sa administratorskim pravima ili UAC u prvom planu na ovom računaru.</translation>
+    </message>
+    <message>
+        <source>This PC is temporarily busy (HTTP 503). Retry in a moment.</source>
+        <translation>Ovaj računar je privremeno zauzet (HTTP 503). Pokušajte ponovo za trenutak.</translation>
+    </message>
+    <message>
+        <source>The virtual controller driver on this PC is unavailable. Check Satellite on the PC.</source>
+        <translation>Drajver virtuelnog kontrolera na ovom računaru nije dostupan. Provjerite Satellite na računaru.</translation>
+    </message>
+    <message>
+        <source>Controller slots</source>
+        <translation>Slotovi kontrolera</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n slot occupied elsewhere</source>
+        <translation>
+            <numerusform>%n slot zauzet na drugom mjestu</numerusform>
+            <numerusform>%n slota zauzeta na drugom mjestu</numerusform>
+            <numerusform>%n slotova zauzeto na drugom mjestu</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Emulated as %1</source>
+        <translation>Emuliran kao %1</translation>
+    </message>
+    <message>
+        <source>Bound to this PC</source>
+        <translation>Povezani sa ovim računarom</translation>
+    </message>
+    <message>
+        <source>No local controllers bound to this PC.</source>
+        <translation>Nijedan lokalni kontroler nije povezan sa ovim računarom.</translation>
+    </message>
+    <message>
+        <source>PC features</source>
+        <translation>Mogućnosti računara</translation>
+    </message>
+    <message>
+        <source>Mouse control</source>
+        <translation>Kontrola miša</translation>
+    </message>
+    <message>
+        <source>Controller mic</source>
+        <translation>Mikrofon kontrolera</translation>
+    </message>
+    <message>
+        <source>No controller mic</source>
+        <translation>Bez mikrofona kontrolera</translation>
+    </message>
+    <message>
+        <source>Controller speaker</source>
+        <translation>Zvučnik kontrolera</translation>
+    </message>
+    <message>
+        <source>No controller speaker</source>
+        <translation>Bez zvučnika kontrolera</translation>
+    </message>
+    <message>
+        <source>Haptic audio</source>
+        <translation>Haptički zvuk</translation>
+    </message>
+    <message>
+        <source>No haptic audio</source>
+        <translation>Bez haptičkog zvuka</translation>
+    </message>
+    <message>
+        <source>Moonlight apps</source>
+        <translation>Moonlight aplikacije</translation>
+    </message>
+    <message>
+        <source>Refresh apps</source>
+        <translation>Osvježi aplikacije</translation>
+    </message>
+    <message>
+        <source>Quit app</source>
+        <translation>Zatvori aplikaciju</translation>
+    </message>
+    <message>
+        <source>Selected app: %1</source>
+        <translation>Odabrana aplikacija: %1</translation>
+    </message>
+    <message>
+        <source>Selected</source>
+        <translation>Odabrano</translation>
+    </message>
+    <message>
+        <source>Use for new sessions</source>
+        <translation>Koristi za nove sesije</translation>
+    </message>
+    <message>
+        <source>Refresh to load apps from this Moonlight host.</source>
+        <translation>Osvježite da učitate aplikacije sa ovog Moonlight domaćina.</translation>
+    </message>
+    <message>
+        <source>Forget %1</source>
+        <translation>Zaboravi %1</translation>
+    </message>
+    <message>
+        <source>Forget PC</source>
+        <translation>Zaboravi računar</translation>
+    </message>
+    <message>
+        <source>Forget %1?</source>
+        <translation>Zaboraviti %1?</translation>
+    </message>
+    <message>
+        <source>Forget</source>
+        <translation>Zaboravi</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Otkaži</translation>
     </message>
 </context>
 <context>
@@ -4247,6 +5027,41 @@
     </message>
 </context>
 <context>
+    <name>SessionPopover</name>
+    <message>
+        <source>Keeping PC and display awake while active</source>
+        <translation>Drži računar i ekran budnim dok je aktivan</translation>
+    </message>
+    <message>
+        <source>Keeping PC awake while active</source>
+        <translation>Drži računar budnim dok je aktivan</translation>
+    </message>
+    <message>
+        <source>%1 of %2 slots</source>
+        <translation>%1 od %2 slotova</translation>
+    </message>
+    <message>
+        <source>Offline</source>
+        <translation>Van veze</translation>
+    </message>
+    <message>
+        <source>Disconnect</source>
+        <translation>Prekini vezu</translation>
+    </message>
+    <message>
+        <source>Connect</source>
+        <translation>Poveži se</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Otvori</translation>
+    </message>
+    <message>
+        <source>No PCs connected yet.</source>
+        <translation>Još nema povezanih računara.</translation>
+    </message>
+</context>
+<context>
     <name>SettingsPage</name>
     <message>
         <source>Settings</source>
@@ -4271,10 +5086,6 @@
     <message>
         <source>Off</source>
         <translation>Isključeno</translation>
-    </message>
-    <message>
-        <source>Setup &amp; help</source>
-        <translation>Postavljanje i pomoć</translation>
     </message>
     <message>
         <source>Help &amp; FAQ</source>
@@ -4309,10 +5120,6 @@
         <translation>Prati igru: LED kontrolera prati igru na hostu. Isključeno: LED ostaje netaknut.</translation>
     </message>
     <message>
-        <source>Controller tuning</source>
-        <translation>Podešavanje kontrolera</translation>
-    </message>
-    <message>
         <source>Dead zones &amp; motion…</source>
         <translation>Mrtve zone i pokret…</translation>
     </message>
@@ -4327,14 +5134,6 @@
     <message>
         <source>Diagnostics</source>
         <translation>Dijagnostika</translation>
-    </message>
-    <message>
-        <source>Share anonymized crash logs and stack traces with TinkerNorth to help fix bugs. No gameplay or controller input is included.</source>
-        <translation>Podijelite anonimne dnevnike padova i stack trace s TinkerNorthom kako biste pomogli u ispravljanju grešaka. Igra ni unos kontrolera nisu uključeni.</translation>
-    </message>
-    <message>
-        <source>About</source>
-        <translation>O aplikaciji</translation>
     </message>
     <message>
         <source>Open source licenses</source>
@@ -4363,10 +5162,6 @@
     <message>
         <source>Walk through input, destination and binding. Re-run any time.</source>
         <translation>Prođite kroz ulaz, odredište i povezivanje. Pokrenite ponovo u svakom trenutku.</translation>
-    </message>
-    <message>
-        <source>Features only apply when your controller’s hardware supports them — the controller list shows what was detected.</source>
-        <translation>Funkcije se primjenjuju samo kada ih podržava hardver vašeg kontrolera — lista kontrolera pokazuje šta je otkriveno.</translation>
     </message>
     <message>
         <source>Share crash reports</source>
@@ -4441,10 +5236,6 @@
         <translation>nikada</translation>
     </message>
     <message>
-        <source>Power</source>
-        <translation>Napajanje</translation>
-    </message>
-    <message>
         <source>Keep the computer awake</source>
         <translation>Drži računar budnim</translation>
     </message>
@@ -4471,10 +5262,6 @@
     <message>
         <source>Closing the lid still puts the computer to sleep, the way the Windows power plan says. Keeping it awake only stops idle sleep, and Windows lets go of it when the lid closes. To keep streaming with the lid closed, change “When I close the lid” in Windows’ “Choose what closing the lid does”.</source>
         <translation>Zatvaranje poklopca i dalje uspavljuje računar, kako nalaže Windows plan napajanja. Držanje budnim sprječava samo uspavljivanje zbog neaktivnosti, a Windows ga poništava kad se poklopac zatvori. Da biste nastavili striming sa zatvorenim poklopcem, promijenite „Kada zatvorim poklopac“ u Windows postavci „Odaberite šta radi zatvaranje poklopca“.</translation>
-    </message>
-    <message>
-        <source>Updates</source>
-        <translation>Ažuriranja</translation>
     </message>
     <message>
         <source>Dish %1 · last checked %2</source>
@@ -4537,10 +5324,6 @@
         <translation>Pročitajte bilješke o izdanju za ovu verziju.</translation>
     </message>
     <message>
-        <source>Window</source>
-        <translation>Prozor</translation>
-    </message>
-    <message>
         <source>Keep running in the background</source>
         <translation>Nastavi raditi u pozadini</translation>
     </message>
@@ -4583,6 +5366,178 @@
     <message>
         <source>Check now</source>
         <translation>Provjeri sada</translation>
+    </message>
+    <message>
+        <source>100%</source>
+        <translation>100%</translation>
+    </message>
+    <message>
+        <source>110%</source>
+        <translation>110%</translation>
+    </message>
+    <message>
+        <source>125%</source>
+        <translation>125%</translation>
+    </message>
+    <message>
+        <source>150%</source>
+        <translation>150%</translation>
+    </message>
+    <message>
+        <source>Switch between Home, Controllers, Connections, and Settings</source>
+        <translation>Prebacuj između Početne, Kontrolera, Veza i Podešavanja</translation>
+    </message>
+    <message>
+        <source>Open Setup</source>
+        <translation>Otvori podešavanje</translation>
+    </message>
+    <message>
+        <source>Open Settings</source>
+        <translation>Otvori podešavanja</translation>
+    </message>
+    <message>
+        <source>Move focus between the rail and page</source>
+        <translation>Premjesti fokus između trake i stranice</translation>
+    </message>
+    <message>
+        <source>Go back from a detail page</source>
+        <translation>Vrati se sa stranice detalja</translation>
+    </message>
+    <message>
+        <source>This device</source>
+        <translation>Ovaj uređaj</translation>
+    </message>
+    <message>
+        <source>Device name</source>
+        <translation>Naziv uređaja</translation>
+    </message>
+    <message>
+        <source>Shown to PCs during pairing and live sessions.</source>
+        <translation>Prikazuje se računarima tokom uparivanja i aktivnih sesija.</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Sačuvaj</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>A Windows Contrast Theme is active. Dish follows your Windows system colors and high-contrast borders.</source>
+        <translation>Aktivna je Windows tema visokog kontrasta. Dish prati sistemske boje i ivice visokog kontrasta.</translation>
+    </message>
+    <message>
+        <source>UI scale</source>
+        <translation>Skala interfejsa</translation>
+    </message>
+    <message>
+        <source>Scales Dish text and controls on top of your Windows %1% text size setting.</source>
+        <translation>Skalira tekst i kontrole Disha povrh Windows veličine teksta od %1%.</translation>
+    </message>
+    <message>
+        <source>Scale Dish text and controls for comfortable reading on this screen.</source>
+        <translation>Skalirajte tekst i kontrole Disha radi ugodnog čitanja na ovom ekranu.</translation>
+    </message>
+    <message>
+        <source>Compact navigation rail</source>
+        <translation>Kompaktna navigaciona traka</translation>
+    </message>
+    <message>
+        <source>Keep the left rail collapsed to icons even in a wide window.</source>
+        <translation>Drži lijevu traku sklopljenu na ikone čak i u širokom prozoru.</translation>
+    </message>
+    <message>
+        <source>Motion</source>
+        <translation>Pokret</translation>
+    </message>
+    <message>
+        <source>Allow gyro and accelerometer forwarding when a controller and binding have it on.</source>
+        <translation>Dozvoli prosljeđivanje žiroskopa i akcelerometra kada su uključeni na kontroleru i povezivanju.</translation>
+    </message>
+    <message>
+        <source>Rumble</source>
+        <translation>Vibracija</translation>
+    </message>
+    <message>
+        <source>Allow host vibration and haptics when a controller and binding have it on.</source>
+        <translation>Dozvoli vibraciju i haptiku sa domaćina kada su uključeni na kontroleru i povezivanju.</translation>
+    </message>
+    <message>
+        <source>Touchpad</source>
+        <translation>Dodirna ploča</translation>
+    </message>
+    <message>
+        <source>Allow touchpad and mouse-control forwarding for controllers that have a touchpad.</source>
+        <translation>Dozvoli prosljeđivanje tačpeda i kontrole miša za kontrolere koji imaju tačped.</translation>
+    </message>
+    <message>
+        <source>Features only apply when your controller’s hardware supports them. Microphone and speaker are controlled per controller.</source>
+        <translation>Funkcije rade samo kada ih hardver vašeg kontrolera podržava. Mikrofon i zvučnik se podešavaju za svaki kontroler posebno.</translation>
+    </message>
+    <message>
+        <source>Power and screen</source>
+        <translation>Napajanje i ekran</translation>
+    </message>
+    <message>
+        <source>Platform and input</source>
+        <translation>Platforma i ulaz</translation>
+    </message>
+    <message>
+        <source>Bluetooth radio</source>
+        <translation>Bluetooth radio</translation>
+    </message>
+    <message>
+        <source>No Bluetooth adapter detected on this PC.</source>
+        <translation>Na ovom računaru nije otkriven Bluetooth adapter.</translation>
+    </message>
+    <message>
+        <source>Bluetooth is on. Pair wireless controllers in Windows Settings.</source>
+        <translation>Bluetooth je uključen. Uparite bežične kontrolere u Windows podešavanjima.</translation>
+    </message>
+    <message>
+        <source>Bluetooth is turned off. Turn it on in Windows Settings to connect wireless controllers.</source>
+        <translation>Bluetooth je isključen. Uključite ga u Windows podešavanjima za povezivanje bežičnih kontrolera.</translation>
+    </message>
+    <message>
+        <source>Bluetooth settings</source>
+        <translation>Bluetooth podešavanja</translation>
+    </message>
+    <message>
+        <source>Updates and controller database</source>
+        <translation>Ažuriranja i baza kontrolera</translation>
+    </message>
+    <message>
+        <source>Setup and help</source>
+        <translation>Podešavanje i pomoć</translation>
+    </message>
+    <message>
+        <source>Keyboard shortcuts</source>
+        <translation>Prečice na tastaturi</translation>
+    </message>
+    <message>
+        <source>Diagnostics and support</source>
+        <translation>Dijagnostika i podrška</translation>
+    </message>
+    <message>
+        <source>Report a problem…</source>
+        <translation>Prijavi problem…</translation>
+    </message>
+    <message>
+        <source>Bundle diagnostics logs and snapshots to attach to a bug report.</source>
+        <translation>Zapakovati dijagnostičke zapise i snimke za prilaganje prijavi greške.</translation>
+    </message>
+    <message>
+        <source>Report a problem</source>
+        <translation>Prijavite problem</translation>
+    </message>
+    <message>
+        <source>Off by default. When turned on, Dish shares anonymized crash logs and stack traces with TinkerNorth to help fix bugs — no gameplay or controller input is included.</source>
+        <translation>Podrazumijevano isključeno. Kada je uključeno, Dish dijeli anonimizirane izvještaje o padu sa TinkerNorth radi ispravljanja grešaka — bez podataka o igranju ili ulazu kontrolera.</translation>
+    </message>
+    <message>
+        <source>About and Support Dish</source>
+        <translation>O aplikaciji i Podržite Dish</translation>
     </message>
 </context>
 <context>
@@ -4786,6 +5741,21 @@
     <message>
         <source>Couldn’t apply the binding.</source>
         <translation>Nije moguće primijeniti povezivanje.</translation>
+    </message>
+</context>
+<context>
+    <name>SlotMeter</name>
+    <message>
+        <source>%1 of %2 · %3 yours · %4 elsewhere</source>
+        <translation>%1 od %2 · %3 vaša · %4 na drugom mjestu</translation>
+    </message>
+    <message>
+        <source>%1 of %2 · %3 elsewhere</source>
+        <translation>%1 od %2 · %3 na drugom mjestu</translation>
+    </message>
+    <message>
+        <source>%1 of %2 slots</source>
+        <translation>%1 od %2 slotova</translation>
     </message>
 </context>
 <context>
@@ -5198,10 +6168,6 @@
     <message>
         <source>Off</source>
         <translation>Isključeno</translation>
-    </message>
-    <message>
-        <source>Pad</source>
-        <translation>Pad</translation>
     </message>
     <message>
         <source>Mouse</source>
@@ -5909,6 +6875,10 @@
     <message>
         <source>This satellite&apos;s security identity changed. If it was reinstalled, forget it here and pair again.</source>
         <translation>Sigurnosni identitet ovog satelita se promijenio. Ako je ponovo instaliran, zaboravite ga ovdje i uparite ponovo.</translation>
+    </message>
+    <message>
+        <source>PC is busy. Try again in a moment.</source>
+        <translation>Računar je zauzet. Pokušajte ponovo za trenutak.</translation>
     </message>
 </context>
 <context>

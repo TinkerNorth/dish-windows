@@ -6,7 +6,7 @@
 // height so the layout does not jump when the error appears.
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import Dish.Chrome
 
 TextField {
@@ -77,7 +77,7 @@ TextField {
             visible: field.hasError && field.errorText.length > 0
             text: field.errorText
             color: Theme.error
-            font.pixelSize: Tokens.textMeta
+            font.pixelSize: Tokens.textDetail
             wrapMode: Text.WordWrap
         }
     }
