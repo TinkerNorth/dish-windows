@@ -15,6 +15,7 @@ using dish::reducer::ApplyPhase;
 using dish::reducer::ApplyState;
 using dish::reducer::ApplyStepState;
 using dish::reducer::reduceApply;
+using dish::reducer::shouldRevertDirectOnCancel;
 namespace ev = dish::reducer::apply_event;
 
 namespace {
@@ -49,7 +50,7 @@ TEST_CASE("apply machine: Start without a path switch skips the Connection step"
     REQUIRE(s.connection == ApplyStepState::Skipped);
     REQUIRE(s.destination == ApplyStepState::Active);
     REQUIRE(applyInFlight(s));
-    REQUIRE_FALSE(applyCancellable(s));
+    REQUIRE(applyCancellable(s));
 }
 
 TEST_CASE("apply machine: Start with a path switch activates the Connection step",
@@ -124,20 +125,47 @@ TEST_CASE("apply machine: an unreachable host is distinct from a refusal", "[app
     REQUIRE(timedOut.failure == ApplyFailure::HostUnreachable);
 }
 
-TEST_CASE("apply machine: Cancel is accepted only while the claim is in flight",
-          "[apply][machine]") {
+TEST_CASE("apply machine: Cancel is accepted during every in-flight phase",
+          "[apply][machine][d84]") {
     SECTION("during the Connection step") {
         const auto s = reduceApply(switching(), ev::Cancel{});
         REQUIRE(s.phase == ApplyPhase::Cancelled);
         REQUIRE(s.connection == ApplyStepState::Failed);
         REQUIRE(s.destination == ApplyStepState::Pending);
         REQUIRE(s.failure == ApplyFailure::Cancelled);
+        REQUIRE_FALSE(applyInFlight(s));
+        REQUIRE_FALSE(applyCancellable(s));
     }
-    SECTION("during the Destination step it is refused") {
+    SECTION("during the Destination step with Connection skipped") {
         const auto before = binding();
+        REQUIRE(applyCancellable(before));
         const auto after = reduceApply(before, ev::Cancel{});
-        REQUIRE(after.phase == ApplyPhase::Binding);
-        REQUIRE_FALSE(after.failure.has_value());
+        REQUIRE(after.phase == ApplyPhase::Cancelled);
+        REQUIRE(after.connection == ApplyStepState::Skipped);
+        REQUIRE(after.destination == ApplyStepState::Failed);
+        REQUIRE(after.failure == ApplyFailure::Cancelled);
+        REQUIRE_FALSE(applyInFlight(after));
+        REQUIRE_FALSE(applyCancellable(after));
+    }
+    SECTION("during the Destination step after switching to Direct") {
+        const auto settled = reduceApply(switching(/*wantsDirect=*/true), ev::PathSettled{true});
+        REQUIRE(settled.phase == ApplyPhase::Binding);
+        REQUIRE(applyCancellable(settled));
+        const auto after = reduceApply(settled, ev::Cancel{});
+        REQUIRE(after.phase == ApplyPhase::Cancelled);
+        REQUIRE(after.connection == ApplyStepState::Done);
+        REQUIRE(after.destination == ApplyStepState::Failed);
+        REQUIRE(after.failure == ApplyFailure::Cancelled);
+    }
+    SECTION("late bind events after cancelling in Binding are ignored") {
+        auto s = reduceApply(binding(), ev::Tick{500});
+        s = reduceApply(s, ev::Cancel{});
+        REQUIRE(s.phase == ApplyPhase::Cancelled);
+        REQUIRE(reduceApply(s, ev::BindAccepted{}).phase == ApplyPhase::Cancelled);
+        REQUIRE(reduceApply(s, ev::BindRejected{false}).phase == ApplyPhase::Cancelled);
+        REQUIRE(reduceApply(s, ev::BindTimedOut{}).phase == ApplyPhase::Cancelled);
+        REQUIRE(reduceApply(s, ev::SlotVanished{}).phase == ApplyPhase::Cancelled);
+        REQUIRE(reduceApply(s, ev::Tick{250}).elapsedMsOnStep == 500);
     }
     SECTION("from Idle it is refused") {
         const auto after = reduceApply(ApplyState{}, ev::Cancel{});
@@ -238,10 +266,42 @@ TEST_CASE("apply machine: the full happy path with a claim runs Connection then 
     s = reduceApply(s, ev::PathSettled{/*direct=*/true});
     REQUIRE(s.connection == ApplyStepState::Done);
     REQUIRE(s.destination == ApplyStepState::Active);
-    REQUIRE_FALSE(applyCancellable(s));
+    REQUIRE(applyCancellable(s));
     s = reduceApply(s, ev::BindAccepted{});
     REQUIRE(s.phase == ApplyPhase::Succeeded);
+    REQUIRE_FALSE(applyCancellable(s));
     REQUIRE(s.connection == ApplyStepState::Done);
     REQUIRE(s.destination == ApplyStepState::Done);
     REQUIRE_FALSE(s.directFellBack);
+}
+
+TEST_CASE("apply machine: shouldRevertDirectOnCancel tracks whether this apply started Direct",
+          "[apply][machine][d84]") {
+    const auto directSwitch = switching(/*wantsDirect=*/true);
+    REQUIRE(shouldRevertDirectOnCancel(directSwitch));
+
+    // Once Connection handed off to Binding after a Direct switch, Cancel still reverts it.
+    const auto bindingAfterDirect = reduceApply(directSwitch, ev::PathSettled{/*direct=*/true});
+    REQUIRE(shouldRevertDirectOnCancel(bindingAfterDirect));
+    const auto bindingAfterFallback = reduceApply(directSwitch, ev::PathSettled{/*direct=*/false});
+    REQUIRE(shouldRevertDirectOnCancel(bindingAfterFallback));
+    const auto bindingAfterTimeout = reduceApply(directSwitch, ev::PathTimedOut{});
+    REQUIRE(shouldRevertDirectOnCancel(bindingAfterTimeout));
+
+    // A pad already on Direct before apply (needsPathSwitch=false) must NOT revert to Standard.
+    const auto alreadyDirect =
+        reduceApply(ApplyState{}, ev::Start{/*needsPathSwitch=*/false, /*wantsDirect=*/true});
+    REQUIRE(applyCancellable(alreadyDirect));
+    REQUIRE_FALSE(shouldRevertDirectOnCancel(alreadyDirect));
+
+    const auto stdSwitch = switching(/*wantsDirect=*/false);
+    REQUIRE_FALSE(shouldRevertDirectOnCancel(stdSwitch));
+    REQUIRE_FALSE(shouldRevertDirectOnCancel(reduceApply(stdSwitch, ev::PathSettled{false})));
+
+    const auto cancelled = reduceApply(directSwitch, ev::Cancel{});
+    REQUIRE_FALSE(shouldRevertDirectOnCancel(cancelled));
+    const auto cancelledInBinding = reduceApply(bindingAfterDirect, ev::Cancel{});
+    REQUIRE_FALSE(shouldRevertDirectOnCancel(cancelledInBinding));
+    REQUIRE_FALSE(shouldRevertDirectOnCancel(binding()));
+    REQUIRE_FALSE(shouldRevertDirectOnCancel(ApplyState{}));
 }

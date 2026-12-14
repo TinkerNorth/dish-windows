@@ -111,10 +111,11 @@ Popup {
             }
         }
 
-        RowLayout {
+        Flow {
             visible: dialog.hasFooterButtons
             spacing: Tokens.s4
             Layout.alignment: Qt.AlignRight
+            Layout.maximumWidth: Math.max(0, dialog.width - 2 * Tokens.s9)
             Layout.bottomMargin: Tokens.s9
             Layout.leftMargin: Tokens.s9
             Layout.rightMargin: Tokens.s9

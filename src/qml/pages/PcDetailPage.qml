@@ -25,13 +25,24 @@ Kit.Page {
     readonly property var detail: page.revision >= 0 ? App.pcDetail(page.pcId) : ({})
     readonly property bool isMoonlight: String(page.detail.kind || "") === "moonlight"
     readonly property string moonlightSessionState: String(page.detail.moonlightSessionState || "")
+    readonly property string linkState: String(page.detail.linkState || "")
+    readonly property bool isPairing: page.linkState === "pairing"
+        || page.moonlightSessionState === "pairingPin"
     readonly property bool isUnpairedMoonlight: page.isMoonlight && !Boolean(page.detail.paired)
     readonly property bool moonlightNeedsPairing: page.isMoonlight
+        && !page.isPairing
         && (page.isUnpairedMoonlight
             || page.moonlightSessionState === "trustLost"
             || page.moonlightSessionState === "notPaired")
     readonly property string pcLabel: String(page.detail.label || qsTr("PC"))
     readonly property bool isLive: Boolean(page.detail.liveLink)
+    readonly property bool isConnecting: !page.isLive
+        && (page.linkState === "connecting"
+            || page.linkState === "launching"
+            || page.isPairing
+            || (page.isMoonlight
+                && (page.moonlightSessionState === "joining"
+                    || page.moonlightSessionState === "appsLoading")))
     readonly property var boundControllers: page.detail.boundControllers || []
 
     readonly property string headerTitle: page.pcLabel
@@ -133,10 +144,10 @@ Kit.Page {
                         Kit.StatusMark {
                             stateToken: page.isLive ? "live"
                                       : page.detail.serverBusy === true ? "warning"
-                                      : String(page.detail.linkState) === "pairing" ? "connecting"
+                                      : page.isPairing ? "connecting"
                                       : page.moonlightNeedsPairing ? "warning"
-                                      : String(page.detail.linkState) === "stale" ? "error"
-                                      : String(page.detail.linkState) === "connecting" ? "connecting"
+                                      : page.linkState === "stale" ? "error"
+                                      : page.isConnecting ? "connecting"
                                       : "ready"
                         }
 
@@ -147,11 +158,11 @@ Kit.Page {
                             Label {
                                 text: page.isLive ? qsTr("Connected")
                                     : page.detail.serverBusy === true ? qsTr("PC is busy")
-                                    : String(page.detail.linkState) === "pairing" ? qsTr("Pairing…")
+                                    : page.isPairing ? qsTr("Pairing…")
                                     : (page.moonlightNeedsPairing
-                                       || String(page.detail.linkState) === "stale")
+                                       || page.linkState === "stale")
                                       ? qsTr("Needs pairing")
-                                    : String(page.detail.linkState) === "connecting" ? qsTr("Connecting…")
+                                    : page.isConnecting ? qsTr("Connecting…")
                                     : qsTr("Offline")
                                 font.pixelSize: Tokens.textHeading
                                 font.weight: Font.DemiBold
@@ -192,16 +203,22 @@ Kit.Page {
 
                         Kit.DishButton {
                             visible: !page.moonlightNeedsPairing
-                            text: page.isLive ? qsTr("Disconnect") : qsTr("Connect")
-                            variant: page.isLive ? Kit.DishButton.Outline : Kit.DishButton.Primary
+                            text: page.isLive ? qsTr("Disconnect")
+                                : page.isConnecting ? qsTr("Cancel")
+                                : qsTr("Connect")
+                            variant: (page.isLive || page.isConnecting)
+                                     ? Kit.DishButton.Outline
+                                     : Kit.DishButton.Primary
                             onClicked: {
                                 if (page.isMoonlight) {
-                                    if (page.isLive)
+                                    if (page.isPairing)
+                                        App.cancelMoonlightPairing(page.pcId);
+                                    else if (page.isLive || page.isConnecting)
                                         App.disconnectMoonlightHost(page.pcId);
                                     else
                                         App.connectMoonlightHost(page.pcId, "");
                                 } else {
-                                    if (page.isLive)
+                                    if (page.isLive || page.isConnecting)
                                         App.disconnectConnection(page.pcId);
                                     else
                                         App.reconnectConnection(page.pcId);

@@ -680,6 +680,118 @@
         <source>No new unpaired satellites found on your network.</source>
         <translation>Nenhum novo satélite não pareado foi encontrado na sua rede.</translation>
     </message>
+    <message>
+        <source>Another device took over</source>
+        <translation>Outro dispositivo assumiu a conexão</translation>
+    </message>
+    <message>
+        <source>Connected</source>
+        <translation>Conectado</translation>
+    </message>
+    <message>
+        <source>Connection lost</source>
+        <translation>Conexão perdida</translation>
+    </message>
+    <message>
+        <source>Connection unstable</source>
+        <translation>Conexão instável</translation>
+    </message>
+    <message>
+        <source>Disconnected on the PC</source>
+        <translation>Desconectado no PC</translation>
+    </message>
+    <message>
+        <source>Install Satellite on a PC on the same network, or use Custom connection above.</source>
+        <translation>Instale o Satellite em um PC na mesma rede ou use Conexão personalizada acima.</translation>
+    </message>
+    <message>
+        <source>Moonlight</source>
+        <translation>Moonlight</translation>
+    </message>
+    <message>
+        <source>Mouse control is off on this PC</source>
+        <translation>O controle do mouse está desligado neste PC</translation>
+    </message>
+    <message>
+        <source>Mouse control not supported</source>
+        <translation>Controle do mouse não suportado</translation>
+    </message>
+    <message>
+        <source>Needs pairing</source>
+        <translation>Parear novamente</translation>
+    </message>
+    <message>
+        <source>No new PCs found</source>
+        <translation>Nenhum novo PC encontrado</translation>
+    </message>
+    <message>
+        <source>Offline</source>
+        <translation>Off-line</translation>
+    </message>
+    <message>
+        <source>PC is busy</source>
+        <translation>O PC está ocupado</translation>
+    </message>
+    <message>
+        <source>Pair again</source>
+        <translation>Parear de novo</translation>
+    </message>
+    <message>
+        <source>Pairing…</source>
+        <translation>Pareando…</translation>
+    </message>
+    <message>
+        <source>Pointer input blocked by elevated window</source>
+        <translation>Entrada do ponteiro bloqueada por janela elevada</translation>
+    </message>
+    <message>
+        <source>Ready</source>
+        <translation>Pronto</translation>
+    </message>
+    <message>
+        <source>Replaced by a newer session</source>
+        <translation>Substituído por uma sessão mais recente</translation>
+    </message>
+    <message>
+        <source>Retry</source>
+        <translation>Tentar novamente</translation>
+    </message>
+    <message>
+        <source>Satellite</source>
+        <translation>Satélite</translation>
+    </message>
+    <message>
+        <source>Satellite stopped</source>
+        <translation>Satellite parado</translation>
+    </message>
+    <message>
+        <source>Satellite update available</source>
+        <translation>Atualização do Satellite disponível</translation>
+    </message>
+    <message>
+        <source>Scanning your network for Satellite PCs and Moonlight hosts.</source>
+        <translation>Buscando PCs com Satellite e hosts Moonlight na sua rede.</translation>
+    </message>
+    <message>
+        <source>Streaming</source>
+        <translation>Transmitindo</translation>
+    </message>
+    <message>
+        <source>The PC forgot this device</source>
+        <translation>O PC esqueceu este dispositivo</translation>
+    </message>
+    <message>
+        <source>Update Dish to connect</source>
+        <translation>Atualize o Dish para conectar</translation>
+    </message>
+    <message>
+        <source>Update Satellite to connect</source>
+        <translation>Atualize o Satellite para conectar</translation>
+    </message>
+    <message>
+        <source>Virtual controller driver unavailable</source>
+        <translation>Driver de controle virtual indisponível</translation>
+    </message>
 </context>
 <context>
     <name>ContentDialog</name>
@@ -2918,6 +3030,22 @@
         <source>Pairing…</source>
         <translation>Pareando…</translation>
     </message>
+    <message>
+        <source>Add a controller</source>
+        <translation>Adicionar controle</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancelar</translation>
+    </message>
+    <message>
+        <source>No controllers yet</source>
+        <translation>Nenhum controle ainda</translation>
+    </message>
+    <message>
+        <source>Wired or Bluetooth.</source>
+        <translation>Com fio ou Bluetooth.</translation>
+    </message>
 </context>
 <context>
     <name>InputInspectorPage</name>
@@ -4047,122 +4175,6 @@
     </message>
 </context>
 <context>
-    <name>MoonlightHostsPage</name>
-    <message>
-        <source>Moonlight hosts</source>
-        <translation>Hosts Moonlight</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n found</source>
-        <translation>
-            <numerusform>%n encontrado</numerusform>
-            <numerusform>%n encontrados</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>%n paired</source>
-        <translation>
-            <numerusform>%n pareado</numerusform>
-            <numerusform>%n pareados</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>Scanning your network for hosts advertising GameStream. They appear here as they answer.</source>
-        <translation>Procurando na sua rede hosts que anunciam GameStream. Eles aparecem aqui conforme respondem.</translation>
-    </message>
-    <message>
-        <source>No Moonlight hosts found</source>
-        <translation>Nenhum host Moonlight encontrado</translation>
-    </message>
-    <message>
-        <source>Get Sunshine</source>
-        <translation>Obter o Sunshine</translation>
-    </message>
-    <message>
-        <source>%1, Moonlight host, %2</source>
-        <translation>%1, host Moonlight, %2</translation>
-    </message>
-    <message>
-        <source>Pair</source>
-        <translation>Parear</translation>
-    </message>
-    <message>
-        <source>More actions for %1</source>
-        <translation>Mais ações para %1</translation>
-    </message>
-    <message>
-        <source>Forget</source>
-        <translation>Esquecer</translation>
-    </message>
-    <message>
-        <source>Forget %1?</source>
-        <translation>Esquecer %1?</translation>
-    </message>
-    <message>
-        <source>Dish deletes its pairing and you will need the PIN again. %1 keeps its own record of this device until you remove it there.</source>
-        <translation>O Dish apaga o pareamento dele e você precisará do PIN de novo. %1 mantém o próprio registro deste dispositivo até você removê-lo lá.</translation>
-    </message>
-    <message>
-        <source>Cancel</source>
-        <translation>Cancelar</translation>
-    </message>
-    <message>
-        <source>In use by %1</source>
-        <translation>Em uso por %1</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n controllers</source>
-        <translation>
-            <numerusform>%n controle</numerusform>
-            <numerusform>%n controles</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>Session · %1</source>
-        <translation>Sessão · %1</translation>
-    </message>
-    <message>
-        <source>Session · whatever the host lists first</source>
-        <translation>Sessão · o que o host listar primeiro</translation>
-    </message>
-    <message>
-        <source>Quit session</source>
-        <translation>Encerrar sessão</translation>
-    </message>
-    <message>
-        <source>Moonlight host (Sunshine, Apollo or Wolf)</source>
-        <translation>Host Moonlight (Sunshine, Apollo ou Wolf)</translation>
-    </message>
-    <message>
-        <source>Open</source>
-        <translation>Abrir</translation>
-    </message>
-    <message>
-        <source>Found on network</source>
-        <translation>Encontrados na rede</translation>
-    </message>
-    <message>
-        <source>Searching…</source>
-        <translation>Buscando…</translation>
-    </message>
-    <message>
-        <source>Custom connection</source>
-        <translation>Conexão personalizada</translation>
-    </message>
-    <message>
-        <source>Scan again</source>
-        <translation>Buscar de novo</translation>
-    </message>
-    <message>
-        <source>Looking for PCs on your network…</source>
-        <translation>Procurando PCs na sua rede…</translation>
-    </message>
-    <message>
-        <source>A PC shows up here once Sunshine, Apollo or Wolf is running on it and both machines are on the same network.</source>
-        <translation>Um PC aparece aqui assim que o Sunshine, Apollo ou Wolf estiver em execução nele e ambas as máquinas estiverem na mesma rede.</translation>
-    </message>
-</context>
-<context>
     <name>MoonlightPairDialog</name>
     <message>
         <source>Pairing</source>
@@ -4720,6 +4732,14 @@
     <message>
         <source>No PCs connected yet.</source>
         <translation>Nenhum PC conectado ainda.</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancelar</translation>
+    </message>
+    <message>
+        <source>Connecting…</source>
+        <translation>Conectando…</translation>
     </message>
 </context>
 <context>

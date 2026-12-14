@@ -100,6 +100,14 @@ Popup {
                         id: rowItem
                         required property var modelData
                         readonly property bool isLive: Boolean(modelData.liveLink)
+                        readonly property bool isConnecting: !rowItem.isLive
+                            && (String(modelData.linkState) === "connecting"
+                                || String(modelData.linkState) === "launching"
+                                || String(modelData.linkState) === "pairing"
+                                || (String(modelData.kind) === "moonlight"
+                                    && (String(modelData.moonlightSessionState || "") === "joining"
+                                        || String(modelData.moonlightSessionState || "") === "appsLoading"
+                                        || String(modelData.moonlightSessionState || "") === "pairingPin")))
                         readonly property string pcId: String(modelData.id || "")
                         readonly property string pcKind: String(modelData.kind || "satellite")
 
@@ -122,7 +130,7 @@ Popup {
 
                                 StatusMark {
                                     stateToken: rowItem.isLive ? "live"
-                                              : String(rowItem.modelData.linkState) === "connecting" ? "connecting"
+                                              : rowItem.isConnecting ? "connecting"
                                               : String(rowItem.modelData.linkState) === "stale" ? "error"
                                               : "ready"
                                 }
@@ -144,6 +152,8 @@ Popup {
                                               ? qsTr("%1 of %2 slots")
                                                   .arg(Number(rowItem.modelData.ownSlots || 0) + Number(rowItem.modelData.otherSlots || 0))
                                                   .arg(Number(rowItem.modelData.maxControllers || 16))
+                                              : rowItem.isConnecting
+                                              ? qsTr("Connecting…")
                                               : qsTr("Offline")
                                         font.pixelSize: Tokens.textDetail
                                         color: Theme.mutedStrong
@@ -158,11 +168,13 @@ Popup {
                                 spacing: Tokens.s2
 
                                 DishButton {
-                                    text: rowItem.isLive ? qsTr("Disconnect") : qsTr("Connect")
+                                    text: rowItem.isLive ? qsTr("Disconnect")
+                                        : rowItem.isConnecting ? qsTr("Cancel")
+                                        : qsTr("Connect")
                                     variant: DishButton.Outline
                                     size: DishButton.Small
                                     onClicked: {
-                                        if (rowItem.isLive) {
+                                        if (rowItem.isLive || rowItem.isConnecting) {
                                             popover.disconnectPcRequested(rowItem.pcId, rowItem.pcKind);
                                         } else {
                                             popover.connectPcRequested(rowItem.pcId, rowItem.pcKind);

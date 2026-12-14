@@ -688,6 +688,118 @@
         <source>No new unpaired satellites found on your network.</source>
         <translation>Na tvojoj mreži trenutno nema novih neuparenih satelita.</translation>
     </message>
+    <message>
+        <source>Another device took over</source>
+        <translation>Drugi uređaj je preuzeo vezu</translation>
+    </message>
+    <message>
+        <source>Connected</source>
+        <translation>Povezano</translation>
+    </message>
+    <message>
+        <source>Connection lost</source>
+        <translation>Veza prekinuta</translation>
+    </message>
+    <message>
+        <source>Connection unstable</source>
+        <translation>Veza je nestabilna</translation>
+    </message>
+    <message>
+        <source>Disconnected on the PC</source>
+        <translation>Prekinuto na računaru</translation>
+    </message>
+    <message>
+        <source>Install Satellite on a PC on the same network, or use Custom connection above.</source>
+        <translation>Instaliraj Satellite na računar na istoj mreži ili koristi Prilagođenu vezu iznad.</translation>
+    </message>
+    <message>
+        <source>Moonlight</source>
+        <translation>Moonlight</translation>
+    </message>
+    <message>
+        <source>Mouse control is off on this PC</source>
+        <translation>Kontrola miša je isključena na ovom računaru</translation>
+    </message>
+    <message>
+        <source>Mouse control not supported</source>
+        <translation>Kontrola miša nije podržana</translation>
+    </message>
+    <message>
+        <source>Needs pairing</source>
+        <translation>Potrebno uparivanje</translation>
+    </message>
+    <message>
+        <source>No new PCs found</source>
+        <translation>Nema novih pronađenih računara</translation>
+    </message>
+    <message>
+        <source>Offline</source>
+        <translation>Van veze</translation>
+    </message>
+    <message>
+        <source>PC is busy</source>
+        <translation>Računar je zauzet</translation>
+    </message>
+    <message>
+        <source>Pair again</source>
+        <translation>Upari ponovo</translation>
+    </message>
+    <message>
+        <source>Pairing…</source>
+        <translation>Uparivanje…</translation>
+    </message>
+    <message>
+        <source>Pointer input blocked by elevated window</source>
+        <translation>Unos pokazivača je blokiran zbog prozora sa administratorskim pravima</translation>
+    </message>
+    <message>
+        <source>Ready</source>
+        <translation>Spreman</translation>
+    </message>
+    <message>
+        <source>Replaced by a newer session</source>
+        <translation>Zamijenjeno novijom sesijom</translation>
+    </message>
+    <message>
+        <source>Retry</source>
+        <translation>Pokušaj ponovo</translation>
+    </message>
+    <message>
+        <source>Satellite</source>
+        <translation>Satelit</translation>
+    </message>
+    <message>
+        <source>Satellite stopped</source>
+        <translation>Satellite je zaustavljen</translation>
+    </message>
+    <message>
+        <source>Satellite update available</source>
+        <translation>Dostupno ažuriranje za Satellite</translation>
+    </message>
+    <message>
+        <source>Scanning your network for Satellite PCs and Moonlight hosts.</source>
+        <translation>Skenira se tvoja mreža za Satellite računare i Moonlight hostove.</translation>
+    </message>
+    <message>
+        <source>Streaming</source>
+        <translation>Striming</translation>
+    </message>
+    <message>
+        <source>The PC forgot this device</source>
+        <translation>Računar je zaboravio ovaj uređaj</translation>
+    </message>
+    <message>
+        <source>Update Dish to connect</source>
+        <translation>Ažurirajte Dish za povezivanje</translation>
+    </message>
+    <message>
+        <source>Update Satellite to connect</source>
+        <translation>Ažurirajte Satellite za povezivanje</translation>
+    </message>
+    <message>
+        <source>Virtual controller driver unavailable</source>
+        <translation>Drajver virtuelnog kontrolera nije dostupan</translation>
+    </message>
 </context>
 <context>
     <name>ContentDialog</name>
@@ -2933,6 +3045,22 @@
         <source>Pairing…</source>
         <translation>Uparivanje…</translation>
     </message>
+    <message>
+        <source>Add a controller</source>
+        <translation>Dodaj kontroler</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Otkaži</translation>
+    </message>
+    <message>
+        <source>No controllers yet</source>
+        <translation>Još nema kontrolera</translation>
+    </message>
+    <message>
+        <source>Wired or Bluetooth.</source>
+        <translation>Žičano ili Bluetooth.</translation>
+    </message>
 </context>
 <context>
     <name>InputInspectorPage</name>
@@ -4062,125 +4190,6 @@
     </message>
 </context>
 <context>
-    <name>MoonlightHostsPage</name>
-    <message>
-        <source>Moonlight hosts</source>
-        <translation>Moonlight hostovi</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n found</source>
-        <translation>
-            <numerusform>%n pronađen</numerusform>
-            <numerusform>%n pronađena</numerusform>
-            <numerusform>%n pronađenih</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>%n paired</source>
-        <translation>
-            <numerusform>%n uparen</numerusform>
-            <numerusform>%n uparena</numerusform>
-            <numerusform>%n uparenih</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>Scanning your network for hosts advertising GameStream. They appear here as they answer.</source>
-        <translation>Pretražujemo mrežu za hostovima koji nude GameStream. Pojavljuju se ovdje kada odgovore.</translation>
-    </message>
-    <message>
-        <source>No Moonlight hosts found</source>
-        <translation>Nije pronađen nijedan Moonlight host</translation>
-    </message>
-    <message>
-        <source>Get Sunshine</source>
-        <translation>Preuzmi Sunshine</translation>
-    </message>
-    <message>
-        <source>%1, Moonlight host, %2</source>
-        <translation>%1, Moonlight host, %2</translation>
-    </message>
-    <message>
-        <source>Pair</source>
-        <translation>Upari</translation>
-    </message>
-    <message>
-        <source>More actions for %1</source>
-        <translation>Više radnji za %1</translation>
-    </message>
-    <message>
-        <source>Forget</source>
-        <translation>Zaboravi</translation>
-    </message>
-    <message>
-        <source>Forget %1?</source>
-        <translation>Zaboraviti %1?</translation>
-    </message>
-    <message>
-        <source>Dish deletes its pairing and you will need the PIN again. %1 keeps its own record of this device until you remove it there.</source>
-        <translation>Dish briše svoje uparivanje i PIN će vam ponovo biti potreban. %1 čuva vlastiti zapis o ovom uređaju dok ga tamo ne uklonite.</translation>
-    </message>
-    <message>
-        <source>Cancel</source>
-        <translation>Otkaži</translation>
-    </message>
-    <message>
-        <source>In use by %1</source>
-        <translation>Koristi %1</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n controllers</source>
-        <translation>
-            <numerusform>%n kontroler</numerusform>
-            <numerusform>%n kontrolera</numerusform>
-            <numerusform>%n kontrolera</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>Session · %1</source>
-        <translation>Sesija · %1</translation>
-    </message>
-    <message>
-        <source>Session · whatever the host lists first</source>
-        <translation>Sesija · ono što host prvo navede</translation>
-    </message>
-    <message>
-        <source>Quit session</source>
-        <translation>Prekini sesiju</translation>
-    </message>
-    <message>
-        <source>Moonlight host (Sunshine, Apollo or Wolf)</source>
-        <translation>Moonlight host (Sunshine, Apollo ili Wolf)</translation>
-    </message>
-    <message>
-        <source>Open</source>
-        <translation>Otvori</translation>
-    </message>
-    <message>
-        <source>Found on network</source>
-        <translation>Pronađeno na mreži</translation>
-    </message>
-    <message>
-        <source>Searching…</source>
-        <translation>Pretraga…</translation>
-    </message>
-    <message>
-        <source>Custom connection</source>
-        <translation>Prilagođena veza</translation>
-    </message>
-    <message>
-        <source>Scan again</source>
-        <translation>Skeniraj ponovo</translation>
-    </message>
-    <message>
-        <source>Looking for PCs on your network…</source>
-        <translation>Tražimo računare na tvojoj mreži…</translation>
-    </message>
-    <message>
-        <source>A PC shows up here once Sunshine, Apollo or Wolf is running on it and both machines are on the same network.</source>
-        <translation>Računar se ovdje pojavi čim se na njemu pokrene Sunshine, Apollo ili Wolf i oba uređaja su na istoj mreži.</translation>
-    </message>
-</context>
-<context>
     <name>MoonlightPairDialog</name>
     <message>
         <source>Pairing</source>
@@ -4739,6 +4748,14 @@
     <message>
         <source>No PCs connected yet.</source>
         <translation>Još nema povezanih računara.</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Otkaži</translation>
+    </message>
+    <message>
+        <source>Connecting…</source>
+        <translation>Povezivanje…</translation>
     </message>
 </context>
 <context>

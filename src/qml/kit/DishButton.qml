@@ -35,11 +35,12 @@ Face.ButtonFace {
     destructiveColor: Theme.error
     destructiveHoverWash: Theme.alpha(Theme.error, 0.12)
     destructivePressWash: Theme.alpha(Theme.error, 0.18)
-    outlineColor: Theme.outlineStrong
+    outlineColor: Theme.outline
+    bottomEdgeColor: Theme.outlineStrong
     surfaceColor: Theme.surfaceDim
-    hoverWashColor: Theme.primaryHover
-    pressWashColor: Theme.primaryPress
-    foregroundColor: Theme.primary
+    hoverWashColor: Theme.hoverWash
+    pressWashColor: Theme.pressWash
+    foregroundColor: Theme.onSurface
     disabledColor: Theme.disabledFg
     focusRingColor: Theme.focusRing
     focusInnerColor: Theme.background

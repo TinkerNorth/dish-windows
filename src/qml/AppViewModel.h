@@ -961,7 +961,24 @@ class AppViewModel : public QObject {
     // ── Apply sequencer state ────────────────────────────────────────────────
     // The run's parameters are held so the Connection step can hand off to the
     // Destination step without the caller re-supplying them.
+    struct ApplyRollback {
+        QString priorSlotId;
+        QString priorBoundConnectionId;
+        QString displacedSlotId;
+        std::optional<int> priorTypeOnInitialSlot;
+        std::optional<int> priorTypeOnLiveSlot;
+        bool priorMotionOn = true;
+        bool priorRumbleOn = true;
+        std::optional<std::string> priorTouchpadMode;
+        bool priorMicOn = false;
+        bool priorSpeakerOn = true;
+        bool bindStarted = false;
+    };
+    void rollbackHalfAppliedBinding(const ApplyRollback& rollback, const QString& attemptedConnId,
+                                    const QString& activeSlotId, bool revertDirect,
+                                    const QString& slotToRevert);
     reducer::ApplyState apply_;
+    ApplyRollback applyRollback_;
     QString applySlotId_;
     QString applyConnectionId_;
     int applyType_ = 0;

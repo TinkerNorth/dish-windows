@@ -27,6 +27,7 @@ Fluent.Button {
     property color destructiveHoverWash: "transparent"
     property color destructivePressWash: "transparent"
     property color outlineColor: control.palette.midlight
+    property color bottomEdgeColor: control.palette.dark
     property color surfaceColor: control.palette.button
     property color hoverWashColor: "transparent"
     property color pressWashColor: "transparent"
@@ -81,12 +82,14 @@ Fluent.Button {
                        : control.down || control.hovered ? control.accentHoverColor
                        : control.accentColor)
                     : control.destructive
-                        ? (control.down ? control.destructivePressWash
-                           : control.hovered ? control.destructiveHoverWash
-                           : "transparent")
-                        : (control.down ? control.pressWashColor
-                           : control.hovered ? control.hoverWashColor
-                           : "transparent")
+                        ? (!control.enabled ? control.surfaceColor
+                           : control.down ? Qt.tint(control.surfaceColor, control.destructivePressWash)
+                           : control.hovered ? Qt.tint(control.surfaceColor, control.destructiveHoverWash)
+                           : control.surfaceColor)
+                        : (!control.enabled ? control.surfaceColor
+                           : control.down ? Qt.tint(control.surfaceColor, control.pressWashColor)
+                           : control.hovered ? Qt.tint(control.surfaceColor, control.hoverWashColor)
+                           : control.surfaceColor)
             border.width: control.contrastThemeActive
                 ? 1
                 : (control.emphasized ? (control.visualFocus ? 1 : 0) : 1)
@@ -97,6 +100,21 @@ Fluent.Button {
                     : control.destructive
                         ? control.resolvedForeground
                         : control.outlineColor
+
+            // Fluent elevation foot on standard buttons (D-84.2).
+            Rectangle {
+                visible: !control.contrastThemeActive
+                         && !control.emphasized
+                         && !control.destructive
+                         && control.enabled
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.leftMargin: Math.max(1, Math.round(control.cornerRadius / 2))
+                anchors.rightMargin: Math.max(1, Math.round(control.cornerRadius / 2))
+                height: 1
+                color: control.bottomEdgeColor
+            }
 
             Behavior on color {
                 enabled: control.animDuration > 0

@@ -632,8 +632,7 @@ Kit.Page {
                 "state": App.applyDestinationState
             }
         ]
-        // A Direct claim aborts to Standard, which is a warning. The 8s REST
-        // round-trip is short enough to need no escape.
+        // Cancel stays enabled across every in-flight apply step (D-84.1).
         cancellable: App.applyCancellable
         slowHint: (App.applyConnectionState === "active"
                    && App.applyElapsedMs >= wizard.slowHintAfterMs)

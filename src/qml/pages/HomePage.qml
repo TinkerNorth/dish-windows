@@ -232,9 +232,10 @@ Kit.Page {
         const st = String(pc.linkState || "");
         const mSt = String(pc.moonlightSessionState || "");
         if (kind === "moonlight") {
-            if (mSt === "live")
+            if (pc.liveLink || mSt === "live")
                 return "streaming";
-            if (mSt === "checking" || mSt === "joining" || mSt === "appsLoading" || mSt === "pairingPin")
+            if (st === "connecting" || st === "launching" || st === "pairing"
+                || mSt === "joining" || mSt === "appsLoading" || mSt === "pairingPin")
                 return "connecting";
             if (mSt === "trustLost" || mSt === "hostReplaced" || mSt === "pairingRefused"
                 || mSt === "refused" || mSt === "setupFailed" || mSt === "endedByHost")
@@ -262,7 +263,7 @@ Kit.Page {
         const mSt = String(pc.moonlightSessionState || "");
         const closeReason = Number(pc.lastCloseReason !== undefined ? pc.lastCloseReason : -1);
         if (kind === "moonlight") {
-            if (mSt === "live")
+            if (pc.liveLink || mSt === "live")
                 return qsTr("Streaming");
             if (mSt === "endedByHost")
                 return qsTr("Another device took over");
@@ -270,7 +271,10 @@ Kit.Page {
                 return qsTr("PC is busy");
             if (mSt === "trustLost" || mSt === "notPaired")
                 return qsTr("Needs pairing");
-            if (mSt === "joining" || mSt === "checking")
+            if (st === "pairing" || mSt === "pairingPin")
+                return qsTr("Pairing…");
+            if (st === "connecting" || st === "launching"
+                || mSt === "joining" || mSt === "appsLoading")
                 return qsTr("Connecting…");
             if (mSt === "dropped")
                 return qsTr("Connection lost");
@@ -320,6 +324,10 @@ Kit.Page {
         const mSt = String(pc.moonlightSessionState || "");
         if (pc.liveLink)
             return qsTr("Open");
+        if (st === "connecting" || st === "launching" || st === "pairing"
+                || (String(pc.kind) === "moonlight"
+                    && (mSt === "joining" || mSt === "appsLoading" || mSt === "pairingPin")))
+            return qsTr("Cancel");
         if (st === "stale"
                 || (String(pc.kind) === "moonlight" && (mSt === "trustLost" || mSt === "notPaired")))
             return qsTr("Pair again");
@@ -348,6 +356,7 @@ Kit.Page {
                 }
                 Item { Layout.fillWidth: true }
                 Kit.DishButton {
+                    visible: App.slotCount > 0
                     text: qsTr("Set up")
                     variant: Kit.DishButton.Outline
                     size: Kit.DishButton.Small
@@ -359,10 +368,10 @@ Kit.Page {
                 visible: App.slotCount === 0
                 Layout.preferredWidth: Math.min(Tokens.cardWidth, bodyColumn.width)
                 glyph: "pad"
-                title: qsTr("No controllers connected")
-                body: qsTr("Plug in a controller over USB or pair one over Bluetooth to start playing.")
-                actionLabel: qsTr("Set up a controller")
-                cardHeight: Tokens.pcCardHeight
+                title: qsTr("No controllers yet")
+                body: qsTr("Wired or Bluetooth.")
+                actionLabel: qsTr("Add a controller")
+                cardHeight: Tokens.controllerCardHeight
                 onActionRequested: if (page.shellApi) page.shellApi.openSetupWizard("")
             }
 
@@ -473,6 +482,7 @@ Kit.Page {
                 }
                 Item { Layout.fillWidth: true }
                 Kit.DishButton {
+                    visible: page.totalPcCount > 0
                     text: qsTr("Manage connections")
                     variant: Kit.DishButton.Outline
                     size: Kit.DishButton.Small
@@ -568,6 +578,9 @@ Kit.Page {
                             moonlightSessionState: ""
                         })
 
+                        readonly property bool isConnecting: !satCell.liveLink
+                                                           && satCell.linkState === "connecting"
+
                         Kit.PcCard {
                             id: satCard
                             width: pcFlow.width > 0
@@ -586,7 +599,7 @@ Kit.Page {
                             maxControllers: satCell.maxControllers
                             showSlotMeter: true
                             primaryActionLabel: page.pcPrimaryActionLabel(satCell.pcModelData)
-                            primaryEmphasized: !satCell.liveLink
+                            primaryEmphasized: !satCell.liveLink && !satCell.isConnecting
                             secondaryActionLabel: satCell.liveLink ? qsTr("Disconnect") : qsTr("Open")
 
                             onOpenRequested: {
@@ -597,6 +610,10 @@ Kit.Page {
                                 if (satCell.liveLink) {
                                     if (page.shellApi)
                                         page.shellApi.openPcDetail(satCell.connectionId, satCell.label);
+                                    return;
+                                }
+                                if (satCell.isConnecting) {
+                                    App.disconnectConnection(satCell.connectionId);
                                     return;
                                 }
                                 if (satCell.linkState === "stale") {
@@ -661,6 +678,14 @@ Kit.Page {
                             moonlightSessionState: moonCell.moonlightSessionState
                         })
 
+                        readonly property bool isConnecting: !moonCell.liveLink
+                                                           && (moonCell.linkState === "connecting"
+                                                               || moonCell.linkState === "launching"
+                                                               || moonCell.linkState === "pairing"
+                                                               || moonCell.moonlightSessionState === "joining"
+                                                               || moonCell.moonlightSessionState === "appsLoading"
+                                                               || moonCell.moonlightSessionState === "pairingPin")
+
                         Kit.PcCard {
                             id: moonCard
                             width: pcFlow.width > 0
@@ -679,7 +704,7 @@ Kit.Page {
                             maxControllers: moonCell.maxControllers
                             showSlotMeter: true
                             primaryActionLabel: page.pcPrimaryActionLabel(moonCell.pcModelData)
-                            primaryEmphasized: !moonCell.liveLink
+                            primaryEmphasized: !moonCell.liveLink && !moonCell.isConnecting
                             secondaryActionLabel: moonCell.liveLink ? qsTr("Disconnect") : qsTr("Open")
 
                             onOpenRequested: {
@@ -690,6 +715,14 @@ Kit.Page {
                                 if (moonCell.liveLink) {
                                     if (page.shellApi)
                                         page.shellApi.openPcDetail(moonCell.pcId, moonCell.label);
+                                    return;
+                                }
+                                if (moonCell.isConnecting) {
+                                    if (moonCell.linkState === "pairing"
+                                            || moonCell.moonlightSessionState === "pairingPin")
+                                        App.cancelMoonlightPairing(moonCell.pcId);
+                                    else
+                                        App.disconnectMoonlightHost(moonCell.pcId);
                                     return;
                                 }
                                 if (moonCell.linkState === "stale"
@@ -757,8 +790,10 @@ Kit.Page {
                         required property string label
                         required property string ip
                         required property string linkState
+                        required property string moonlightSessionState
 
                         readonly property bool pairing: foundMoonCell.linkState === "pairing"
+                                                        || foundMoonCell.moonlightSessionState === "pairingPin"
 
                         Kit.PcCard {
                             id: foundMoonCard
@@ -771,15 +806,20 @@ Kit.Page {
                             statusToken: foundMoonCell.pairing ? "connecting" : "ready"
                             statusLabel: foundMoonCell.pairing ? qsTr("Pairing…") : qsTr("Found")
                             showSlotMeter: false
-                            primaryActionLabel: qsTr("Pair")
-                            primaryEmphasized: true
+                            primaryActionLabel: foundMoonCell.pairing ? qsTr("Cancel") : qsTr("Pair")
+                            primaryEmphasized: !foundMoonCell.pairing
                             secondaryActionLabel: qsTr("Open")
 
                             onOpenRequested: {
                                 if (page.shellApi)
                                     page.shellApi.openPcDetail(foundMoonCell.pcId, foundMoonCell.label);
                             }
-                            onPrimaryActionRequested: moonlightPairDialog.openFor(foundMoonCell.pcId, foundMoonCell.label)
+                            onPrimaryActionRequested: {
+                                if (foundMoonCell.pairing)
+                                    App.cancelMoonlightPairing(foundMoonCell.pcId);
+                                else
+                                    moonlightPairDialog.openFor(foundMoonCell.pcId, foundMoonCell.label);
+                            }
                             onSecondaryActionRequested: {
                                 if (page.shellApi)
                                     page.shellApi.openPcDetail(foundMoonCell.pcId, foundMoonCell.label);

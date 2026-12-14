@@ -79,3 +79,23 @@ TEST_CASE("a refused mode leaves a host never picked for unpicked", "[touchpad-m
     store.setMode("sat", "banana");
     CHECK_FALSE(store.modeFor("sat").has_value());
 }
+
+TEST_CASE("clearMode removes persisted and in-memory mode and is a no-op when absent",
+          "[touchpad-mode-store]") {
+    auto settings = makeSharedSettings();
+    TouchpadModeRepository repo(settings);
+    TouchpadModeStore store(&repo);
+    dish::test::StateSourceProbe<TouchpadModeMap> probe(store.state());
+    const auto baseline = probe.count();
+
+    store.clearMode("sat");
+    CHECK(probe.count() == baseline);
+
+    store.setMode("sat", "ds4");
+    REQUIRE(store.modeFor("sat") == "ds4");
+    store.clearMode("sat");
+    CHECK_FALSE(store.modeFor("sat").has_value());
+    TouchpadModeRepository reopened(settings);
+    CHECK_FALSE(reopened.get("sat").has_value());
+    CHECK(probe.count() == baseline + 2);
+}

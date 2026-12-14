@@ -283,25 +283,14 @@ TEST_CASE("D-83 QML pages enforce three-way CTA grammar, loaders, and bug fixes"
     CHECK(conns.find("Get Satellite ↗") == std::string::npos);
     CHECK(conns.find("qsTr(\"Pair\")") != std::string::npos);
     CHECK(conns.find("qsTr(\"Pair…\")") == std::string::npos);
-    CHECK(conns.find("visible: !(App.foundCount === 0 && page.totalPcCount === 0)") !=
-          std::string::npos);
     CHECK(conns.find("qsTr(\"Looking for PCs on your network…\")") != std::string::npos);
     CHECK(conns.find("qsTr(\"Searching…\")") != std::string::npos);
     CHECK(conns.find("App.rescanAll()") != std::string::npos);
     CHECK(conns.find("needsPriorityDiscovery: true") != std::string::npos);
     CHECK(conns.find("Add by IP…") == std::string::npos);
-
-    const std::string moon = readText(root / "src/qml/pages/MoonlightHostsPage.qml");
-    CHECK(moon.find("qsTr(\"Custom connection\")") != std::string::npos);
-    CHECK(moon.find("qsTr(\"Scan again\")") != std::string::npos);
-    CHECK(moon.find("qsTr(\"Get Sunshine\")") != std::string::npos);
-    CHECK(moon.find("Get Sunshine ↗") == std::string::npos);
-    CHECK(moon.find("qsTr(\"Pair\")") != std::string::npos);
-    CHECK(moon.find("qsTr(\"Pair…\")") == std::string::npos);
-    CHECK(moon.find("visible: page.hostRows.length > 0") != std::string::npos);
-    CHECK(moon.find("App.rescanAll()") != std::string::npos);
-    CHECK(moon.find("needsPriorityDiscovery: true") != std::string::npos);
-    CHECK(moon.find("Add by address…") == std::string::npos);
+    CHECK_FALSE(fs::exists(root / "src/qml/pages/MoonlightHostsPage.qml"));
+    const std::string cmakeLists = readText(root / "CMakeLists.txt");
+    CHECK(cmakeLists.find("MoonlightHostsPage.qml") == std::string::npos);
 
     const std::string ctrl = readText(root / "src/qml/pages/ControllerPage.qml");
     CHECK(ctrl.find("qsTr(\"Manage connections\")") != std::string::npos);
@@ -341,4 +330,96 @@ TEST_CASE("D-83 QML pages enforce three-way CTA grammar, loaders, and bug fixes"
 
     const std::string appVmCpp = readText(root / "src/qml/AppViewModel.cpp");
     CHECK(appVmCpp.find("Open Connections to add one") == std::string::npos);
+}
+
+TEST_CASE("D-84 flows, Fluent buttons, Home zero-duplication, and Connections IA",
+          "[qml][cpp][d84]") {
+    const fs::path root = repoRoot();
+
+    const std::string mainQml = readText(root / "src/qml/Main.qml");
+    CHECK(mainQml.find("App.refreshBluetoothState()") != std::string::npos);
+
+    const std::string contentDialog = readText(root / "src/qml/kit/ContentDialog.qml");
+    CHECK(contentDialog.find("Flow {") != std::string::npos);
+    CHECK(contentDialog.find("RowLayout {") == std::string::npos);
+
+    const std::string buttonFace = readText(root / "src/qml/kit/face/ButtonFace.qml");
+    CHECK(buttonFace.find("bottomEdgeColor") != std::string::npos);
+    const std::string dishButton = readText(root / "src/qml/kit/DishButton.qml");
+    CHECK(dishButton.find("outlineColor: Theme.outline") != std::string::npos);
+    CHECK(dishButton.find("bottomEdgeColor: Theme.outlineStrong") != std::string::npos);
+    CHECK(dishButton.find("surfaceColor: Theme.surfaceDim") != std::string::npos);
+    CHECK(dishButton.find("foregroundColor: Theme.onSurface") != std::string::npos);
+
+    const std::string appVmCpp = readText(root / "src/qml/AppViewModel.cpp");
+    CHECK(appVmCpp.find("shouldRevertDirectOnCancel") != std::string::npos);
+    CHECK(appVmCpp.find("setSlotPath(slotToRevert, QStringLiteral(\"standard\"))") !=
+          std::string::npos);
+    CHECK(appVmCpp.find("rollbackHalfAppliedBinding") != std::string::npos);
+    CHECK(appVmCpp.find("row.phaseToken == QLatin1String(\"launching\")") != std::string::npos);
+
+    const std::string moonlightMgr = readText(root / "src/Network/MoonlightManager.cpp");
+    CHECK(moonlightMgr.find("cancelPairing(id)") != std::string::npos);
+
+    const std::string ctrlPage = readText(root / "src/qml/pages/ControllerPage.qml");
+    CHECK(ctrlPage.find("if (reasonToken === \"cancelled\")") != std::string::npos);
+
+    const std::string home = readText(root / "src/qml/pages/HomePage.qml");
+    CHECK(home.find("visible: App.slotCount > 0") != std::string::npos);
+    CHECK(home.find("visible: page.totalPcCount > 0") != std::string::npos);
+    CHECK(home.find("qsTr(\"No controllers yet\")") != std::string::npos);
+    CHECK(home.find("qsTr(\"Wired or Bluetooth.\")") != std::string::npos);
+    CHECK(home.find("qsTr(\"Add a controller\")") != std::string::npos);
+    CHECK(home.find("cardHeight: Tokens.controllerCardHeight") != std::string::npos);
+    CHECK(home.find("return qsTr(\"Cancel\");") != std::string::npos);
+    CHECK(home.find("mSt === \"joining\" || mSt === \"appsLoading\" || mSt === \"pairingPin\"") !=
+          std::string::npos);
+    CHECK(home.find("foundMoonCell.pairing ? qsTr(\"Cancel\") : qsTr(\"Pair\")") !=
+          std::string::npos);
+    CHECK(home.find("App.cancelMoonlightPairing(foundMoonCell.pcId)") != std::string::npos);
+    CHECK(home.find("App.disconnectConnection(satCell.connectionId)") != std::string::npos);
+    CHECK(home.find("App.disconnectMoonlightHost(moonCell.pcId)") != std::string::npos);
+
+    const std::string pcDetail = readText(root / "src/qml/pages/PcDetailPage.qml");
+    CHECK(pcDetail.find("page.isConnecting ? qsTr(\"Cancel\")") != std::string::npos);
+    CHECK(pcDetail.find("page.moonlightSessionState === \"appsLoading\"") != std::string::npos);
+    CHECK(pcDetail.find("App.cancelMoonlightPairing(page.pcId)") != std::string::npos);
+    CHECK(pcDetail.find("App.disconnectMoonlightHost(page.pcId)") != std::string::npos);
+    CHECK(pcDetail.find("App.disconnectConnection(page.pcId)") != std::string::npos);
+
+    const std::string sessionPopover = readText(root / "src/qml/kit/SessionPopover.qml");
+    CHECK(sessionPopover.find("rowItem.isConnecting ? qsTr(\"Cancel\")") != std::string::npos);
+
+    const std::string conns = readText(root / "src/qml/pages/ConnectionsPage.qml");
+    CHECK(conns.find("qsTr(\"Paired\")") != std::string::npos);
+    CHECK(conns.find("qsTr(\"Found on network\")") != std::string::npos);
+    CHECK(conns.find("qsTr(\"No new PCs found\")") != std::string::npos);
+    CHECK(conns.find("qsTr(\"No PCs found yet\")") != std::string::npos);
+    CHECK(conns.find("qsTr(\"Looking for PCs on your network…\")") != std::string::npos);
+    CHECK(conns.find("qsTr(\"Cancel\")") != std::string::npos);
+    CHECK(conns.find("mSt === \"joining\" || mSt === \"appsLoading\" || mSt === \"pairingPin\"") !=
+          std::string::npos);
+    CHECK(conns.find("Layout.maximumWidth: Math.min(Tokens.cardWidth, bodyColumn.width)") !=
+          std::string::npos);
+    CHECK(conns.find("// Connections —") == std::string::npos);
+    CHECK(conns.find("pairedMoonlightModel") != std::string::npos);
+    CHECK(conns.find("discoveredSatelliteModel") != std::string::npos);
+    CHECK(conns.find("discoveredMoonlightModel") != std::string::npos);
+    CHECK(conns.find("CapabilityChip") == std::string::npos);
+    CHECK(conns.find("MoonlightHostsPage.qml") == std::string::npos);
+    CHECK(conns.find("Nothing paired yet") == std::string::npos);
+    CHECK(conns.find("Carrying") == std::string::npos);
+    CHECK(conns.find("Kit.EmptyState") == std::string::npos);
+
+    const auto countOccurrences = [&](const std::string& needle) {
+        std::size_t count = 0;
+        std::size_t pos = 0;
+        while ((pos = conns.find(needle, pos)) != std::string::npos) {
+            ++count;
+            pos += needle.size();
+        }
+        return count;
+    };
+    CHECK(countOccurrences("qsTr(\"Custom connection\")") == 1);
+    CHECK(countOccurrences("qsTr(\"Scan again\")") == 1);
 }

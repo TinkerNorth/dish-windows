@@ -558,6 +558,11 @@ Kit.Page {
                 }
                 return;
             }
+            if (reasonToken === "cancelled") {
+                page.userEditedPath = false;
+                page.draftPath = App.slotPathPhase(page.effectiveSlotId) === "direct" ? "direct" : "standard";
+                return;
+            }
             if (reasonToken === "hostUnreachable") {
                 page.applyErrorTitle = qsTr("Could not reach %1").arg(page.selectedHostLabel);
                 page.applyErrorDetail = qsTr("Check that the PC is awake and reachable on your network, then try again.");

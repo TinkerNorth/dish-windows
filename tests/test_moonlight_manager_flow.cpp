@@ -783,3 +783,18 @@ TEST_CASE("Cancelling a pairing on a host with no session is not an error",
     fx.manager->cancelPairing(kIdNowhere);
     REQUIRE(fx.manager->hostRows().isEmpty());
 }
+
+TEST_CASE("disconnectHost cancels an active pairing cleanly", "[moonlight][flow][pair][d84]") {
+    Fixture fx;
+    fx.manager->addManualHost(kIpA, QStringLiteral("Study PC"));
+
+    fx.manager->pairHost(kIdA, QStringLiteral("1234"));
+    REQUIRE(fx.manager->sessionUiInputs(kIdA, QString()).pairingActive);
+    REQUIRE(*fx.manager->sessionPhase(kIdA) == dish::moonlight::SessionPhase::Pairing);
+
+    fx.manager->disconnectHost(kIdA);
+    const auto after = fx.manager->sessionUiInputs(kIdA, QString());
+    REQUIRE_FALSE(after.pairingActive);
+    REQUIRE_FALSE(after.pairingRefused);
+    REQUIRE(*fx.manager->sessionPhase(kIdA) != dish::moonlight::SessionPhase::Pairing);
+}

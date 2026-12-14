@@ -1,610 +1,742 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// The Connections destination — the inventory of HOSTS: manage the link, report
-// the bindings riding on it. There is no path into a binding editor from here:
-// a host carries up to four slots, so no row maps to one binding and the
-// CARRYING manifest is read-only, never a link.
+// Connections - Dish 1.0 unified host management surface (D-84.4).
+// Page chrome owns the single Custom connection + Scan again bar; Paired and
+// Found on network group unified Satellite and Moonlight PcCards; zero state
+// renders directly on Theme.background without fake outer cards or duplicate bars.
 
-// Bound: delegates reference the outer `page` id and their `required` model
-// props statically.
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import "../kit" as Kit
 import Dish.Chrome
+import "../kit" as Kit
 
 Kit.Page {
     id: page
     title: qsTr("Connections")
 
-    // Rendered by AppShell, not by this body.
+    readonly property int pairedCount: App.connectionModel.count + pairedMoonlightModel.count
+    readonly property int foundCount: discoveredSatelliteModel.count + discoveredMoonlightModel.count
+    readonly property int totalPcCount: page.pairedCount + page.foundCount
+
     readonly property string headerTitle: qsTr("Connections")
-    // Two independent counts can't both be %n in one message, so each half is
-    // its own counted message.
-    readonly property string headerSub: App.connectionCount === 0
-        ? qsTr("%n found · nothing paired yet", "", App.foundCount)
+    readonly property string headerSub: page.pairedCount === 0
+        ? (page.discoveryLive
+           ? qsTr("Searching…")
+           : qsTr("%n found", "", page.foundCount))
         : qsTr("%n online", "", App.onlineCount) + " · "
-          + qsTr("%n paired", "", App.connectionCount)
-    readonly property string headerDot: App.connectionCount === 0 ? "muted"
+          + qsTr("%n paired", "", page.pairedCount)
+    readonly property string headerDot: page.pairedCount === 0 ? "muted"
                                         : App.onlineCount > 0 ? "success" : "warning"
 
-    // Where the free Satellite host app comes from (the same link the wizard's
-    // destination step offers).
     readonly property string satelliteUrl: "https://dish.tinkernorth.com/downloads/satellite"
 
-    // The host whose overflow menu is open, mirrored as plain values so nothing
-    // reads a property off a delegate that may already be recycled.
-    property string currentConnectionId: ""
-
-    // The rank and protocol words, shared with the wizard and the Moonlight
-    // page so the same token reads the same everywhere.
-    LinkVocabulary { id: linkVocab }
-    property string currentLabel: ""
-
-    // var-typed so the shell's dynamic `shellApi` resolves without lint warnings.
     readonly property var shellStack: StackView.view
     readonly property var shellApi: shellStack ? shellStack.shellApi : null
     readonly property bool needsPriorityDiscovery: true
     readonly property bool discoveryLive:
         App.discoveryActive || App.scanning || App.moonlightScanActive
-    property int moonlightCount: 0
-    readonly property int totalPcCount: App.connectionCount + App.foundCount + page.moonlightCount
 
-    // Scan on open: entering the destination surfaces reachable satellites
-    // without an extra tap; startDiscovery() is guarded manager-side so an
-    // in-flight sweep is never double-triggered.
+    // In-place synced ListModels keep PC cards stable across telemetry and
+    // foreground discovery sweeps (D-82 + D-84.4).
+    ListModel { id: pairedMoonlightModel }
+    ListModel { id: discoveredSatelliteModel }
+    ListModel { id: discoveredMoonlightModel }
+
+    function syncListModel(listModel, details, idKey) {
+        const nextIds = {};
+        for (let i = 0; i < details.length; ++i)
+            nextIds[details[i][idKey]] = true;
+
+        for (let r = listModel.count - 1; r >= 0; --r) {
+            if (!nextIds[listModel.get(r)[idKey]])
+                listModel.remove(r);
+        }
+        for (let i = 0; i < details.length; ++i) {
+            const row = details[i];
+            if (i >= listModel.count || listModel.get(i)[idKey] !== row[idKey]) {
+                let existing = -1;
+                for (let j = i + 1; j < listModel.count; ++j) {
+                    if (listModel.get(j)[idKey] === row[idKey]) {
+                        existing = j;
+                        break;
+                    }
+                }
+                if (existing >= 0) {
+                    listModel.move(existing, i, 1);
+                } else {
+                    listModel.insert(i, row);
+                    continue;
+                }
+            }
+            const cur = listModel.get(i);
+            for (const k in row) {
+                if (cur[k] !== row[k])
+                    listModel.setProperty(i, k, row[k]);
+            }
+        }
+    }
+
+    function syncMoonlightPcs() {
+        const raw = App.moonlightHosts();
+        const pairedDetails = [];
+        const foundDetails = [];
+        for (let i = 0; i < raw.length; ++i) {
+            const pcId = String(raw[i].id || "");
+            if (pcId.length === 0)
+                continue;
+            const d = App.pcDetail(pcId);
+            const entry = {
+                pcId: pcId,
+                kind: "moonlight",
+                paired: Boolean(raw[i].paired),
+                label: String(d.label || raw[i].name || raw[i].ip || ""),
+                ip: String(d.ip || raw[i].ip || ""),
+                linkState: String(d.linkState || raw[i].phase || "idle"),
+                liveLink: Boolean(d.liveLink),
+                latencyText: String(d.latencyText || ""),
+                compat: String(d.compat || "current"),
+                mouseControlStatus: String(d.mouseControlStatus || "notSupported"),
+                pointerRefused: Boolean(d.pointerRefused),
+                serverBusy: Boolean(d.serverBusy),
+                backendAvailable: d.backendAvailable !== false,
+                lastCloseReason: Number(d.lastCloseReason !== undefined ? d.lastCloseReason : -1),
+                ownSlots: Number(d.ownSlots || 0),
+                otherSlots: Number(d.otherSlots || 0),
+                maxControllers: Number(d.maxControllers || 4),
+                moonlightSessionState: String(d.moonlightSessionState || "")
+            };
+            if (entry.paired)
+                pairedDetails.push(entry);
+            else
+                foundDetails.push(entry);
+        }
+        page.syncListModel(pairedMoonlightModel, pairedDetails, "pcId");
+        page.syncListModel(discoveredMoonlightModel, foundDetails, "pcId");
+    }
+
+    function syncDiscoveredSatellites() {
+        const raw = App.discoveredServers;
+        const details = [];
+        for (let i = 0; i < raw.length; ++i) {
+            const satId = String(raw[i].id || "");
+            if (satId.length === 0)
+                continue;
+            const rawName = String(raw[i].name || "");
+            const rawIp = String(raw[i].ip || "");
+            details.push({
+                satId: satId,
+                label: rawName.length > 0 ? rawName : rawIp,
+                ip: rawIp
+            });
+        }
+        page.syncListModel(discoveredSatelliteModel, details, "satId");
+    }
+
     Component.onCompleted: {
-        page.moonlightCount = App.moonlightHosts().length;
+        page.syncMoonlightPcs();
+        page.syncDiscoveredSatellites();
         if (!App.scanning)
             App.startDiscovery();
         if (!App.moonlightScanActive)
             App.startMoonlightDiscovery();
     }
 
-    // A satellite can park a pairing request C++-side (a stale-key box we tried
-    // to talk to). Open the sheet for it exactly once per parked target.
     Connections {
         target: App
         function onStateChanged() {
+            page.syncMoonlightPcs();
             const isActive = page.StackView.view
                              ? page.StackView.status === StackView.Active
                              : page.visible;
             if (isActive && App.pairingActive && !pairDialog.visible) {
-                // Capture both BEFORE clearing — the clear resets the parked
-                // target and these properties with it.
                 const name = App.pairingServerName;
                 const id = App.pairingServerId;
                 App.clearPairingTarget();
                 pairDialog.openFor(id, name);
             }
         }
-        function onMoonlightHostsChanged() {
-            page.moonlightCount = App.moonlightHosts().length;
+        function onMoonlightHostsChanged() { page.syncMoonlightPcs(); }
+        function onDiscoveredChanged() { page.syncDiscoveredSatellites(); }
+    }
+
+    function pcStatusToken(pc) {
+        const kind = String(pc.kind || "satellite");
+        const st = String(pc.linkState || "");
+        const mSt = String(pc.moonlightSessionState || "");
+        if (kind === "moonlight") {
+            if (pc.liveLink || mSt === "live")
+                return "streaming";
+            if (st === "connecting" || st === "launching" || st === "pairing"
+                || mSt === "joining" || mSt === "appsLoading" || mSt === "pairingPin")
+                return "connecting";
+            if (mSt === "trustLost" || mSt === "hostReplaced" || mSt === "pairingRefused"
+                || mSt === "refused" || mSt === "setupFailed" || mSt === "endedByHost")
+                return "error";
+            if (mSt === "dropped" || mSt === "busyOther" || mSt === "hostFull")
+                return "warning";
+            return "ready";
         }
+        if (pc.serverBusy)
+            return "warning";
+        if (st === "connected")
+            return Number(pc.ownSlots || 0) > 0 ? "streaming" : "live";
+        if (st === "connecting")
+            return "connecting";
+        if (st === "unstable" || pc.backendAvailable === false)
+            return "warning";
+        if (st === "stale")
+            return "error";
+        return "ready";
+    }
+
+    function pcStatusLabel(pc) {
+        const kind = String(pc.kind || "satellite");
+        const st = String(pc.linkState || "");
+        const mSt = String(pc.moonlightSessionState || "");
+        const closeReason = Number(pc.lastCloseReason !== undefined ? pc.lastCloseReason : -1);
+        if (kind === "moonlight") {
+            if (pc.liveLink || mSt === "live")
+                return qsTr("Streaming");
+            if (mSt === "endedByHost")
+                return qsTr("Another device took over");
+            if (mSt === "busyOther")
+                return qsTr("PC is busy");
+            if (mSt === "trustLost" || mSt === "notPaired")
+                return qsTr("Needs pairing");
+            if (st === "pairing" || mSt === "pairingPin")
+                return qsTr("Pairing…");
+            if (st === "connecting" || st === "launching"
+                || mSt === "joining" || mSt === "appsLoading")
+                return qsTr("Connecting…");
+            if (mSt === "dropped")
+                return qsTr("Connection lost");
+            return qsTr("Ready");
+        }
+        if (pc.serverBusy)
+            return qsTr("PC is busy");
+        if (st === "connected") {
+            if (pc.backendAvailable === false)
+                return qsTr("Virtual controller driver unavailable");
+            return Number(pc.ownSlots || 0) > 0 ? qsTr("Streaming") : qsTr("Connected");
+        }
+        if (st === "connecting")
+            return qsTr("Connecting…");
+        if (st === "unstable")
+            return qsTr("Connection unstable");
+        if (st === "stale")
+            return closeReason === 3 ? qsTr("The PC forgot this device") : qsTr("Needs pairing");
+        if (closeReason === 0)
+            return qsTr("Satellite stopped");
+        if (closeReason === 1)
+            return qsTr("Disconnected on the PC");
+        if (closeReason === 2)
+            return qsTr("Replaced by a newer session");
+        return qsTr("Offline");
+    }
+
+    function pcNoteText(pc) {
+        if (pc.pointerRefused === true)
+            return qsTr("Pointer input blocked by elevated window");
+        const mouse = String(pc.mouseControlStatus || "unknown");
+        if (pc.liveLink && mouse === "disabledByHost")
+            return qsTr("Mouse control is off on this PC");
+        if (pc.liveLink && mouse === "notSupported" && String(pc.kind) === "satellite")
+            return qsTr("Mouse control not supported");
+        if (String(pc.compat) === "satelliteUpdateAvailable")
+            return qsTr("Satellite update available");
+        if (String(pc.compat) === "satelliteUpdateRequired")
+            return qsTr("Update Satellite to connect");
+        if (String(pc.compat) === "dishUpdateRequired")
+            return qsTr("Update Dish to connect");
+        return "";
+    }
+
+    function pcPrimaryActionLabel(pc) {
+        const st = String(pc.linkState || "");
+        const mSt = String(pc.moonlightSessionState || "");
+        if (pc.liveLink)
+            return qsTr("Open");
+        if (st === "connecting" || st === "launching" || st === "pairing"
+                || (String(pc.kind) === "moonlight"
+                    && (mSt === "joining" || mSt === "appsLoading" || mSt === "pairingPin")))
+            return qsTr("Cancel");
+        if (st === "stale"
+                || (String(pc.kind) === "moonlight" && (mSt === "trustLost" || mSt === "notPaired")))
+            return qsTr("Pair again");
+        if (pc.serverBusy)
+            return qsTr("Retry");
+        return qsTr("Connect");
     }
 
     ColumnLayout {
         id: bodyColumn
-        // D-080 Law 5: single-column host list rows cap at contentMaxReading (680 px).
-        width: Math.min(Tokens.contentMaxReading, parent ? parent.width : Tokens.contentMaxReading)
-        spacing: Tokens.s5
+        width: Math.min(Tokens.contentMaxGrid, parent ? parent.width : Tokens.contentMaxGrid)
+        spacing: Tokens.sectionGap
 
-        // ---- FOUND ----------------------------------------------------------
-        GridLayout {
+        // ── Single page action bar (OUTSIDE cards across all states) ─────────
+        RowLayout {
             Layout.fillWidth: true
-            columns: bodyColumn.width < Math.round(560 * Tokens.textScale) ? 1 : 2
-            columnSpacing: Tokens.s4
-            rowSpacing: Tokens.s3
+            spacing: Tokens.s4
 
-            Kit.SectionHeader {
-                glyph: "satellite"
-                label: qsTr("Found on network")
-                Layout.fillWidth: bodyColumn.width >= Math.round(560 * Tokens.textScale)
-            }
+            Item { Layout.fillWidth: true }
 
             Flow {
-                Layout.fillWidth: bodyColumn.width < Math.round(560 * Tokens.textScale)
-                Layout.alignment: Qt.AlignVCenter
-                spacing: Tokens.s4
+                Layout.maximumWidth: bodyColumn.width
+                spacing: Tokens.s3
 
-                Kit.LiveStat {
-                    live: page.discoveryLive
-                    text: page.discoveryLive ? qsTr("Searching…")
-                                             : qsTr("%n found", "", App.foundCount)
-                }
                 Kit.DishButton {
-                    visible: !(App.foundCount === 0 && page.totalPcCount === 0)
                     text: qsTr("Custom connection")
                     variant: Kit.DishButton.Outline
+                    size: Kit.DishButton.Small
                     onClicked: customConnectionDialog.openFor("satellite")
                 }
                 Kit.DishButton {
-                    visible: !(App.foundCount === 0 && page.totalPcCount === 0)
                     text: qsTr("Scan again")
                     variant: Kit.DishButton.Outline
+                    size: Kit.DishButton.Small
                     enabled: !(App.scanning || App.moonlightScanActive)
                     onClicked: App.rescanAll()
                 }
             }
         }
 
-        Kit.DishProgressBar {
-            visible: page.discoveryLive
-            indeterminate: true
-            Layout.fillWidth: true
+        // ── Unboxed zero-state discovery canvas (0 paired & 0 found) ─────────
+        ColumnLayout {
+            visible: page.pairedCount === 0 && page.foundCount === 0
+            Layout.alignment: Qt.AlignHCenter
+            Layout.topMargin: Tokens.s10
+            Layout.bottomMargin: Tokens.s10
+            Layout.maximumWidth: Math.min(Tokens.contentMaxReading, bodyColumn.width)
+            spacing: Tokens.s4
+
+            Kit.BrandGlyph {
+                glyph: page.discoveryLive ? "satellite-broadcasting" : "satellite-off"
+                Layout.preferredWidth: Tokens.glyphXl
+                Layout.preferredHeight: Tokens.glyphXl
+                Layout.alignment: Qt.AlignHCenter
+            }
+
+            Kit.DishProgressBar {
+                visible: page.discoveryLive
+                indeterminate: true
+                Layout.preferredWidth: Math.min(Tokens.cardWidth, bodyColumn.width)
+                Layout.alignment: Qt.AlignHCenter
+            }
+
+            Label {
+                text: page.discoveryLive
+                      ? qsTr("Looking for PCs on your network…")
+                      : qsTr("No PCs found yet")
+                color: Theme.onSurface
+                font.pixelSize: Tokens.textTitle
+                font.weight: Font.DemiBold
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+
+            Label {
+                text: page.discoveryLive
+                      ? qsTr("Scanning your network for Satellite PCs and Moonlight hosts.")
+                      : qsTr("Install Satellite on a PC on the same network, or use Custom connection above.")
+                color: Theme.mutedStrong
+                font.pixelSize: Tokens.textBody
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+
+            Kit.DishButton {
+                text: qsTr("Get Satellite")
+                variant: Kit.DishButton.Outline
+                Layout.alignment: Qt.AlignHCenter
+                onClicked: App.openExternalUrl(page.satelliteUrl)
+            }
         }
 
-        // Empty FOUND state: when 0 PCs exist across Satellite & Moonlight,
-        // offer the three D-83 actions alongside the scanning message.
-        Kit.EmptyState {
-            visible: App.foundCount === 0 && page.totalPcCount === 0
-            glyph: page.discoveryLive ? "satellite-broadcasting" : "satellite-off"
-            title: page.discoveryLive
-                   ? qsTr("Looking for PCs on your network…")
-                   : qsTr("No PCs found yet")
-            body: page.discoveryLive
-                  ? qsTr("Scanning your network over mDNS and UDP broadcast. Hosts appear here as they answer.")
-                  : qsTr("A PC shows up here once the free Satellite app is running on it and both machines are on the same network.")
-            showAction: false
+        // ── Paired PCs (unified Satellite + Moonlight) ───────────────────────
+        ColumnLayout {
+            visible: page.pairedCount > 0
             Layout.fillWidth: true
-            Layout.topMargin: Tokens.s5
-            Layout.bottomMargin: Tokens.s5
+            spacing: Tokens.s4
 
-            GridLayout {
-                Layout.alignment: Qt.AlignHCenter
-                Layout.topMargin: Tokens.s3
-                columns: bodyColumn.width < Math.round(480 * Tokens.textScale) ? 1 : 3
-                columnSpacing: Tokens.s4
-                rowSpacing: Tokens.s3
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Tokens.s3
 
-                Kit.DishButton {
-                    text: qsTr("Custom connection")
-                    variant: Kit.DishButton.Outline
-                    onClicked: customConnectionDialog.openFor("satellite")
+                Kit.Eyebrow {
+                    mutedTone: true
+                    text: qsTr("Paired")
+                }
+                Item { Layout.fillWidth: true }
+                Kit.LiveStat {
+                    text: qsTr("%n paired", "", page.pairedCount)
+                }
+            }
+
+            Flow {
+                id: pairedFlow
+                Layout.fillWidth: true
+                spacing: Tokens.cardGap
+
+                Repeater {
+                    model: App.connectionModel
+
+                    delegate: Item {
+                        id: satCell
+                        width: satCard.width
+                        height: satCard.height
+
+                        required property string connectionId
+                        required property string label
+                        required property string ip
+                        required property string linkState
+                        required property bool liveLink
+                        required property string latencyText
+                        required property string compat
+                        required property int maxControllers
+                        required property int ownSlots
+                        required property int otherSlots
+                        required property string mouseControlStatus
+                        required property bool pointerRefused
+                        required property bool serverBusy
+                        required property bool backendAvailable
+                        required property int lastCloseReason
+
+                        readonly property bool isConnecting: !satCell.liveLink
+                                                           && satCell.linkState === "connecting"
+
+                        readonly property var pcModelData: ({
+                            id: satCell.connectionId,
+                            kind: "satellite",
+                            label: satCell.label,
+                            ip: satCell.ip,
+                            linkState: satCell.linkState,
+                            liveLink: satCell.liveLink,
+                            latencyText: satCell.latencyText,
+                            compat: satCell.compat,
+                            maxControllers: satCell.maxControllers,
+                            ownSlots: satCell.ownSlots,
+                            otherSlots: satCell.otherSlots,
+                            mouseControlStatus: satCell.mouseControlStatus,
+                            pointerRefused: satCell.pointerRefused,
+                            serverBusy: satCell.serverBusy,
+                            backendAvailable: satCell.backendAvailable,
+                            lastCloseReason: satCell.lastCloseReason,
+                            moonlightSessionState: ""
+                        })
+
+                        Kit.PcCard {
+                            id: satCard
+                            width: pairedFlow.width > 0
+                                   ? Math.min(Tokens.cardWidth, pairedFlow.width)
+                                   : Tokens.cardWidth
+                            label: satCell.label
+                            kindBadge: qsTr("Satellite")
+                            metaText: satCell.latencyText.length > 0 ? satCell.latencyText : satCell.ip
+                            statusToken: page.pcStatusToken(satCell.pcModelData)
+                            statusLabel: page.pcStatusLabel(satCell.pcModelData)
+                            noteText: page.pcNoteText(satCell.pcModelData)
+                            noteIsWarning: satCell.pointerRefused
+                                           || satCell.mouseControlStatus === "disabledByHost"
+                            ownSlots: satCell.ownSlots
+                            otherSlots: satCell.otherSlots
+                            maxControllers: satCell.maxControllers
+                            showSlotMeter: true
+                            primaryActionLabel: page.pcPrimaryActionLabel(satCell.pcModelData)
+                            primaryEmphasized: !satCell.liveLink && !satCell.isConnecting
+                            secondaryActionLabel: satCell.liveLink ? qsTr("Disconnect") : qsTr("Open")
+
+                            onOpenRequested: {
+                                if (page.shellApi)
+                                    page.shellApi.openPcDetail(satCell.connectionId, satCell.label);
+                            }
+                            onPrimaryActionRequested: {
+                                if (satCell.liveLink) {
+                                    if (page.shellApi)
+                                        page.shellApi.openPcDetail(satCell.connectionId, satCell.label);
+                                    return;
+                                }
+                                if (satCell.isConnecting) {
+                                    App.disconnectConnection(satCell.connectionId);
+                                    return;
+                                }
+                                if (satCell.linkState === "stale") {
+                                    pairDialog.openFor(satCell.connectionId, satCell.label);
+                                    return;
+                                }
+                                App.reconnectConnection(satCell.connectionId);
+                            }
+                            onSecondaryActionRequested: {
+                                if (satCell.liveLink)
+                                    App.disconnectConnection(satCell.connectionId);
+                                else if (page.shellApi)
+                                    page.shellApi.openPcDetail(satCell.connectionId, satCell.label);
+                            }
+                        }
+                    }
+                }
+
+                Repeater {
+                    model: pairedMoonlightModel
+
+                    delegate: Item {
+                        id: moonCell
+                        width: moonCard.width
+                        height: moonCard.height
+
+                        required property string pcId
+                        required property string kind
+                        required property string label
+                        required property string ip
+                        required property string linkState
+                        required property bool liveLink
+                        required property string latencyText
+                        required property string compat
+                        required property string mouseControlStatus
+                        required property bool pointerRefused
+                        required property bool serverBusy
+                        required property bool backendAvailable
+                        required property int lastCloseReason
+                        required property int ownSlots
+                        required property int otherSlots
+                        required property int maxControllers
+                        required property string moonlightSessionState
+
+                        readonly property bool isConnecting: !moonCell.liveLink
+                                                           && (moonCell.linkState === "connecting"
+                                                               || moonCell.linkState === "launching"
+                                                               || moonCell.linkState === "pairing"
+                                                               || moonCell.moonlightSessionState === "joining"
+                                                               || moonCell.moonlightSessionState === "appsLoading"
+                                                               || moonCell.moonlightSessionState === "pairingPin")
+
+                        readonly property var pcModelData: ({
+                            id: moonCell.pcId,
+                            kind: moonCell.kind,
+                            label: moonCell.label,
+                            ip: moonCell.ip,
+                            linkState: moonCell.linkState,
+                            liveLink: moonCell.liveLink,
+                            latencyText: moonCell.latencyText,
+                            compat: moonCell.compat,
+                            mouseControlStatus: moonCell.mouseControlStatus,
+                            pointerRefused: moonCell.pointerRefused,
+                            serverBusy: moonCell.serverBusy,
+                            backendAvailable: moonCell.backendAvailable,
+                            lastCloseReason: moonCell.lastCloseReason,
+                            ownSlots: moonCell.ownSlots,
+                            otherSlots: moonCell.otherSlots,
+                            maxControllers: moonCell.maxControllers,
+                            moonlightSessionState: moonCell.moonlightSessionState
+                        })
+
+                        Kit.PcCard {
+                            id: moonCard
+                            width: pairedFlow.width > 0
+                                   ? Math.min(Tokens.cardWidth, pairedFlow.width)
+                                   : Tokens.cardWidth
+                            label: moonCell.label
+                            kindBadge: qsTr("Moonlight")
+                            metaText: moonCell.ip
+                            statusToken: page.pcStatusToken(moonCell.pcModelData)
+                            statusLabel: page.pcStatusLabel(moonCell.pcModelData)
+                            noteText: page.pcNoteText(moonCell.pcModelData)
+                            noteIsWarning: moonCell.pointerRefused
+                                           || moonCell.mouseControlStatus === "disabledByHost"
+                            ownSlots: moonCell.ownSlots
+                            otherSlots: moonCell.otherSlots
+                            maxControllers: moonCell.maxControllers
+                            showSlotMeter: true
+                            primaryActionLabel: page.pcPrimaryActionLabel(moonCell.pcModelData)
+                            primaryEmphasized: !moonCell.liveLink && !moonCell.isConnecting
+                            secondaryActionLabel: moonCell.liveLink ? qsTr("Disconnect") : qsTr("Open")
+
+                            onOpenRequested: {
+                                if (page.shellApi)
+                                    page.shellApi.openPcDetail(moonCell.pcId, moonCell.label);
+                            }
+                            onPrimaryActionRequested: {
+                                if (moonCell.liveLink) {
+                                    if (page.shellApi)
+                                        page.shellApi.openPcDetail(moonCell.pcId, moonCell.label);
+                                    return;
+                                }
+                                if (moonCell.isConnecting) {
+                                    if (moonCell.linkState === "pairing"
+                                            || moonCell.moonlightSessionState === "pairingPin")
+                                        App.cancelMoonlightPairing(moonCell.pcId);
+                                    else
+                                        App.disconnectMoonlightHost(moonCell.pcId);
+                                    return;
+                                }
+                                if (moonCell.linkState === "stale"
+                                        || moonCell.moonlightSessionState === "trustLost"
+                                        || moonCell.moonlightSessionState === "notPaired") {
+                                    moonlightPairDialog.openFor(moonCell.pcId, moonCell.label);
+                                    return;
+                                }
+                                App.connectMoonlightHost(moonCell.pcId, "");
+                            }
+                            onSecondaryActionRequested: {
+                                if (moonCell.liveLink)
+                                    App.disconnectMoonlightHost(moonCell.pcId);
+                                else if (page.shellApi)
+                                    page.shellApi.openPcDetail(moonCell.pcId, moonCell.label);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ── Found on network (unified unpaired Satellite + Moonlight) ────────
+        ColumnLayout {
+            visible: page.pairedCount > 0 || page.foundCount > 0
+            Layout.fillWidth: true
+            spacing: Tokens.s4
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Tokens.s3
+
+                Kit.Eyebrow {
+                    mutedTone: true
+                    text: qsTr("Found on network")
+                }
+                Item { Layout.fillWidth: true }
+                Kit.LiveStat {
+                    visible: page.discoveryLive || page.foundCount > 0
+                    live: page.discoveryLive
+                    text: page.discoveryLive
+                          ? qsTr("Searching…")
+                          : qsTr("%n found", "", page.foundCount)
+                }
+            }
+
+            Kit.DishProgressBar {
+                visible: page.discoveryLive
+                indeterminate: true
+                Layout.fillWidth: true
+                Layout.maximumWidth: Math.min(Tokens.cardWidth, bodyColumn.width)
+            }
+
+            RowLayout {
+                visible: page.foundCount === 0 && !page.discoveryLive && page.pairedCount > 0
+                Layout.fillWidth: true
+                spacing: Tokens.s3
+
+                Label {
+                    text: qsTr("No new PCs found")
+                    color: Theme.mutedStrong
+                    font.pixelSize: Tokens.textDetail
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
                 }
                 Kit.DishButton {
                     text: qsTr("Get Satellite")
                     variant: Kit.DishButton.Outline
+                    size: Kit.DishButton.Small
                     onClicked: App.openExternalUrl(page.satelliteUrl)
                 }
-                Kit.DishButton {
-                    text: qsTr("Scan again")
-                    variant: Kit.DishButton.Outline
-                    enabled: !(App.scanning || App.moonlightScanActive)
-                    onClicked: App.rescanAll()
-                }
             }
-        }
 
-        Label {
-            visible: App.foundCount === 0 && page.totalPcCount > 0 && !page.discoveryLive
-            text: qsTr("No new unpaired satellites found on your network.")
-            color: Theme.mutedStrong
-            font.pixelSize: Tokens.textDetail
-            wrapMode: Text.WordWrap
-            Layout.fillWidth: true
-        }
-
-        // Found rows: seen in the sweep, not remembered. The one-spot rule keeps
-        // an id that already has a REMEMBERED row out of this list entirely.
-        Repeater {
-            model: App.discoveredServers
-
-            delegate: Kit.Card {
-                id: foundRow
-                required property var modelData
-                readonly property string displayName:
-                    modelData.name.length > 0 ? modelData.name : modelData.ip
-
-                filled: false
-                dense: true
+            Flow {
+                id: foundFlow
+                visible: page.foundCount > 0
                 Layout.fillWidth: true
+                spacing: Tokens.cardGap
 
-                Accessible.role: Accessible.ListItem
-                Accessible.name: qsTr("%1, found, %2")
-                                     .arg(foundRow.displayName).arg(foundRow.modelData.ip)
+                Repeater {
+                    model: discoveredSatelliteModel
 
-                contentItem: ColumnLayout {
-                    spacing: Tokens.s3
+                    delegate: Item {
+                        id: foundSatCell
+                        width: foundSatCard.width
+                        height: foundSatCard.height
 
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: Tokens.s4
+                        required property string satId
+                        required property string label
+                        required property string ip
 
-                        Kit.BrandGlyph {
-                            glyph: "satellite"
-                            Layout.preferredWidth: Tokens.glyphSm
-                            Layout.preferredHeight: Tokens.glyphSm
-                            Layout.alignment: Qt.AlignVCenter
-                        }
-                        // Dot and chip always travel together: hue alone is not a
-                        // status.
-                        Kit.StatusDot {
-                            token: "muted"
-                            Layout.alignment: Qt.AlignVCenter
-                        }
-                        Label {
-                            text: foundRow.displayName
-                            color: Theme.onSurface
-                            font.pixelSize: Tokens.textBase
-                            elide: Text.ElideRight
-                            Layout.fillWidth: true
-                            Layout.minimumWidth: 0
-                            Layout.alignment: Qt.AlignVCenter
-                        }
-                        Kit.DishButton {
-                            text: qsTr("Pair")
-                            variant: Kit.DishButton.Primary
-                            Layout.alignment: Qt.AlignVCenter
-                            onClicked: pairDialog.openFor(foundRow.modelData.id,
-                                                          foundRow.displayName)
-                        }
-                    }
+                        Kit.PcCard {
+                            id: foundSatCard
+                            width: foundFlow.width > 0
+                                   ? Math.min(Tokens.cardWidth, foundFlow.width)
+                                   : Tokens.cardWidth
+                            label: foundSatCell.label
+                            kindBadge: qsTr("Satellite")
+                            metaText: foundSatCell.ip
+                            statusToken: "ready"
+                            statusLabel: qsTr("Found")
+                            showSlotMeter: false
+                            primaryActionLabel: qsTr("Pair")
+                            primaryEmphasized: true
+                            secondaryActionLabel: ""
 
-                    Flow {
-                        Layout.fillWidth: true
-                        spacing: Tokens.s3
-
-                        Kit.LiveStat {
-                            text: foundRow.modelData.ip + " · " + foundRow.modelData.source
-                        }
-                        Kit.CapabilityChip {
-                            text: linkVocab.tierText(foundRow.modelData.tier)
-                            tone: linkVocab.tierTone(foundRow.modelData.tier)
-                        }
-                        Kit.CapabilityChip {
-                            text: qsTr("Found")
-                            tone: Kit.CapabilityChip.Neutral
+                            onOpenRequested: pairDialog.openFor(foundSatCell.satId, foundSatCell.label)
+                            onPrimaryActionRequested: pairDialog.openFor(foundSatCell.satId, foundSatCell.label)
                         }
                     }
                 }
-            }
-        }
 
-        // ---- MOONLIGHT HOSTS ------------------------------------------------
-        // The second connection path lives on its own page rather than as more
-        // rows here: a Moonlight host pairs differently and carries different
-        // capabilities, so one merged list would make "Pair" mean two things.
-        // This card is the labelled doorway to it.
-        Kit.RowButton {
-            Layout.fillWidth: true
-            Layout.topMargin: Tokens.s5
-            title: qsTr("Moonlight hosts")
-            subtitle: qsTr("Stream to a PC running Sunshine, Apollo or Wolf instead of a satellite.")
-            onClicked: if (page.shellApi) page.shellApi.pushDetail(
-                           Qt.resolvedUrl("MoonlightHostsPage.qml"),
-                           qsTr("Moonlight hosts"), {})
-        }
+                Repeater {
+                    model: discoveredMoonlightModel
 
-        // ---- REMEMBERED -----------------------------------------------------
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.topMargin: Tokens.s5
-            spacing: Tokens.s4
+                    delegate: Item {
+                        id: foundMoonCell
+                        width: foundMoonCard.width
+                        height: foundMoonCard.height
 
-            Kit.SectionHeader { glyph: "satellite"; label: qsTr("Paired") }
-            Item { Layout.fillWidth: true }
-            Kit.LiveStat { text: qsTr("%n paired", "", App.connectionCount) }
-        }
+                        required property string pcId
+                        required property string label
+                        required property string ip
+                        required property string linkState
+                        required property string moonlightSessionState
 
-        Kit.EmptyState {
-            visible: App.connectionCount === 0
-            glyph: "satellite-off"
-            title: qsTr("Nothing paired yet")
-            body: qsTr("Pair a satellite and Dish saves it here for next time.")
-            showAction: false
-            Layout.fillWidth: true
-            Layout.topMargin: Tokens.s5
-        }
+                        readonly property bool pairing: foundMoonCell.linkState === "pairing"
+                                                        || foundMoonCell.moonlightSessionState === "pairingPin"
 
-        // One card per remembered host. Content-sized and inert: the page's
-        // single scroller owns all overflow, and the model's scoped dataChanged
-        // keeps a ~1 Hz latency tick from resetting the view.
-        ListView {
-            id: hostList
-            visible: App.connectionCount > 0
-            Layout.fillWidth: true
-            Layout.preferredHeight: contentHeight
-            interactive: false
-            spacing: Tokens.s5
-            model: App.connectionModel
+                        Kit.PcCard {
+                            id: foundMoonCard
+                            width: foundFlow.width > 0
+                                   ? Math.min(Tokens.cardWidth, foundFlow.width)
+                                   : Tokens.cardWidth
+                            label: foundMoonCell.label
+                            kindBadge: qsTr("Moonlight")
+                            metaText: foundMoonCell.ip
+                            statusToken: foundMoonCell.pairing ? "connecting" : "ready"
+                            statusLabel: foundMoonCell.pairing ? qsTr("Pairing…") : qsTr("Found")
+                            showSlotMeter: false
+                            primaryActionLabel: foundMoonCell.pairing ? qsTr("Cancel") : qsTr("Pair")
+                            primaryEmphasized: !foundMoonCell.pairing
+                            secondaryActionLabel: qsTr("Open")
 
-            delegate: Kit.Card {
-                id: host
-                width: ListView.view ? ListView.view.width : implicitWidth
-
-                // ConnectionListModel roles, see docs/QML_CONTRACT.md.
-                required property string connectionId
-                required property string label
-                required property string ip
-                required property int udpPort
-                required property string linkState
-                required property string chip
-                required property string dotColor
-                required property string glyph
-                required property bool liveLink
-                required property string latencyText
-                required property int latencySamples
-                required property string tier
-                required property string compat
-                required property int maxControllers
-                required property int ownSlots
-                required property int otherSlots
-
-                readonly property bool needsPairing: chip === "needsPairing"
-                readonly property bool connecting: linkState === "connecting"
-                // Latency renders only while the link is genuinely live and has
-                // samples — never "~0 ms".
-                readonly property bool showLatency:
-                    latencySamples > 0 && (linkState === "connected" || chip === "unstable")
-                readonly property var carrying:
-                    page.carryingLines(connectionId, App.boundSlotCount)
-
-                Accessible.role: Accessible.ListItem
-                Accessible.name: qsTr("%1, %2").arg(host.label).arg(linkVocab.chipText(host.chip))
-                                 + " · " + linkVocab.tierText(host.tier)
-                                 + (host.showLatency ? " · " + host.latencyText : "")
-                                 + (linkVocab.compatText(host.compat).length > 0
-                                    ? " · " + linkVocab.compatText(host.compat) : "")
-
-                contentItem: ColumnLayout {
-                    spacing: Tokens.s5
-
-                    // ── Header row: glyph · dot · name · status chip + wrapping meta ──
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: Tokens.s3
-
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: Tokens.s4
-
-                            Kit.BrandGlyph {
-                                id: hostGlyph
-                                glyph: hostGlyph.glyphForToken(host.glyph)
-                                Layout.preferredWidth: Tokens.glyphSm
-                                Layout.preferredHeight: Tokens.glyphSm
-                                Layout.alignment: Qt.AlignVCenter
+                            onOpenRequested: {
+                                if (page.shellApi)
+                                    page.shellApi.openPcDetail(foundMoonCell.pcId, foundMoonCell.label);
                             }
-                            Kit.StatusDot {
-                                token: host.dotColor
-                                Layout.alignment: Qt.AlignVCenter
+                            onPrimaryActionRequested: {
+                                if (foundMoonCell.pairing)
+                                    App.cancelMoonlightPairing(foundMoonCell.pcId);
+                                else
+                                    moonlightPairDialog.openFor(foundMoonCell.pcId, foundMoonCell.label);
                             }
-                            Label {
-                                text: host.label
-                                color: Theme.onSurface
-                                font.pixelSize: Tokens.textBase
-                                font.weight: Font.DemiBold
-                                elide: Text.ElideRight
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 0
-                                Layout.alignment: Qt.AlignVCenter
-                            }
-                            Kit.CapabilityChip {
-                                text: linkVocab.chipText(host.chip)
-                                tone: linkVocab.chipTone(host.chip)
-                                Layout.alignment: Qt.AlignVCenter
-                            }
-                        }
-
-                        Flow {
-                            Layout.fillWidth: true
-                            spacing: Tokens.s3
-
-                            // The ONE "•" in the app: the contract-defined detail
-                            // composition. Everything else separates with "·".
-                            Kit.LiveStat {
-                                text: qsTr("%1 • UDP %2").arg(host.ip).arg(host.udpPort)
-                            }
-                            Kit.LiveStat {
-                                visible: host.showLatency
-                                live: true
-                                text: qsTr("%1 · last %2 pings")
-                                          .arg(host.latencyText).arg(host.latencySamples)
-                            }
-                            // The rank cue and, when the negotiation said so,
-                            // the protocol chip: soft for a satellite that still
-                            // works at an older version, red when a side must
-                            // update. Nothing for current or never-negotiated.
-                            Kit.CapabilityChip {
-                                text: linkVocab.tierText(host.tier)
-                                tone: linkVocab.tierTone(host.tier)
-                            }
-                            Kit.CapabilityChip {
-                                visible: text.length > 0
-                                text: linkVocab.compatText(host.compat)
-                                tone: linkVocab.compatTone(host.compat)
-                            }
-                        }
-                    }
-
-                    Kit.SlotMeter {
-                        Layout.fillWidth: true
-                        yours: host.ownSlots
-                        elsewhere: host.otherSlots
-                        capacity: host.maxControllers
-                    }
-
-                    // ── CARRYING: the read-only manifest, never a link ───────
-                    Kit.Card {
-                        filled: false
-                        dense: true
-                        Layout.fillWidth: true
-
-                        // Announced as one block: a screen reader should hear
-                        // what the host carries, not walk six unlabelled lines.
-                        Accessible.role: Accessible.StaticText
-                        Accessible.name: qsTr("Carrying") + ": "
-                                         + (host.carrying.length > 0
-                                            ? host.carrying.join(", ")
-                                            : qsTr("Nothing bound yet"))
-
-                        contentItem: ColumnLayout {
-                            spacing: Tokens.s2
-
-                            Kit.Eyebrow {
-                                mutedTone: true
-                                text: qsTr("Carrying")
-                            }
-                            Label {
-                                visible: host.carrying.length === 0
-                                text: qsTr("Nothing bound yet")
-                                color: Theme.mutedStrong
-                                font.pixelSize: Tokens.textDetail
-                            }
-                            Repeater {
-                                model: host.carrying
-                                delegate: Label {
-                                    id: manifestLine
-                                    required property int index
-                                    required property string modelData
-                                    text: manifestLine.modelData
-                                    color: manifestLine.index === 0 ? Theme.onSurface
-                                                                    : Theme.mutedStrong
-                                    font.pixelSize: Tokens.textDetail
-                                    elide: Text.ElideRight
-                                    Layout.fillWidth: true
-                                }
-                            }
-                        }
-                    }
-
-                    // ── Action row: Open detail + primary link control + ⋯ ───
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: Tokens.s4
-
-                        Kit.DishButton {
-                            text: qsTr("Open")
-                            variant: Kit.DishButton.Outline
-                            onClicked: if (page.shellApi) page.shellApi.openPcDetail(host.connectionId, host.label)
-                        }
-
-                        Item { Layout.fillWidth: true }
-
-                        Kit.DishButton {
-                            visible: host.liveLink
-                            text: qsTr("Disconnect")
-                            variant: Kit.DishButton.Outline
-                            onClicked: App.disconnectConnection(host.connectionId)
-                        }
-                        // Terminal until re-paired: the key was rejected, so
-                        // Reconnect would only fail again.
-                        Kit.DishButton {
-                            visible: !host.liveLink && host.needsPairing
-                            text: qsTr("Pair")
-                            variant: Kit.DishButton.Primary
-                            onClicked: pairDialog.openFor(host.connectionId, host.label)
-                        }
-                        Kit.DishButton {
-                            visible: !host.liveLink && !host.needsPairing
-                            text: host.connecting ? qsTr("Connecting…") : qsTr("Connect")
-                            variant: Kit.DishButton.Outline
-                            enabled: !host.connecting
-                            onClicked: App.reconnectConnection(host.connectionId)
-                        }
-                        // The destructive action sits behind the overflow so it
-                        // is never the mis-click next to Disconnect.
-                        Kit.DishButton {
-                            text: "⋯"
-                            variant: Kit.DishButton.Outline
-                            Accessible.name: qsTr("More actions for %1").arg(host.label)
-                            onClicked: {
-                                page.currentConnectionId = host.connectionId;
-                                page.currentLabel = host.label;
-                                hostMenu.popup();
+                            onSecondaryActionRequested: {
+                                if (page.shellApi)
+                                    page.shellApi.openPcDetail(foundMoonCell.pcId, foundMoonCell.label);
                             }
                         }
                     }
                 }
             }
         }
-
-        // ---- Non-visual join ------------------------------------------------
-        // The manifest needs the pads riding each host, which no connection role
-        // carries. This mirrors the slot model the Home page already renders
-        // rather than adding an App member.
-        Item {
-            visible: false
-
-            Repeater {
-                id: slotJoin
-                model: App.slotModel
-                delegate: Item {
-                    required property string name
-                    required property string boundConnectionId
-                    required property string emulateName
-                }
-            }
-        }
     }
 
-    // ---- Host overflow menu -------------------------------------------------
-    Menu {
-        id: hostMenu
-
-        background: Rectangle {
-            // A Menu takes its width from its BACKGROUND, not from its items:
-            // the style's default background carries implicitWidth 200, and
-            // replacing it with a bare Rectangle drops that to 0. The menu then
-            // opens, takes focus and draws nothing — indistinguishable from a
-            // dead button. Sized to the widest item so a longer translation is
-            // not clipped, with a floor so a one-word menu is not a sliver.
-            // Same fix ComboButton already carries.
-            implicitWidth: Math.max(Tokens.menuMinWidth,
-                                    forgetItem.implicitWidth
-                                    + hostMenu.leftPadding + hostMenu.rightPadding)
-            color: Theme.surface
-            border.width: 1
-            border.color: Theme.outline
-            radius: Tokens.radiusButton
-        }
-
-        MenuItem {
-            id: forgetItem
-            text: qsTr("Forget")
-
-            contentItem: Text {
-                text: forgetItem.text
-                font.pixelSize: Tokens.textSummary
-                color: Theme.error
-                verticalAlignment: Text.AlignVCenter
-            }
-            background: Rectangle {
-                color: forgetItem.highlighted ? Theme.primaryHover : "transparent"
-                radius: Tokens.radiusChip
-            }
-            onTriggered: page.confirmForget()
-        }
-    }
-
-    // ---- Forget confirm -----------------------------------------------------
-    // It names every pad it will drop; the pairing key goes with it.
-    Kit.ConfirmDialog {
-        id: forgetConfirm
-
-        property var pads: []
-
-        eyebrow: qsTr("Forget")
-        heading: qsTr("Forget %1?").arg(page.currentLabel)
-        bodyText: qsTr("Its pairing key is deleted — you’ll need the PIN again.")
-                  + (forgetConfirm.pads.length > 0
-                     ? "\n" + page.bindingsDroppedText(forgetConfirm.pads.length) : "")
-        bulletLines: forgetConfirm.pads
-        acceptText: qsTr("Forget")
-        rejectText: qsTr("Cancel")
-        destructiveAccept: true
-
-        onAccepted: {
-            App.forgetConnection(page.currentConnectionId);
-            forgetConfirm.close();
-        }
-    }
-
-    // ---- Telemetry footer ---------------------------------------------------
     footer: Item {
         implicitHeight: telemetryFlow.implicitHeight + Tokens.s8
 
@@ -612,7 +744,7 @@ Kit.Page {
             id: telemetryFlow
             x: Tokens.pagePadding
             y: Tokens.s0
-            width: Math.min(Tokens.contentMaxReading,
+            width: Math.min(Tokens.contentMaxGrid,
                             Math.max(0, (parent ? parent.width : 0) - 2 * Tokens.pagePadding))
             spacing: Tokens.s6
 
@@ -621,12 +753,11 @@ Kit.Page {
                       + qsTr("%n bindings", "", App.boundSlotCount)
             }
             Kit.LiveStat {
-                text: qsTr("%n paired", "", App.connectionCount)
+                text: qsTr("%n paired", "", page.pairedCount)
             }
         }
     }
 
-    // ---- Unified Custom connection dialog ------------------------------------
     CustomConnectionDialog {
         id: customConnectionDialog
         onMoonlightPairingRequested: function (hostId, hostName) {
@@ -634,58 +765,6 @@ Kit.Page {
         }
     }
 
-    // ---- PAIRING: the shared both-paths-at-once sheet ------------------------
-    // Path A (type the satellite's 4-digit PIN) is always live; Path B (our
-    // 4-digit clientPin) is sent automatically by openFor(). Same-module bare
-    // type — the wizard's destination step opens the same sheet.
     PairingDialog { id: pairDialog }
     MoonlightPairDialog { id: moonlightPairDialog }
-
-    // ---- Helpers (presentation only; wording owned by this page) ------------
-
-    function confirmForget() {
-        if (page.currentConnectionId.length === 0)
-            return;
-        forgetConfirm.pads = page.carryingPads(page.currentConnectionId);
-        forgetConfirm.open();
-    }
-
-    // "2 bindings ride on it and will be dropped:". %n so the verb agrees in
-    // languages that inflect it — English alternates rides/ride, and Bosnian
-    // needs a third form again at 2-4.
-    function bindingsDroppedText(n) {
-        return qsTr("%n bindings ride on it and will be dropped:", "", n);
-    }
-
-    // The pads riding `connectionId`, by name — what a Forget will drop.
-    function carryingPads(connectionId) {
-        var out = [];
-        if (connectionId.length === 0)
-            return out;
-        for (var i = 0; i < slotJoin.count; ++i) {
-            var entry = slotJoin.itemAt(i);
-            if (entry && entry.boundConnectionId === connectionId)
-                out.push(entry.name);
-        }
-        return out;
-    }
-
-    // The manifest lines: "<pad> — as <type>". The type is a property of the
-    // binding, so it prints here and never on the pad. `epoch` is read by the
-    // caller's binding so the join re-runs when the slot list moves (the mirror
-    // carries no NOTIFY of its own).
-    function carryingLines(connectionId, epoch) {
-        var out = [];
-        if (connectionId.length === 0)
-            return out;
-        for (var i = 0; i < slotJoin.count; ++i) {
-            var entry = slotJoin.itemAt(i);
-            if (!entry || entry.boundConnectionId !== connectionId)
-                continue;
-            out.push(entry.emulateName.length > 0
-                     ? qsTr("%1 — as %2").arg(entry.name).arg(entry.emulateName)
-                     : entry.name);
-        }
-        return out;
-    }
 }

@@ -699,18 +699,22 @@ void MoonlightManager::pairHost(const QString& id, const QString& pin) {
 
 void MoonlightManager::cancelPairing(const QString& id) {
     auto* session = sessions_.value(id, nullptr);
-    if (session == nullptr) {
+    if (session != nullptr) {
+        qCInfo(lcMoonlightManager) << "cancel pairing:" << id;
+        session->cancelPairing();
+    } else {
         qCDebug(lcMoonlightManager) << "cancel pairing:" << id << "carries no session";
-        return;
     }
-    qCInfo(lcMoonlightManager) << "cancel pairing:" << id;
-    session->cancelPairing();
     // The section renders from these, and a cancel is not a refusal: clearing both
     // drops it back to whatever the last probe said about this host.
-    auto& probe = probes_[id];
-    probe.pairingActive = false;
-    probe.pairingRefused = false;
-    emit hostsChanged();
+    const auto it = probes_.find(id);
+    if (session != nullptr ||
+        (it != probes_.end() && (it->pairingActive || it->pairingRefused))) {
+        auto& probe = probes_[id];
+        probe.pairingActive = false;
+        probe.pairingRefused = false;
+        emit hostsChanged();
+    }
 }
 
 void MoonlightManager::probeHost(const QString& id) {
@@ -810,7 +814,22 @@ void MoonlightManager::setHostDeviceType(const QString& id, int deviceType) {
 }
 
 void MoonlightManager::disconnectHost(const QString& id) {
-    if (auto* session = sessions_.value(id, nullptr)) {
+    auto* session = sessions_.value(id, nullptr);
+    const bool pairingActive =
+        probes_.value(id).pairingActive ||
+        (session != nullptr && session->phase() == moonlight::SessionPhase::Pairing);
+    if (pairingActive) {
+        cancelPairing(id);
+        if (session != nullptr) { session->quit(); }
+        return;
+    }
+    const auto probeIt = probes_.find(id);
+    if (probeIt != probes_.end() && (probeIt->appsInFlight || probeIt->trustInFlight)) {
+        probeIt->appsInFlight = false;
+        probeIt->trustInFlight = false;
+        emit hostsChanged();
+    }
+    if (session != nullptr) {
         qCInfo(lcMoonlightManager) << "disconnect:" << id;
         session->quit();
         return;

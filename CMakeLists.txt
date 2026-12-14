@@ -868,7 +868,6 @@ qt_add_qml_module(Dish
         src/qml/pages/HomePage.qml
         src/qml/pages/ControllersPage.qml
         src/qml/pages/ConnectionsPage.qml
-        src/qml/pages/MoonlightHostsPage.qml
         src/qml/pages/SettingsPage.qml
         # Detail pages pushed via Qt.resolvedUrl, so they must be listed in the
         # module or the resolved URL maps to no registered component.

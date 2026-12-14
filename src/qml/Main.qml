@@ -74,10 +74,14 @@ ApplicationWindow {
     }
 
     // Windows sends no broadcast a Quick app can bind to for the "animate
-    // controls inside windows" preference; re-sample whenever we regain focus.
+    // controls inside windows" preference; re-sample whenever we regain focus,
+    // and re-probe the Bluetooth radio so returning from ms-settings:bluetooth
+    // immediately updates Setup Wizard and Settings.
     onActiveChanged: {
-        if (root.active)
+        if (root.active) {
             Tokens.refreshSystemPreferences();
+            App.refreshBluetoothState();
+        }
     }
 
     // Closing is an intent, not a fact: a page holding an unsaved draft gets

@@ -1357,6 +1357,7 @@ void AppViewModel::applyMoonlightBinding(const QString& slotId, const QString& h
     applyPathTimer_->stop();
     applyBindTimer_->stop();
     applyTickTimer_->stop();
+    applyRollback_ = ApplyRollback{};
     apply_ = reducer::ApplyState{};
     emit applyChanged();
     emit applyFinished(refusal.isEmpty(), refusal, false);
@@ -2061,7 +2062,14 @@ QVariantMap AppViewModel::pcDetail(const QString& pcId) const {
     for (const auto& row : model_->moonlight()->hostRows()) {
         if (row.id != pcId) { continue; }
         const QString sessionToken = moonlightSessionState(pcId, QString());
-        const bool isLive = sessionToken == QLatin1String("live");
+        const bool isLive = sessionToken == QLatin1String("live") ||
+                            row.phaseToken == QLatin1String("streaming") ||
+                            row.phaseToken == QLatin1String("faltering");
+        const QString normalizedLinkState =
+            isLive ? QStringLiteral("connected")
+                   : (row.phaseToken == QLatin1String("launching")
+                          ? QStringLiteral("connecting")
+                          : row.phaseToken);
         const int own = model_->moonlight()->boundSlotCount(pcId);
         QVariantList boundList;
         for (const auto& s : model_->state().slotList) {
@@ -2080,7 +2088,7 @@ QVariantMap AppViewModel::pcDetail(const QString& pcId) const {
         m[QStringLiteral("label")] = row.name.isEmpty() ? row.ip : row.name;
         m[QStringLiteral("ip")] = row.ip;
         m[QStringLiteral("udpPort")] = 47989;
-        m[QStringLiteral("linkState")] = isLive ? QStringLiteral("connected") : row.phaseToken;
+        m[QStringLiteral("linkState")] = normalizedLinkState;
         m[QStringLiteral("liveLink")] = isLive;
         m[QStringLiteral("latencyText")] = QString();
         m[QStringLiteral("latencySamples")] = 0;
@@ -2460,7 +2468,7 @@ QVariantList AppViewModel::destinationCandidatesForSlot(const QString& slotId) c
                           : (row.paired && row.discovered ? QStringLiteral("success")
                                                           : QStringLiteral("muted")));
         m[QStringLiteral("glyph")] = QStringLiteral("moonlight");
-        m[QStringLiteral("linkState")] = isLive ? QStringLiteral("connected") : row.phaseToken;
+        m[QStringLiteral("linkState")] = normalizedLinkState;
         m[QStringLiteral("liveLink")] = isLive;
         m[QStringLiteral("latencyText")] = QString();
         m[QStringLiteral("latencySamples")] = 0;
@@ -2724,6 +2732,22 @@ void AppViewModel::applyBinding(const QString& slotId, const QString& connection
     applyMicOn_ = micOn;
     applySpeakerOn_ = speakerOn;
 
+    applyRollback_ = ApplyRollback{};
+    applyRollback_.priorSlotId = resolved;
+    applyRollback_.priorBoundConnectionId = model_->hub()->bindings().value(resolved);
+    const QString existingOnTarget = model_->hub()->boundSlotFor(connectionId);
+    if (!existingOnTarget.isEmpty() && existingOnTarget != resolved) {
+        applyRollback_.displacedSlotId = existingOnTarget;
+    }
+    applyRollback_.priorTypeOnInitialSlot =
+        model_->typeStore()->typeFor(connectionId.toStdString(), resolved.toStdString());
+    applyRollback_.priorMotionOn = motionEnabledFor(resolved);
+    applyRollback_.priorRumbleOn = rumbleEnabledFor(resolved);
+    applyRollback_.priorTouchpadMode =
+        model_->touchpadModeStore()->modeFor(connectionId.toStdString());
+    applyRollback_.priorMicOn = micEnabledFor(resolved);
+    applyRollback_.priorSpeakerOn = speakerEnabledFor(resolved);
+
     dispatchApply(reducer::apply_event::Start{needsPathSwitch, wantsDirect});
     applyTickTimer_->start();
     if (needsPathSwitch) {
@@ -2740,6 +2764,11 @@ void AppViewModel::beginApplyBind() {
         applyMoonlightBinding(applySlotId_, applyConnectionId_, applyType_);
         return;
     }
+    if (applySlotId_ != applyRollback_.priorSlotId) {
+        applyRollback_.priorTypeOnLiveSlot = model_->typeStore()->typeFor(
+            applyConnectionId_.toStdString(), applySlotId_.toStdString());
+    }
+    applyRollback_.bindStarted = true;
     // Every setting is written BEFORE the binding, because ConnectionHub::bind
     // resolves the type, the motion grant and the touchpad mode while it builds
     // the descriptor. One PUT then carries the whole draft; writing them after
@@ -2761,7 +2790,99 @@ void AppViewModel::beginApplyBind() {
     applyBindTimer_->start();
 }
 
-void AppViewModel::cancelApply() { dispatchApply(reducer::apply_event::Cancel{}); }
+void AppViewModel::rollbackHalfAppliedBinding(const ApplyRollback& rollback,
+                                              const QString& attemptedConnId,
+                                              const QString& activeSlotId, bool revertDirect,
+                                              const QString& slotToRevert) {
+    const auto restoreType = [this, &attemptedConnId](const QString& slotKey,
+                                                      const std::optional<int>& prior) {
+        if (slotKey.isEmpty() || attemptedConnId.isEmpty()) { return; }
+        if (prior.has_value()) {
+            model_->typeStore()->setType(attemptedConnId.toStdString(), slotKey.toStdString(),
+                                         *prior);
+        } else {
+            model_->typeStore()->clear(attemptedConnId.toStdString(), slotKey.toStdString());
+        }
+    };
+    const auto restoreSwitches = [this, &rollback](const QString& slotKey) {
+        if (slotKey.isEmpty()) { return; }
+        setMotionEnabled(slotKey, rollback.priorMotionOn);
+        setRumbleEnabled(slotKey, rollback.priorRumbleOn);
+        setMicEnabled(slotKey, rollback.priorMicOn);
+        setSpeakerEnabled(slotKey, rollback.priorSpeakerOn);
+    };
+
+    const bool rollBackSatelliteBind =
+        rollback.bindStarted && !activeSlotId.isEmpty() && !isMoonlightHost(attemptedConnId);
+
+    if (rollBackSatelliteBind) {
+        model_->hub()->unbind(activeSlotId);
+        if (!rollback.priorSlotId.isEmpty() && rollback.priorSlotId != activeSlotId) {
+            model_->hub()->unbind(rollback.priorSlotId);
+        }
+        restoreType(rollback.priorSlotId, rollback.priorTypeOnInitialSlot);
+        if (activeSlotId != rollback.priorSlotId) {
+            restoreType(activeSlotId, rollback.priorTypeOnLiveSlot);
+        }
+        if (!attemptedConnId.isEmpty()) {
+            if (rollback.priorTouchpadMode.has_value()) {
+                model_->touchpadModeStore()->setMode(attemptedConnId.toStdString(),
+                                                     *rollback.priorTouchpadMode);
+            } else {
+                model_->touchpadModeStore()->clearMode(attemptedConnId.toStdString());
+            }
+        }
+        restoreSwitches(activeSlotId);
+        if (!rollback.priorSlotId.isEmpty() && rollback.priorSlotId != activeSlotId) {
+            restoreSwitches(rollback.priorSlotId);
+        }
+    }
+
+    if (revertDirect && !slotToRevert.isEmpty()) {
+        setSlotPath(slotToRevert, QStringLiteral("standard"));
+    }
+
+    if (rollBackSatelliteBind) {
+        const QString live = resolveLiveSlotId(rollback.priorSlotId);
+        const QString restoreTarget = !live.isEmpty() ? live : activeSlotId;
+        restoreSwitches(restoreTarget);
+        if (!rollback.priorBoundConnectionId.isEmpty() && slotById(restoreTarget) != nullptr) {
+            model_->hub()->bind(restoreTarget, rollback.priorBoundConnectionId);
+        }
+        if (!rollback.displacedSlotId.isEmpty() && rollback.displacedSlotId != restoreTarget &&
+            !attemptedConnId.isEmpty()) {
+            const QString liveDisplaced = resolveLiveSlotId(rollback.displacedSlotId);
+            const QString displacedTarget =
+                !liveDisplaced.isEmpty() ? liveDisplaced : rollback.displacedSlotId;
+            if (slotById(displacedTarget) != nullptr) {
+                model_->hub()->bind(displacedTarget, attemptedConnId);
+            }
+        }
+    }
+}
+
+void AppViewModel::cancelApply() {
+    if (!reducer::applyInFlight(apply_)) { return; }
+    const bool revertDirect =
+        reducer::shouldRevertDirectOnCancel(apply_) && !applySlotId_.isEmpty();
+    const QString slotToRevert = applySlotId_;
+    const ApplyRollback rollback = applyRollback_;
+    const QString attemptedConnId = applyConnectionId_;
+    const QString activeSlotId = applySlotId_;
+    const reducer::ApplyState next = reducer::reduceApply(apply_, reducer::apply_event::Cancel{});
+    if (next.phase == apply_.phase) { return; }
+
+    applyPathTimer_->stop();
+    applyBindTimer_->stop();
+    applyTickTimer_->stop();
+    apply_ = next;
+    applyRollback_ = ApplyRollback{};
+
+    rollbackHalfAppliedBinding(rollback, attemptedConnId, activeSlotId, revertDirect, slotToRevert);
+
+    emit applyChanged();
+    emit applyFinished(false, QStringLiteral("cancelled"), apply_.directFellBack);
+}
 
 void AppViewModel::dispatchApply(const reducer::ApplyEvent& event) {
     const reducer::ApplyState before = apply_;
@@ -2783,6 +2904,7 @@ void AppViewModel::dispatchApply(const reducer::ApplyEvent& event) {
         applyPathTimer_->stop();
         applyBindTimer_->stop();
         applyTickTimer_->stop();
+        applyRollback_ = ApplyRollback{};
     }
 
     emit applyChanged();
