@@ -17,11 +17,16 @@
 
 #include <QEvent>
 #include <QGuiApplication>
+#include <QImage>
+#include <QPainter>
 #include <QQmlApplicationEngine>
 #include <QQmlExtensionPlugin>
+#include <QQuickImageProvider>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QRegularExpression>
 #include <QStyleHints>
+#include <QSvgRenderer>
 #include <QWindow>
 #if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
 #include <QAccessibilityHints>
@@ -35,6 +40,44 @@ Q_IMPORT_QML_PLUGIN(DishKitFacePlugin)
 namespace dish::qml {
 
 namespace {
+
+class BrandGlyphImageProvider final : public QQuickImageProvider {
+  public:
+    BrandGlyphImageProvider() : QQuickImageProvider(QQuickImageProvider::Image) {}
+
+    QImage requestImage(const QString& id, QSize* size, const QSize& requestedSize) override {
+        const qsizetype slash = id.indexOf(QLatin1Char('/'));
+        const QString asset = slash >= 0 ? id.left(slash) : id;
+        const QString hex = slash >= 0 ? id.mid(slash + 1) : QString();
+        static const QRegularExpression kSafeAsset(QStringLiteral("^[a-z0-9-]+$"));
+        if (!kSafeAsset.match(asset).hasMatch()) { return {}; }
+
+        QSvgRenderer renderer(QStringLiteral(":/brand/") + asset + QStringLiteral(".svg"));
+        if (!renderer.isValid()) { return {}; }
+
+        QSize target = requestedSize.isValid() && !requestedSize.isEmpty()
+                           ? requestedSize
+                           : renderer.defaultSize();
+        if (target.isEmpty()) { target = QSize(32, 32); }
+        if (size != nullptr) { *size = target; }
+
+        QImage img(target, QImage::Format_ARGB32_Premultiplied);
+        img.fill(Qt::transparent);
+        QPainter painter(&img);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+        renderer.render(&painter, QRectF(QPointF(0.0, 0.0), QSizeF(target)));
+        if (!hex.isEmpty()) {
+            const QColor tint(QStringLiteral("#") + hex);
+            if (tint.isValid()) {
+                painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+                painter.fillRect(img.rect(), tint);
+            }
+        }
+        painter.end();
+        return img;
+    }
+};
 
 void registerListModelTypes() {
     qmlRegisterUncreatableType<dish::qml::SlotListModel>(
@@ -191,6 +234,7 @@ int runQmlApp(dish::AppModel& model) {
     registerAppSingleton(appVm);
 
     QQmlApplicationEngine engine;
+    engine.addImageProvider(QStringLiteral("brand"), new BrandGlyphImageProvider);
     auto chromeHolder = std::make_shared<dish::chrome::FramelessWindowChrome*>(nullptr);
     wireWindowChrome(engine, bridges, chromeHolder);
     wireViewModelSinks(appVm, bridges, chromeHolder);

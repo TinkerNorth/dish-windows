@@ -20,6 +20,7 @@ import "../kit" as Kit
 Kit.Page {
     id: page
     title: qsTr("Diagnostics")
+    readonly property bool needsLiveTelemetry: true
 
     readonly property string headerTitle: qsTr("Diagnostics")
 
@@ -38,24 +39,135 @@ Kit.Page {
     readonly property int batteryFull: 3
     readonly property int batteryWired: 4
 
-    // The reads below are invokable calls, which are not binding dependencies, so
-    // these are bumped on every tick and state move that could change them.
+    // State/outcome changes update structural capabilities; 1 Hz telemetry updates
+    // live fact values in place without tearing down Repeater delegates.
     property int revision: 0
-    property int logRevision: 0
+    property int telemetryRevision: 0
+    property var hosts: []
+    property var events: []
+
+    ListModel { id: hostIdsModel }
+    ListModel { id: recentLogModel }
+
+    function syncHosts() {
+        const next = App.diagnosticsHosts();
+        page.hosts = next;
+        const alive = {};
+        for (let i = 0; i < next.length; ++i)
+            alive[String(next[i].id || "")] = true;
+        for (let r = hostIdsModel.count - 1; r >= 0; --r) {
+            if (!alive[hostIdsModel.get(r).hostId])
+                hostIdsModel.remove(r);
+        }
+        for (let i = 0; i < next.length; ++i) {
+            const id = String(next[i].id || "");
+            if (i < hostIdsModel.count && hostIdsModel.get(i).hostId === id)
+                continue;
+            let existing = -1;
+            for (let j = i + 1; j < hostIdsModel.count; ++j) {
+                if (hostIdsModel.get(j).hostId === id) {
+                    existing = j;
+                    break;
+                }
+            }
+            if (existing >= 0)
+                hostIdsModel.move(existing, i, 1);
+            else
+                hostIdsModel.insert(i, { hostId: id });
+        }
+        page.telemetryRevision += 1;
+    }
+
+    function refreshHostsInPlace() {
+        page.hosts = App.diagnosticsHosts();
+        page.telemetryRevision += 1;
+    }
+
+    function hostById(id) {
+        void page.telemetryRevision;
+        void page.revision;
+        for (let i = 0; i < page.hosts.length; ++i) {
+            if (String(page.hosts[i].id || "") === id)
+                return page.hosts[i];
+        }
+        return {
+            id: id, label: "", ip: "", udpPort: 0, dotColor: "muted", chip: "offline",
+            live: false, compat: "unknown", settledProtocol: 1, offeredProtocol: 1,
+            epoch: "unknown", hostEpoch: 0, appliedEpoch: 0, controllers: "unknown",
+            hostControllers: [], confirmedControllers: [], backend: "unknown",
+            activeControllers: -1, rttSamples: 0, rttP50Ms: 0, rttP99Ms: 0,
+            oneWayMs: 0, rttCapacity: 0, missedAcks: 0, mouseControl: false,
+            hostMic: false, hostSpeaker: false, hostHaptics: false
+        };
+    }
+
+    function syncFactModel(listModel, lines) {
+        const count = lines ? lines.length : 0;
+        while (listModel.count > count)
+            listModel.remove(listModel.count - 1);
+        for (let i = 0; i < count; ++i) {
+            const k = String(lines[i].key || "");
+            const v = String(lines[i].value || "");
+            if (i < listModel.count) {
+                const row = listModel.get(i);
+                if (row.key !== k)
+                    listModel.setProperty(i, "key", k);
+                if (row.value !== v)
+                    listModel.setProperty(i, "value", v);
+            } else {
+                listModel.append({ key: k, value: v });
+            }
+        }
+    }
+
+    function syncEvents() {
+        const all = App.diagnosticsLog();
+        page.events = all;
+        const recent = all.slice(-page.shownEvents).reverse();
+        while (recentLogModel.count > recent.length)
+            recentLogModel.remove(recentLogModel.count - 1);
+        for (let i = 0; i < recent.length; ++i) {
+            const text = page.eventLine(recent[i]);
+            if (i < recentLogModel.count) {
+                if (recentLogModel.get(i).lineText !== text)
+                    recentLogModel.setProperty(i, "lineText", text);
+            } else {
+                recentLogModel.append({ lineText: text });
+            }
+        }
+    }
 
     // The adapter can have been switched since the probe last ran.
-    Component.onCompleted: App.refreshBluetoothState()
+    Component.onCompleted: {
+        App.refreshBluetoothState();
+        page.syncHosts();
+        page.syncEvents();
+    }
 
     Connections {
         target: App
-        function onTelemetryChanged() { page.revision += 1; }
-        function onStateChanged() { page.revision += 1; }
-        function onDiagnosticsLogChanged() { page.logRevision += 1; }
-        function onTestOutcomesChanged() { page.revision += 1; }
+        function onTelemetryChanged() { page.telemetryRevision += 1; }
+        function onStateChanged() {
+            page.revision += 1;
+            page.syncHosts();
+        }
+        function onMoonlightHostsChanged() {
+            page.revision += 1;
+            page.syncHosts();
+        }
+        function onDiagnosticsLogChanged() { page.syncEvents(); }
+        function onTestOutcomesChanged() {
+            page.revision += 1;
+            page.syncHosts();
+        }
     }
 
-    readonly property var hosts: page.revision >= 0 ? App.diagnosticsHosts() : []
-    readonly property var events: page.logRevision >= 0 ? App.diagnosticsLog() : []
+    Connections {
+        target: App.connectionModel
+        function onCountChanged() { page.syncHosts(); }
+        function onDataChanged() { page.refreshHostsInPlace(); }
+    }
+
     readonly property var recentEvents: page.events.slice(-page.shownEvents).reverse()
 
     LinkVocabulary { id: linkWords }
@@ -550,6 +662,35 @@ Kit.Page {
         }
     }
 
+    Component {
+        id: factModelLine
+
+        RowLayout {
+            id: mline
+            required property string key
+            required property string value
+            Layout.fillWidth: true
+            spacing: Tokens.s6
+
+            Label {
+                Layout.preferredWidth: page.keyColumn
+                Layout.alignment: Qt.AlignTop
+                text: mline.key
+                color: Theme.muted
+                font.pixelSize: Tokens.textDetail
+                wrapMode: Text.WordWrap
+            }
+            Label {
+                Layout.fillWidth: true
+                text: mline.value
+                color: Theme.onSurface
+                font.family: Tokens.monoFamily
+                font.pixelSize: Tokens.textDetail
+                wrapMode: Text.WordWrap
+            }
+        }
+    }
+
     ColumnLayout {
         id: bodyColumn
         width: Math.min(Tokens.contentMaxReading, parent ? parent.width : Tokens.contentMaxReading)
@@ -574,14 +715,20 @@ Kit.Page {
             }
 
             Repeater {
-                model: page.hosts
+                model: hostIdsModel
 
                 delegate: Kit.Card {
                     id: hostCard
-                    required property var modelData
+                    required property string hostId
                     Layout.fillWidth: true
 
-                    readonly property var host: hostCard.modelData
+                    readonly property var host: page.hostById(hostCard.hostId)
+                    readonly property var hostLinesData: page.hostLines(hostCard.host)
+
+                    ListModel { id: hostLinesModel }
+
+                    onHostLinesDataChanged: page.syncFactModel(hostLinesModel, hostCard.hostLinesData)
+                    Component.onCompleted: page.syncFactModel(hostLinesModel, hostCard.hostLinesData)
 
                     contentItem: ColumnLayout {
                         spacing: Tokens.s3
@@ -606,8 +753,8 @@ Kit.Page {
                         }
 
                         Repeater {
-                            model: page.hostLines(hostCard.host)
-                            delegate: factLine
+                            model: hostLinesModel
+                            delegate: factModelLine
                         }
 
                         RowLayout {
@@ -691,9 +838,11 @@ Kit.Page {
                     required property bool pathSupported
                     required property string directFailure
 
-                    readonly property var binding: page.revision >= 0
+                    readonly property var stableBinding: page.revision >= 0
+                                                         ? App.bindingDiagnostics(pad.slotId) : ({})
+                    readonly property var binding: page.telemetryRevision >= 0 && page.revision >= 0
                                                    ? App.bindingDiagnostics(pad.slotId) : ({})
-                    readonly property var record: page.revision >= 0
+                    readonly property var record: page.telemetryRevision >= 0 && page.revision >= 0
                                                   ? App.controllerRecordFacts(pad.slotId) : ({})
                     readonly property bool bound: pad.binding.bound === true
 
@@ -702,18 +851,30 @@ Kit.Page {
                     BindingDraft {
                         id: explainer
                         slotId: pad.slotId
-                        hostId: pad.bound ? pad.binding.hostId : ""
-                        hostKind: pad.bound ? pad.binding.hostKind : "satellite"
+                        hostId: pad.bound ? pad.stableBinding.hostId : ""
+                        hostKind: pad.bound ? pad.stableBinding.hostKind : "satellite"
                         desiredPath: pad.desiredPath === "direct" ? "direct" : "standard"
-                        touchpadMode: pad.bound ? pad.binding.touchpadPick : 0
+                        touchpadMode: pad.bound ? pad.stableBinding.touchpadPick : 0
                         padName: pad.name
-                        hostName: pad.bound ? pad.binding.hostLabel : ""
-                        typeName: pad.bound ? page.typeNameOf(pad.binding) : ""
+                        hostName: pad.bound ? pad.stableBinding.hostLabel : ""
+                        typeName: pad.bound ? page.typeNameOf(pad.stableBinding) : ""
                         padClaimable: pad.pathSupported && !pad.bluetooth
                     }
 
-                    readonly property var capabilityRows: pad.bound
-                        ? explainer.annotate(pad.binding.capabilities, true) : []
+                    readonly property var capabilityRows: pad.stableBinding.bound === true
+                        ? explainer.annotate(pad.stableBinding.capabilities, true) : []
+                    readonly property var padLinesData: page.padLines(pad)
+                    readonly property var recordLinesData: page.recordLines(pad, pad.record)
+
+                    ListModel { id: padLinesModel }
+                    ListModel { id: recordLinesModel }
+
+                    onPadLinesDataChanged: page.syncFactModel(padLinesModel, pad.padLinesData)
+                    onRecordLinesDataChanged: page.syncFactModel(recordLinesModel, pad.recordLinesData)
+                    Component.onCompleted: {
+                        page.syncFactModel(padLinesModel, pad.padLinesData);
+                        page.syncFactModel(recordLinesModel, pad.recordLinesData);
+                    }
 
                     Accessible.role: Accessible.ListItem
                     Accessible.name: pad.name
@@ -756,13 +917,13 @@ Kit.Page {
                         }
 
                         Repeater {
-                            model: page.padLines(pad)
-                            delegate: factLine
+                            model: padLinesModel
+                            delegate: factModelLine
                         }
 
                         Repeater {
-                            model: page.recordLines(pad, pad.record)
-                            delegate: factLine
+                            model: recordLinesModel
+                            delegate: factModelLine
                         }
 
                         Repeater {
@@ -923,13 +1084,13 @@ Kit.Page {
                     }
 
                     Repeater {
-                        model: page.recentEvents
+                        model: recentLogModel
 
                         delegate: Label {
                             id: eventRow
-                            required property var modelData
+                            required property string lineText
                             Layout.fillWidth: true
-                            text: page.eventLine(eventRow.modelData)
+                            text: eventRow.lineText
                             color: Theme.onSurface
                             font.family: Tokens.monoFamily
                             font.pixelSize: Tokens.textDetail

@@ -23,9 +23,13 @@ namespace {
 struct RowSpy {
     int inserts = 0;
     int removes = 0;
+    int moves = 0;
     int changes = 0;
     int firstRow = -1;
     int lastRow = -1;
+    int changedTop = -1;
+    int changedBottom = -1;
+    QList<int> lastRoles;
 
     explicit RowSpy(QAbstractItemModel* model) {
         QObject::connect(model, &QAbstractItemModel::rowsInserted,
@@ -40,9 +44,16 @@ struct RowSpy {
                              firstRow = first;
                              lastRow = last;
                          });
-        QObject::connect(
-            model, &QAbstractItemModel::dataChanged,
-            [this](const QModelIndex&, const QModelIndex&, const QList<int>&) { ++changes; });
+        QObject::connect(model, &QAbstractItemModel::rowsMoved,
+                         [this](const QModelIndex&, int, int, const QModelIndex&, int) { ++moves; });
+        QObject::connect(model, &QAbstractItemModel::dataChanged,
+                         [this](const QModelIndex& topLeft, const QModelIndex& bottomRight,
+                                const QList<int>& roles) {
+                             ++changes;
+                             changedTop = topLeft.row();
+                             changedBottom = bottomRight.row();
+                             lastRoles = roles;
+                         });
     }
 };
 
@@ -526,4 +537,83 @@ TEST_CASE("SlotListModel: usbId names the pad's USB identity, or nothing", "[slo
 
     REQUIRE(roleOf(model, 0, SlotListModel::UsbIdRole).toString() == QStringLiteral("054c:0ce6"));
     REQUIRE(roleOf(model, 1, SlotListModel::UsbIdRole).toString().isEmpty());
+}
+
+TEST_CASE("SlotListModel: identical setState and setConnectionRows emit zero dataChanged",
+          "[slotmodel][signals]") {
+    SlotListModel model;
+    auto a = richSlot();
+    a.id = QStringLiteral("slot-0");
+    auto b = plainSlot(QStringLiteral("slot-1"));
+    b.boundConnectionId = QStringLiteral("conn-2");
+    model.setState({a, b});
+    model.setConnectionRows({connectedRow("conn-1"), connectedRow("conn-2")});
+
+    RowSpy spy(&model);
+    model.setState({a, b});
+    model.setConnectionRows({connectedRow("conn-1"), connectedRow("conn-2")});
+    REQUIRE(spy.changes == 0);
+}
+
+TEST_CASE("SlotListModel: scoped diff emits dataChanged only for changed rows and roles",
+          "[slotmodel][signals]") {
+    SlotListModel model;
+    auto a = richSlot();
+    a.id = QStringLiteral("slot-0");
+    auto b = richSlot();
+    b.id = QStringLiteral("slot-1");
+    b.boundConnectionId = QStringLiteral("conn-2");
+    auto c = plainSlot(QStringLiteral("slot-2"));
+    model.setState({a, b, c});
+    model.setConnectionRows({connectedRow("conn-1"), connectedRow("conn-2")});
+
+    RowSpy spy(&model);
+    auto bMoved = b;
+    bMoved.liveRates.gamepadHz = 250;
+    model.setState({a, bMoved, c});
+    REQUIRE(spy.changes == 1);
+    CHECK(spy.changedTop == 1);
+    CHECK(spy.changedBottom == 1);
+    CHECK(spy.lastRoles.contains(SlotListModel::GamepadHzRole));
+    CHECK(!spy.lastRoles.contains(SlotListModel::NameRole));
+
+    auto conn1 = connectedRow("conn-1");
+    auto conn2 = connectedRow("conn-2");
+    conn2.latencyOneWayMs = 4.2;
+    model.setConnectionRows({conn1, conn2});
+    REQUIRE(spy.changes == 2);
+    CHECK(spy.changedTop == 1);
+    CHECK(spy.changedBottom == 1);
+    CHECK(spy.lastRoles == QList<int>{SlotListModel::SatLatencyTextRole,
+                                      SlotListModel::SatLatencySamplesRole});
+}
+
+TEST_CASE("SlotListModel: removing a non-tail slot emits exact rowsRemoved without morphing survivors",
+          "[slotmodel][signals]") {
+    SlotListModel model;
+    auto a = plainSlot(QStringLiteral("pad-a"));
+    auto b = richSlot();
+    auto c = plainSlot(QStringLiteral("pad-c"));
+    model.setState({a, b, c});
+
+    RowSpy spy(&model);
+    model.setState({b, c});
+    REQUIRE(spy.removes == 1);
+    CHECK(spy.firstRow == 0);
+    CHECK(spy.lastRow == 0);
+    CHECK(spy.inserts == 0);
+    CHECK(spy.moves == 0);
+    CHECK(spy.changes == 0);
+    REQUIRE(model.rowCount() == 2);
+    CHECK(roleOf(model, 0, SlotListModel::IdRole).toString() == b.id);
+    CHECK(roleOf(model, 1, SlotListModel::IdRole).toString() == c.id);
+
+    // Reordering surviving rows emits rowsMoved rather than tearing down delegates.
+    model.setState({c, b});
+    CHECK(spy.moves == 1);
+    CHECK(spy.inserts == 0);
+    CHECK(spy.removes == 1);
+    CHECK(spy.changes == 0);
+    CHECK(roleOf(model, 0, SlotListModel::IdRole).toString() == c.id);
+    CHECK(roleOf(model, 1, SlotListModel::IdRole).toString() == b.id);
 }

@@ -19,6 +19,7 @@ import Dish.Chrome
 Kit.Page {
     id: page
     title: qsTr("Controllers")
+    readonly property bool needsLiveTelemetry: true
 
     // Rendered by AppShell, not by this body; the page owns only the wording.
     readonly property string headerTitle: qsTr("Controllers")
@@ -50,7 +51,7 @@ Kit.Page {
             width: parent.width
             glyph: "dish-off"
             title: qsTr("No controllers connected")
-            body: qsTr("Plug in an Xbox, PlayStation, or generic pad over USB or Bluetooth — Windows detects it and Dish lists it here automatically.")
+            body: qsTr("Plug in an Xbox, PlayStation, or generic pad over USB or Bluetooth. Windows detects it and Dish lists it here automatically.")
             actionText: qsTr("Open Connections")
             showAction: true
             // Destination 2 is Connections (AppShell rail order).
@@ -503,19 +504,19 @@ Kit.Page {
             return qsTr("Unplug and replug the controller to finish switching.");
         }
         if (phase === "restoreStuck") {
-            return qsTr("Standard mode isn’t responding — switch to Direct, retry, or replug.");
+            return qsTr("Standard mode isn’t responding. Switch to Direct, retry, or replug.");
         }
         if (failure === "permissionDenied") {
-            return qsTr("Direct access denied — another app owns this device.");
+            return qsTr("Direct access denied. Another app owns this device.");
         }
         if (failure === "busy") {
-            return qsTr("Direct claim is busy — another app or driver holds the device.");
+            return qsTr("Direct claim is busy. Another app or driver holds the device.");
         }
         if (failure === "initFailed") {
             return qsTr("Direct read nothing it could use from the controller, so it stays on Standard.");
         }
         if (failure === "dropped") {
-            return qsTr("The device dropped during the claim — a replug is needed.");
+            return qsTr("The device dropped during the claim. A replug is needed.");
         }
         return "";
     }

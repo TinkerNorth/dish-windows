@@ -8,6 +8,7 @@
 
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Effects
 import QtQuick.Layouts
 import Dish.Chrome
 import "kit" as Kit
@@ -43,6 +44,13 @@ Popup {
         color: Theme.surface
         border.width: Theme.bandBorderWidth
         border.color: Theme.contrastThemeActive ? Theme.onSurface : Theme.outlineStrong
+        layer.enabled: !Theme.contrastThemeActive
+        layer.effect: MultiEffect {
+            shadowEnabled: true
+            shadowBlur: Theme.contrastThemeActive ? 0.0 : Math.min(1.0, Theme.shadowOverlayBlur / 64.0)
+            shadowVerticalOffset: Theme.shadowOverlayY
+            shadowColor: Theme.shadowOverlayColor
+        }
     }
 
     contentItem: ColumnLayout {

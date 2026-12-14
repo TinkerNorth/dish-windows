@@ -113,6 +113,14 @@ Face.ControlFace {
                     }
                 }
             }
+
+            Text {
+                text: "›"
+                font.pixelSize: Tokens.textHeading
+                color: card.enabled ? Theme.muted : Theme.disabledFg
+                Layout.alignment: Qt.AlignVCenter
+                Accessible.ignored: true
+            }
         }
 
         // Status row

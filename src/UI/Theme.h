@@ -31,6 +31,7 @@ struct ThemePalette {
     QRgb background;
     QRgb surface;
     QRgb surfaceDim;
+    QRgb surfaceFloating;
     QRgb controlFill;
     QRgb primary;
     QRgb primaryDark;
@@ -86,6 +87,7 @@ struct Theme {
     static QRgb background;
     static QRgb surface;
     static QRgb surfaceDim;
+    static QRgb surfaceFloating;
     static QRgb controlFill;
     static QRgb primary;
     static QRgb primaryDark;

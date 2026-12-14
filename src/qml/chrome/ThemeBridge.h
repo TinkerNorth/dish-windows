@@ -22,6 +22,7 @@ class ThemeBridge : public QObject {
     Q_PROPERTY(QColor background READ background NOTIFY paletteChanged)
     Q_PROPERTY(QColor surface READ surface NOTIFY paletteChanged)
     Q_PROPERTY(QColor surfaceDim READ surfaceDim NOTIFY paletteChanged)
+    Q_PROPERTY(QColor surfaceFloating READ surfaceFloating NOTIFY paletteChanged)
     Q_PROPERTY(QColor controlFill READ controlFill NOTIFY paletteChanged)
     Q_PROPERTY(QColor primary READ primary NOTIFY paletteChanged)
     Q_PROPERTY(QColor primaryDark READ primaryDark NOTIFY paletteChanged)
@@ -40,6 +41,7 @@ class ThemeBridge : public QObject {
     Q_PROPERTY(QColor warning READ warning NOTIFY paletteChanged)
     Q_PROPERTY(QColor warningFill READ warningFill NOTIFY paletteChanged)
     Q_PROPERTY(QColor glyph READ glyph NOTIFY paletteChanged)
+    Q_PROPERTY(bool glyphTinted READ glyphTinted NOTIFY paletteChanged)
     Q_PROPERTY(QColor disabledFg READ disabledFg NOTIFY paletteChanged)
     Q_PROPERTY(QColor disabledFill READ disabledFill NOTIFY paletteChanged)
     Q_PROPERTY(QColor mutedStrong READ mutedStrong NOTIFY paletteChanged)
@@ -80,6 +82,7 @@ class ThemeBridge : public QObject {
     QColor background() const;
     QColor surface() const;
     QColor surfaceDim() const;
+    QColor surfaceFloating() const;
     QColor controlFill() const;
     QColor primary() const;
     QColor primaryDark() const;
@@ -98,6 +101,7 @@ class ThemeBridge : public QObject {
     QColor warning() const;
     QColor warningFill() const;
     QColor glyph() const;
+    bool glyphTinted() const;
     QColor disabledFg() const;
     QColor disabledFill() const;
     QColor mutedStrong() const;

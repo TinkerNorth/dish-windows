@@ -15,6 +15,7 @@
 #include "core/input/StickHealth.h"
 #include "core/reducer/DiagnosticsLog.h"
 #include "core/reducer/ReversePairing.h"
+#include "core/reducer/SlotIdentity.h"
 #include "core/reducer/UpdateMachine.h"
 #include "qml/ConnectionListModel.h"
 #include "qml/SlotListModel.h"
@@ -286,6 +287,7 @@ class AppViewModel : public QObject {
     // The tray item is derived from this, and the shell is the only thing that
     // knows it.
     Q_INVOKABLE void setWindowVisible(bool visible);
+    Q_INVOKABLE void setTelemetryActive(bool active);
     QString appVersion() const;
     int satellitePinDigits() const { return reducer::kSatellitePinDigits; }
     bool onboardingNeeded() const;
@@ -588,6 +590,14 @@ class AppViewModel : public QObject {
     // the framework slot id for a synthetic twin, so the id the wizard opened
     // with can already be stale. "" when the pad is genuinely gone.
     Q_INVOKABLE QString resolveSlotIdForBind(const QString& slotId) const;
+    // Resolves any live or twin-swapped slot id (including unbindable or
+    // non-Direct slots) across Standard <-> Direct transitions. "" when gone.
+    Q_INVOKABLE QString resolveLiveSlotId(const QString& slotId) const;
+    // Unified Satellite + Moonlight destination options for ControllerPage.
+    Q_INVOKABLE QVariantList destinationCandidatesForSlot(const QString& slotId) const;
+    // D-82 smart pre-selection: auto-picks the sole paired ready PC (if any) +
+    // its Last used / recommended Emulate as type when the controller is unbound.
+    Q_INVOKABLE QVariantMap smartPreselectionForSlot(const QString& slotId) const;
     // Whether the raw-HID fast lane knows this model's report layout. Always
     // false over Bluetooth.
     Q_INVOKABLE bool isVerifiedModel(const QString& slotId) const;
@@ -876,6 +886,9 @@ class AppViewModel : public QObject {
     SlotListModel slotModel_;
     ConnectionListModel connectionModel_;
     QTimer* telemetryTimer_;
+    bool windowVisible_ = true;
+    bool telemetryActive_ = false;
+    void updateTelemetryTimerState();
 
     QString statusText_;
     QString summaryText_;
@@ -916,6 +929,15 @@ class AppViewModel : public QObject {
     // every binding read.
     bool bluetoothPresent_ = false;
     bool bluetoothEnabled_ = false;
+
+    std::vector<reducer::SlotIdentityEntry> buildSlotIdentities() const;
+    std::optional<reducer::SlotIdentityEntry> resolveKnownSlotTarget(const QString& slotId) const;
+    QString resolveLiveSlotIdInternal(const QString& slotId, bool requireBindable,
+                                      bool preferDirectTwin) const;
+    void syncKnownSlotIdentities();
+    std::map<std::string, reducer::SlotIdentityEntry> lastKnownSlotIdentities_;
+    std::vector<std::string> prevLiveSlotIds_;
+    std::map<std::string, std::string> retiredTwinRedirect_;
 
     // ── Apply sequencer state ────────────────────────────────────────────────
     // The run's parameters are held so the Connection step can hand off to the

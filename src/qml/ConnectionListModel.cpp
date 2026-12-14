@@ -5,7 +5,11 @@
 
 #include "core/reducer/ConnectionRows.h"
 #include "core/reducer/LatencyWindow.h"
+#include "qml/ModelListDiff.h"
 #include "qml/RenderTokens.h"
+
+#include <algorithm>
+#include <optional>
 
 namespace dish::qml {
 
@@ -18,6 +22,60 @@ using tokens::dotToken;
 using tokens::glyphToken;
 using tokens::linkStateToken;
 using tokens::tierToken;
+
+QList<int> changedConnectionRoles(const composer::ConnectionRow& a,
+                                  const composer::ConnectionRow& b) {
+    QList<int> roles;
+    if (a.id != b.id) { roles.push_back(ConnectionListModel::IdRole); }
+    if (a.label != b.label) { roles.push_back(ConnectionListModel::LabelRole); }
+    if (a.ip != b.ip) { roles.push_back(ConnectionListModel::IpRole); }
+    if (a.udpPort != b.udpPort) { roles.push_back(ConnectionListModel::UdpPortRole); }
+    if (a.live != b.live) {
+        roles.push_back(ConnectionListModel::LinkStateRole);
+        roles.push_back(ConnectionListModel::LiveLinkRole);
+    }
+    if (a.chip != b.chip) { roles.push_back(ConnectionListModel::ChipRole); }
+    if (a.dotColor != b.dotColor) { roles.push_back(ConnectionListModel::DotColorRole); }
+    if (a.glyph != b.glyph) { roles.push_back(ConnectionListModel::GlyphRole); }
+    if (a.boundSlotId != b.boundSlotId) {
+        roles.push_back(ConnectionListModel::BoundSlotIdRole);
+    }
+    if (a.latencySamples != b.latencySamples ||
+        (b.latencySamples > 0 && a.latencyOneWayMs != b.latencyOneWayMs)) {
+        roles.push_back(ConnectionListModel::LatencyTextRole);
+        roles.push_back(ConnectionListModel::LatencySamplesRole);
+    }
+    if (a.tier != b.tier) { roles.push_back(ConnectionListModel::TierRole); }
+    if (a.compat != b.compat) { roles.push_back(ConnectionListModel::CompatRole); }
+    if (a.maxControllers != b.maxControllers) {
+        roles.push_back(ConnectionListModel::MaxControllersRole);
+    }
+    if (a.ownSlots != b.ownSlots) { roles.push_back(ConnectionListModel::OwnSlotsRole); }
+    if (a.otherSlots != b.otherSlots) { roles.push_back(ConnectionListModel::OtherSlotsRole); }
+    if (a.settledProtocol != b.settledProtocol) {
+        roles.push_back(ConnectionListModel::SettledProtocolRole);
+    }
+    if (a.mouseControlStatus != b.mouseControlStatus) {
+        roles.push_back(ConnectionListModel::MouseControlStatusRole);
+    }
+    if (a.pointerRefused != b.pointerRefused) {
+        roles.push_back(ConnectionListModel::PointerRefusedRole);
+    }
+    if (a.serverBusy != b.serverBusy) { roles.push_back(ConnectionListModel::ServerBusyRole); }
+    if (a.backendAvailable != b.backendAvailable) {
+        roles.push_back(ConnectionListModel::BackendAvailableRole);
+    }
+    if (a.lastCloseReason != b.lastCloseReason) {
+        roles.push_back(ConnectionListModel::LastCloseReasonRole);
+    }
+    if (a.serverVersion != b.serverVersion) {
+        roles.push_back(ConnectionListModel::ServerVersionRole);
+    }
+    if (a.backendName != b.backendName) {
+        roles.push_back(ConnectionListModel::BackendNameRole);
+    }
+    return roles;
+}
 
 } // namespace
 
@@ -125,25 +183,35 @@ QHash<int, QByteArray> ConnectionListModel::roleNames() const {
 }
 
 void ConnectionListModel::setRows(const std::vector<composer::ConnectionRow>& rows) {
-    const int oldCount = static_cast<int>(rows_.size());
-    const int newCount = static_cast<int>(rows.size());
+    const bool countMoved = detail::syncListById(
+        rows_, rows, [](const composer::ConnectionRow& r) { return r.id; },
+        [](const composer::ConnectionRow& a,
+           const composer::ConnectionRow& b) -> std::optional<QList<int>> {
+            if (a == b) { return std::nullopt; }
+            const QList<int> roles = changedConnectionRoles(a, b);
+            if (roles.isEmpty()) { return std::nullopt; }
+            return roles;
+        },
+        [this](int first, int last) {
+            beginRemoveRows({}, first, last);
+            rows_.erase(rows_.begin() + first, rows_.begin() + last + 1);
+            endRemoveRows();
+        },
+        [this](int from, int to) {
+            beginMoveRows({}, from, from, {}, to);
+            std::rotate(rows_.begin() + to, rows_.begin() + from, rows_.begin() + from + 1);
+            endMoveRows();
+        },
+        [this, &rows](int first, int last) {
+            beginInsertRows({}, first, last);
+            rows_.insert(rows_.begin() + first, rows.begin() + first, rows.begin() + last + 1);
+            endInsertRows();
+        },
+        [this](int first, int last, const QList<int>& roles) {
+            emit dataChanged(index(first), index(last), roles);
+        });
 
-    if (newCount > oldCount) {
-        beginInsertRows({}, oldCount, newCount - 1);
-        rows_ = rows;
-        endInsertRows();
-    } else if (newCount < oldCount) {
-        beginRemoveRows({}, newCount, oldCount - 1);
-        rows_ = rows;
-        endRemoveRows();
-    } else {
-        rows_ = rows;
-    }
-
-    const int common = newCount < oldCount ? newCount : oldCount;
-    if (common > 0) { emit dataChanged(index(0), index(common - 1)); }
-
-    if (oldCount != newCount) { emit countChanged(); }
+    if (countMoved) { emit countChanged(); }
 }
 
 } // namespace dish::qml

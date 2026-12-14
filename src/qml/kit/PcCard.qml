@@ -95,6 +95,14 @@ Face.ControlFace {
                 elide: Text.ElideRight
                 Layout.maximumWidth: Math.max(Tokens.s24 * 2, Math.floor(card.availableWidth * 0.5))
             }
+
+            Text {
+                text: "›"
+                font.pixelSize: Tokens.textHeading
+                color: Theme.muted
+                Layout.alignment: Qt.AlignVCenter
+                Accessible.ignored: true
+            }
         }
 
         // Status line

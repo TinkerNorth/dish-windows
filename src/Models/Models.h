@@ -405,6 +405,8 @@ struct ControllerCapabilities {
     // poll (or the first Direct report) completes.
     std::uint8_t batteryLevel = 0xFF;
     std::uint8_t batteryStatus = 0;
+
+    bool operator==(const ControllerCapabilities&) const = default;
 };
 
 struct ConnectionSummary {
@@ -413,6 +415,8 @@ struct ConnectionSummary {
     QString detail;
     LinkState live = LinkState::Saved;
     std::optional<QString> boundSlotId;
+
+    bool operator==(const ConnectionSummary&) const = default;
 };
 
 // The live-stats numbers the slot card shows. `*Hz` are the current quantized
@@ -504,6 +508,8 @@ struct ControllerSlot {
     // did not decide.
     bool micArmed = false;
     bool micMuted = false;
+
+    bool operator==(const ControllerSlot&) const = default;
 };
 
 struct RememberedWifi {

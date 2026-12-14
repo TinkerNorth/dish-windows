@@ -122,6 +122,7 @@ set(DISH_TEST_SOURCES
     test_resend_pacer.cpp
     test_late_slot_converge.cpp
     test_binding_presence.cpp
+    test_slot_identity.cpp
     test_pad_identity_seed.cpp
     test_connections_composer.cpp
     test_connection_coordinator.cpp

@@ -92,10 +92,6 @@
         <translation>Controller</translation>
     </message>
     <message>
-        <source>Configure binding</source>
-        <translation>Configure binding</translation>
-    </message>
-    <message>
         <source>%1 · display awake</source>
         <translation>%1 · display awake</translation>
     </message>
@@ -256,8 +252,8 @@
         <translation>Waiting on a destination.</translation>
     </message>
     <message>
-        <source>Couldn’t read the catalog from %1 — retry to resolve it.</source>
-        <translation>Couldn’t read the catalog from %1 — retry to resolve it.</translation>
+        <source>Couldn’t read the catalog from %1. Retry to resolve it.</source>
+        <translation>Couldn’t read the catalog from %1. Retry to resolve it.</translation>
     </message>
     <message>
         <source>Resolving from %1’s catalog…</source>
@@ -296,8 +292,8 @@
         <translation>%1 doesn’t advertise %2.</translation>
     </message>
     <message>
-        <source>Direct mode can’t drive it — switch the connection to Standard.</source>
-        <translation>Direct mode can’t drive it — switch the connection to Standard.</translation>
+        <source>Direct mode can’t drive it. Switch the connection to Standard.</source>
+        <translation>Direct mode can’t drive it. Switch the connection to Standard.</translation>
     </message>
     <message>
         <source>Adaptive triggers</source>
@@ -316,8 +312,8 @@
         <translation>player LEDs</translation>
     </message>
     <message>
-        <source>Standard mode can’t drive it — switch the connection to Direct.</source>
-        <translation>Standard mode can’t drive it — switch the connection to Direct.</translation>
+        <source>Standard mode can’t drive it. Switch the connection to Direct.</source>
+        <translation>Standard mode can’t drive it. Switch the connection to Direct.</translation>
     </message>
     <message>
         <source>Microphone</source>
@@ -374,144 +370,6 @@
     <message>
         <source>Turned off globally in Settings.</source>
         <translation>Turned off globally in Settings.</translation>
-    </message>
-</context>
-<context>
-    <name>BindingEditorPage</name>
-    <message>
-        <source>Configure binding</source>
-        <translation>Configure binding</translation>
-    </message>
-    <message>
-        <source>Automatic</source>
-        <translation>Automatic</translation>
-    </message>
-    <message>
-        <source>Xbox</source>
-        <translation>Xbox</translation>
-    </message>
-    <message>
-        <source>PlayStation</source>
-        <translation>PlayStation</translation>
-    </message>
-    <message>
-        <source>Nintendo</source>
-        <translation>Nintendo</translation>
-    </message>
-    <message>
-        <source>Bound to %1 (fell back to Standard path).</source>
-        <translation>Bound to %1 (fell back to Standard path).</translation>
-    </message>
-    <message>
-        <source>Bound to %1.</source>
-        <translation>Bound to %1.</translation>
-    </message>
-    <message>
-        <source>Could not reach %1</source>
-        <translation>Could not reach %1</translation>
-    </message>
-    <message>
-        <source>Check that the PC is awake and reachable on your network, then try again.</source>
-        <translation>Check that the PC is awake and reachable on your network, then try again.</translation>
-    </message>
-    <message>
-        <source>Controller disconnected</source>
-        <translation>Controller disconnected</translation>
-    </message>
-    <message>
-        <source>Reconnect the controller and try applying again.</source>
-        <translation>Reconnect the controller and try applying again.</translation>
-    </message>
-    <message>
-        <source>No free controller slots on %1</source>
-        <translation>No free controller slots on %1</translation>
-    </message>
-    <message>
-        <source>Unbind another controller on that PC first.</source>
-        <translation>Unbind another controller on that PC first.</translation>
-    </message>
-    <message>
-        <source>The PC refused this binding</source>
-        <translation>The PC refused this binding</translation>
-    </message>
-    <message>
-        <source>The virtual controller driver may be unavailable or busy (HTTP 503 / replug failed).</source>
-        <translation>The virtual controller driver may be unavailable or busy (HTTP 503 / replug failed).</translation>
-    </message>
-    <message>
-        <source>Try again</source>
-        <translation>Try again</translation>
-    </message>
-    <message>
-        <source>Destination PC</source>
-        <translation>Destination PC</translation>
-    </message>
-    <message numerus="yes">
-        <source>%1 · %2 of %3 slots used · %n free</source>
-        <translation>
-            <numerusform>%1 · %2 of %3 slots used · %n free</numerusform>
-            <numerusform>%1 · %2 of %3 slots used · %n free</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>Moonlight</source>
-        <translation>Moonlight</translation>
-    </message>
-    <message>
-        <source>Satellite</source>
-        <translation>Satellite</translation>
-    </message>
-    <message>
-        <source>Emulate as</source>
-        <translation>Emulate as</translation>
-    </message>
-    <message>
-        <source>Last used on %1</source>
-        <translation>Last used on %1</translation>
-    </message>
-    <message>
-        <source>Moonlight virtual controller</source>
-        <translation>Moonlight virtual controller</translation>
-    </message>
-    <message>
-        <source>What carries (12 features)</source>
-        <translation>What carries (12 features)</translation>
-    </message>
-    <message>
-        <source>Cancel</source>
-        <translation>Cancel</translation>
-    </message>
-    <message>
-        <source>Apply binding</source>
-        <translation>Apply binding</translation>
-    </message>
-    <message>
-        <source>Connection</source>
-        <translation>Connection</translation>
-    </message>
-    <message>
-        <source>Destination</source>
-        <translation>Destination</translation>
-    </message>
-    <message>
-        <source>Unsaved changes</source>
-        <translation>Unsaved changes</translation>
-    </message>
-    <message>
-        <source>Discard binding changes?</source>
-        <translation>Discard binding changes?</translation>
-    </message>
-    <message>
-        <source>Your changes to destination or emulated controller type haven’t been applied yet.</source>
-        <translation>Your changes to destination or emulated controller type haven’t been applied yet.</translation>
-    </message>
-    <message>
-        <source>Discard</source>
-        <translation>Discard</translation>
-    </message>
-    <message>
-        <source>Keep editing</source>
-        <translation>Keep editing</translation>
     </message>
 </context>
 <context>
@@ -640,448 +498,6 @@
     <message>
         <source>Supported</source>
         <translation>Supported</translation>
-    </message>
-</context>
-<context>
-    <name>ConfigureBindingPage</name>
-    <message>
-        <source>Configure binding</source>
-        <translation>Configure binding</translation>
-    </message>
-    <message>
-        <source>Bind controller</source>
-        <translation>Bind controller</translation>
-    </message>
-    <message>
-        <source>%1 · %2</source>
-        <translation>%1 · %2</translation>
-    </message>
-    <message>
-        <source>Streaming</source>
-        <translation>Streaming</translation>
-    </message>
-    <message>
-        <source>Bound</source>
-        <translation>Bound</translation>
-    </message>
-    <message>
-        <source>Not bound</source>
-        <translation>Not bound</translation>
-    </message>
-    <message>
-        <source>Standard</source>
-        <translation>Standard</translation>
-    </message>
-    <message>
-        <source>Direct</source>
-        <translation>Direct</translation>
-    </message>
-    <message>
-        <source>Direct access denied — another app owns this device.</source>
-        <translation>Direct access denied — another app owns this device.</translation>
-    </message>
-    <message>
-        <source>Unplug and replug the controller to finish switching.</source>
-        <translation>Unplug and replug the controller to finish switching.</translation>
-    </message>
-    <message>
-        <source>The controller didn’t come back cleanly from Direct — replug it.</source>
-        <translation>The controller didn’t come back cleanly from Direct — replug it.</translation>
-    </message>
-    <message>
-        <source>Claiming controller…</source>
-        <translation>Claiming controller…</translation>
-    </message>
-    <message>
-        <source>slot %1</source>
-        <translation>slot %1</translation>
-    </message>
-    <message>
-        <source>unbound</source>
-        <translation>unbound</translation>
-    </message>
-    <message>
-        <source>type %1</source>
-        <translation>type %1</translation>
-    </message>
-    <message>
-        <source>type —</source>
-        <translation>type —</translation>
-    </message>
-    <message>
-        <source>Off</source>
-        <translation>Off</translation>
-    </message>
-    <message>
-        <source>Mouse</source>
-        <translation>Mouse</translation>
-    </message>
-    <message>
-        <source>Right stick</source>
-        <translation>Right stick</translation>
-    </message>
-    <message>
-        <source>Found</source>
-        <translation>Found</translation>
-    </message>
-    <message>
-        <source>Needs pairing</source>
-        <translation>Needs pairing</translation>
-    </message>
-    <message>
-        <source>Offline</source>
-        <translation>Offline</translation>
-    </message>
-    <message>
-        <source>Ready</source>
-        <translation>Ready</translation>
-    </message>
-    <message>
-        <source>Connecting…</source>
-        <translation>Connecting…</translation>
-    </message>
-    <message>
-        <source>Online</source>
-        <translation>Online</translation>
-    </message>
-    <message>
-        <source>Unsteady</source>
-        <translation>Unsteady</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n slots free</source>
-        <translation>
-            <numerusform>%n slot free</numerusform>
-            <numerusform>%n slots free</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>0 slots free — %1 will be unbound</source>
-        <translation>0 slots free — %1 will be unbound</translation>
-    </message>
-    <message>
-        <source>0 slots free — one pad will be unbound</source>
-        <translation>0 slots free — one pad will be unbound</translation>
-    </message>
-    <message>
-        <source>Pick a destination to continue.</source>
-        <translation>Pick a destination to continue.</translation>
-    </message>
-    <message>
-        <source>Waiting on the controller catalog.</source>
-        <translation>Waiting on the controller catalog.</translation>
-    </message>
-    <message>
-        <source>Nothing is sent until you apply.</source>
-        <translation>Nothing is sent until you apply.</translation>
-    </message>
-    <message>
-        <source>Connection</source>
-        <translation>Connection</translation>
-    </message>
-    <message>
-        <source>standard · kept</source>
-        <translation>standard · kept</translation>
-    </message>
-    <message>
-        <source>claiming</source>
-        <translation>claiming</translation>
-    </message>
-    <message>
-        <source>standard</source>
-        <translation>standard</translation>
-    </message>
-    <message>
-        <source>Destination</source>
-        <translation>Destination</translation>
-    </message>
-    <message>
-        <source>sending descriptor</source>
-        <translation>sending descriptor</translation>
-    </message>
-    <message>
-        <source>%1 is no longer available. Unplug and reconnect it, then try again.</source>
-        <translation>%1 is no longer available. Unplug and reconnect it, then try again.</translation>
-    </message>
-    <message>
-        <source>Couldn’t reach %1. Make sure it’s on and on your network.</source>
-        <translation>Couldn’t reach %1. Make sure it’s on and on your network.</translation>
-    </message>
-    <message>
-        <source>%1 refused the binding.</source>
-        <translation>%1 refused the binding.</translation>
-    </message>
-    <message>
-        <source>Apply cancelled. Nothing was changed.</source>
-        <translation>Apply cancelled. Nothing was changed.</translation>
-    </message>
-    <message>
-        <source>Couldn’t apply the binding.</source>
-        <translation>Couldn’t apply the binding.</translation>
-    </message>
-    <message>
-        <source>Direct wasn’t available — bound on Standard instead.</source>
-        <translation>Direct wasn’t available — bound on Standard instead.</translation>
-    </message>
-    <message>
-        <source>Controller bound — %1 is live on %2.</source>
-        <translation>Controller bound — %1 is live on %2.</translation>
-    </message>
-    <message>
-        <source>Binding removed — %1 is no longer driving a host.</source>
-        <translation>Binding removed — %1 is no longer driving a host.</translation>
-    </message>
-    <message>
-        <source>Unsteady link</source>
-        <translation>Unsteady link</translation>
-    </message>
-    <message>
-        <source>Still routing, but packets are dropping. Move closer or switch to USB.</source>
-        <translation>Still routing, but packets are dropping. Move closer or switch to USB.</translation>
-    </message>
-    <message>
-        <source>Dismiss</source>
-        <translation>Dismiss</translation>
-    </message>
-    <message>
-        <source>Input</source>
-        <translation>Input</translation>
-    </message>
-    <message>
-        <source>Bluetooth</source>
-        <translation>Bluetooth</translation>
-    </message>
-    <message>
-        <source>USB</source>
-        <translation>USB</translation>
-    </message>
-    <message>
-        <source>Layout guessed</source>
-        <translation>Layout guessed</translation>
-    </message>
-    <message>
-        <source>Not recognised. Direct mode guesses this controller’s layout, so some inputs may read wrong. You can switch back anytime.</source>
-        <translation>Not recognised. Direct mode guesses this controller’s layout, so some inputs may read wrong. You can switch back anytime.</translation>
-    </message>
-    <message>
-        <source>Functions</source>
-        <translation>Functions</translation>
-    </message>
-    <message>
-        <source>Rumble</source>
-        <translation>Rumble</translation>
-    </message>
-    <message>
-        <source>Gyro</source>
-        <translation>Gyro</translation>
-    </message>
-    <message>
-        <source>No gyro</source>
-        <translation>No gyro</translation>
-    </message>
-    <message>
-        <source>Touchpad</source>
-        <translation>Touchpad</translation>
-    </message>
-    <message>
-        <source>No touchpad</source>
-        <translation>No touchpad</translation>
-    </message>
-    <message>
-        <source>Lightbar</source>
-        <translation>Lightbar</translation>
-    </message>
-    <message>
-        <source>No hosts found</source>
-        <translation>No hosts found</translation>
-    </message>
-    <message>
-        <source>Scan your network for a Satellite host, or pair one over Bluetooth. Once a host appears, come back to bind %1.</source>
-        <translation>Scan your network for a Satellite host, or pair one over Bluetooth. Once a host appears, come back to bind %1.</translation>
-    </message>
-    <message>
-        <source>Scan your network for a Satellite host, or pair one over Bluetooth.</source>
-        <translation>Scan your network for a Satellite host, or pair one over Bluetooth.</translation>
-    </message>
-    <message>
-        <source>Manage destinations ›</source>
-        <translation>Manage destinations ›</translation>
-    </message>
-    <message>
-        <source>This PC pairs as a Bluetooth gamepad. Gyro, touchpad and mouse need a Satellite host.</source>
-        <translation>This PC pairs as a Bluetooth gamepad. Gyro, touchpad and mouse need a Satellite host.</translation>
-    </message>
-    <message>
-        <source>Gets</source>
-        <translation>Gets</translation>
-    </message>
-    <message>
-        <source>Waiting on the type…</source>
-        <translation>Waiting on the type…</translation>
-    </message>
-    <message>
-        <source>Sends back</source>
-        <translation>Sends back</translation>
-    </message>
-    <message>
-        <source>No return channel</source>
-        <translation>No return channel</translation>
-    </message>
-    <message>
-        <source>Binding</source>
-        <translation>Binding</translation>
-    </message>
-    <message>
-        <source>Emulate as</source>
-        <translation>Emulate as</translation>
-    </message>
-    <message>
-        <source>Gamepad</source>
-        <translation>Gamepad</translation>
-    </message>
-    <message>
-        <source>Fixed by the Bluetooth HID profile.</source>
-        <translation>Fixed by the Bluetooth HID profile.</translation>
-    </message>
-    <message>
-        <source>Reading the controller catalog from %1…</source>
-        <translation>Reading the controller catalog from %1…</translation>
-    </message>
-    <message>
-        <source>Couldn’t load types.</source>
-        <translation>Couldn’t load types.</translation>
-    </message>
-    <message>
-        <source>Motion</source>
-        <translation>Motion</translation>
-    </message>
-    <message>
-        <source>Tilt and gyro aiming on the host.</source>
-        <translation>Tilt and gyro aiming on the host.</translation>
-    </message>
-    <message>
-        <source>Trackpads</source>
-        <translation>Trackpads</translation>
-    </message>
-    <message>
-        <source>Feedback from the host drives the pad’s motors.</source>
-        <translation>Feedback from the host drives the pad’s motors.</translation>
-    </message>
-    <message>
-        <source>Nothing to tune for this combination — see why on the right. The pad is ready to bind.</source>
-        <translation>Nothing to tune for this combination — see why on the right. The pad is ready to bind.</translation>
-    </message>
-    <message>
-        <source>What carries</source>
-        <translation>What carries</translation>
-    </message>
-    <message>
-        <source>pending</source>
-        <translation>pending</translation>
-    </message>
-    <message>
-        <source>%1/%2 live</source>
-        <translation>%1/%2 live</translation>
-    </message>
-    <message>
-        <source>Unbind</source>
-        <translation>Unbind</translation>
-    </message>
-    <message>
-        <source>Unbind %1</source>
-        <translation>Unbind %1</translation>
-    </message>
-    <message>
-        <source>Cancel</source>
-        <translation>Cancel</translation>
-    </message>
-    <message>
-        <source>Close</source>
-        <translation>Close</translation>
-    </message>
-    <message>
-        <source>Apply</source>
-        <translation>Apply</translation>
-    </message>
-    <message>
-        <source>Bind</source>
-        <translation>Bind</translation>
-    </message>
-    <message>
-        <source>Leave without applying?</source>
-        <translation>Leave without applying?</translation>
-    </message>
-    <message>
-        <source>Nothing has been sent yet. Your changes will be discarded.</source>
-        <translation>Nothing has been sent yet. Your changes will be discarded.</translation>
-    </message>
-    <message>
-        <source>Discard</source>
-        <translation>Discard</translation>
-    </message>
-    <message>
-        <source>Keep editing</source>
-        <translation>Keep editing</translation>
-    </message>
-    <message>
-        <source>Windows can take up to 20 seconds to hand over the device.</source>
-        <translation>Windows can take up to 20 seconds to hand over the device.</translation>
-    </message>
-    <message>
-        <source>Direct mode needs a USB connection. Over Bluetooth this pad runs on the Standard path.</source>
-        <translation>Direct mode needs a USB connection. Over Bluetooth this pad runs on the Standard path.</translation>
-    </message>
-    <message>
-        <source>No rumble</source>
-        <translation>No rumble</translation>
-    </message>
-    <message>
-        <source>Unbind a controller on this host to make room.</source>
-        <translation>Unbind a controller on this host to make room.</translation>
-    </message>
-    <message>
-        <source>Moonlight hosts</source>
-        <translation>Moonlight hosts</translation>
-    </message>
-    <message>
-        <source>Moonlight host · %1</source>
-        <translation>Moonlight host · %1</translation>
-    </message>
-    <message>
-        <source>Auto sends %1 for this controller.</source>
-        <translation>Auto sends %1 for this controller.</translation>
-    </message>
-    <message>
-        <source>Picked for you</source>
-        <translation>Picked for you</translation>
-    </message>
-    <message>
-        <source>%1 already carries four controllers, which is the most a session takes. Unbind one to make room.</source>
-        <translation>%1 already carries four controllers, which is the most a session takes. Unbind one to make room.</translation>
-    </message>
-    <message>
-        <source>Microphone</source>
-        <translation>Microphone</translation>
-    </message>
-    <message>
-        <source>The pad’s mic carries your voice to the host. Off sends nothing.</source>
-        <translation>The pad’s mic carries your voice to the host. Off sends nothing.</translation>
-    </message>
-    <message>
-        <source>Controller sound</source>
-        <translation>Controller sound</translation>
-    </message>
-    <message>
-        <source>Audio from the host plays on the pad’s speaker or headset.</source>
-        <translation>Audio from the host plays on the pad’s speaker or headset.</translation>
-    </message>
-    <message>
-        <source>Mic muted</source>
-        <translation>Mic muted</translation>
-    </message>
-    <message>
-        <source>Mic live</source>
-        <translation>Mic live</translation>
     </message>
 </context>
 <context>
@@ -1361,192 +777,416 @@
 <context>
     <name>ControllerPage</name>
     <message>
-        <source>Controller</source>
-        <translation>Controller</translation>
-    </message>
-    <message>
-        <source>Bluetooth</source>
-        <translation>Bluetooth</translation>
-    </message>
-    <message>
-        <source>USB</source>
-        <translation>USB</translation>
-    </message>
-    <message>
-        <source>Direct</source>
-        <translation>Direct</translation>
-    </message>
-    <message>
-        <source>Standard</source>
-        <translation>Standard</translation>
+        <source>%1 of %2</source>
+        <translation>%1 of %2</translation>
     </message>
     <message>
         <source>%1 · %2</source>
         <translation>%1 · %2</translation>
     </message>
     <message>
-        <source>Off</source>
-        <translation>Off</translation>
+        <source>%1 · %2 · %3</source>
+        <translation>%1 · %2 · %3</translation>
     </message>
     <message>
-        <source>Touchpad</source>
-        <translation>Touchpad</translation>
-    </message>
-    <message>
-        <source>Mouse</source>
-        <translation>Mouse</translation>
-    </message>
-    <message>
-        <source>Right stick</source>
-        <translation>Right stick</translation>
-    </message>
-    <message>
-        <source>Unbound %1 from %2.</source>
-        <translation>Unbound %1 from %2.</translation>
-    </message>
-    <message>
-        <source>PC</source>
-        <translation>PC</translation>
-    </message>
-    <message>
-        <source>Binding</source>
-        <translation>Binding</translation>
-    </message>
-    <message>
-        <source>Bound to %1</source>
-        <translation>Bound to %1</translation>
-    </message>
-    <message>
-        <source>Not bound to a PC</source>
-        <translation>Not bound to a PC</translation>
-    </message>
-    <message>
-        <source>Emulated as %1</source>
-        <translation>Emulated as %1</translation>
-    </message>
-    <message>
-        <source>Choose a PC and emulated controller type.</source>
-        <translation>Choose a PC and emulated controller type.</translation>
-    </message>
-    <message>
-        <source>Configure binding</source>
-        <translation>Configure binding</translation>
-    </message>
-    <message>
-        <source>Bind…</source>
-        <translation>Bind…</translation>
-    </message>
-    <message>
-        <source>Unbind</source>
-        <translation>Unbind</translation>
-    </message>
-    <message>
-        <source>Trackpads</source>
-        <translation>Trackpads</translation>
-    </message>
-    <message>
-        <source>Choose how the right trackpad behaves (Steam Controller 2015).</source>
-        <translation>Choose how the right trackpad behaves (Steam Controller 2015).</translation>
-    </message>
-    <message>
-        <source>Choose how the trackpads behave (Steam Controller 2026).</source>
-        <translation>Choose how the trackpads behave (Steam Controller 2026).</translation>
-    </message>
-    <message>
-        <source>Choose how this controller’s touchpad is routed to the PC.</source>
-        <translation>Choose how this controller’s touchpad is routed to the PC.</translation>
-    </message>
-    <message>
-        <source>Touchpad forwarding is turned off globally in Settings › Forwarded features.</source>
-        <translation>Touchpad forwarding is turned off globally in Settings › Forwarded features.</translation>
-    </message>
-    <message>
-        <source>Controller features</source>
-        <translation>Controller features</translation>
-    </message>
-    <message>
-        <source>Motion (gyro &amp; accelerometer)</source>
-        <translation>Motion (gyro &amp; accelerometer)</translation>
-    </message>
-    <message>
-        <source>Forward gyro and accelerometer samples from this controller.</source>
-        <translation>Forward gyro and accelerometer samples from this controller.</translation>
-    </message>
-    <message>
-        <source>Turned off globally in Settings › Forwarded features.</source>
-        <translation>Turned off globally in Settings › Forwarded features.</translation>
-    </message>
-    <message>
-        <source>Rumble</source>
-        <translation>Rumble</translation>
-    </message>
-    <message>
-        <source>Drive vibration motors on this controller from game feedback.</source>
-        <translation>Drive vibration motors on this controller from game feedback.</translation>
-    </message>
-    <message>
-        <source>Controller microphone</source>
-        <translation>Controller microphone</translation>
-    </message>
-    <message>
-        <source>Stream this controller’s built-in or headset microphone to the PC.</source>
-        <translation>Stream this controller’s built-in or headset microphone to the PC.</translation>
-    </message>
-    <message>
-        <source>Controller speaker &amp; haptics</source>
-        <translation>Controller speaker &amp; haptics</translation>
-    </message>
-    <message>
-        <source>Play game audio and HD haptics through this controller’s speaker or headset jack.</source>
-        <translation>Play game audio and HD haptics through this controller’s speaker or headset jack.</translation>
-    </message>
-    <message>
-        <source>Tuning &amp; diagnostics</source>
-        <translation>Tuning &amp; diagnostics</translation>
-    </message>
-    <message>
-        <source>Dead zones</source>
-        <translation>Dead zones</translation>
+        <source>+ Add a PC</source>
+        <translation>+ Add a PC</translation>
     </message>
     <message>
         <source>Adjust stick and trigger dead zones for this controller.</source>
         <translation>Adjust stick and trigger dead zones for this controller.</translation>
     </message>
     <message>
+        <source>All slots full. Binding here unbinds %1.</source>
+        <translation>All slots full. Binding here unbinds %1.</translation>
+    </message>
+    <message>
+        <source>App: %1</source>
+        <translation>App: %1</translation>
+    </message>
+    <message>
+        <source>Apply</source>
+        <translation>Apply</translation>
+    </message>
+    <message>
+        <source>Automatic</source>
+        <translation>Automatic</translation>
+    </message>
+    <message>
+        <source>Bind</source>
+        <translation>Bind</translation>
+    </message>
+    <message>
+        <source>Bluetooth</source>
+        <translation>Bluetooth</translation>
+    </message>
+    <message>
+        <source>Bound</source>
+        <translation>Bound</translation>
+    </message>
+    <message>
+        <source>Bound to %1</source>
+        <translation>Bound to %1</translation>
+    </message>
+    <message>
+        <source>Bound to %1 (fell back to Standard path).</source>
+        <translation>Bound to %1 (fell back to Standard path).</translation>
+    </message>
+    <message>
+        <source>Bound to %1 as %2</source>
+        <translation>Bound to %1 as %2</translation>
+    </message>
+    <message>
+        <source>Bound to %1.</source>
+        <translation>Bound to %1.</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>Check that the PC is awake and reachable on your network, then try again.</source>
+        <translation>Check that the PC is awake and reachable on your network, then try again.</translation>
+    </message>
+    <message>
         <source>Configure controls</source>
         <translation>Configure controls</translation>
     </message>
     <message>
-        <source>Remap buttons, sticks, and triggers.</source>
-        <translation>Remap buttons, sticks, and triggers.</translation>
+        <source>Connections</source>
+        <translation>Connections</translation>
     </message>
     <message>
-        <source>Input inspector &amp; bench</source>
-        <translation>Input inspector &amp; bench</translation>
+        <source>Controller</source>
+        <translation>Controller</translation>
     </message>
     <message>
-        <source>Inspect live inputs and test rumble, light bar, triggers, and audio.</source>
-        <translation>Inspect live inputs and test rumble, light bar, triggers, and audio.</translation>
+        <source>Controller disconnected</source>
+        <translation>Controller disconnected</translation>
+    </message>
+    <message>
+        <source>Controller inspector</source>
+        <translation>Controller inspector</translation>
+    </message>
+    <message>
+        <source>Could not reach %1</source>
+        <translation>Could not reach %1</translation>
+    </message>
+    <message>
+        <source>Dead zones</source>
+        <translation>Dead zones</translation>
+    </message>
+    <message>
+        <source>Destination</source>
+        <translation>Destination</translation>
+    </message>
+    <message>
+        <source>Direct</source>
+        <translation>Direct</translation>
+    </message>
+    <message>
+        <source>Direct layout for this controller model is guessed rather than verified. Switch back to Standard if buttons or sticks look wrong.</source>
+        <translation>Direct layout for this controller model is guessed rather than verified. Switch back to Standard if buttons or sticks look wrong.</translation>
+    </message>
+    <message>
+        <source>Discard</source>
+        <translation>Discard</translation>
+    </message>
+    <message>
+        <source>Discard binding changes?</source>
+        <translation>Discard binding changes?</translation>
+    </message>
+    <message>
+        <source>Disconnected</source>
+        <translation>Disconnected</translation>
+    </message>
+    <message>
+        <source>Drive vibration motors on this controller from game feedback.</source>
+        <translation>Drive vibration motors on this controller from game feedback.</translation>
+    </message>
+    <message>
+        <source>Emulate as</source>
+        <translation>Emulate as</translation>
+    </message>
+    <message>
+        <source>Forward gyro and accelerometer samples from this controller.</source>
+        <translation>Forward gyro and accelerometer samples from this controller.</translation>
+    </message>
+    <message>
+        <source>In use</source>
+        <translation>In use</translation>
     </message>
     <message>
         <source>Input inspector</source>
         <translation>Input inspector</translation>
     </message>
     <message>
-        <source>Unbind %1 while streaming?</source>
-        <translation>Unbind %1 while streaming?</translation>
+        <source>Input inspector &amp; Check buttons</source>
+        <translation>Input inspector &amp; Check buttons</translation>
+    </message>
+    <message>
+        <source>Input path</source>
+        <translation>Input path</translation>
+    </message>
+    <message>
+        <source>Keep editing</source>
+        <translation>Keep editing</translation>
+    </message>
+    <message>
+        <source>Last used on %1</source>
+        <translation>Last used on %1</translation>
+    </message>
+    <message>
+        <source>Loading supported controller types from %1…</source>
+        <translation>Loading supported controller types from %1…</translation>
+    </message>
+    <message>
+        <source>Microphone</source>
+        <translation>Microphone</translation>
+    </message>
+    <message>
+        <source>Moonlight</source>
+        <translation>Moonlight</translation>
+    </message>
+    <message>
+        <source>Motion (gyro &amp; accelerometer)</source>
+        <translation>Motion (gyro &amp; accelerometer)</translation>
+    </message>
+    <message>
+        <source>Mouse</source>
+        <translation>Mouse</translation>
+    </message>
+    <message>
+        <source>Native DualShock / DualSense layout with gyro when supported.</source>
+        <translation>Native DualShock / DualSense layout with gyro when supported.</translation>
+    </message>
+    <message>
+        <source>Nintendo</source>
+        <translation>Nintendo</translation>
+    </message>
+    <message>
+        <source>Nintendo Switch Pro layout.</source>
+        <translation>Nintendo Switch Pro layout.</translation>
+    </message>
+    <message>
+        <source>No free controller slots on %1</source>
+        <translation>No free controller slots on %1</translation>
+    </message>
+    <message>
+        <source>No paired PCs yet. Add a Satellite or Moonlight PC to bind this controller.</source>
+        <translation>No paired PCs yet. Add a Satellite or Moonlight PC to bind this controller.</translation>
+    </message>
+    <message>
+        <source>Not bound</source>
+        <translation>Not bound</translation>
+    </message>
+    <message>
+        <source>Not responding?</source>
+        <translation>Not responding?</translation>
+    </message>
+    <message>
+        <source>Off</source>
+        <translation>Off</translation>
+    </message>
+    <message>
+        <source>Off in Settings (Touchpad forwarding disabled).</source>
+        <translation>Off in Settings (Touchpad forwarding disabled).</translation>
+    </message>
+    <message>
+        <source>Off in Settings › Forwarded features.</source>
+        <translation>Off in Settings › Forwarded features.</translation>
+    </message>
+    <message>
+        <source>Offline</source>
+        <translation>Offline</translation>
+    </message>
+    <message>
+        <source>Open Settings</source>
+        <translation>Open Settings</translation>
+    </message>
+    <message>
+        <source>PC</source>
+        <translation>PC</translation>
+    </message>
+    <message>
+        <source>Pair needed</source>
+        <translation>Pair needed</translation>
+    </message>
+    <message>
+        <source>Play game audio and HD haptics through this controller’s speaker or headset jack.</source>
+        <translation>Play game audio and HD haptics through this controller’s speaker or headset jack.</translation>
+    </message>
+    <message>
+        <source>PlayStation</source>
+        <translation>PlayStation</translation>
+    </message>
+    <message>
+        <source>Plug it back in or reconnect over Bluetooth to adjust bindings, switches, and tuning.</source>
+        <translation>Plug it back in or reconnect over Bluetooth to adjust bindings, switches, and tuning.</translation>
+    </message>
+    <message>
+        <source>Ready</source>
+        <translation>Ready</translation>
+    </message>
+    <message>
+        <source>Reassign buttons, sticks, and triggers for raw joystick devices.</source>
+        <translation>Reassign buttons, sticks, and triggers for raw joystick devices.</translation>
+    </message>
+    <message>
+        <source>Receiver waiting for controller</source>
+        <translation>Receiver waiting for controller</translation>
+    </message>
+    <message>
+        <source>Reconnect the controller and try applying again.</source>
+        <translation>Reconnect the controller and try applying again.</translation>
+    </message>
+    <message>
+        <source>Remap controls</source>
+        <translation>Remap controls</translation>
+    </message>
+    <message>
+        <source>Resolves to %1 for this controller.</source>
+        <translation>Resolves to %1 for this controller.</translation>
+    </message>
+    <message>
+        <source>Right stick</source>
+        <translation>Right stick</translation>
+    </message>
+    <message>
+        <source>Right trackpad mode (Steam Controller 2015)</source>
+        <translation>Right trackpad mode (Steam Controller 2015)</translation>
+    </message>
+    <message>
+        <source>Rumble</source>
+        <translation>Rumble</translation>
+    </message>
+    <message>
+        <source>Satellite</source>
+        <translation>Satellite</translation>
+    </message>
+    <message>
+        <source>Select to pair and start a Moonlight session.</source>
+        <translation>Select to pair and start a Moonlight session.</translation>
+    </message>
+    <message>
+        <source>Sends to</source>
+        <translation>Sends to</translation>
+    </message>
+    <message>
+        <source>Settings</source>
+        <translation>Settings</translation>
+    </message>
+    <message>
+        <source>Some features are off globally in Settings › Forwarded features.</source>
+        <translation>Some features are off globally in Settings › Forwarded features.</translation>
+    </message>
+    <message>
+        <source>Speaker &amp; haptics</source>
+        <translation>Speaker &amp; haptics</translation>
+    </message>
+    <message>
+        <source>Standard</source>
+        <translation>Standard</translation>
+    </message>
+    <message>
+        <source>Standard Xbox layout supported by nearly all PC games.</source>
+        <translation>Standard Xbox layout supported by nearly all PC games.</translation>
+    </message>
+    <message>
+        <source>Standard uses Windows’ controller layer; Direct claims USB for full native features.</source>
+        <translation>Standard uses Windows’ controller layer; Direct claims USB for full native features.</translation>
+    </message>
+    <message>
+        <source>Stream this controller’s built-in or headset microphone to the PC.</source>
+        <translation>Stream this controller’s built-in or headset microphone to the PC.</translation>
+    </message>
+    <message>
+        <source>Switch the wireless receiver between Standard and Direct input paths.</source>
+        <translation>Switch the wireless receiver between Standard and Direct input paths.</translation>
+    </message>
+    <message>
+        <source>The PC refused this binding</source>
+        <translation>The PC refused this binding</translation>
     </message>
     <message>
         <source>The controller will stop sending input to %1 immediately.</source>
         <translation>The controller will stop sending input to %1 immediately.</translation>
     </message>
     <message>
-        <source>this PC</source>
-        <translation>this PC</translation>
+        <source>The virtual controller driver may be unavailable or busy (HTTP 503 / replug failed).</source>
+        <translation>The virtual controller driver may be unavailable or busy (HTTP 503 / replug failed).</translation>
     </message>
     <message>
-        <source>Cancel</source>
-        <translation>Cancel</translation>
+        <source>This controller</source>
+        <translation>This controller</translation>
+    </message>
+    <message>
+        <source>This controller is not connected right now.</source>
+        <translation>This controller is not connected right now.</translation>
+    </message>
+    <message>
+        <source>Touchpad</source>
+        <translation>Touchpad</translation>
+    </message>
+    <message>
+        <source>Touchpad routing</source>
+        <translation>Touchpad routing</translation>
+    </message>
+    <message>
+        <source>Trackpad mode (Steam Controller 2026)</source>
+        <translation>Trackpad mode (Steam Controller 2026)</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Try again</translation>
+    </message>
+    <message>
+        <source>USB</source>
+        <translation>USB</translation>
+    </message>
+    <message>
+        <source>Unbind</source>
+        <translation>Unbind</translation>
+    </message>
+    <message>
+        <source>Unbind %1 while streaming?</source>
+        <translation>Unbind %1 while streaming?</translation>
+    </message>
+    <message>
+        <source>Unbind another controller on that PC first.</source>
+        <translation>Unbind another controller on that PC first.</translation>
+    </message>
+    <message>
+        <source>Unbound %1 from %2.</source>
+        <translation>Unbound %1 from %2.</translation>
+    </message>
+    <message>
+        <source>Undo</source>
+        <translation>Undo</translation>
+    </message>
+    <message>
+        <source>Unsaved changes</source>
+        <translation>Unsaved changes</translation>
+    </message>
+    <message>
+        <source>Verify live inputs and test rumble, light bar, triggers, and audio.</source>
+        <translation>Verify live inputs and test rumble, light bar, triggers, and audio.</translation>
+    </message>
+    <message>
+        <source>What reaches your game</source>
+        <translation>What reaches your game</translation>
+    </message>
+    <message>
+        <source>Xbox</source>
+        <translation>Xbox</translation>
+    </message>
+    <message>
+        <source>Your changes to input path, destination, or emulated controller type haven’t been applied yet.</source>
+        <translation>Your changes to input path, destination, or emulated controller type haven’t been applied yet.</translation>
+    </message>
+    <message>
+        <source>this PC</source>
+        <translation>this PC</translation>
     </message>
 </context>
 <context>
@@ -1574,8 +1214,8 @@
         <translation>No controllers connected</translation>
     </message>
     <message>
-        <source>Plug in an Xbox, PlayStation, or generic pad over USB or Bluetooth — Windows detects it and Dish lists it here automatically.</source>
-        <translation>Plug in an Xbox, PlayStation, or generic pad over USB or Bluetooth — Windows detects it and Dish lists it here automatically.</translation>
+        <source>Plug in an Xbox, PlayStation, or generic pad over USB or Bluetooth. Windows detects it and Dish lists it here automatically.</source>
+        <translation>Plug in an Xbox, PlayStation, or generic pad over USB or Bluetooth. Windows detects it and Dish lists it here automatically.</translation>
     </message>
     <message>
         <source>Open Connections</source>
@@ -1706,24 +1346,24 @@
         <translation>Unplug and replug the controller to finish switching.</translation>
     </message>
     <message>
-        <source>Standard mode isn’t responding — switch to Direct, retry, or replug.</source>
-        <translation>Standard mode isn’t responding — switch to Direct, retry, or replug.</translation>
+        <source>Standard mode isn’t responding. Switch to Direct, retry, or replug.</source>
+        <translation>Standard mode isn’t responding. Switch to Direct, retry, or replug.</translation>
     </message>
     <message>
-        <source>Direct access denied — another app owns this device.</source>
-        <translation>Direct access denied — another app owns this device.</translation>
+        <source>Direct access denied. Another app owns this device.</source>
+        <translation>Direct access denied. Another app owns this device.</translation>
     </message>
     <message>
-        <source>Direct claim is busy — another app or driver holds the device.</source>
-        <translation>Direct claim is busy — another app or driver holds the device.</translation>
+        <source>Direct claim is busy. Another app or driver holds the device.</source>
+        <translation>Direct claim is busy. Another app or driver holds the device.</translation>
     </message>
     <message>
         <source>Direct read nothing it could use from the controller, so it stays on Standard.</source>
         <translation>Direct read nothing it could use from the controller, so it stays on Standard.</translation>
     </message>
     <message>
-        <source>The device dropped during the claim — a replug is needed.</source>
-        <translation>The device dropped during the claim — a replug is needed.</translation>
+        <source>The device dropped during the claim. A replug is needed.</source>
+        <translation>The device dropped during the claim. A replug is needed.</translation>
     </message>
     <message>
         <source>Mic muted</source>
@@ -3044,8 +2684,8 @@
         <translation>Direct mode could not read this pad.</translation>
     </message>
     <message>
-        <source>Device dropped during switch — replug it.</source>
-        <translation>Device dropped during switch — replug it.</translation>
+        <source>Device dropped during switch. Replug it.</source>
+        <translation>Device dropped during switch. Replug it.</translation>
     </message>
     <message>
         <source>Unplug and replug to apply path change.</source>

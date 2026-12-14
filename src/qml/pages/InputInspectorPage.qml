@@ -24,6 +24,7 @@ Kit.Page {
     property string slotName: ""
 
     title: qsTr("Controller inspector")
+    readonly property bool needsLiveTelemetry: true
     readonly property string headerTitle: qsTr("Controller inspector")
     readonly property string headerSub: page.slotName
 

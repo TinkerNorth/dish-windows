@@ -22,6 +22,9 @@ ThemeBridge::ThemeBridge(QObject* parent) : QObject(parent) {}
 QColor ThemeBridge::background() const { return QColor::fromRgba(dish::ui::Theme::background); }
 QColor ThemeBridge::surface() const { return QColor::fromRgba(dish::ui::Theme::surface); }
 QColor ThemeBridge::surfaceDim() const { return QColor::fromRgba(dish::ui::Theme::surfaceDim); }
+QColor ThemeBridge::surfaceFloating() const {
+    return QColor::fromRgba(dish::ui::Theme::surfaceFloating);
+}
 QColor ThemeBridge::controlFill() const { return QColor::fromRgba(dish::ui::Theme::controlFill); }
 QColor ThemeBridge::primary() const { return QColor::fromRgba(dish::ui::Theme::primary); }
 QColor ThemeBridge::primaryDark() const { return QColor::fromRgba(dish::ui::Theme::primaryDark); }
@@ -46,6 +49,9 @@ QColor ThemeBridge::errorFill() const { return QColor::fromRgba(dish::ui::Theme:
 QColor ThemeBridge::warning() const { return QColor::fromRgba(dish::ui::Theme::warning); }
 QColor ThemeBridge::warningFill() const { return QColor::fromRgba(dish::ui::Theme::warningFill); }
 QColor ThemeBridge::glyph() const { return QColor::fromRgba(dish::ui::Theme::glyph); }
+bool ThemeBridge::glyphTinted() const {
+    return dish::ui::Theme::glyph != DishTokens::kDark.brandGlyph;
+}
 QColor ThemeBridge::disabledFg() const { return QColor::fromRgba(dish::ui::Theme::disabledFg); }
 QColor ThemeBridge::disabledFill() const { return QColor::fromRgba(dish::ui::Theme::disabledFill); }
 QColor ThemeBridge::mutedStrong() const { return QColor::fromRgba(dish::ui::Theme::mutedStrong); }

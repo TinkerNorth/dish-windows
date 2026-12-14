@@ -57,11 +57,16 @@ Kit.Page {
         target: App
         function onStateChanged() { page.revision += 1; }
         function onMoonlightHostsChanged() { page.revision += 1; }
-        function onTelemetryChanged() { page.revision += 1; }
         function onMoonlightAppsChanged(id) {
             if (id === page.pcId)
                 page.moonlightAppsList = App.moonlightApps();
         }
+    }
+
+    Connections {
+        target: App.connectionModel
+        function onDataChanged() { page.revision += 1; }
+        function onCountChanged() { page.revision += 1; }
     }
 
     function mouseControlLabel() {

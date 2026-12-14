@@ -17,26 +17,89 @@ Kit.Page {
     id: page
     title: qsTr("Home")
 
+    readonly property int totalPcCount: App.connectionModel.count + moonlightPcModel.count
     readonly property string headerTitle: qsTr("Home")
     readonly property string headerSub: App.streamingSlotCount > 0
         ? qsTr("%n controller streaming", "", App.streamingSlotCount)
-        : (App.slotCount === 0 && page.pcList.length === 0
+        : (App.slotCount === 0 && page.totalPcCount === 0
            ? qsTr("Plug in a controller or add a PC to get started")
-           : qsTr("%n connected", "", App.slotCount) + " · " + qsTr("%n PCs", "", page.pcList.length))
+           : qsTr("%n connected", "", App.slotCount) + " · " + qsTr("%n PCs", "", page.totalPcCount))
     readonly property string headerDot: App.streamingSlotCount > 0 ? "success"
                                       : App.onlineCount > 0 ? "primary" : "muted"
 
     readonly property var shellStack: StackView.view
     readonly property var shellApi: shellStack ? shellStack.shellApi : null
 
-    property int pcRevision: 0
-    readonly property var pcList: page.pcRevision >= 0 ? App.unifiedPcCards() : []
+    // Moonlight PCs kept in an in-place synced ListModel (Satellites bind
+    // directly to App.connectionModel), so 1 Hz telemetry never destroys or
+    // recreates PcCard delegates.
+    ListModel { id: moonlightPcModel }
+
+    function syncMoonlightPcs() {
+        const raw = App.moonlightHosts();
+        const nextIds = {};
+        const details = [];
+        for (let i = 0; i < raw.length; ++i) {
+            const pcId = String(raw[i].id || "");
+            if (pcId.length === 0)
+                continue;
+            const d = App.pcDetail(pcId);
+            nextIds[pcId] = true;
+            details.push({
+                pcId: pcId,
+                kind: "moonlight",
+                label: String(d.label || raw[i].name || raw[i].ip || ""),
+                ip: String(d.ip || raw[i].ip || ""),
+                linkState: String(d.linkState || raw[i].phase || "idle"),
+                liveLink: Boolean(d.liveLink),
+                latencyText: String(d.latencyText || ""),
+                compat: String(d.compat || "current"),
+                mouseControlStatus: String(d.mouseControlStatus || "notSupported"),
+                pointerRefused: Boolean(d.pointerRefused),
+                serverBusy: Boolean(d.serverBusy),
+                backendAvailable: d.backendAvailable !== false,
+                lastCloseReason: Number(d.lastCloseReason !== undefined ? d.lastCloseReason : -1),
+                ownSlots: Number(d.ownSlots || 0),
+                otherSlots: Number(d.otherSlots || 0),
+                maxControllers: Number(d.maxControllers || 4),
+                moonlightSessionState: String(d.moonlightSessionState || "")
+            });
+        }
+        for (let r = moonlightPcModel.count - 1; r >= 0; --r) {
+            if (!nextIds[moonlightPcModel.get(r).pcId])
+                moonlightPcModel.remove(r);
+        }
+        for (let i = 0; i < details.length; ++i) {
+            const row = details[i];
+            if (i >= moonlightPcModel.count || moonlightPcModel.get(i).pcId !== row.pcId) {
+                let existing = -1;
+                for (let j = i + 1; j < moonlightPcModel.count; ++j) {
+                    if (moonlightPcModel.get(j).pcId === row.pcId) {
+                        existing = j;
+                        break;
+                    }
+                }
+                if (existing >= 0) {
+                    moonlightPcModel.move(existing, i, 1);
+                } else {
+                    moonlightPcModel.insert(i, row);
+                    continue;
+                }
+            }
+            const cur = moonlightPcModel.get(i);
+            for (const k in row) {
+                if (cur[k] !== row[k])
+                    moonlightPcModel.setProperty(i, k, row[k]);
+            }
+        }
+    }
+
+    Component.onCompleted: page.syncMoonlightPcs()
 
     Connections {
         target: App
-        function onStateChanged() { page.pcRevision += 1; }
-        function onMoonlightHostsChanged() { page.pcRevision += 1; }
-        function onTelemetryChanged() { page.pcRevision += 1; }
+        function onStateChanged() { page.syncMoonlightPcs(); }
+        function onMoonlightHostsChanged() { page.syncMoonlightPcs(); }
     }
 
     function controllerStatusToken(row) {
@@ -93,7 +156,7 @@ Kit.Page {
         if (row.directFailure === "initFailed")
             return qsTr("Direct mode could not read this pad.");
         if (row.directFailure === "dropped")
-            return qsTr("Device dropped during switch — replug it.");
+            return qsTr("Device dropped during switch. Replug it.");
         if (row.pathPhase === "needsReplug")
             return qsTr("Unplug and replug to apply path change.");
         return "";
@@ -365,7 +428,7 @@ Kit.Page {
             }
 
             Kit.EmptyCard {
-                visible: page.pcList.length === 0
+                visible: page.totalPcCount === 0
                 Layout.preferredWidth: Math.min(Tokens.cardWidth, bodyColumn.width)
                 glyph: "satellite"
                 title: qsTr("No PCs paired yet")
@@ -377,70 +440,181 @@ Kit.Page {
 
             Flow {
                 id: pcFlow
-                visible: page.pcList.length > 0
+                visible: page.totalPcCount > 0
                 Layout.fillWidth: true
                 spacing: Tokens.cardGap
 
                 Repeater {
-                    model: page.pcList
+                    model: App.connectionModel
 
                     delegate: Item {
-                        id: pcCell
-                        width: pcCard.width
-                        height: pcCard.height
+                        id: satCell
+                        width: satCard.width
+                        height: satCard.height
 
-                        required property var modelData
-                        readonly property string pcId: String(modelData.id || "")
-                        readonly property string pcKind: String(modelData.kind || "satellite")
-                        readonly property string pcLabel: String(modelData.label || "")
+                        required property string connectionId
+                        required property string label
+                        required property string ip
+                        required property string linkState
+                        required property bool liveLink
+                        required property string latencyText
+                        required property string compat
+                        required property int maxControllers
+                        required property int ownSlots
+                        required property int otherSlots
+                        required property string mouseControlStatus
+                        required property bool pointerRefused
+                        required property bool serverBusy
+                        required property bool backendAvailable
+                        required property int lastCloseReason
+
+                        readonly property var pcModelData: ({
+                            id: satCell.connectionId,
+                            kind: "satellite",
+                            label: satCell.label,
+                            ip: satCell.ip,
+                            linkState: satCell.linkState,
+                            liveLink: satCell.liveLink,
+                            latencyText: satCell.latencyText,
+                            compat: satCell.compat,
+                            maxControllers: satCell.maxControllers,
+                            ownSlots: satCell.ownSlots,
+                            otherSlots: satCell.otherSlots,
+                            mouseControlStatus: satCell.mouseControlStatus,
+                            pointerRefused: satCell.pointerRefused,
+                            serverBusy: satCell.serverBusy,
+                            backendAvailable: satCell.backendAvailable,
+                            lastCloseReason: satCell.lastCloseReason,
+                            moonlightSessionState: ""
+                        })
 
                         Kit.PcCard {
-                            id: pcCard
+                            id: satCard
                             width: pcFlow.width > 0
                                    ? Math.min(Tokens.cardWidth, pcFlow.width)
                                    : Tokens.cardWidth
-                            label: pcCell.pcLabel
-                            kindBadge: pcCell.pcKind === "moonlight" ? qsTr("Moonlight") : qsTr("Satellite")
-                            metaText: String(pcCell.modelData.latencyText || "").length > 0
-                                      ? String(pcCell.modelData.latencyText)
-                                      : String(pcCell.modelData.ip || "")
-                            statusToken: page.pcStatusToken(pcCell.modelData)
-                            statusLabel: page.pcStatusLabel(pcCell.modelData)
-                            noteText: page.pcNoteText(pcCell.modelData)
-                            noteIsWarning: pcCell.modelData.pointerRefused === true
-                                           || String(pcCell.modelData.mouseControlStatus) === "disabledByHost"
-                            ownSlots: Number(pcCell.modelData.ownSlots || 0)
-                            otherSlots: Number(pcCell.modelData.otherSlots || 0)
-                            maxControllers: Number(pcCell.modelData.maxControllers || 16)
+                            label: satCell.label
+                            kindBadge: qsTr("Satellite")
+                            metaText: satCell.latencyText.length > 0 ? satCell.latencyText : satCell.ip
+                            statusToken: page.pcStatusToken(satCell.pcModelData)
+                            statusLabel: page.pcStatusLabel(satCell.pcModelData)
+                            noteText: page.pcNoteText(satCell.pcModelData)
+                            noteIsWarning: satCell.pointerRefused
+                                           || satCell.mouseControlStatus === "disabledByHost"
+                            ownSlots: satCell.ownSlots
+                            otherSlots: satCell.otherSlots
+                            maxControllers: satCell.maxControllers
                             showSlotMeter: true
-                            primaryActionLabel: page.pcPrimaryActionLabel(pcCell.modelData)
-                            primaryEmphasized: !pcCell.modelData.liveLink
-                            secondaryActionLabel: pcCell.modelData.liveLink ? qsTr("Disconnect") : qsTr("Open")
+                            primaryActionLabel: page.pcPrimaryActionLabel(satCell.pcModelData)
+                            primaryEmphasized: !satCell.liveLink
+                            secondaryActionLabel: satCell.liveLink ? qsTr("Disconnect") : qsTr("Open")
 
                             onOpenRequested: {
                                 if (page.shellApi)
-                                    page.shellApi.openPcDetail(pcCell.pcId, pcCell.pcLabel);
+                                    page.shellApi.openPcDetail(satCell.connectionId, satCell.label);
                             }
                             onPrimaryActionRequested: {
-                                if (pcCell.modelData.liveLink) {
+                                if (satCell.liveLink) {
                                     if (page.shellApi)
-                                        page.shellApi.openPcDetail(pcCell.pcId, pcCell.pcLabel);
+                                        page.shellApi.openPcDetail(satCell.connectionId, satCell.label);
                                     return;
                                 }
-                                if (pcCell.pcKind === "moonlight")
-                                    App.connectMoonlightHost(pcCell.pcId, "");
-                                else
-                                    App.reconnectConnection(pcCell.pcId);
+                                App.reconnectConnection(satCell.connectionId);
                             }
                             onSecondaryActionRequested: {
-                                if (pcCell.modelData.liveLink) {
-                                    if (pcCell.pcKind === "moonlight")
-                                        App.disconnectMoonlightHost(pcCell.pcId);
-                                    else
-                                        App.disconnectConnection(pcCell.pcId);
-                                } else if (page.shellApi) {
-                                    page.shellApi.openPcDetail(pcCell.pcId, pcCell.pcLabel);
+                                if (satCell.liveLink)
+                                    App.disconnectConnection(satCell.connectionId);
+                                else if (page.shellApi)
+                                    page.shellApi.openPcDetail(satCell.connectionId, satCell.label);
+                            }
+                        }
+                    }
+                }
+
+                Repeater {
+                    model: moonlightPcModel
+
+                    delegate: Item {
+                        id: moonCell
+                        width: moonCard.width
+                        height: moonCard.height
+
+                        required property string pcId
+                        required property string kind
+                        required property string label
+                        required property string ip
+                        required property string linkState
+                        required property bool liveLink
+                        required property string latencyText
+                        required property string compat
+                        required property string mouseControlStatus
+                        required property bool pointerRefused
+                        required property bool serverBusy
+                        required property bool backendAvailable
+                        required property int lastCloseReason
+                        required property int ownSlots
+                        required property int otherSlots
+                        required property int maxControllers
+                        required property string moonlightSessionState
+
+                        readonly property var pcModelData: ({
+                            id: moonCell.pcId,
+                            kind: moonCell.kind,
+                            label: moonCell.label,
+                            ip: moonCell.ip,
+                            linkState: moonCell.linkState,
+                            liveLink: moonCell.liveLink,
+                            latencyText: moonCell.latencyText,
+                            compat: moonCell.compat,
+                            mouseControlStatus: moonCell.mouseControlStatus,
+                            pointerRefused: moonCell.pointerRefused,
+                            serverBusy: moonCell.serverBusy,
+                            backendAvailable: moonCell.backendAvailable,
+                            lastCloseReason: moonCell.lastCloseReason,
+                            ownSlots: moonCell.ownSlots,
+                            otherSlots: moonCell.otherSlots,
+                            maxControllers: moonCell.maxControllers,
+                            moonlightSessionState: moonCell.moonlightSessionState
+                        })
+
+                        Kit.PcCard {
+                            id: moonCard
+                            width: pcFlow.width > 0
+                                   ? Math.min(Tokens.cardWidth, pcFlow.width)
+                                   : Tokens.cardWidth
+                            label: moonCell.label
+                            kindBadge: qsTr("Moonlight")
+                            metaText: moonCell.ip
+                            statusToken: page.pcStatusToken(moonCell.pcModelData)
+                            statusLabel: page.pcStatusLabel(moonCell.pcModelData)
+                            noteText: page.pcNoteText(moonCell.pcModelData)
+                            noteIsWarning: moonCell.pointerRefused
+                                           || moonCell.mouseControlStatus === "disabledByHost"
+                            ownSlots: moonCell.ownSlots
+                            otherSlots: moonCell.otherSlots
+                            maxControllers: moonCell.maxControllers
+                            showSlotMeter: true
+                            primaryActionLabel: page.pcPrimaryActionLabel(moonCell.pcModelData)
+                            primaryEmphasized: !moonCell.liveLink
+                            secondaryActionLabel: moonCell.liveLink ? qsTr("Disconnect") : qsTr("Open")
+
+                            onOpenRequested: {
+                                if (page.shellApi)
+                                    page.shellApi.openPcDetail(moonCell.pcId, moonCell.label);
+                            }
+                            onPrimaryActionRequested: {
+                                if (moonCell.liveLink) {
+                                    if (page.shellApi)
+                                        page.shellApi.openPcDetail(moonCell.pcId, moonCell.label);
+                                    return;
                                 }
+                                App.connectMoonlightHost(moonCell.pcId, "");
+                            }
+                            onSecondaryActionRequested: {
+                                if (moonCell.liveLink)
+                                    App.disconnectMoonlightHost(moonCell.pcId);
+                                else if (page.shellApi)
+                                    page.shellApi.openPcDetail(moonCell.pcId, moonCell.label);
                             }
                         }
                     }

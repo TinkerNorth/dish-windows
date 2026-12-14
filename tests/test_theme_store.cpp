@@ -125,12 +125,14 @@ TEST_CASE("light palette defines every dark token role and differs from dark",
     REQUIRE(opaque(light.pulse));
     REQUIRE(light.pulse != dark.pulse);
     REQUIRE(qGray(light.pulse) < qGray(dark.pulse));
-    for (QRgb c : {dark.background, dark.surface, dark.surfaceDim, dark.primary, dark.primaryDark,
+    for (QRgb c : {dark.background, dark.surface, dark.surfaceDim, dark.surfaceFloating,
+                   dark.primary, dark.primaryDark,
                    dark.onPrimary, dark.onSurface, dark.muted, dark.success, dark.error,
                    dark.warning, dark.glyph, dark.disabledFg, dark.mutedStrong}) {
         REQUIRE(opaque(c));
     }
-    for (QRgb c : {light.background, light.surface, light.surfaceDim, light.primary,
+    for (QRgb c : {light.background, light.surface, light.surfaceDim, light.surfaceFloating,
+                   light.primary,
                    light.primaryDark, light.onPrimary, light.onSurface, light.muted, light.success,
                    light.error, light.warning, light.glyph, light.disabledFg, light.mutedStrong}) {
         REQUIRE(opaque(c));
@@ -139,6 +141,7 @@ TEST_CASE("light palette defines every dark token role and differs from dark",
     REQUIRE(light.background != dark.background);
     REQUIRE(light.surface != dark.surface);
     REQUIRE(light.surfaceDim != dark.surfaceDim);
+    REQUIRE(light.surfaceFloating != dark.surfaceFloating);
     REQUIRE(light.onSurface != dark.onSurface);
     REQUIRE(light.primary != dark.primary);
     REQUIRE(light.muted != dark.muted);

@@ -63,7 +63,7 @@ Item {
     }
 
     function openBindingEditor(slotId, hostId) {
-        shell.pushDetail("pages/BindingEditorPage.qml", qsTr("Configure binding"),
+        shell.pushDetail("pages/ControllerPage.qml", qsTr("Controller"),
                          { slotId: slotId || "", initialHostId: hostId || "" });
     }
 
@@ -82,8 +82,8 @@ Item {
             action();
     }
 
-    function toast(message, severity) {
-        toastHost.show(message, severity);
+    function toast(message, severity, actionLabel, onAction) {
+        toastHost.show(message, severity, actionLabel, onAction);
     }
 
     readonly property var _cur: contentStack.currentItem
@@ -130,11 +130,18 @@ Item {
                                         || railConnections.activeFocus || railAdd.activeFocus
                                         || railSettings.activeFocus
 
+    readonly property bool telemetryNeeded: shell.visible
+        && (App.streamingSlotCount > 0
+            || (shell._cur && shell._cur["needsLiveTelemetry"] === true))
+    onTelemetryNeededChanged: App.setTelemetryActive(shell.telemetryNeeded)
+    Component.onCompleted: App.setTelemetryActive(shell.telemetryNeeded)
+
     Connections {
         target: App
         function onStateChanged() { shell.sessionRevision += 1; }
         function onMoonlightHostsChanged() { shell.sessionRevision += 1; }
-        function onTelemetryChanged() { shell.sessionRevision += 1; }
+        function onOnlineCountChanged() { shell.sessionRevision += 1; }
+        function onStreamingSlotCountChanged() { shell.sessionRevision += 1; }
     }
 
     // ── Dish 1.0 desktop keyboard shortcuts (D-63, D-65) ────────────────────
@@ -689,6 +696,12 @@ Item {
     Kit.NotificationToastHost {
         id: toastHost
         anchors.fill: parent
+        extraBottomMargin: {
+            const cur = shell._cur;
+            const key = "footer";
+            const f = cur && cur[key] ? cur[key] : null;
+            return (f && f.visible) ? f.height : 0;
+        }
     }
     Connections {
         target: App

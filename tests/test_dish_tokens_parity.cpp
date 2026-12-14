@@ -28,6 +28,7 @@ void checkMatchesTokenPalette(const ThemePalette& actual, const DishTokens::Pale
     CHECK(actual.background == expected.background);
     CHECK(actual.surface == expected.surface);
     CHECK(actual.surfaceDim == expected.surfaceDim);
+    CHECK(actual.surfaceFloating == expected.surfaceFloating);
     CHECK(actual.controlFill == expected.controlFill);
     CHECK(actual.onSurface == expected.onSurface);
     CHECK(actual.muted == expected.muted);
@@ -186,6 +187,7 @@ TEST_CASE("Windows Contrast Theme maps all 8 Win32 system colours through DishTo
 
     CHECK(contrast.background == expected.background);
     CHECK(contrast.surface == expected.surface);
+    CHECK(contrast.surfaceFloating == expected.surface);
     CHECK(contrast.onSurface == expected.onSurface);
     CHECK(contrast.primary == expected.primary);
     CHECK(contrast.onPrimary == expected.onPrimary);
@@ -197,4 +199,28 @@ TEST_CASE("Windows Contrast Theme maps all 8 Win32 system colours through DishTo
     CHECK(contrast.sessionPillFill == sys.window);
     CHECK(contrast.sessionPillText == sys.windowText);
     CHECK(contrast.micChipLive == sys.windowText);
+}
+
+TEST_CASE("DishTokens D-082 floating surface, radius, bar width, and shadows match Dish 1.0",
+          "[tokens][d82]") {
+    CHECK(DishTokens::Radius::floating == 24);
+    CHECK(DishTokens::Layout::floatingBarMaxWidth == 520);
+    CHECK(DishTokens::kDark.surfaceFloating != DishTokens::kLight.surfaceFloating);
+    CHECK(DishTokens::kLightComponents.micChipLive == 0xFF9C271Bu);
+
+    dish::ui::setAppearance(dish::ui::Appearance::Dark);
+    CHECK(dish::ui::activeShadows().floating.blur == DishTokens::kDarkShadows.floating.blur);
+    CHECK(dish::ui::activeShadows().floating.y == DishTokens::kDarkShadows.floating.y);
+    CHECK(dish::ui::activeShadows().floating.color == DishTokens::kDarkShadows.floating.color);
+    CHECK(dish::ui::activeShadows().overlay.blur == DishTokens::kDarkShadows.overlay.blur);
+    CHECK(dish::ui::activeShadows().overlay.color == DishTokens::kDarkShadows.overlay.color);
+
+    dish::ui::setAppearance(dish::ui::Appearance::Light);
+    CHECK(dish::ui::activeShadows().floating.blur == DishTokens::kLightShadows.floating.blur);
+    CHECK(dish::ui::activeShadows().floating.y == DishTokens::kLightShadows.floating.y);
+    CHECK(dish::ui::activeShadows().floating.color == DishTokens::kLightShadows.floating.color);
+    CHECK(dish::ui::activeShadows().overlay.blur == DishTokens::kLightShadows.overlay.blur);
+    CHECK(dish::ui::activeShadows().overlay.color == DishTokens::kLightShadows.overlay.color);
+
+    dish::ui::setAppearance(dish::ui::Appearance::Dark);
 }
