@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -42,6 +43,7 @@ inline constexpr int kMdnsGraceMs = 600;
 // opened or bound, which is indistinguishable to the caller from no answers,
 // and is the right answer either way: there is no host it can reach.
 void mdnsScan(const std::vector<std::uint8_t>& query, int timeoutMs,
-              const std::function<bool(const std::uint8_t*, std::size_t)>& onDatagram);
+              const std::function<bool(const std::uint8_t*, std::size_t)>& onDatagram,
+              const std::atomic<bool>* cancelled = nullptr);
 
 } // namespace dish::net

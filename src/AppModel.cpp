@@ -114,7 +114,7 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
       diagnosticsRecorder_(connections_->connections(), &diagnosticsLog_, &wallClockMs),
       bridge_(new input::SDLGamepadBridge(&processor_, this)),
       featureSettings_(new FeatureSettings(this)), autoReconnectTimer_(new QTimer(this)),
-      inhibitor_(std::move(inhibitor)),
+      foregroundDiscoveryTimer_(new QTimer(this)), inhibitor_(std::move(inhibitor)),
       controllerActivity_([this] { return processor_.actuationCount(); }),
       wakeComposer_(streamingSlotCount_, controllerActivity_.state(), keepAwakeStore_.state()),
       wakeController_(wakeComposer_.state(), inhibitor_.get()),
@@ -215,6 +215,18 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
     autoReconnectTimer_->setInterval(15'000);
     QObject::connect(autoReconnectTimer_, &QTimer::timeout, this,
                      [this] { wifi_->autoReconnectAll(); });
+
+    foregroundDiscoveryTimer_->setInterval(reducer::kForegroundDiscoveryIntervalMs);
+    QObject::connect(foregroundDiscoveryTimer_, &QTimer::timeout, this,
+                     &AppModel::runForegroundDiscoverySweep);
+    windowVisibleSub_ = backgroundCoordinator_->windowVisible().subscribe(
+        [this](bool) { reconcileForegroundDiscovery(); }, /*emitCurrent=*/false);
+    streamingDiscoverySub_ = streamingSlotCount_.subscribe(
+        [this](int) { reconcileForegroundDiscovery(); }, /*emitCurrent=*/false);
+    QObject::connect(&moonlight_, &net::MoonlightManager::sessionPhaseChanged, this,
+                     [this](const QString&) { reconcileForegroundDiscovery(); });
+    QObject::connect(sleepCoordinator_, &composer::SleepCoordinator::sleepEffectApplied, this,
+                     &AppModel::onSleepEffect);
 
     // Every actuator cap goes through the one router, so the descriptor claims
     // exactly what actuate*() would land: the SDL probe for a framework slot,
@@ -396,9 +408,15 @@ AppModel::~AppModel() {
     // destructor is what releases the live claims, so it must outlive the
     // manager that borrows it.
     bridge_->stop();
+    wifi_->cancelDiscovery();
+    moonlight_.cancelDiscovery();
     wifi_->stopEverySession();
+    foregroundDiscoveryTimer_->stop();
+    autoReconnectTimer_->stop();
     usbScanTimer_->stop();
     inputRateTimer_->stop();
+    windowVisibleSub_ = arch::Observable<bool>::Subscription{};
+    streamingDiscoverySub_ = arch::Observable<int>::Subscription{};
     // Remove the tray item and the power filter explicitly: a shell that
     // outlives us must not keep drawing a dead icon.
     trayController_.stop();
@@ -431,6 +449,8 @@ void AppModel::start() {
     bridge_->start(featureSettings_->pumpPolicy());
     wifi_->autoReconnectAll();
     autoReconnectTimer_->start();
+    started_ = true;
+    reconcileForegroundDiscovery();
     // An immediate scan so a pad plugged in before launch is claimed promptly.
     pollUsbDirect();
     usbScanTimer_->start();
@@ -538,6 +558,66 @@ void AppModel::clearJoystickRemap(int vendorId, int productId) {
 }
 
 void AppModel::setInputCaptureEnabled(bool enabled) { bridge_->setJoystickCaptureEnabled(enabled); }
+
+void AppModel::setPriorityDiscoveryActive(bool active) {
+    if (priorityDiscoveryActive_ == active) { return; }
+    priorityDiscoveryActive_ = active;
+    reconcileForegroundDiscovery();
+}
+
+void AppModel::rescanAll() {
+    if (sleeping_) { return; }
+    if (discoveryActive_) { foregroundDiscoveryTimer_->start(); }
+    runForegroundDiscoverySweep();
+}
+
+void AppModel::runForegroundDiscoverySweep() {
+    wifi_->startDiscovery();
+    moonlight_.startDiscovery();
+}
+
+void AppModel::reconcileForegroundDiscovery(bool forceRescan) {
+    reducer::ForegroundDiscoveryInputs inputs;
+    inputs.started = started_;
+    inputs.windowVisible = backgroundCoordinator_->windowVisible().value();
+    inputs.sleeping = sleeping_;
+    inputs.activeStreaming =
+        streamingSlotCount_.value() > 0 || moonlight_.hasActiveSession();
+    inputs.onPrioritySurface = priorityDiscoveryActive_;
+
+    const auto transition = reducer::reduceForegroundDiscovery(discoveryActive_, inputs);
+    const bool activeChanged = transition.nextActive != discoveryActive_;
+    discoveryActive_ = transition.nextActive;
+
+    if (transition.action == reducer::ForegroundDiscoveryAction::StartOrResume) {
+        foregroundDiscoveryTimer_->start();
+        runForegroundDiscoverySweep();
+    } else if (transition.action == reducer::ForegroundDiscoveryAction::PauseAndCancel) {
+        foregroundDiscoveryTimer_->stop();
+        wifi_->cancelDiscovery();
+        moonlight_.cancelDiscovery();
+    } else if (forceRescan && discoveryActive_) {
+        foregroundDiscoveryTimer_->start();
+        runForegroundDiscoverySweep();
+    }
+
+    if (activeChanged) { emit discoveryActiveChanged(); }
+}
+
+void AppModel::onSleepEffect(reducer::SleepEffect effect) {
+    switch (effect) {
+    case reducer::SleepEffect::None:
+        break;
+    case reducer::SleepEffect::TearDown:
+        sleeping_ = true;
+        reconcileForegroundDiscovery();
+        break;
+    case reducer::SleepEffect::Reconnect:
+        sleeping_ = false;
+        reconcileForegroundDiscovery(/*forceRescan=*/true);
+        break;
+    }
+}
 
 void AppModel::onWifiEvent(const net::ConnectionEvent& evt) {
     switch (evt.kind) {

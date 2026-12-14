@@ -266,3 +266,15 @@ TEST_CASE("SleepCoordinator: the lid position tracks the monitor", "[sleep][lid]
     REQUIRE(c.lid() == LidPosition::Open);
     REQUIRE(effects.empty());
 }
+
+TEST_CASE("SleepCoordinator: sleepEffectApplied notifies listeners on TearDown and Reconnect",
+          "[sleep]") {
+    FakeSleepMonitor monitor;
+    std::vector<SleepEffect> applied;
+    SleepCoordinator c(&monitor, [](SleepEffect) {});
+    QObject::connect(&c, &SleepCoordinator::sleepEffectApplied, &c,
+                     [&applied](SleepEffect effect) { applied.push_back(effect); });
+
+    sleepAndWake(&monitor);
+    REQUIRE(applied == std::vector<SleepEffect>{SleepEffect::TearDown, SleepEffect::Reconnect});
+}

@@ -294,6 +294,8 @@ set(DISH_CORE_SOURCES
     src/core/reducer/InputRateTracker.h
     src/core/reducer/MotionIndicatorState.h
     src/core/reducer/LatencyWindow.h
+    src/core/net/HostAddress.h
+    src/core/reducer/ForegroundDiscovery.h
     # The Diagnostics page: the session's own account of itself, the flight
     # recorder's diff, and the input inspector's readout and stick tests.
     src/core/reducer/SessionDiagnostics.h
@@ -880,6 +882,8 @@ qt_add_qml_module(Dish
         src/qml/pages/InputInspectorPage.qml
         src/qml/pages/ReportProblemPage.qml
         src/qml/pages/PairingDialog.qml
+        src/qml/pages/CustomConnectionDialog.qml
+        src/qml/pages/MoonlightPairDialog.qml
         src/qml/onboarding/OnboardingFlow.qml
         src/qml/onboarding/WelcomeScreen.qml
         src/qml/onboarding/HelpScreen.qml

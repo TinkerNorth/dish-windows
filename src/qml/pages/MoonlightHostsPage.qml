@@ -47,6 +47,8 @@ Kit.Page {
     property int accounting: 0
     readonly property var shellStack: StackView.view
     readonly property var shellApi: shellStack ? shellStack.shellApi : null
+    readonly property bool needsPriorityDiscovery: true
+    readonly property bool discoveryLive: App.discoveryActive || App.moonlightScanActive
 
     readonly property int pairedCount: page.countWhere(true)
     readonly property int foundCount: page.countWhere(false)
@@ -70,23 +72,26 @@ Kit.Page {
     }
 
     Component.onCompleted: {
-        if (!App.moonlightScanning())
+        if (!App.moonlightScanActive)
             App.startMoonlightDiscovery();
         page.reprobe();
     }
 
     Connections {
         target: App
-        function onMoonlightHostsChanged() { page.refresh(); }
-        function onMoonlightPairingFinished(hostId, ok) {
-            page.refresh();
-            pairSheet.settled = true;
-            if (ok) {
-                pairSheet.close();
-            } else {
-                pairSheet.rejected = true;
+        function onStateChanged() {
+            const isActive = page.StackView.view
+                             ? page.StackView.status === StackView.Active
+                             : page.visible;
+            if (isActive && App.pairingActive && !satPairDialog.visible) {
+                const name = App.pairingServerName;
+                const id = App.pairingServerId;
+                App.clearPairingTarget();
+                satPairDialog.openFor(id, name);
             }
         }
+        function onMoonlightHostsChanged() { page.refresh(); }
+        function onMoonlightPairingFinished(hostId, ok) { page.refresh(); }
     }
 
     ColumnLayout {
@@ -104,7 +109,7 @@ Kit.Page {
 
             Kit.SectionHeader {
                 glyph: "dish-logo"
-                label: qsTr("Found")
+                label: qsTr("Found on network")
                 Layout.fillWidth: bodyColumn.width >= Math.round(580 * Tokens.textScale)
             }
 
@@ -114,66 +119,69 @@ Kit.Page {
                 spacing: Tokens.s4
 
                 Kit.LiveStat {
-                    live: App.moonlightScanning()
-                    text: App.moonlightScanning() ? qsTr("scanning…")
-                                                  : qsTr("%n found", "", page.foundCount)
+                    live: page.discoveryLive
+                    text: page.discoveryLive ? qsTr("Searching…")
+                                             : qsTr("%n found", "", page.foundCount)
                 }
                 Kit.DishButton {
-                    text: qsTr("Add by address…")
+                    visible: page.hostRows.length > 0
+                    text: qsTr("Custom connection")
                     variant: Kit.DishButton.Outline
-                    onClicked: addSheet.open()
+                    onClicked: customConnectionDialog.openFor("moonlight")
                 }
                 Kit.DishButton {
-                    text: App.moonlightScanning() ? qsTr("Scanning…") : qsTr("Scan")
+                    visible: page.hostRows.length > 0
+                    text: qsTr("Scan again")
                     variant: Kit.DishButton.Outline
-                    enabled: !App.moonlightScanning()
-                    onClicked: App.startMoonlightDiscovery()
+                    enabled: !(App.scanning || App.moonlightScanActive)
+                    onClicked: App.rescanAll()
                 }
             }
         }
 
         Kit.DishProgressBar {
-            visible: App.moonlightScanning()
+            visible: page.discoveryLive
             indeterminate: true
             Layout.fillWidth: true
         }
 
-        // Empty is a real state, and it says so differently while a sweep runs.
+        // Empty state reflects continuous scanning vs settled idle state cleanly.
         Kit.EmptyState {
-            visible: page.hostRows.length === 0 && App.moonlightScanning()
-            glyph: "satellite-broadcasting"
-            title: qsTr("Looking for Moonlight hosts")
-            body: qsTr("Scanning your network for hosts advertising GameStream. They appear here as they answer.")
-            showAction: false
-            Layout.fillWidth: true
-            Layout.topMargin: Tokens.s5
-            Layout.bottomMargin: Tokens.s5
-        }
-
-        Kit.EmptyState {
-            visible: page.hostRows.length === 0 && !App.moonlightScanning()
-            glyph: "satellite-off"
-            title: qsTr("No Moonlight hosts found")
-            body: qsTr("A PC shows up here once Sunshine, Apollo or Wolf is running on it and both machines are on the same network. You can also add one by address.")
+            visible: page.hostRows.length === 0
+            glyph: page.discoveryLive ? "satellite-broadcasting" : "satellite-off"
+            title: page.discoveryLive
+                   ? qsTr("Looking for PCs on your network…")
+                   : qsTr("No Moonlight hosts found")
+            body: page.discoveryLive
+                  ? qsTr("Scanning your network for hosts advertising GameStream. They appear here as they answer.")
+                  : qsTr("A PC shows up here once Sunshine, Apollo or Wolf is running on it and both machines are on the same network.")
             showAction: false
             Layout.fillWidth: true
             Layout.topMargin: Tokens.s5
             Layout.bottomMargin: Tokens.s5
 
-            RowLayout {
+            GridLayout {
                 Layout.alignment: Qt.AlignHCenter
                 Layout.topMargin: Tokens.s3
-                spacing: Tokens.s4
+                columns: bodyColumn.width < Math.round(480 * Tokens.textScale) ? 1 : 3
+                columnSpacing: Tokens.s4
+                rowSpacing: Tokens.s3
 
                 Kit.DishButton {
-                    text: qsTr("Get Sunshine ↗")
+                    text: qsTr("Custom connection")
+                    variant: Kit.DishButton.Outline
+                    onClicked: customConnectionDialog.openFor("moonlight")
+                }
+                Kit.DishButton {
+                    text: qsTr("Get Sunshine")
                     variant: Kit.DishButton.Outline
                     onClicked: App.openExternalUrl(page.sunshineUrl)
                 }
                 Kit.DishButton {
-                    text: qsTr("Add by address…")
+                    text: qsTr("Scan again")
                     variant: Kit.DishButton.Outline
-                    onClicked: addSheet.open()
+                    enabled: !(App.scanning || App.moonlightScanActive)
+                    onClicked: App.rescanAll()
                 }
             }
         }
@@ -310,7 +318,7 @@ Kit.Page {
 
                         Kit.DishButton {
                             visible: host.trust !== "paired"
-                            text: qsTr("Pair…")
+                            text: qsTr("Pair")
                             variant: Kit.DishButton.Primary
                             enabled: !host.busy
                             onClicked: pairSheet.openFor(host.hostId, host.label)
@@ -400,163 +408,14 @@ Kit.Page {
         }
     }
 
-    // ---- Add by address -----------------------------------------------------
-    // The discovery fallback: mDNS does not cross every subnet, so a host can
-    // always be reached by typing where it lives.
-    Kit.ContentDialog {
-        id: addSheet
-        eyebrow: qsTr("Moonlight host")
-        heading: qsTr("Add a host by address")
-        preferredWidth: 420
-        acceptText: qsTr("Add")
-        rejectText: qsTr("Cancel")
-        acceptEnabled: addressField.text.trim().length > 0
-
-        body: [
-            Label {
-                text: qsTr("Enter the host’s IP address or hostname. Dish uses the standard Moonlight ports.")
-                color: Theme.muted
-                font.pixelSize: Tokens.textSummary
-                lineHeight: 1.5
-                wrapMode: Text.WordWrap
-                Layout.fillWidth: true
-            },
-            Kit.KitTextField {
-                id: addressField
-                placeholderText: qsTr("192.168.1.20")
-                Layout.fillWidth: true
-            },
-            Kit.KitTextField {
-                id: nameField
-                placeholderText: qsTr("Name (optional)")
-                Layout.fillWidth: true
-            }
-        ]
-
-        onAccepted: {
-            App.addMoonlightHost(addressField.text.trim(), nameField.text.trim());
-            addressField.clear();
-            nameField.clear();
-            addSheet.close();
+    CustomConnectionDialog {
+        id: customConnectionDialog
+        onMoonlightPairingRequested: function (hostId, hostName) {
+            pairSheet.openFor(hostId, hostName);
         }
-        onClosed: { addressField.clear(); nameField.clear(); }
     }
-
-    // ---- Pairing ------------------------------------------------------------
-    // Moonlight pairing is the mirror of the satellite's: the PIN is generated
-    // HERE and typed into the host's web UI, so this sheet DISPLAYS a code
-    // rather than asking for one.
-    Kit.ContentDialog {
-        id: pairSheet
-
-        property string hostId: ""
-        property string hostName: ""
-        property string pin: ""
-        property bool rejected: false
-        // The exchange ended on its own, either way. Nothing is left running, so
-        // closing the sheet has nothing to cancel.
-        property bool settled: false
-
-        eyebrow: qsTr("Pairing")
-        heading: qsTr("Pair with %1").arg(pairSheet.hostName)
-        preferredWidth: 430
-        rejectText: qsTr("Cancel")
-        acceptText: qsTr("Done")
-        acceptEnabled: false
-
-        // ON CLOSED, NOT ON REJECTED. Kit.ContentDialog carries
-        // `closePolicy: Popup.CloseOnEscape`, so Escape dismisses the sheet
-        // without ever raising rejected(), and phase one parks on the host until
-        // a human types the PIN: the exchange would run on behind a screen the
-        // user believes they have left, and complete into a pairing they
-        // abandoned. Closing covers the button and the key alike.
-        onClosed: {
-            if (!pairSheet.settled)
-                App.cancelMoonlightPairing(pairSheet.hostId);
-        }
-
-        function openFor(id, name) {
-            pairSheet.hostId = id;
-            pairSheet.hostName = name;
-            pairSheet.rejected = false;
-            pairSheet.settled = false;
-            // A fresh 4-digit code per attempt, which is what the host expects to
-            // be told. Minted in C++: a PIN is security-relevant and JavaScript's
-            // Math.random() is not a suitable source.
-            pairSheet.pin = App.moonlightPairingPin();
-            App.pairMoonlightHost(id, pairSheet.pin);
-            pairSheet.open();
-        }
-
-        body: [
-            Label {
-                textFormat: Text.StyledText
-                text: qsTr("Type this PIN into the <b>%1</b> web interface to approve the pairing.")
-                          .arg(pairSheet.hostName)
-                color: Theme.muted
-                font.pixelSize: Tokens.textSummary
-                lineHeight: 1.5
-                wrapMode: Text.WordWrap
-                Layout.fillWidth: true
-            },
-            RowLayout {
-                spacing: Tokens.s4
-                Layout.alignment: Qt.AlignHCenter
-                Layout.topMargin: Tokens.s3
-                Layout.bottomMargin: Tokens.s3
-
-                Repeater {
-                    model: 4
-                    delegate: Rectangle {
-                        id: pinCell
-                        required property int index
-
-                        implicitWidth: Math.max(40, Math.round(Tokens.textHero * 1.6))
-                        implicitHeight: Math.max(48, Math.round(Tokens.textHero * 2.0))
-                        radius: Tokens.radiusButton
-                        color: Theme.surfaceDim
-                        border.width: 1
-                        border.color: pairSheet.rejected ? Theme.error : Theme.outline
-
-                        Label {
-                            anchors.centerIn: parent
-                            text: pinCell.index < pairSheet.pin.length
-                                  ? pairSheet.pin.charAt(pinCell.index) : ""
-                            color: Theme.primary
-                            font.family: Tokens.monoFamily
-                            font.pixelSize: Tokens.textHero
-                        }
-                    }
-                }
-            },
-            RowLayout {
-                spacing: Tokens.s5
-                Layout.fillWidth: true
-
-                Kit.DishProgressBar {
-                    visible: !pairSheet.rejected
-                    indeterminate: true
-                    Layout.preferredWidth: 60
-                }
-                Label {
-                    text: pairSheet.rejected
-                          ? qsTr("The host did not accept the pairing. Try again.")
-                          : qsTr("Waiting for approval on the host…")
-                    color: pairSheet.rejected ? Theme.error : Theme.muted
-                    font.pixelSize: Tokens.textSummary
-                    wrapMode: Text.WordWrap
-                    Layout.fillWidth: true
-                }
-                Kit.DishButton {
-                    visible: pairSheet.rejected
-                    text: qsTr("New code")
-                    variant: Kit.DishButton.Outline
-                    size: Kit.DishButton.Small
-                    onClicked: pairSheet.openFor(pairSheet.hostId, pairSheet.hostName)
-                }
-            }
-        ]
-    }
+    MoonlightPairDialog { id: pairSheet }
+    PairingDialog { id: satPairDialog }
 
     // ---- Tokens to localized copy -------------------------------------------
     // Shared with the destination step and the binding editor, so the three

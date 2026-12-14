@@ -509,7 +509,18 @@ Kit.Page {
 
     Connections {
         target: App
-        function onStateChanged() { page.syncAfterTwinOrExternalMove(); }
+        function onStateChanged() {
+            page.syncAfterTwinOrExternalMove();
+            const isActive = page.StackView.view
+                             ? page.StackView.status === StackView.Active
+                             : page.visible;
+            if (isActive && App.pairingActive && !satPairDialog.visible) {
+                const name = App.pairingServerName;
+                const id = App.pairingServerId;
+                App.clearPairingTarget();
+                satPairDialog.openFor(id, name);
+            }
+        }
         function onMoonlightHostsChanged() { page.revision += 1; }
         function onEmulateStateChanged() {
             if (!page.userEditedType && page.draftHostKind === "satellite"
@@ -806,22 +817,28 @@ Kit.Page {
                         }
 
                         Kit.DishButton {
-                            text: qsTr("+ Add a PC")
+                            text: qsTr("Manage connections")
                             variant: Kit.DishButton.Outline
                             size: Kit.DishButton.Small
-                            onClicked: page.pushSubpage("pages/ConnectionsPage.qml",
-                                                      qsTr("Connections"), {})
+                            onClicked: page.requestLeave(function () {
+                                if (page.shellApi)
+                                    page.shellApi.selectDestination(2);
+                            })
                         }
                     }
 
                     Kit.Callout {
                         visible: page.destinationRows.length === 0
                         tone: Kit.Callout.Info
-                        text: qsTr("No paired PCs yet. Add a Satellite or Moonlight PC to bind this controller.")
-                        actionText: qsTr("+ Add a PC")
-                        onActionRequested: page.pushSubpage("pages/ConnectionsPage.qml",
-                                                             qsTr("Connections"), {})
+                        text: qsTr("No PCs paired yet. Install Satellite on a PC, or add a Moonlight host.")
                         Layout.fillWidth: true
+
+                        Kit.DishButton {
+                            text: qsTr("Custom connection")
+                            variant: Kit.DishButton.Outline
+                            size: Kit.DishButton.Small
+                            onClicked: customConnectionDialog.openFor("satellite")
+                        }
                     }
 
                     Repeater {
@@ -1032,10 +1049,15 @@ Kit.Page {
                         visible: !App.touchpadForwardingEnabled
                         tone: Kit.Callout.Info
                         text: qsTr("Off in Settings (Touchpad forwarding disabled).")
-                        actionText: qsTr("Settings")
-                        onActionRequested: page.pushSubpage("pages/SettingsPage.qml",
-                                                             qsTr("Settings"), {})
                         Layout.fillWidth: true
+
+                        Kit.DishButton {
+                            text: qsTr("Settings")
+                            variant: Kit.DishButton.Outline
+                            size: Kit.DishButton.Small
+                            onClicked: page.pushSubpage("pages/SettingsPage.qml",
+                                                        qsTr("Settings"), {})
+                        }
                     }
                 }
             }
@@ -1109,10 +1131,15 @@ Kit.Page {
                                  || (!App.rumbleForwardingEnabled && Boolean(page.detail.hasRumble))
                         tone: Kit.Callout.Info
                         text: qsTr("Some features are off globally in Settings › Forwarded features.")
-                        actionText: qsTr("Open Settings")
-                        onActionRequested: page.pushSubpage("pages/SettingsPage.qml",
-                                                             qsTr("Settings"), {})
                         Layout.fillWidth: true
+
+                        Kit.DishButton {
+                            text: qsTr("Open Settings")
+                            variant: Kit.DishButton.Outline
+                            size: Kit.DishButton.Small
+                            onClicked: page.pushSubpage("pages/SettingsPage.qml",
+                                                        qsTr("Settings"), {})
+                        }
                     }
                 }
             }
@@ -1261,4 +1288,13 @@ Kit.Page {
             page.pendingLeaveAction = null;
         }
     }
+
+    CustomConnectionDialog {
+        id: customConnectionDialog
+        onMoonlightPairingRequested: function (hostId, hostName) {
+            moonlightPairDialog.openFor(hostId, hostName);
+        }
+    }
+    PairingDialog { id: satPairDialog }
+    MoonlightPairDialog { id: moonlightPairDialog }
 }

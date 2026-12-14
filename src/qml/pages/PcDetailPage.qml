@@ -24,6 +24,12 @@ Kit.Page {
 
     readonly property var detail: page.revision >= 0 ? App.pcDetail(page.pcId) : ({})
     readonly property bool isMoonlight: String(page.detail.kind || "") === "moonlight"
+    readonly property string moonlightSessionState: String(page.detail.moonlightSessionState || "")
+    readonly property bool isUnpairedMoonlight: page.isMoonlight && !Boolean(page.detail.paired)
+    readonly property bool moonlightNeedsPairing: page.isMoonlight
+        && (page.isUnpairedMoonlight
+            || page.moonlightSessionState === "trustLost"
+            || page.moonlightSessionState === "notPaired")
     readonly property string pcLabel: String(page.detail.label || qsTr("PC"))
     readonly property bool isLive: Boolean(page.detail.liveLink)
     readonly property var boundControllers: page.detail.boundControllers || []
@@ -49,14 +55,21 @@ Kit.Page {
     Component.onCompleted: {
         if (page.isMoonlight && page.pcId.length > 0) {
             App.probeMoonlightHost(page.pcId);
-            App.refreshMoonlightApps(page.pcId);
+            if (Boolean(page.detail.paired))
+                App.refreshMoonlightApps(page.pcId);
         }
     }
 
     Connections {
         target: App
         function onStateChanged() { page.revision += 1; }
-        function onMoonlightHostsChanged() { page.revision += 1; }
+        function onMoonlightHostsChanged() {
+            const wasPaired = Boolean(page.detail.paired);
+            page.revision += 1;
+            if (page.isMoonlight && !wasPaired && Boolean(page.detail.paired)
+                    && page.moonlightAppsList.length === 0)
+                App.refreshMoonlightApps(page.pcId);
+        }
         function onMoonlightAppsChanged(id) {
             if (id === page.pcId)
                 page.moonlightAppsList = App.moonlightApps();
@@ -120,6 +133,8 @@ Kit.Page {
                         Kit.StatusMark {
                             stateToken: page.isLive ? "live"
                                       : page.detail.serverBusy === true ? "warning"
+                                      : String(page.detail.linkState) === "pairing" ? "connecting"
+                                      : page.moonlightNeedsPairing ? "warning"
                                       : String(page.detail.linkState) === "stale" ? "error"
                                       : String(page.detail.linkState) === "connecting" ? "connecting"
                                       : "ready"
@@ -132,7 +147,10 @@ Kit.Page {
                             Label {
                                 text: page.isLive ? qsTr("Connected")
                                     : page.detail.serverBusy === true ? qsTr("PC is busy")
-                                    : String(page.detail.linkState) === "stale" ? qsTr("Needs pairing")
+                                    : String(page.detail.linkState) === "pairing" ? qsTr("Pairing…")
+                                    : (page.moonlightNeedsPairing
+                                       || String(page.detail.linkState) === "stale")
+                                      ? qsTr("Needs pairing")
                                     : String(page.detail.linkState) === "connecting" ? qsTr("Connecting…")
                                     : qsTr("Offline")
                                 font.pixelSize: Tokens.textHeading
@@ -142,14 +160,15 @@ Kit.Page {
                                 Layout.fillWidth: true
                             }
                             Label {
-                                visible: !page.isMoonlight
-                                text: Number(page.detail.settledProtocol || 0) > 0
-                                      ? qsTr("Protocol v%1 · %2")
-                                          .arg(Number(page.detail.settledProtocol))
-                                          .arg(String(page.detail.backendName || qsTr("virtual driver")))
-                                      : qsTr("Satellite PC · %1:%2")
-                                          .arg(String(page.detail.ip || ""))
-                                          .arg(Number(page.detail.udpPort || 9876))
+                                text: page.isMoonlight
+                                      ? qsTr("Moonlight host · %1").arg(String(page.detail.ip || ""))
+                                      : (Number(page.detail.settledProtocol || 0) > 0
+                                         ? qsTr("Protocol v%1 · %2")
+                                             .arg(Number(page.detail.settledProtocol))
+                                             .arg(String(page.detail.backendName || qsTr("virtual driver")))
+                                         : qsTr("Satellite PC · %1:%2")
+                                             .arg(String(page.detail.ip || ""))
+                                             .arg(Number(page.detail.udpPort || 9876)))
                                 font.family: Tokens.monoFamily
                                 font.pixelSize: Tokens.textMonoDetail
                                 color: Theme.mutedStrong
@@ -165,6 +184,14 @@ Kit.Page {
                         spacing: Tokens.s3
 
                         Kit.DishButton {
+                            visible: page.moonlightNeedsPairing
+                            text: qsTr("Pair")
+                            variant: Kit.DishButton.Primary
+                            onClicked: moonlightPairDialog.openFor(page.pcId, page.pcLabel)
+                        }
+
+                        Kit.DishButton {
+                            visible: !page.moonlightNeedsPairing
                             text: page.isLive ? qsTr("Disconnect") : qsTr("Connect")
                             variant: page.isLive ? Kit.DishButton.Outline : Kit.DishButton.Primary
                             onClicked: {
@@ -330,7 +357,7 @@ Kit.Page {
 
         // ── Moonlight app picker (Moonlight hosts only) ─────────────────────
         ColumnLayout {
-            visible: page.isMoonlight
+            visible: page.isMoonlight && !page.isUnpairedMoonlight
             Layout.fillWidth: true
             spacing: Tokens.s4
 
@@ -418,6 +445,7 @@ Kit.Page {
     }
 
     PairingDialog { id: pairDialog }
+    MoonlightPairDialog { id: moonlightPairDialog }
 
     Kit.ConfirmDialog {
         id: forgetConfirm

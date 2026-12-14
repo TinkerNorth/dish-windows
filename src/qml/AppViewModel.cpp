@@ -428,17 +428,26 @@ AppViewModel::AppViewModel(dish::AppModel* model, QObject* parent)
                      [this] { emit discoveredChanged(); });
     QObject::connect(model_->wifi(), &net::WifiConnectionManager::scanningChanged, this,
                      [this] { emit scanningChanged(); });
+    QObject::connect(model_, &dish::AppModel::discoveryActiveChanged, this, [this] {
+        emit discoveryActiveChanged();
+        const ConnectionTally tally = tallyConnections(model_->state().connections);
+        const QString nextSummary = summaryTextFor(tally);
+        if (nextSummary != summaryText_) {
+            summaryText_ = nextSummary;
+            emit stateChanged();
+        }
+    });
     QObject::connect(model_->wifi(), &net::WifiConnectionManager::reversePairingChanged, this,
                      [this] { emit reversePairingChanged(); });
     QObject::connect(model_, &dish::AppModel::catalogStateChanged, this,
                      [this] { emit emulateStateChanged(); });
 
-    // Moonlight (GameStream) subsystem: relay its host-list and pairing edges to
-    // our own Qt NOTIFYs so a QML host page can bind them.
+    // Moonlight (GameStream) subsystem: relay its host-list, scan, and pairing edges
+    // to our own Qt NOTIFYs so QML views never reset host models on scan ticks.
     QObject::connect(model_->moonlight(), &net::MoonlightManager::hostsChanged, this,
                      [this] { emit moonlightHostsChanged(); });
     QObject::connect(model_->moonlight(), &net::MoonlightManager::scanningChanged, this,
-                     [this] { emit moonlightHostsChanged(); });
+                     [this] { emit moonlightScanningChanged(); });
     QObject::connect(model_->moonlight(), &net::MoonlightManager::pairingFinished, this,
                      [this](const QString& id, bool ok) { emit moonlightPairingFinished(id, ok); });
     QObject::connect(model_->moonlight(), &net::MoonlightManager::appListReady, this,
@@ -631,7 +640,10 @@ QString AppViewModel::statusTextFor(const ConnectionTally& tally) const {
 // The plural rides the TOTAL, matching Android's status_connected_of: "1 of 1 online" reads
 // singular, "2 of 5 online" plural.
 QString AppViewModel::summaryTextFor(const ConnectionTally& tally) const {
-    if (tally.live == 0 && tally.total == 0) { return tr("Open Connections to add one"); }
+    if (tally.live == 0 && tally.total == 0) {
+        return model_->isDiscoveryActive() ? tr("Looking for PCs on your network…")
+                                           : tr("Add a connection");
+    }
     if (tally.live == 0) { return tr("%n paired", "", tally.total); }
     return tr("%1 of %n online", "", tally.total).arg(tally.live);
 }
@@ -1136,6 +1148,14 @@ void AppViewModel::startDiscovery() { model_->wifi()->startDiscovery(); }
 
 bool AppViewModel::isScanning() const { return model_->wifi()->isScanning(); }
 
+bool AppViewModel::discoveryActive() const { return model_->isDiscoveryActive(); }
+
+void AppViewModel::setPriorityDiscoveryActive(bool active) {
+    model_->setPriorityDiscoveryActive(active);
+}
+
+void AppViewModel::rescanAll() { model_->rescanAll(); }
+
 // ── Moonlight (GameStream) host surface ──────────────────────────────────────
 
 QVariantList AppViewModel::moonlightHosts() const {
@@ -1417,11 +1437,8 @@ void AppViewModel::forgetConnection(const QString& connectionId) {
 }
 
 void AppViewModel::pairByServerId(const QString& serverId, const QString& pin) {
-    for (const auto& s : model_->wifi()->discoveredServers()) {
-        if (s.id() == serverId) {
-            model_->wifi()->pairWithPin(s, pin);
-            return;
-        }
+    if (const auto target = model_->wifi()->resolveServerTarget(serverId)) {
+        model_->wifi()->pairWithPin(*target, pin);
     }
 }
 
@@ -1444,11 +1461,8 @@ QString AppViewModel::reversePairingServerName() const {
 }
 
 void AppViewModel::requestReversePairing(const QString& serverId) {
-    for (const auto& s : model_->wifi()->discoveredServers()) {
-        if (s.id() == serverId) {
-            model_->wifi()->requestReversePairing(s);
-            return;
-        }
+    if (const auto target = model_->wifi()->resolveServerTarget(serverId)) {
+        model_->wifi()->requestReversePairing(*target);
     }
 }
 
@@ -2285,17 +2299,65 @@ QVariantMap AppViewModel::sessionHeaderSummary() const {
     return out;
 }
 
+void AppViewModel::cancelCustomConnection() {
+    ++customConnGeneration_;
+    model_->wifi()->cancelCustomConnect();
+    model_->moonlight()->cancelCustomProbe();
+    if (customConnectionBusy_) {
+        customConnectionBusy_ = false;
+        emit customConnectionChanged();
+    }
+}
+
 bool AppViewModel::addManualSatellite(const QString& ip, const QString& name) {
-    const QString trimmedIp = ip.trimmed();
-    if (trimmedIp.isEmpty()) { return false; }
-    models::DiscoveredServer server;
-    server.ip = trimmedIp;
-    server.name = name.trimmed().isEmpty() ? trimmedIp : name.trimmed();
-    server.udpPort = models::kDefaultUdpPort;
-    server.httpPort = models::kDefaultHttpPort;
-    server.pairPort = models::kDefaultPairPort;
-    model_->wifi()->connectTo(server, net::ConnectIntent::UserInitiated);
-    return true;
+    return addCustomConnection(QStringLiteral("satellite"), ip, name);
+}
+
+bool AppViewModel::addCustomConnection(const QString& transport, const QString& address,
+                                       const QString& name) {
+    cancelCustomConnection();
+    const std::uint64_t gen = ++customConnGeneration_;
+    const QString cleanTransport = (transport == QLatin1String("moonlight"))
+                                       ? QStringLiteral("moonlight")
+                                       : QStringLiteral("satellite");
+    customConnectionBusy_ = true;
+    emit customConnectionChanged();
+
+    struct SyncTrack {
+        bool settled = false;
+        bool ok = true;
+    };
+    auto sync = std::make_shared<SyncTrack>();
+    if (cleanTransport == QLatin1String("moonlight")) {
+        model_->moonlight()->probeCustomHost(
+            address, name,
+            [this, gen, sync](const net::MoonlightManager::CustomMoonlightResult& res) {
+                if (gen != customConnGeneration_) { return; }
+                sync->settled = true;
+                sync->ok = res.ok;
+                if (customConnectionBusy_) {
+                    customConnectionBusy_ = false;
+                    emit customConnectionChanged();
+                }
+                emit customConnectionFinished(res.ok, QStringLiteral("moonlight"), res.hostId,
+                                              res.hostLabel, res.needsPairing, res.errorMessage);
+            });
+    } else {
+        model_->wifi()->connectCustomAddress(
+            address, name,
+            [this, gen, sync](const net::WifiConnectionManager::CustomSatelliteResult& res) {
+                if (gen != customConnGeneration_) { return; }
+                sync->settled = true;
+                sync->ok = res.ok;
+                if (customConnectionBusy_) {
+                    customConnectionBusy_ = false;
+                    emit customConnectionChanged();
+                }
+                emit customConnectionFinished(res.ok, QStringLiteral("satellite"), res.serverId,
+                                              res.serverLabel, res.needsPairing, res.errorMessage);
+            });
+    }
+    return sync->settled ? sync->ok : true;
 }
 
 // ── Binding-draft helpers ───────────────────────────────────────────────────

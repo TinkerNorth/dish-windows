@@ -934,6 +934,113 @@ TEST_CASE("wifi manager: a scan runs once at a time and publishes what it found"
     REQUIRE_FALSE(f.manager->isScanning());
     REQUIRE(published == 1);
     REQUIRE(f.manager->discoveredServers().size() == 1);
+
+    // Repeating an identical foreground discovery sweep emits zero discoveredChanged churn (D-83.1).
+    f.manager->startDiscovery();
+    f.effects.finishScans({f.server});
+    REQUIRE_FALSE(f.manager->isScanning());
+    REQUIRE(published == 1);
+
+    // Cancelling an in-flight discovery discards any late sweep result cleanly.
+    f.manager->startDiscovery();
+    REQUIRE(f.manager->isScanning());
+    f.manager->cancelDiscovery();
+    REQUIRE_FALSE(f.manager->isScanning());
+    f.effects.finishScans({f.other});
+    REQUIRE(published == 1);
+    REQUIRE(f.manager->discoveredServers().size() == 1);
+
+    // One missed sweep keeps the host in grace with zero discoveredChanged churn; a second
+    // consecutive miss prunes it cleanly, while resolveServerTarget still resolves open dialogs.
+    f.manager->startDiscovery();
+    f.effects.finishScans({});
+    REQUIRE(published == 1);
+    REQUIRE(f.manager->discoveredServers().size() == 1);
+
+    f.manager->startDiscovery();
+    f.effects.finishScans({f.server});
+    REQUIRE(published == 1);
+
+    f.manager->startDiscovery();
+    f.effects.finishScans({});
+    REQUIRE(published == 1);
+    REQUIRE(f.manager->discoveredServers().size() == 1);
+
+    f.manager->startDiscovery();
+    f.effects.finishScans({});
+    REQUIRE(published == 2);
+    REQUIRE(f.manager->discoveredServers().isEmpty());
+    REQUIRE(f.manager->resolveServerTarget(f.id).has_value());
+}
+
+TEST_CASE("wifi manager: custom hostname resolution validates private IPv4 post-lookup and avoids ghost rows",
+          "[manager][custom][dns]") {
+    ManagerFixture f;
+    const QString kNewIp = QStringLiteral("10.0.0.99");
+    const DiscoveredServer kNewSat = satelliteAt(kNewIp, QString());
+    const QString kNewId = dish::net::WifiConnection::idFor(kNewSat);
+
+    // Public IPv4 resolution result is refused after DNS lookup with zero HTTP traffic.
+    dish::net::WifiConnectionManager::CustomSatelliteResult publicRes;
+    bool publicCalled = false;
+    f.manager->connectCustomAddress(
+        QStringLiteral("public-sat.local"), QString(),
+        [&](const dish::net::WifiConnectionManager::CustomSatelliteResult& r) {
+            publicCalled = true;
+            publicRes = r;
+        });
+    REQUIRE(f.effects.resolvesStarted() == 1);
+    REQUIRE(f.effects.lastResolvedHost() == QStringLiteral("public-sat.local"));
+    f.effects.finishResolves({kPublicIp});
+    REQUIRE(publicCalled);
+    CHECK_FALSE(publicRes.ok);
+    CHECK(publicRes.errorMessage == kNonLocalMsg.arg(QStringLiteral("public-sat.local")));
+    REQUIRE(f.rest->requests().empty());
+    REQUIRE(f.manager->get(kNewId) == nullptr);
+
+    // IPv6-only hostname resolution is refused with IPv4-only message.
+    dish::net::WifiConnectionManager::CustomSatelliteResult ipv6Res;
+    f.manager->connectCustomAddress(
+        QStringLiteral("ipv6-sat.local"), QString(),
+        [&](const dish::net::WifiConnectionManager::CustomSatelliteResult& r) { ipv6Res = r; });
+    f.effects.finishResolves({QStringLiteral("fe80::1")});
+    CHECK_FALSE(ipv6Res.ok);
+    CHECK_FALSE(ipv6Res.errorMessage.isEmpty());
+    REQUIRE(f.rest->requests().empty());
+
+    // Unreachable custom target leaves NO unremembered ghost connection behind.
+    dish::net::WifiConnectionManager::CustomSatelliteResult unreachableRes;
+    bool unreachableDone = false;
+    f.manager->connectCustomAddress(
+        QStringLiteral("10.0.0.99"), QStringLiteral("Desk"),
+        [&](const dish::net::WifiConnectionManager::CustomSatelliteResult& r) {
+            unreachableDone = true;
+            unreachableRes = r;
+        });
+    REQUIRE(pumpUntil([&] { return unreachableDone; }));
+    CHECK_FALSE(unreachableRes.ok);
+    CHECK_FALSE(unreachableRes.errorMessage.isEmpty());
+    REQUIRE(f.manager->get(kNewId) == nullptr);
+
+    // Reachable hostname resolving to private IPv4 reaches pairing cleanly with needsPairing = true.
+    f.rest->answerOnce("POST", kPairPath, CannedAnswer{401, R"({"ok":false})"});
+    dish::net::WifiConnectionManager::CustomSatelliteResult pairRes;
+    bool pairDone = false;
+    f.manager->connectCustomAddress(
+        QStringLiteral("den-pc.local"), QStringLiteral("Den PC"),
+        [&](const dish::net::WifiConnectionManager::CustomSatelliteResult& r) {
+            pairDone = true;
+            pairRes = r;
+        });
+    f.effects.finishResolves({QStringLiteral("fe80::1"), kNewIp});
+    REQUIRE(pumpUntil([&] { return pairDone; }));
+    CHECK(pairRes.ok);
+    CHECK(pairRes.needsPairing);
+    CHECK(pairRes.serverId == kNewId);
+    CHECK(pairRes.serverLabel == QStringLiteral("Den PC"));
+    REQUIRE(std::any_of(f.events.begin(), f.events.end(), [&](const ConnectionEvent& e) {
+        return e.kind == ConnectionEventKind::PairingRequired && e.server.ip == kNewIp;
+    }));
 }
 
 // ---- A user disconnect sticks until the user connects again ----

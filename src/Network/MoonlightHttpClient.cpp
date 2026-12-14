@@ -93,10 +93,24 @@ QList<MoonlightApp> parseMoonlightAppList(const QByteArray& body) {
     return apps;
 }
 
+namespace {
+
+QString formatUrlAuthorityHost(const QString& host) {
+    if (host.contains(QLatin1Char(':')) && !host.startsWith(QLatin1Char('['))) {
+        return QStringLiteral("[%1]").arg(host);
+    }
+    return host;
+}
+
+} // namespace
+
 void MoonlightHttpClient::getHttp(const QString& host, int httpPort, const QString& path,
                                   const std::map<QString, QString>& query, int timeoutMs,
                                   ResponseCb cb) {
-    QString url = QStringLiteral("http://%1:%2%3").arg(host).arg(httpPort).arg(path);
+    QString url = QStringLiteral("http://%1:%2%3")
+                      .arg(formatUrlAuthorityHost(host))
+                      .arg(httpPort)
+                      .arg(path);
     const QString qs = buildMoonlightQuery(query);
     if (!qs.isEmpty()) { url += QLatin1Char('?') + qs; }
     perform(url, /*https=*/false, pinVerifier_, timeoutMs, std::move(cb));
@@ -105,7 +119,10 @@ void MoonlightHttpClient::getHttp(const QString& host, int httpPort, const QStri
 void MoonlightHttpClient::getHttps(const QString& host, int httpsPort, const QString& path,
                                    const std::map<QString, QString>& query, int timeoutMs,
                                    ResponseCb cb) {
-    QString url = QStringLiteral("https://%1:%2%3").arg(host).arg(httpsPort).arg(path);
+    QString url = QStringLiteral("https://%1:%2%3")
+                      .arg(formatUrlAuthorityHost(host))
+                      .arg(httpsPort)
+                      .arg(path);
     const QString qs = buildMoonlightQuery(query);
     if (!qs.isEmpty()) { url += QLatin1Char('?') + qs; }
     perform(url, /*https=*/true, pinVerifier_, timeoutMs, std::move(cb));
@@ -177,7 +194,10 @@ void handOver(const QString& path, const MoonlightHttpClient::ResponseCb& cb,
 void MoonlightHttpClient::getHttpsTrusting(const QString& host, int httpsPort, const QString& path,
                                            const std::map<QString, QString>& query,
                                            QByteArray certDer, int timeoutMs, ResponseCb cb) {
-    QString url = QStringLiteral("https://%1:%2%3").arg(host).arg(httpsPort).arg(path);
+    QString url = QStringLiteral("https://%1:%2%3")
+                      .arg(formatUrlAuthorityHost(host))
+                      .arg(httpsPort)
+                      .arg(path);
     const QString qs = buildMoonlightQuery(query);
     if (!qs.isEmpty()) { url += QLatin1Char('?') + qs; }
     perform(

@@ -52,10 +52,9 @@ Kit.Page {
             glyph: "dish-off"
             title: qsTr("No controllers connected")
             body: qsTr("Plug in an Xbox, PlayStation, or generic pad over USB or Bluetooth. Windows detects it and Dish lists it here automatically.")
-            actionText: qsTr("Open Connections")
+            actionText: qsTr("Add a controller")
             showAction: true
-            // Destination 2 is Connections (AppShell rail order).
-            onActionRequested: if (page.shellApi) page.shellApi.selectDestination(2)
+            onActionRequested: if (page.shellApi) page.shellApi.openSetupWizard("")
         }
     }
 

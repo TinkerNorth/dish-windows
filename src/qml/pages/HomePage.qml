@@ -17,7 +17,10 @@ Kit.Page {
     id: page
     title: qsTr("Home")
 
-    readonly property int totalPcCount: App.connectionModel.count + moonlightPcModel.count
+    readonly property int totalPcCount: App.connectionModel.count
+                                      + pairedMoonlightModel.count
+                                      + discoveredSatelliteModel.count
+                                      + discoveredMoonlightModel.count
     readonly property string headerTitle: qsTr("Home")
     readonly property string headerSub: App.streamingSlotCount > 0
         ? qsTr("%n controller streaming", "", App.streamingSlotCount)
@@ -30,24 +33,60 @@ Kit.Page {
     readonly property var shellStack: StackView.view
     readonly property var shellApi: shellStack ? shellStack.shellApi : null
 
-    // Moonlight PCs kept in an in-place synced ListModel (Satellites bind
-    // directly to App.connectionModel), so 1 Hz telemetry never destroys or
-    // recreates PcCard delegates.
-    ListModel { id: moonlightPcModel }
+    // In-place synced ListModels keep delegates stable across telemetry ticks and
+    // foreground discovery sweeps (D-82 + D-83.2): paired Satellites/Moonlight
+    // render first, discovered unpaired Satellites/Moonlight render below them.
+    ListModel { id: pairedMoonlightModel }
+    ListModel { id: discoveredSatelliteModel }
+    ListModel { id: discoveredMoonlightModel }
+
+    function syncListModel(listModel, details, idKey) {
+        const nextIds = {};
+        for (let i = 0; i < details.length; ++i)
+            nextIds[details[i][idKey]] = true;
+
+        for (let r = listModel.count - 1; r >= 0; --r) {
+            if (!nextIds[listModel.get(r)[idKey]])
+                listModel.remove(r);
+        }
+        for (let i = 0; i < details.length; ++i) {
+            const row = details[i];
+            if (i >= listModel.count || listModel.get(i)[idKey] !== row[idKey]) {
+                let existing = -1;
+                for (let j = i + 1; j < listModel.count; ++j) {
+                    if (listModel.get(j)[idKey] === row[idKey]) {
+                        existing = j;
+                        break;
+                    }
+                }
+                if (existing >= 0) {
+                    listModel.move(existing, i, 1);
+                } else {
+                    listModel.insert(i, row);
+                    continue;
+                }
+            }
+            const cur = listModel.get(i);
+            for (const k in row) {
+                if (cur[k] !== row[k])
+                    listModel.setProperty(i, k, row[k]);
+            }
+        }
+    }
 
     function syncMoonlightPcs() {
         const raw = App.moonlightHosts();
-        const nextIds = {};
-        const details = [];
+        const pairedDetails = [];
+        const foundDetails = [];
         for (let i = 0; i < raw.length; ++i) {
             const pcId = String(raw[i].id || "");
             if (pcId.length === 0)
                 continue;
             const d = App.pcDetail(pcId);
-            nextIds[pcId] = true;
-            details.push({
+            const entry = {
                 pcId: pcId,
                 kind: "moonlight",
+                paired: Boolean(raw[i].paired),
                 label: String(d.label || raw[i].name || raw[i].ip || ""),
                 ip: String(d.ip || raw[i].ip || ""),
                 linkState: String(d.linkState || raw[i].phase || "idle"),
@@ -63,43 +102,55 @@ Kit.Page {
                 otherSlots: Number(d.otherSlots || 0),
                 maxControllers: Number(d.maxControllers || 4),
                 moonlightSessionState: String(d.moonlightSessionState || "")
-            });
+            };
+            if (entry.paired)
+                pairedDetails.push(entry);
+            else
+                foundDetails.push(entry);
         }
-        for (let r = moonlightPcModel.count - 1; r >= 0; --r) {
-            if (!nextIds[moonlightPcModel.get(r).pcId])
-                moonlightPcModel.remove(r);
-        }
-        for (let i = 0; i < details.length; ++i) {
-            const row = details[i];
-            if (i >= moonlightPcModel.count || moonlightPcModel.get(i).pcId !== row.pcId) {
-                let existing = -1;
-                for (let j = i + 1; j < moonlightPcModel.count; ++j) {
-                    if (moonlightPcModel.get(j).pcId === row.pcId) {
-                        existing = j;
-                        break;
-                    }
-                }
-                if (existing >= 0) {
-                    moonlightPcModel.move(existing, i, 1);
-                } else {
-                    moonlightPcModel.insert(i, row);
-                    continue;
-                }
-            }
-            const cur = moonlightPcModel.get(i);
-            for (const k in row) {
-                if (cur[k] !== row[k])
-                    moonlightPcModel.setProperty(i, k, row[k]);
-            }
-        }
+        page.syncListModel(pairedMoonlightModel, pairedDetails, "pcId");
+        page.syncListModel(discoveredMoonlightModel, foundDetails, "pcId");
     }
 
-    Component.onCompleted: page.syncMoonlightPcs()
+    function syncDiscoveredSatellites() {
+        const raw = App.discoveredServers;
+        const details = [];
+        for (let i = 0; i < raw.length; ++i) {
+            const satId = String(raw[i].id || "");
+            if (satId.length === 0)
+                continue;
+            const rawName = String(raw[i].name || "");
+            const rawIp = String(raw[i].ip || "");
+            details.push({
+                satId: satId,
+                label: rawName.length > 0 ? rawName : rawIp,
+                ip: rawIp
+            });
+        }
+        page.syncListModel(discoveredSatelliteModel, details, "satId");
+    }
+
+    Component.onCompleted: {
+        page.syncMoonlightPcs();
+        page.syncDiscoveredSatellites();
+    }
 
     Connections {
         target: App
-        function onStateChanged() { page.syncMoonlightPcs(); }
+        function onStateChanged() {
+            page.syncMoonlightPcs();
+            const isActive = page.StackView.view
+                             ? page.StackView.status === StackView.Active
+                             : page.visible;
+            if (isActive && App.pairingActive && !homePairDialog.visible) {
+                const name = App.pairingServerName;
+                const id = App.pairingServerId;
+                App.clearPairingTarget();
+                homePairDialog.openFor(id, name);
+            }
+        }
         function onMoonlightHostsChanged() { page.syncMoonlightPcs(); }
+        function onDiscoveredChanged() { page.syncDiscoveredSatellites(); }
     }
 
     function controllerStatusToken(row) {
@@ -266,9 +317,11 @@ Kit.Page {
 
     function pcPrimaryActionLabel(pc) {
         const st = String(pc.linkState || "");
+        const mSt = String(pc.moonlightSessionState || "");
         if (pc.liveLink)
             return qsTr("Open");
-        if (st === "stale")
+        if (st === "stale"
+                || (String(pc.kind) === "moonlight" && (mSt === "trustLost" || mSt === "notPaired")))
             return qsTr("Pair again");
         if (pc.serverBusy)
             return qsTr("Retry");
@@ -295,7 +348,7 @@ Kit.Page {
                 }
                 Item { Layout.fillWidth: true }
                 Kit.DishButton {
-                    text: qsTr("Set up…")
+                    text: qsTr("Set up")
                     variant: Kit.DishButton.Outline
                     size: Kit.DishButton.Small
                     onClicked: if (page.shellApi) page.shellApi.openSetupWizard("")
@@ -420,10 +473,29 @@ Kit.Page {
                 }
                 Item { Layout.fillWidth: true }
                 Kit.DishButton {
-                    text: qsTr("Manage PCs")
+                    text: qsTr("Manage connections")
                     variant: Kit.DishButton.Outline
                     size: Kit.DishButton.Small
                     onClicked: if (page.shellApi) page.shellApi.selectDestination(2)
+                }
+            }
+
+            ColumnLayout {
+                visible: page.totalPcCount === 0 && App.discoveryActive
+                Layout.preferredWidth: Math.min(Tokens.cardWidth, bodyColumn.width)
+                spacing: Tokens.s2
+
+                Kit.DishProgressBar {
+                    indeterminate: true
+                    Layout.fillWidth: true
+                }
+
+                Label {
+                    text: qsTr("Looking for PCs on your network…")
+                    color: Theme.mutedStrong
+                    font.pixelSize: Tokens.textDetail
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
                 }
             }
 
@@ -431,11 +503,19 @@ Kit.Page {
                 visible: page.totalPcCount === 0
                 Layout.preferredWidth: Math.min(Tokens.cardWidth, bodyColumn.width)
                 glyph: "satellite"
-                title: qsTr("No PCs paired yet")
-                body: qsTr("Pair a PC running Satellite or Moonlight to send controller input over your network.")
-                actionLabel: qsTr("Add a PC")
+                title: qsTr("No PCs yet")
+                body: qsTr("Install Satellite on a PC, or add a Moonlight host.")
+                actionLabel: qsTr("Add a connection")
                 cardHeight: Tokens.pcCardHeight
                 onActionRequested: if (page.shellApi) page.shellApi.selectDestination(2)
+            }
+
+            Kit.DishButton {
+                visible: page.totalPcCount === 0
+                text: qsTr("Custom connection")
+                variant: Kit.DishButton.Outline
+                size: Kit.DishButton.Small
+                onClicked: customConnectionDialog.openFor("satellite")
             }
 
             Flow {
@@ -519,6 +599,10 @@ Kit.Page {
                                         page.shellApi.openPcDetail(satCell.connectionId, satCell.label);
                                     return;
                                 }
+                                if (satCell.linkState === "stale") {
+                                    homePairDialog.openFor(satCell.connectionId, satCell.label);
+                                    return;
+                                }
                                 App.reconnectConnection(satCell.connectionId);
                             }
                             onSecondaryActionRequested: {
@@ -532,7 +616,7 @@ Kit.Page {
                 }
 
                 Repeater {
-                    model: moonlightPcModel
+                    model: pairedMoonlightModel
 
                     delegate: Item {
                         id: moonCell
@@ -608,6 +692,12 @@ Kit.Page {
                                         page.shellApi.openPcDetail(moonCell.pcId, moonCell.label);
                                     return;
                                 }
+                                if (moonCell.linkState === "stale"
+                                        || moonCell.moonlightSessionState === "trustLost"
+                                        || moonCell.moonlightSessionState === "notPaired") {
+                                    moonlightPairDialog.openFor(moonCell.pcId, moonCell.label);
+                                    return;
+                                }
                                 App.connectMoonlightHost(moonCell.pcId, "");
                             }
                             onSecondaryActionRequested: {
@@ -619,7 +709,94 @@ Kit.Page {
                         }
                     }
                 }
+
+                // Discovered unpaired Satellites sorted strictly below paired PCs (D-83.2).
+                Repeater {
+                    model: discoveredSatelliteModel
+
+                    delegate: Item {
+                        id: foundSatCell
+                        width: foundSatCard.width
+                        height: foundSatCard.height
+
+                        required property string satId
+                        required property string label
+                        required property string ip
+
+                        Kit.PcCard {
+                            id: foundSatCard
+                            width: pcFlow.width > 0
+                                   ? Math.min(Tokens.cardWidth, pcFlow.width)
+                                   : Tokens.cardWidth
+                            label: foundSatCell.label
+                            kindBadge: qsTr("Satellite")
+                            metaText: foundSatCell.ip
+                            statusToken: "ready"
+                            statusLabel: qsTr("Found")
+                            showSlotMeter: false
+                            primaryActionLabel: qsTr("Pair")
+                            primaryEmphasized: true
+                            secondaryActionLabel: ""
+
+                            onOpenRequested: homePairDialog.openFor(foundSatCell.satId, foundSatCell.label)
+                            onPrimaryActionRequested: homePairDialog.openFor(foundSatCell.satId, foundSatCell.label)
+                        }
+                    }
+                }
+
+                // Discovered unpaired Moonlight hosts sorted strictly below paired PCs (D-83.2).
+                Repeater {
+                    model: discoveredMoonlightModel
+
+                    delegate: Item {
+                        id: foundMoonCell
+                        width: foundMoonCard.width
+                        height: foundMoonCard.height
+
+                        required property string pcId
+                        required property string label
+                        required property string ip
+                        required property string linkState
+
+                        readonly property bool pairing: foundMoonCell.linkState === "pairing"
+
+                        Kit.PcCard {
+                            id: foundMoonCard
+                            width: pcFlow.width > 0
+                                   ? Math.min(Tokens.cardWidth, pcFlow.width)
+                                   : Tokens.cardWidth
+                            label: foundMoonCell.label
+                            kindBadge: qsTr("Moonlight")
+                            metaText: foundMoonCell.ip
+                            statusToken: foundMoonCell.pairing ? "connecting" : "ready"
+                            statusLabel: foundMoonCell.pairing ? qsTr("Pairing…") : qsTr("Found")
+                            showSlotMeter: false
+                            primaryActionLabel: qsTr("Pair")
+                            primaryEmphasized: true
+                            secondaryActionLabel: qsTr("Open")
+
+                            onOpenRequested: {
+                                if (page.shellApi)
+                                    page.shellApi.openPcDetail(foundMoonCell.pcId, foundMoonCell.label);
+                            }
+                            onPrimaryActionRequested: moonlightPairDialog.openFor(foundMoonCell.pcId, foundMoonCell.label)
+                            onSecondaryActionRequested: {
+                                if (page.shellApi)
+                                    page.shellApi.openPcDetail(foundMoonCell.pcId, foundMoonCell.label);
+                            }
+                        }
+                    }
+                }
             }
         }
     }
+
+    CustomConnectionDialog {
+        id: customConnectionDialog
+        onMoonlightPairingRequested: function (hostId, hostName) {
+            moonlightPairDialog.openFor(hostId, hostName);
+        }
+    }
+    PairingDialog { id: homePairDialog }
+    MoonlightPairDialog { id: moonlightPairDialog }
 }

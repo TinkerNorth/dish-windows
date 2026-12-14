@@ -9,10 +9,14 @@
 #include "source/connection/MdnsDiscovery.h"
 
 #include <QFutureWatcher>
+#include <QHostAddress>
+#include <QHostInfo>
 #include <QObject>
 #include <QTimer>
 #include <QtConcurrent/QtConcurrent>
 
+#include <atomic>
+#include <memory>
 #include <utility>
 
 namespace dish::net {
@@ -26,9 +30,12 @@ void afterOnQtTimer(int delayMs, QObject* context, WifiManagerEffects::Callback 
 }
 
 // Both scans at once, merged; blocks for the scan window, so it runs on the thread pool.
-ServerList scanBothTransports() {
-    auto mdnsFuture = QtConcurrent::run([] { return MdnsDiscovery::discover(); });
-    const ServerList beacon = LANDiscovery::discover();
+ServerList scanBothTransports(const std::shared_ptr<std::atomic<bool>>& cancelToken) {
+    const std::atomic<bool>* cancelled = cancelToken.get();
+    auto mdnsFuture = QtConcurrent::run(
+        [cancelled] { return MdnsDiscovery::discover(MdnsDiscovery::kDefaultTimeoutMs, cancelled); });
+    const ServerList beacon =
+        LANDiscovery::discover(LANDiscovery::kDefaultPort, LANDiscovery::kDefaultTimeoutMs, cancelled);
     const ServerList mdns = mdnsFuture.result();
     const ServerList merged = DiscoveryGateway::mergeDiscovered(beacon, mdns);
     qInfo("discovery scan: broadcast=%lld mdns=%lld merged=%lld",
@@ -38,14 +45,36 @@ ServerList scanBothTransports() {
 }
 
 // The watcher is a child of `context`, so a context destroyed mid-scan takes the delivery with it.
-void scanOnThreadPool(QObject* context, WifiManagerEffects::ScanDone done) {
+void scanOnThreadPoolCancellable(QObject* context, std::shared_ptr<std::atomic<bool>> cancelToken,
+                                 WifiManagerEffects::ScanDone done) {
     auto* watcher = new QFutureWatcher<ServerList>(context);
     QObject::connect(watcher, &QFutureWatcherBase::finished, context,
-                     [watcher, done = std::move(done)] {
+                     [watcher, cancelToken, done = std::move(done)] {
+                         const ServerList res = watcher->result();
                          watcher->deleteLater();
-                         done(watcher->result());
+                         if (cancelToken && cancelToken->load(std::memory_order_acquire)) {
+                             return;
+                         }
+                         done(res);
                      });
-    watcher->setFuture(QtConcurrent::run(&scanBothTransports));
+    watcher->setFuture(QtConcurrent::run([cancelToken] { return scanBothTransports(cancelToken); }));
+}
+
+void scanOnThreadPool(QObject* context, WifiManagerEffects::ScanDone done) {
+    scanOnThreadPoolCancellable(context, {}, std::move(done));
+}
+
+void resolveHostOnQtPool(const QString& host, QObject* context,
+                         WifiManagerEffects::ResolveDone done) {
+    QHostInfo::lookupHost(host, context, [cb = std::move(done)](const QHostInfo& info) {
+        QStringList ips;
+        if (info.error() == QHostInfo::NoError) {
+            const auto addrs = info.addresses();
+            ips.reserve(addrs.size());
+            for (const QHostAddress& a : addrs) { ips.append(a.toString()); }
+        }
+        cb(ips);
+    });
 }
 
 std::shared_ptr<SatelliteClient> openUdpLink(const std::string& ip, int port) {
@@ -60,6 +89,8 @@ WifiManagerEffects realWifiManagerEffects() {
     WifiManagerEffects effects;
     effects.after = &afterOnQtTimer;
     effects.scan = &scanOnThreadPool;
+    effects.scanCancellable = &scanOnThreadPoolCancellable;
+    effects.resolveHost = &resolveHostOnQtPool;
     effects.openLink = &openUdpLink;
     return effects;
 }

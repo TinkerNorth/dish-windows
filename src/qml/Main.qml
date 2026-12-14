@@ -51,14 +51,18 @@ ApplicationWindow {
         Qt.callLater(function () { Qt.quit(); });
     }
 
-    // The tray item is derived from this, and the shell is the only thing that
-    // knows it.
-    onVisibleChanged: App.setWindowVisible(root.visible)
+    // The tray item and continuous foreground discovery follow true foreground visibility
+    // (neither closed-to-tray nor minimized to taskbar).
+    readonly property bool foregroundVisible: root.visible && root.visibility !== Window.Minimized
+    onForegroundVisibleChanged: App.setWindowVisible(root.foregroundVisible)
+    Component.onCompleted: App.setWindowVisible(root.foregroundVisible)
 
     Connections {
         target: App
 
         function onShowWindowRequested() {
+            if (root.visibility === Window.Minimized)
+                root.showNormal();
             root.show();
             root.raise();
             root.requestActivate();

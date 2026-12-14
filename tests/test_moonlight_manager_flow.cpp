@@ -19,6 +19,7 @@
 // non-routable, so the HTTP a launch starts goes nowhere and is aborted with the
 // session that owns it. Nothing here waits on a reply.
 
+#include "Network/MoonlightHttpClient.h"
 #include "Network/MoonlightManager.h"
 #include "Network/MoonlightSession.h"
 #include "repository/MoonlightHostRepository.h"
@@ -146,12 +147,114 @@ TEST_CASE("A sweep that finds nothing keeps what the last one found", "[moonligh
 
 TEST_CASE("An empty sweep through the manager does not empty the host list", "[moonlight][flow]") {
     Fixture fx;
+    int changedSignals = 0;
+    QObject::connect(fx.manager.get(), &MoonlightManager::hostsChanged, fx.manager.get(),
+                     [&changedSignals] { ++changedSignals; });
     fx.manager->applyDiscoverySweep({host(QStringLiteral("PC"), kIpA)});
     REQUIRE(fx.listedRow(kIdA));
+    REQUIRE(changedSignals == 1);
 
     fx.manager->applyDiscoverySweep({});
     REQUIRE(fx.listedRow(kIdA));
     REQUIRE_FALSE(fx.manager->isScanning());
+    // Idle repeat sweep with identical resolved hosts emits zero hostsChanged churn.
+    REQUIRE(changedSignals == 1);
+    fx.manager->applyDiscoverySweep({host(QStringLiteral("PC"), kIpA)});
+    REQUIRE(changedSignals == 1);
+
+    // Two consecutive missed sweeps prune offline unpaired discovered hosts cleanly.
+    fx.manager->applyDiscoverySweep({});
+    REQUIRE(fx.listedRow(kIdA));
+    REQUIRE(changedSignals == 1);
+    fx.manager->applyDiscoverySweep({});
+    REQUIRE_FALSE(fx.listedRow(kIdA));
+    REQUIRE(changedSignals == 2);
+}
+
+TEST_CASE("Custom Moonlight probe resolves hostnames, refuses unprobed stubs, and persists on answer",
+          "[moonlight][flow][custom]") {
+    Fixture fx;
+
+    // Invalid syntax rejects immediately without persisting anything.
+    dish::net::MoonlightManager::CustomMoonlightResult invalidRes;
+    bool invalidCalled = false;
+    fx.manager->probeCustomHost(
+        QStringLiteral("   "), QString(),
+        [&](const dish::net::MoonlightManager::CustomMoonlightResult& res) {
+            invalidCalled = true;
+            invalidRes = res;
+        });
+    REQUIRE(invalidCalled);
+    REQUIRE_FALSE(invalidRes.ok);
+    REQUIRE_FALSE(invalidRes.errorMessage.isEmpty());
+    REQUIRE(fx.store->hosts().isEmpty());
+
+    // Hostname DNS failure fails without persisting any stub.
+    QString probedIp;
+    bool nextProbeReachable = false;
+    QString nextProbeUuid = QStringLiteral("uuid-study-pc");
+    QString nextProbeHostname = QStringLiteral("Study PC");
+    fx.manager->setCustomProbeEffectsForTest(
+        [](const QString& hostName, QObject*, const std::function<void(const QStringList&)>& done) {
+            if (hostName == QLatin1String("den-pc.local")) {
+                done({QStringLiteral("fe80::1"), kIpA});
+            } else {
+                done({});
+            }
+        },
+        [&](const QString& ip, int, QObject*,
+            const std::function<void(const dish::net::MoonlightXmlResponse&)>& done) {
+            probedIp = ip;
+            dish::net::MoonlightXmlResponse r;
+            if (nextProbeReachable) {
+                r.reachable = true;
+                r.statusCode = dish::net::kMoonlightStatusOk;
+                r.values.insert(QStringLiteral("uniqueid"), nextProbeUuid);
+                r.values.insert(QStringLiteral("hostname"), nextProbeHostname);
+            }
+            done(r);
+        });
+
+    dish::net::MoonlightManager::CustomMoonlightResult missingDns;
+    fx.manager->probeCustomHost(
+        QStringLiteral("missing-host.local"), QString(),
+        [&](const dish::net::MoonlightManager::CustomMoonlightResult& res) { missingDns = res; });
+    REQUIRE_FALSE(missingDns.ok);
+    REQUIRE_FALSE(missingDns.errorMessage.isEmpty());
+    REQUIRE(probedIp.isEmpty());
+    REQUIRE(fx.store->hosts().isEmpty());
+
+    // Unreachable host fails WITHOUT persisting an unprobed stub in the repository.
+    dish::net::MoonlightManager::CustomMoonlightResult deadHost;
+    fx.manager->probeCustomHost(
+        QStringLiteral("den-pc.local"), QString(),
+        [&](const dish::net::MoonlightManager::CustomMoonlightResult& res) { deadHost = res; });
+    REQUIRE_FALSE(deadHost.ok);
+    REQUIRE(probedIp == kIpA);
+    REQUIRE(fx.store->hosts().isEmpty());
+
+    // Reachable host resolves hostname, remembers host AFTER probe succeeds, and asks pairing.
+    nextProbeReachable = true;
+    dish::net::MoonlightManager::CustomMoonlightResult liveUnpaired;
+    fx.manager->probeCustomHost(
+        QStringLiteral("den-pc.local"), QString(),
+        [&](const dish::net::MoonlightManager::CustomMoonlightResult& res) { liveUnpaired = res; });
+    REQUIRE(liveUnpaired.ok);
+    REQUIRE(liveUnpaired.needsPairing);
+    REQUIRE(liveUnpaired.hostId == kIdA);
+    REQUIRE(liveUnpaired.hostLabel == QStringLiteral("Study PC"));
+    REQUIRE(fx.storedHost(kIdA));
+    REQUIRE(fx.store->hosts().first().uuid == nextProbeUuid);
+
+    // Already-paired host reports needsPairing == false cleanly.
+    fx.manager->rememberProvenTrust(kIdA);
+    fx.store->setServerCert(kIdA, QStringLiteral("deadbeef"));
+    dish::net::MoonlightManager::CustomMoonlightResult livePaired;
+    fx.manager->probeCustomHost(
+        kIpA, QString(),
+        [&](const dish::net::MoonlightManager::CustomMoonlightResult& res) { livePaired = res; });
+    REQUIRE(livePaired.ok);
+    REQUIRE_FALSE(livePaired.needsPairing);
 }
 
 TEST_CASE("Add by address remembers the host; an empty address does not", "[moonlight][flow]") {

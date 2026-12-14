@@ -43,6 +43,7 @@
 #include <QVariantMap>
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
@@ -114,6 +115,9 @@ class AppViewModel : public QObject {
     // ── Connections discovery ────────────────────────────────────────────────
     Q_PROPERTY(QVariantList discoveredServers READ discoveredServers NOTIFY discoveredChanged)
     Q_PROPERTY(bool scanning READ isScanning NOTIFY scanningChanged)
+    Q_PROPERTY(bool discoveryActive READ discoveryActive NOTIFY discoveryActiveChanged)
+    Q_PROPERTY(bool moonlightScanActive READ moonlightScanning NOTIFY moonlightScanningChanged)
+    Q_PROPERTY(bool customConnectionBusy READ customConnectionBusy NOTIFY customConnectionChanged)
 
     // ── Reverse (host-initiated) pairing ─────────────────────────────────────
     // Phase is "idle" | "awaiting" | "approved" | "declined" | "timedout" |
@@ -374,6 +378,9 @@ class AppViewModel : public QObject {
     // {name,ip,udpPort,pairPort,httpPort,machineId,source,id}.
     Q_INVOKABLE void startDiscovery();
     Q_INVOKABLE bool isScanning() const;
+    bool discoveryActive() const;
+    Q_INVOKABLE void setPriorityDiscoveryActive(bool active);
+    Q_INVOKABLE void rescanAll();
     Q_INVOKABLE QVariantList discoveredServers() const;
 
     // ── Moonlight (GameStream) hosts ─────────────────────────────────────────
@@ -573,6 +580,10 @@ class AppViewModel : public QObject {
     Q_INVOKABLE QVariantMap slotDetail(const QString& slotId) const;
     Q_INVOKABLE QVariantMap sessionHeaderSummary() const;
     Q_INVOKABLE bool addManualSatellite(const QString& ip, const QString& name = QString());
+    Q_INVOKABLE bool addCustomConnection(const QString& transport, const QString& address,
+                                         const QString& name = QString());
+    Q_INVOKABLE void cancelCustomConnection();
+    bool customConnectionBusy() const { return customConnectionBusy_; }
 
     double uiScale() const;
     Q_INVOKABLE void setUiScale(double scale);
@@ -787,6 +798,12 @@ class AppViewModel : public QObject {
     void discoveredChanged();
 
     void scanningChanged();
+    void discoveryActiveChanged();
+    void moonlightScanningChanged();
+    void customConnectionChanged();
+    void customConnectionFinished(bool ok, const QString& transport, const QString& targetId,
+                                  const QString& targetLabel, bool needsPairing,
+                                  const QString& errorMessage);
     void reversePairingChanged();
 
     // Moonlight host list moved (discovery, pairing, or a phase transition), and
@@ -924,6 +941,8 @@ class AppViewModel : public QObject {
 
     // Edge detector, so onboardingNeededChanged fires only on a real transition.
     bool onboardingNeeded_ = false;
+    bool customConnectionBusy_ = false;
+    std::uint64_t customConnGeneration_ = 0;
 
     // The probe enumerates SetupAPI, so it is sampled on demand rather than on
     // every binding read.

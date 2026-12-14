@@ -177,15 +177,26 @@ bool isPrivateIpv6(const std::array<std::uint8_t, 16>& b) {
     return false;
 }
 
+std::string stripBrackets(const std::string& host) {
+    if (host.size() >= 2 && host.front() == '[' && host.back() == ']') {
+        return host.substr(1, host.size() - 2);
+    }
+    return host;
+}
+
 } // namespace
 
 bool isPrivateHostLiteral(const std::string& host) {
     // Strip the IPv6 URL-authority brackets, e.g. "[fe80::1]".
-    std::string h = host;
-    if (h.size() >= 2 && h.front() == '[' && h.back() == ']') { h = h.substr(1, h.size() - 2); }
+    const std::string h = stripBrackets(host);
     if (const auto v4 = parseIpv4(h)) { return isPrivateIpv4(*v4); }
     if (const auto v6 = parseIpv6(h)) { return isPrivateIpv6(*v6); }
     return false; // not a literal -> not private
+}
+
+bool isIpLiteral(const std::string& host) {
+    const std::string h = stripBrackets(host);
+    return parseIpv4(h).has_value() || parseIpv6(h).has_value();
 }
 
 SatelliteHostVerdict classifySatelliteHost(const std::string& host) {
@@ -193,6 +204,54 @@ SatelliteHostVerdict classifySatelliteHost(const std::string& host) {
     if (!isLocal) { return SatelliteHostVerdict::NotLocal; }
     const bool isIpv4 = parseIpv4(host).has_value();
     return isIpv4 ? SatelliteHostVerdict::Reachable : SatelliteHostVerdict::NotIpv4;
+}
+
+ResolvedSatelliteChoice
+pickPrivateIpv4ForSatellite(const std::vector<std::string>& candidates) {
+    bool sawPublic = false;
+    bool sawPrivateIpv6 = false;
+    for (const std::string& raw : candidates) {
+        const std::string h = stripBrackets(raw);
+        if (const auto v4 = parseIpv4(h)) {
+            if (isPrivateIpv4(*v4)) {
+                return {ResolvedSatelliteHostKind::ValidPrivateIpv4, h};
+            }
+            sawPublic = true;
+            continue;
+        }
+        if (const auto v6 = parseIpv6(h)) {
+            if (isPrivateIpv6(*v6)) {
+                sawPrivateIpv6 = true;
+            } else {
+                sawPublic = true;
+            }
+        }
+    }
+    if (sawPublic) { return {ResolvedSatelliteHostKind::PublicOnly, {}}; }
+    if (sawPrivateIpv6) { return {ResolvedSatelliteHostKind::Ipv6Only, {}}; }
+    return {ResolvedSatelliteHostKind::Unresolved, {}};
+}
+
+std::optional<std::string>
+pickMoonlightResolvedAddress(const std::vector<std::string>& candidates) {
+    std::optional<std::string> anyV4;
+    std::optional<std::string> privateV6;
+    std::optional<std::string> anyV6;
+    for (const std::string& raw : candidates) {
+        const std::string h = stripBrackets(raw);
+        if (const auto v4 = parseIpv4(h)) {
+            if (isPrivateIpv4(*v4)) { return h; }
+            if (!anyV4.has_value()) { anyV4 = h; }
+            continue;
+        }
+        if (const auto v6 = parseIpv6(h)) {
+            if (isPrivateIpv6(*v6) && !privateV6.has_value()) { privateV6 = h; }
+            if (!anyV6.has_value()) { anyV6 = h; }
+        }
+    }
+    if (anyV4.has_value()) { return anyV4; }
+    if (privateV6.has_value()) { return privateV6; }
+    return anyV6;
 }
 
 } // namespace dish::net

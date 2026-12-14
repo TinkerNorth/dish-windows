@@ -47,18 +47,32 @@ Kit.Page {
     // var-typed so the shell's dynamic `shellApi` resolves without lint warnings.
     readonly property var shellStack: StackView.view
     readonly property var shellApi: shellStack ? shellStack.shellApi : null
+    readonly property bool needsPriorityDiscovery: true
+    readonly property bool discoveryLive:
+        App.discoveryActive || App.scanning || App.moonlightScanActive
+    property int moonlightCount: 0
+    readonly property int totalPcCount: App.connectionCount + App.foundCount + page.moonlightCount
 
     // Scan on open: entering the destination surfaces reachable satellites
     // without an extra tap; startDiscovery() is guarded manager-side so an
     // in-flight sweep is never double-triggered.
-    Component.onCompleted: if (!App.scanning) App.startDiscovery()
+    Component.onCompleted: {
+        page.moonlightCount = App.moonlightHosts().length;
+        if (!App.scanning)
+            App.startDiscovery();
+        if (!App.moonlightScanActive)
+            App.startMoonlightDiscovery();
+    }
 
     // A satellite can park a pairing request C++-side (a stale-key box we tried
     // to talk to). Open the sheet for it exactly once per parked target.
     Connections {
         target: App
         function onStateChanged() {
-            if (App.pairingActive && !pairDialog.visible) {
+            const isActive = page.StackView.view
+                             ? page.StackView.status === StackView.Active
+                             : page.visible;
+            if (isActive && App.pairingActive && !pairDialog.visible) {
                 // Capture both BEFORE clearing — the clear resets the parked
                 // target and these properties with it.
                 const name = App.pairingServerName;
@@ -66,6 +80,9 @@ Kit.Page {
                 App.clearPairingTarget();
                 pairDialog.openFor(id, name);
             }
+        }
+        function onMoonlightHostsChanged() {
+            page.moonlightCount = App.moonlightHosts().length;
         }
     }
 
@@ -84,7 +101,7 @@ Kit.Page {
 
             Kit.SectionHeader {
                 glyph: "satellite"
-                label: qsTr("Found")
+                label: qsTr("Found on network")
                 Layout.fillWidth: bodyColumn.width >= Math.round(560 * Tokens.textScale)
             }
 
@@ -94,78 +111,81 @@ Kit.Page {
                 spacing: Tokens.s4
 
                 Kit.LiveStat {
-                    live: App.scanning
-                    text: App.scanning ? qsTr("scanning…")
-                                       : qsTr("%n found", "", App.foundCount)
-                }
-                // ONE control. Discovery here is a bounded ~4 s sweep with no
-                // cancel seam, so there is no scan to stop — the verb reports the
-                // sweep and the bar below is the busy cue.
-                Kit.DishButton {
-                    text: qsTr("Add by IP…")
-                    variant: Kit.DishButton.Outline
-                    onClicked: manualAddDialog.open()
+                    live: page.discoveryLive
+                    text: page.discoveryLive ? qsTr("Searching…")
+                                             : qsTr("%n found", "", App.foundCount)
                 }
                 Kit.DishButton {
-                    text: App.scanning ? qsTr("Scanning…") : qsTr("Scan")
+                    visible: !(App.foundCount === 0 && page.totalPcCount === 0)
+                    text: qsTr("Custom connection")
                     variant: Kit.DishButton.Outline
-                    enabled: !App.scanning
-                    onClicked: App.startDiscovery()
+                    onClicked: customConnectionDialog.openFor("satellite")
+                }
+                Kit.DishButton {
+                    visible: !(App.foundCount === 0 && page.totalPcCount === 0)
+                    text: qsTr("Scan again")
+                    variant: Kit.DishButton.Outline
+                    enabled: !(App.scanning || App.moonlightScanActive)
+                    onClicked: App.rescanAll()
                 }
             }
         }
 
         Kit.DishProgressBar {
-            visible: App.scanning
+            visible: page.discoveryLive
             indeterminate: true
             Layout.fillWidth: true
         }
 
-        // Empty FOUND is a real state in BOTH cases — the copy never claims to
-        // be searching after the sweep has finished.
+        // Empty FOUND state: when 0 PCs exist across Satellite & Moonlight,
+        // offer the three D-83 actions alongside the scanning message.
         Kit.EmptyState {
-            visible: App.foundCount === 0 && App.scanning
-            glyph: "satellite-broadcasting"
-            title: qsTr("Looking for satellites")
-            body: qsTr("Scanning your network over mDNS and UDP broadcast. Hosts appear here as they answer.")
-            showAction: false
-            Layout.fillWidth: true
-            Layout.topMargin: Tokens.s5
-            Layout.bottomMargin: Tokens.s5
-        }
-
-        Kit.EmptyState {
-            visible: App.foundCount === 0 && !App.scanning
-            glyph: "satellite-off"
-            title: qsTr("No satellites found")
-            body: qsTr("A PC shows up here once the free Satellite app is running on it and both machines are on the same network.")
+            visible: App.foundCount === 0 && page.totalPcCount === 0
+            glyph: page.discoveryLive ? "satellite-broadcasting" : "satellite-off"
+            title: page.discoveryLive
+                   ? qsTr("Looking for PCs on your network…")
+                   : qsTr("No PCs found yet")
+            body: page.discoveryLive
+                  ? qsTr("Scanning your network over mDNS and UDP broadcast. Hosts appear here as they answer.")
+                  : qsTr("A PC shows up here once the free Satellite app is running on it and both machines are on the same network.")
             showAction: false
             Layout.fillWidth: true
             Layout.topMargin: Tokens.s5
             Layout.bottomMargin: Tokens.s5
 
-            // Two next steps, so the state is a way forward rather than a
-            // dead end. EmptyState offers one action slot; the pair rides its
-            // column as a responsive grid.
             GridLayout {
                 Layout.alignment: Qt.AlignHCenter
                 Layout.topMargin: Tokens.s3
-                columns: bodyColumn.width < Math.round(360 * Tokens.textScale) ? 1 : 2
+                columns: bodyColumn.width < Math.round(480 * Tokens.textScale) ? 1 : 3
                 columnSpacing: Tokens.s4
                 rowSpacing: Tokens.s3
 
                 Kit.DishButton {
-                    text: qsTr("Get Satellite ↗")
+                    text: qsTr("Custom connection")
+                    variant: Kit.DishButton.Outline
+                    onClicked: customConnectionDialog.openFor("satellite")
+                }
+                Kit.DishButton {
+                    text: qsTr("Get Satellite")
                     variant: Kit.DishButton.Outline
                     onClicked: App.openExternalUrl(page.satelliteUrl)
                 }
                 Kit.DishButton {
                     text: qsTr("Scan again")
                     variant: Kit.DishButton.Outline
-                    enabled: !App.scanning
-                    onClicked: App.startDiscovery()
+                    enabled: !(App.scanning || App.moonlightScanActive)
+                    onClicked: App.rescanAll()
                 }
             }
+        }
+
+        Label {
+            visible: App.foundCount === 0 && page.totalPcCount > 0 && !page.discoveryLive
+            text: qsTr("No new unpaired satellites found on your network.")
+            color: Theme.mutedStrong
+            font.pixelSize: Tokens.textDetail
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
         }
 
         // Found rows: seen in the sweep, not remembered. The one-spot rule keeps
@@ -216,7 +236,7 @@ Kit.Page {
                             Layout.alignment: Qt.AlignVCenter
                         }
                         Kit.DishButton {
-                            text: qsTr("Pair…")
+                            text: qsTr("Pair")
                             variant: Kit.DishButton.Primary
                             Layout.alignment: Qt.AlignVCenter
                             onClicked: pairDialog.openFor(foundRow.modelData.id,
@@ -475,7 +495,7 @@ Kit.Page {
                         // Reconnect would only fail again.
                         Kit.DishButton {
                             visible: !host.liveLink && host.needsPairing
-                            text: qsTr("Pair…")
+                            text: qsTr("Pair")
                             variant: Kit.DishButton.Primary
                             onClicked: pairDialog.openFor(host.connectionId, host.label)
                         }
@@ -606,62 +626,12 @@ Kit.Page {
         }
     }
 
-    // ---- Manual Satellite IP dialog -----------------------------------------
-    Kit.ContentDialog {
-        id: manualAddDialog
-
-        property string addressError: ""
-
-        eyebrow: qsTr("Manual host")
-        heading: qsTr("Add a Satellite PC by IP")
-        acceptText: qsTr("Add PC")
-        rejectText: qsTr("Cancel")
-
-        onOpened: {
-            manualAddDialog.addressError = "";
-            manualIpField.text = "";
-            manualNameField.text = "";
-            manualIpField.forceActiveFocus();
+    // ---- Unified Custom connection dialog ------------------------------------
+    CustomConnectionDialog {
+        id: customConnectionDialog
+        onMoonlightPairingRequested: function (hostId, hostName) {
+            moonlightPairDialog.openFor(hostId, hostName);
         }
-
-        onAccepted: {
-            const ip = manualIpField.text.trim();
-            if (ip.length === 0) {
-                manualAddDialog.addressError = qsTr("Enter an IP address or hostname.");
-                return;
-            }
-            if (!App.addManualSatellite(ip, manualNameField.text.trim())) {
-                manualAddDialog.addressError = qsTr("Could not add that address. Check the IP and try again.");
-                return;
-            }
-            manualAddDialog.close();
-        }
-
-        body: [
-            Label {
-                text: qsTr("Enter the IP address or hostname of a PC running Dish Satellite.")
-                color: Theme.muted
-                font.pixelSize: Tokens.textSummary
-                lineHeight: 1.5
-                wrapMode: Text.WordWrap
-                Layout.fillWidth: true
-            },
-            Kit.KitTextField {
-                id: manualIpField
-                Layout.fillWidth: true
-                placeholderText: qsTr("192.168.1.50")
-                hasError: manualAddDialog.addressError.length > 0
-                errorText: manualAddDialog.addressError
-                Accessible.name: qsTr("PC IP address")
-                onTextChanged: manualAddDialog.addressError = ""
-            },
-            Kit.KitTextField {
-                id: manualNameField
-                Layout.fillWidth: true
-                placeholderText: qsTr("Optional name (e.g. Living room PC)")
-                Accessible.name: qsTr("Optional PC name")
-            }
-        ]
     }
 
     // ---- PAIRING: the shared both-paths-at-once sheet ------------------------
@@ -669,6 +639,7 @@ Kit.Page {
     // 4-digit clientPin) is sent automatically by openFor(). Same-module bare
     // type — the wizard's destination step opens the same sheet.
     PairingDialog { id: pairDialog }
+    MoonlightPairDialog { id: moonlightPairDialog }
 
     // ---- Helpers (presentation only; wording owned by this page) ------------
 

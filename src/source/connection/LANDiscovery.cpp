@@ -38,7 +38,7 @@ bool bindBeaconPort(SOCKET sock, int port) {
         return false;
     }
 
-    DWORD rtv = 300;
+    DWORD rtv = 100;
     ::setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&rtv), sizeof(rtv));
     return true;
 }
@@ -56,9 +56,11 @@ QString senderAddress(const sockaddr_in& from) {
 
 // Listens; it never asks. A satellite broadcasts on its own cadence, so the whole timeout is waited
 // out: unlike the mDNS scan there is no query to answer and nothing says more are not coming.
-QList<models::DiscoveredServer> LANDiscovery::discover(int port, int timeoutMs) {
+QList<models::DiscoveredServer> LANDiscovery::discover(int port, int timeoutMs,
+                                                       const std::atomic<bool>* cancelled) {
     using namespace std::chrono;
 
+    if (cancelled != nullptr && cancelled->load(std::memory_order_acquire)) { return {}; }
     const ScopedSocket sock;
     if (!sock.valid() || !bindBeaconPort(sock.get(), port)) { return {}; }
 
@@ -68,11 +70,13 @@ QList<models::DiscoveredServer> LANDiscovery::discover(int port, int timeoutMs) 
     std::uint8_t buf[1024];
 
     while (steady_clock::now() < deadline) {
+        if (cancelled != nullptr && cancelled->load(std::memory_order_acquire)) { break; }
         sockaddr_in from{};
         int fl = static_cast<int>(sizeof(from));
         const int n =
             ::recvfrom(sock.get(), reinterpret_cast<char*>(buf), static_cast<int>(sizeof(buf)), 0,
                        reinterpret_cast<sockaddr*>(&from), &fl);
+        if (cancelled != nullptr && cancelled->load(std::memory_order_acquire)) { break; }
         if (n <= 0) { continue; }
         // One row per address, because a satellite repeats its beacon for as long as the scan runs.
         const QString ip = senderAddress(from);

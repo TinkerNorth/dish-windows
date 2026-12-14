@@ -15,6 +15,7 @@
 #include <QList>
 #include <QString>
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -27,7 +28,8 @@ class NvstreamDiscovery {
     static constexpr int kDefaultTimeoutMs = 4000;
 
     // Blocking; call from a background thread.
-    static QList<models::MoonlightHost> discover(int timeoutMs = kDefaultTimeoutMs);
+    static QList<models::MoonlightHost> discover(int timeoutMs = kDefaultTimeoutMs,
+                                                 const std::atomic<bool>* cancelled = nullptr);
 };
 
 // ── Pure mapping + wire helpers, exposed for tests ──────────────────────────

@@ -15,6 +15,8 @@
 #include <QList>
 #include <QObject>
 #include <QPointer>
+#include <QString>
+#include <QStringList>
 
 #include <cstdint>
 #include <memory>
@@ -41,6 +43,10 @@ class FakeWifiEffects {
         };
         e.scan = [this](QObject* context, net::WifiManagerEffects::ScanDone done) {
             scans_.push_back(PendingScan{QPointer<QObject>(context), std::move(done)});
+        };
+        e.resolveHost = [this](const QString& host, QObject* context,
+                               net::WifiManagerEffects::ResolveDone done) {
+            resolves_.push_back(PendingResolve{host, QPointer<QObject>(context), std::move(done)});
         };
         e.openLink = [this](const std::string&, int) {
             ++linkAttempts_;
@@ -83,6 +89,18 @@ class FakeWifiEffects {
         }
     }
 
+    long long resolvesStarted() const { return static_cast<long long>(resolves_.size()); }
+    QString lastResolvedHost() const {
+        return resolves_.empty() ? QString() : resolves_.back().host;
+    }
+    void finishResolves(const QStringList& addresses) {
+        auto waiting = std::move(resolves_);
+        resolves_.clear();
+        for (auto& res : waiting) {
+            if (!res.context.isNull()) { res.done(addresses); }
+        }
+    }
+
     long long linkAttempts() const { return linkAttempts_; }
 
   private:
@@ -94,6 +112,11 @@ class FakeWifiEffects {
     struct PendingScan {
         QPointer<QObject> context;
         net::WifiManagerEffects::ScanDone done;
+    };
+    struct PendingResolve {
+        QString host;
+        QPointer<QObject> context;
+        net::WifiManagerEffects::ResolveDone done;
     };
 
     void schedule(int delayMs, QObject* context, net::WifiManagerEffects::Callback fn) {
@@ -114,6 +137,7 @@ class FakeWifiEffects {
     std::int64_t nowMs_ = 0;
     std::vector<PendingCall> pending_;
     std::vector<PendingScan> scans_;
+    std::vector<PendingResolve> resolves_;
     long long linkAttempts_ = 0;
 };
 

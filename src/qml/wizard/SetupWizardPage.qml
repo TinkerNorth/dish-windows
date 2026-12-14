@@ -30,6 +30,7 @@ Kit.Page {
 
     // Two controls named Back, 500px apart, is the defect this closes.
     readonly property bool suppressBack: true
+    readonly property bool needsPriorityDiscovery: wizard.step === 1
     // A rail click REPLACES the content stack. Ask first, but only once the
     // draft holds more than the pre-answered input — a pristine page 1 loses
     // nothing.

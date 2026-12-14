@@ -134,7 +134,15 @@ Item {
         && (App.streamingSlotCount > 0
             || (shell._cur && shell._cur["needsLiveTelemetry"] === true))
     onTelemetryNeededChanged: App.setTelemetryActive(shell.telemetryNeeded)
-    Component.onCompleted: App.setTelemetryActive(shell.telemetryNeeded)
+
+    readonly property bool priorityDiscoveryNeeded: shell.visible
+        && Boolean(shell._cur && shell._cur["needsPriorityDiscovery"] === true)
+    onPriorityDiscoveryNeededChanged: App.setPriorityDiscoveryActive(shell.priorityDiscoveryNeeded)
+
+    Component.onCompleted: {
+        App.setTelemetryActive(shell.telemetryNeeded);
+        App.setPriorityDiscoveryActive(shell.priorityDiscoveryNeeded);
+    }
 
     Connections {
         target: App
