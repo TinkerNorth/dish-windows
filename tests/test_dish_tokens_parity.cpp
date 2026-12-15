@@ -208,19 +208,20 @@ TEST_CASE("DishTokens D-082 floating surface, radius, bar width, and shadows mat
     CHECK(DishTokens::kDark.surfaceFloating != DishTokens::kLight.surfaceFloating);
     CHECK(DishTokens::kLightComponents.micChipLive == 0xFF9C271Bu);
 
-    dish::ui::setAppearance(dish::ui::Appearance::Dark);
+    const dish::ui::Appearance previousAppearance = dish::ui::activeAppearance();
+    dish::ui::setActiveAppearance(dish::ui::Appearance::Dark);
     CHECK(dish::ui::activeShadows().floating.blur == DishTokens::kDarkShadows.floating.blur);
     CHECK(dish::ui::activeShadows().floating.y == DishTokens::kDarkShadows.floating.y);
     CHECK(dish::ui::activeShadows().floating.color == DishTokens::kDarkShadows.floating.color);
     CHECK(dish::ui::activeShadows().overlay.blur == DishTokens::kDarkShadows.overlay.blur);
     CHECK(dish::ui::activeShadows().overlay.color == DishTokens::kDarkShadows.overlay.color);
 
-    dish::ui::setAppearance(dish::ui::Appearance::Light);
+    dish::ui::setActiveAppearance(dish::ui::Appearance::Light);
     CHECK(dish::ui::activeShadows().floating.blur == DishTokens::kLightShadows.floating.blur);
     CHECK(dish::ui::activeShadows().floating.y == DishTokens::kLightShadows.floating.y);
     CHECK(dish::ui::activeShadows().floating.color == DishTokens::kLightShadows.floating.color);
     CHECK(dish::ui::activeShadows().overlay.blur == DishTokens::kLightShadows.overlay.blur);
     CHECK(dish::ui::activeShadows().overlay.color == DishTokens::kLightShadows.overlay.color);
 
-    dish::ui::setAppearance(dish::ui::Appearance::Dark);
+    dish::ui::setActiveAppearance(previousAppearance);
 }
