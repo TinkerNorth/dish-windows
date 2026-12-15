@@ -588,14 +588,12 @@ void AppModel::reconcileForegroundDiscovery(bool forceRescan) {
     const bool activeChanged = transition.nextActive != discoveryActive_;
     discoveryActive_ = transition.nextActive;
 
-    if (transition.action == reducer::ForegroundDiscoveryAction::StartOrResume) {
-        foregroundDiscoveryTimer_->start();
-        runForegroundDiscoverySweep();
-    } else if (transition.action == reducer::ForegroundDiscoveryAction::PauseAndCancel) {
+    if (transition.action == reducer::ForegroundDiscoveryAction::PauseAndCancel) {
         foregroundDiscoveryTimer_->stop();
         wifi_->cancelDiscovery();
         moonlight_.cancelDiscovery();
-    } else if (forceRescan && discoveryActive_) {
+    } else if (transition.action == reducer::ForegroundDiscoveryAction::StartOrResume ||
+               (forceRescan && discoveryActive_)) {
         foregroundDiscoveryTimer_->start();
         runForegroundDiscoverySweep();
     }

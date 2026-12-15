@@ -46,7 +46,8 @@ ServerList scanBothTransports(const std::shared_ptr<std::atomic<bool>>& cancelTo
 }
 
 // The watcher is a child of `context`, so a context destroyed mid-scan takes the delivery with it.
-void scanOnThreadPoolCancellable(QObject* context, std::shared_ptr<std::atomic<bool>> cancelToken,
+void scanOnThreadPoolCancellable(QObject* context,
+                                 const std::shared_ptr<std::atomic<bool>>& cancelToken,
                                  WifiManagerEffects::ScanDone done) {
     auto* watcher = new QFutureWatcher<ServerList>(context);
     QObject::connect(watcher, &QFutureWatcherBase::finished, context,

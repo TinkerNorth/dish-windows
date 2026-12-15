@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -28,7 +29,7 @@ struct ForegroundDiscoveryInputs {
     bool operator==(const ForegroundDiscoveryInputs&) const = default;
 };
 
-enum class ForegroundDiscoveryAction {
+enum class ForegroundDiscoveryAction : std::uint8_t {
     None,
     StartOrResume,
     PauseAndCancel,
