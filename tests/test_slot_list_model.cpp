@@ -569,9 +569,9 @@ TEST_CASE("SlotListModel: scoped diff emits dataChanged only for changed rows an
     model.setConnectionRows({connectedRow("conn-1"), connectedRow("conn-2")});
 
     RowSpy spy(&model);
-    auto bMoved = b;
-    bMoved.liveRates.gamepadHz = 250;
-    model.setState({a, bMoved, c});
+    auto bUpdated = b;
+    bUpdated.liveRates.gamepadHz = 500;
+    model.setState({a, bUpdated, c});
     REQUIRE(spy.changes == 1);
     CHECK(spy.changedTop == 1);
     CHECK(spy.changedBottom == 1);

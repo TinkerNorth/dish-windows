@@ -102,6 +102,7 @@ const QString kStoppedRespondingMsg =
                    "network.");
 const QString kNoSecureLinkMsg =
     QStringLiteral("Could not set up a secure connection to the satellite.");
+const QString kBusyMsg = QStringLiteral("PC is busy. Try again in a moment.");
 const QString kLoopbackIp = QStringLiteral("127.0.0.1");
 
 const QByteArray kGrant = R"({"connectionId":"conn_1","token":"00000001",)"
@@ -858,6 +859,7 @@ TEST_CASE("wifi manager: a user connect nothing answers names the cause, where i
 
     REQUIRE(f.settles());
     requireOneError(f, message);
+    CHECK_FALSE(f.manager->get(f.id)->serverBusy());
 }
 
 TEST_CASE("wifi manager: a satellite that stays refused logs the cause once, not every retry",
@@ -1146,7 +1148,8 @@ TEST_CASE("wifi manager: a user connect re-offers the satellite's version at onc
     const auto puts = f.sessionPuts();
     REQUIRE(offeredVersionOf(puts[0]) == dish::proto::kProtocolVersion);
     REQUIRE(offeredVersionOf(puts[1]) == kOneBehind);
-    requireOneError(f, kUnreachableMsg);
+    requireOneError(f, kBusyMsg);
+    CHECK(f.manager->get(f.id)->serverBusy());
 }
 
 TEST_CASE("wifi manager: a silent connect re-offers the satellite's version without a backoff",
@@ -1227,7 +1230,8 @@ TEST_CASE("wifi manager: a connect with no key re-offers the satellite's version
     REQUIRE(offeredVersionOf(posts[1]) == kOneBehind);
     REQUIRE(f.store->sharedKey(f.id).has_value());
     REQUIRE(offeredVersionOf(f.sessionPuts()[0]) == kOneBehind);
-    requireOneError(f, kUnreachableMsg);
+    requireOneError(f, kBusyMsg);
+    CHECK(f.manager->get(f.id)->serverBusy());
 }
 
 TEST_CASE(
