@@ -55,7 +55,6 @@ ApplicationWindow {
     // (neither closed-to-tray nor minimized to taskbar).
     readonly property bool foregroundVisible: root.visible && root.visibility !== Window.Minimized
     onForegroundVisibleChanged: App.setWindowVisible(root.foregroundVisible)
-    Component.onCompleted: App.setWindowVisible(root.foregroundVisible)
 
     Connections {
         target: App
@@ -150,6 +149,7 @@ ApplicationWindow {
     // and launch first-run onboarding if needed. Skip is a completion too, or the
     // welcome loops forever.
     Component.onCompleted: {
+        App.setWindowVisible(root.foregroundVisible);
         if (Screen.desktopAvailableWidth > 0) {
             root.width = Math.max(Tokens.windowMinWidth,
                                   Math.min(Tokens.windowDefaultWidth,

@@ -65,9 +65,10 @@ Page {
                         break;
                     const ch = "contentHeight";
                     const cy = "contentY";
+                    const wm = "wrapMode";
                     if (next.visible && next.enabled
                             && typeof next[ch] === "number"
-                            && (typeof next[cy] === "number" || next.wrapMode !== undefined)
+                            && (typeof next[cy] === "number" || next[wm] !== undefined)
                             && next[ch] > next.height + 1) {
                         return true;
                     }

@@ -438,4 +438,13 @@ TEST_CASE("D-84 flows, Fluent buttons, Home zero-duplication, and Connections IA
     };
     CHECK(countOccurrences("qsTr(\"Custom connection\")") == 1);
     CHECK(countOccurrences("qsTr(\"Scan again\")") == 1);
+
+    // Regression pins for qmlcachegen / qmllint / clang-tidy CI gates.
+    CHECK(mainQml.find("Component.onCompleted: App.setWindowVisible") == std::string::npos);
+    CHECK(mainQml.find("App.setWindowVisible(root.foregroundVisible);") != std::string::npos);
+    CHECK(ctrlPage.find("import \"../shared\"") == std::string::npos);
+    CHECK(ctrlPage.find("import \"../wizard\"") == std::string::npos);
+    const std::string kitPage = readText(root / "src/qml/kit/Page.qml");
+    CHECK(kitPage.find("next.wrapMode") == std::string::npos);
+    CHECK(kitPage.find("const wm = \"wrapMode\";") != std::string::npos);
 }

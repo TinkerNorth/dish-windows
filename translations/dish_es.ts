@@ -519,31 +519,12 @@
         <translation>Emparejar</translation>
     </message>
     <message>
-        <source>%1 • UDP %2</source>
-        <translation>%1 • UDP %2</translation>
-    </message>
-    <message>
-        <source>%1 · last %2 pings</source>
-        <translation>%1 · últimos %2 pings</translation>
-    </message>
-    <message>
         <source>Disconnect</source>
         <translation>Desconectar</translation>
     </message>
     <message>
-        <source>Forget</source>
-        <translation>Olvidar</translation>
-    </message>
-    <message>
         <source>Cancel</source>
         <translation>Cancelar</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n found · nothing paired yet</source>
-        <translation>
-            <numerusform>%n encontrado · aún no hay nada emparejado</numerusform>
-            <numerusform>%n encontrados · aún no hay nada emparejado</numerusform>
-        </translation>
     </message>
     <message numerus="yes">
         <source>%n online</source>
@@ -567,14 +548,6 @@
         </translation>
     </message>
     <message>
-        <source>Scanning your network over mDNS and UDP broadcast. Hosts appear here as they answer.</source>
-        <translation>Buscando en tu red por mDNS y difusión UDP. Los hosts aparecen aquí a medida que responden.</translation>
-    </message>
-    <message>
-        <source>A PC shows up here once the free Satellite app is running on it and both machines are on the same network.</source>
-        <translation>Un PC aparece aquí en cuanto la app gratuita Satellite se ejecuta en él y ambas máquinas están en la misma red.</translation>
-    </message>
-    <message>
         <source>Get Satellite</source>
         <translation>Obtener Satellite</translation>
     </message>
@@ -583,48 +556,12 @@
         <translation>Buscar de nuevo</translation>
     </message>
     <message>
-        <source>%1, found, %2</source>
-        <translation>%1, encontrado, %2</translation>
-    </message>
-    <message>
         <source>Paired</source>
         <translation>Vinculado</translation>
     </message>
     <message>
-        <source>Nothing paired yet</source>
-        <translation>Aún no hay nada emparejado</translation>
-    </message>
-    <message>
-        <source>Pair a satellite and Dish saves it here for next time.</source>
-        <translation>Empareja un satélite y Dish lo guarda aquí para la próxima vez.</translation>
-    </message>
-    <message>
-        <source>%1, %2</source>
-        <translation>%1, %2</translation>
-    </message>
-    <message>
-        <source>Carrying</source>
-        <translation>Transmite</translation>
-    </message>
-    <message>
-        <source>Nothing bound yet</source>
-        <translation>Aún no hay nada enlazado</translation>
-    </message>
-    <message>
         <source>Connect</source>
         <translation>Conectar</translation>
-    </message>
-    <message>
-        <source>More actions for %1</source>
-        <translation>Más acciones para %1</translation>
-    </message>
-    <message>
-        <source>Forget %1?</source>
-        <translation>¿Olvidar %1?</translation>
-    </message>
-    <message>
-        <source>Its pairing key is deleted — you’ll need the PIN again.</source>
-        <translation>Se borra su clave de emparejamiento — necesitarás el PIN otra vez.</translation>
     </message>
     <message numerus="yes">
         <source>%n bindings</source>
@@ -632,25 +569,6 @@
             <numerusform>%n vínculo</numerusform>
             <numerusform>%n vínculos</numerusform>
         </translation>
-    </message>
-    <message numerus="yes">
-        <source>%n bindings ride on it and will be dropped:</source>
-        <translation>
-            <numerusform>%n vínculo depende de esta conexión y se perderá:</numerusform>
-            <numerusform>%n vínculos dependen de esta conexión y se perderán:</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>%1 — as %2</source>
-        <translation>%1 — como %2</translation>
-    </message>
-    <message>
-        <source>Moonlight hosts</source>
-        <translation>Hosts de Moonlight</translation>
-    </message>
-    <message>
-        <source>Stream to a PC running Sunshine, Apollo or Wolf instead of a satellite.</source>
-        <translation>Transmite a un PC con Sunshine, Apollo o Wolf en lugar de a un satélite.</translation>
     </message>
     <message>
         <source>Open</source>
@@ -675,10 +593,6 @@
     <message>
         <source>No PCs found yet</source>
         <translation>Aún no se han encontrado PC</translation>
-    </message>
-    <message>
-        <source>No new unpaired satellites found on your network.</source>
-        <translation>No se encontraron nuevos satélites sin emparejar en tu red.</translation>
     </message>
     <message>
         <source>Another device took over</source>
@@ -2730,10 +2644,6 @@
         <translation>Bluetooth</translation>
     </message>
     <message>
-        <source>Set up a controller</source>
-        <translation>Configurar un mando</translation>
-    </message>
-    <message>
         <source>USB</source>
         <translation>USB</translation>
     </message>
@@ -2957,14 +2867,6 @@
     <message>
         <source>Set up</source>
         <translation>Configurar</translation>
-    </message>
-    <message>
-        <source>No controllers connected</source>
-        <translation>No hay mandos conectados</translation>
-    </message>
-    <message>
-        <source>Plug in a controller over USB or pair one over Bluetooth to start playing.</source>
-        <translation>Conecta un mando por USB o emparéjalo por Bluetooth para empezar a jugar.</translation>
     </message>
     <message>
         <source>→ %1</source>

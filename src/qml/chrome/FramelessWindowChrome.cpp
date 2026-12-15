@@ -198,7 +198,8 @@ bool FramelessWindowChrome::nativeEventFilter(const QByteArray& eventType, void*
                     const Rect proposed{static_cast<int>(r.left), static_cast<int>(r.top),
                                         static_cast<int>(r.right), static_cast<int>(r.bottom)};
                     Rect workArea{0, 0, 0, 0};
-                    if (HMONITOR monitor = ::MonitorFromWindow(target, MONITOR_DEFAULTTONEAREST)) {
+                    HMONITOR monitor = ::MonitorFromWindow(target, MONITOR_DEFAULTTONEAREST);
+                    if (monitor != nullptr) {
                         MONITORINFO mi{};
                         mi.cbSize = sizeof(mi);
                         if (::GetMonitorInfoW(monitor, &mi) != FALSE) {

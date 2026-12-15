@@ -15,8 +15,6 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Dish.Chrome
 import "../kit" as Kit
-import "../shared"
-import "../wizard"
 
 Kit.Page {
     id: page
@@ -978,7 +976,6 @@ Kit.Page {
                     contentItem: Kit.CapabilityTable {
                         rows: page.canonicalRows
                         compact: false
-                        Layout.fillWidth: true
                     }
                 }
             }

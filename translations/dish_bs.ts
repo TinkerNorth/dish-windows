@@ -521,32 +521,12 @@
         <translation>Upari</translation>
     </message>
     <message>
-        <source>%1 • UDP %2</source>
-        <translation>%1 • UDP %2</translation>
-    </message>
-    <message>
-        <source>%1 · last %2 pings</source>
-        <translation>%1 · zadnjih %2 pingova</translation>
-    </message>
-    <message>
         <source>Disconnect</source>
         <translation>Prekini vezu</translation>
     </message>
     <message>
-        <source>Forget</source>
-        <translation>Zaboravi</translation>
-    </message>
-    <message>
         <source>Cancel</source>
         <translation>Otkaži</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n found · nothing paired yet</source>
-        <translation>
-            <numerusform>%n pronađen · još ništa nije upareno</numerusform>
-            <numerusform>%n pronađena · još ništa nije upareno</numerusform>
-            <numerusform>%n pronađenih · još ništa nije upareno</numerusform>
-        </translation>
     </message>
     <message numerus="yes">
         <source>%n online</source>
@@ -573,14 +553,6 @@
         </translation>
     </message>
     <message>
-        <source>Scanning your network over mDNS and UDP broadcast. Hosts appear here as they answer.</source>
-        <translation>Skeniranje vaše mreže preko mDNS-a i UDP emitovanja. Hostovi se pojavljuju ovdje kako odgovaraju.</translation>
-    </message>
-    <message>
-        <source>A PC shows up here once the free Satellite app is running on it and both machines are on the same network.</source>
-        <translation>PC se pojavljuje ovdje kada na njemu radi besplatna aplikacija Satellite i kada su oba PC-a na istoj mreži.</translation>
-    </message>
-    <message>
         <source>Get Satellite</source>
         <translation>Preuzmi Satellite</translation>
     </message>
@@ -589,48 +561,12 @@
         <translation>Skeniraj ponovo</translation>
     </message>
     <message>
-        <source>%1, found, %2</source>
-        <translation>%1, pronađen, %2</translation>
-    </message>
-    <message>
         <source>Paired</source>
         <translation>Uparen</translation>
     </message>
     <message>
-        <source>Nothing paired yet</source>
-        <translation>Još ništa nije upareno</translation>
-    </message>
-    <message>
-        <source>Pair a satellite and Dish saves it here for next time.</source>
-        <translation>Uparite satelit i Dish ga čuva ovdje za sljedeći put.</translation>
-    </message>
-    <message>
-        <source>%1, %2</source>
-        <translation>%1, %2</translation>
-    </message>
-    <message>
-        <source>Carrying</source>
-        <translation>Prenosi</translation>
-    </message>
-    <message>
-        <source>Nothing bound yet</source>
-        <translation>Još ništa nije povezano</translation>
-    </message>
-    <message>
         <source>Connect</source>
         <translation>Poveži se</translation>
-    </message>
-    <message>
-        <source>More actions for %1</source>
-        <translation>Više radnji za %1</translation>
-    </message>
-    <message>
-        <source>Forget %1?</source>
-        <translation>Zaboraviti %1?</translation>
-    </message>
-    <message>
-        <source>Its pairing key is deleted — you’ll need the PIN again.</source>
-        <translation>Njegov ključ uparivanja se briše — ponovo će vam trebati PIN.</translation>
     </message>
     <message numerus="yes">
         <source>%n bindings</source>
@@ -639,26 +575,6 @@
             <numerusform>%n povezivanja</numerusform>
             <numerusform>%n povezivanja</numerusform>
         </translation>
-    </message>
-    <message numerus="yes">
-        <source>%n bindings ride on it and will be dropped:</source>
-        <translation>
-            <numerusform>%n povezivanje se oslanja na njega i bit će uklonjeno:</numerusform>
-            <numerusform>%n povezivanja se oslanjaju na njega i bit će uklonjena:</numerusform>
-            <numerusform>%n povezivanja se oslanja na njega i bit će uklonjeno:</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>%1 — as %2</source>
-        <translation>%1 — kao %2</translation>
-    </message>
-    <message>
-        <source>Moonlight hosts</source>
-        <translation>Moonlight hostovi</translation>
-    </message>
-    <message>
-        <source>Stream to a PC running Sunshine, Apollo or Wolf instead of a satellite.</source>
-        <translation>Strimaj na računar sa Sunshine, Apollo ili Wolf umjesto na satelit.</translation>
     </message>
     <message>
         <source>Open</source>
@@ -683,10 +599,6 @@
     <message>
         <source>No PCs found yet</source>
         <translation>Još nije pronađen nijedan računar</translation>
-    </message>
-    <message>
-        <source>No new unpaired satellites found on your network.</source>
-        <translation>Na tvojoj mreži trenutno nema novih neuparenih satelita.</translation>
     </message>
     <message>
         <source>Another device took over</source>
@@ -2742,10 +2654,6 @@
         <translation>Bluetooth</translation>
     </message>
     <message>
-        <source>Set up a controller</source>
-        <translation>Postavi kontroler</translation>
-    </message>
-    <message>
         <source>USB</source>
         <translation>USB</translation>
     </message>
@@ -2972,14 +2880,6 @@
     <message>
         <source>Set up</source>
         <translation>Podesi</translation>
-    </message>
-    <message>
-        <source>No controllers connected</source>
-        <translation>Nema povezanih kontrolera</translation>
-    </message>
-    <message>
-        <source>Plug in a controller over USB or pair one over Bluetooth to start playing.</source>
-        <translation>Priključite kontroler preko USB-a ili uparite jedan preko Bluetootha da počnete igrati.</translation>
     </message>
     <message>
         <source>→ %1</source>
