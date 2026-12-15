@@ -107,10 +107,8 @@ QString formatUrlAuthorityHost(const QString& host) {
 void MoonlightHttpClient::getHttp(const QString& host, int httpPort, const QString& path,
                                   const std::map<QString, QString>& query, int timeoutMs,
                                   ResponseCb cb) {
-    QString url = QStringLiteral("http://%1:%2%3")
-                      .arg(formatUrlAuthorityHost(host))
-                      .arg(httpPort)
-                      .arg(path);
+    QString url =
+        QStringLiteral("http://%1:%2%3").arg(formatUrlAuthorityHost(host)).arg(httpPort).arg(path);
     const QString qs = buildMoonlightQuery(query);
     if (!qs.isEmpty()) { url += QLatin1Char('?') + qs; }
     perform(url, /*https=*/false, pinVerifier_, timeoutMs, std::move(cb));

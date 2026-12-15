@@ -935,7 +935,8 @@ TEST_CASE("wifi manager: a scan runs once at a time and publishes what it found"
     REQUIRE(published == 1);
     REQUIRE(f.manager->discoveredServers().size() == 1);
 
-    // Repeating an identical foreground discovery sweep emits zero discoveredChanged churn (D-83.1).
+    // Repeating an identical foreground discovery sweep emits zero discoveredChanged churn
+    // (D-83.1).
     f.manager->startDiscovery();
     f.effects.finishScans({f.server});
     REQUIRE_FALSE(f.manager->isScanning());
@@ -973,7 +974,8 @@ TEST_CASE("wifi manager: a scan runs once at a time and publishes what it found"
     REQUIRE(f.manager->resolveServerTarget(f.id).has_value());
 }
 
-TEST_CASE("wifi manager: custom hostname resolution validates private IPv4 post-lookup and avoids ghost rows",
+TEST_CASE("wifi manager: custom hostname resolution validates private IPv4 post-lookup and avoids "
+          "ghost rows",
           "[manager][custom][dns]") {
     ManagerFixture f;
     const QString kNewIp = QStringLiteral("10.0.0.99");
@@ -1022,7 +1024,8 @@ TEST_CASE("wifi manager: custom hostname resolution validates private IPv4 post-
     CHECK_FALSE(unreachableRes.errorMessage.isEmpty());
     REQUIRE(f.manager->get(kNewId) == nullptr);
 
-    // Reachable hostname resolving to private IPv4 reaches pairing cleanly with needsPairing = true.
+    // Reachable hostname resolving to private IPv4 reaches pairing cleanly with needsPairing =
+    // true.
     f.rest->answerOnce("POST", kPairPath, CannedAnswer{401, R"({"ok":false})"});
     dish::net::WifiConnectionManager::CustomSatelliteResult pairRes;
     bool pairDone = false;

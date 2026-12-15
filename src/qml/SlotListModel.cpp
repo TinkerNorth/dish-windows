@@ -28,9 +28,12 @@ const composer::ConnectionRow* findConnectionRow(const std::vector<composer::Con
 QList<int> changedJoinRoles(const composer::ConnectionRow* a, const composer::ConnectionRow* b) {
     if (a == nullptr && b == nullptr) { return {}; }
     if (a == nullptr || b == nullptr) {
-        return {SlotListModel::SatIpRole,       SlotListModel::SatLinkStateRole,
-                SlotListModel::SatChipRole,     SlotListModel::SatDotColorRole,
-                SlotListModel::SatGlyphRole,    SlotListModel::SatLatencyTextRole,
+        return {SlotListModel::SatIpRole,
+                SlotListModel::SatLinkStateRole,
+                SlotListModel::SatChipRole,
+                SlotListModel::SatDotColorRole,
+                SlotListModel::SatGlyphRole,
+                SlotListModel::SatLatencyTextRole,
                 SlotListModel::SatLatencySamplesRole};
     }
     if (*a == *b) { return {}; }
@@ -76,26 +79,6 @@ std::optional<QList<int>> changedSlotRoles(const models::ControllerSlot& a,
     }
     if (probe == b) { return roles; }
     return QList<int>{};
-}
-
-// Mirrors dish-android's phase strings, which are the shared vocabulary. Kept
-// here rather than on the Qt-free FSM enum, which must not carry UI strings.
-QString pathPhaseToken(reducer::UsbPhase phase) {
-    switch (phase) {
-    case reducer::UsbPhase::Routed:
-        return QStringLiteral("routed");
-    case reducer::UsbPhase::Claiming:
-        return QStringLiteral("claiming");
-    case reducer::UsbPhase::Direct:
-        return QStringLiteral("direct");
-    case reducer::UsbPhase::AwaitingFramework:
-        return QStringLiteral("awaitingFramework");
-    case reducer::UsbPhase::RestoreStuck:
-        return QStringLiteral("restoreStuck");
-    case reducer::UsbPhase::NeedsReplug:
-        return QStringLiteral("needsReplug");
-    }
-    return QStringLiteral("routed"); // unreachable; total switch
 }
 
 QString directFailureToken(const std::optional<reducer::DirectClaimFailure>& failure) {
@@ -254,7 +237,7 @@ std::optional<QVariant> SlotListModel::capabilityFieldFor(const models::Controll
 std::optional<QVariant> SlotListModel::pathFieldFor(const models::ControllerSlot& s, int role) {
     switch (role) {
     case PathPhaseRole:
-        return pathPhaseToken(s.pathPhase);
+        return tokens::pathPhaseToken(s.pathPhase);
     case DesiredPathRole:
         return tokens::desiredPathToken(s.desiredPath);
     case PathSupportedRole:

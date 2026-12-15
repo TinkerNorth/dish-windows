@@ -90,8 +90,7 @@ TEST_CASE("pickPrivateIpv4ForSatellite validates resolved addresses post-lookup"
     using dish::net::ResolvedSatelliteHostKind;
 
     // Prefers private IPv4 even when IPv6 or public IPv4 is also present.
-    const auto lanHit =
-        pickPrivateIpv4ForSatellite({"fe80::1", "203.0.113.5", "192.168.1.42"});
+    const auto lanHit = pickPrivateIpv4ForSatellite({"fe80::1", "203.0.113.5", "192.168.1.42"});
     CHECK(lanHit.kind == ResolvedSatelliteHostKind::ValidPrivateIpv4);
     CHECK(lanHit.ipv4 == "192.168.1.42");
 

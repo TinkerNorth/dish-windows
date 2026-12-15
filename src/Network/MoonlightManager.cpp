@@ -37,9 +37,9 @@ namespace {
 // How long a forget keeps a session alive for the /cancel it sent to be answered.
 constexpr int kForgetCancelGraceMs = 10'000;
 
-std::vector<reducer::DiscoveredHostKey>
-moonlightSnapshot(const QList<MoonlightHostRow>& rows,
-                  const std::function<std::optional<models::MoonlightHost>(const QString&)>& lookup) {
+std::vector<reducer::DiscoveredHostKey> moonlightSnapshot(
+    const QList<MoonlightHostRow>& rows,
+    const std::function<std::optional<models::MoonlightHost>(const QString&)>& lookup) {
     std::vector<reducer::DiscoveredHostKey> out;
     out.reserve(static_cast<std::size_t>(rows.size()));
     for (const auto& r : rows) {
@@ -57,9 +57,8 @@ moonlightSnapshot(const QList<MoonlightHostRow>& rows,
     std::sort(out.begin(), out.end(),
               [](const reducer::DiscoveredHostKey& a, const reducer::DiscoveredHostKey& b) {
                   return std::tie(a.id, a.address, a.port, a.name, a.reachable, a.paired,
-                                  a.auxPort) <
-                         std::tie(b.id, b.address, b.port, b.name, b.reachable, b.paired,
-                                  b.auxPort);
+                                  a.auxPort) < std::tie(b.id, b.address, b.port, b.name,
+                                                        b.reachable, b.paired, b.auxPort);
               });
     return out;
 }
@@ -186,8 +185,8 @@ void MoonlightManager::startDiscovery() {
     auto* watcher = new QFutureWatcher<QList<models::MoonlightHost>>(this);
     QObject::connect(watcher, &QFutureWatcherBase::finished, this,
                      [this, watcher, cancelToken, gen] {
-                         const bool cancelled = cancelToken->load(std::memory_order_acquire) ||
-                                                gen != scanGeneration_;
+                         const bool cancelled =
+                             cancelToken->load(std::memory_order_acquire) || gen != scanGeneration_;
                          const QList<models::MoonlightHost> found =
                              cancelled ? QList<models::MoonlightHost>{} : watcher->result();
                          watcher->deleteLater();
@@ -195,8 +194,7 @@ void MoonlightManager::startDiscovery() {
                          applyDiscoverySweep(found);
                      });
     watcher->setFuture(QtConcurrent::run([cancelToken] {
-        return NvstreamDiscovery::discover(NvstreamDiscovery::kDefaultTimeoutMs,
-                                           cancelToken.get());
+        return NvstreamDiscovery::discover(NvstreamDiscovery::kDefaultTimeoutMs, cancelToken.get());
     }));
 }
 
@@ -224,8 +222,7 @@ void MoonlightManager::applyDiscoverySweep(const QList<models::MoonlightHost>& f
     foundIds.reserve(static_cast<std::size_t>(found.size()));
     for (const auto& h : found) { foundIds.push_back(h.id().toStdString()); }
 
-    const auto retained =
-        reducer::retainedIdsAfterMissGrace(prevIds, foundIds, discoveredMisses_);
+    const auto retained = reducer::retainedIdsAfterMissGrace(prevIds, foundIds, discoveredMisses_);
     QList<models::MoonlightHost> nextDiscovered = found;
     if (!retained.empty()) {
         std::unordered_set<std::string> retainedSet(retained.begin(), retained.end());
@@ -234,9 +231,8 @@ void MoonlightManager::applyDiscoverySweep(const QList<models::MoonlightHost>& f
         }
     }
     if (found.isEmpty() && !nextDiscovered.isEmpty()) {
-        qCWarning(lcMoonlightManager)
-            << "scan: found nothing, keeping the" << nextDiscovered.size()
-            << "host(s) in grace before pruning offline entries.";
+        qCWarning(lcMoonlightManager) << "scan: found nothing, keeping the" << nextDiscovered.size()
+                                      << "host(s) in grace before pruning offline entries.";
     }
 
     discovered_ = std::move(nextDiscovered);
@@ -284,9 +280,9 @@ void MoonlightManager::setCustomProbeEffectsForTest(HostResolveFn resolveFn,
 }
 
 void MoonlightManager::probeCustomResolvedHost(std::uint64_t gen, const QString& resolvedIp,
-                                             const QString& displayHost, int httpPort,
-                                             int httpsPort, const QString& trimmedName,
-                                             CustomProbeCb cb) {
+                                               const QString& displayHost, int httpPort,
+                                               int httpsPort, const QString& trimmedName,
+                                               CustomProbeCb cb) {
     if (gen != customProbeGeneration_) { return; }
 
     auto onReply = [this, gen, resolvedIp, displayHost, httpPort, httpsPort, trimmedName,
@@ -365,7 +361,10 @@ void MoonlightManager::probeCustomHost(const QString& address, const QString& na
     if (!parsed.has_value()) {
         qCWarning(lcMoonlightManager) << "custom probe: refused invalid address" << address;
         if (cb) {
-            cb({false, false, {}, {},
+            cb({false,
+                false,
+                {},
+                {},
                 tr("Enter a valid address or hostname, such as 192.168.1.20.")});
         }
         return;
@@ -380,8 +379,7 @@ void MoonlightManager::probeCustomHost(const QString& address, const QString& na
     const QString trimmedName = name.trimmed();
 
     if (isIpLiteral(parsed->host)) {
-        probeCustomResolvedHost(gen, hostQ, hostQ, httpPort, httpsPort, trimmedName,
-                                std::move(cb));
+        probeCustomResolvedHost(gen, hostQ, hostQ, httpPort, httpsPort, trimmedName, std::move(cb));
         return;
     }
 
@@ -394,7 +392,8 @@ void MoonlightManager::probeCustomHost(const QString& address, const QString& na
         const auto picked = pickMoonlightResolvedAddress(candidates);
         if (!picked.has_value()) {
             if (callback) {
-                callback({false, false, {}, {}, tr("Could not find %1 on your network.").arg(hostQ)});
+                callback(
+                    {false, false, {}, {}, tr("Could not find %1 on your network.").arg(hostQ)});
             }
             return;
         }
@@ -708,8 +707,7 @@ void MoonlightManager::cancelPairing(const QString& id) {
     // The section renders from these, and a cancel is not a refusal: clearing both
     // drops it back to whatever the last probe said about this host.
     const auto it = probes_.find(id);
-    if (session != nullptr ||
-        (it != probes_.end() && (it->pairingActive || it->pairingRefused))) {
+    if (session != nullptr || (it != probes_.end() && (it->pairingActive || it->pairingRefused))) {
         auto& probe = probes_[id];
         probe.pairingActive = false;
         probe.pairingRefused = false;

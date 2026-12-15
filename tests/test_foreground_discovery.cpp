@@ -125,10 +125,10 @@ TEST_CASE("Foreground discovery pauses during active streaming outside priority 
 }
 
 TEST_CASE("Host diff snapshot prevents idle cycle UI churn", "[discovery][d82][d83]") {
-    const DiscoveredHostKey satA{"mid-1", "Living Room", "192.168.1.50", 9876, true, false, 9443,
-                                 2};
-    const DiscoveredHostKey moonA{"ml:ip:192.168.1.20", "Desk PC", "192.168.1.20", 47989, true,
-                                  true, 47984, 0};
+    const DiscoveredHostKey satA{"mid-1", "Living Room", "192.168.1.50", 9876,
+                                 true,    false,         9443,           2};
+    const DiscoveredHostKey moonA{
+        "ml:ip:192.168.1.20", "Desk PC", "192.168.1.20", 47989, true, true, 47984, 0};
 
     const std::vector<DiscoveredHostKey> cycle1{satA, moonA};
     const std::vector<DiscoveredHostKey> cycle2{satA, moonA};
@@ -227,8 +227,9 @@ TEST_CASE("Discovery miss grace retains hosts across one transient miss and prun
     CHECK(misses["a"] == 0);
 }
 
-TEST_CASE("Discovery sockets use <= 100 ms receive timeout and MoonlightManager avoids std::thread::join",
-          "[discovery][hotpath][d83]") {
+TEST_CASE(
+    "Discovery sockets use <= 100 ms receive timeout and MoonlightManager avoids std::thread::join",
+    "[discovery][hotpath][d83]") {
     const fs::path root = repoRoot();
     const std::string mdnsScan = readText(root / "src/source/connection/MdnsScan.cpp");
     CHECK(mdnsScan.find("rcvTimeout = 100;") != std::string::npos);
@@ -357,6 +358,19 @@ TEST_CASE("D-84 flows, Fluent buttons, Home zero-duplication, and Connections IA
           std::string::npos);
     CHECK(appVmCpp.find("rollbackHalfAppliedBinding") != std::string::npos);
     CHECK(appVmCpp.find("row.phaseToken == QLatin1String(\"launching\")") != std::string::npos);
+    CHECK(appVmCpp.find("normalizedMoonlightLinkState(isLive, row)") != std::string::npos);
+    CHECK(appVmCpp.find("AppViewModel::slotPathPhase") != std::string::npos);
+
+    const std::string appVmH = readText(root / "src/qml/AppViewModel.h");
+    CHECK(appVmH.find("Q_INVOKABLE QString slotPathPhase(const QString& slotId) const;") !=
+          std::string::npos);
+
+    const std::string appShell = readText(root / "src/qml/AppShell.qml");
+    CHECK(appShell.find("onOnlineCountChanged") == std::string::npos);
+    CHECK(appShell.find("onStreamingSlotCountChanged") == std::string::npos);
+
+    const std::string wifiMgrCpp = readText(root / "src/Network/WifiConnectionManager.cpp");
+    CHECK(wifiMgrCpp.find("hasKey(") == std::string::npos);
 
     const std::string moonlightMgr = readText(root / "src/Network/MoonlightManager.cpp");
     CHECK(moonlightMgr.find("cancelPairing(id)") != std::string::npos);

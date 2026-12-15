@@ -206,16 +206,13 @@ SatelliteHostVerdict classifySatelliteHost(const std::string& host) {
     return isIpv4 ? SatelliteHostVerdict::Reachable : SatelliteHostVerdict::NotIpv4;
 }
 
-ResolvedSatelliteChoice
-pickPrivateIpv4ForSatellite(const std::vector<std::string>& candidates) {
+ResolvedSatelliteChoice pickPrivateIpv4ForSatellite(const std::vector<std::string>& candidates) {
     bool sawPublic = false;
     bool sawPrivateIpv6 = false;
     for (const std::string& raw : candidates) {
         const std::string h = stripBrackets(raw);
         if (const auto v4 = parseIpv4(h)) {
-            if (isPrivateIpv4(*v4)) {
-                return {ResolvedSatelliteHostKind::ValidPrivateIpv4, h};
-            }
+            if (isPrivateIpv4(*v4)) { return {ResolvedSatelliteHostKind::ValidPrivateIpv4, h}; }
             sawPublic = true;
             continue;
         }
@@ -238,7 +235,7 @@ pickMoonlightResolvedAddress(const std::vector<std::string>& candidates) {
     std::optional<std::string> privateV6;
     std::optional<std::string> anyV6;
     for (const std::string& raw : candidates) {
-        const std::string h = stripBrackets(raw);
+        std::string h = stripBrackets(raw);
         if (const auto v4 = parseIpv4(h)) {
             if (isPrivateIpv4(*v4)) { return h; }
             if (!anyV4.has_value()) { anyV4 = h; }

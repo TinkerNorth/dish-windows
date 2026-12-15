@@ -578,6 +578,7 @@ class AppViewModel : public QObject {
     Q_INVOKABLE QVariantList unifiedPcCards() const;
     Q_INVOKABLE QVariantMap pcDetail(const QString& pcId) const;
     Q_INVOKABLE QVariantMap slotDetail(const QString& slotId) const;
+    Q_INVOKABLE QString slotPathPhase(const QString& slotId) const;
     Q_INVOKABLE QVariantMap sessionHeaderSummary() const;
     Q_INVOKABLE bool addManualSatellite(const QString& ip, const QString& name = QString());
     Q_INVOKABLE bool addCustomConnection(const QString& transport, const QString& address,

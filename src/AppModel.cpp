@@ -581,8 +581,7 @@ void AppModel::reconcileForegroundDiscovery(bool forceRescan) {
     inputs.started = started_;
     inputs.windowVisible = backgroundCoordinator_->windowVisible().value();
     inputs.sleeping = sleeping_;
-    inputs.activeStreaming =
-        streamingSlotCount_.value() > 0 || moonlight_.hasActiveSession();
+    inputs.activeStreaming = streamingSlotCount_.value() > 0 || moonlight_.hasActiveSession();
     inputs.onPrioritySurface = priorityDiscoveryActive_;
 
     const auto transition = reducer::reduceForegroundDiscovery(discoveryActive_, inputs);

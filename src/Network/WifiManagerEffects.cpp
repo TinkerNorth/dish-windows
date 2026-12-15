@@ -32,10 +32,11 @@ void afterOnQtTimer(int delayMs, QObject* context, WifiManagerEffects::Callback 
 // Both scans at once, merged; blocks for the scan window, so it runs on the thread pool.
 ServerList scanBothTransports(const std::shared_ptr<std::atomic<bool>>& cancelToken) {
     const std::atomic<bool>* cancelled = cancelToken.get();
-    auto mdnsFuture = QtConcurrent::run(
-        [cancelled] { return MdnsDiscovery::discover(MdnsDiscovery::kDefaultTimeoutMs, cancelled); });
-    const ServerList beacon =
-        LANDiscovery::discover(LANDiscovery::kDefaultPort, LANDiscovery::kDefaultTimeoutMs, cancelled);
+    auto mdnsFuture = QtConcurrent::run([cancelled] {
+        return MdnsDiscovery::discover(MdnsDiscovery::kDefaultTimeoutMs, cancelled);
+    });
+    const ServerList beacon = LANDiscovery::discover(LANDiscovery::kDefaultPort,
+                                                     LANDiscovery::kDefaultTimeoutMs, cancelled);
     const ServerList mdns = mdnsFuture.result();
     const ServerList merged = DiscoveryGateway::mergeDiscovered(beacon, mdns);
     qInfo("discovery scan: broadcast=%lld mdns=%lld merged=%lld",
@@ -57,7 +58,8 @@ void scanOnThreadPoolCancellable(QObject* context, std::shared_ptr<std::atomic<b
                          }
                          done(res);
                      });
-    watcher->setFuture(QtConcurrent::run([cancelToken] { return scanBothTransports(cancelToken); }));
+    watcher->setFuture(
+        QtConcurrent::run([cancelToken] { return scanBothTransports(cancelToken); }));
 }
 
 void scanOnThreadPool(QObject* context, WifiManagerEffects::ScanDone done) {

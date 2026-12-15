@@ -46,12 +46,10 @@ struct ResolvedSatelliteChoice {
     bool operator==(const ResolvedSatelliteChoice&) const = default;
 };
 
-ResolvedSatelliteChoice
-pickPrivateIpv4ForSatellite(const std::vector<std::string>& candidates);
+ResolvedSatelliteChoice pickPrivateIpv4ForSatellite(const std::vector<std::string>& candidates);
 
 // Picks the best resolved IP literal for a Moonlight hostname (prefers private
 // IPv4, then any IPv4, then private/any IPv6).
-std::optional<std::string>
-pickMoonlightResolvedAddress(const std::vector<std::string>& candidates);
+std::optional<std::string> pickMoonlightResolvedAddress(const std::vector<std::string>& candidates);
 
 } // namespace dish::net

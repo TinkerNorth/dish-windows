@@ -148,8 +148,6 @@ Item {
         target: App
         function onStateChanged() { shell.sessionRevision += 1; }
         function onMoonlightHostsChanged() { shell.sessionRevision += 1; }
-        function onOnlineCountChanged() { shell.sessionRevision += 1; }
-        function onStreamingSlotCountChanged() { shell.sessionRevision += 1; }
     }
 
     // ── Dish 1.0 desktop keyboard shortcuts (D-63, D-65) ────────────────────

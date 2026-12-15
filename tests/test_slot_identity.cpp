@@ -61,23 +61,25 @@ TEST_CASE("resolveLiveSlotId keeps distinct twin identity for two identical pads
 
     // Unplugging Pad 1 of two identical UNBOUND pads never hijacks surviving Pad 0
     // (same transport OR cross-transport OR pre-existing candidate).
-    const SlotIdentityEntry pad1SdlKnown{
-        "sdl:11", 0x054C, 0x0CE6, /*usbDirect=*/false, false, true, 1, ""};
+    const SlotIdentityEntry pad1SdlKnown{"sdl:11", 0x054C, 0x0CE6, /*usbDirect=*/false,
+                                         false,    true,   1,      ""};
     const std::vector<SlotIdentityEntry> pad0StandardSurvives{
-        {"sdl:10", 0x054C, 0x0CE6, /*usbDirect=*/false, false, true, 0, "", /*existedPriorTick=*/true},
+        {"sdl:10", 0x054C, 0x0CE6, /*usbDirect=*/false, false, true, 0, "",
+         /*existedPriorTick=*/true},
     };
     CHECK(resolveLiveSlotId("sdl:11", pad0StandardSurvives, pad1SdlKnown).empty());
     CHECK(resolveLiveSlotId(unit1Direct, pad0StandardSurvives).empty());
 
     const std::vector<SlotIdentityEntry> pad0DirectSurvives{
-        {unit0Direct, 0x054C, 0x0CE6, /*usbDirect=*/true, false, true, 0, "", /*existedPriorTick=*/true},
+        {unit0Direct, 0x054C, 0x0CE6, /*usbDirect=*/true, false, true, 0, "",
+         /*existedPriorTick=*/true},
     };
     CHECK(resolveLiveSlotId(unit1Direct, pad0DirectSurvives).empty());
     CHECK(resolveLiveSlotId("sdl:11", pad0DirectSurvives, pad1SdlKnown).empty());
 
     // Even at unit 0, a pre-existing twin already live before departure is never hijacked.
-    const SlotIdentityEntry pad0SdlKnown{
-        "sdl:10", 0x054C, 0x0CE6, /*usbDirect=*/false, false, true, 0, ""};
+    const SlotIdentityEntry pad0SdlKnown{"sdl:10", 0x054C, 0x0CE6, /*usbDirect=*/false,
+                                         false,    true,   0,      ""};
     CHECK(resolveLiveSlotId("sdl:10", pad0DirectSurvives, pad0SdlKnown).empty());
 }
 
@@ -92,7 +94,8 @@ TEST_CASE("resolveLiveSlotId isolates Bluetooth slots and receiver child slots",
     CHECK(resolveLiveSlotId("sdl:5", liveBoth, std::nullopt, true, true) == "sdl:5");
 
     // Disconnected Bluetooth pad must NOT fall onto wired twin.
-    const SlotIdentityEntry btKnown{"sdl:5", 0x054C, 0x0CE6, false, /*bluetooth=*/true, true, 0, ""};
+    const SlotIdentityEntry btKnown{"sdl:5", 0x054C, 0x0CE6, false, /*bluetooth=*/true,
+                                    true,    0,      ""};
     const std::vector<SlotIdentityEntry> liveWiredOnly{
         {wiredDirect, 0x054C, 0x0CE6, true, false, true, 0, ""},
     };
@@ -111,38 +114,42 @@ TEST_CASE("resolveLiveSlotId isolates Bluetooth slots and receiver child slots",
 TEST_CASE("preselectUnboundDestination picks sole paired ready PC across transports",
           "[slotidentity][d82]") {
     SECTION("One paired ready Satellite pre-selects it (ignores offline hosts)") {
-        const auto res = preselectUnboundDestination(false, {
-            {"sat-live", DestinationKind::Satellite, true, true},
-            {"sat-offline", DestinationKind::Satellite, true, false},
-        });
+        const auto res = preselectUnboundDestination(
+            false, {
+                       {"sat-live", DestinationKind::Satellite, true, true},
+                       {"sat-offline", DestinationKind::Satellite, true, false},
+                   });
         REQUIRE(res.autoSelected);
         CHECK(res.hostId == "sat-live");
         CHECK(res.hostKind == DestinationKind::Satellite);
     }
 
     SECTION("One paired ready Moonlight host pre-selects it") {
-        const auto res = preselectUnboundDestination(false, {
-            {"moon-1", DestinationKind::Moonlight, true, true},
-            {"moon-unpaired", DestinationKind::Moonlight, false, false},
-        });
+        const auto res = preselectUnboundDestination(
+            false, {
+                       {"moon-1", DestinationKind::Moonlight, true, true},
+                       {"moon-unpaired", DestinationKind::Moonlight, false, false},
+                   });
         REQUIRE(res.autoSelected);
         CHECK(res.hostId == "moon-1");
         CHECK(res.hostKind == DestinationKind::Moonlight);
     }
 
     SECTION("Multiple paired ready PCs leaves destination unselected") {
-        const auto res = preselectUnboundDestination(false, {
-            {"sat-live", DestinationKind::Satellite, true, true},
-            {"moon-1", DestinationKind::Moonlight, true, true},
-        });
+        const auto res = preselectUnboundDestination(
+            false, {
+                       {"sat-live", DestinationKind::Satellite, true, true},
+                       {"moon-1", DestinationKind::Moonlight, true, true},
+                   });
         CHECK_FALSE(res.autoSelected);
         CHECK(res.hostId.empty());
     }
 
     SECTION("Already-bound controller is never auto-reselected") {
-        const auto res = preselectUnboundDestination(true, {
-            {"sat-live", DestinationKind::Satellite, true, true},
-        });
+        const auto res = preselectUnboundDestination(
+            true, {
+                      {"sat-live", DestinationKind::Satellite, true, true},
+                  });
         CHECK_FALSE(res.autoSelected);
     }
 }

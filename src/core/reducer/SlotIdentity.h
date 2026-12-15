@@ -38,12 +38,10 @@ struct SlotIdentityEntry {
 // 3. Bluetooth slots never match wired Direct twins (and vice versa).
 // 4. Multi-unit identical pads prefer same binding, then exact unitKey, and
 //    never steal a twin already bound to another destination.
-inline std::string resolveLiveSlotId(const std::string& requestedId,
-                                     const std::vector<SlotIdentityEntry>& liveSlots,
-                                     const std::optional<SlotIdentityEntry>& knownTarget =
-                                         std::nullopt,
-                                     bool requireBindable = false,
-                                     bool preferDirectTwin = false) {
+inline std::string
+resolveLiveSlotId(const std::string& requestedId, const std::vector<SlotIdentityEntry>& liveSlots,
+                  const std::optional<SlotIdentityEntry>& knownTarget = std::nullopt,
+                  bool requireBindable = false, bool preferDirectTwin = false) {
     if (requestedId.empty()) { return {}; }
 
     const SlotIdentityEntry* exact = nullptr;
@@ -119,7 +117,8 @@ inline std::string resolveLiveSlotId(const std::string& requestedId,
                 continue;
             }
         } else {
-            // Unknown binding status (raw Direct id): never cross-match a bound slot of a different unit.
+            // Unknown binding status (raw Direct id): never cross-match a bound slot of a different
+            // unit.
             if (!candidate.boundConnectionId.empty() && candidate.unitKey != target->unitKey) {
                 continue;
             }

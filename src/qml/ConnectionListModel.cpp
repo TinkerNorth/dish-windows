@@ -37,9 +37,7 @@ QList<int> changedConnectionRoles(const composer::ConnectionRow& a,
     if (a.chip != b.chip) { roles.push_back(ConnectionListModel::ChipRole); }
     if (a.dotColor != b.dotColor) { roles.push_back(ConnectionListModel::DotColorRole); }
     if (a.glyph != b.glyph) { roles.push_back(ConnectionListModel::GlyphRole); }
-    if (a.boundSlotId != b.boundSlotId) {
-        roles.push_back(ConnectionListModel::BoundSlotIdRole);
-    }
+    if (a.boundSlotId != b.boundSlotId) { roles.push_back(ConnectionListModel::BoundSlotIdRole); }
     if (a.latencySamples != b.latencySamples ||
         (b.latencySamples > 0 && a.latencyOneWayMs != b.latencyOneWayMs)) {
         roles.push_back(ConnectionListModel::LatencyTextRole);
@@ -71,9 +69,7 @@ QList<int> changedConnectionRoles(const composer::ConnectionRow& a,
     if (a.serverVersion != b.serverVersion) {
         roles.push_back(ConnectionListModel::ServerVersionRole);
     }
-    if (a.backendName != b.backendName) {
-        roles.push_back(ConnectionListModel::BackendNameRole);
-    }
+    if (a.backendName != b.backendName) { roles.push_back(ConnectionListModel::BackendNameRole); }
     return roles;
 }
 
@@ -188,7 +184,7 @@ void ConnectionListModel::setRows(const std::vector<composer::ConnectionRow>& ro
         [](const composer::ConnectionRow& a,
            const composer::ConnectionRow& b) -> std::optional<QList<int>> {
             if (a == b) { return std::nullopt; }
-            const QList<int> roles = changedConnectionRoles(a, b);
+            QList<int> roles = changedConnectionRoles(a, b);
             if (roles.isEmpty()) { return std::nullopt; }
             return roles;
         },

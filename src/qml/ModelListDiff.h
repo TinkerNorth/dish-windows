@@ -34,13 +34,11 @@ struct RowPatch {
     bool allRoles = false;
 };
 
-template <typename Container>
-const auto& elemAt(const Container& c, int i) {
+template <typename Container> const auto& elemAt(const Container& c, int i) {
     return c[static_cast<decltype(c.size())>(i)];
 }
 
-template <typename Container>
-auto& elemAt(Container& c, int i) {
+template <typename Container> auto& elemAt(Container& c, int i) {
     return c[static_cast<decltype(c.size())>(i)];
 }
 

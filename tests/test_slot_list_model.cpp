@@ -44,8 +44,9 @@ struct RowSpy {
                              firstRow = first;
                              lastRow = last;
                          });
-        QObject::connect(model, &QAbstractItemModel::rowsMoved,
-                         [this](const QModelIndex&, int, int, const QModelIndex&, int) { ++moves; });
+        QObject::connect(
+            model, &QAbstractItemModel::rowsMoved,
+            [this](const QModelIndex&, int, int, const QModelIndex&, int) { ++moves; });
         QObject::connect(model, &QAbstractItemModel::dataChanged,
                          [this](const QModelIndex& topLeft, const QModelIndex& bottomRight,
                                 const QList<int>& roles) {
@@ -584,12 +585,13 @@ TEST_CASE("SlotListModel: scoped diff emits dataChanged only for changed rows an
     REQUIRE(spy.changes == 2);
     CHECK(spy.changedTop == 1);
     CHECK(spy.changedBottom == 1);
-    CHECK(spy.lastRoles == QList<int>{SlotListModel::SatLatencyTextRole,
-                                      SlotListModel::SatLatencySamplesRole});
+    CHECK(spy.lastRoles ==
+          QList<int>{SlotListModel::SatLatencyTextRole, SlotListModel::SatLatencySamplesRole});
 }
 
-TEST_CASE("SlotListModel: removing a non-tail slot emits exact rowsRemoved without morphing survivors",
-          "[slotmodel][signals]") {
+TEST_CASE(
+    "SlotListModel: removing a non-tail slot emits exact rowsRemoved without morphing survivors",
+    "[slotmodel][signals]") {
     SlotListModel model;
     auto a = plainSlot(QStringLiteral("pad-a"));
     auto b = richSlot();

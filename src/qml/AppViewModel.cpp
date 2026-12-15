@@ -372,6 +372,17 @@ QString moonlightHostLabel(dish::AppModel* model, const QString& hostId) {
     return hostId;
 }
 
+bool isMoonlightRowLive(const QString& sessionToken, const net::MoonlightHostRow& row) {
+    return sessionToken == QLatin1String("live") || row.phaseToken == QLatin1String("streaming") ||
+           row.phaseToken == QLatin1String("faltering");
+}
+
+QString normalizedMoonlightLinkState(bool isLive, const net::MoonlightHostRow& row) {
+    if (isLive) { return QStringLiteral("connected"); }
+    if (row.phaseToken == QLatin1String("launching")) { return QStringLiteral("connecting"); }
+    return row.phaseToken;
+}
+
 // The pad facts a Moonlight arrival is declared from, read by the announcement
 // and by the binding strip alike. An unknown slot has none.
 struct MoonlightPadFacts {
@@ -892,9 +903,7 @@ std::vector<reducer::SlotIdentityEntry> AppViewModel::buildSlotIdentities() cons
             if (!moonHost.isEmpty()) { e.boundConnectionId = moonHost.toStdString(); }
         }
         if (s.usbDirect) {
-            if (const auto parsed = reducer::parseDirectSlotId(e.id)) {
-                e.unitKey = parsed->unit;
-            }
+            if (const auto parsed = reducer::parseDirectSlotId(e.id)) { e.unitKey = parsed->unit; }
         } else if (!s.bluetooth && s.vendorId != 0 && s.productId != 0) {
             const int bridgeUnit = computeSdlUnitKey(model_, s.id, s.vendorId, s.productId);
             auto& seq = fallbackUnitCount[{s.vendorId, s.productId}];
@@ -961,13 +970,11 @@ void AppViewModel::syncKnownSlotIdentities() {
 
     const std::set<std::string> prevSet(prevLiveSlotIds_.begin(), prevLiveSlotIds_.end());
     std::vector<reducer::SlotIdentityEntry> liveWithPrior = live;
-    for (auto& e : liveWithPrior) {
-        e.existedPriorTick = (prevSet.count(e.id) != 0);
-    }
+    for (auto& e : liveWithPrior) { e.existedPriorTick = (prevSet.count(e.id) != 0); }
 
     const source::SlotSwitchStores switchStores{
-        *model_->motionEnabledStore(), *model_->rumbleEnabledStore(),
-        *model_->micEnabledStore(), *model_->speakerEnabledStore()};
+        *model_->motionEnabledStore(), *model_->rumbleEnabledStore(), *model_->micEnabledStore(),
+        *model_->speakerEnabledStore()};
 
     for (const auto& prevId : prevLiveSlotIds_) {
         if (liveIds.count(prevId) != 0) { continue; }
@@ -2039,11 +2046,14 @@ bool AppViewModel::hasPerPcEmulateMemory(const QString& connectionId, const QStr
     if (connectionId.isEmpty() || slotId.isEmpty()) { return false; }
     const QString live = resolveLiveSlotId(slotId);
     const QString target = live.isEmpty() ? slotId : live;
-    if (model_->typeStore()->typeFor(connectionId.toStdString(), target.toStdString()).has_value()) {
+    if (model_->typeStore()
+            ->typeFor(connectionId.toStdString(), target.toStdString())
+            .has_value()) {
         return true;
     }
-    return target != slotId &&
-           model_->typeStore()->typeFor(connectionId.toStdString(), slotId.toStdString()).has_value();
+    return target != slotId && model_->typeStore()
+                                   ->typeFor(connectionId.toStdString(), slotId.toStdString())
+                                   .has_value();
 }
 
 QVariantList AppViewModel::unifiedPcCards() const {
@@ -2062,14 +2072,8 @@ QVariantMap AppViewModel::pcDetail(const QString& pcId) const {
     for (const auto& row : model_->moonlight()->hostRows()) {
         if (row.id != pcId) { continue; }
         const QString sessionToken = moonlightSessionState(pcId, QString());
-        const bool isLive = sessionToken == QLatin1String("live") ||
-                            row.phaseToken == QLatin1String("streaming") ||
-                            row.phaseToken == QLatin1String("faltering");
-        const QString normalizedLinkState =
-            isLive ? QStringLiteral("connected")
-                   : (row.phaseToken == QLatin1String("launching")
-                          ? QStringLiteral("connecting")
-                          : row.phaseToken);
+        const bool isLive = isMoonlightRowLive(sessionToken, row);
+        const QString normalizedLinkState = normalizedMoonlightLinkState(isLive, row);
         const int own = model_->moonlight()->boundSlotCount(pcId);
         QVariantList boundList;
         for (const auto& s : model_->state().slotList) {
@@ -2251,6 +2255,14 @@ QVariantMap AppViewModel::slotDetail(const QString& slotId) const {
     return m;
 }
 
+QString AppViewModel::slotPathPhase(const QString& slotId) const {
+    const QString liveId = resolveLiveSlotId(slotId);
+    const QString resolved = liveId.isEmpty() ? slotId : liveId;
+    const auto* slot = slotById(resolved);
+    if (slot == nullptr) { return QStringLiteral("routed"); }
+    return tokens::pathPhaseToken(slot->pathPhase);
+}
+
 QVariantMap AppViewModel::sessionHeaderSummary() const {
     const QVariantList pcs = unifiedPcCards();
     int liveCount = 0;
@@ -2380,9 +2392,9 @@ QVariantList AppViewModel::destinationCandidatesForSlot(const QString& slotId) c
     const QString target = liveId.isEmpty() ? slotId : liveId;
     const auto* slot = slotById(target);
     const QString boundMoonId = model_->moonlight()->boundHostFor(target);
-    const QString boundSatId =
-        boundMoonId.isEmpty() && slot != nullptr ? slot->boundConnectionId.value_or(QString())
-                                                 : QString();
+    const QString boundSatId = boundMoonId.isEmpty() && slot != nullptr
+                                   ? slot->boundConnectionId.value_or(QString())
+                                   : QString();
 
     const auto satRows = model_->connections()->connections().value();
     for (const auto& r : satRows) {
@@ -2393,8 +2405,7 @@ QVariantList AppViewModel::destinationCandidatesForSlot(const QString& slotId) c
         if (!r.boundSlotId.empty()) {
             const QString bId = QString::fromStdString(r.boundSlotId);
             const QString resolvedBound = resolveLiveSlotId(bId);
-            boundElsewhere =
-                bId != target && bId != slotId && resolvedBound != target;
+            boundElsewhere = bId != target && bId != slotId && resolvedBound != target;
         }
         const int ownSlots = r.ownSlots > 0 ? r.ownSlots : hostBoundSlotCount(id);
         const bool liveLink = reducer::isLiveLink(r.live);
@@ -2448,12 +2459,12 @@ QVariantList AppViewModel::destinationCandidatesForSlot(const QString& slotId) c
         const bool isProblem = moonlightSessionIsProblem(row.id, target);
         const int ownSlots = model_->moonlight()->boundSlotCount(row.id);
         const bool isOwnBinding = !boundMoonId.isEmpty() && boundMoonId == row.id;
-        const bool isLive = session == QLatin1String("live");
-        const bool reachableState = isLive || row.discovered ||
-                                    session == QLatin1String("joining") ||
-                                    session == QLatin1String("newSession") ||
-                                    session == QLatin1String("appsLoading") ||
-                                    session == QLatin1String("noApps");
+        const bool isLive = isMoonlightRowLive(session, row);
+        const QString normalizedLinkState = normalizedMoonlightLinkState(isLive, row);
+        const bool reachableState =
+            isLive || row.discovered || session == QLatin1String("joining") ||
+            session == QLatin1String("newSession") || session == QLatin1String("appsLoading") ||
+            session == QLatin1String("noApps");
         const bool ready = row.paired && !blocksApply && !isProblem && reachableState;
 
         QVariantMap m;
@@ -2508,9 +2519,9 @@ QVariantMap AppViewModel::smartPreselectionForSlot(const QString& slotId) const 
     const QString target = liveId.isEmpty() ? slotId : liveId;
     const auto* slot = slotById(target);
     const QString boundMoon = model_->moonlight()->boundHostFor(target);
-    const QString boundSat =
-        boundMoon.isEmpty() && slot != nullptr ? slot->boundConnectionId.value_or(QString())
-                                               : QString();
+    const QString boundSat = boundMoon.isEmpty() && slot != nullptr
+                                 ? slot->boundConnectionId.value_or(QString())
+                                 : QString();
     const bool currentlyBound = !boundMoon.isEmpty() || !boundSat.isEmpty();
 
     const QVariantList rawCandidates = destinationCandidatesForSlot(target);
@@ -2538,15 +2549,13 @@ QVariantMap AppViewModel::smartPreselectionForSlot(const QString& slotId) const 
             isMoon ? QStringLiteral("moonlight") : QStringLiteral("satellite");
         out[QStringLiteral("emulateType")] =
             isMoon ? models::kMoonlightDeviceAuto : emulateCurrentTypeForHost(hostId, target);
-        out[QStringLiteral("hasLastUsed")] =
-            isMoon ? false : hasPerPcEmulateMemory(hostId, target);
+        out[QStringLiteral("hasLastUsed")] = isMoon ? false : hasPerPcEmulateMemory(hostId, target);
     } else {
-        out[QStringLiteral("hostId")] = currentlyBound ? (boundMoon.isEmpty() ? boundSat : boundMoon)
-                                                       : QString();
+        out[QStringLiteral("hostId")] =
+            currentlyBound ? (boundMoon.isEmpty() ? boundSat : boundMoon) : QString();
         out[QStringLiteral("hostKind")] =
-            !boundMoon.isEmpty()
-                ? QStringLiteral("moonlight")
-                : (!boundSat.isEmpty() ? QStringLiteral("satellite") : QString());
+            !boundMoon.isEmpty() ? QStringLiteral("moonlight")
+                                 : (!boundSat.isEmpty() ? QStringLiteral("satellite") : QString());
         out[QStringLiteral("emulateType")] = 0;
         out[QStringLiteral("hasLastUsed")] = false;
     }

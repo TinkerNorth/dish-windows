@@ -59,7 +59,7 @@ satelliteSnapshot(const QList<models::DiscoveredServer>& servers, const Connecti
         k.address = s.ip.toStdString();
         k.port = s.udpPort;
         k.reachable = true;
-        k.paired = store != nullptr && store->hasKey(s.id());
+        k.paired = store != nullptr && store->sharedKey(s.id()).has_value();
         k.auxPort = s.httpPort;
         k.sourceTag = static_cast<int>(s.source);
         out.push_back(std::move(k));
@@ -67,9 +67,8 @@ satelliteSnapshot(const QList<models::DiscoveredServer>& servers, const Connecti
     std::sort(out.begin(), out.end(),
               [](const reducer::DiscoveredHostKey& a, const reducer::DiscoveredHostKey& b) {
                   return std::tie(a.id, a.address, a.port, a.name, a.paired, a.auxPort,
-                                  a.sourceTag) <
-                         std::tie(b.id, b.address, b.port, b.name, b.paired, b.auxPort,
-                                  b.sourceTag);
+                                  a.sourceTag) < std::tie(b.id, b.address, b.port, b.name, b.paired,
+                                                          b.auxPort, b.sourceTag);
               });
     return out;
 }
@@ -324,8 +323,7 @@ void WifiConnectionManager::onDiscoveryFinished(const QList<models::DiscoveredSe
         lastSeenDiscovered_.insert(id, s);
     }
 
-    const auto retained =
-        reducer::retainedIdsAfterMissGrace(prevIds, foundIds, discoveredMisses_);
+    const auto retained = reducer::retainedIdsAfterMissGrace(prevIds, foundIds, discoveredMisses_);
     QList<models::DiscoveredServer> nextDiscovered = found;
     if (!retained.empty()) {
         std::unordered_set<std::string> retainedSet(retained.begin(), retained.end());
@@ -357,11 +355,12 @@ void WifiConnectionManager::onDiscoveryFinished(const QList<models::DiscoveredSe
         if (conn != nullptr &&
             (conn->state() == SessionState::Idle || conn->state() == SessionState::Stale)) {
             const auto prevServer = conn->server();
-            endpointChanged = prevServer.ip != server.ip || prevServer.httpPort != server.httpPort ||
+            endpointChanged = prevServer.ip != server.ip ||
+                              prevServer.httpPort != server.httpPort ||
                               prevServer.udpPort != server.udpPort;
             conn->updateServer(server);
         }
-        if (store_->hasKey(id)) {
+        if (store_->sharedKey(id).has_value()) {
             if (conn == nullptr || conn->state() == SessionState::Idle ||
                 (conn->state() == SessionState::Stale && endpointChanged)) {
                 connectTo(server, ConnectIntent::AutoReconnect);
@@ -438,7 +437,7 @@ void WifiConnectionManager::cancelCustomConnect() {
         const auto probe = std::move(*pendingCustomProbe_);
         pendingCustomProbe_.reset();
         const QString id = probe.server.id();
-        if (!probe.wasAlreadyKnown && !store_->hasKey(id)) {
+        if (!probe.wasAlreadyKnown && !store_->sharedKey(id).has_value()) {
             dropTemporaryCustomConnection(id);
         }
     }
@@ -471,7 +470,7 @@ bool WifiConnectionManager::consumeCustomError(const QString& id, const QString&
     }
     const auto probe = std::move(*pendingCustomProbe_);
     pendingCustomProbe_.reset();
-    if (!probe.wasAlreadyKnown && !store_->hasKey(id)) {
+    if (!probe.wasAlreadyKnown && !store_->sharedKey(id).has_value()) {
         dropTemporaryCustomConnection(id);
     }
     const QString label = probe.server.name.isEmpty() ? probe.server.ip : probe.server.name;
@@ -1117,8 +1116,9 @@ void WifiConnectionManager::onSessionRefused(WifiConnection* conn,
         conn->setServerBusy(true);
         if (intent == ConnectIntent::UserInitiated) {
             conn->markDisconnected();
-            emitErrorIfUserInitiated(intent, WifiConnectionManager::tr("PC is busy. Try again in a moment."),
-                                     conn->id());
+            emitErrorIfUserInitiated(
+                intent, WifiConnectionManager::tr("PC is busy. Try again in a moment."),
+                conn->id());
         } else {
             conn->markStale();
             consumeCustomError(conn->id(),

@@ -137,9 +137,8 @@ class MoonlightManager : public QObject {
         QString errorMessage;
     };
     using CustomProbeCb = std::function<void(const CustomMoonlightResult&)>;
-    using HostResolveFn =
-        std::function<void(const QString& host, QObject* context,
-                           std::function<void(const QStringList&)> done)>;
+    using HostResolveFn = std::function<void(const QString& host, QObject* context,
+                                             std::function<void(const QStringList&)> done)>;
     using PlainServerInfoProbeFn =
         std::function<void(const QString& ip, int httpPort, QObject* context,
                            std::function<void(const MoonlightXmlResponse&)> done)>;

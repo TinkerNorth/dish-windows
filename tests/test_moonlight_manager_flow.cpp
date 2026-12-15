@@ -171,19 +171,19 @@ TEST_CASE("An empty sweep through the manager does not empty the host list", "[m
     REQUIRE(changedSignals == 2);
 }
 
-TEST_CASE("Custom Moonlight probe resolves hostnames, refuses unprobed stubs, and persists on answer",
-          "[moonlight][flow][custom]") {
+TEST_CASE(
+    "Custom Moonlight probe resolves hostnames, refuses unprobed stubs, and persists on answer",
+    "[moonlight][flow][custom]") {
     Fixture fx;
 
     // Invalid syntax rejects immediately without persisting anything.
     dish::net::MoonlightManager::CustomMoonlightResult invalidRes;
     bool invalidCalled = false;
-    fx.manager->probeCustomHost(
-        QStringLiteral("   "), QString(),
-        [&](const dish::net::MoonlightManager::CustomMoonlightResult& res) {
-            invalidCalled = true;
-            invalidRes = res;
-        });
+    fx.manager->probeCustomHost(QStringLiteral("   "), QString(),
+                                [&](const dish::net::MoonlightManager::CustomMoonlightResult& res) {
+                                    invalidCalled = true;
+                                    invalidRes = res;
+                                });
     REQUIRE(invalidCalled);
     REQUIRE_FALSE(invalidRes.ok);
     REQUIRE_FALSE(invalidRes.errorMessage.isEmpty());

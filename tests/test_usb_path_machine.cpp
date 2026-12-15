@@ -541,8 +541,9 @@ TEST_CASE("claiming + choose standard cancels pending Direct claim when ClaimSuc
     CHECK(settled.effects == settledFx);
 }
 
-TEST_CASE("claiming + choose standard settles straight on Routed when frameworkless ClaimSucceeded lands",
-          "[usb-fsm][d84]") {
+TEST_CASE(
+    "claiming + choose standard settles straight on Routed when frameworkless ClaimSucceeded lands",
+    "[usb-fsm][d84]") {
     UsbController claiming =
         controller(UsbPhase::Claiming, std::nullopt, std::nullopt, true, PathChoice::Direct, true);
     claiming.frameworkExpected = false;
@@ -587,9 +588,9 @@ TEST_CASE("claiming + choose standard settles on Standard without failure when C
         const auto failed = reduce(*retried.next, ev::ClaimFailed{DirectClaimFailure::Busy, false});
         REQUIRE(failed.next.has_value());
         CHECK(failed.next->failure == DirectClaimFailure::Busy);
-        const std::vector<UsbEffect> failExpected{
-            fx::EndHold{}, fx::SetPref{PathChoice::Standard},
-            fx::MarkFailure{DirectClaimFailure::Busy}, fx::Notify{UsbNotice::SwitchToDirectFailed}};
+        const std::vector<UsbEffect> failExpected{fx::EndHold{}, fx::SetPref{PathChoice::Standard},
+                                                  fx::MarkFailure{DirectClaimFailure::Busy},
+                                                  fx::Notify{UsbNotice::SwitchToDirectFailed}};
         CHECK(failed.effects == failExpected);
     }
 

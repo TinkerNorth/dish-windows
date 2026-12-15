@@ -68,10 +68,11 @@ QString DiscoveryGateway::pinId(const QString& satelliteId, const QString& ip) {
 }
 
 QList<models::DiscoveredServer> DiscoveryGateway::discover(const std::atomic<bool>* cancelled) {
-    auto mdnsFuture = QtConcurrent::run(
-        [cancelled] { return MdnsDiscovery::discover(MdnsDiscovery::kDefaultTimeoutMs, cancelled); });
-    const QList<models::DiscoveredServer> beacon =
-        LANDiscovery::discover(LANDiscovery::kDefaultPort, LANDiscovery::kDefaultTimeoutMs, cancelled);
+    auto mdnsFuture = QtConcurrent::run([cancelled] {
+        return MdnsDiscovery::discover(MdnsDiscovery::kDefaultTimeoutMs, cancelled);
+    });
+    const QList<models::DiscoveredServer> beacon = LANDiscovery::discover(
+        LANDiscovery::kDefaultPort, LANDiscovery::kDefaultTimeoutMs, cancelled);
     const QList<models::DiscoveredServer> mdns = mdnsFuture.result();
     return mergeDiscovered(beacon, mdns);
 }

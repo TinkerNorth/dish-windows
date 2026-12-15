@@ -44,8 +44,9 @@ struct RowSpy {
                              firstRow = first;
                              lastRow = last;
                          });
-        QObject::connect(model, &QAbstractItemModel::rowsMoved,
-                         [this](const QModelIndex&, int, int, const QModelIndex&, int) { ++moves; });
+        QObject::connect(
+            model, &QAbstractItemModel::rowsMoved,
+            [this](const QModelIndex&, int, int, const QModelIndex&, int) { ++moves; });
         QObject::connect(model, &QAbstractItemModel::dataChanged,
                          [this](const QModelIndex& topLeft, const QModelIndex& bottomRight,
                                 const QList<int>& roles) {
