@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// Colour tokens, lifted verbatim from dish-android's colors.xml so every client
-// renders identically side-by-side. Both palettes MUST stay in lockstep with the
-// android `values/` and `values-night/` resources; DESIGN.md carries the token
-// <-> hex mapping and the cross-client schema the names come from.
+// Colour tokens backed directly by the generated DishTokens.h header (Dish 1.0)
+// and Windows Contrast Themes (D-46). No hand-copied colour hexes live here.
 
 #pragma once
+
+#include "UI/DishTokens.h"
 
 #include <QColor>
 #include <QString>
@@ -15,61 +15,112 @@
 
 namespace dish::ui {
 
+// The eight Win32 GetSysColor values read when a Windows Contrast Theme is active (D-46).
+struct WindowsSystemColors {
+    QRgb window = 0xFF000000U;
+    QRgb windowText = 0xFFFFFFFFU;
+    QRgb buttonFace = 0xFF000000U;
+    QRgb buttonText = 0xFFFFFFFFU;
+    QRgb highlight = 0xFF1AEBFFU;
+    QRgb highlightText = 0xFF000000U;
+    QRgb grayText = 0xFF3FF23FU;
+    QRgb hotlight = 0xFFFFFF00U;
+};
+
 struct ThemePalette {
     QRgb background;
     QRgb surface;
     QRgb surfaceDim;
+    QRgb surfaceFloating;
+    QRgb controlFill;
     QRgb primary;
     QRgb primaryDark;
     QRgb onPrimary;
+    QRgb primaryFill;
+    QRgb onPrimaryFill;
     QRgb onSurface;
     QRgb muted;
     QRgb outline;
+    QRgb outlineStrong;
+    QRgb outlineSubtle;
     QRgb success;
+    QRgb successFill;
     QRgb error;
+    QRgb errorFill;
     QRgb warning;
-    // The donation accent — the one hue Dish uses beyond cyan, reserved for the
-    // Support Dish surface and its rail entry.
+    QRgb warningFill;
     QRgb pulse;
-    // The shipped SVGs bake a light-cyan that computes to 1.7:1 on a white card,
-    // so BrandGlyph re-tints by palette (never by state).
+    QRgb pulseFill;
     QRgb glyph;
-    // Disabled-control foreground, >= 3:1 on `surface` in both palettes. Never
-    // multiplied by an opacity on top of an already-muted colour.
     QRgb disabledFg;
-    // Drawn-but-unavailable INFORMATION, >= 4.5:1. Distinct from `disabledFg`,
-    // which is for controls.
+    QRgb disabledFill;
     QRgb mutedStrong;
+    QRgb scrim;
+    QRgb hoverWash;
+    QRgb pressWash;
+    QRgb dimBackground;
+    QRgb dimText;
+    QRgb dimCard;
+    QRgb sessionPillFill;
+    QRgb sessionPillText;
+    QRgb micChipLive;
+    QRgb hotlight;
 };
 
-// The resolved half of android's ThemeMode: System is resolved to one of these
-// before a palette is selected.
+// The resolved half of ThemeMode: System is resolved to one of these before a
+// palette is selected (unless a Windows Contrast Theme owns the colours).
 enum class Appearance : std::uint8_t { Dark, Light };
+
+ThemePalette paletteFromDishTokens(const DishTokens::Palette& palette,
+                                   const DishTokens::ComponentPalette& components,
+                                   QRgb hotlight) noexcept;
+ThemePalette windowsContrastPalette(const WindowsSystemColors& sys) noexcept;
 
 const ThemePalette& darkPalette();
 const ThemePalette& lightPalette();
 const ThemePalette& paletteFor(Appearance appearance);
+const DishTokens::Shadows& activeShadows();
 
 struct Theme {
     // Non-const statics aliasing the ACTIVE palette's fields, so call sites
-    // resolve to the currently-applied appearance. setActivePalette() rewrites
-    // them; they start on dark so a build that never calls it still renders.
+    // resolve to the currently-applied appearance or active Windows Contrast Theme.
     static QRgb background;
     static QRgb surface;
     static QRgb surfaceDim;
+    static QRgb surfaceFloating;
+    static QRgb controlFill;
     static QRgb primary;
     static QRgb primaryDark;
     static QRgb onPrimary;
+    static QRgb primaryFill;
+    static QRgb onPrimaryFill;
     static QRgb onSurface;
     static QRgb muted;
     static QRgb outline;
+    static QRgb outlineStrong;
+    static QRgb outlineSubtle;
     static QRgb success;
+    static QRgb successFill;
     static QRgb error;
+    static QRgb errorFill;
     static QRgb warning;
+    static QRgb warningFill;
     static QRgb pulse;
+    static QRgb pulseFill;
     static QRgb glyph;
     static QRgb disabledFg;
+    static QRgb disabledFill;
     static QRgb mutedStrong;
+    static QRgb scrim;
+    static QRgb hoverWash;
+    static QRgb pressWash;
+    static QRgb dimBackground;
+    static QRgb dimText;
+    static QRgb dimCard;
+    static QRgb sessionPillFill;
+    static QRgb sessionPillText;
+    static QRgb micChipLive;
+    static QRgb hotlight;
 };
 
 // Swaps the Theme::* tokens. Callers must re-read them: the QML ThemeBridge
@@ -78,6 +129,16 @@ void setActivePalette(const ThemePalette& palette);
 
 Appearance activeAppearance();
 void setActiveAppearance(Appearance appearance);
+
+// Windows Contrast Themes (D-46). When active, Dish maps GetSysColor through
+// DishTokens::paletteFromWindowsSystemColors and stands down Qt palette /
+// color-scheme overrides so Windows owns every system colour.
+bool detectWindowsContrastTheme();
+WindowsSystemColors readWindowsSystemColors();
+bool contrastThemeActive();
+void setContrastThemeActive(bool active);
+void syncSystemContrastTheme();
+void applyApplicationStylePalette(Appearance appearance, bool contrastActive);
 
 // The OS appearance-preference seam. Injected as a std::function in tests so
 // System resolution can be driven without touching the real registry.

@@ -208,7 +208,9 @@ SlotRouter::FeedbackRoute SlotRouter::liveRoute(const QString& slotId) const {
         }
     }
     route.padIndex = deps_.processor->find(slotId.toStdString());
-    route.rumbleOn = deps_.rumbleEnabled->isEnabled(slotId);
+    const bool globalRumble =
+        deps_.features == nullptr || deps_.features->rumbleForwardingEnabled();
+    route.rumbleOn = globalRumble && deps_.rumbleEnabled->isEnabled(slotId);
     route.counters = countersFor(slotId);
     route.ledger = ledgerFor(slotId);
     return route;
@@ -261,9 +263,13 @@ std::unique_ptr<const SlotRouter::RouteTable> SlotRouter::build(const QStringLis
         InputRoute& route = table->inputs[*index];
         route.client = std::move(target->client);
         route.controllerIndex = target->controllerIndex;
-        // The switch gates the motion stream itself, not only CAP_MOTION in the descriptor: a
-        // satellite accepts MSG_MOTION without the cap.
-        route.motion = deps_.motionEnabled->isEnabled(id);
+        // The global and per-pad switches gate the motion stream itself, not only CAP_MOTION.
+        const bool globalMotion =
+            deps_.features == nullptr || deps_.features->motionForwardingEnabled();
+        const bool globalTouchpad =
+            deps_.features == nullptr || deps_.features->touchpadForwardingEnabled();
+        route.motion = globalMotion && deps_.motionEnabled->isEnabled(id);
+        route.touchpad = globalTouchpad;
     }
     for (auto it = bindings.cbegin(); it != bindings.cend(); ++it) {
         FeedbackRoute route = liveRoute(it.key());
@@ -307,6 +313,7 @@ void SlotRouter::report(DeviceIndex index, const DeviceId& id, const DeviceState
 
 void SlotRouter::motion(DeviceIndex index, const DeviceId& id, const MotionSample& sample,
                         std::uint32_t timestampDeltaUs) {
+    if (deps_.features != nullptr && !deps_.features->motionForwardingEnabled()) { return; }
     {
         const thread::GraceGuard guard(grace_, index);
         if (const RouteTable* table = table_.load(std::memory_order_acquire)) {
@@ -336,11 +343,12 @@ void SlotRouter::battery(DeviceIndex index, const DeviceId& id, const BatterySam
 }
 
 void SlotRouter::touchpad(DeviceIndex index, const DeviceId& id, const TouchpadSample& s) {
+    if (deps_.features != nullptr && !deps_.features->touchpadForwardingEnabled()) { return; }
     {
         const thread::GraceGuard guard(grace_, index);
         if (const RouteTable* table = table_.load(std::memory_order_acquire)) {
             const InputRoute& route = table->inputs[index];
-            if (route.client) {
+            if (route.client && route.touchpad) {
                 // Mouse-mode timing scales by the delta between uptime-ms stamps, so a frame keeps
                 // the stamp its source gave it (a heal repeats one) and an unstamped one gets now.
                 const std::uint32_t eventTimeMs =
@@ -449,14 +457,17 @@ void SlotRouter::installFeedbackHandlers(net::WifiConnection& conn, const QStrin
         participant = kDeviceParticipants + static_cast<std::size_t>(sessionParticipants_.size());
         sessionParticipants_.insert(connectionId, participant);
     }
-    conn.setRumbleHandler(
-        [this, participant, connectionId](const net::SatelliteClient::RumbleMessage& rm) {
-            withFeedbackRoute(participant, connectionId, [&](const FeedbackRoute& route) {
-                const auto command = reducer::rumbleTheUserAllows(
-                    {rm.strongMagnitude, rm.weakMagnitude, rm.durationMs}, route.rumbleOn);
-                routeRumble(route, command.strong, command.weak, command.durationMs);
-            });
+    conn.setRumbleHandler([this, participant,
+                           connectionId](const net::SatelliteClient::RumbleMessage& rm) {
+        const bool globalRumble =
+            deps_.features == nullptr || deps_.features->rumbleForwardingEnabled();
+        withFeedbackRoute(participant, connectionId, [&](const FeedbackRoute& route) {
+            const auto command =
+                reducer::rumbleTheUserAllows({rm.strongMagnitude, rm.weakMagnitude, rm.durationMs},
+                                             globalRumble && route.rumbleOn);
+            routeRumble(route, command.strong, command.weak, command.durationMs);
         });
+    });
     conn.setLightbarHandler(
         [this, participant, connectionId](const net::SatelliteClient::LightbarMessage& lm) {
             // Gated by the light-bar setting: "Off" suppresses the colour entirely.

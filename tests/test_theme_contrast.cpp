@@ -52,6 +52,8 @@ void requireContrast(QRgb fg, QRgb bg, double floorRatio, const char* what) {
 void requirePaletteContrast(const ThemePalette& p, const char* palette) {
     INFO("palette: " << palette);
     requireContrast(p.onSurface, p.surface, 4.5, "onSurface on surface");
+    requireContrast(p.onSurface, p.surfaceFloating, 4.5, "onSurface on surfaceFloating");
+    requireContrast(p.mutedStrong, p.surfaceFloating, 4.5, "mutedStrong on surfaceFloating");
     requireContrast(p.muted, p.surface, 4.5, "muted on surface");
     requireContrast(p.mutedStrong, p.surface, 4.5, "mutedStrong on surface");
     // The accent is measured on the BODY: its tighter background on light.

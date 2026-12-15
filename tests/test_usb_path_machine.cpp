@@ -519,3 +519,114 @@ TEST_CASE("direct + claim unreadable on a frameworkless model settles straight o
                                           fx::MarkFailure{DirectClaimFailure::InitFailed}};
     CHECK(r.effects == expected);
 }
+
+TEST_CASE("claiming + choose standard cancels pending Direct claim when ClaimSucceeded later lands",
+          "[usb-fsm][d84]") {
+    const auto claiming =
+        controller(UsbPhase::Claiming, std::nullopt, std::nullopt, true, PathChoice::Direct, true);
+    const auto chooseStd = reduce(claiming, ev::Choose{PathChoice::Standard, true});
+    REQUIRE(chooseStd.next.has_value());
+    CHECK(chooseStd.next->phase == UsbPhase::Claiming);
+    CHECK(chooseStd.next->desired == PathChoice::Standard);
+    const std::vector<UsbEffect> chooseFx{fx::SetPref{PathChoice::Standard}, fx::ClearFailure{}};
+    CHECK(chooseStd.effects == chooseFx);
+
+    const auto settled = reduce(*chooseStd.next, ev::ClaimSucceeded{-1000});
+    REQUIRE(settled.next.has_value());
+    CHECK(settled.next->phase == UsbPhase::AwaitingFramework);
+    CHECK(settled.next->syntheticId == -1000);
+    const std::vector<UsbEffect> settledFx{fx::EndHold{}, fx::Release{},
+                                           fx::SetPref{PathChoice::Standard}, fx::ClearFailure{},
+                                           fx::StartTimeout{}};
+    CHECK(settled.effects == settledFx);
+}
+
+TEST_CASE(
+    "claiming + choose standard settles straight on Routed when frameworkless ClaimSucceeded lands",
+    "[usb-fsm][d84]") {
+    UsbController claiming =
+        controller(UsbPhase::Claiming, std::nullopt, std::nullopt, true, PathChoice::Direct, true);
+    claiming.frameworkExpected = false;
+    const auto chooseStd = reduce(claiming, ev::Choose{PathChoice::Standard, true});
+    REQUIRE(chooseStd.next.has_value());
+
+    const auto settled = reduce(*chooseStd.next, ev::ClaimSucceeded{-1001});
+    REQUIRE(settled.next.has_value());
+    CHECK(settled.next->phase == UsbPhase::Routed);
+    CHECK(settled.next->desired == PathChoice::Standard);
+    CHECK_FALSE(settled.next->syntheticId.has_value());
+    const std::vector<UsbEffect> expected{fx::EndHold{}, fx::Release{}, fx::RemoveSynthetic{-1001},
+                                          fx::SetPref{PathChoice::Standard}, fx::ClearFailure{}};
+    CHECK(settled.effects == expected);
+}
+
+TEST_CASE("claiming + choose standard settles on Standard without failure when ClaimFailed lands",
+          "[usb-fsm][d84]") {
+    const auto claiming =
+        controller(UsbPhase::Claiming, std::nullopt, std::nullopt, true, PathChoice::Direct, true);
+    const auto chooseStd = reduce(claiming, ev::Choose{PathChoice::Standard, true});
+    REQUIRE(chooseStd.next.has_value());
+    CHECK(chooseStd.next->cancelledToStandard);
+
+    SECTION("non-stolen ClaimFailed settles on Routed without failure or notice") {
+        const auto settled =
+            reduce(*chooseStd.next, ev::ClaimFailed{DirectClaimFailure::Busy, false});
+        REQUIRE(settled.next.has_value());
+        CHECK(settled.next->phase == UsbPhase::Routed);
+        CHECK(settled.next->desired == PathChoice::Standard);
+        CHECK_FALSE(settled.next->failure.has_value());
+        CHECK_FALSE(settled.next->cancelledToStandard);
+        const std::vector<UsbEffect> expected{fx::EndHold{}, fx::SetPref{PathChoice::Standard},
+                                              fx::ClearFailure{}};
+        CHECK(settled.effects == expected);
+
+        // A later non-cancelled Direct attempt must still surface failures normally.
+        const auto retried = reduce(*settled.next, ev::Choose{PathChoice::Direct, true});
+        REQUIRE(retried.next.has_value());
+        CHECK(retried.next->phase == UsbPhase::Claiming);
+        CHECK_FALSE(retried.next->cancelledToStandard);
+        const auto failed = reduce(*retried.next, ev::ClaimFailed{DirectClaimFailure::Busy, false});
+        REQUIRE(failed.next.has_value());
+        CHECK(failed.next->failure == DirectClaimFailure::Busy);
+        const std::vector<UsbEffect> failExpected{fx::EndHold{}, fx::SetPref{PathChoice::Standard},
+                                                  fx::MarkFailure{DirectClaimFailure::Busy},
+                                                  fx::Notify{UsbNotice::SwitchToDirectFailed}};
+        CHECK(failed.effects == failExpected);
+    }
+
+    SECTION("stolen ClaimFailed awaits framework and returns silently without failure notice") {
+        const auto awaiting =
+            reduce(*chooseStd.next, ev::ClaimFailed{DirectClaimFailure::InitFailed, true});
+        REQUIRE(awaiting.next.has_value());
+        CHECK(awaiting.next->phase == UsbPhase::AwaitingFramework);
+        CHECK_FALSE(awaiting.next->failure.has_value());
+        CHECK_FALSE(awaiting.next->cancelledToStandard);
+        const std::vector<UsbEffect> waitFx{fx::StartTimeout{}};
+        CHECK(awaiting.effects == waitFx);
+
+        const auto settled = reduce(*awaiting.next, ev::FrameworkUp{9});
+        REQUIRE(settled.next.has_value());
+        CHECK(settled.next->phase == UsbPhase::Routed);
+        CHECK(settled.next->desired == PathChoice::Standard);
+        CHECK_FALSE(settled.next->failure.has_value());
+        const std::vector<UsbEffect> settleFx{fx::EndHold{}, fx::BindFramework{9},
+                                              fx::SetPref{PathChoice::Standard},
+                                              fx::ClearFailure{}};
+        CHECK(settled.effects == settleFx);
+    }
+
+    SECTION("frameworkless stolen ClaimFailed settles on Routed without failure or notice") {
+        UsbController frameworkless = *chooseStd.next;
+        frameworkless.frameworkExpected = false;
+        const auto settled =
+            reduce(frameworkless, ev::ClaimFailed{DirectClaimFailure::InitFailed, true});
+        REQUIRE(settled.next.has_value());
+        CHECK(settled.next->phase == UsbPhase::Routed);
+        CHECK(settled.next->desired == PathChoice::Standard);
+        CHECK_FALSE(settled.next->failure.has_value());
+        CHECK_FALSE(settled.next->cancelledToStandard);
+        const std::vector<UsbEffect> expected{fx::EndHold{}, fx::SetPref{PathChoice::Standard},
+                                              fx::ClearFailure{}};
+        CHECK(settled.effects == expected);
+    }
+}

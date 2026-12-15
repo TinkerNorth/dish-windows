@@ -15,7 +15,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import Dish.Chrome
 
 Control {
@@ -106,7 +106,7 @@ Control {
                     id: label
                     anchors.centerIn: parent
                     text: segment.modelData
-                    font.pixelSize: control.small ? Tokens.textChip : Tokens.textBase
+                    font.pixelSize: control.small ? Tokens.textCaption : Tokens.textBase
                     font.weight: segment.selected ? Font.DemiBold : Font.Normal
                     color: !control.enabled ? Theme.disabledFg
                          : segment.selected ? Theme.onPrimary
@@ -117,7 +117,7 @@ Control {
                 HoverHandler {
                     id: hover
                     enabled: control.interactive
-                    cursorShape: Qt.PointingHandCursor
+                    cursorShape: Qt.ArrowCursor
                 }
 
                 MouseArea {

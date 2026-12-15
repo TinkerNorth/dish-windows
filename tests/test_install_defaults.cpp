@@ -66,7 +66,10 @@ struct Fixture {
 
     bool persistedCrashReportsEnabled() const {
         QSettings raw(dir.filePath(QStringLiteral("crash.ini")), QSettings::IniFormat);
-        return raw.value(QLatin1String(CrashReportingStore::kKeyCollectionEnabled), true).toBool();
+        return raw
+            .value(QLatin1String(CrashReportingStore::kKeyCollectionEnabled),
+                   CrashReportingStore::kDefaultEnabled)
+            .toBool();
     }
 
     bool persistedControllerUpdatesEnabled() const {
@@ -226,7 +229,7 @@ TEST_CASE("install defaults: no stamp in either scope changes nothing", "[instal
     CHECK_FALSE(readInstallDefaults(f.userScope, f.systemScope).has_value());
     CHECK_FALSE(f.apply().has_value());
     CHECK_FALSE(f.updates.checksEnabled());
-    CHECK(f.crashReports.enabled());
+    CHECK_FALSE(f.crashReports.enabled());
     CHECK(f.controllerDb.checksEnabled());
     CHECK(f.appliedStamp().isEmpty());
 }

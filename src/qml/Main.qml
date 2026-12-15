@@ -8,19 +8,17 @@
 // all of them run before the window may go.
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import QtQuick.Window
 import Dish.Chrome
 import "kit" as Kit
 
 ApplicationWindow {
     id: root
-    width: 980
-    height: 640
-    // The wizard is the tightest surface in the app: two 232px banner slots, a
-    // >=60px wire, the rail and the page padding. Below this it clips.
-    minimumWidth: Tokens.minWindowWidth
-    minimumHeight: Tokens.minWindowHeight
+    width: Tokens.windowDefaultWidth
+    height: Tokens.windowDefaultHeight
+    minimumWidth: Tokens.windowMinWidth
+    minimumHeight: Tokens.windowMinHeight
     visible: true
     title: qsTr("Dish")
 
@@ -53,14 +51,17 @@ ApplicationWindow {
         Qt.callLater(function () { Qt.quit(); });
     }
 
-    // The tray item is derived from this, and the shell is the only thing that
-    // knows it.
-    onVisibleChanged: App.setWindowVisible(root.visible)
+    // The tray item and continuous foreground discovery follow true foreground visibility
+    // (neither closed-to-tray nor minimized to taskbar).
+    readonly property bool foregroundVisible: root.visible && root.visibility !== Window.Minimized
+    onForegroundVisibleChanged: App.setWindowVisible(root.foregroundVisible)
 
     Connections {
         target: App
 
         function onShowWindowRequested() {
+            if (root.visibility === Window.Minimized)
+                root.showNormal();
             root.show();
             root.raise();
             root.requestActivate();
@@ -72,10 +73,14 @@ ApplicationWindow {
     }
 
     // Windows sends no broadcast a Quick app can bind to for the "animate
-    // controls inside windows" preference; re-sample whenever we regain focus.
+    // controls inside windows" preference; re-sample whenever we regain focus,
+    // and re-probe the Bluetooth radio so returning from ms-settings:bluetooth
+    // immediately updates Setup Wizard and Settings.
     onActiveChanged: {
-        if (root.active)
-            Tokens.refreshMotionPreference();
+        if (root.active) {
+            Tokens.refreshSystemPreferences();
+            App.refreshBluetoothState();
+        }
     }
 
     // Closing is an intent, not a fact: a page holding an unsaved draft gets
@@ -103,6 +108,7 @@ ApplicationWindow {
     WindowTitleBar {
         id: titleBar
         window: root
+        railAutoCollapsed: shell.autoCollapsed
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
@@ -139,8 +145,21 @@ ApplicationWindow {
         }
     }
 
-    // Skip is a completion too, or the welcome loops forever.
+    // Clamp launch window size to available screen work area minus inset (D-080)
+    // and launch first-run onboarding if needed. Skip is a completion too, or the
+    // welcome loops forever.
     Component.onCompleted: {
+        App.setWindowVisible(root.foregroundVisible);
+        if (Screen.desktopAvailableWidth > 0) {
+            root.width = Math.max(Tokens.windowMinWidth,
+                                  Math.min(Tokens.windowDefaultWidth,
+                                           Screen.desktopAvailableWidth - Tokens.pageInset));
+        }
+        if (Screen.desktopAvailableHeight > 0) {
+            root.height = Math.max(Tokens.windowMinHeight,
+                                   Math.min(Tokens.windowDefaultHeight,
+                                            Screen.desktopAvailableHeight - Tokens.pageInset));
+        }
         if (App.onboardingNeeded) {
             const flow = appRoot.push(Qt.resolvedUrl("onboarding/OnboardingFlow.qml"));
             flow.completed.connect(function (runSetup) {

@@ -245,3 +245,42 @@ TEST_CASE("the caps helpers fold only their own bit", "[feedback][wire]") {
     CHECK((both & SatelliteClient::kCapPlayerLeds) != 0);
     CHECK((both & SatelliteClient::kCapAnalogTriggers) != 0);
 }
+
+TEST_CASE("Protocol v5 MSG_POINTER encodes 18 bytes with NO ctrlIdx prefix", "[pointer][v5]") {
+    const auto out = SatelliteClient::encodeSessionPointerPayload(twoFingers());
+    REQUIRE(out.size() == 18U);
+    CHECK(static_cast<int>(out.size()) == proto::kSessionPointerPayloadBytes);
+    CHECK(out[0] == 0x03U); // finger flags directly at byte 0 (no ctrlIdx)
+    CHECK(out[1] == 0x00U); // buttons byte
+    CHECK(out[2] == 0x11U); // finger0Id
+    CHECK(readLe16(&out[3]) == -1000);
+    CHECK(readLe16(&out[5]) == 2000);
+    CHECK(out[7] == 0x22U); // finger1Id
+    CHECK(readLe16(&out[8]) == 3000);
+    CHECK(readLe16(&out[10]) == -4000);
+    CHECK(readLe32(&out[12]) == 0x01020304U);
+    CHECK(readLe16(&out[16]) == 0);
+}
+
+TEST_CASE("Protocol v5 MSG_POINTER_REFUSED parses 1-byte state (0=cleared, 1=refused)",
+          "[pointer][v5]") {
+    const std::array<std::uint8_t, 1> refused{1};
+    const std::array<std::uint8_t, 1> cleared{0};
+    const std::array<std::uint8_t, 1> invalid{2};
+    const std::array<std::uint8_t, 2> tooLong{1, 0};
+
+    const auto r1 = SatelliteClient::parsePointerRefusedMessage(refused.data(), refused.size());
+    REQUIRE(r1.has_value());
+    CHECK(r1->refused);
+
+    const auto r0 = SatelliteClient::parsePointerRefusedMessage(cleared.data(), cleared.size());
+    REQUIRE(r0.has_value());
+    CHECK_FALSE(r0->refused);
+
+    CHECK_FALSE(
+        SatelliteClient::parsePointerRefusedMessage(invalid.data(), invalid.size()).has_value());
+    CHECK_FALSE(
+        SatelliteClient::parsePointerRefusedMessage(tooLong.data(), tooLong.size()).has_value());
+    CHECK_FALSE(SatelliteClient::parsePointerRefusedMessage(nullptr, 1).has_value());
+    CHECK_FALSE(SatelliteClient::parsePointerRefusedMessage(refused.data(), 0).has_value());
+}

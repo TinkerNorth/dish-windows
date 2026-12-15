@@ -87,9 +87,8 @@ tests/fixtures/controllerdb-future/** -text
 # collapses them in pull-request diffs.
 translations/*.ts linguist-generated=true linguist-language=XML
 
-# Bundled Inter is upstream's; the licence corpus is reference text. Neither is
-# this project's code.
-packaging/fonts/**  linguist-vendored=true
+# Vendored licence and controller-database corpora are reference text, not this
+# project's source code.
 assets/licenses/**  linguist-vendored=true
 assets/controllers/** linguist-vendored=true
 LICENSE             linguist-vendored=true

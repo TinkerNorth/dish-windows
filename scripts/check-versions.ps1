@@ -26,7 +26,7 @@
         ("Touching the wire protocol") and docs/contract.md.
       * Every assets/licenses/licenses.json entry that ships -> a licence
         text the bundles stage (packaging/licenses/<artifact>.txt, LICENSE for
-        Qt, Inter-LICENSE.txt for Inter), and no text without an entry.
+        Qt), and no text without an entry.
       * scripts/tools.ps1's aqtinstall commit -> CONTRIBUTING.md and
         THIRD_PARTY.md, pinned by a full 40-character SHA.
       * The scanners and signers the shared workflows pin -> scripts/tools.ps1
@@ -189,7 +189,7 @@ Test-DocumentText -Path '.github/pull_request_template.md' -Needle "clang-tidy==
 # --- Every shipped library carries its licence text ------------------------------
 # A licenses.json entry is a component that ships (Catch2 excepted: test-only, never in a
 # bundle); each needs a licence text in the bundle's licenses/ folder, staged from one of these.
-$licenceTexts = @{ 'qtbase' = 'LICENSE'; 'inter' = 'packaging/fonts/Inter-LICENSE.txt' }
+$licenceTexts = @{ 'qtbase' = 'LICENSE' }
 foreach ($library in $licenses) {
     $artifact = [string]$library.artifact
     if ($artifact -eq 'Catch2') { continue }

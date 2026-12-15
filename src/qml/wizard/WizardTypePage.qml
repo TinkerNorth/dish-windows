@@ -15,7 +15,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import QtQuick.Layouts
 import Dish.Chrome
 import "../kit" as Kit
@@ -314,7 +314,7 @@ ColumnLayout {
                     visible: typeCard.autoCard
                     text: qsTr("Auto sends %1 for this controller.").arg(page.autoResolvedName())
                     color: Theme.mutedStrong
-                    font.pixelSize: Tokens.textMeta
+                    font.pixelSize: Tokens.textDetail
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
                 }

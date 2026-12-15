@@ -38,6 +38,7 @@
 #include "core/reducer/BatteryRouting.h"
 #include "core/reducer/BenchItems.h"
 #include "core/reducer/FeedbackRouting.h"
+#include "core/reducer/ForegroundDiscovery.h"
 #include "core/reducer/HostAudioVerdict.h"
 #include "core/reducer/MicIndicatorState.h"
 #include "core/reducer/PollRateSampler.h"
@@ -306,6 +307,9 @@ class AppModel : public QObject {
     void clearPairingTarget();
 
     void start();
+    bool isDiscoveryActive() const { return discoveryActive_; }
+    void setPriorityDiscoveryActive(bool active);
+    void rescanAll();
 
     // Null only if the gateway failed to construct, which never happens on
     // Windows. The lifecycle is owned here.
@@ -360,6 +364,8 @@ class AppModel : public QObject {
     // sheet can match on its own target.
     void pairingFailed(const QString& connectionId, const QString& reasonToken);
 
+    void discoveryActiveChanged();
+
   private:
     void rebuild();
 
@@ -395,6 +401,9 @@ class AppModel : public QObject {
     void onHostControllerAudioChanged(const QString& connId);
     void onBridgeDevicesChanged();
     void onWifiEvent(const net::ConnectionEvent& evt);
+    void reconcileForegroundDiscovery(bool forceRescan = false);
+    void runForegroundDiscoverySweep();
+    void onSleepEffect(reducer::SleepEffect effect);
     // Called from UsbObserver on the Qt main thread, the only FSM-mutating one.
     void onUsbNotice(const reducer::UsbController& c, reducer::UsbNotice notice);
     // Main thread only — it mutates the FSM.
@@ -586,6 +595,13 @@ class AppModel : public QObject {
     input::SDLGamepadBridge* bridge_;
     FeatureSettings* featureSettings_;
     QTimer* autoReconnectTimer_;
+    QTimer* foregroundDiscoveryTimer_;
+    bool started_ = false;
+    bool sleeping_ = false;
+    bool priorityDiscoveryActive_ = false;
+    bool discoveryActive_ = false;
+    arch::Observable<bool>::Subscription windowVisibleSub_;
+    arch::Observable<int>::Subscription streamingDiscoverySub_;
 
     // WifiConnections live until teardown, so this set is never pruned.
     QSet<QString> rumbleWiredConnections_;

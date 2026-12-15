@@ -9,8 +9,9 @@
 //
 // A Direct claim that times out is a fallback, not a failure: the pad still
 // streams over Standard, so the run continues and the caller warns rather than
-// erroring. Cancel is accepted only during Connection, where aborting a claim
-// drops safely back to Standard; the REST round-trip cannot be half-applied.
+// erroring. Cancel is accepted throughout every in-flight phase (both
+// Connection and Destination), reverting a started Direct switch and rolling back
+// any half-applied binding cleanly.
 //
 // The wall clock lives in AppViewModel and arrives as Tick / *TimedOut events.
 
@@ -77,8 +78,13 @@ inline bool applyInFlight(const ApplyState& s) {
     return s.phase == ApplyPhase::SwitchingPath || s.phase == ApplyPhase::Binding;
 }
 
-// True iff the escape hatch is offered: the Connection step, and only it.
-inline bool applyCancellable(const ApplyState& s) { return s.phase == ApplyPhase::SwitchingPath; }
+// True while the escape hatch is offered: every in-flight phase (Connection and Destination).
+inline bool applyCancellable(const ApplyState& s) { return applyInFlight(s); }
+
+// True iff cancelling the active run must revert a Direct switch started by this apply.
+inline bool shouldRevertDirectOnCancel(const ApplyState& s) {
+    return applyInFlight(s) && s.wantsDirect && s.connection != ApplyStepState::Skipped;
+}
 
 // Shared by the three ways Connection can end: settled, timed out, skipped.
 inline void enterBinding(ApplyState& st) {
@@ -158,9 +164,10 @@ inline ApplyState onSlotVanished(const ApplyState& s) {
 }
 
 inline ApplyState onApplyCancel(const ApplyState& s) {
-    if (s.phase != ApplyPhase::SwitchingPath) { return s; }
+    if (!applyInFlight(s)) { return s; }
     ApplyState next = s;
-    next.connection = ApplyStepState::Failed;
+    if (next.connection == ApplyStepState::Active) { next.connection = ApplyStepState::Failed; }
+    if (next.destination == ApplyStepState::Active) { next.destination = ApplyStepState::Failed; }
     next.phase = ApplyPhase::Cancelled;
     next.failure = ApplyFailure::Cancelled;
     return next;

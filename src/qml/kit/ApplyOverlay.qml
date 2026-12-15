@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// Not dismissable by default. The caller raises `cancellable` only while the
-// Connection step is active, where a Direct claim can sit for 20s waiting on
-// Windows to release the device; aborting that falls back to Standard.
-// The caller owns the steps and the outcome — this sheet never self-closes.
+// Not dismissable by tapping outside. Cancel stays enabled across every
+// in-flight step (Connection and Destination): cancelling reverts a started
+// Direct switch to Standard and rolls back any half-applied binding.
+// The caller owns the steps and the outcome - this sheet never self-closes.
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import QtQuick.Layouts
 import Dish.Chrome
 
@@ -50,7 +50,7 @@ ContentDialog {
             visible: overlay.slowHint.length > 0
             text: overlay.slowHint
             color: Theme.mutedStrong
-            font.pixelSize: Tokens.textMeta
+            font.pixelSize: Tokens.textDetail
             lineHeight: 1.5
             wrapMode: Text.WordWrap
             Layout.fillWidth: true

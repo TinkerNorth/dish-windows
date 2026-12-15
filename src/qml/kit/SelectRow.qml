@@ -9,7 +9,7 @@
 // `selected` the caller binds. Up/Down move AND select among sibling rows.
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import QtQuick.Layouts
 import Dish.Chrome
 
@@ -81,7 +81,7 @@ AbstractButton {
     // all go through an explicit property: a bare child (the cursor handler
     // included) would re-parent into that slot and merely cover it.
     background: Item {
-        HoverHandler { cursorShape: Qt.PointingHandCursor }
+        HoverHandler { cursorShape: Qt.ArrowCursor }
 
         Rectangle {
             anchors.fill: parent
@@ -152,7 +152,7 @@ AbstractButton {
                 text: control.subtitle
                 visible: control.subtitle.length > 0
                 color: Theme.mutedStrong
-                font.pixelSize: Tokens.textMeta
+                font.pixelSize: Tokens.textDetail
                 elide: Text.ElideRight
                 Layout.fillWidth: true
             }

@@ -114,7 +114,7 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
       diagnosticsRecorder_(connections_->connections(), &diagnosticsLog_, &wallClockMs),
       bridge_(new input::SDLGamepadBridge(&processor_, this)),
       featureSettings_(new FeatureSettings(this)), autoReconnectTimer_(new QTimer(this)),
-      inhibitor_(std::move(inhibitor)),
+      foregroundDiscoveryTimer_(new QTimer(this)), inhibitor_(std::move(inhibitor)),
       controllerActivity_([this] { return processor_.actuationCount(); }),
       wakeComposer_(streamingSlotCount_, controllerActivity_.state(), keepAwakeStore_.state()),
       wakeController_(wakeComposer_.state(), inhibitor_.get()),
@@ -175,6 +175,7 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
     QObject::connect(
         &moonlight_, &net::MoonlightManager::rumbleReceived, this,
         [this](const QString& hostId, int controllerNumber, int lowFreq, int highFreq) {
+            if (!featureSettings_->rumbleForwardingEnabled()) { return; }
             const QString slotId = moonlight_.slotForController(hostId, controllerNumber);
             if (slotId.isEmpty()) { return; }
             // Duration 0: the host refreshes rumble on its own schedule and a
@@ -196,7 +197,8 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
     // A pad's Motion switch, for the slots bound to a Moonlight host: read when a slot binds and
     // again whenever the store moves, whoever moved it.
     moonlight_.setMotionSwitch([this](const QString& slotId) {
-        return motionEnabledStore_.isEnabled(slotId.toStdString());
+        return featureSettings_->motionForwardingEnabled() &&
+               motionEnabledStore_.isEnabled(slotId.toStdString());
     });
     motionSwitchSub_ = motionEnabledStore_.state().subscribe(
         [this](const source::MotionEnabledMap&) {
@@ -213,6 +215,18 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
     autoReconnectTimer_->setInterval(15'000);
     QObject::connect(autoReconnectTimer_, &QTimer::timeout, this,
                      [this] { wifi_->autoReconnectAll(); });
+
+    foregroundDiscoveryTimer_->setInterval(reducer::kForegroundDiscoveryIntervalMs);
+    QObject::connect(foregroundDiscoveryTimer_, &QTimer::timeout, this,
+                     &AppModel::runForegroundDiscoverySweep);
+    windowVisibleSub_ = backgroundCoordinator_->windowVisible().subscribe(
+        [this](bool) { reconcileForegroundDiscovery(); }, /*emitCurrent=*/false);
+    streamingDiscoverySub_ = streamingSlotCount_.subscribe(
+        [this](int) { reconcileForegroundDiscovery(); }, /*emitCurrent=*/false);
+    QObject::connect(&moonlight_, &net::MoonlightManager::sessionPhaseChanged, this,
+                     [this](const QString&) { reconcileForegroundDiscovery(); });
+    QObject::connect(sleepCoordinator_, &composer::SleepCoordinator::sleepEffectApplied, this,
+                     &AppModel::onSleepEffect);
 
     // Every actuator cap goes through the one router, so the descriptor claims
     // exactly what actuate*() would land: the SDL probe for a framework slot,
@@ -242,15 +256,14 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
     // streams (a bridge-only scan used to miss it, and the satellite dropped
     // every MOTION packet a Direct pad sent).
     hub_->setMotionCapabilityFn([this](const QString& slotId) {
-        return slotHardware(slotId).hasMotion &&
+        return featureSettings_->motionForwardingEnabled() && slotHardware(slotId).hasMotion &&
                motionEnabledStore_.isEnabled(slotId.toStdString());
     });
 
-    // CAP_RUMBLE follows the active path's real actuator: the SDL probe for a
-    // Standard slot, the claim's OUT report path for a Direct one, so the
-    // satellite only offers rumble where it actually fires.
+    // CAP_RUMBLE follows the active path's real actuator and the global rumble gate.
     hub_->setRumbleCapabilityFn([this](const QString& slotId) {
-        return reducer::slotCarriesFeedback(feedbackInputs(slotId), reducer::FeedbackKind::Rumble);
+        return featureSettings_->rumbleForwardingEnabled() &&
+               reducer::slotCarriesFeedback(feedbackInputs(slotId), reducer::FeedbackKind::Rumble);
     });
 
     // CAP_MIC / CAP_SPEAKER / CAP_HAPTIC_AUDIO are promises the host streams on,
@@ -296,6 +309,16 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
     // The rumble switch rides the published routes, so a flip republishes them.
     rumbleSwitchSub_ = rumbleEnabledStore_.state().subscribe(
         [this](const source::RumbleEnabledMap&) { republishRouting(); }, /*emitCurrent=*/false);
+    // D-4 global forwarded-feature switches republish lock-free routes and re-declare caps.
+    QObject::connect(featureSettings_, &FeatureSettings::changed, this, [this] {
+        republishRouting();
+        moonlight_.refreshMotionSwitches();
+        const auto bindings = hub_->bindings();
+        for (auto it = bindings.cbegin(); it != bindings.cend(); ++it) {
+            republishSlotCaps(it.key());
+            if (!featureSettings_->rumbleForwardingEnabled()) { stopMotors(it.key()); }
+        }
+    });
     // A trackpad pick moves the pad's decoder and the slot's declared touchpadMode.
     trackpadPickSub_ = trackpadPickStore_.state().subscribe(
         [this](const source::TrackpadPickMap&) { syncTrackpadPicks(); }, /*emitCurrent=*/false);
@@ -385,9 +408,15 @@ AppModel::~AppModel() {
     // destructor is what releases the live claims, so it must outlive the
     // manager that borrows it.
     bridge_->stop();
+    wifi_->cancelDiscovery();
+    moonlight_.cancelDiscovery();
     wifi_->stopEverySession();
+    foregroundDiscoveryTimer_->stop();
+    autoReconnectTimer_->stop();
     usbScanTimer_->stop();
     inputRateTimer_->stop();
+    windowVisibleSub_ = arch::Observable<bool>::Subscription{};
+    streamingDiscoverySub_ = arch::Observable<int>::Subscription{};
     // Remove the tray item and the power filter explicitly: a shell that
     // outlives us must not keep drawing a dead icon.
     trayController_.stop();
@@ -420,6 +449,8 @@ void AppModel::start() {
     bridge_->start(featureSettings_->pumpPolicy());
     wifi_->autoReconnectAll();
     autoReconnectTimer_->start();
+    started_ = true;
+    reconcileForegroundDiscovery();
     // An immediate scan so a pad plugged in before launch is claimed promptly.
     pollUsbDirect();
     usbScanTimer_->start();
@@ -527,6 +558,63 @@ void AppModel::clearJoystickRemap(int vendorId, int productId) {
 }
 
 void AppModel::setInputCaptureEnabled(bool enabled) { bridge_->setJoystickCaptureEnabled(enabled); }
+
+void AppModel::setPriorityDiscoveryActive(bool active) {
+    if (priorityDiscoveryActive_ == active) { return; }
+    priorityDiscoveryActive_ = active;
+    reconcileForegroundDiscovery();
+}
+
+void AppModel::rescanAll() {
+    if (sleeping_) { return; }
+    if (discoveryActive_) { foregroundDiscoveryTimer_->start(); }
+    runForegroundDiscoverySweep();
+}
+
+void AppModel::runForegroundDiscoverySweep() {
+    wifi_->startDiscovery();
+    moonlight_.startDiscovery();
+}
+
+void AppModel::reconcileForegroundDiscovery(bool forceRescan) {
+    reducer::ForegroundDiscoveryInputs inputs;
+    inputs.started = started_;
+    inputs.windowVisible = backgroundCoordinator_->windowVisible().value();
+    inputs.sleeping = sleeping_;
+    inputs.activeStreaming = streamingSlotCount_.value() > 0 || moonlight_.hasActiveSession();
+    inputs.onPrioritySurface = priorityDiscoveryActive_;
+
+    const auto transition = reducer::reduceForegroundDiscovery(discoveryActive_, inputs);
+    const bool activeChanged = transition.nextActive != discoveryActive_;
+    discoveryActive_ = transition.nextActive;
+
+    if (transition.action == reducer::ForegroundDiscoveryAction::PauseAndCancel) {
+        foregroundDiscoveryTimer_->stop();
+        wifi_->cancelDiscovery();
+        moonlight_.cancelDiscovery();
+    } else if (transition.action == reducer::ForegroundDiscoveryAction::StartOrResume ||
+               (forceRescan && discoveryActive_)) {
+        foregroundDiscoveryTimer_->start();
+        runForegroundDiscoverySweep();
+    }
+
+    if (activeChanged) { emit discoveryActiveChanged(); }
+}
+
+void AppModel::onSleepEffect(reducer::SleepEffect effect) {
+    switch (effect) {
+    case reducer::SleepEffect::None:
+        break;
+    case reducer::SleepEffect::TearDown:
+        sleeping_ = true;
+        reconcileForegroundDiscovery();
+        break;
+    case reducer::SleepEffect::Reconnect:
+        sleeping_ = false;
+        reconcileForegroundDiscovery(/*forceRescan=*/true);
+        break;
+    }
+}
 
 void AppModel::onWifiEvent(const net::ConnectionEvent& evt) {
     switch (evt.kind) {
@@ -1045,6 +1133,7 @@ bool AppModel::slotCarriesHapticSink(const QString& slotId) const {
 }
 
 std::uint8_t AppModel::declaredTouchpadMode(const QString& slotId) const {
+    if (!featureSettings_->touchpadForwardingEnabled()) { return proto::kTouchpadModeOff; }
     const QString connId = hub_->bindings().value(slotId);
     const auto catalog = connId.isEmpty() ? std::nullopt : catalogRepo_.cached(connId);
     const input::usbparse::SteamTrackpads steam = steamTrackpadsFor(slotId);

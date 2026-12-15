@@ -103,3 +103,25 @@ TEST_CASE("ui preference store: re-asserting the same value publishes nothing", 
     store->setRailCollapsed(true);
     CHECK(probe.count() == afterFlip);
 }
+
+TEST_CASE("ui preference store: uiScale and deviceName persist and clamp", "[settings][ui]") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const QString ini = dir.filePath(QStringLiteral("ui.ini"));
+    {
+        const auto store = makeStore(ini);
+        CHECK(store->uiScale() == 1.0);
+        CHECK(store->deviceName().isEmpty());
+
+        store->setUiScale(1.25);
+        store->setDeviceName(QStringLiteral("  Living Room HTPC  "));
+        CHECK(store->uiScale() == 1.25);
+        CHECK(store->deviceName() == QStringLiteral("Living Room HTPC"));
+
+        store->setUiScale(3.0); // clamps to 1.5
+        CHECK(store->uiScale() == UiPreferenceStore::kMaxUiScale);
+    }
+    const auto reloaded = makeStore(ini);
+    CHECK(reloaded->uiScale() == UiPreferenceStore::kMaxUiScale);
+    CHECK(reloaded->deviceName() == QStringLiteral("Living Room HTPC"));
+}

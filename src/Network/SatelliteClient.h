@@ -59,6 +59,8 @@ class SatelliteClient {
     static constexpr std::uint16_t kMsgSpeakerAudio = proto::kMsgSpeakerAudio;
     static constexpr std::uint16_t kMsgHapticAudio = proto::kMsgHapticAudio;
     static constexpr std::uint16_t kMsgMicLed = proto::kMsgMicLed;
+    static constexpr std::uint16_t kMsgPointer = proto::kMsgPointer;
+    static constexpr std::uint16_t kMsgPointerRefused = proto::kMsgPointerRefused;
 
     // Carried in the REST descriptor's caps object.
     static constexpr std::uint16_t kCapAnalogTriggers = proto::kCapAnalogTriggers;
@@ -243,6 +245,15 @@ class SatelliteClient {
     static std::array<std::uint8_t, 19> encodePointerPayload(std::uint8_t controllerIndex,
                                                              const reducer::TouchpadForward& f);
 
+    // Protocol 5 session-scoped MSG_POINTER (0x0016): 18-byte TouchpadReportV2
+    // with NO ctrlIdx byte.
+    static std::array<std::uint8_t, 18>
+    encodeSessionPointerPayload(const reducer::TouchpadForward& f);
+
+    // Sends a session-scoped pointer frame on sessions settled at protocol >= 5.
+    // Returns false when the settled protocol is below 5 or sendEncrypted fails.
+    bool sendSessionPointer(const reducer::TouchpadForward& f);
+
     // MSG_INPUT, sized by the settled version: ctrlIdx(1) + the 12-byte XUSB
     // report, then from protocol 4 the extended-buttons word (u32 LE). A fixed
     // record rather than a vector, because sendReport is the hot path.
@@ -387,6 +398,18 @@ class SatelliteClient {
     using CloseHandler = std::function<void(std::uint8_t reason)>;
     void setCloseHandler(CloseHandler handler);
 
+    // Protocol 5 MSG_POINTER_REFUSED (0x0017): 1-byte state (1=refused, 0=cleared).
+    struct PointerRefusedMessage {
+        bool refused = false;
+    };
+    static constexpr std::size_t kPointerRefusedPayloadLen =
+        static_cast<std::size_t>(proto::kPointerRefusedPayloadBytes);
+    static std::optional<PointerRefusedMessage>
+    parsePointerRefusedMessage(const std::uint8_t* payload, std::size_t len);
+    using PointerRefusedHandler = std::function<void(const PointerRefusedMessage&)>;
+    void setPointerRefusedHandler(PointerRefusedHandler handler);
+    bool pointerRefused() const { return pointerRefused_.load(std::memory_order_relaxed); }
+
     void startHeartbeat();
     void stopHeartbeat();
     void startReceiveLoop();
@@ -462,6 +485,7 @@ class SatelliteClient {
     void recordAckLatency();
     void onHeartbeatAck(const std::uint8_t* body, std::size_t bodyLen);
     void onSessionClose(const std::uint8_t* body, std::size_t bodyLen);
+    void onPointerRefused(const std::uint8_t* body, std::size_t bodyLen);
     void holdSendGate();
     void releaseSendGate();
     // Moves the receive thread's round trips into the window. Caller holds latencyMtx_.
@@ -513,6 +537,7 @@ class SatelliteClient {
     std::atomic<std::int8_t> backendAvailable_{-1};
     std::atomic<std::int8_t> activeControllerCount_{-1};
     std::atomic<std::int32_t> sessionCloseReason_{-1};
+    std::atomic<bool> pointerRefused_{false};
 
     // Every handler the receive thread calls. The setters edit their own copy under handlersMtx_
     // and hand the receive thread a fresh immutable one, which it takes before its next message.
@@ -526,6 +551,7 @@ class SatelliteClient {
         MicLedHandler micLed;
         HeartbeatAckHandler ack;
         CloseHandler close;
+        PointerRefusedHandler pointerRefused;
     };
     template <typename Edit> void editHandlers(Edit&& edit);
     thread::TrackedMutex handlersMtx_{"satellite.handlers"};

@@ -4,6 +4,8 @@
 #include "AppModel.h"
 #include "Network/WinsockInit.h"
 #include "UI/CrashHandler.h"
+#include "UI/DishTokens.h"
+#include "UI/FontStacks.h"
 #include "core/thread/TrackedMutex.h"
 #include "Util/Localization.h"
 #include "qml/QmlEntryPoint.h"
@@ -12,7 +14,6 @@
 #include "update/UpdateHandoff.h"
 
 #include <QFont>
-#include <QFontDatabase>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QLocale>
@@ -54,15 +55,10 @@ void applyUiAppearance(QGuiApplication& app) {
     // per DPI from the same .ico.
     app.setWindowIcon(QIcon(QStringLiteral(":/dish.ico")));
 
-    // Inter is bundled (SIL OFL, see packaging/fonts/) because Windows does not ship it, and
-    // without the load every Text falls back to Segoe UI. The four faces give the weight ladder the
-    // tokens use.
-    for (const char* face : {":/fonts/Inter-Regular.ttf", ":/fonts/Inter-Medium.ttf",
-                             ":/fonts/Inter-SemiBold.ttf", ":/fonts/Inter-Bold.ttf"}) {
-        QFontDatabase::addApplicationFont(QLatin1String(face));
-    }
-    QFont uiFont(QStringLiteral("Inter"));
-    uiFont.setPixelSize(13); // the token base; pages override per role
+    // Dish 1.0 uses Windows' native system UI font stack (Segoe UI Variable Text
+    // with Segoe UI fallback, D-0 / D-76).
+    QFont uiFont(dish::ui::preferredSansFamily());
+    uiFont.setPixelSize(DishTokens::Text::body.size);
     app.setFont(uiFont);
 }
 

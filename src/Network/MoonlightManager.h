@@ -12,6 +12,7 @@
 #pragma once
 
 #include "Network/MoonlightHost.h"
+#include "Network/MoonlightHttpClient.h"
 #include "core/moonlight/MoonlightControl.h"
 #include "core/moonlight/MoonlightIdentity.h"
 #include "core/moonlight/MoonlightPadSlots.h"
@@ -35,7 +36,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
-#include <thread>
+#include <unordered_map>
 
 class QSettings;
 
@@ -105,9 +106,13 @@ class MoonlightManager : public QObject {
     QList<MoonlightHostRow> hostRows() const;
 
     bool isScanning() const { return scanning_; }
+    bool hasActiveSession() const;
 
     // Kick a background _nvstream._tcp sweep; results merge into the host list.
     void startDiscovery();
+    // Abort any in-flight discovery sweep promptly so pause/sleep/quit never waits
+    // out the full mDNS receive timeout.
+    void cancelDiscovery();
 
     // One sweep's result, applied on the main thread. Its own method rather than
     // a lambda body inside startDiscovery so the merge rule can be exercised
@@ -121,8 +126,29 @@ class MoonlightManager : public QObject {
     // host answers, which is the only proof this client can actually obtain.
     void rememberProvenTrust(const QString& id);
 
-    // Add a host the user typed by hand (discovery fallback).
-    void addManualHost(const QString& ip, const QString& name);
+    // Add a host the user typed by hand (discovery fallback). Supports host[:port].
+    bool addManualHost(const QString& ip, const QString& name);
+
+    struct CustomMoonlightResult {
+        bool ok = false;
+        bool needsPairing = false;
+        QString hostId;
+        QString hostLabel;
+        QString errorMessage;
+    };
+    using CustomProbeCb = std::function<void(const CustomMoonlightResult&)>;
+    using HostResolveFn = std::function<void(const QString& host, QObject* context,
+                                             std::function<void(const QStringList&)> done)>;
+    using PlainServerInfoProbeFn =
+        std::function<void(const QString& ip, int httpPort, QObject* context,
+                           std::function<void(const MoonlightXmlResponse&)> done)>;
+
+    // Parses `host[:port]`, resolves hostnames asynchronously off the GUI thread,
+    // probes HTTP /serverinfo BEFORE persisting to the repository, and reports
+    // reachability / pairing readiness to `cb`.
+    void probeCustomHost(const QString& address, const QString& name, CustomProbeCb cb);
+    void cancelCustomProbe();
+    void setCustomProbeEffectsForTest(HostResolveFn resolveFn, PlainServerInfoProbeFn probeFn);
 
     // Run PIN pairing against the host; pairingFinished(id, ok) reports the end.
     // A pairing already in flight for this host is cancelled first, so the "new
@@ -318,6 +344,9 @@ class MoonlightManager : public QObject {
     // Starts appToLaunch, unless the host dropped the pick: then nothing starts until another is
     // picked.
     void launchPick(MoonlightSession* session, const models::MoonlightHost& host);
+    void probeCustomResolvedHost(std::uint64_t gen, const QString& resolvedIp,
+                                 const QString& displayHost, int httpPort, int httpsPort,
+                                 const QString& trimmedName, CustomProbeCb cb);
     void onSessionAppListReady(const QString& id, const QStringList& ids, const QStringList& titles,
                                bool ok, bool unauthorized);
     bool recordProbeIdentity(const QString& id, bool answered, const QString& uniqueId);
@@ -411,13 +440,20 @@ class MoonlightManager : public QObject {
     std::unique_ptr<repository::MoonlightHostRepository> repo_;
     std::optional<moonlight::Identity> identity_;
     QList<models::MoonlightHost> discovered_;
+    std::unordered_map<std::string, int> discoveredMisses_;
     // Held in memory because the slot list asks for them on every move, and the
     // store is the same shared QSettings the Satellite path writes through.
     QList<models::MoonlightBinding> bindings_;
     QHash<QString, MoonlightSession*> sessions_;
     QHash<QString, HostProbe> probes_;
     bool scanning_ = false;
-    std::thread discoveryThread_;
+    std::shared_ptr<std::atomic<bool>> activeCancel_;
+    std::uint64_t scanGeneration_ = 0;
+
+    std::uint64_t customProbeGeneration_ = 0;
+    MoonlightHttpClient* customProbeHttp_ = nullptr;
+    HostResolveFn customResolveHost_;
+    PlainServerInfoProbeFn customServerInfoProbe_;
 
     // The routing table is written on the main thread and read on the SDL input
     // thread, so it has its own mutex, held only for the lookup. anyBound_ keeps

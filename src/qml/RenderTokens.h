@@ -15,6 +15,7 @@
 #include "core/reducer/PathChoice.h"
 #include "core/reducer/ProtocolNegotiation.h"
 #include "core/reducer/SatelliteLinkState.h"
+#include "core/reducer/UsbPathMachine.h"
 
 #include <QString>
 
@@ -215,6 +216,24 @@ inline QString usbIdToken(int vendorId, int productId) {
     return QStringLiteral("%1:%2")
         .arg(vendorId, 4, 16, QLatin1Char('0'))
         .arg(productId, 4, 16, QLatin1Char('0'));
+}
+
+inline QString pathPhaseToken(reducer::UsbPhase phase) {
+    switch (phase) {
+    case reducer::UsbPhase::Routed:
+        return QStringLiteral("routed");
+    case reducer::UsbPhase::Claiming:
+        return QStringLiteral("claiming");
+    case reducer::UsbPhase::Direct:
+        return QStringLiteral("direct");
+    case reducer::UsbPhase::AwaitingFramework:
+        return QStringLiteral("awaitingFramework");
+    case reducer::UsbPhase::RestoreStuck:
+        return QStringLiteral("restoreStuck");
+    case reducer::UsbPhase::NeedsReplug:
+        return QStringLiteral("needsReplug");
+    }
+    return QStringLiteral("routed"); // unreachable; total switch
 }
 
 // Why a Direct claim did not complete. The slot card and the diagnostics log

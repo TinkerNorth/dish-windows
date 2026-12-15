@@ -11,7 +11,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import QtQuick.Layouts
 import Dish.Chrome
 import "../kit" as Kit
@@ -24,6 +24,7 @@ Kit.Page {
     property string slotName: ""
 
     title: qsTr("Controller inspector")
+    readonly property bool needsLiveTelemetry: true
     readonly property string headerTitle: qsTr("Controller inspector")
     readonly property string headerSub: page.slotName
 
@@ -266,7 +267,7 @@ Kit.Page {
     ]
 
     ColumnLayout {
-        width: parent ? parent.width : implicitWidth
+        width: Math.min(Tokens.contentMaxReading, parent ? parent.width : Tokens.contentMaxReading)
         spacing: Tokens.s8
 
         // ── Live input ───────────────────────────────────────────────────────
@@ -313,14 +314,14 @@ Kit.Page {
                                     Layout.alignment: Qt.AlignHCenter
                                     text: stick.modelData.name
                                     color: Theme.muted
-                                    font.pixelSize: Tokens.textMeta
+                                    font.pixelSize: Tokens.textDetail
                                 }
                                 Label {
                                     Layout.alignment: Qt.AlignHCenter
                                     text: stick.modelData.x.toFixed(2) + ", " + stick.modelData.y.toFixed(2)
                                     color: Theme.onSurface
                                     font.family: Tokens.monoFamily
-                                    font.pixelSize: Tokens.textMeta
+                                    font.pixelSize: Tokens.textDetail
                                 }
                             }
                         }
@@ -340,7 +341,7 @@ Kit.Page {
                                         text: qsTr("%1: %2").arg(trigger.modelData.name)
                                                             .arg(page.percent(trigger.modelData.value))
                                         color: Theme.muted
-                                        font.pixelSize: Tokens.textMeta
+                                        font.pixelSize: Tokens.textDetail
                                     }
                                     Kit.DishProgressBar {
                                         Layout.preferredWidth: Tokens.glyphHero * 2
@@ -364,7 +365,7 @@ Kit.Page {
                         Layout.fillWidth: true
                         text: qsTr("This is the input as it goes to the host, after the dead zones.")
                         color: Theme.muted
-                        font.pixelSize: Tokens.textMeta
+                        font.pixelSize: Tokens.textDetail
                         wrapMode: Text.WordWrap
                     }
                 }
@@ -393,7 +394,7 @@ Kit.Page {
                               : qsTr("No motion data from this controller.")
                         color: page.snapshot.hasMotion === true ? Theme.onSurface : Theme.muted
                         font.family: Tokens.monoFamily
-                        font.pixelSize: Tokens.textMeta
+                        font.pixelSize: Tokens.textDetail
                         wrapMode: Text.WordWrap
                     }
                     Label {
@@ -407,7 +408,7 @@ Kit.Page {
                               : ""
                         color: Theme.onSurface
                         font.family: Tokens.monoFamily
-                        font.pixelSize: Tokens.textMeta
+                        font.pixelSize: Tokens.textDetail
                     }
                     Label {
                         Layout.fillWidth: true
@@ -421,7 +422,7 @@ Kit.Page {
                               : qsTr("No touch data from this controller.")
                         color: page.snapshot.hasTouch === true ? Theme.onSurface : Theme.muted
                         font.family: Tokens.monoFamily
-                        font.pixelSize: Tokens.textMeta
+                        font.pixelSize: Tokens.textDetail
                         wrapMode: Text.WordWrap
                     }
                     Label {
@@ -430,7 +431,7 @@ Kit.Page {
                         text: page.pointerText()
                         color: Theme.onSurface
                         font.family: Tokens.monoFamily
-                        font.pixelSize: Tokens.textMeta
+                        font.pixelSize: Tokens.textDetail
                         wrapMode: Text.WordWrap
                     }
                 }
@@ -453,7 +454,7 @@ Kit.Page {
                         Layout.fillWidth: true
                         text: qsTr("The tests read the sticks as the controller sends them, before the dead zones.")
                         color: Theme.muted
-                        font.pixelSize: Tokens.textMeta
+                        font.pixelSize: Tokens.textDetail
                         wrapMode: Text.WordWrap
                     }
 
@@ -486,7 +487,7 @@ Kit.Page {
 
                     // The answer is the test's outcome: kept for this run and carried by the
                     // diagnostics file.
-                    RowLayout {
+                    Flow {
                         Layout.fillWidth: true
                         visible: page.askingAboutSticks
                         spacing: Tokens.s4
@@ -506,7 +507,6 @@ Kit.Page {
                             text: qsTr("No")
                             onClicked: App.answerBenchTest(page.slotId, false)
                         }
-                        Item { Layout.fillWidth: true }
                     }
                 }
             }
@@ -530,7 +530,7 @@ Kit.Page {
                               ? qsTr("Each test goes straight to the controller, with no host in the loop, whatever its switches say. Light, trigger and lamp tests put back what the game had set.")
                               : qsTr("This controller has nothing to test on the path it is on now.")
                         color: Theme.muted
-                        font.pixelSize: Tokens.textMeta
+                        font.pixelSize: Tokens.textDetail
                         wrapMode: Text.WordWrap
                     }
 
@@ -580,7 +580,7 @@ Kit.Page {
                                 text: page.micLevelText()
                                 color: Theme.onSurface
                                 font.family: Tokens.monoFamily
-                                font.pixelSize: Tokens.textMeta
+                                font.pixelSize: Tokens.textDetail
                             }
                         }
                     }
@@ -591,7 +591,7 @@ Kit.Page {
                                  && !page.running.startsWith("stick.")
                         text: qsTr("Testing: %1…").arg(page.testName(page.running))
                         color: Theme.muted
-                        font.pixelSize: Tokens.textMeta
+                        font.pixelSize: Tokens.textDetail
                         wrapMode: Text.WordWrap
                     }
 
@@ -600,13 +600,13 @@ Kit.Page {
                         visible: (page.bench.unavailable || "").length > 0
                         text: qsTr("The controller's own audio device would not open, so nothing played or listened.")
                         color: Theme.muted
-                        font.pixelSize: Tokens.textMeta
+                        font.pixelSize: Tokens.textDetail
                         wrapMode: Text.WordWrap
                     }
 
                     // The answer is the test's outcome: kept for this run and carried by the
                     // diagnostics file.
-                    RowLayout {
+                    Flow {
                         Layout.fillWidth: true
                         visible: page.asking.length > 0 && !page.askingAboutSticks
                         spacing: Tokens.s4
@@ -626,7 +626,6 @@ Kit.Page {
                             text: qsTr("No")
                             onClicked: App.answerBenchTest(page.slotId, false)
                         }
-                        Item { Layout.fillWidth: true }
                     }
 
                     Label {
@@ -634,7 +633,7 @@ Kit.Page {
                         visible: text.length > 0
                         text: page.lastOutcomeText()
                         color: Theme.muted
-                        font.pixelSize: Tokens.textMeta
+                        font.pixelSize: Tokens.textDetail
                         wrapMode: Text.WordWrap
                     }
                 }

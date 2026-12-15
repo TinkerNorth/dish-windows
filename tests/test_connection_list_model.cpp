@@ -23,9 +23,13 @@ namespace {
 struct RowSpy {
     int inserts = 0;
     int removes = 0;
+    int moves = 0;
     int changes = 0;
     int firstRow = -1;
     int lastRow = -1;
+    int changedTop = -1;
+    int changedBottom = -1;
+    QList<int> lastRoles;
 
     explicit RowSpy(QAbstractItemModel* model) {
         QObject::connect(model, &QAbstractItemModel::rowsInserted,
@@ -41,8 +45,16 @@ struct RowSpy {
                              lastRow = last;
                          });
         QObject::connect(
-            model, &QAbstractItemModel::dataChanged,
-            [this](const QModelIndex&, const QModelIndex&, const QList<int>&) { ++changes; });
+            model, &QAbstractItemModel::rowsMoved,
+            [this](const QModelIndex&, int, int, const QModelIndex&, int) { ++moves; });
+        QObject::connect(model, &QAbstractItemModel::dataChanged,
+                         [this](const QModelIndex& topLeft, const QModelIndex& bottomRight,
+                                const QList<int>& roles) {
+                             ++changes;
+                             changedTop = topLeft.row();
+                             changedBottom = bottomRight.row();
+                             lastRoles = roles;
+                         });
     }
 };
 
@@ -85,7 +97,7 @@ QVariant roleOf(const ConnectionListModel& model, int row, int role) {
 TEST_CASE("ConnectionListModel: roleNames covers every Roles enumerator", "[connmodel][roles]") {
     ConnectionListModel model;
     const auto names = model.roleNames();
-    REQUIRE(names.size() == 14);
+    REQUIRE(names.size() == 25);
     REQUIRE(names.value(ConnectionListModel::IdRole) == QByteArray("connectionId"));
     REQUIRE(names.value(ConnectionListModel::TierRole) == QByteArray("tier"));
     REQUIRE(names.value(ConnectionListModel::CompatRole) == QByteArray("compat"));
@@ -93,6 +105,12 @@ TEST_CASE("ConnectionListModel: roleNames covers every Roles enumerator", "[conn
     REQUIRE(names.value(ConnectionListModel::LiveLinkRole) == QByteArray("liveLink"));
     REQUIRE(names.value(ConnectionListModel::LatencyTextRole) == QByteArray("latencyText"));
     REQUIRE(names.value(ConnectionListModel::LatencySamplesRole) == QByteArray("latencySamples"));
+    REQUIRE(names.value(ConnectionListModel::MaxControllersRole) == QByteArray("maxControllers"));
+    REQUIRE(names.value(ConnectionListModel::OwnSlotsRole) == QByteArray("ownSlots"));
+    REQUIRE(names.value(ConnectionListModel::OtherSlotsRole) == QByteArray("otherSlots"));
+    REQUIRE(names.value(ConnectionListModel::MouseControlStatusRole) ==
+            QByteArray("mouseControlStatus"));
+    REQUIRE(names.value(ConnectionListModel::PointerRefusedRole) == QByteArray("pointerRefused"));
     QSet<QByteArray> unique;
     for (const auto& n : names) { unique.insert(n); }
     REQUIRE(unique.size() == names.size());
@@ -243,4 +261,67 @@ TEST_CASE("ConnectionListModel: a compat move on the same rows is a dataChanged,
     CHECK(spy.removes == 0);
     CHECK(spy.changes == 1);
     CHECK(roleOf(model, 0, ConnectionListModel::CompatRole).toString() == "dishUpdateRequired");
+}
+
+TEST_CASE("ConnectionListModel: identical setRows emits zero dataChanged", "[connmodel][signals]") {
+    ConnectionListModel model;
+    auto r1 = connectedRow("conn-1");
+    auto r2 = savedRow("conn-2");
+    model.setRows({r1, r2});
+
+    RowSpy spy(&model);
+    model.setRows({r1, r2});
+    REQUIRE(spy.changes == 0);
+}
+
+TEST_CASE("ConnectionListModel: latency tick emits dataChanged only on the changed row and roles",
+          "[connmodel][signals]") {
+    ConnectionListModel model;
+    auto r1 = connectedRow("conn-1");
+    auto r2 = connectedRow("conn-2");
+    auto r3 = savedRow("conn-3");
+    model.setRows({r1, r2, r3});
+
+    RowSpy spy(&model);
+    r2.latencyOneWayMs = 3.5;
+    model.setRows({r1, r2, r3});
+    REQUIRE(spy.changes == 1);
+    CHECK(spy.changedTop == 1);
+    CHECK(spy.changedBottom == 1);
+    CHECK(spy.lastRoles == QList<int>{ConnectionListModel::LatencyTextRole,
+                                      ConnectionListModel::LatencySamplesRole});
+
+    r1.chip = rd::StatusChipKey::Offline;
+    r3.label = "Updated PC";
+    model.setRows({r1, r2, r3});
+    REQUIRE(spy.changes == 3);
+    CHECK(spy.changedTop == 2);
+    CHECK(spy.changedBottom == 2);
+    CHECK(spy.lastRoles == QList<int>{ConnectionListModel::LabelRole});
+}
+
+TEST_CASE("ConnectionListModel: removing a non-tail row emits exact rowsRemoved without morphing",
+          "[connmodel][signals]") {
+    ConnectionListModel model;
+    auto r1 = connectedRow("conn-1");
+    auto r2 = savedRow("conn-2");
+    auto r3 = connectedRow("conn-3");
+    model.setRows({r1, r2, r3});
+
+    RowSpy spy(&model);
+    model.setRows({r2, r3});
+    REQUIRE(spy.removes == 1);
+    CHECK(spy.firstRow == 0);
+    CHECK(spy.lastRow == 0);
+    CHECK(spy.inserts == 0);
+    CHECK(spy.moves == 0);
+    CHECK(spy.changes == 0);
+    REQUIRE(model.rowCount() == 2);
+    CHECK(roleOf(model, 0, ConnectionListModel::IdRole).toString() == QStringLiteral("conn-2"));
+    CHECK(roleOf(model, 1, ConnectionListModel::IdRole).toString() == QStringLiteral("conn-3"));
+
+    model.setRows({r3, r2});
+    CHECK(spy.moves == 1);
+    CHECK(spy.changes == 0);
+    CHECK(roleOf(model, 0, ConnectionListModel::IdRole).toString() == QStringLiteral("conn-3"));
 }

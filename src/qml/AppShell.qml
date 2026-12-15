@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// The app shell: a collapsible left rail over a content column with a per-page
-// header and a StackView. Overlays are IN-SCENE — dialogs are popups over a
-// scrim and transient errors land in the one toast host below, never an extra
-// OS window. The page-facing contract (`StackView.view.shellApi`, the optional
-// header properties, the leave guard) is documented in docs/QML_CONTRACT.md.
+// Dish 1.0 app shell (D-63, D-65, D-69):
+// - 4-place navigation rail: Home, Controllers, Connections, Settings (Support Dish
+//   lives last inside Settings > About and Support Dish).
+// - Reactive rail auto-collapse to 48 px whenever content space falls below
+//   max(cardWidth(s), 640), while preserving manual pin when wide.
+// - Shortcuts: Ctrl+1..Ctrl+4, Ctrl+N (Setup), Ctrl+, (Settings), F6, Alt+Left.
+// - Multi-PC header session pill + SessionPopover flyout and global Mic chip.
 
-// Bound: the Repeater delegate reads the shell's id and its required model
-// props without falling back to dynamic lookup.
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import QtQuick.Layouts
 import Dish.Chrome
 import "kit" as Kit
@@ -20,44 +20,53 @@ import "kit" as Kit
 Item {
     id: shell
 
-    // `source` is what the content StackView roots to. The first three render
-    // at the rail top, the last two pin to the footer. No two entries may
-    // resolve to the same SILHOUETTE — a collapsed 48px icon rail is otherwise
-    // unnavigable, and the rule is about the picture, not the file name (see
-    // "Rail glyphs" in docs/QML_UI_KIT.md).
+    // Dish 1.0 canonical 4-place navigation (D-63).
     readonly property var destinations: [
-        { key: "home",        label: qsTr("Home"),         glyph: "dish-logo",      heart: false, source: "pages/HomePage.qml" },
-        { key: "controllers", label: qsTr("Controllers"),  glyph: "pad",            heart: false, source: "pages/ControllersPage.qml" },
-        { key: "connections", label: qsTr("Connections"),  glyph: "satellite",      heart: false, source: "pages/ConnectionsPage.qml" },
-        { key: "support",     label: qsTr("Support Dish"), glyph: "",               heart: true,  source: "pages/DonatePage.qml" },
-        { key: "settings",    label: qsTr("Settings"),     glyph: "gear",           heart: false, source: "pages/SettingsPage.qml" }
+        { key: "home",        label: qsTr("Home"),        glyph: "dish-logo", source: "pages/HomePage.qml" },
+        { key: "controllers", label: qsTr("Controllers"), glyph: "pad",       source: "pages/ControllersPage.qml" },
+        { key: "connections", label: qsTr("Connections"), glyph: "satellite", source: "pages/ConnectionsPage.qml" },
+        { key: "settings",    label: qsTr("Settings"),    glyph: "gear",      source: "pages/SettingsPage.qml" }
     ]
 
     property int currentIndex: 0
-    readonly property bool collapsed: App.railCollapsed
+    // D-080 Law 1 (amending D-65): monotonic reactive rail auto-collapse.
+    // Reading Tokens.textScale registers a live QML binding dependency so scale
+    // changes re-evaluate autoCollapsed immediately.
+    readonly property bool autoCollapsed:
+        Tokens.textScale > 0
+        && Tokens.shouldAutoCollapseRail(Math.round(shell.width), Tokens.s8)
+    readonly property bool collapsed: App.railCollapsed || shell.autoCollapsed
 
-    // The header title fallback when the page declares no headerTitle.
     property string currentTitle: destinations[0].label
 
     function selectDestination(index) {
+        if (index < 0 || index >= shell.destinations.length)
+            return;
         if (index === shell.currentIndex && contentStack.depth <= 1)
             return;
         shell.currentIndex = index;
         shell.currentTitle = shell.destinations[index].label;
-        // replace() clears any pushed detail: a rail switch is a fresh root.
         contentStack.replace(null, Qt.resolvedUrl(shell.destinations[index].source));
     }
 
-    // `props` is the initial-property map — ConfigureBindingPage needs its
-    // slotId before the component is loaded, not after.
     function pushDetail(url, title, props) {
         shell.currentTitle = title;
         contentStack.push(Qt.resolvedUrl(url), props || {});
     }
 
-    // Always lands on Home's stack: the wizard's result is a Home row, so
-    // popping it must never strand the user in Settings. `slotId` pre-answers
-    // page 1 for a dangling pad; "" starts at the beginning.
+    function openPcDetail(pcId, title) {
+        shell.pushDetail("pages/PcDetailPage.qml", title || qsTr("PC"), { pcId: pcId || "" });
+    }
+
+    function openControllerDetail(slotId, title) {
+        shell.pushDetail("pages/ControllerPage.qml", title || qsTr("Controller"), { slotId: slotId || "" });
+    }
+
+    function openBindingEditor(slotId, hostId) {
+        shell.pushDetail("pages/ControllerPage.qml", qsTr("Controller"),
+                         { slotId: slotId || "", initialHostId: hostId || "" });
+    }
+
     function openSetupWizard(slotId) {
         shell.selectDestination(0);
         contentStack.push(Qt.resolvedUrl("wizard/SetupWizardPage.qml"),
@@ -65,11 +74,6 @@ Item {
         shell.currentTitle = qsTr("Set up Dish");
     }
 
-    // Anything that would replace or unwind the stack from OUTSIDE the current
-    // page runs through here, so the page gets first refusal. Read through
-    // `_cur` (a `var`), never `contentStack.currentItem` (a typed QQuickItem):
-    // the guard properties are OPTIONAL page declarations, and a typed read of
-    // one makes qmllint's missing-property gate fire.
     function requestNavigation(action) {
         const cur = shell._cur;
         if (cur && cur.blocksLeave === true && typeof cur.requestLeave === "function")
@@ -78,10 +82,8 @@ Item {
             action();
     }
 
-    // The one toast host is the shell's, so a page raises a transient notice
-    // through here rather than dropping a second host into its own tree.
-    function toast(message, severity) {
-        toastHost.show(message, severity);
+    function toast(message, severity, actionLabel, onAction) {
+        toastHost.show(message, severity, actionLabel, onAction);
     }
 
     readonly property var _cur: contentStack.currentItem
@@ -89,33 +91,90 @@ Item {
                                           ? _cur.headerTitle : currentTitle
     readonly property string headerSub: _cur && _cur.headerSub !== undefined ? _cur.headerSub : ""
     readonly property string headerDot: _cur && _cur.headerDot !== undefined ? _cur.headerDot : ""
-    // The ONE streaming surface: the shell's, not a page's, so it reads the
-    // same on every destination and can never disagree with itself. The suffix
-    // follows the reach, so a pill can never claim a hold the preferences
-    // stopped asking for.
-    readonly property string headerPill: App.streamingSlotCount <= 0
-                                         ? ""
-                                         : App.keepAwakeReach === "display"
-                                           ? qsTr("Streaming · display kept awake")
-                                           : App.keepAwakeReach === "system"
-                                             ? qsTr("Streaming · computer kept awake")
-                                             : qsTr("Streaming")
-    // A page may suppress the chevron; the wizard does, because it draws its
-    // own footer Back and two controls named Back 500px apart is a defect.
+
+    // Re-evaluated whenever state, connections, or Moonlight hosts change.
+    property int sessionRevision: 0
+    readonly property var sessionSummary: shell.sessionRevision >= 0 ? App.sessionHeaderSummary() : ({})
+    readonly property string sessionStateToken: String(shell.sessionSummary.stateToken || "idle")
+    readonly property int sessionLiveCount: Number(shell.sessionSummary.liveCount || 0)
+    readonly property string headerPillText: {
+        const st = shell.sessionStateToken;
+        if (st === "streaming") {
+            const name = String(shell.sessionSummary.activeLabel || "");
+            if (App.keepAwakeReach === "display")
+                return name.length > 0 ? qsTr("%1 · display awake").arg(name) : qsTr("Streaming · display awake");
+            if (App.keepAwakeReach === "system")
+                return name.length > 0 ? qsTr("%1 · PC awake").arg(name) : qsTr("Streaming · PC awake");
+            return name.length > 0 ? qsTr("%1 · streaming").arg(name) : qsTr("Streaming");
+        }
+        if (st === "multiLive")
+            return qsTr("%n PCs live", "", shell.sessionLiveCount);
+        if (st === "connectedIdle")
+            return qsTr("%1 · connected").arg(String(shell.sessionSummary.activeLabel || qsTr("PC")));
+        if (st === "warning")
+            return qsTr("Connection issue");
+        if (st === "error")
+            return qsTr("Needs attention");
+        if (st === "connecting")
+            return qsTr("Connecting…");
+        return "";
+    }
+
     readonly property bool backVisible: contentStack.depth > 1
                                         && !(_cur && _cur.suppressBack === true)
 
-    // The Settings rail item carries a dot while an update waits, so a user who
-    // dismissed the popover can still find their way back to it. Only these two
-    // phases: checking is silent and a failure is not a call to action.
     readonly property bool updateBadgeVisible: App.updatePhase === "available"
                                                || App.updatePhase === "ready"
 
-    // Which half of the shell holds the keyboard, for the F6 pane hop.
     readonly property bool railFocused: railHome.activeFocus || railControllers.activeFocus
                                         || railConnections.activeFocus || railAdd.activeFocus
-                                        || railSupport.activeFocus || railSettings.activeFocus
+                                        || railSettings.activeFocus
 
+    readonly property bool telemetryNeeded: shell.visible
+        && (App.streamingSlotCount > 0
+            || (shell._cur && shell._cur["needsLiveTelemetry"] === true))
+    onTelemetryNeededChanged: App.setTelemetryActive(shell.telemetryNeeded)
+
+    readonly property bool priorityDiscoveryNeeded: shell.visible
+        && Boolean(shell._cur && shell._cur["needsPriorityDiscovery"] === true)
+    onPriorityDiscoveryNeededChanged: App.setPriorityDiscoveryActive(shell.priorityDiscoveryNeeded)
+
+    Component.onCompleted: {
+        App.setTelemetryActive(shell.telemetryNeeded);
+        App.setPriorityDiscoveryActive(shell.priorityDiscoveryNeeded);
+    }
+
+    Connections {
+        target: App
+        function onStateChanged() { shell.sessionRevision += 1; }
+        function onMoonlightHostsChanged() { shell.sessionRevision += 1; }
+    }
+
+    // ── Dish 1.0 desktop keyboard shortcuts (D-63, D-65) ────────────────────
+    Shortcut {
+        sequence: "Ctrl+1"
+        onActivated: shell.requestNavigation(function () { shell.selectDestination(0); })
+    }
+    Shortcut {
+        sequence: "Ctrl+2"
+        onActivated: shell.requestNavigation(function () { shell.selectDestination(1); })
+    }
+    Shortcut {
+        sequence: "Ctrl+3"
+        onActivated: shell.requestNavigation(function () { shell.selectDestination(2); })
+    }
+    Shortcut {
+        sequence: "Ctrl+4"
+        onActivated: shell.requestNavigation(function () { shell.selectDestination(3); })
+    }
+    Shortcut {
+        sequence: "Ctrl+N"
+        onActivated: shell.requestNavigation(function () { shell.openSetupWizard(""); })
+    }
+    Shortcut {
+        sequence: "Ctrl+,"
+        onActivated: shell.requestNavigation(function () { shell.selectDestination(3); })
+    }
     Shortcut {
         sequence: "F6"
         onActivated: {
@@ -128,13 +187,6 @@ Item {
         }
     }
     Shortcut {
-        sequence: "Ctrl+,"
-        onActivated: shell.requestNavigation(function () { shell.selectDestination(4); })
-    }
-    // Disabled exactly when the chevron is hidden: the wizard then binds
-    // Alt+Left to its own footer Back, and two enabled Shortcuts on one
-    // sequence is an ambiguous activation.
-    Shortcut {
         sequence: "Alt+Left"
         enabled: shell.backVisible
         onActivated: shell.requestNavigation(function () { contentStack.pop(); })
@@ -142,15 +194,15 @@ Item {
 
     RowLayout {
         anchors.fill: parent
-        // Flush: the rail's own hairline is the seam between the two panes.
         spacing: Tokens.s0
 
-        // ---- Left navigation rail: 236px labeled / 48px icon strip. ----
+        // ---- Left navigation rail: 236 px labeled / 48 px compact strip. ----
         Rectangle {
             id: rail
             Layout.fillHeight: true
             Layout.preferredWidth: shell.collapsed ? Tokens.railCompact : Tokens.railExpanded
             color: Theme.surface
+            clip: true
 
             Behavior on Layout.preferredWidth {
                 NumberAnimation {
@@ -172,9 +224,7 @@ Item {
                 readonly property var dest: shell.destinations[destIndex]
                 readonly property bool active: destIndex === shell.currentIndex
 
-                implicitHeight: Tokens.navItemHeight
-                // The content is positioned in absolute cell coordinates below;
-                // control padding would double-inset it.
+                implicitHeight: Math.max(Tokens.navItemHeight, railLabel.implicitHeight + Tokens.s4)
                 padding: Tokens.s0
                 focusPolicy: Qt.StrongFocus
 
@@ -185,8 +235,6 @@ Item {
                     shell.selectDestination(railItem.destIndex);
                 })
 
-                // The collapsed rail is icon-only, so the tip is not optional.
-                // Declared, never attached — see DishToolTip in QML_UI_KIT.md.
                 Kit.DishToolTip {
                     id: railTip
                     visible: (railItem.hovered || railItem.visualFocus) && shell.collapsed
@@ -201,17 +249,17 @@ Item {
                     color: railItem.active ? Theme.primaryFill
                          : railItem.hovered ? Theme.primaryHover
                          : "transparent"
-                    border.width: railItem.visualFocus ? 1 : 0
-                    border.color: Theme.primary
+                    border.width: railItem.visualFocus || (Theme.contrastThemeActive && railItem.active) ? 1 : 0
+                    border.color: Theme.contrastThemeActive ? Theme.onSurface : Theme.primary
 
-                    Rectangle {   // active-destination accent bar
+                    Rectangle {
                         visible: railItem.active
                         anchors.left: parent.left
                         anchors.verticalCenter: parent.verticalCenter
                         width: 3
                         height: Tokens.glyphSm
                         radius: Tokens.radiusBar
-                        color: Theme.primary
+                        color: Theme.contrastThemeActive ? Theme.onPrimaryFill : Theme.primary
                     }
 
                     Rectangle {
@@ -226,49 +274,40 @@ Item {
                 }
 
                 contentItem: Item {
-                    // Fixed icon cell (railCompact minus the item margins) so the
-                    // glyph column doesn't shift as the rail animates.
+                    clip: true
                     Kit.BrandGlyph {
-                        visible: !railItem.dest.heart
                         glyph: railItem.dest.glyph
                         width: Tokens.glyphSm
                         height: Tokens.glyphSm
                         anchors.verticalCenter: parent.verticalCenter
                         x: (Tokens.railCompact - Tokens.s4) / 2 - width / 2
                     }
-                    // A text glyph, not a brand SVG, so it rides the palette's
-                    // pulse token — the one hue beyond cyan, kept for donations.
                     Label {
-                        visible: railItem.dest.heart === true
-                        text: "♥"   // brand mark, not localized
-                        color: Theme.pulse
-                        font.pixelSize: Tokens.textHeading
-                        anchors.verticalCenter: parent.verticalCenter
-                        x: (Tokens.railCompact - Tokens.s4) / 2 - width / 2
-                    }
-                    Label {
+                        id: railLabel
                         text: railItem.dest.label
-                        color: railItem.active ? Theme.onSurface : Theme.muted
-                        font.pixelSize: Tokens.textBase
+                        color: railItem.active
+                             ? (Theme.contrastThemeActive ? Theme.onPrimaryFill : Theme.onSurface)
+                             : Theme.muted
+                        font.pixelSize: Tokens.textBody
                         font.weight: railItem.active ? Font.DemiBold : Font.Normal
+                        elide: Text.ElideRight
                         anchors.verticalCenter: parent.verticalCenter
-                        x: Tokens.railCompact - Tokens.s4
+                        anchors.left: parent.left
+                        anchors.leftMargin: Tokens.railCompact - Tokens.s4
+                        anchors.right: parent.right
+                        anchors.rightMargin: Tokens.s4
                         opacity: shell.collapsed ? 0 : 1
                         visible: opacity > 0
                         Behavior on opacity {
                             NumberAnimation { duration: Tokens.reducedMotion ? 0 : Tokens.durFast }
                         }
                     }
-                    // Pinned to the glyph cell's top-right corner, so it rides
-                    // both rail widths without a second layout.
                     Rectangle {
-                        visible: railItem.destIndex === 4 && shell.updateBadgeVisible
+                        visible: railItem.destIndex === 3 && shell.updateBadgeVisible
                         width: Tokens.s3
                         height: Tokens.s3
                         radius: width / 2
                         color: App.updateRequired ? Theme.warning : Theme.primary
-                        // The Settings label already names the destination; a
-                        // dot with no word of its own would only add noise.
                         Accessible.ignored: true
                         x: (Tokens.railCompact - Tokens.s4) / 2 + Tokens.glyphSm / 2 - width / 2
                         y: (parent.height - Tokens.glyphSm) / 2 - height / 2
@@ -282,17 +321,14 @@ Item {
                 anchors.bottomMargin: Tokens.s4
                 anchors.leftMargin: Tokens.s2
                 anchors.rightMargin: Tokens.s2
-                // Flush: each RailItem carries its own Layout.margins.
                 spacing: Tokens.s0
 
                 RailItem { id: railHome;        destIndex: 0; Layout.fillWidth: true; Layout.margins: Tokens.s1 }
                 RailItem { id: railControllers; destIndex: 1; Layout.fillWidth: true; Layout.margins: Tokens.s1 }
                 RailItem { id: railConnections; destIndex: 2; Layout.fillWidth: true; Layout.margins: Tokens.s1 }
 
-                Item { Layout.fillHeight: true }   // pin the footer cluster
+                Item { Layout.fillHeight: true }
 
-                // An ACTION, not a destination: it opens the wizard on Home's
-                // stack. Collapsed, it is the bare centered +.
                 AbstractButton {
                     id: railAdd
                     Layout.fillWidth: true
@@ -300,7 +336,7 @@ Item {
                     Layout.rightMargin: Tokens.s3
                     Layout.topMargin: Tokens.s1
                     Layout.bottomMargin: Tokens.s4
-                    implicitHeight: 36
+                    implicitHeight: Math.max(Tokens.minTouch, railAddLabel.implicitHeight + Tokens.s4)
                     hoverEnabled: true
                     focusPolicy: Qt.StrongFocus
 
@@ -315,7 +351,7 @@ Item {
                              : railAdd.hovered ? Theme.primaryPress
                              : Theme.primaryFill
                         border.width: 1
-                        border.color: Theme.primary
+                        border.color: Theme.contrastThemeActive ? Theme.onSurface : Theme.primary
 
                         Rectangle {
                             visible: railAdd.visualFocus
@@ -328,22 +364,26 @@ Item {
                         }
                     }
                     contentItem: Item {
-                        // Fixed + cell (railCompact minus the button margins) so
-                        // the glyph column holds as the rail animates.
+                        clip: true
                         Text {
                             text: "+"
-                            color: Theme.primary
+                            color: Theme.contrastThemeActive ? Theme.onPrimaryFill : Theme.primary
                             font.pixelSize: Tokens.textHeading
                             anchors.verticalCenter: parent.verticalCenter
                             x: (Tokens.railCompact - Tokens.s6) / 2 - width / 2
                         }
                         Label {
+                            id: railAddLabel
                             text: qsTr("Set up")
-                            color: Theme.primary
-                            font.pixelSize: Tokens.textBase
+                            color: Theme.contrastThemeActive ? Theme.onPrimaryFill : Theme.primary
+                            font.pixelSize: Tokens.textBody
                             font.weight: Font.DemiBold
+                            elide: Text.ElideRight
                             anchors.verticalCenter: parent.verticalCenter
-                            x: Tokens.railCompact - Tokens.s6
+                            anchors.left: parent.left
+                            anchors.leftMargin: Tokens.railCompact - Tokens.s6
+                            anchors.right: parent.right
+                            anchors.rightMargin: Tokens.s3
                             opacity: shell.collapsed ? 0 : 1
                             visible: opacity > 0
                             Behavior on opacity {
@@ -356,7 +396,7 @@ Item {
                         id: railAddTip
                         visible: (railAdd.hovered || railAdd.visualFocus) && shell.collapsed
                         delay: 500
-                        text: qsTr("Set up")
+                        text: qsTr("Set up (Ctrl+N)")
                         x: railAdd.width + Tokens.s3
                         y: (railAdd.height - railAddTip.implicitHeight) / 2
                     }
@@ -372,15 +412,17 @@ Item {
                     color: Theme.outline
                 }
 
-                RailItem { id: railSupport;  destIndex: 3; Layout.fillWidth: true; Layout.margins: Tokens.s1 }
-                RailItem { id: railSettings; destIndex: 4; Layout.fillWidth: true; Layout.margins: Tokens.s1 }
+                RailItem { id: railSettings; destIndex: 3; Layout.fillWidth: true; Layout.margins: Tokens.s1 }
 
                 Label {
                     text: qsTr("Dish %1").arg(App.appVersion)
                     font.family: Tokens.monoFamily
-                    font.pixelSize: Tokens.textChip
+                    font.pixelSize: Tokens.textMonoDetail
                     color: Theme.muted
+                    elide: Text.ElideRight
+                    Layout.fillWidth: true
                     Layout.leftMargin: Tokens.s4
+                    Layout.rightMargin: Tokens.s4
                     Layout.topMargin: Tokens.s3
                     Layout.bottomMargin: Tokens.s1
                     opacity: shell.collapsed ? 0 : 1
@@ -396,148 +438,231 @@ Item {
         ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            // Flush: the header owns its own bottom margin.
             spacing: Tokens.s0
 
             ColumnLayout {
+                id: headerColumn
                 Layout.fillWidth: true
-                Layout.leftMargin: Tokens.pagePadding
-                Layout.rightMargin: Tokens.pagePadding
+                Layout.leftMargin: Tokens.pageInset
+                Layout.rightMargin: Tokens.pageInset
                 Layout.topMargin: Tokens.s5
                 Layout.bottomMargin: Tokens.s2
                 spacing: Tokens.s2
+                readonly property bool stackedHeader:
+                    headerColumn.width < Math.round(620 * Tokens.textScale)
 
-                RowLayout {
+                GridLayout {
                     Layout.fillWidth: true
-                    spacing: Tokens.s6
+                    columns: headerColumn.stackedHeader ? 1 : 2
+                    columnSpacing: Tokens.s6
+                    rowSpacing: Tokens.s3
 
-                    AbstractButton {
-                        id: backChevron
-                        visible: shell.backVisible
-                        implicitWidth: Tokens.minTouch
-                        implicitHeight: Tokens.minTouch
-                        hoverEnabled: true
-                        focusPolicy: Qt.StrongFocus
+                    RowLayout {
+                        Layout.fillWidth: headerColumn.stackedHeader
+                        Layout.maximumWidth: headerColumn.width
+                        Layout.alignment: Qt.AlignVCenter
+                        spacing: Tokens.s4
 
-                        Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("Back")
+                        AbstractButton {
+                            id: backChevron
+                            visible: shell.backVisible
+                            implicitWidth: Tokens.minTouch
+                            implicitHeight: Tokens.minTouch
+                            hoverEnabled: true
+                            focusPolicy: Qt.StrongFocus
 
-                        onClicked: shell.requestNavigation(function () { contentStack.pop(); })
+                            Accessible.role: Accessible.Button
+                            Accessible.name: qsTr("Back")
 
-                        background: Rectangle {
-                            visible: backChevron.visualFocus
-                            radius: Tokens.radiusChip
-                            color: "transparent"
-                            border.width: 1
-                            border.color: Theme.primary
+                            onClicked: shell.requestNavigation(function () { contentStack.pop(); })
 
-                            Rectangle {
-                                anchors.fill: parent
-                                anchors.margins: -Tokens.s1
-                                radius: Tokens.radiusChip + Tokens.s1
+                            background: Rectangle {
+                                visible: backChevron.visualFocus
+                                radius: Tokens.radiusChip
                                 color: "transparent"
-                                border.width: 2
-                                border.color: Theme.focusRing
+                                border.width: 1
+                                border.color: Theme.primary
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    anchors.margins: -Tokens.s1
+                                    radius: Tokens.radiusChip + Tokens.s1
+                                    color: "transparent"
+                                    border.width: 2
+                                    border.color: Theme.focusRing
+                                }
+                            }
+                            contentItem: Text {
+                                text: "‹"
+                                font.family: Tokens.sansFamily
+                                font.pixelSize: Tokens.textTitle
+                                color: backChevron.hovered ? Theme.primary : Theme.muted
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
                             }
                         }
-                        contentItem: Text {
-                            text: "‹"
-                            // Single guillemets are missing from some mono
-                            // faces; pin the family that has them.
-                            font.family: Tokens.sansFamily
+
+                        Label {
+                            text: shell.headerTitle
+                            color: Theme.onSurface
                             font.pixelSize: Tokens.textTitle
-                            color: backChevron.hovered ? Theme.primary : Theme.muted
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
+                            font.bold: true
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
                         }
                     }
-                    Label {
-                        text: shell.headerTitle
-                        color: Theme.onSurface
-                        font.pixelSize: Tokens.textTitle
-                        font.bold: true
-                        elide: Text.ElideRight
-                    }
-                    Rectangle {
-                        visible: shell.headerPill.length > 0
-                        implicitWidth: pillText.implicitWidth + Tokens.s8
-                        implicitHeight: pillText.implicitHeight + Tokens.s3
-                        radius: Tokens.radiusChip
-                        color: Theme.primaryFill
-                        border.width: 1
-                        border.color: Theme.outline
 
-                        Accessible.role: Accessible.StaticText
-                        Accessible.name: shell.headerPill
-
-                        Text {
-                            id: pillText
-                            anchors.centerIn: parent
-                            text: shell.headerPill
-                            font.family: Tokens.monoFamily
-                            font.pixelSize: Tokens.textChip
-                            font.letterSpacing: Tokens.sectionLetterSpacing
-                            font.capitalization: Font.AllUppercase
-                            color: Theme.primary
-                        }
-                    }
-                    Kit.OutlineButton {
+                    // Multi-PC header session pill, keep-awake shortcut, and global Mic chip;
+                    // wrapped in Flow so narrow/scaled headers never clip or overlap.
+                    Flow {
+                        id: headerBadgesFlow
+                        visible: sessionPill.visible || configureKeepAwakeBtn.visible || micChip.visible
+                        Layout.fillWidth: true
                         Layout.alignment: Qt.AlignVCenter
-                        visible: shell.headerPill.length > 0
-                        size: Kit.DishButton.Small
-                        text: qsTr("Configure")
-                        Accessible.name: qsTr("Configure keep-awake")
-                        onClicked: shell.requestNavigation(function () {
-                            shell.selectDestination(4);
-                        })
-                    }
-                    // The app-wide microphone chip: the shell's, like the
-                    // streaming pill, so it reads the same on every page and
-                    // shows ONE state for the whole machine. Hidden with no
-                    // armed microphone; a click mutes every armed slot or
-                    // unmutes every armed slot, whichever the state says. Live
-                    // wears the error tone: the one colour this app reserves
-                    // for what demands attention, and an open microphone is
-                    // exactly that. Muted stays visible but calm, so the mic
-                    // can still be found and the mute undone.
-                    AbstractButton {
-                        id: micChip
-                        readonly property bool live: App.micIndicator === "live"
-                        visible: App.micIndicator !== "hidden"
-                        implicitWidth: micChipText.implicitWidth + Tokens.s8
-                        implicitHeight: micChipText.implicitHeight + Tokens.s3
-                        hoverEnabled: true
-                        focusPolicy: Qt.StrongFocus
-                        Layout.alignment: Qt.AlignVCenter
+                        spacing: Tokens.s4
 
-                        Accessible.role: Accessible.Button
-                        Accessible.name: micChip.live
-                                         ? qsTr("Microphone is live. Click to mute it.")
-                                         : qsTr("Microphone muted. Click to unmute it.")
+                        AbstractButton {
+                            id: sessionPill
+                            visible: shell.headerPillText.length > 0
+                            leftPadding: Tokens.s4
+                            rightPadding: Tokens.s4
+                            topPadding: Tokens.s1
+                            bottomPadding: Tokens.s1
+                            implicitWidth: Math.min(
+                                sessionPillRow.implicitWidth + sessionPill.leftPadding + sessionPill.rightPadding,
+                                Math.max(Tokens.s24 * 2, headerBadgesFlow.width))
+                            implicitHeight: Math.max(
+                                Tokens.minTouch,
+                                sessionPillRow.implicitHeight + sessionPill.topPadding + sessionPill.bottomPadding)
+                            hoverEnabled: true
+                            focusPolicy: Qt.StrongFocus
 
-                        onClicked: App.toggleAllMics()
+                            Accessible.role: Accessible.Button
+                            Accessible.name: shell.headerPillText
 
-                        background: Rectangle {
-                            radius: Tokens.radiusChip
-                            color: micChip.live ? Theme.errorFill : Theme.surfaceDim
-                            border.width: micChip.visualFocus ? 2 : 1
-                            border.color: micChip.visualFocus ? Theme.focusRing : Theme.outline
+                            onClicked: sessionPopover.opened ? sessionPopover.close() : sessionPopover.open()
 
-                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            background: Rectangle {
+                                radius: Tokens.radiusPill
+                                color: Theme.contrastThemeActive
+                                     ? Theme.surface
+                                     : shell.sessionStateToken === "error" ? Theme.errorFill
+                                     : shell.sessionStateToken === "warning" ? Theme.warningFill
+                                     : shell.sessionStateToken === "connecting" ? Theme.primaryFill
+                                     : Theme.sessionPillFill
+                                border.width: sessionPill.visualFocus ? 2 : Theme.bandBorderWidth
+                                border.color: sessionPill.visualFocus ? Theme.focusRing
+                                            : Theme.contrastThemeActive ? Theme.onSurface
+                                            : Theme.outline
+                            }
+
+                            contentItem: RowLayout {
+                                id: sessionPillRow
+                                spacing: Tokens.s2
+
+                                Kit.StatusMark {
+                                    Layout.alignment: Qt.AlignVCenter
+                                    stateToken: shell.sessionStateToken === "error" ? "error"
+                                              : shell.sessionStateToken === "warning" ? "warning"
+                                              : shell.sessionStateToken === "connecting" ? "connecting"
+                                              : "live"
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    Layout.alignment: Qt.AlignVCenter
+                                    elide: Text.ElideRight
+                                    text: shell.headerPillText
+                                    font.pixelSize: Tokens.textDetail
+                                    font.weight: Font.DemiBold
+                                    color: Theme.contrastThemeActive ? Theme.onSurface
+                                         : shell.sessionStateToken === "error" ? Theme.error
+                                         : shell.sessionStateToken === "warning" ? Theme.warning
+                                         : Theme.sessionPillText
+                                }
+                            }
+
+                            Kit.SessionPopover {
+                                id: sessionPopover
+                                x: 0
+                                y: sessionPill.height + Tokens.s2
+                                summaryTitle: shell.headerPillText
+                                keepAwakeReach: App.keepAwakeReach
+                                entries: shell.sessionSummary.entries || []
+                                onOpenPcRequested: function (pcId) {
+                                    shell.requestNavigation(function () { shell.openPcDetail(pcId, ""); });
+                                }
+                                onConnectPcRequested: function (pcId, kind) {
+                                    if (kind === "moonlight")
+                                        App.connectMoonlightHost(pcId, "");
+                                    else
+                                        App.reconnectConnection(pcId);
+                                }
+                                onDisconnectPcRequested: function (pcId, kind) {
+                                    if (kind === "moonlight")
+                                        App.disconnectMoonlightHost(pcId);
+                                    else
+                                        App.disconnectConnection(pcId);
+                                }
+                            }
                         }
-                        contentItem: Text {
-                            id: micChipText
-                            text: micChip.live ? qsTr("Mic live") : qsTr("Mic muted")
-                            font.family: Tokens.monoFamily
-                            font.pixelSize: Tokens.textChip
-                            font.letterSpacing: Tokens.sectionLetterSpacing
-                            font.capitalization: Font.AllUppercase
-                            color: micChip.live ? Theme.error : Theme.mutedStrong
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
+
+                        Kit.OutlineButton {
+                            id: configureKeepAwakeBtn
+                            visible: App.streamingSlotCount > 0
+                            size: Kit.DishButton.Small
+                            text: qsTr("Configure")
+                            Accessible.name: qsTr("Configure keep-awake")
+                            onClicked: shell.requestNavigation(function () {
+                                shell.selectDestination(3);
+                            })
+                        }
+
+                        // Global microphone indicator chip (Theme.micChipLive when live, arrow cursor).
+                        AbstractButton {
+                            id: micChip
+                            readonly property bool live: App.micIndicator === "live"
+                            visible: App.micIndicator !== "hidden"
+                            implicitWidth: Math.min(micChipText.implicitWidth + Tokens.s8,
+                                                    Math.max(Tokens.s24 * 2, headerBadgesFlow.width))
+                            implicitHeight: Math.max(Tokens.minTouch, micChipText.implicitHeight + Tokens.s3)
+                            hoverEnabled: true
+                            focusPolicy: Qt.StrongFocus
+
+                            Accessible.role: Accessible.Button
+                            Accessible.name: micChip.live
+                                             ? qsTr("Microphone is live. Click to mute it.")
+                                             : qsTr("Microphone muted. Click to unmute it.")
+
+                            onClicked: App.toggleAllMics()
+
+                            background: Rectangle {
+                                radius: Tokens.radiusChip
+                                color: Theme.contrastThemeActive
+                                     ? Theme.surface
+                                     : (micChip.live ? Theme.errorFill : Theme.surfaceDim)
+                                border.width: micChip.visualFocus ? 2 : Theme.bandBorderWidth
+                                border.color: micChip.visualFocus ? Theme.focusRing
+                                            : Theme.contrastThemeActive ? Theme.onSurface
+                                            : Theme.outline
+                            }
+                            contentItem: Text {
+                                id: micChipText
+                                text: micChip.live ? qsTr("Mic live") : qsTr("Mic muted")
+                                font.family: Tokens.monoFamily
+                                font.pixelSize: Tokens.textCaption
+                                font.letterSpacing: Tokens.sectionLetterSpacing
+                                font.capitalization: Font.AllUppercase
+                                elide: Text.ElideRight
+                                color: Theme.contrastThemeActive ? Theme.onSurface
+                                     : (micChip.live ? Theme.micChipLive : Theme.mutedStrong)
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                            }
                         }
                     }
-                    Item { Layout.fillWidth: true }
                 }
 
                 RowLayout {
@@ -551,7 +676,7 @@ Item {
                     Label {
                         text: shell.headerSub
                         color: Theme.muted
-                        font.pixelSize: Tokens.textSummary
+                        font.pixelSize: Tokens.textDetail
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
@@ -563,41 +688,32 @@ Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 background: null
-                // What pages reach the shell through.
                 readonly property var shellApi: shell
-                // Confines the slide transition to the content bounds, so an
-                // outgoing page disappears at the rail divider instead of
-                // painting over the rail.
                 clip: true
-                // Keyed on depth rather than on each pop site, so a page that
-                // pops ITSELF (the wizard, on a successful bind) heals the
-                // header too.
                 onDepthChanged: {
                     if (contentStack.depth <= 1)
                         shell.currentTitle = shell.destinations[shell.currentIndex].label;
                 }
-                // Not initialItem: that is created during construction, when
-                // this is still 0x0 inside the Layout, and the first page then
-                // renders blank until some later navigation forces a relayout.
                 Component.onCompleted: contentStack.push(Qt.resolvedUrl(shell.destinations[0].source))
             }
         }
     }
 
-    // Dropped ONCE here, so every one-shot failure in the app surfaces as a
-    // toast instead of being silently swallowed.
     Kit.NotificationToastHost {
         id: toastHost
         anchors.fill: parent
+        extraBottomMargin: {
+            const cur = shell._cur;
+            const key = "footer";
+            const f = cur && cur[key] ? cur[key] : null;
+            return (f && f.visible) ? f.height : 0;
+        }
     }
     Connections {
         target: App
         function onErrorMessage(message) { toastHost.show(message); }
     }
 
-    // Windows clears the keep-awake hold when the lid starts sleep, so the one
-    // thing left to do is say so once after the resume (edge-detected in C++).
-    // A warning, because the stream did stop.
     Connections {
         target: App
         function onPausedWhileLidClosed() {
@@ -605,9 +721,6 @@ Item {
         }
     }
 
-    // The updater's only interruption. Edge-detected in C++ (once per version
-    // per session) and success/warning only: a periodic check that failed is a
-    // Settings matter, never a toast.
     Connections {
         target: App
         function onUpdateNotice(token, version) {
@@ -620,9 +733,6 @@ Item {
             else if (token === "unsupported")
                 toastHost.show(qsTr("This version of Dish is no longer supported. Please update."),
                                "warning");
-            // Deliberately does NOT acknowledge: the notice is already
-            // edge-detected once per session in C++, and Settings keeps a
-            // "what's new" row for the rest of the run off the same value.
             else if (token === "updated")
                 toastHost.show(qsTr("Updated to Dish %1.").arg(version), "success");
         }

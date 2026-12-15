@@ -12,7 +12,7 @@
 // it and a press would start a window drag instead of opening the popover.
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import Dish.Chrome
 import "kit" as Kit
 
@@ -31,7 +31,8 @@ AbstractButton {
     // Canvas 2D parses a stringified colour as #RRGGBBAA, so only an OPAQUE
     // Theme role may be handed to it this way — muted, primary and onSurface
     // are opaque by construction (kit rule C5).
-    readonly property color glyphColor: pill.ready ? Theme.onSurface
+    readonly property color glyphColor: App.updateRequired && !pill.busy ? Theme.warning
+                                      : pill.ready ? Theme.onSurface
                                       : pill.busy ? Theme.primary
                                       : Theme.muted
 

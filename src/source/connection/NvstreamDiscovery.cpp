@@ -166,18 +166,22 @@ std::optional<models::MoonlightHost> nvstreamServiceToHost(const QString& instan
     return h;
 }
 
-QList<models::MoonlightHost> NvstreamDiscovery::discover(int timeoutMs) {
+QList<models::MoonlightHost> NvstreamDiscovery::discover(int timeoutMs,
+                                                         const std::atomic<bool>* cancelled) {
     QList<models::MoonlightHost> result;
     QSet<QString> seen;
     // Keyed on the address alone: a Moonlight host serves one session, whatever ports it names.
-    mdnsScan(buildQuery(), timeoutMs, [&](const std::uint8_t* p, std::size_t n) {
-        const auto host = nvstream_detail::parseResponse(p, n);
-        if (!host) { return false; }
-        if (seen.contains(host->ip)) { return false; }
-        seen.insert(host->ip);
-        result.append(*host);
-        return true;
-    });
+    mdnsScan(
+        buildQuery(), timeoutMs,
+        [&](const std::uint8_t* p, std::size_t n) {
+            const auto host = nvstream_detail::parseResponse(p, n);
+            if (!host) { return false; }
+            if (seen.contains(host->ip)) { return false; }
+            seen.insert(host->ip);
+            result.append(*host);
+            return true;
+        },
+        cancelled);
     return result;
 }
 

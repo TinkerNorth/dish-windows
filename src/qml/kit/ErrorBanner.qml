@@ -2,12 +2,10 @@
 // Copyright (C) 2026 Dish contributors.
 //
 // The inline failure row. An error is a diagnosis AND a next step, never an
-// apology — hence two strings:
-//   text:   "Server unreachable"
-//   detail: "Has it moved networks?"
+// apology. Draws a 2 px WindowText border under Windows Contrast Themes (D-46).
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import QtQuick.Layouts
 import Dish.Chrome
 
@@ -18,7 +16,6 @@ Rectangle {
 
     property string text: ""
     property string detail: ""
-    // Error is a failure; Warning is "live but faltering".
     property int tone: ErrorBanner.Error
     property string retryText: qsTr("Retry")
     property bool showRetry: false
@@ -33,9 +30,11 @@ Rectangle {
     implicitHeight: layout.implicitHeight + 2 * Tokens.s6
     implicitWidth: layout.implicitWidth + 2 * Tokens.s7
     radius: Tokens.radiusCard
-    color: banner.tone === ErrorBanner.Warning ? Theme.warningFill : Theme.errorFill
-    border.width: 1
-    border.color: Theme.alpha(banner.toneColor, 0.35)
+    color: Theme.contrastThemeActive
+         ? Theme.surface
+         : (banner.tone === ErrorBanner.Warning ? Theme.warningFill : Theme.errorFill)
+    border.width: Theme.bandBorderWidth
+    border.color: Theme.contrastThemeActive ? Theme.onSurface : Theme.alpha(banner.toneColor, 0.35)
 
     Accessible.role: Accessible.AlertMessage
     Accessible.name: banner.text
@@ -64,7 +63,7 @@ Rectangle {
             Label {
                 text: banner.text
                 color: Theme.onSurface
-                font.pixelSize: Tokens.textBase
+                font.pixelSize: Tokens.textBody
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }
@@ -72,7 +71,7 @@ Rectangle {
                 text: banner.detail
                 visible: banner.detail.length > 0
                 color: Theme.mutedStrong
-                font.pixelSize: Tokens.textMeta
+                font.pixelSize: Tokens.textDetail
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }

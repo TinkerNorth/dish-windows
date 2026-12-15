@@ -25,23 +25,25 @@ read one as describing the other.
   paired with. It does not stream to any TinkerNorth-operated server. The
   one server TinkerNorth runs for Dish is `dish.tinkernorth.com`, which only
   serves the controller list described in section 2.5.
-- **Three things can leave your PC on their own**, and you can turn each one
-  off: an update check against GitHub, described in section 2.4; a check for
-  a newer list of the controllers Dish recognises, against
-  `dish.tinkernorth.com`, described in section 2.5; and, when the app crashes,
-  one crash report to Sentry, described in section 3. There is no analytics
-  SDK, no telemetry, no advertising identifier, no usage reporting and no
-  account. Both checks ask for files and send no identifier with the request.
+- **Two checks leave your PC on their own by default**, and you can turn each
+  one off: an update check against GitHub, described in section 2.4; and a
+  check for a newer list of the controllers Dish recognises, against
+  `dish.tinkernorth.com`, described in section 2.5. An optional crash report to
+  Sentry (section 3) is **off by default (opt-in)** and is sent only if you
+  turn *Share crash reports* on and the app crashes. There is no analytics SDK,
+  no telemetry, no advertising identifier, no usage reporting and no account.
+  Both checks ask for files and send no identifier with the request.
 - **Report a problem** (section 2.6) happens only when you click *Report a
   problem* or *Ask a question*: Dish saves a file, opens your own mail app
   with a message to `support@tinkernorth.com` that should carry it, and shows
   the file in Explorer in case the mail app left it out. Nothing is sent until
   you click Send in your mail app.
 - Crash diagnostics are always written to your own disk, under
-  `%LOCALAPPDATA%\Dish\`. With *Share crash reports* on (the default), an
-  official build also sends one report per crash to Sentry: a stack trace, a
-  minidump of the crashed process, and the app and Windows versions. Never
-  your controller input, pairings or keys. Section 3 has the full list.
+  `%LOCALAPPDATA%\Dish\`. With *Share crash reports* turned on (**off by
+  default**, opt-in), an official build also sends one report per crash to
+  Sentry: a stack trace, a minidump of the crashed process, and the app and
+  Windows versions. Never your controller input, pairings or keys. Section 3
+  has the full list.
 - Settings, remembered servers, and pairing keys live in your own Windows
   registry hive under `HKEY_CURRENT_USER`. Nothing is synced to a cloud
   account by the app.
@@ -79,7 +81,7 @@ after the table.
 | `feature_lightbar_mode` | `followGame` or `off` | Light-bar behaviour |
 | `theme_mode` | `system`, `light`, or `dark` | Appearance |
 | `onboarding_welcome_completed`, `onboarding_dashboard_hint_dismissed` | Booleans | Not showing first-run screens again |
-| `crashlytics_collection_enabled` | Boolean, default `true` | The *Share crash reports* switch; section 3. The key name is inherited from the Android client for schema continuity; this client reports to Sentry, not Crashlytics. |
+| `crashlytics_collection_enabled` | Boolean, default `false` | The *Share crash reports* switch (opt-in); section 3. The key name is inherited from the Android client for schema continuity; this client reports to Sentry, not Crashlytics. |
 | `ui_rail_collapsed` | Boolean | Navigation-rail width |
 | `background_run_enabled`, `background_notice_shown` | Booleans, default `true` and `false` | The *Keep running in the background* switch, and whether the one-time "Dish is still running" notice has been shown |
 
@@ -260,17 +262,17 @@ receive on your local network. Granting it affects your LAN only.
 
 The only TinkerNorth server the app talks to is `dish.tinkernorth.com`, and
 only to fetch the controller list (section 2.5). Beyond that request, the one
-thing that reaches us is a crash report, through Sentry, and only if you leave
-*Share crash reports* on.
+thing that reaches us is a crash report, through Sentry, and only if you turn
+*Share crash reports* on (off by default).
 
-Three things leave your network by default, and you can turn each one off.
-The update check described in **section 2.4** goes to GitHub: a plain HTTPS
-request for a file on the public releases page, with no identifier. The
-controller database check described in **section 2.5** goes to
-`dish.tinkernorth.com`, the same way. A crash report, described in
-**section 3**, goes to Sentry, which processes it for us, and only when the
-app has actually crashed. A fourth, the support report in **section 2.6**,
-never leaves on its own: you send it from your own mail app.
+Two things leave your network by default, and you can turn each one off. The
+update check described in **section 2.4** goes to GitHub: a plain HTTPS request
+for a file on the public releases page, with no identifier. The controller
+database check described in **section 2.5** goes to `dish.tinkernorth.com`, the
+same way. A third, a crash report described in **section 3**, is **off by
+default (opt-in)** and goes to Sentry only if you opt in and the app has
+actually crashed. A fourth, the support report in **section 2.6**, never leaves
+on its own: you send it from your own mail app.
 
 Beyond those there is no analytics library, no error tracking beyond the
 crash report, and no advertising identifier. Apart from the updater, the
@@ -500,11 +502,11 @@ Debug builds additionally route MSVC debug-CRT assertion failures into the
 same `crash.log`.
 
 **What is uploaded, and when.** Settings has a *Share crash reports* switch,
-on by default. With it on, an official release build that crashes sends one
-report to [Sentry](https://sentry.io), a crash-reporting service operated by
-Functional Software, Inc. (San Francisco, USA), which processes it on our
-behalf. The report is produced by the Sentry native SDK, which the app arms
-only after reading your preference, and contains:
+**off by default (opt-in)**. With it turned on, an official release build that
+crashes sends one report to [Sentry](https://sentry.io), a crash-reporting
+service operated by Functional Software, Inc. (San Francisco, USA), which
+processes it on our behalf. The report is produced by the Sentry native SDK,
+which the app arms only after reading your preference, and contains:
 
 - the stack of the crashing thread and the list of loaded modules with their
   versions, so we can see where it failed;
@@ -524,13 +526,15 @@ crash data for 90 days, then deletes it. We use Sentry's US region, so the
 data is stored in the United States. See Sentry's
 [privacy policy](https://sentry.io/privacy/) for its role as a processor.
 
-**Opting out.** Turn *Share crash reports* off. The switch revokes the SDK's
-upload consent in its own database and disarms it immediately, so it stops the
-very next report, not just later ones: the SDK's crash handler stays loaded
+**Opting in or out.** Crash reporting starts off; turn *Share crash reports* on
+if you want to opt in, or off again at any time. Turning it off revokes the
+SDK's upload consent in its own database and disarms it immediately, so it stops
+the very next report, not just later ones: the SDK's crash handler stays loaded
 until the app quits, but it reads that consent before it sends anything. The
-choice persists in the registry. The installer asks the same question on a
-first install, and a silent install can answer it with `/CRASHREPORTS=no`.
-Opting out never costs you the local files above.
+choice persists in the registry. The installer offers the same choice unchecked
+by default on a first install, and a silent install can opt in with
+`/CRASHREPORTS=yes` or explicitly pass `/CRASHREPORTS=no`. Leaving it off or
+opting out never costs you the local files above.
 
 **Where the SDK keeps its state.** The crash reporter keeps its run state, any
 report it has not yet sent, and after an opt-out a dump it will not send,

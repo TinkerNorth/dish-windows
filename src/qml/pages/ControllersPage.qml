@@ -11,7 +11,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import QtQuick.Layouts
 import "../kit" as Kit
 import Dish.Chrome
@@ -19,6 +19,7 @@ import Dish.Chrome
 Kit.Page {
     id: page
     title: qsTr("Controllers")
+    readonly property bool needsLiveTelemetry: true
 
     // Rendered by AppShell, not by this body; the page owns only the wording.
     readonly property string headerTitle: qsTr("Controllers")
@@ -50,19 +51,52 @@ Kit.Page {
             width: parent.width
             glyph: "dish-off"
             title: qsTr("No controllers connected")
-            body: qsTr("Plug in an Xbox, PlayStation, or generic pad over USB or Bluetooth — Windows detects it and Dish lists it here automatically.")
-            actionText: qsTr("Open Connections")
+            body: qsTr("Plug in an Xbox, PlayStation, or generic pad over USB or Bluetooth. Windows detects it and Dish lists it here automatically.")
+            actionText: qsTr("Add a controller")
             showAction: true
-            // Destination 2 is Connections (AppShell rail order).
-            onActionRequested: if (page.shellApi) page.shellApi.selectDestination(2)
+            onActionRequested: if (page.shellApi) page.shellApi.openSetupWizard("")
         }
     }
 
     ColumnLayout {
         id: bodyColumn
         visible: App.slotCount > 0
-        width: parent.width
+        // D-080 Law 5: single-column ListView rows cap at contentMaxReading (680 px).
+        width: Math.min(Tokens.contentMaxReading, parent ? parent.width : Tokens.contentMaxReading)
         spacing: Tokens.s5
+
+        // Eligible USB Direct HID pads and wireless receivers (D-67, D-70).
+        Repeater {
+            id: directOffers
+            model: App.slotModel
+            delegate: Kit.DirectOfferCard {
+                id: directCard
+                required property string slotId
+                required property string name
+                required property bool registering
+                required property bool pathSupported
+                required property string pathPhase
+                required property string desiredPath
+                required property bool claimInProgress
+                required property string directFailure
+                required property bool waitingForController
+
+                visible: directCard.pathSupported && !directCard.registering
+                Layout.fillWidth: true
+                title: directCard.name
+                subtitle: directCard.desiredPath === "direct"
+                          ? (directCard.waitingForController
+                             ? qsTr("Reading this receiver directly over USB HID. Turn on a controller paired with it.")
+                             : qsTr("Dish is reading this controller directly over USB HID for full gyro, touchpad, and haptics."))
+                          : qsTr("USB Direct HID is available for full gyro, touchpad, and haptic support.")
+                activeDirect: directCard.desiredPath === "direct"
+                busy: directCard.claimInProgress
+                failureText: page.pathNoteText(directCard.pathPhase, directCard.directFailure,
+                                               directCard.waitingForController)
+                onUseDirectRequested: App.setSlotPath(directCard.slotId, "direct")
+                onStopReadingRequested: App.setSlotPath(directCard.slotId, "standard")
+            }
+        }
 
         RowLayout {
             Layout.fillWidth: true
@@ -161,7 +195,7 @@ Kit.Page {
                             Label {
                                 text: qsTr("Registering controller…")
                                 color: Theme.mutedStrong
-                                font.pixelSize: Tokens.textMeta
+                                font.pixelSize: Tokens.textDetail
                             }
                         }
                     }
@@ -171,43 +205,55 @@ Kit.Page {
                         Layout.fillWidth: true
                     }
 
-                    RowLayout {
+                    GridLayout {
                         visible: !card.registering
                         Layout.fillWidth: true
-                        spacing: Tokens.s4
+                        columns: card.availableWidth < Math.round(580 * Tokens.textScale) ? 1 : 2
+                        columnSpacing: Tokens.s4
+                        rowSpacing: Tokens.s2
 
-                        Kit.StatusDot {
-                            token: card.dotColor
-                            Layout.alignment: Qt.AlignVCenter
-                        }
-                        Label {
-                            text: card.name
-                            color: Theme.onSurface
-                            font.pixelSize: Tokens.textBase
-                            font.weight: Font.DemiBold
-                            elide: Text.ElideRight
+                        RowLayout {
                             Layout.fillWidth: true
-                            Layout.alignment: Qt.AlignVCenter
-                        }
-                        Kit.LiveStat {
-                            live: card.live
-                            text: page.metaText(card)
-                            Layout.alignment: Qt.AlignVCenter
+                            spacing: Tokens.s4
+
+                            Kit.StatusDot {
+                                token: card.dotColor
+                                Layout.alignment: Qt.AlignVCenter
+                            }
+                            Label {
+                                text: card.name
+                                color: Theme.onSurface
+                                font.pixelSize: Tokens.textBase
+                                font.weight: Font.DemiBold
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: 0
+                                Layout.alignment: Qt.AlignVCenter
+                            }
                         }
 
-                        Kit.DishButton {
-                            visible: card.bound
-                            text: qsTr("Bound · %1 ›").arg(card.boundLabel)
-                            variant: Kit.DishButton.Outline
-                            size: Kit.DishButton.Small
+                        Flow {
+                            Layout.fillWidth: card.availableWidth < Math.round(580 * Tokens.textScale)
                             Layout.alignment: Qt.AlignVCenter
-                            onClicked: page.openBindingEditor(card.slotId)
-                        }
-                        // A card that carries no binding (a receiver's) is neither.
-                        Kit.LiveStat {
-                            visible: !card.bound && card.bindable
-                            text: qsTr("not bound")
-                            Layout.alignment: Qt.AlignVCenter
+                            spacing: Tokens.s4
+
+                            Kit.LiveStat {
+                                live: card.live
+                                text: page.metaText(card)
+                            }
+
+                            Kit.DishButton {
+                                visible: card.bound
+                                text: qsTr("Bound · %1 ›").arg(card.boundLabel)
+                                variant: Kit.DishButton.Outline
+                                size: Kit.DishButton.Small
+                                onClicked: page.openBindingEditor(card.slotId)
+                            }
+                            // A card that carries no binding (a receiver's) is neither.
+                            Kit.LiveStat {
+                                visible: !card.bound && card.bindable
+                                text: qsTr("not bound")
+                            }
                         }
                     }
 
@@ -274,49 +320,63 @@ Kit.Page {
                         }
                     }
 
-                    RowLayout {
+                    GridLayout {
                         visible: !card.registering
                         Layout.fillWidth: true
-                        spacing: Tokens.s4
+                        columns: card.availableWidth < Math.round(640 * Tokens.textScale) ? 1 : 2
+                        columnSpacing: Tokens.s4
+                        rowSpacing: Tokens.s3
 
-                        Kit.DishButton {
-                            text: qsTr("Dead zones…")
-                            variant: Kit.DishButton.Outline
-                            onClicked: page.openDeadzones()
-                        }
-                        // Raw-DirectInput pads only: slotRemap() returns {} for
-                        // anything SDL already maps.
-                        Kit.DishButton {
-                            visible: card.remappable
-                            text: qsTr("Remap…")
-                            variant: Kit.DishButton.Outline
-                            onClicked: page.openRemap(card.slotId, card.name)
-                        }
+                        Flow {
+                            Layout.fillWidth: true
+                            Layout.alignment: Qt.AlignVCenter
+                            spacing: Tokens.s4
 
-                        Item { Layout.fillWidth: true }
+                            Kit.DishButton {
+                                text: qsTr("Open")
+                                variant: Kit.DishButton.Outline
+                                onClicked: page.openControllerDetail(card.slotId, card.name)
+                            }
+                            Kit.DishButton {
+                                text: qsTr("Dead zones…")
+                                variant: Kit.DishButton.Outline
+                                onClicked: page.openDeadzones()
+                            }
+                            // Raw-DirectInput pads only: slotRemap() returns {} for
+                            // anything SDL already maps.
+                            Kit.DishButton {
+                                visible: card.remappable
+                                text: qsTr("Remap…")
+                                variant: Kit.DishButton.Outline
+                                onClicked: page.openRemap(card.slotId, card.name)
+                            }
+                        }
 
                         // Hidden entirely, never disabled, for a pad the raw-HID
                         // path cannot claim (a Bluetooth pad never can).
-                        Kit.Eyebrow {
+                        Flow {
                             visible: card.pathSupported
-                            mutedTone: true
-                            text: qsTr("Input path")
+                            Layout.fillWidth: card.availableWidth < Math.round(640 * Tokens.textScale)
                             Layout.alignment: Qt.AlignVCenter
-                        }
-                        // Two segments only: `auto` is a setSlotPath INPUT and
-                        // never appears in desiredPath, so it is never offered.
-                        Kit.SegmentedControl {
-                            visible: card.pathSupported
-                            small: true
-                            busy: card.claimInProgress
-                            options: [qsTr("Standard"), qsTr("Direct")]
-                            value: card.desiredPath === "direct" ? qsTr("Direct")
-                                                                 : qsTr("Standard")
-                            Layout.alignment: Qt.AlignVCenter
-                            onPicked: function(option) {
-                                App.setSlotPath(card.slotId,
-                                                option === qsTr("Direct") ? "direct"
-                                                                          : "standard");
+                            spacing: Tokens.s4
+
+                            Kit.Eyebrow {
+                                mutedTone: true
+                                text: qsTr("Input path")
+                            }
+                            // Two segments only: `auto` is a setSlotPath INPUT and
+                            // never appears in desiredPath, so it is never offered.
+                            Kit.SegmentedControl {
+                                small: true
+                                busy: card.claimInProgress
+                                options: [qsTr("Standard"), qsTr("Direct")]
+                                value: card.desiredPath === "direct" ? qsTr("Direct")
+                                                                     : qsTr("Standard")
+                                onPicked: function(option) {
+                                    App.setSlotPath(card.slotId,
+                                                    option === qsTr("Direct") ? "direct"
+                                                                              : "standard");
+                                }
                             }
                         }
                     }
@@ -338,7 +398,7 @@ Kit.Page {
                             visible: card.claimInProgress
                             text: qsTr("Claiming controller…")
                             color: Theme.mutedStrong
-                            font.pixelSize: Tokens.textMeta
+                            font.pixelSize: Tokens.textDetail
                             Layout.alignment: Qt.AlignVCenter
                         }
                         Label {
@@ -346,7 +406,7 @@ Kit.Page {
                             text: card.pathNote
                             color: page.pathNoteIsError(card.pathPhase, card.directFailure)
                                    ? Theme.error : Theme.warning
-                            font.pixelSize: Tokens.textMeta
+                            font.pixelSize: Tokens.textDetail
                             wrapMode: Text.WordWrap
                             Layout.fillWidth: true
                             Layout.alignment: Qt.AlignVCenter
@@ -359,16 +419,15 @@ Kit.Page {
 
     // Pinned outside the scroller so it holds while the slot list moves.
     footer: Item {
-        implicitHeight: telemetryRow.implicitHeight + Tokens.s8
+        implicitHeight: telemetryFlow.implicitHeight + Tokens.s8
 
-        RowLayout {
-            id: telemetryRow
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: parent.top
-            anchors.leftMargin: Tokens.pagePadding
-            anchors.rightMargin: Tokens.pagePadding
-            spacing: Tokens.s9
+        Flow {
+            id: telemetryFlow
+            x: Tokens.pagePadding
+            y: Tokens.s0
+            width: Math.min(Tokens.contentMaxReading,
+                            Math.max(0, (parent ? parent.width : 0) - 2 * Tokens.pagePadding))
+            spacing: Tokens.s6
 
             Kit.LiveStat {
                 text: qsTr("%n connected", "", App.slotCount)
@@ -378,18 +437,22 @@ Kit.Page {
                 text: qsTr("events/s %1   sends/s %2")
                           .arg(App.eventsPerSec).arg(App.sendsPerSec)
             }
-            Item { Layout.fillWidth: true }
             Kit.LiveStat {
                 text: qsTr("total %1").arg(App.totalSent)
             }
         }
     }
 
+    function openControllerDetail(slotId, slotName) {
+        if (!page.shellApi)
+            return;
+        page.shellApi.openControllerDetail(slotId, slotName);
+    }
+
     function openBindingEditor(slotId) {
         if (!page.shellApi)
             return;
-        page.shellApi.pushDetail(Qt.resolvedUrl("ConfigureBindingPage.qml"),
-                                 qsTr("Configure binding"), { slotId: slotId });
+        page.shellApi.openBindingEditor(slotId, "");
     }
 
     // Needs slotId / slotName BEFORE load — pushDetail's initial-property map.
@@ -440,19 +503,19 @@ Kit.Page {
             return qsTr("Unplug and replug the controller to finish switching.");
         }
         if (phase === "restoreStuck") {
-            return qsTr("Standard mode isn’t responding — switch to Direct, retry, or replug.");
+            return qsTr("Standard mode isn’t responding. Switch to Direct, retry, or replug.");
         }
         if (failure === "permissionDenied") {
-            return qsTr("Direct access denied — another app owns this device.");
+            return qsTr("Direct access denied. Another app owns this device.");
         }
         if (failure === "busy") {
-            return qsTr("Direct claim is busy — another app or driver holds the device.");
+            return qsTr("Direct claim is busy. Another app or driver holds the device.");
         }
         if (failure === "initFailed") {
             return qsTr("Direct read nothing it could use from the controller, so it stays on Standard.");
         }
         if (failure === "dropped") {
-            return qsTr("The device dropped during the claim — a replug is needed.");
+            return qsTr("The device dropped during the claim. A replug is needed.");
         }
         return "";
     }

@@ -12,7 +12,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import QtQuick.Layouts
 import Dish.Chrome
 
@@ -182,7 +182,7 @@ Item {
                 width: parent.width
                 text: slot.sub
                 elide: Text.ElideRight
-                font.pixelSize: Tokens.textChip
+                font.pixelSize: Tokens.textCaption
                 color: Theme.mutedStrong
             }
         }
@@ -209,8 +209,10 @@ Item {
                     hot: banner.padHot
                     tone: banner.padTone
                     showSub: !banner.compact
+                    Layout.fillWidth: true
                     Layout.preferredWidth: 232
-                    Layout.minimumWidth: 160
+                    Layout.minimumWidth: 120
+                    Layout.maximumWidth: 232
                     Layout.alignment: Qt.AlignVCenter
                 }
 
@@ -219,7 +221,7 @@ Item {
                     transmitting: banner.transmitting
                     label: banner.foldLabel ? "" : banner.wireLabel
                     Layout.fillWidth: true
-                    Layout.minimumWidth: 60
+                    Layout.minimumWidth: 48
                     Layout.alignment: Qt.AlignVCenter
                 }
 
@@ -230,8 +232,10 @@ Item {
                     hot: banner.hostHot
                     tone: banner.hostTone
                     showSub: !banner.compact
+                    Layout.fillWidth: true
                     Layout.preferredWidth: 232
-                    Layout.minimumWidth: 160
+                    Layout.minimumWidth: 120
+                    Layout.maximumWidth: 232
                     Layout.alignment: Qt.AlignVCenter
                 }
             }
@@ -281,7 +285,7 @@ Item {
 
                         HoverHandler {
                             enabled: marker.completed
-                            cursorShape: Qt.PointingHandCursor
+                            cursorShape: Qt.ArrowCursor
                         }
 
                         onClicked: banner.stageClicked(marker.stageNumber)
@@ -303,8 +307,10 @@ Item {
 
                             Rectangle {
                                 id: circle
-                                Layout.preferredWidth: 16
-                                Layout.preferredHeight: 16
+                                readonly property int diameter: Math.max(Tokens.glyphSm,
+                                                                         Math.round(Tokens.textCaption * 1.5))
+                                Layout.preferredWidth: circle.diameter
+                                Layout.preferredHeight: circle.diameter
                                 Layout.alignment: Qt.AlignVCenter
                                 radius: width / 2
                                 color: marker.current ? Theme.primary
@@ -316,7 +322,7 @@ Item {
                                 Text {
                                     anchors.centerIn: parent
                                     text: marker.completed ? "✓" : String(marker.stageNumber)
-                                    font.pixelSize: Tokens.textChip
+                                    font.pixelSize: Tokens.textCaption
                                     font.weight: marker.current ? Font.Bold : Font.Normal
                                     color: marker.current ? Theme.onPrimary
                                          : marker.completed ? Theme.primary
@@ -329,7 +335,7 @@ Item {
                                 text: marker.modelData
                                 elide: Text.ElideRight
                                 font.family: Tokens.monoFamily
-                                font.pixelSize: Tokens.textChip
+                                font.pixelSize: Tokens.textCaption
                                 font.letterSpacing: Tokens.sectionLetterSpacing
                                 font.capitalization: Font.AllUppercase
                                 color: marker.current ? Theme.primary

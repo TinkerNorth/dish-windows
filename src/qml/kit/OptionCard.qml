@@ -6,7 +6,7 @@
 // ←/→ move AND select among sibling cards.
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import QtQuick.Layouts
 import Dish.Chrome
 
@@ -18,6 +18,10 @@ AbstractButton {
     property string body: ""
     property string badgeText: ""
     property int badgeTone: CapabilityChip.Ok
+    property bool showRadio: true
+    property string dotToken: ""
+    property string metaText: ""
+    property color idleFill: "transparent"
 
     focusPolicy: Qt.StrongFocus
     hoverEnabled: true
@@ -38,7 +42,7 @@ AbstractButton {
     Keys.onLeftPressed: control.stepSelection(false)
     Keys.onRightPressed: control.stepSelection(true)
 
-    HoverHandler { cursorShape: Qt.PointingHandCursor }
+    HoverHandler { cursorShape: Qt.ArrowCursor }
 
     // Clamped at both ends; the sibling test is structural (same parent,
     // exposes `selected`) so it never escapes the group into the footer.
@@ -72,11 +76,11 @@ AbstractButton {
                         : Theme.primaryFill)
                      : (control.down ? Theme.primaryPress
                         : control.hovered ? Theme.primaryHover
-                        : "transparent")
-            border.width: 1
+                        : control.idleFill)
+            border.width: control.selected ? 1.5 : 1
             border.color: !control.enabled ? Theme.disabledFg
                         : control.selected ? Theme.primary
-                        : Theme.outline
+                        : Theme.outlineStrong
 
             Behavior on color {
                 enabled: !Tokens.reducedMotion
@@ -95,38 +99,67 @@ AbstractButton {
         }
     }
 
-    contentItem: ColumnLayout {
-        spacing: Tokens.s1
+    contentItem: RowLayout {
+        spacing: Tokens.s4
 
-        RowLayout {
-            spacing: Tokens.s4
-            Layout.fillWidth: true
-
-            Text {
-                text: control.title
-                color: !control.enabled ? Theme.disabledFg
-                     : control.selected ? Theme.primary : Theme.onSurface
-                font.pixelSize: Tokens.textSummary
-                font.weight: Font.DemiBold
-                elide: Text.ElideRight
-                Layout.fillWidth: true
-            }
-
-            CapabilityChip {
-                text: control.badgeText
-                tone: control.badgeTone
-                visible: control.badgeText.length > 0
-                Layout.alignment: Qt.AlignVCenter
-            }
+        RadioMark {
+            selected: control.selected
+            enabled: control.enabled
+            visible: control.showRadio
+            Layout.alignment: Qt.AlignTop
+            Layout.topMargin: Tokens.s1 / 2
         }
 
-        Text {
-            text: control.body
-            visible: control.body.length > 0
-            color: Theme.mutedStrong
-            font.pixelSize: Tokens.textMeta
-            wrapMode: Text.WordWrap
+        ColumnLayout {
+            spacing: Tokens.s1
             Layout.fillWidth: true
+
+            RowLayout {
+                spacing: Tokens.s3
+                Layout.fillWidth: true
+
+                StatusDot {
+                    token: control.dotToken
+                    visible: control.dotToken.length > 0
+                    Layout.alignment: Qt.AlignVCenter
+                }
+
+                Text {
+                    text: control.title
+                    color: !control.enabled ? Theme.disabledFg
+                         : control.selected ? Theme.primary : Theme.onSurface
+                    font.pixelSize: Tokens.textSummary
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideRight
+                    Layout.fillWidth: true
+                }
+
+                Text {
+                    text: control.metaText
+                    visible: control.metaText.length > 0
+                    color: Theme.mutedStrong
+                    font.family: Tokens.monoFamily
+                    font.pixelSize: Tokens.textMonoDetail
+                    elide: Text.ElideRight
+                    Layout.alignment: Qt.AlignVCenter
+                }
+
+                CapabilityChip {
+                    text: control.badgeText
+                    tone: control.badgeTone
+                    visible: control.badgeText.length > 0
+                    Layout.alignment: Qt.AlignVCenter
+                }
+            }
+
+            Text {
+                text: control.body
+                visible: control.body.length > 0
+                color: Theme.mutedStrong
+                font.pixelSize: Tokens.textDetail
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
         }
     }
 }

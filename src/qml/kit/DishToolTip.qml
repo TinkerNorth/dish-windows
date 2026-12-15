@@ -8,7 +8,7 @@
 // import, so it logs "Component is not ready" and no tip appears.
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import Dish.Chrome
 
 ToolTip {

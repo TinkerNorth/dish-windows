@@ -20,9 +20,13 @@
 #include <QString>
 
 #include <array>
+#include <atomic>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
+#include <string>
+#include <unordered_map>
 #include <vector>
 
 class QTimer;
@@ -73,6 +77,11 @@ class WifiConnectionManager : public QObject {
     ~WifiConnectionManager() override;
 
     bool isScanning() const { return scanning_; }
+    QString deviceName() const { return deviceName_; }
+    void setDeviceName(const QString& name) {
+        const QString trimmed = name.trimmed();
+        if (!trimmed.isEmpty()) { deviceName_ = trimmed; }
+    }
     QList<models::DiscoveredServer> discoveredServers() const { return discovered_; }
     const QHash<QString, WifiConnection*>& connections() const { return connections_; }
     WifiConnection* get(const QString& id) const { return connections_.value(id, nullptr); }
@@ -81,6 +90,27 @@ class WifiConnectionManager : public QObject {
     bool isPairingInFlight(const QString& id) const { return pairingInFlight_.contains(id); }
 
     void startDiscovery();
+    void cancelDiscovery();
+
+    // Resolves a server across live discovery, in-memory connections, remembered
+    // hosts, and the last-seen cache so an already-open PairingDialog never
+    // silently drops an action during transient discovery misses.
+    std::optional<models::DiscoveredServer> resolveServerTarget(const QString& id) const;
+
+    struct CustomSatelliteResult {
+        bool ok = false;
+        bool needsPairing = false;
+        QString serverId;
+        QString serverLabel;
+        QString errorMessage;
+    };
+    using CustomConnectCb = std::function<void(const CustomSatelliteResult&)>;
+    // Parses `host[:port]`, resolves hostnames asynchronously off the GUI thread,
+    // enforces private IPv4 validation post-resolution, and probes reachability before
+    // keeping an unremembered entry or closing the caller's dialog.
+    void connectCustomAddress(const QString& address, const QString& name, CustomConnectCb cb);
+    void cancelCustomConnect();
+
     void connectTo(const models::DiscoveredServer& server,
                    ConnectIntent intent = ConnectIntent::UserInitiated);
     void pairWithPin(const models::DiscoveredServer& server, const QString& pin);
@@ -98,11 +128,11 @@ class WifiConnectionManager : public QObject {
     void armReverseAttempt(const models::DiscoveredServer& server);
     bool reverseAttemptIsCurrent(const models::DiscoveredServer& server, const QString& pin) const;
     void startReversePoll();
-    void applyReverseOutcome(const models::DiscoveredServer& server,
+    void applyReverseOutcome(const models::DiscoveredServer& server, int offered,
                              const models::PairResponse& pair, bool pinMismatch);
     // `sentOn` is the connection the POST went out on.
     void onReversePairReply(const QString& id, const QPointer<WifiConnection>& sentOn,
-                            const models::DiscoveredServer& server, const QString& pin,
+                            const models::DiscoveredServer& server, const QString& pin, int offered,
                             const models::PairResponse& pair, bool pinMismatch);
     void cancelReversePairing();
 
@@ -167,10 +197,11 @@ class WifiConnectionManager : public QObject {
     // Closes the local side and releases the session, without the user's hold.
     void closeSession(const QString& id);
     void onVersionRejected(WifiConnection* conn, const models::DiscoveredServer& server,
-                           ConnectIntent intent, const models::SessionResponse& resp);
-    // True when a 409's range lowered this connection's offer and the caller may send again; false
-    // when the attempt is over and a user's attempt has been told which end must update.
-    bool lowerOfferOrFail(WifiConnection* conn, ConnectIntent intent, int supported,
+                           ConnectIntent intent, int offered, const models::SessionResponse& resp);
+    // True when a 409's range is strictly lower than `offered` (the version THIS request sent)
+    // and the caller may send again; false when the attempt is over and a user's attempt has
+    // been told which end must update.
+    bool lowerOfferOrFail(WifiConnection* conn, ConnectIntent intent, int offered, int supported,
                           int supportedMin);
     void onDiscoveryFinished(const QList<models::DiscoveredServer>& found);
     WifiConnection* ensureConnection(const models::DiscoveredServer& server);
@@ -186,9 +217,9 @@ class WifiConnectionManager : public QObject {
     // `sentOn` is the connection the request went out on.
     void onConnectPairReply(const QString& id, const QPointer<WifiConnection>& sentOn,
                             const models::DiscoveredServer& server, ConnectIntent intent,
-                            const PairingOutcome::Arm& outcome);
+                            int offered, const PairingOutcome::Arm& outcome);
     void onPinPairReply(const QString& id, const QPointer<WifiConnection>& sentOn,
-                        const models::DiscoveredServer& server, const QString& pin,
+                        const models::DiscoveredServer& server, const QString& pin, int offered,
                         const PairingOutcome::Arm& outcome);
     // What a reply for `id` may act on: the connection its request went out on, while that is still
     // the one filed under the id. A Forget in between leaves none, and a Forget and a fresh pair
@@ -226,7 +257,7 @@ class WifiConnectionManager : public QObject {
     // handed back, and a usable one starts the session and then converges the slot changes that
     // raced the round trip. `sent` is what the PUT was sent with.
     void onSessionReply(const QString& id, const QPointer<WifiConnection>& sentOn,
-                        const models::DiscoveredServer& server, ConnectIntent intent,
+                        const models::DiscoveredServer& server, ConnectIntent intent, int offered,
                         const Credentials& sent,
                         const std::vector<reducer::DesiredSlot>& sentDescriptors,
                         const models::SessionResponse& resp, bool pinMismatch);
@@ -236,7 +267,7 @@ class WifiConnectionManager : public QObject {
     void handBackLateGrant(const models::DiscoveredServer& server,
                            const models::SessionResponse& resp, const QString& proof);
     void onSessionRefused(WifiConnection* conn, const models::DiscoveredServer& server,
-                          ConnectIntent intent, reducer::RestVerdict verdict,
+                          ConnectIntent intent, int offered, reducer::RestVerdict verdict,
                           const models::SessionResponse& resp);
     // `connectionId` rides beside `resp` because onSessionReply is where its presence is checked.
     void startSession(WifiConnection* conn, const models::DiscoveredServer& server,
@@ -291,8 +322,15 @@ class WifiConnectionManager : public QObject {
     QObject* retryScopeFor(const QString& id);
     void cancelPendingRetries(const QString& id);
 
-    void emitErrorIfUserInitiated(ConnectIntent intent, const QString& message);
+    void emitErrorIfUserInitiated(ConnectIntent intent, const QString& message,
+                                  const QString& serverId = QString());
     void markStale(const QString& id);
+    void probeCustomResolvedSatellite(std::uint64_t gen, const QString& resolvedIp,
+                                      const QString& displayHost, int port,
+                                      const QString& trimmedName, CustomConnectCb cb);
+    bool settleCustomSuccess(const QString& id, bool needsPairing);
+    bool consumeCustomError(const QString& id, const QString& message);
+    void dropTemporaryCustomConnection(const QString& id);
 
     // One pairStatus round-trip, fed with the elapsed clock through
     // reducer::nextReversePairingAction to decide re-arm / open / abort.
@@ -324,7 +362,20 @@ class WifiConnectionManager : public QObject {
     // same id, which a reply from before the Forget must not reach.
     QHash<QString, WifiConnection*> connections_;
     QList<models::DiscoveredServer> discovered_;
+    std::unordered_map<std::string, int> discoveredMisses_;
+    QHash<QString, models::DiscoveredServer> lastSeenDiscovered_;
     bool scanning_ = false;
+    std::shared_ptr<std::atomic<bool>> activeScanCancel_;
+    std::uint64_t scanGeneration_ = 0;
+
+    struct PendingCustomProbe {
+        std::uint64_t generation = 0;
+        models::DiscoveredServer server;
+        bool wasAlreadyKnown = false;
+        CustomConnectCb callback;
+    };
+    std::optional<PendingCustomProbe> pendingCustomProbe_;
+    std::uint64_t customProbeGen_ = 0;
     QSet<QString> pairingInFlight_;
     // Drives the backoff. Reset on a successful session or any user action.
     QHash<QString, int> retryAttempts_;

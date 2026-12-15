@@ -6,7 +6,7 @@
 // wraps, and the field starts at three lines and grows with what is written.
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import Dish.Chrome
 
 TextArea {

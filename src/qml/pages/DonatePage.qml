@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// Support Dish — a rail destination (hero column plus the three donation rails).
+// Support Dish — pushed from Settings › About (hero column plus the three donation rails).
 //
 // Pulse pink (Theme.pulse / pulseFill / pulseEdge) is the ONE hue Dish uses
-// beyond cyan and is scoped to THIS surface and the rail heart — nowhere else.
+// beyond cyan and is scoped to THIS surface — nowhere else.
 
 // Bound: the rail delegates reference the outer `donatePage` id.
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import QtQuick.Layouts
 import "../kit" as Kit
 import Dish.Chrome
@@ -25,8 +25,6 @@ Kit.Page {
     readonly property string urlSponsors: App.donateSponsorsUrl
     readonly property string urlKofi: App.donateKofiUrl
     readonly property string urlBmac: App.donateBmacUrl
-
-    readonly property int heroWidth: 330
 
     readonly property var rails: [
         {
@@ -65,18 +63,13 @@ Kit.Page {
         }
     }
 
-    GridLayout {
-        width: parent ? parent.width : implicitWidth
-        // The hero column is FIXED width, so two columns only fit once the rail
-        // column still keeps a readable measure.
-        columns: donatePage.width < Tokens.stackBreakpoint ? 1 : 2
-        columnSpacing: Tokens.s10
-        rowSpacing: Tokens.s10
+    ColumnLayout {
+        id: donateBody
+        width: Math.min(Tokens.contentMaxReading, parent ? parent.width : Tokens.contentMaxReading)
+        spacing: Tokens.s10
 
         ColumnLayout {
-            Layout.preferredWidth: donatePage.heroWidth
-            Layout.fillWidth: donatePage.width < Tokens.stackBreakpoint
-            Layout.alignment: Qt.AlignTop
+            Layout.fillWidth: true
             spacing: Tokens.s5
 
             Rectangle {
@@ -126,8 +119,9 @@ Kit.Page {
                 id: sponsorCta
 
                 Layout.topMargin: Tokens.s3
-                implicitHeight: Tokens.glyphLg + Tokens.s3
-                implicitWidth: ctaRow.implicitWidth + Tokens.s11
+                Layout.maximumWidth: donateBody.width
+                implicitHeight: Math.max(Tokens.glyphLg + Tokens.s3, ctaRow.implicitHeight + Tokens.s4)
+                implicitWidth: Math.min(ctaRow.implicitWidth + Tokens.s11, donateBody.width)
                 hoverEnabled: true
                 focusPolicy: Qt.StrongFocus
                 opacity: enabled ? 1.0 : Tokens.disabledOpacity
@@ -179,7 +173,7 @@ Kit.Page {
                 Layout.fillWidth: true
                 text: qsTr("Recommended — lowest fees, matched by GitHub where eligible.")
                 color: Theme.muted
-                font.pixelSize: Tokens.textChip
+                font.pixelSize: Tokens.textCaption
                 wrapMode: Text.WordWrap
             }
 
@@ -188,7 +182,7 @@ Kit.Page {
                 Layout.topMargin: Tokens.s8
                 text: qsTr("Thank you. Every dollar, every star, every shared link. — Emir")
                 color: Theme.muted
-                font.pixelSize: Tokens.textMeta
+                font.pixelSize: Tokens.textDetail
                 wrapMode: Text.WordWrap
             }
         }
@@ -215,10 +209,10 @@ Kit.Page {
                         onClicked: donatePage.openUrl(rail.modelData.url)
                     }
 
-                    RowLayout {
+                    Flow {
                         Layout.fillWidth: true
                         Layout.leftMargin: Tokens.s6
-                        spacing: Tokens.s9
+                        spacing: Tokens.s8
 
                         Kit.Eyebrow {
                             visible: rail.modelData.recommended === true
@@ -231,7 +225,7 @@ Kit.Page {
                             Label {
                                 text: rail.modelData.cadence
                                 color: Theme.onSurface
-                                font.pixelSize: Tokens.textMeta
+                                font.pixelSize: Tokens.textDetail
                             }
                         }
                         ColumnLayout {
@@ -240,10 +234,9 @@ Kit.Page {
                             Label {
                                 text: rail.modelData.currencies
                                 color: Theme.onSurface
-                                font.pixelSize: Tokens.textMeta
+                                font.pixelSize: Tokens.textDetail
                             }
                         }
-                        Item { Layout.fillWidth: true }
                     }
                 }
             }
@@ -275,7 +268,7 @@ Kit.Page {
                                  + "listings and policy upkeep. <b>Time</b> — honest answer: most "
                                  + "of it.")
                         color: Theme.muted
-                        font.pixelSize: Tokens.textMeta
+                        font.pixelSize: Tokens.textDetail
                         lineHeight: 1.4
                         wrapMode: Text.WordWrap
                     }

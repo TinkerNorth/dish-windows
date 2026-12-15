@@ -2,18 +2,15 @@
 // Copyright (C) 2026 Dish contributors.
 //
 // Advice attached to the step the user is on; ErrorBanner is for something that
-// failed and can be retried.
-//
-// The default property is redirected to the trailing action row, so everything
-// declared here goes through an explicit property (`background` /
-// `contentItem`) — a bare child would re-parent into that row, inside itself.
+// failed and can be retried. Backed by Dish.Kit.Face.ControlFace with band:true
+// so Windows Contrast Themes draw the 2 px WindowText edge (D-46).
 
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Dish.Chrome
+import Dish.Kit.Face as Face
 
-Control {
+Face.ControlFace {
     id: callout
 
     enum Tone { Info, Warning, Error }
@@ -28,6 +25,14 @@ Control {
                                      : callout.tone === Callout.Error ? Theme.error
                                      : Theme.primary
 
+    cornerRadius: Tokens.radiusButton
+    fillColor: callout.tone === Callout.Warning ? Theme.warningFill
+             : callout.tone === Callout.Error ? Theme.errorFill
+             : Theme.primaryFill
+    borderColor: Theme.contrastThemeActive ? Theme.onSurface : Theme.alpha(callout.toneColor, 0.25)
+    band: true
+    contrastThemeActive: Theme.contrastThemeActive
+
     topPadding: Tokens.s5
     bottomPadding: Tokens.s5
     leftPadding: Tokens.s6
@@ -36,39 +41,37 @@ Control {
     Accessible.role: Accessible.StaticText
     Accessible.name: callout.text
 
-    background: Rectangle {
-        radius: Tokens.radiusButton
-        color: callout.tone === Callout.Warning ? Theme.warningFill
-             : callout.tone === Callout.Error ? Theme.errorFill
-             : Theme.primaryFill
-    }
+    contentItem: ColumnLayout {
+        spacing: Tokens.s3
 
-    contentItem: RowLayout {
-        spacing: Tokens.s5
-
-        BrandGlyph {
-            glyph: callout.glyph
-            visible: callout.glyph.length > 0
-            Layout.preferredWidth: Tokens.glyphSm
-            Layout.preferredHeight: Tokens.glyphSm
-            Layout.alignment: Qt.AlignTop
-        }
-
-        Text {
-            text: callout.text
-            color: callout.toneColor
-            font.pixelSize: Tokens.textMeta
-            lineHeight: 1.5
-            wrapMode: Text.WordWrap
+        RowLayout {
             Layout.fillWidth: true
-            Layout.alignment: Qt.AlignVCenter
+            spacing: Tokens.s5
+
+            BrandGlyph {
+                glyph: callout.glyph
+                visible: callout.glyph.length > 0
+                Layout.preferredWidth: Tokens.glyphSm
+                Layout.preferredHeight: Tokens.glyphSm
+                Layout.alignment: Qt.AlignTop
+            }
+
+            Text {
+                text: callout.text
+                color: Theme.contrastThemeActive ? Theme.onSurface : callout.toneColor
+                font.pixelSize: Tokens.textDetail
+                lineHeight: 1.5
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+                Layout.alignment: Qt.AlignVCenter
+            }
         }
 
-        Row {
+        Flow {
             id: actionRow
+            Layout.fillWidth: true
             spacing: Tokens.s4
-            visible: actionRow.implicitWidth > 0
-            Layout.alignment: Qt.AlignVCenter
+            visible: actionRow.implicitHeight > 0
         }
     }
 }
