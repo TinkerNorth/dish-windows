@@ -2743,10 +2743,15 @@ void AppViewModel::applyBinding(const QString& slotId, const QString& connection
 
     applyRollback_ = ApplyRollback{};
     applyRollback_.priorSlotId = resolved;
-    applyRollback_.priorBoundConnectionId = model_->hub()->bindings().value(resolved);
-    const QString existingOnTarget = model_->hub()->boundSlotFor(connectionId);
-    if (!existingOnTarget.isEmpty() && existingOnTarget != resolved) {
-        applyRollback_.displacedSlotId = existingOnTarget;
+    const auto priorBindings = model_->hub()->bindings();
+    applyRollback_.priorBoundConnectionId = priorBindings.value(resolved);
+    if (!connectionId.isEmpty()) {
+        for (auto it = priorBindings.cbegin(); it != priorBindings.cend(); ++it) {
+            if (it.value() == connectionId && it.key() != resolved) {
+                applyRollback_.displacedSlotId = it.key();
+                break;
+            }
+        }
     }
     applyRollback_.priorTypeOnInitialSlot =
         model_->typeStore()->typeFor(connectionId.toStdString(), resolved.toStdString());

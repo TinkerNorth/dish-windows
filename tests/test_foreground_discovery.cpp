@@ -360,6 +360,8 @@ TEST_CASE("D-84 flows, Fluent buttons, Home zero-duplication, and Connections IA
     CHECK(appVmCpp.find("row.phaseToken == QLatin1String(\"launching\")") != std::string::npos);
     CHECK(appVmCpp.find("normalizedMoonlightLinkState(isLive, row)") != std::string::npos);
     CHECK(appVmCpp.find("AppViewModel::slotPathPhase") != std::string::npos);
+    CHECK(appVmCpp.find("boundSlotFor(") == std::string::npos);
+    CHECK(appVmCpp.find("priorBindings") != std::string::npos);
 
     const std::string appVmH = readText(root / "src/qml/AppViewModel.h");
     CHECK(appVmH.find("Q_INVOKABLE QString slotPathPhase(const QString& slotId) const;") !=
