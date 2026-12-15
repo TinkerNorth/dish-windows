@@ -20,6 +20,9 @@ Item {
 
     required property var window
     property bool railAutoCollapsed: false
+    readonly property bool inactiveDimmed:
+        Boolean(bar.window) && !bar.window.active && !Theme.contrastThemeActive
+    readonly property color inkColor: bar.inactiveDimmed ? Theme.muted : Theme.onSurface
 
     // Rects are window-local logical px; C++ scales by DPR. The hamburger,
     // minimize and close rects are CLIENT CARVE-OUTS: without them the whole
@@ -101,7 +104,7 @@ Item {
                 onPaint: {
                     var ctx = getContext("2d");
                     ctx.reset();
-                    ctx.strokeStyle = String(Theme.onSurface);
+                    ctx.strokeStyle = String(bar.inkColor);
                     ctx.lineWidth = 1.6;
                     ctx.lineCap = "round";
                     var cx = width / 2, cy = height / 2;
@@ -111,10 +114,14 @@ Item {
                     ctx.moveTo(cx - 5.5, cy + 4); ctx.lineTo(cx + 5.5, cy + 4);
                     ctx.stroke();
                 }
-                // Repaint when the palette flips (Canvas doesn't rebind colors).
+                // Repaint when the palette or active focus flips (Canvas doesn't rebind colors).
                 Connections {
                     target: Theme
                     function onPaletteChanged() { hamburgerCanvas.requestPaint(); }
+                }
+                Connections {
+                    target: bar
+                    function onInactiveDimmedChanged() { hamburgerCanvas.requestPaint(); }
                 }
             }
 
@@ -138,11 +145,12 @@ Item {
             Kit.AppMark {
                 width: Tokens.glyphSm
                 height: Tokens.glyphSm
+                opacity: bar.inactiveDimmed ? 0.65 : 1.0
                 anchors.verticalCenter: parent.verticalCenter
             }
             Label {
                 text: qsTr("Dish")
-                color: Theme.onSurface
+                color: bar.inkColor
                 font.pixelSize: Tokens.textSummary
                 font.weight: Font.DemiBold
                 elide: Text.ElideRight
@@ -167,7 +175,7 @@ Item {
             // (it is non-client, see below), but the fill has to be ONE
             // expression or the three buttons would light differently.
             property bool nativeHovered: false
-            readonly property color glyphColor: Theme.onSurface
+            readonly property color glyphColor: bar.inkColor
             background: Rectangle {
                 color: (cb.hovered || cb.nativeHovered) ? cb.hoverColor : "transparent"
             }
@@ -189,6 +197,8 @@ Item {
 
         CaptionButton {
             id: minimizeButton
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Minimize")
             contentItem: Canvas {
                 id: minimizeCanvas
                 onPaint: {
@@ -205,6 +215,16 @@ Item {
                     target: Theme
                     function onPaletteChanged() { minimizeCanvas.requestPaint(); }
                 }
+                Connections {
+                    target: bar
+                    function onInactiveDimmedChanged() { minimizeCanvas.requestPaint(); }
+                }
+            }
+            Kit.DishToolTip {
+                visible: minimizeButton.hovered
+                delay: 500
+                text: qsTr("Minimize")
+                y: minimizeButton.height + Tokens.s2
             }
             onClicked: bar.window.showMinimized()
         }
@@ -224,6 +244,9 @@ Item {
             // signal the click landed. Canvas doesn't rebind: repaint on flip.
             readonly property bool zoomed: bar.window.visibility === Window.Maximized
             onZoomedChanged: maximizeCanvas.requestPaint()
+
+            Accessible.role: Accessible.Button
+            Accessible.name: maximizeButton.zoomed ? qsTr("Restore") : qsTr("Maximize")
 
             contentItem: Canvas {
                 id: maximizeCanvas
@@ -249,6 +272,16 @@ Item {
                     target: Theme
                     function onPaletteChanged() { maximizeCanvas.requestPaint(); }
                 }
+                Connections {
+                    target: bar
+                    function onInactiveDimmedChanged() { maximizeCanvas.requestPaint(); }
+                }
+            }
+            Kit.DishToolTip {
+                visible: maximizeButton.hovered || maximizeButton.nativeHovered
+                delay: 500
+                text: maximizeButton.zoomed ? qsTr("Restore") : qsTr("Maximize")
+                y: maximizeButton.height + Tokens.s2
             }
             // The real press runs in C++: FramelessWindowChrome takes the
             // WM_NCLBUTTONDOWN/UP pair and posts SC_MAXIMIZE / SC_RESTORE
@@ -261,6 +294,8 @@ Item {
         CaptionButton {
             id: closeButton
             hoverColor: Theme.error
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Close")
             contentItem: Canvas {
                 id: closeCanvas
                 onPaint: {
@@ -282,9 +317,19 @@ Item {
                     function onPaletteChanged() { closeCanvas.requestPaint(); }
                 }
                 Connections {
+                    target: bar
+                    function onInactiveDimmedChanged() { closeCanvas.requestPaint(); }
+                }
+                Connections {
                     target: closeButton
                     function onHoveredChanged() { closeCanvas.requestPaint(); }
                 }
+            }
+            Kit.DishToolTip {
+                visible: closeButton.hovered
+                delay: 500
+                text: qsTr("Close")
+                y: closeButton.height + Tokens.s2
             }
             onClicked: bar.window.close()
         }

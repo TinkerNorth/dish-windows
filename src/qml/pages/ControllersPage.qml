@@ -35,6 +35,58 @@ Kit.Page {
     // At or under this charge the battery chip turns amber.
     readonly property int batteryLowLevel: 20
 
+    // Pending target for D-71 live-unbind confirmation from a card context menu.
+    property string pendingUnbindSlotId: ""
+    property string pendingUnbindPadName: ""
+    property string pendingUnbindHostLabel: ""
+
+    function controllerContextMenu(row) {
+        const raw = App.controllerContextMenuItems(
+            row.bound, row.bindable, row.registering, row.micArmed, row.micMuted,
+            row.pathSupported, row.desiredPath === "direct", row.claimInProgress);
+        const out = [];
+        for (let i = 0; i < raw.length; ++i) {
+            const id = String(raw[i].id || "");
+            let label = "";
+            if (id === "open") label = qsTr("Open");
+            else if (id === "bind") label = qsTr("Bind…");
+            else if (id === "configure") label = qsTr("Configure");
+            else if (id === "muteMic") label = qsTr("Mute microphone");
+            else if (id === "unmuteMic") label = qsTr("Unmute microphone");
+            else if (id === "useDirect") label = qsTr("Use Direct input");
+            else if (id === "useStandard") label = qsTr("Use Standard input");
+            else if (id === "unbind") label = qsTr("Unbind");
+            if (label.length > 0) {
+                out.push({ id: id, label: label, group: Number(raw[i].group || 0),
+                           destructive: Boolean(raw[i].destructive) });
+            }
+        }
+        return out;
+    }
+
+    function runControllerContextAction(row, actionId) {
+        if (actionId === "open") {
+            page.openControllerDetail(row.slotId, row.name);
+        } else if (actionId === "bind" || actionId === "configure") {
+            page.openBindingEditor(row.slotId);
+        } else if (actionId === "muteMic" || actionId === "unmuteMic") {
+            App.toggleSlotMicMute(row.slotId);
+        } else if (actionId === "useDirect") {
+            App.setSlotPath(row.slotId, "direct");
+        } else if (actionId === "useStandard") {
+            App.setSlotPath(row.slotId, "standard");
+        } else if (actionId === "unbind") {
+            if (row.live) {
+                page.pendingUnbindSlotId = row.slotId;
+                page.pendingUnbindPadName = row.name;
+                page.pendingUnbindHostLabel = row.boundLabel;
+                unbindConfirm.open();
+            } else {
+                App.unbindSlot(row.slotId);
+            }
+        }
+    }
+
     // LiveStat owns the one rate formatter in the app; the composed meta line
     // borrows this instance for it.
     Kit.LiveStat { id: rateFormat; visible: false }
@@ -107,59 +159,109 @@ Kit.Page {
             Kit.LiveStat { text: qsTr("%n connected", "", App.slotCount) }
         }
 
-        // Content-sized and inert: the page's single scroller owns all overflow.
-        ListView {
+        // Single-Tab-stop roving card grid (D-65), full width per controller card.
+        Kit.CardGrid {
             id: slotList
             Layout.fillWidth: true
-            Layout.preferredHeight: contentHeight
-            interactive: false
             spacing: Tokens.s5
-            model: App.slotModel
 
-            delegate: Kit.Card {
-                id: card
-                width: ListView.view ? ListView.view.width : implicitWidth
+            Repeater {
+                model: App.slotModel
 
-                required property string slotId
-                required property string name
-                required property bool bound
-                required property string boundLabel
-                required property bool registering
-                required property bool live
-                required property string dotColor
-                required property bool bluetooth
-                required property bool remappable
-                required property bool hasMotion
-                required property bool hasTouchpad
-                required property bool hasLightbar
-                required property int batteryLevel
-                required property int batteryStatus
-                required property bool batteryKnown
-                required property int gamepadHz
-                required property bool gamepadHzLive
-                required property bool gamepadHzShown
-                required property int motionHz
-                required property bool motionHzShown
-                required property int pollHz
-                required property bool pollHzShown
-                required property string pathPhase
-                required property string desiredPath
-                required property bool pathSupported
-                required property bool claimInProgress
-                required property string directFailure
-                required property bool waitingForController
-                required property bool bindable
-                required property bool micArmed
-                required property bool micMuted
+                delegate: Kit.Card {
+                    id: card
+                    width: slotList.width > 0 ? slotList.width : bodyColumn.width
 
-                readonly property string pathNote:
-                    pathSupported ? page.pathNoteText(pathPhase, directFailure,
-                                                      waitingForController) : ""
+                    required property string slotId
+                    required property string name
+                    required property bool bound
+                    required property string boundLabel
+                    required property bool registering
+                    required property bool live
+                    required property string dotColor
+                    required property bool bluetooth
+                    required property bool remappable
+                    required property bool hasMotion
+                    required property bool hasTouchpad
+                    required property bool hasLightbar
+                    required property int batteryLevel
+                    required property int batteryStatus
+                    required property bool batteryKnown
+                    required property int gamepadHz
+                    required property bool gamepadHzLive
+                    required property bool gamepadHzShown
+                    required property int motionHz
+                    required property bool motionHzShown
+                    required property int pollHz
+                    required property bool pollHzShown
+                    required property string pathPhase
+                    required property string desiredPath
+                    required property bool pathSupported
+                    required property bool claimInProgress
+                    required property string directFailure
+                    required property bool waitingForController
+                    required property bool bindable
+                    required property bool micArmed
+                    required property bool micMuted
 
-                Accessible.role: Accessible.ListItem
-                Accessible.name: card.bound
-                                 ? qsTr("%1, bound to %2").arg(card.name).arg(card.boundLabel)
-                                 : qsTr("%1, not bound").arg(card.name)
+                    readonly property string pathNote:
+                        pathSupported ? page.pathNoteText(pathPhase, directFailure,
+                                                          waitingForController) : ""
+
+                    focusPolicy: Qt.StrongFocus
+                    hoverEnabled: true
+                    showFocusRing: card.visualFocus
+                    fillColor: cardLeftTap.pressed ? Qt.tint(Theme.surface, Theme.pressWash)
+                             : cardHover.hovered ? Qt.tint(Theme.surface, Theme.hoverWash)
+                             : Theme.surface
+                    borderColor: cardHover.hovered ? Theme.outlineStrong : Theme.outline
+
+                    Accessible.role: Accessible.ListItem
+                    Accessible.name: card.bound
+                                     ? qsTr("%1, bound to %2").arg(card.name).arg(card.boundLabel)
+                                     : qsTr("%1, not bound").arg(card.name)
+
+                    Keys.onReturnPressed: page.openControllerDetail(card.slotId, card.name)
+                    Keys.onEnterPressed: page.openControllerDetail(card.slotId, card.name)
+                    Keys.onSpacePressed: page.openControllerDetail(card.slotId, card.name)
+                    Keys.onPressed: function (event) {
+                        if (event.key === Qt.Key_Menu
+                                || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
+                            cardMenu.popup(Tokens.s6, card.height - Tokens.s6);
+                            event.accepted = true;
+                        }
+                    }
+
+                    HoverHandler {
+                        id: cardHover
+                        cursorShape: Qt.ArrowCursor
+                    }
+
+                    Item {
+                        anchors.fill: parent
+                        z: -1
+
+                        TapHandler {
+                            id: cardLeftTap
+                            acceptedButtons: Qt.LeftButton
+                            onTapped: page.openControllerDetail(card.slotId, card.name)
+                        }
+
+                        TapHandler {
+                            acceptedButtons: Qt.RightButton
+                            onTapped: function (eventPoint) {
+                                cardMenu.popup(eventPoint.position.x, eventPoint.position.y);
+                            }
+                        }
+                    }
+
+                    Kit.DishContextMenu {
+                        id: cardMenu
+                        items: page.controllerContextMenu(card)
+                        onActionTriggered: function (actionId) {
+                            page.runControllerContextAction(card, actionId);
+                        }
+                    }
 
                 // A Qt layout skips hidden items AND their spacing, so the
                 // registering variant really replaces the card rather than
@@ -333,11 +435,6 @@ Kit.Page {
                             spacing: Tokens.s4
 
                             Kit.DishButton {
-                                text: qsTr("Open")
-                                variant: Kit.DishButton.Outline
-                                onClicked: page.openControllerDetail(card.slotId, card.name)
-                            }
-                            Kit.DishButton {
                                 text: qsTr("Dead zones…")
                                 variant: Kit.DishButton.Outline
                                 onClicked: page.openDeadzones()
@@ -413,7 +510,24 @@ Kit.Page {
                         }
                     }
                 }
+                }
             }
+        }
+    }
+
+    Kit.ConfirmDialog {
+        id: unbindConfirm
+        eyebrow: qsTr("Unbind")
+        heading: qsTr("Unbind %1 while streaming?").arg(page.pendingUnbindPadName)
+        bodyText: qsTr("The controller will stop sending input to %1 immediately.")
+            .arg(page.pendingUnbindHostLabel.length > 0 ? page.pendingUnbindHostLabel : qsTr("this PC"))
+        acceptText: qsTr("Unbind")
+        rejectText: qsTr("Cancel")
+        destructiveAccept: true
+        onAccepted: {
+            unbindConfirm.close();
+            if (page.pendingUnbindSlotId.length > 0)
+                App.unbindSlot(page.pendingUnbindSlotId);
         }
     }
 

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// Dish.Kit.Face — Fluent two-part keyboard focus visual (D-26, D-46).
-// Shown on keyboard visualFocus only (never on mouse press). Under a Windows
-// Contrast Theme, renders the outer WindowText stroke and inner Window stroke
-// matching WinUI 3's FocusVisualPrimary/Secondary pair.
+// Dish.Kit.Face — Fluent 2 two-part keyboard focus visual (D-26, D-46).
+// Shown on keyboard visualFocus only (never on mouse press). Renders the
+// outer 2 px on-surface stroke (3 px out) and inner 1 px surface separator
+// (1 px out) across Dark, Light, and Windows Contrast Themes alike.
 
 import QtQuick
 import QtQuick.Controls.FluentWinUI3 as Fluent
@@ -15,8 +15,8 @@ Item {
     property bool active: false
     property int cornerRadius: 4
     property bool contrastThemeActive: false
-    property color ringColor: focusPalette.palette.accent
-    property color innerColor: focusPalette.palette.window
+    property color ringColor: focusPalette.palette.windowText
+    property color innerColor: focusPalette.palette.base
 
     Fluent.Control {
         id: focusPalette
@@ -27,24 +27,27 @@ Item {
 
     visible: focusFace.active
 
-    // Outer focus ring
+    // Outer 2 px high-contrast stroke, 3 px out from the control bounds.
     Rectangle {
         anchors.fill: parent
-        anchors.margins: -2
-        radius: focusFace.cornerRadius + 2
+        anchors.margins: -3
+        radius: focusFace.cornerRadius + 3
         color: "transparent"
         border.width: 2
-        border.color: focusFace.contrastThemeActive ? focusPalette.palette.windowText : focusFace.ringColor
+        border.color: focusFace.contrastThemeActive
+                      ? focusPalette.palette.windowText
+                      : focusFace.ringColor
     }
 
-    // Inner contrast separator (Fluent two-part visual under Contrast Themes)
+    // Inner 1 px surface separator between the outer stroke and the control.
     Rectangle {
         anchors.fill: parent
-        anchors.margins: 0
-        radius: focusFace.cornerRadius
-        visible: focusFace.contrastThemeActive
+        anchors.margins: -1
+        radius: focusFace.cornerRadius + 1
         color: "transparent"
         border.width: 1
-        border.color: focusFace.innerColor
+        border.color: focusFace.contrastThemeActive
+                      ? focusPalette.palette.window
+                      : focusFace.innerColor
     }
 }

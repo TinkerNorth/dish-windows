@@ -40,6 +40,11 @@ class BackgroundCoordinator : public QObject {
 
   signals:
     void showWindowRequested();
+    void stopStreamingRequested();
+    void toggleMicMuteRequested();
+    void scanForPcsRequested();
+    void openDiagnosticsRequested();
+    void openSettingsRequested();
     void quitRequested();
     void trayAvailabilityChanged(bool available);
 

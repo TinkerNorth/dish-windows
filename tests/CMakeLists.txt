@@ -293,6 +293,11 @@ set(DISH_TEST_SOURCES
     test_connection_snapshot_gateway.cpp
     test_translations.cpp
     # Dish 1.0 token parity, Protocol v5, D-83 discovery, and static architecture purity gates.
+    test_card_context_menu.cpp
+    test_dish_deep_link.cpp
+    test_single_instance_guard.cpp
+    test_taskbar_presentation.cpp
+    test_startup_registration.cpp
     test_foreground_discovery.cpp
     test_dish_tokens_parity.cpp
     test_protocol_v5.cpp

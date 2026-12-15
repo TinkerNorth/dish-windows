@@ -139,6 +139,10 @@
         <source>Set up (Ctrl+N)</source>
         <translation>Podesi (Ctrl+N)</translation>
     </message>
+    <message>
+        <source>Diagnostics</source>
+        <translation>Dijagnostika</translation>
+    </message>
 </context>
 <context>
     <name>ApplyOverlay</name>
@@ -712,6 +716,26 @@
         <source>Virtual controller driver unavailable</source>
         <translation>Drajver virtuelnog kontrolera nije dostupan</translation>
     </message>
+    <message>
+        <source>Remove %1 from Dish? You will need to pair again to reconnect.</source>
+        <translation>Ukloniti %1 iz Disha? Morat ćete se ponovo upariti za ponovno povezivanje.</translation>
+    </message>
+    <message>
+        <source>Remove %1 from Dish? This will unbind: %2.</source>
+        <translation>Ukloniti %1 iz Disha? Ovo će prekinuti povezivanje za: %2.</translation>
+    </message>
+    <message>
+        <source>Forget</source>
+        <translation>Zaboravi</translation>
+    </message>
+    <message>
+        <source>Forget PC</source>
+        <translation>Zaboravi računar</translation>
+    </message>
+    <message>
+        <source>Forget %1?</source>
+        <translation>Zaboraviti %1?</translation>
+    </message>
 </context>
 <context>
     <name>ContentDialog</name>
@@ -726,10 +750,6 @@
 </context>
 <context>
     <name>ControllerCard</name>
-    <message>
-        <source>Open</source>
-        <translation>Otvori</translation>
-    </message>
     <message>
         <source>%1 · %2</source>
         <translation>%1 · %2</translation>
@@ -1390,6 +1410,50 @@
     <message>
         <source>Add a controller</source>
         <translation>Dodaj kontroler</translation>
+    </message>
+    <message>
+        <source>Bind…</source>
+        <translation>Poveži…</translation>
+    </message>
+    <message>
+        <source>Configure</source>
+        <translation>Podesi</translation>
+    </message>
+    <message>
+        <source>Mute microphone</source>
+        <translation>Utišaj mikrofon</translation>
+    </message>
+    <message>
+        <source>Unmute microphone</source>
+        <translation>Uključi mikrofon</translation>
+    </message>
+    <message>
+        <source>Use Direct input</source>
+        <translation>Koristi Brzi ulaz</translation>
+    </message>
+    <message>
+        <source>Use Standard input</source>
+        <translation>Koristi Standardni ulaz</translation>
+    </message>
+    <message>
+        <source>Unbind</source>
+        <translation>Odveži</translation>
+    </message>
+    <message>
+        <source>Unbind %1 while streaming?</source>
+        <translation>Prekinuti povezivanje %1 tokom striminga?</translation>
+    </message>
+    <message>
+        <source>The controller will stop sending input to %1 immediately.</source>
+        <translation>Kontroler će odmah prestati slati ulaz na %1.</translation>
+    </message>
+    <message>
+        <source>this PC</source>
+        <translation>ovaj računar</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Otkaži</translation>
     </message>
 </context>
 <context>
@@ -2961,6 +3025,58 @@
         <source>Wired or Bluetooth.</source>
         <translation>Žičano ili Bluetooth.</translation>
     </message>
+    <message>
+        <source>Remove %1 from Dish? You will need to pair again to reconnect.</source>
+        <translation>Ukloniti %1 iz Disha? Morat ćete se ponovo upariti za ponovno povezivanje.</translation>
+    </message>
+    <message>
+        <source>Remove %1 from Dish? This will unbind: %2.</source>
+        <translation>Ukloniti %1 iz Disha? Ovo će prekinuti povezivanje za: %2.</translation>
+    </message>
+    <message>
+        <source>Mute microphone</source>
+        <translation>Utišaj mikrofon</translation>
+    </message>
+    <message>
+        <source>Unmute microphone</source>
+        <translation>Uključi mikrofon</translation>
+    </message>
+    <message>
+        <source>Use Direct input</source>
+        <translation>Koristi Brzi ulaz</translation>
+    </message>
+    <message>
+        <source>Use Standard input</source>
+        <translation>Koristi Standardni ulaz</translation>
+    </message>
+    <message>
+        <source>Unbind</source>
+        <translation>Odveži</translation>
+    </message>
+    <message>
+        <source>Forget</source>
+        <translation>Zaboravi</translation>
+    </message>
+    <message>
+        <source>Unbind %1 while streaming?</source>
+        <translation>Prekinuti povezivanje %1 tokom striminga?</translation>
+    </message>
+    <message>
+        <source>The controller will stop sending input to %1 immediately.</source>
+        <translation>Kontroler će odmah prestati slati ulaz na %1.</translation>
+    </message>
+    <message>
+        <source>this PC</source>
+        <translation>ovaj računar</translation>
+    </message>
+    <message>
+        <source>Forget PC</source>
+        <translation>Zaboravi računar</translation>
+    </message>
+    <message>
+        <source>Forget %1?</source>
+        <translation>Zaboraviti %1?</translation>
+    </message>
 </context>
 <context>
     <name>InputInspectorPage</name>
@@ -4088,6 +4204,42 @@
         <source>Cancel</source>
         <translation>Otkaži</translation>
     </message>
+    <message>
+        <source>Streaming to %1 will stop, and the display will no longer be kept awake.</source>
+        <translation>Striming prema %1 će stati, a ekran se više neće držati budnim.</translation>
+    </message>
+    <message>
+        <source>Streaming to %1 will stop, and the computer will no longer be kept awake.</source>
+        <translation>Striming prema %1 će stati, a računar se više neće držati budnim.</translation>
+    </message>
+    <message>
+        <source>Streaming to %1 will stop.</source>
+        <translation>Striming prema %1 će stati.</translation>
+    </message>
+    <message numerus="yes">
+        <source>Streaming to %n PCs will stop, and the display will no longer be kept awake.</source>
+        <translation>
+            <numerusform>Striming na %n računar će stati, a ekran se više neće držati budnim.</numerusform>
+            <numerusform>Striming na %n računara će stati, a ekran se više neće držati budnim.</numerusform>
+            <numerusform>Striming na %n računara će stati, a ekran se više neće držati budnim.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Streaming to %n PCs will stop, and the computer will no longer be kept awake.</source>
+        <translation>
+            <numerusform>Striming na %n računar će stati, a računar se više neće držati budnim.</numerusform>
+            <numerusform>Striming na %n računara će stati, a računar se više neće držati budnim.</numerusform>
+            <numerusform>Striming na %n računara će stati, a računar se više neće držati budnim.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Streaming to %n PCs will stop.</source>
+        <translation>
+            <numerusform>Striming na %n računar će stati.</numerusform>
+            <numerusform>Striming na %n računara će stati.</numerusform>
+            <numerusform>Striming na %n računara će stati.</numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>MoonlightPairDialog</name>
@@ -4235,10 +4387,6 @@
     <message>
         <source>Satellite</source>
         <translation>Satelit</translation>
-    </message>
-    <message>
-        <source>Open</source>
-        <translation>Otvori</translation>
     </message>
     <message>
         <source>%1 · %2</source>
@@ -4993,10 +5141,6 @@
         <translation>Otvori podešavanja</translation>
     </message>
     <message>
-        <source>Move focus between the rail and page</source>
-        <translation>Premjesti fokus između trake i stranice</translation>
-    </message>
-    <message>
         <source>Go back from a detail page</source>
         <translation>Vrati se sa stranice detalja</translation>
     </message>
@@ -5135,6 +5279,30 @@
     <message>
         <source>About and Support Dish</source>
         <translation>O aplikaciji i Podržite Dish</translation>
+    </message>
+    <message>
+        <source>Scan for PCs</source>
+        <translation>Potraži računare</translation>
+    </message>
+    <message>
+        <source>Move focus between rail, header, and page</source>
+        <translation>Premjesti fokus između trake, zaglavlja i stranice</translation>
+    </message>
+    <message>
+        <source>Open the focused card’s context menu</source>
+        <translation>Otvori kontekstni meni fokusirane kartice</translation>
+    </message>
+    <message>
+        <source>Start Dish when Windows starts</source>
+        <translation>Pokreni Dish pri pokretanju Windowsa</translation>
+    </message>
+    <message>
+        <source>Disabled in Windows Startup Apps. Re-enable Dish in Windows Settings › Apps › Startup.</source>
+        <translation>Onemogućeno u Windows aplikacijama pri pokretanju. Ponovo omogućite Dish u Postavke Windowsa › Aplikacije › Pokretanje.</translation>
+    </message>
+    <message>
+        <source>Starts Dish in the notification area when you sign in to Windows.</source>
+        <translation>Pokreće Dish u sistemskoj traci kada se prijavite u Windows.</translation>
     </message>
 </context>
 <context>
@@ -5544,6 +5712,22 @@
     <message>
         <source>Dish</source>
         <translation>Dish</translation>
+    </message>
+    <message>
+        <source>Minimize</source>
+        <translation>Minimiziraj</translation>
+    </message>
+    <message>
+        <source>Restore</source>
+        <translation>Vrati</translation>
+    </message>
+    <message>
+        <source>Maximize</source>
+        <translation>Maksimiziraj</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Zatvori</translation>
     </message>
 </context>
 <context>
@@ -6588,6 +6772,37 @@
     </message>
 </context>
 <context>
+    <name>dish::source::Win32TaskbarGateway</name>
+    <message>
+        <source>Paired PCs</source>
+        <translation>Upareni računari</translation>
+    </message>
+    <message>
+        <source>Scan for PCs</source>
+        <translation>Potraži računare</translation>
+    </message>
+    <message>
+        <source>Set up controller</source>
+        <translation>Postavi kontroler</translation>
+    </message>
+    <message>
+        <source>Diagnostics</source>
+        <translation>Dijagnostika</translation>
+    </message>
+    <message>
+        <source>Settings</source>
+        <translation>Podešavanja</translation>
+    </message>
+    <message numerus="yes">
+        <source>Streaming (%n controllers)</source>
+        <translation>
+            <numerusform>Striming (%n kontroler)</numerusform>
+            <numerusform>Striming (%n kontrolera)</numerusform>
+            <numerusform>Striming (%n kontrolera)</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>dish::source::Win32TrayIcon</name>
     <message numerus="yes">
         <source>Dish · %n controllers streaming</source>
@@ -6605,6 +6820,56 @@
     <message>
         <source>Quit</source>
         <translation>Izađi</translation>
+    </message>
+    <message numerus="yes">
+        <source>Streaming · %n controllers</source>
+        <extracomment>Disabled status line at the top of the tray menu while streaming; %n is the count.</extracomment>
+        <translation>
+            <numerusform>Striming · %n kontroler</numerusform>
+            <numerusform>Striming · %n kontrolera</numerusform>
+            <numerusform>Striming · %n kontrolera</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Connected · %n PCs</source>
+        <extracomment>Disabled status line at the top of the tray menu when PCs are online; %n is the count.</extracomment>
+        <translation>
+            <numerusform>Povezano · %n računar</numerusform>
+            <numerusform>Povezano · %n računara</numerusform>
+            <numerusform>Povezano · %n računara</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Scanning for PCs…</source>
+        <translation>Pretraga računara…</translation>
+    </message>
+    <message>
+        <source>Idle</source>
+        <translation>Neaktivan</translation>
+    </message>
+    <message>
+        <source>Stop streaming</source>
+        <translation>Zaustavi striming</translation>
+    </message>
+    <message>
+        <source>Unmute microphone</source>
+        <translation>Uključi mikrofon</translation>
+    </message>
+    <message>
+        <source>Mute microphone</source>
+        <translation>Utišaj mikrofon</translation>
+    </message>
+    <message>
+        <source>Scan for PCs</source>
+        <translation>Potraži računare</translation>
+    </message>
+    <message>
+        <source>Diagnostics</source>
+        <translation>Dijagnostika</translation>
+    </message>
+    <message>
+        <source>Settings</source>
+        <translation>Podešavanja</translation>
     </message>
 </context>
 </TS>

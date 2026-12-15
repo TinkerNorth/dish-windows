@@ -295,6 +295,8 @@ set(DISH_CORE_SOURCES
     src/core/reducer/MotionIndicatorState.h
     src/core/reducer/LatencyWindow.h
     src/core/net/HostAddress.h
+    src/core/net/DishDeepLink.h
+    src/core/reducer/CardContextMenu.h
     src/core/reducer/ForegroundDiscovery.h
     # The Diagnostics page: the session's own account of itself, the flight
     # recorder's diff, and the input inspector's readout and stick tests.
@@ -546,10 +548,18 @@ set(DISH_CORE_SOURCES
     src/core/reducer/SleepCycle.h
     src/core/reducer/LidSleep.h
     src/core/reducer/TrayPresentation.h
+    src/core/reducer/TaskbarPresentation.h
     src/source/store/BackgroundPreferenceStore.h
     src/source/notification/DesktopNotifier.h
+    src/source/system/SingleInstanceGuard.h
+    src/source/system/SingleInstanceGuard.cpp
     src/source/system/SleepMonitor.h
     src/source/system/SleepMonitor.cpp
+    src/source/system/StartupRegistration.h
+    src/source/system/StartupRegistration.cpp
+    src/source/system/TaskbarGateway.h
+    src/source/system/Win32TaskbarGateway.h
+    src/source/system/Win32TaskbarGateway.cpp
     src/source/tray/TrayIcon.h
     src/source/tray/NotifyIconShell.h
     src/source/tray/Win32TrayIcon.h
@@ -560,6 +570,8 @@ set(DISH_CORE_SOURCES
     src/composer/BackgroundCoordinator.cpp
     src/composer/SleepCoordinator.h
     src/composer/SleepCoordinator.cpp
+    src/composer/TaskbarController.h
+    src/composer/TaskbarController.cpp
     src/composer/TrayComposer.h
     src/composer/TrayController.h
     src/composer/TrayController.cpp
@@ -727,12 +739,14 @@ target_link_libraries(dish_core
         bthprops
         # DpapiSecretCipher: CryptProtectData / CryptUnprotectData.
         crypt32
-        # The notification-area item (Shell_NotifyIcon) and its hidden
-        # window, menu and cursor calls.
+        # The notification-area item (Shell_NotifyIcon), Jump Lists, taskbar
+        # overlays (ITaskbarList3 / ICustomDestinationList), and startup Run key.
         shell32
         user32
-        # DiagnosticsHandoff: the apartment Simple MAPI is called from (CoInitializeEx).
+        # DiagnosticsHandoff + Win32TaskbarGateway: COM + PropertyStore/PKEY_Title.
         ole32
+        propsys
+        advapi32
     PRIVATE
         dish_warnings
         dish_strict)

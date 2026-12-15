@@ -31,6 +31,8 @@ void ChromeBridge::setChrome(FramelessWindowChrome* chrome) {
                          m_maximizeHovered = hovered;
                          emit maximizeHoveredChanged();
                      });
+    QObject::connect(m_chrome, &FramelessWindowChrome::navigateBackRequested, this,
+                     &ChromeBridge::navigateBackRequested);
     // Flush what QML published before the native window existed.
     m_chrome->setCaptionRect(m_caption);
     m_chrome->setMaximizeButtonRect(m_maximize);

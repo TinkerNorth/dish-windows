@@ -8,6 +8,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Dish.Chrome
+import Dish.Kit.Face as Face
 
 RowLayout {
     id: row
@@ -103,14 +104,13 @@ RowLayout {
                 }
             }
 
-            Rectangle {
+            Face.FocusFace {
                 anchors.fill: track
-                anchors.margins: -2
-                radius: (track.height + 4) / 2
-                visible: sw.visualFocus
-                color: "transparent"
-                border.width: 2
-                border.color: Theme.focusRing
+                active: sw.visualFocus
+                cornerRadius: Math.round(track.height / 2)
+                contrastThemeActive: Theme.contrastThemeActive
+                ringColor: Theme.focusRing
+                innerColor: Theme.surface
             }
         }
 

@@ -38,9 +38,25 @@ constexpr const wchar_t* kWindowClassName = L"DishTrayWindow";
 // the identifier as a string.
 constexpr const wchar_t* kAppIconResource = L"IDI_DISH_ICON";
 constexpr const char* kStreamingGlyphResource = ":/brand/dish-receiving.svg";
+constexpr int kBalloonIconPx = 32;
 
-// The exe's own icon at the shell's small-icon size, or the stock application
-// icon when the resource is missing (a test binary carries no dish.rc).
+// Small-icon size for the taskbar's monitor DPI, falling back to system metrics.
+QSize taskbarSmallIconSize() {
+#if defined(WINVER) && WINVER >= 0x0605
+    HWND taskbar = ::FindWindowW(L"Shell_TrayWnd", nullptr);
+    UINT dpi = taskbar != nullptr ? ::GetDpiForWindow(taskbar) : 0U;
+    if (dpi == 0U) { dpi = ::GetDpiForSystem(); }
+    if (dpi > 0U) {
+        const int cx = ::GetSystemMetricsForDpi(SM_CXSMICON, dpi);
+        const int cy = ::GetSystemMetricsForDpi(SM_CYSMICON, dpi);
+        if (cx > 0 && cy > 0) { return QSize(cx, cy); }
+    }
+#endif
+    return QSize(::GetSystemMetrics(SM_CXSMICON), ::GetSystemMetrics(SM_CYSMICON));
+}
+
+// The exe's own icon at the requested size, or the stock application icon when
+// the resource is missing (a test binary carries no dish.rc).
 HICON loadAppIcon(int cx, int cy) {
     auto* icon = static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr), kAppIconResource,
                                                IMAGE_ICON, cx, cy, LR_DEFAULTCOLOR));
@@ -65,6 +81,7 @@ struct Win32TrayIcon::Native {
     ATOM windowClass = 0;
     HICON idleIcon = nullptr;
     HICON streamingIcon = nullptr;
+    HICON balloonIcon = nullptr;
     UINT taskbarCreated = 0;
     Win32TrayIcon* owner = nullptr;
     std::unique_ptr<NotifyIconShell> shell;
@@ -133,10 +150,10 @@ Win32TrayIcon::Win32TrayIcon(std::unique_ptr<NotifyIconShell> shell, QObject* pa
     // posts unless the window lets that message through.
     ChangeWindowMessageFilterEx(native_->hwnd, native_->taskbarCreated, MSGFLT_ALLOW, nullptr);
 
-    const int cx = GetSystemMetrics(SM_CXSMICON);
-    const int cy = GetSystemMetrics(SM_CYSMICON);
-    native_->idleIcon = loadAppIcon(cx, cy);
-    native_->streamingIcon = loadStreamingIcon(cx, cy);
+    const QSize smallSize = taskbarSmallIconSize();
+    native_->idleIcon = loadAppIcon(smallSize.width(), smallSize.height());
+    native_->streamingIcon = loadStreamingIcon(smallSize.width(), smallSize.height());
+    native_->balloonIcon = loadAppIcon(kBalloonIconPx, kBalloonIconPx);
 }
 
 Win32TrayIcon::~Win32TrayIcon() {
@@ -146,6 +163,7 @@ Win32TrayIcon::~Win32TrayIcon() {
         SetWindowLongPtrW(native_->hwnd, GWLP_USERDATA, 0);
         DestroyWindow(native_->hwnd);
     }
+    if (native_->balloonIcon != nullptr) { DestroyIcon(native_->balloonIcon); }
     if (native_->streamingIcon != nullptr) { DestroyIcon(native_->streamingIcon); }
     // The idle icon came from LoadImage without LR_SHARED, so it is ours to
     // destroy; the stock fallback is shared and DestroyIcon ignores it.
@@ -176,7 +194,12 @@ void Win32TrayIcon::showBalloon(const QString& title, const QString& body) {
     if (native_ == nullptr || !shown_ || !available_) { return; }
     NOTIFYICONDATAW nid = native_->data();
     nid.uFlags = NIF_INFO;
-    nid.dwInfoFlags = NIIF_INFO | NIIF_RESPECT_QUIET_TIME;
+    if (native_->balloonIcon != nullptr) {
+        nid.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON | NIIF_RESPECT_QUIET_TIME;
+        nid.hBalloonIcon = native_->balloonIcon;
+    } else {
+        nid.dwInfoFlags = NIIF_INFO | NIIF_RESPECT_QUIET_TIME;
+    }
     const std::wstring wtitle = title.toStdWString();
     const std::wstring wbody = body.toStdWString();
     wcsncpy_s(nid.szInfoTitle, wtitle.c_str(), _TRUNCATE);
@@ -190,6 +213,7 @@ Win32TrayIcon::MenuCommand Win32TrayIcon::commandForEvent(unsigned event) {
     switch (event) {
     case NIN_SELECT:
     case NIN_KEYSELECT:
+    case NIN_BALLOONUSERCLICK:
         return CommandShowWindow;
     default:
         return CommandNone;
@@ -202,6 +226,21 @@ void Win32TrayIcon::runCommand(MenuCommand command) {
     switch (command) {
     case CommandShowWindow:
         emit showWindowRequested();
+        break;
+    case CommandStopStreaming:
+        emit stopStreamingRequested();
+        break;
+    case CommandToggleMicMute:
+        emit toggleMicMuteRequested();
+        break;
+    case CommandScanForPcs:
+        emit scanForPcsRequested();
+        break;
+    case CommandOpenDiagnostics:
+        emit openDiagnosticsRequested();
+        break;
+    case CommandOpenSettings:
+        emit openSettingsRequested();
         break;
     case CommandQuit:
         emit quitRequested();
@@ -217,6 +256,45 @@ QString Win32TrayIcon::tooltipFor(const reducer::TrayPresentation& presentation)
         return tr("Dish · %n controllers streaming", "", presentation.streamingSlots);
     }
     return QStringLiteral("Dish");
+}
+
+QString Win32TrayIcon::statusHeaderFor(const reducer::TrayPresentation& presentation) {
+    if (presentation.activity == reducer::TrayActivity::Streaming) {
+        //: Disabled status line at the top of the tray menu while streaming; %n is the count.
+        return tr("Streaming · %n controllers", "", presentation.streamingSlots);
+    }
+    if (presentation.onlinePcs > 0) {
+        //: Disabled status line at the top of the tray menu when PCs are online; %n is the count.
+        return tr("Connected · %n PCs", "", presentation.onlinePcs);
+    }
+    if (presentation.scanning) { return tr("Scanning for PCs…"); }
+    return tr("Idle");
+}
+
+std::vector<Win32TrayIcon::MenuEntry>
+Win32TrayIcon::menuEntriesFor(const reducer::TrayPresentation& presentation) {
+    std::vector<MenuEntry> entries;
+    entries.push_back(MenuEntry{CommandNone, statusHeaderFor(presentation), false, false, false});
+    entries.push_back(MenuEntry{CommandNone, {}, true, false, false});
+    entries.push_back(MenuEntry{CommandShowWindow, tr("Show Dish"), false, true, true});
+
+    if (presentation.activity == reducer::TrayActivity::Streaming) {
+        entries.push_back(
+            MenuEntry{CommandStopStreaming, tr("Stop streaming"), false, true, false});
+    }
+    if (presentation.micArmed) {
+        const QString micLabel =
+            presentation.micMuted ? tr("Unmute microphone") : tr("Mute microphone");
+        entries.push_back(MenuEntry{CommandToggleMicMute, micLabel, false, true, false});
+    }
+
+    entries.push_back(MenuEntry{CommandNone, {}, true, false, false});
+    entries.push_back(MenuEntry{CommandScanForPcs, tr("Scan for PCs"), false, true, false});
+    entries.push_back(MenuEntry{CommandOpenDiagnostics, tr("Diagnostics"), false, true, false});
+    entries.push_back(MenuEntry{CommandOpenSettings, tr("Settings"), false, true, false});
+    entries.push_back(MenuEntry{CommandNone, {}, true, false, false});
+    entries.push_back(MenuEntry{CommandQuit, tr("Quit"), false, true, false});
+    return entries;
 }
 
 bool Win32TrayIcon::addIcon() {
@@ -267,14 +345,26 @@ void Win32TrayIcon::applyPresentation() {
 void Win32TrayIcon::openMenu() {
     HMENU menu = CreatePopupMenu();
     if (menu == nullptr) { return; }
-    AppendMenuW(menu, MF_STRING, CommandShowWindow, tr("Show Dish").toStdWString().c_str());
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, CommandQuit, tr("Quit").toStdWString().c_str());
+    const auto entries = menuEntriesFor(presentation_);
+    UINT defaultCmd = 0U;
+    for (const MenuEntry& entry : entries) {
+        if (entry.separator) {
+            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+            continue;
+        }
+        const UINT flags = entry.enabled ? MF_STRING : (MF_STRING | MF_DISABLED | MF_GRAYED);
+        const std::wstring label = entry.label.toStdWString();
+        AppendMenuW(menu, flags, static_cast<UINT_PTR>(entry.command), label.c_str());
+        if (entry.isDefault && entry.command != CommandNone) {
+            defaultCmd = static_cast<UINT>(entry.command);
+        }
+    }
+    if (defaultCmd != 0U) { SetMenuDefaultItem(menu, defaultCmd, FALSE); }
     // The documented dance: the menu only closes on an outside click once the
     // owner window is in the foreground, and the WM_NULL afterwards is what
     // lets the shell drop the menu's mouse capture.
     SetForegroundWindow(native_->hwnd);
-    POINT cursor;
+    POINT cursor{};
     GetCursorPos(&cursor);
     const int picked = TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON,
                                         cursor.x, cursor.y, native_->hwnd, nullptr);

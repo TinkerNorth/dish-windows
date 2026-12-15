@@ -138,6 +138,10 @@
         <source>Set up (Ctrl+N)</source>
         <translation>Configurer (Ctrl+N)</translation>
     </message>
+    <message>
+        <source>Diagnostics</source>
+        <translation>Diagnostics</translation>
+    </message>
 </context>
 <context>
     <name>ApplyOverlay</name>
@@ -706,6 +710,26 @@
         <source>Virtual controller driver unavailable</source>
         <translation>Pilote de manette virtuelle indisponible</translation>
     </message>
+    <message>
+        <source>Remove %1 from Dish? You will need to pair again to reconnect.</source>
+        <translation>Supprimer %1 de Dish ? Vous devrez l’associer de nouveau pour vous reconnecter.</translation>
+    </message>
+    <message>
+        <source>Remove %1 from Dish? This will unbind: %2.</source>
+        <translation>Supprimer %1 de Dish ? Cela dissociera : %2.</translation>
+    </message>
+    <message>
+        <source>Forget</source>
+        <translation>Oublier</translation>
+    </message>
+    <message>
+        <source>Forget PC</source>
+        <translation>Oublier le PC</translation>
+    </message>
+    <message>
+        <source>Forget %1?</source>
+        <translation>Oublier %1 ?</translation>
+    </message>
 </context>
 <context>
     <name>ContentDialog</name>
@@ -720,10 +744,6 @@
 </context>
 <context>
     <name>ControllerCard</name>
-    <message>
-        <source>Open</source>
-        <translation>Ouvrir</translation>
-    </message>
     <message>
         <source>%1 · %2</source>
         <translation>%1 · %2</translation>
@@ -1382,6 +1402,50 @@
     <message>
         <source>Add a controller</source>
         <translation>Ajouter une manette</translation>
+    </message>
+    <message>
+        <source>Bind…</source>
+        <translation>Lier…</translation>
+    </message>
+    <message>
+        <source>Configure</source>
+        <translation>Configurer</translation>
+    </message>
+    <message>
+        <source>Mute microphone</source>
+        <translation>Couper le micro</translation>
+    </message>
+    <message>
+        <source>Unmute microphone</source>
+        <translation>Réactiver le micro</translation>
+    </message>
+    <message>
+        <source>Use Direct input</source>
+        <translation>Utiliser l’entrée Directe</translation>
+    </message>
+    <message>
+        <source>Use Standard input</source>
+        <translation>Utiliser l’entrée Standard</translation>
+    </message>
+    <message>
+        <source>Unbind</source>
+        <translation>Délier</translation>
+    </message>
+    <message>
+        <source>Unbind %1 while streaming?</source>
+        <translation>Dissocier %1 pendant la diffusion ?</translation>
+    </message>
+    <message>
+        <source>The controller will stop sending input to %1 immediately.</source>
+        <translation>La manette cessera immédiatement d’envoyer des entrées à %1.</translation>
+    </message>
+    <message>
+        <source>this PC</source>
+        <translation>ce PC</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Annuler</translation>
     </message>
 </context>
 <context>
@@ -2948,6 +3012,58 @@
         <source>Wired or Bluetooth.</source>
         <translation>Filaire ou Bluetooth.</translation>
     </message>
+    <message>
+        <source>Remove %1 from Dish? You will need to pair again to reconnect.</source>
+        <translation>Supprimer %1 de Dish ? Vous devrez l’associer de nouveau pour vous reconnecter.</translation>
+    </message>
+    <message>
+        <source>Remove %1 from Dish? This will unbind: %2.</source>
+        <translation>Supprimer %1 de Dish ? Cela dissociera : %2.</translation>
+    </message>
+    <message>
+        <source>Mute microphone</source>
+        <translation>Couper le micro</translation>
+    </message>
+    <message>
+        <source>Unmute microphone</source>
+        <translation>Réactiver le micro</translation>
+    </message>
+    <message>
+        <source>Use Direct input</source>
+        <translation>Utiliser l’entrée Directe</translation>
+    </message>
+    <message>
+        <source>Use Standard input</source>
+        <translation>Utiliser l’entrée Standard</translation>
+    </message>
+    <message>
+        <source>Unbind</source>
+        <translation>Délier</translation>
+    </message>
+    <message>
+        <source>Forget</source>
+        <translation>Oublier</translation>
+    </message>
+    <message>
+        <source>Unbind %1 while streaming?</source>
+        <translation>Dissocier %1 pendant la diffusion ?</translation>
+    </message>
+    <message>
+        <source>The controller will stop sending input to %1 immediately.</source>
+        <translation>La manette cessera immédiatement d’envoyer des entrées à %1.</translation>
+    </message>
+    <message>
+        <source>this PC</source>
+        <translation>ce PC</translation>
+    </message>
+    <message>
+        <source>Forget PC</source>
+        <translation>Oublier le PC</translation>
+    </message>
+    <message>
+        <source>Forget %1?</source>
+        <translation>Oublier %1 ?</translation>
+    </message>
 </context>
 <context>
     <name>InputInspectorPage</name>
@@ -4075,6 +4191,39 @@
         <source>Cancel</source>
         <translation>Annuler</translation>
     </message>
+    <message>
+        <source>Streaming to %1 will stop, and the display will no longer be kept awake.</source>
+        <translation>La diffusion vers %1 s’arrêtera et l’écran ne sera plus maintenu allumé.</translation>
+    </message>
+    <message>
+        <source>Streaming to %1 will stop, and the computer will no longer be kept awake.</source>
+        <translation>La diffusion vers %1 s’arrêtera et l’ordinateur ne sera plus maintenu éveillé.</translation>
+    </message>
+    <message>
+        <source>Streaming to %1 will stop.</source>
+        <translation>La diffusion vers %1 s’arrêtera.</translation>
+    </message>
+    <message numerus="yes">
+        <source>Streaming to %n PCs will stop, and the display will no longer be kept awake.</source>
+        <translation>
+            <numerusform>La diffusion vers %n PC s’arrêtera et l’écran ne sera plus maintenu allumé.</numerusform>
+            <numerusform>La diffusion vers %n PC s’arrêtera et l’écran ne sera plus maintenu allumé.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Streaming to %n PCs will stop, and the computer will no longer be kept awake.</source>
+        <translation>
+            <numerusform>La diffusion vers %n PC s’arrêtera et l’ordinateur ne sera plus maintenu éveillé.</numerusform>
+            <numerusform>La diffusion vers %n PC s’arrêtera et l’ordinateur ne sera plus maintenu éveillé.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Streaming to %n PCs will stop.</source>
+        <translation>
+            <numerusform>La diffusion vers %n PC s’arrêtera.</numerusform>
+            <numerusform>La diffusion vers %n PC s’arrêtera.</numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>MoonlightPairDialog</name>
@@ -4222,10 +4371,6 @@
     <message>
         <source>Satellite</source>
         <translation>Satellite</translation>
-    </message>
-    <message>
-        <source>Open</source>
-        <translation>Ouvrir</translation>
     </message>
     <message>
         <source>%1 · %2</source>
@@ -4979,10 +5124,6 @@
         <translation>Ouvrir les paramètres</translation>
     </message>
     <message>
-        <source>Move focus between the rail and page</source>
-        <translation>Déplacer le focus entre la barre et la page</translation>
-    </message>
-    <message>
         <source>Go back from a detail page</source>
         <translation>Revenir d’une page de détails</translation>
     </message>
@@ -5121,6 +5262,30 @@
     <message>
         <source>About and Support Dish</source>
         <translation>À propos et Soutenir Dish</translation>
+    </message>
+    <message>
+        <source>Scan for PCs</source>
+        <translation>Rechercher des PC</translation>
+    </message>
+    <message>
+        <source>Move focus between rail, header, and page</source>
+        <translation>Déplacer le focus entre la barre, l’en-tête et la page</translation>
+    </message>
+    <message>
+        <source>Open the focused card’s context menu</source>
+        <translation>Ouvrir le menu contextuel de la carte active</translation>
+    </message>
+    <message>
+        <source>Start Dish when Windows starts</source>
+        <translation>Démarrer Dish au démarrage de Windows</translation>
+    </message>
+    <message>
+        <source>Disabled in Windows Startup Apps. Re-enable Dish in Windows Settings › Apps › Startup.</source>
+        <translation>Désactivé dans les applications au démarrage de Windows. Réactivez Dish dans Paramètres Windows › Applications › Démarrage.</translation>
+    </message>
+    <message>
+        <source>Starts Dish in the notification area when you sign in to Windows.</source>
+        <translation>Démarre Dish dans la zone de notification lorsque vous ouvrez une session Windows.</translation>
     </message>
 </context>
 <context>
@@ -5527,6 +5692,22 @@
     <message>
         <source>Dish</source>
         <translation>Dish</translation>
+    </message>
+    <message>
+        <source>Minimize</source>
+        <translation>Réduire</translation>
+    </message>
+    <message>
+        <source>Restore</source>
+        <translation>Restaurer</translation>
+    </message>
+    <message>
+        <source>Maximize</source>
+        <translation>Agrandir</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Fermer</translation>
     </message>
 </context>
 <context>
@@ -6566,6 +6747,36 @@
     </message>
 </context>
 <context>
+    <name>dish::source::Win32TaskbarGateway</name>
+    <message>
+        <source>Paired PCs</source>
+        <translation>PC associés</translation>
+    </message>
+    <message>
+        <source>Scan for PCs</source>
+        <translation>Rechercher des PC</translation>
+    </message>
+    <message>
+        <source>Set up controller</source>
+        <translation>Configurer une manette</translation>
+    </message>
+    <message>
+        <source>Diagnostics</source>
+        <translation>Diagnostics</translation>
+    </message>
+    <message>
+        <source>Settings</source>
+        <translation>Paramètres</translation>
+    </message>
+    <message numerus="yes">
+        <source>Streaming (%n controllers)</source>
+        <translation>
+            <numerusform>Diffusion (%n manette)</numerusform>
+            <numerusform>Diffusion (%n manettes)</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>dish::source::Win32TrayIcon</name>
     <message numerus="yes">
         <source>Dish · %n controllers streaming</source>
@@ -6582,6 +6793,54 @@
     <message>
         <source>Quit</source>
         <translation>Quitter</translation>
+    </message>
+    <message numerus="yes">
+        <source>Streaming · %n controllers</source>
+        <extracomment>Disabled status line at the top of the tray menu while streaming; %n is the count.</extracomment>
+        <translation>
+            <numerusform>Diffusion · %n manette</numerusform>
+            <numerusform>Diffusion · %n manettes</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Connected · %n PCs</source>
+        <extracomment>Disabled status line at the top of the tray menu when PCs are online; %n is the count.</extracomment>
+        <translation>
+            <numerusform>Connecté · %n PC</numerusform>
+            <numerusform>Connecté · %n PC</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Scanning for PCs…</source>
+        <translation>Recherche de PC…</translation>
+    </message>
+    <message>
+        <source>Idle</source>
+        <translation>Inactif</translation>
+    </message>
+    <message>
+        <source>Stop streaming</source>
+        <translation>Arrêter la diffusion</translation>
+    </message>
+    <message>
+        <source>Unmute microphone</source>
+        <translation>Réactiver le micro</translation>
+    </message>
+    <message>
+        <source>Mute microphone</source>
+        <translation>Couper le micro</translation>
+    </message>
+    <message>
+        <source>Scan for PCs</source>
+        <translation>Rechercher des PC</translation>
+    </message>
+    <message>
+        <source>Diagnostics</source>
+        <translation>Diagnostics</translation>
+    </message>
+    <message>
+        <source>Settings</source>
+        <translation>Paramètres</translation>
     </message>
 </context>
 </TS>

@@ -107,6 +107,11 @@ class AppViewModel : public QObject {
     // False means the shell did not accept the tray icon, so the preference
     // above cannot take effect and the row says so.
     Q_PROPERTY(bool trayAvailable READ trayAvailable NOTIFY trayAvailableChanged)
+    Q_PROPERTY(bool startWithWindows READ startWithWindows WRITE setStartWithWindows NOTIFY
+                   startWithWindowsChanged)
+    Q_PROPERTY(
+        bool startWithWindowsBlocked READ startWithWindowsBlocked NOTIFY startWithWindowsChanged)
+    Q_PROPERTY(bool startInBackground READ startInBackground CONSTANT)
 
     // ── About ─────────────────────────────────────────────────────────────────
     // CMake project VERSION, threaded in as DISH_VERSION.
@@ -285,6 +290,30 @@ class AppViewModel : public QObject {
     bool runInBackground() const;
     Q_INVOKABLE void setRunInBackground(bool enabled);
     bool trayAvailable() const;
+    bool startWithWindows() const;
+    bool startWithWindowsBlocked() const;
+    Q_INVOKABLE void setStartWithWindows(bool enabled);
+    Q_INVOKABLE void refreshStartWithWindows();
+    bool startInBackground() const { return startInBackground_; }
+    void setStartInBackground(bool startInBackground) { startInBackground_ = startInBackground; }
+
+    // Single-instance activation and dish:// deep-link handoff (N-12).
+    void setInitialDeepLink(const QString& deepLink);
+    void handleActivation(const QString& deepLink);
+    Q_INVOKABLE QVariantMap takePendingDeepLink();
+
+    // Window geometry persistence (D-65 / D-80).
+    Q_INVOKABLE QVariantMap restoredWindowGeometry() const;
+    Q_INVOKABLE void saveWindowGeometry(int x, int y, int width, int height, bool maximized);
+
+    // Pure D-49 card context-menu item derivation, mapped to lowercase tokens.
+    Q_INVOKABLE QVariantList controllerContextMenuItems(bool bound, bool bindable, bool registering,
+                                                        bool micArmed, bool micMuted,
+                                                        bool pathSupported, bool directDesired,
+                                                        bool claimInProgress) const;
+    Q_INVOKABLE QVariantList pcContextMenuItems(bool paired, bool liveLink, bool connecting,
+                                                bool pairing, bool needsPairing, bool serverBusy,
+                                                bool isMoonlight, bool canOpenDetail) const;
     // True when the shell should hide the window instead of quitting. Not a
     // query: this is what spends the one-time "still running" notice.
     Q_INVOKABLE bool requestWindowClose();
@@ -788,9 +817,13 @@ class AppViewModel : public QObject {
     void onboardingNeededChanged();
     void runInBackgroundChanged();
     void trayAvailableChanged();
-    // Raised by the tray item, which is the only way back to a hidden window
-    // and the only way out of the process.
+    void startWithWindowsChanged();
+    // Raised by the tray item or single-instance IPC, which is the way back to
+    // a hidden window, into deep-link targets, or out of the process.
     void showWindowRequested();
+    void openDiagnosticsRequested();
+    void openSettingsRequested();
+    void deepLinkRequested(const QVariantMap& route);
     void quitRequested();
 
     // Folds the manager's discoveredChanged AND a connection-row id-set move:
@@ -942,6 +975,10 @@ class AppViewModel : public QObject {
 
     // Edge detector, so onboardingNeededChanged fires only on a real transition.
     bool onboardingNeeded_ = false;
+    bool startInBackground_ = false;
+    bool startWithWindows_ = false;
+    bool startWithWindowsBlocked_ = false;
+    QVariantMap pendingDeepLink_;
     bool customConnectionBusy_ = false;
     std::uint64_t customConnGeneration_ = 0;
 

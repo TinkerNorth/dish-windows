@@ -168,6 +168,55 @@ TEST_CASE("D-080 launch dimension clamp respects screen work area and minimum fl
     CHECK(dish::ui::clampLaunchDimension(kDefH, kMinH, 0) == 660);
 }
 
+TEST_CASE("D-65 / D-80 restored window geometry clamps to connected monitors and handles unplug",
+          "[tokens][layout][d080]") {
+    using dish::ui::clampRestoredWindowRect;
+    using dish::ui::ScreenWorkArea;
+    using dish::ui::WindowRect;
+
+    const ScreenWorkArea primary{0, 0, 1920, 1040};
+    const ScreenWorkArea leftSecondary{-1920, 0, 1920, 1040};
+    const std::vector<ScreenWorkArea> dual{primary, leftSecondary};
+
+    // Valid rect on primary stays put.
+    const WindowRect kept = clampRestoredWindowRect(WindowRect{120, 80, 1100, 720}, dual, primary);
+    const WindowRect expectedKept{120, 80, 1100, 720};
+    CHECK(kept == expectedKept);
+
+    // Valid rect on negative-X secondary monitor stays on secondary monitor.
+    const WindowRect sec =
+        clampRestoredWindowRect(WindowRect{-1500, 100, 1040, 660}, dual, primary);
+    const WindowRect expectedSec{-1500, 100, 1040, 660};
+    CHECK(sec == expectedSec);
+
+    // Unplugged secondary monitor re-centers on primary while preserving size.
+    const WindowRect unplugged =
+        clampRestoredWindowRect(WindowRect{-1500, 100, 1040, 660}, {primary}, primary);
+    CHECK(unplugged.width == 1040);
+    CHECK(unplugged.height == 660);
+    CHECK(unplugged.x == 440);
+    CHECK(unplugged.y == 190);
+
+    // Oversized saved window clamps to work area; undersized clamps to min bounds.
+    const WindowRect huge =
+        clampRestoredWindowRect(WindowRect{500, 300, 3000, 2000}, {primary}, primary);
+    const WindowRect expectedHuge{0, 0, 1920, 1040};
+    CHECK(huge == expectedHuge);
+
+    const WindowRect tiny =
+        clampRestoredWindowRect(WindowRect{100, 100, 200, 200}, {primary}, primary);
+    const WindowRect expectedTiny{100, 100, DishTokens::Layout::windowMinWidth,
+                                  DishTokens::Layout::windowMinHeight};
+    CHECK(tiny == expectedTiny);
+
+    // Invalid saved geometry returns centered launch default.
+    const WindowRect fresh = clampRestoredWindowRect(WindowRect{}, {primary}, primary);
+    CHECK(fresh.width == DishTokens::Layout::windowDefaultWidth);
+    CHECK(fresh.height == DishTokens::Layout::windowDefaultHeight);
+    CHECK(fresh.x >= primary.x);
+    CHECK(fresh.y >= primary.y);
+}
+
 TEST_CASE("Windows Contrast Theme maps all 8 Win32 system colours through DishTokens (D-46)",
           "[tokens][contrast]") {
     WindowsSystemColors sys;

@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+//
+// Allowlist deep-link parser and formatter tests (N-12). Verifies every
+// allowed route, percent decoding, prefill-only custom-connection parsing,
+// and strict rejection of malformed, traversal, control-char, or unknown URIs.
+
+#include "core/net/DishDeepLink.h"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <string>
+#include <vector>
+
+using dish::net::DeepLinkTarget;
+using dish::net::DishDeepLink;
+using dish::net::findDeepLinkArg;
+using dish::net::formatDishDeepLink;
+using dish::net::hasBackgroundArg;
+using dish::net::parseDishDeepLink;
+
+TEST_CASE("dish deep link: parses all canonical navigation routes", "[deeplink]") {
+    const auto checkSimple = [](std::string_view uri, DeepLinkTarget expected) {
+        const auto parsed = parseDishDeepLink(uri);
+        REQUIRE(parsed.has_value());
+        CHECK(parsed->target == expected);
+    };
+
+    checkSimple("dish://home", DeepLinkTarget::Home);
+    checkSimple("DISH://HOME/", DeepLinkTarget::Home);
+    checkSimple("dish://controllers", DeepLinkTarget::Controllers);
+    checkSimple("dish://connections", DeepLinkTarget::Connections);
+    checkSimple("dish://settings", DeepLinkTarget::Settings);
+    checkSimple("dish://diagnostics", DeepLinkTarget::Diagnostics);
+    checkSimple("dish://setup", DeepLinkTarget::Setup);
+    checkSimple("dish://scan", DeepLinkTarget::Scan);
+}
+
+TEST_CASE("dish deep link: parses controller and pc detail routes with percent-decoding",
+          "[deeplink]") {
+    const auto ctrl = parseDishDeepLink("dish://controller/usb%3A054c%3A0ce6");
+    REQUIRE(ctrl.has_value());
+    CHECK(ctrl->target == DeepLinkTarget::ControllerDetail);
+    CHECK(ctrl->id == "usb:054c:0ce6");
+
+    const auto pc = parseDishDeepLink("dish://pc/living%20room-1");
+    REQUIRE(pc.has_value());
+    CHECK(pc->target == DeepLinkTarget::PcDetail);
+    CHECK(pc->id == "living room-1");
+
+    const auto setupSeeded = parseDishDeepLink("dish://setup?slot=pad-1");
+    REQUIRE(setupSeeded.has_value());
+    CHECK(setupSeeded->target == DeepLinkTarget::Setup);
+    CHECK(setupSeeded->id == "pad-1");
+}
+
+TEST_CASE("dish deep link: custom-connection parses prefill fields safely", "[deeplink]") {
+    const auto sat =
+        parseDishDeepLink("dish://custom-connection?transport=satellite&address=192.168.1.50:9876"
+                          "&name=Desk%20PC");
+    REQUIRE(sat.has_value());
+    CHECK(sat->target == DeepLinkTarget::CustomConnection);
+    CHECK(sat->transport == "satellite");
+    CHECK(sat->address == "192.168.1.50:9876");
+    CHECK(sat->name == "Desk PC");
+
+    const auto moon =
+        parseDishDeepLink("dish://custom-connection?transport=moonlight&host=10.0.0.5&port=47989"
+                          "&name=TV+Rig");
+    REQUIRE(moon.has_value());
+    CHECK(moon->target == DeepLinkTarget::CustomConnection);
+    CHECK(moon->transport == "moonlight");
+    CHECK(moon->address == "10.0.0.5:47989");
+    CHECK(moon->name == "TV Rig");
+
+    // Unknown transport falls back to satellite.
+    const auto unknownTransport =
+        parseDishDeepLink("dish://custom-connection?transport=ssh&address=10.0.0.1");
+    REQUIRE(unknownTransport.has_value());
+    CHECK(unknownTransport->transport == "satellite");
+}
+
+TEST_CASE("dish deep link: rejects non-allowlisted, mutating, traversal, and malformed URIs",
+          "[deeplink]") {
+    CHECK_FALSE(parseDishDeepLink("").has_value());
+    CHECK_FALSE(parseDishDeepLink("https://dish.tinkernorth.com").has_value());
+    CHECK_FALSE(parseDishDeepLink("dish://").has_value());
+    CHECK_FALSE(parseDishDeepLink("dish://unknown").has_value());
+    CHECK_FALSE(parseDishDeepLink("dish://unbind/pad-1").has_value());
+    CHECK_FALSE(parseDishDeepLink("dish://forget/pc-1").has_value());
+    CHECK_FALSE(parseDishDeepLink("dish://pair/pc-1").has_value());
+    CHECK_FALSE(parseDishDeepLink("dish://connect/pc-1").has_value());
+    CHECK_FALSE(parseDishDeepLink("dish://controller/").has_value());
+    CHECK_FALSE(parseDishDeepLink("dish://controller/..").has_value());
+    CHECK_FALSE(parseDishDeepLink("dish://pc/a%2Fb").has_value());
+    CHECK_FALSE(parseDishDeepLink("dish://pc/a%00b").has_value());
+    CHECK_FALSE(parseDishDeepLink("dish://pc/bad%ZZ").has_value());
+    CHECK_FALSE(parseDishDeepLink("dish://home/extra").has_value());
+    CHECK_FALSE(parseDishDeepLink("dish://pc/id/extra").has_value());
+    CHECK_FALSE(parseDishDeepLink("dish://home\nmalicious").has_value());
+
+    const std::string huge = "dish://pc/" + std::string(3000U, 'a');
+    CHECK_FALSE(parseDishDeepLink(huge).has_value());
+}
+
+TEST_CASE("dish deep link: formatDishDeepLink round-trips through parseDishDeepLink",
+          "[deeplink]") {
+    DishDeepLink pcLink;
+    pcLink.target = DeepLinkTarget::PcDetail;
+    pcLink.id = "pc:abc 123";
+    const std::string formatted = formatDishDeepLink(pcLink);
+    CHECK(formatted == "dish://pc/pc%3Aabc%20123");
+    const auto reparsed = parseDishDeepLink(formatted);
+    REQUIRE(reparsed.has_value());
+    CHECK(*reparsed == pcLink);
+
+    DishDeepLink scan;
+    scan.target = DeepLinkTarget::Scan;
+    CHECK(formatDishDeepLink(scan) == "dish://scan");
+}
+
+TEST_CASE("dish deep link: CLI argument helpers locate deep links and --background", "[deeplink]") {
+    const std::vector<std::string> args{"dish.exe", "--background", "dish://diagnostics"};
+    CHECK(hasBackgroundArg(args));
+    const auto found = findDeepLinkArg(args);
+    REQUIRE(found.has_value());
+    CHECK(*found == "dish://diagnostics");
+
+    const std::vector<std::string> plain{"dish.exe", "--unknown"};
+    CHECK_FALSE(hasBackgroundArg(plain));
+    CHECK_FALSE(findDeepLinkArg(plain).has_value());
+}

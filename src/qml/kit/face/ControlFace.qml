@@ -17,8 +17,8 @@ Fluent.Control {
     property bool band: false
     property bool contrastThemeActive: false
     property bool showFocusRing: false
-    property color focusRingColor: face.palette.accent
-    property color focusInnerColor: face.palette.window
+    property color focusRingColor: face.palette.windowText
+    property color focusInnerColor: face.palette.base
 
     readonly property int resolvedBorderWidth: face.contrastThemeActive && face.band ? 2 : 1
     readonly property color resolvedFillColor: face.contrastThemeActive ? face.palette.window : face.fillColor

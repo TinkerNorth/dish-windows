@@ -127,8 +127,11 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
       sleepCoordinator_(new composer::SleepCoordinator(
           sleepMonitor_.get(), connections_, [this] { return streamingSlotCount_.value() > 0; },
           this)),
-      trayComposer_(backgroundCoordinator_->windowVisible(), streamingSlotCount_),
-      trayController_(trayComposer_.state(), tray_.get()), updateCoordinator_(&updatePrefs_, this),
+      trayComposer_(backgroundCoordinator_->windowVisible(), streamingSlotCount_, trayContext_),
+      trayController_(trayComposer_.state(), tray_.get()),
+      startupGateway_(std::make_unique<source::WindowsRunKeyStartupGateway>()),
+      taskbarGateway_(std::make_unique<source::Win32TaskbarGateway>()),
+      taskbarController_(taskbarGateway_.get()), updateCoordinator_(&updatePrefs_, this),
       catalogHttp_(new net::HTTPClient(this)), catalogRepo_(catalogHttp_),
       motionEnabledStore_(&motionPrefRepo_), joystickRemapStore_(&joystickRemapRepo_),
       catalogSnapshot_(composer::CatalogSnapshot{}), catalogComposer_(catalogSnapshot_),
@@ -224,7 +227,29 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
     streamingDiscoverySub_ = streamingSlotCount_.subscribe(
         [this](int) { reconcileForegroundDiscovery(); }, /*emitCurrent=*/false);
     QObject::connect(&moonlight_, &net::MoonlightManager::sessionPhaseChanged, this,
-                     [this](const QString&) { reconcileForegroundDiscovery(); });
+                     [this](const QString&) {
+                         reconcileForegroundDiscovery();
+                         republishTrayContext();
+                         republishTaskbar();
+                     });
+    QObject::connect(&moonlight_, &net::MoonlightManager::hostsChanged, this, [this] {
+        republishTrayContext();
+        republishTaskbar();
+    });
+    QObject::connect(&moonlight_, &net::MoonlightManager::scanningChanged, this,
+                     [this] { republishTrayContext(); });
+    QObject::connect(wifi_, &net::WifiConnectionManager::scanningChanged, this,
+                     [this] { republishTrayContext(); });
+    QObject::connect(backgroundCoordinator_,
+                     &composer::BackgroundCoordinator::stopStreamingRequested, this,
+                     &AppModel::stopAllStreaming);
+    QObject::connect(backgroundCoordinator_,
+                     &composer::BackgroundCoordinator::toggleMicMuteRequested, this,
+                     &AppModel::toggleAllMics);
+    QObject::connect(backgroundCoordinator_, &composer::BackgroundCoordinator::scanForPcsRequested,
+                     this, &AppModel::rescanAll);
+    taskbarUpdateSub_ = updateCoordinator_.status().subscribe(
+        [this](const reducer::UpdateStatus&) { republishTaskbar(); }, /*emitCurrent=*/false);
     QObject::connect(sleepCoordinator_, &composer::SleepCoordinator::sleepEffectApplied, this,
                      &AppModel::onSleepEffect);
 
@@ -417,8 +442,10 @@ AppModel::~AppModel() {
     inputRateTimer_->stop();
     windowVisibleSub_ = arch::Observable<bool>::Subscription{};
     streamingDiscoverySub_ = arch::Observable<int>::Subscription{};
-    // Remove the tray item and the power filter explicitly: a shell that
-    // outlives us must not keep drawing a dead icon.
+    taskbarUpdateSub_ = arch::Observable<reducer::UpdateStatus>::Subscription{};
+    // Remove the tray item, taskbar badges, and the power filter explicitly: a
+    // shell that outlives us must not keep drawing a dead icon.
+    taskbarController_.stop();
     trayController_.stop();
     sleepMonitor_->stop();
     // Drop each subscription before its store, so no late emission races
@@ -462,6 +489,9 @@ void AppModel::start() {
     // area or filter the application's native events.
     sleepMonitor_->start();
     trayController_.start();
+    taskbarController_.start();
+    republishTrayContext();
+    republishTaskbar();
     // Last: the janitor pass and the staged-update scan are disk IO, and the
     // first check is 15 s out, so nothing here delays the first frame.
     updateCoordinator_.start();
@@ -569,6 +599,90 @@ void AppModel::rescanAll() {
     if (sleeping_) { return; }
     if (discoveryActive_) { foregroundDiscoveryTimer_->start(); }
     runForegroundDiscoverySweep();
+}
+
+void AppModel::stopAllStreaming() {
+    for (const auto& summary : state_.connections) {
+        if (summary.live == models::LinkState::Connected ||
+            summary.live == models::LinkState::Connecting ||
+            summary.live == models::LinkState::Unstable) {
+            wifi_->disconnect(summary.id);
+        }
+    }
+    const auto hosts = moonlight_.hostRows();
+    for (const auto& host : hosts) {
+        if (host.phaseToken == QLatin1String("streaming") ||
+            host.phaseToken == QLatin1String("faltering") ||
+            host.phaseToken == QLatin1String("connecting") ||
+            host.phaseToken == QLatin1String("launching")) {
+            moonlight_.disconnectHost(host.id);
+        }
+    }
+}
+
+void AppModel::setTaskbarApplyInFlight(bool inFlight) {
+    if (taskbarApplyInFlight_ == inFlight) { return; }
+    taskbarApplyInFlight_ = inFlight;
+    republishTaskbar();
+}
+
+void AppModel::republishTrayContext() {
+    reducer::TrayContext ctx;
+    for (const auto& summary : state_.connections) {
+        if (summary.live == models::LinkState::Connected ||
+            summary.live == models::LinkState::Unstable) {
+            ++ctx.onlinePcs;
+        }
+    }
+    const auto hosts = moonlight_.hostRows();
+    for (const auto& host : hosts) {
+        if (host.phaseToken == QLatin1String("streaming") ||
+            host.phaseToken == QLatin1String("faltering")) {
+            ++ctx.onlinePcs;
+        }
+    }
+    ctx.micArmed = !armedMicSlotIds_.empty();
+    ctx.micMuted = micIndicator_ == reducer::MicIndicatorState::Muted;
+    ctx.scanning = wifi_->isScanning() || moonlight_.isScanning();
+    trayContext_.set(ctx);
+}
+
+void AppModel::republishTaskbar() {
+    reducer::TaskbarInputs in;
+    in.streamingSlots = streamingSlotCount_.value();
+    in.applyInFlight = taskbarApplyInFlight_;
+
+    const reducer::UpdateStatus upd = updateCoordinator_.status().value();
+    in.updateDownloading = upd.phase == reducer::UpdatePhase::Downloading;
+    in.updateVerifying = upd.phase == reducer::UpdatePhase::Verifying;
+    in.updateReceivedBytes = static_cast<std::uint64_t>(upd.receivedBytes);
+    in.updateTotalBytes = static_cast<std::uint64_t>(upd.totalBytes);
+
+    for (const auto& summary : state_.connections) {
+        reducer::JumpListPcEntry pc;
+        pc.id = summary.id.toStdString();
+        pc.label = (summary.label.isEmpty() ? summary.ip : summary.label).toStdString();
+        pc.live = summary.live == models::LinkState::Connected ||
+                  summary.live == models::LinkState::Unstable;
+        in.pairedPcs.push_back(std::move(pc));
+    }
+    const auto hosts = moonlight_.hostRows();
+    for (const auto& host : hosts) {
+        const bool live = host.phaseToken == QLatin1String("streaming") ||
+                          host.phaseToken == QLatin1String("faltering");
+        if (live) {
+            const int bound = moonlight_.boundSlotCount(host.id);
+            in.streamingSlots += bound > 0 ? bound : 1;
+        }
+        if (!host.paired) { continue; }
+        reducer::JumpListPcEntry pc;
+        pc.id = host.id.toStdString();
+        pc.label = (host.name.isEmpty() ? host.ip : host.name).toStdString();
+        pc.live = live;
+        in.pairedPcs.push_back(std::move(pc));
+    }
+
+    taskbarController_.update(reducer::deriveTaskbarPresentation(in));
 }
 
 void AppModel::runForegroundDiscoverySweep() {
@@ -1066,6 +1180,8 @@ void AppModel::rebuild() {
 
     republishRouting();
     republishStreamingCount(hub_->bindings());
+    republishTrayContext();
+    republishTaskbar();
 
     // Mute is a live control over a present pad: a departed slot's entry is dropped so a replugged
     // pad (which reuses its model-keyed id) comes back live, the way the hardware itself does.
@@ -1495,6 +1611,7 @@ void AppModel::reconcileAudioEngines() {
     capturingMicSlots_ = out.capturingMicSlots;
     micIndicator_ =
         reducer::micIndicatorFor(static_cast<int>(armedMicSlotIds_.size()), capturingMicSlots_);
+    republishTrayContext();
 }
 
 // Stays long because its steps are one guarded sequence: the notices are read before the detach

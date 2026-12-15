@@ -43,7 +43,7 @@ Face.ButtonFace {
     foregroundColor: Theme.onSurface
     disabledColor: Theme.disabledFg
     focusRingColor: Theme.focusRing
-    focusInnerColor: Theme.background
+    focusInnerColor: Theme.surface
 
     font.pixelSize: control.large ? Tokens.textHeading
                   : control.compact ? Tokens.textDetail

@@ -59,6 +59,7 @@ class ChromeBridge : public QObject {
     void micaActiveChanged();
     void darkChanged();
     void maximizeHoveredChanged();
+    void navigateBackRequested();
 
   private:
     FramelessWindowChrome* m_chrome = nullptr;

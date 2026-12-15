@@ -31,13 +31,11 @@ class FramelessWindowChrome : public QObject, public QAbstractNativeEventFilter 
     explicit FramelessWindowChrome(QWindow* window, QObject* parent = nullptr);
     ~FramelessWindowChrome() override;
 
-    // False on pre-Win11, where the caller has to paint a solid themed fallback.
-    // Needs a native handle already created.
-    bool applyMicaBackdrop();
-
-    // Re-flip DWMWA_USE_IMMERSIVE_DARK_MODE on a theme change, or the OS-drawn
-    // frame edges stay light while the body re-darks. No-op on pre-Win11.
-    void setImmersiveDarkMode(bool dark);
+    // Applies DWM frame extension (shadow + resize frame) on all Windows builds,
+    // and Win11+ rounded corners, opaque DWMSBT_NONE ground, immersive dark
+    // mode, and Contrast-Theme border reset. Safe on startup and every live
+    // theme/contrast change.
+    void applyWindowChromeStyle(bool dark, bool contrastThemeActive);
 
     bool nativeEventFilter(const QByteArray& eventType, void* message, qintptr* result) override;
 
@@ -49,6 +47,9 @@ class FramelessWindowChrome : public QObject, public QAbstractNativeEventFilter 
     // events and Quick never enables those. The filter reconstructs hover from
     // the native messages and hands it back here.
     void maximizeButtonHoveredChanged(bool hovered);
+
+    // Mouse XButton1 / hardware browser-back (WM_APPCOMMAND).
+    void navigateBackRequested();
 
   public slots:
     // Logical px, window-local.

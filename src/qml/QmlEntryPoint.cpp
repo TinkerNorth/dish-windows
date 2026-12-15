@@ -14,6 +14,7 @@
 #include "qml/chrome/TokensBridge.h"
 #include "UI/Theme.h"
 #include "UI/common/ExternalLink.h"
+#include "source/system/SingleInstanceGuard.h"
 
 #include <QEvent>
 #include <QGuiApplication>
@@ -126,11 +127,9 @@ class SystemThemeEventFilter : public QObject {
         if (bridges_.tokens != nullptr) { bridges_.tokens->refreshSystemPreferences(); }
         if (bridges_.chrome != nullptr) {
             bridges_.chrome->setDark(dark);
-            if (contrast) { bridges_.chrome->setMicaActive(false); }
+            bridges_.chrome->setMicaActive(false);
         }
-        if (*chromeHolder_ != nullptr && !contrast) {
-            (*chromeHolder_)->setImmersiveDarkMode(dark);
-        }
+        if (*chromeHolder_ != nullptr) { (*chromeHolder_)->applyWindowChromeStyle(dark, contrast); }
     }
 
   protected:
@@ -166,26 +165,29 @@ void registerAppSingleton(dish::qml::AppViewModel& appVm) {
     qmlRegisterSingletonInstance("Dish.Chrome", 1, 0, "App", &appVm);
 }
 
-void wireWindowChrome(QQmlApplicationEngine& engine, ChromeBridges bridges,
+void wireWindowChrome(QQmlApplicationEngine& engine, ChromeBridges bridges, dish::AppModel& model,
                       const std::shared_ptr<dish::chrome::FramelessWindowChrome*>& chromeHolder) {
     QObject::connect(
         &engine, &QQmlApplicationEngine::objectCreated, qApp,
-        [bridges, chromeHolder](QObject* obj, const QUrl&) {
+        [bridges, &model, chromeHolder](QObject* obj, const QUrl&) {
             auto* window = qobject_cast<QQuickWindow*>(obj);
-            if (!window) { return; }
+            if (window == nullptr) { return; }
+            if (window->handle() == nullptr) { window->create(); }
             auto* chrome = new dish::chrome::FramelessWindowChrome(window, qApp);
             *chromeHolder = chrome;
             qApp->installNativeEventFilter(chrome);
-            if (bridges.chrome) { bridges.chrome->setChrome(chrome); }
+            if (bridges.chrome != nullptr) { bridges.chrome->setChrome(chrome); }
             const bool contrast = dish::ui::contrastThemeActive();
-            const bool mica = !contrast && chrome->applyMicaBackdrop();
             const bool startupDark = dish::ui::activeAppearance() == dish::ui::Appearance::Dark;
-            if (!contrast) { chrome->setImmersiveDarkMode(startupDark); }
-            if (bridges.chrome) {
-                bridges.chrome->setMicaActive(mica);
+            chrome->applyWindowChromeStyle(startupDark, contrast);
+            if (bridges.chrome != nullptr) {
+                bridges.chrome->setMicaActive(false);
                 bridges.chrome->setDark(startupDark);
             }
-            if (bridges.theme) { bridges.theme->refresh(); }
+            if (bridges.theme != nullptr) { bridges.theme->refresh(); }
+            if (window->handle() != nullptr) {
+                model.taskbar()->attachWindow(reinterpret_cast<void*>(window->winId()));
+            }
         },
         Qt::DirectConnection);
 }
@@ -196,12 +198,12 @@ void wireViewModelSinks(dish::qml::AppViewModel& appVm, ChromeBridges bridges,
 
     appVm.setThemeAppliedSink([bridges, chromeHolder](bool dark) {
         const bool contrast = dish::ui::contrastThemeActive();
-        if (bridges.theme) { bridges.theme->refresh(); }
-        if (bridges.chrome) {
+        if (bridges.theme != nullptr) { bridges.theme->refresh(); }
+        if (bridges.chrome != nullptr) {
             bridges.chrome->setDark(dark);
-            if (contrast) { bridges.chrome->setMicaActive(false); }
+            bridges.chrome->setMicaActive(false);
         }
-        if (*chromeHolder && !contrast) { (*chromeHolder)->setImmersiveDarkMode(dark); }
+        if (*chromeHolder != nullptr) { (*chromeHolder)->applyWindowChromeStyle(dark, contrast); }
     });
 
     if (bridges.tokens != nullptr) {
@@ -214,7 +216,7 @@ void wireViewModelSinks(dish::qml::AppViewModel& appVm, ChromeBridges bridges,
 
 } // namespace
 
-int runQmlApp(dish::AppModel& model) {
+int runQmlApp(dish::AppModel& model, const StartupOptions& options) {
     // Dish 1.0 (D-26, D-76): native Windows 11 FluentWinUI3 Quick Controls style,
     // paired with Dish.Kit.Face and D-46 system-colour stand-down under contrast themes.
     QQuickStyle::setStyle(QStringLiteral("FluentWinUI3"));
@@ -227,6 +229,13 @@ int runQmlApp(dish::AppModel& model) {
 
     // Declared before the engine so it outlives it.
     dish::qml::AppViewModel appVm(&model);
+    appVm.setStartInBackground(options.startInBackground);
+    if (!options.initialDeepLink.isEmpty()) { appVm.setInitialDeepLink(options.initialDeepLink); }
+    if (options.singleInstance != nullptr) {
+        QObject::connect(options.singleInstance,
+                         &dish::source::SingleInstanceGuard::activationRequested, &appVm,
+                         &dish::qml::AppViewModel::handleActivation);
+    }
 
     resolveStartupAppearance(model);
     const ChromeBridges bridges = registerChromeSingletons();
@@ -235,7 +244,7 @@ int runQmlApp(dish::AppModel& model) {
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("brand"), new BrandGlyphImageProvider);
     auto chromeHolder = std::make_shared<dish::chrome::FramelessWindowChrome*>(nullptr);
-    wireWindowChrome(engine, bridges, chromeHolder);
+    wireWindowChrome(engine, bridges, model, chromeHolder);
     wireViewModelSinks(appVm, bridges, chromeHolder);
 
     auto* themeFilter = new SystemThemeEventFilter(bridges, &model, chromeHolder, qApp);

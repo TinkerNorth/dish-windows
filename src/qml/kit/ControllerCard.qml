@@ -30,27 +30,38 @@ Face.ControlFace {
     property bool bindable: true
     property bool micArmed: false
     property bool micMuted: false
-    property string primaryActionLabel: qsTr("Open")
+    property string primaryActionLabel: ""
     property bool primaryEmphasized: false
     property string secondaryActionLabel: ""
+    property var contextMenuItems: []
 
     signal openRequested()
     signal primaryActionRequested()
     signal secondaryActionRequested()
     signal micMuteToggled()
+    signal contextActionTriggered(string actionId)
+
+    function openContextMenuAt(xPos, yPos) {
+        if (!card.contextMenuItems || card.contextMenuItems.length === 0)
+            return false;
+        contextMenu.popup(xPos, yPos);
+        return true;
+    }
 
     implicitWidth: Tokens.cardWidth
     implicitHeight: Math.max(Tokens.controllerCardHeight,
                              card.implicitContentHeight + card.topPadding + card.bottomPadding)
 
     cornerRadius: Tokens.radiusCard
-    fillColor: Theme.surface
-    borderColor: Theme.outline
+    fillColor: leftTap.pressed ? Qt.tint(Theme.surface, Theme.pressWash)
+             : cardHover.hovered ? Qt.tint(Theme.surface, Theme.hoverWash)
+             : Theme.surface
+    borderColor: cardHover.hovered ? Theme.outlineStrong : Theme.outline
     band: false
     contrastThemeActive: Theme.contrastThemeActive
     showFocusRing: card.visualFocus
     focusRingColor: Theme.focusRing
-    focusInnerColor: Theme.background
+    focusInnerColor: Theme.surface
 
     focusPolicy: Qt.StrongFocus
     hoverEnabled: true
@@ -60,12 +71,52 @@ Face.ControlFace {
     leftPadding: Tokens.cardInset
     rightPadding: Tokens.cardInset
 
-    Accessible.role: Accessible.Pane
+    Accessible.role: Accessible.ListItem
     Accessible.name: card.name
     Accessible.description: card.statusLabel
 
     Keys.onReturnPressed: card.openRequested()
     Keys.onEnterPressed: card.openRequested()
+    Keys.onSpacePressed: card.openRequested()
+    Keys.onPressed: function (event) {
+        if (event.key === Qt.Key_Menu
+                || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
+            if (card.openContextMenuAt(Tokens.s6, card.height - Tokens.s6))
+                event.accepted = true;
+        }
+    }
+
+    HoverHandler {
+        id: cardHover
+        cursorShape: Qt.ArrowCursor
+    }
+
+    // Sits behind contentItem so footer DishButtons consume their own clicks
+    // while clicking anywhere else on the card opens detail (N-6) and
+    // right-clicking anywhere opens the D-49 context menu.
+    Item {
+        anchors.fill: parent
+        z: -1
+
+        TapHandler {
+            id: leftTap
+            acceptedButtons: Qt.LeftButton
+            onTapped: card.openRequested()
+        }
+
+        TapHandler {
+            acceptedButtons: Qt.RightButton
+            onTapped: function (eventPoint) {
+                card.openContextMenuAt(eventPoint.position.x, eventPoint.position.y);
+            }
+        }
+    }
+
+    DishContextMenu {
+        id: contextMenu
+        items: card.contextMenuItems
+        onActionTriggered: function (actionId) { card.contextActionTriggered(actionId); }
+    }
 
     contentItem: ColumnLayout {
         spacing: Tokens.s4
@@ -203,12 +254,16 @@ Face.ControlFace {
 
         Item { Layout.fillHeight: true }
 
-        // Footer bar: key action leading (D-16)
+        // Footer bar: key action leading (D-16), hidden when no buttons apply
         RowLayout {
+            visible: card.primaryActionLabel.length > 0
+                     || card.secondaryActionLabel.length > 0
+                     || card.micArmed
             Layout.fillWidth: true
             spacing: Tokens.s3
 
             DishButton {
+                visible: card.primaryActionLabel.length > 0
                 text: card.primaryActionLabel
                 variant: card.primaryEmphasized ? DishButton.Primary : DishButton.Outline
                 size: DishButton.Small

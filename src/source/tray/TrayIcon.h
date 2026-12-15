@@ -30,6 +30,11 @@ class TrayIcon : public QObject {
 
   signals:
     void showWindowRequested();
+    void stopStreamingRequested();
+    void toggleMicMuteRequested();
+    void scanForPcsRequested();
+    void openDiagnosticsRequested();
+    void openSettingsRequested();
     void quitRequested();
     void availabilityChanged(bool available);
 };

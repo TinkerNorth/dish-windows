@@ -50,8 +50,10 @@ Popup {
     padding: Tokens.s0
     closePolicy: Popup.CloseOnEscape
 
-    // Palette-derived, so a theme flip re-tints the scrim too.
+    // Palette-derived, so a theme flip re-tints the scrim too. Tagged so
+    // AppShell defers toasts cleanly while any modal dialog is open (D-71).
     Overlay.modal: Rectangle {
+        objectName: "dishModalScrim"
         color: Theme.scrim
     }
 

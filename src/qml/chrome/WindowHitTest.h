@@ -160,4 +160,29 @@ constexpr Rect adjustMaximizedClientRect(const Rect& proposed, const Rect& workA
     return Rect{proposed.left + fx, proposed.top + fy, proposed.right - fx, proposed.bottom - fy};
 }
 
+// Pure enable-state derivation for the native title-bar system menu
+// (WM_NCRBUTTONUP on HTCAPTION and Alt+Space SC_KEYMENU). Tested without an
+// HWND so the maximized vs windowed menu contract cannot drift.
+struct SystemMenuEnableState {
+    bool restoreEnabled = false;
+    bool moveEnabled = true;
+    bool sizeEnabled = true;
+    bool minimizeEnabled = true;
+    bool maximizeEnabled = true;
+    bool closeEnabled = true;
+
+    constexpr bool operator==(const SystemMenuEnableState&) const = default;
+};
+
+constexpr SystemMenuEnableState systemMenuEnableFlags(bool maximized) noexcept {
+    return SystemMenuEnableState{
+        /*restoreEnabled=*/maximized,
+        /*moveEnabled=*/!maximized,
+        /*sizeEnabled=*/!maximized,
+        /*minimizeEnabled=*/true,
+        /*maximizeEnabled=*/!maximized,
+        /*closeEnabled=*/true,
+    };
+}
+
 } // namespace dish::chrome
