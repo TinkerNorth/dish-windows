@@ -77,12 +77,13 @@ constexpr int clampLaunchDimension(int defaultSize, int minSize, int availableSc
 // was disconnected or saved geometry is invalid). Guarantees the restored
 // window is at least (minWidth, minHeight) and fits fully inside the work area
 // so the title bar is never stranded off-screen.
-inline WindowRect clampRestoredWindowRect(
-    const WindowRect& saved, const std::vector<ScreenWorkArea>& screens,
-    const ScreenWorkArea& primaryScreen, int minWidth = DishTokens::Layout::windowMinWidth,
-    int minHeight = DishTokens::Layout::windowMinHeight,
-    int defaultWidth = DishTokens::Layout::windowDefaultWidth,
-    int defaultHeight = DishTokens::Layout::windowDefaultHeight) noexcept {
+inline WindowRect
+clampRestoredWindowRect(const WindowRect& saved, const std::vector<ScreenWorkArea>& screens,
+                        const ScreenWorkArea& primaryScreen,
+                        int minWidth = DishTokens::Layout::windowMinWidth,
+                        int minHeight = DishTokens::Layout::windowMinHeight,
+                        int defaultWidth = DishTokens::Layout::windowDefaultWidth,
+                        int defaultHeight = DishTokens::Layout::windowDefaultHeight) noexcept {
     const auto resolveTargetWork = [&]() -> ScreenWorkArea {
         if (primaryScreen.valid()) { return primaryScreen; }
         for (const auto& screen : screens) {

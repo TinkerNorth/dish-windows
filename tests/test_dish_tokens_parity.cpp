@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <vector>
 
 using dish::ui::darkPalette;
 using dish::ui::lightPalette;

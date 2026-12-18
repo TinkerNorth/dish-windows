@@ -102,10 +102,9 @@ inline TaskbarPresentation deriveTaskbarPresentation(const TaskbarInputs& in) {
         filtered.push_back(pc);
     }
 
-    std::stable_sort(filtered.begin(), filtered.end(),
-                     [](const JumpListPcEntry& a, const JumpListPcEntry& b) {
-                         return a.live && !b.live;
-                     });
+    std::stable_sort(
+        filtered.begin(), filtered.end(),
+        [](const JumpListPcEntry& a, const JumpListPcEntry& b) { return a.live && !b.live; });
     if (filtered.size() > kMaxJumpListPcs) { filtered.resize(kMaxJumpListPcs); }
     out.pairedPcs = std::move(filtered);
     return out;

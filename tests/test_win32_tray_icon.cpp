@@ -407,8 +407,8 @@ TEST_CASE("tray menu: hides Stop streaming and mic toggle when unavailable and m
     CHECK_FALSE(hasCommand(idleEntries, Win32TrayIcon::CommandStopStreaming));
     CHECK_FALSE(hasCommand(idleEntries, Win32TrayIcon::CommandToggleMicMute));
 
-    const auto showIt = std::find_if(
-        idleEntries.begin(), idleEntries.end(), [](const Win32TrayIcon::MenuEntry& e) {
+    const auto showIt =
+        std::find_if(idleEntries.begin(), idleEntries.end(), [](const Win32TrayIcon::MenuEntry& e) {
             return e.command == Win32TrayIcon::CommandShowWindow;
         });
     REQUIRE(showIt != idleEntries.end());

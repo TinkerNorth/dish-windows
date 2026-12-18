@@ -32,9 +32,9 @@ constexpr const wchar_t* kStartupApprovedRunSubkey =
 bool readStartupApproved(const std::wstring& valueName) {
     std::array<std::uint8_t, 64> buffer{};
     auto byteCount = static_cast<DWORD>(buffer.size());
-    const LONG status = ::RegGetValueW(HKEY_CURRENT_USER, kStartupApprovedRunSubkey,
-                                       valueName.c_str(), RRF_RT_REG_BINARY, nullptr, buffer.data(),
-                                       &byteCount);
+    const LONG status =
+        ::RegGetValueW(HKEY_CURRENT_USER, kStartupApprovedRunSubkey, valueName.c_str(),
+                       RRF_RT_REG_BINARY, nullptr, buffer.data(), &byteCount);
     if (status != ERROR_SUCCESS) { return true; }
     return isStartupApprovedBytes(buffer.data(), static_cast<std::size_t>(byteCount));
 }

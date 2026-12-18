@@ -662,7 +662,8 @@ void AppModel::republishTaskbar() {
     for (const auto& summary : state_.connections) {
         reducer::JumpListPcEntry pc;
         pc.id = summary.id.toStdString();
-        pc.label = (summary.label.isEmpty() ? summary.ip : summary.label).toStdString();
+        const QString fallback = summary.detail.isEmpty() ? summary.id : summary.detail;
+        pc.label = (summary.label.isEmpty() ? fallback : summary.label).toStdString();
         pc.live = summary.live == models::LinkState::Connected ||
                   summary.live == models::LinkState::Unstable;
         in.pairedPcs.push_back(std::move(pc));

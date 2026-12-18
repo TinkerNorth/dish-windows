@@ -26,6 +26,7 @@
 
 #include <sodium.h>
 
+#include <cstddef>
 #include <cstdio>
 #include <string>
 #include <vector>
