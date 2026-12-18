@@ -303,3 +303,22 @@ TEST_CASE("maximized NCCALCSIZE falls back to DPI frame inset when work area is 
     CHECK(tiny.right == 10);
     CHECK(tiny.bottom == 10);
 }
+
+TEST_CASE("system menu enable flags toggle Restore/Move/Size/Maximize by zoomed state",
+          "[hittest][sysmenu]") {
+    const auto windowed = dish::chrome::systemMenuEnableFlags(false);
+    CHECK_FALSE(windowed.restoreEnabled);
+    CHECK(windowed.moveEnabled);
+    CHECK(windowed.sizeEnabled);
+    CHECK(windowed.minimizeEnabled);
+    CHECK(windowed.maximizeEnabled);
+    CHECK(windowed.closeEnabled);
+
+    const auto maximized = dish::chrome::systemMenuEnableFlags(true);
+    CHECK(maximized.restoreEnabled);
+    CHECK_FALSE(maximized.moveEnabled);
+    CHECK_FALSE(maximized.sizeEnabled);
+    CHECK(maximized.minimizeEnabled);
+    CHECK_FALSE(maximized.maximizeEnabled);
+    CHECK(maximized.closeEnabled);
+}

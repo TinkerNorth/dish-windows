@@ -138,6 +138,18 @@
         <source>Set up (Ctrl+N)</source>
         <translation>Set up (Ctrl+N)</translation>
     </message>
+    <message>
+        <source>Diagnostics</source>
+        <translation>Diagnostics</translation>
+    </message>
+    <message>
+        <source>That controller isn’t connected right now.</source>
+        <translation>That controller isn’t connected right now.</translation>
+    </message>
+    <message>
+        <source>That PC isn’t in Dish right now.</source>
+        <translation>That PC isn’t in Dish right now.</translation>
+    </message>
 </context>
 <context>
     <name>ApplyOverlay</name>
@@ -706,6 +718,26 @@
         <source>Virtual controller driver unavailable</source>
         <translation>Virtual controller driver unavailable</translation>
     </message>
+    <message>
+        <source>Remove %1 from Dish? You will need to pair again to reconnect.</source>
+        <translation>Remove %1 from Dish? You will need to pair again to reconnect.</translation>
+    </message>
+    <message>
+        <source>Remove %1 from Dish? This will unbind: %2.</source>
+        <translation>Remove %1 from Dish? This will unbind: %2.</translation>
+    </message>
+    <message>
+        <source>Forget</source>
+        <translation>Forget</translation>
+    </message>
+    <message>
+        <source>Forget PC</source>
+        <translation>Forget PC</translation>
+    </message>
+    <message>
+        <source>Forget %1?</source>
+        <translation>Forget %1?</translation>
+    </message>
 </context>
 <context>
     <name>ContentDialog</name>
@@ -720,10 +752,6 @@
 </context>
 <context>
     <name>ControllerCard</name>
-    <message>
-        <source>Open</source>
-        <translation>Open</translation>
-    </message>
     <message>
         <source>%1 · %2</source>
         <translation>%1 · %2</translation>
@@ -1382,6 +1410,62 @@
     <message>
         <source>Add a controller</source>
         <translation>Add a controller</translation>
+    </message>
+    <message>
+        <source>Bind…</source>
+        <translation>Bind…</translation>
+    </message>
+    <message>
+        <source>Configure</source>
+        <translation>Configure</translation>
+    </message>
+    <message>
+        <source>Mute microphone</source>
+        <translation>Mute microphone</translation>
+    </message>
+    <message>
+        <source>Unmute microphone</source>
+        <translation>Unmute microphone</translation>
+    </message>
+    <message>
+        <source>Use Direct input</source>
+        <translation>Use Direct input</translation>
+    </message>
+    <message>
+        <source>Use Standard input</source>
+        <translation>Use Standard input</translation>
+    </message>
+    <message>
+        <source>Unbind</source>
+        <translation>Unbind</translation>
+    </message>
+    <message>
+        <source>PC</source>
+        <translation>PC</translation>
+    </message>
+    <message>
+        <source>Unbound %1 from %2.</source>
+        <translation>Unbound %1 from %2.</translation>
+    </message>
+    <message>
+        <source>Undo</source>
+        <translation>Undo</translation>
+    </message>
+    <message>
+        <source>Unbind %1 while streaming?</source>
+        <translation>Unbind %1 while streaming?</translation>
+    </message>
+    <message>
+        <source>The controller will stop sending input to %1 immediately.</source>
+        <translation>The controller will stop sending input to %1 immediately.</translation>
+    </message>
+    <message>
+        <source>this PC</source>
+        <translation>this PC</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancel</translation>
     </message>
 </context>
 <context>
@@ -2948,6 +3032,70 @@
         <source>Wired or Bluetooth.</source>
         <translation>Wired or Bluetooth.</translation>
     </message>
+    <message>
+        <source>Remove %1 from Dish? You will need to pair again to reconnect.</source>
+        <translation>Remove %1 from Dish? You will need to pair again to reconnect.</translation>
+    </message>
+    <message>
+        <source>Remove %1 from Dish? This will unbind: %2.</source>
+        <translation>Remove %1 from Dish? This will unbind: %2.</translation>
+    </message>
+    <message>
+        <source>Mute microphone</source>
+        <translation>Mute microphone</translation>
+    </message>
+    <message>
+        <source>Unmute microphone</source>
+        <translation>Unmute microphone</translation>
+    </message>
+    <message>
+        <source>Use Direct input</source>
+        <translation>Use Direct input</translation>
+    </message>
+    <message>
+        <source>Use Standard input</source>
+        <translation>Use Standard input</translation>
+    </message>
+    <message>
+        <source>Unbind</source>
+        <translation>Unbind</translation>
+    </message>
+    <message>
+        <source>PC</source>
+        <translation>PC</translation>
+    </message>
+    <message>
+        <source>Unbound %1 from %2.</source>
+        <translation>Unbound %1 from %2.</translation>
+    </message>
+    <message>
+        <source>Undo</source>
+        <translation>Undo</translation>
+    </message>
+    <message>
+        <source>Forget</source>
+        <translation>Forget</translation>
+    </message>
+    <message>
+        <source>Unbind %1 while streaming?</source>
+        <translation>Unbind %1 while streaming?</translation>
+    </message>
+    <message>
+        <source>The controller will stop sending input to %1 immediately.</source>
+        <translation>The controller will stop sending input to %1 immediately.</translation>
+    </message>
+    <message>
+        <source>this PC</source>
+        <translation>this PC</translation>
+    </message>
+    <message>
+        <source>Forget PC</source>
+        <translation>Forget PC</translation>
+    </message>
+    <message>
+        <source>Forget %1?</source>
+        <translation>Forget %1?</translation>
+    </message>
 </context>
 <context>
     <name>InputInspectorPage</name>
@@ -4075,6 +4223,39 @@
         <source>Cancel</source>
         <translation>Cancel</translation>
     </message>
+    <message>
+        <source>Streaming to %1 will stop, and the display will no longer be kept awake.</source>
+        <translation>Streaming to %1 will stop, and the display will no longer be kept awake.</translation>
+    </message>
+    <message>
+        <source>Streaming to %1 will stop, and the computer will no longer be kept awake.</source>
+        <translation>Streaming to %1 will stop, and the computer will no longer be kept awake.</translation>
+    </message>
+    <message>
+        <source>Streaming to %1 will stop.</source>
+        <translation>Streaming to %1 will stop.</translation>
+    </message>
+    <message numerus="yes">
+        <source>Streaming to %n PCs will stop, and the display will no longer be kept awake.</source>
+        <translation>
+            <numerusform>Streaming to %n PC will stop, and the display will no longer be kept awake.</numerusform>
+            <numerusform>Streaming to %n PCs will stop, and the display will no longer be kept awake.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Streaming to %n PCs will stop, and the computer will no longer be kept awake.</source>
+        <translation>
+            <numerusform>Streaming to %n PC will stop, and the computer will no longer be kept awake.</numerusform>
+            <numerusform>Streaming to %n PCs will stop, and the computer will no longer be kept awake.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Streaming to %n PCs will stop.</source>
+        <translation>
+            <numerusform>Streaming to %n PC will stop.</numerusform>
+            <numerusform>Streaming to %n PCs will stop.</numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>MoonlightPairDialog</name>
@@ -4222,10 +4403,6 @@
     <message>
         <source>Satellite</source>
         <translation>Satellite</translation>
-    </message>
-    <message>
-        <source>Open</source>
-        <translation>Open</translation>
     </message>
     <message>
         <source>%1 · %2</source>
@@ -4979,10 +5156,6 @@
         <translation>Open Settings</translation>
     </message>
     <message>
-        <source>Move focus between the rail and page</source>
-        <translation>Move focus between the rail and page</translation>
-    </message>
-    <message>
         <source>Go back from a detail page</source>
         <translation>Go back from a detail page</translation>
     </message>
@@ -5121,6 +5294,30 @@
     <message>
         <source>About and Support Dish</source>
         <translation>About and Support Dish</translation>
+    </message>
+    <message>
+        <source>Scan for PCs</source>
+        <translation>Scan for PCs</translation>
+    </message>
+    <message>
+        <source>Move focus between rail, header, and page</source>
+        <translation>Move focus between rail, header, and page</translation>
+    </message>
+    <message>
+        <source>Open the focused card’s context menu</source>
+        <translation>Open the focused card’s context menu</translation>
+    </message>
+    <message>
+        <source>Start Dish when Windows starts</source>
+        <translation>Start Dish when Windows starts</translation>
+    </message>
+    <message>
+        <source>Disabled in Windows Startup Apps. Re-enable Dish in Windows Settings › Apps › Startup.</source>
+        <translation>Disabled in Windows Startup Apps. Re-enable Dish in Windows Settings › Apps › Startup.</translation>
+    </message>
+    <message>
+        <source>Starts Dish in the notification area when you sign in to Windows.</source>
+        <translation>Starts Dish in the notification area when you sign in to Windows.</translation>
     </message>
 </context>
 <context>
@@ -5527,6 +5724,22 @@
     <message>
         <source>Dish</source>
         <translation>Dish</translation>
+    </message>
+    <message>
+        <source>Minimize</source>
+        <translation>Minimize</translation>
+    </message>
+    <message>
+        <source>Restore</source>
+        <translation>Restore</translation>
+    </message>
+    <message>
+        <source>Maximize</source>
+        <translation>Maximize</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Close</translation>
     </message>
 </context>
 <context>
@@ -6566,6 +6779,36 @@
     </message>
 </context>
 <context>
+    <name>dish::source::Win32TaskbarGateway</name>
+    <message>
+        <source>Paired PCs</source>
+        <translation>Paired PCs</translation>
+    </message>
+    <message>
+        <source>Scan for PCs</source>
+        <translation>Scan for PCs</translation>
+    </message>
+    <message>
+        <source>Set up controller</source>
+        <translation>Set up controller</translation>
+    </message>
+    <message>
+        <source>Diagnostics</source>
+        <translation>Diagnostics</translation>
+    </message>
+    <message>
+        <source>Settings</source>
+        <translation>Settings</translation>
+    </message>
+    <message numerus="yes">
+        <source>Streaming (%n controllers)</source>
+        <translation>
+            <numerusform>Streaming (%n controller)</numerusform>
+            <numerusform>Streaming (%n controllers)</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>dish::source::Win32TrayIcon</name>
     <message numerus="yes">
         <source>Dish · %n controllers streaming</source>
@@ -6582,6 +6825,54 @@
     <message>
         <source>Quit</source>
         <translation>Quit</translation>
+    </message>
+    <message numerus="yes">
+        <source>Streaming · %n controllers</source>
+        <extracomment>Disabled status line at the top of the tray menu while streaming; %n is the count.</extracomment>
+        <translation>
+            <numerusform>Streaming · %n controller</numerusform>
+            <numerusform>Streaming · %n controllers</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Connected · %n PCs</source>
+        <extracomment>Disabled status line at the top of the tray menu when PCs are online; %n is the count.</extracomment>
+        <translation>
+            <numerusform>Connected · %n PC</numerusform>
+            <numerusform>Connected · %n PCs</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Scanning for PCs…</source>
+        <translation>Scanning for PCs…</translation>
+    </message>
+    <message>
+        <source>Idle</source>
+        <translation>Idle</translation>
+    </message>
+    <message>
+        <source>Stop streaming</source>
+        <translation>Stop streaming</translation>
+    </message>
+    <message>
+        <source>Unmute microphone</source>
+        <translation>Unmute microphone</translation>
+    </message>
+    <message>
+        <source>Mute microphone</source>
+        <translation>Mute microphone</translation>
+    </message>
+    <message>
+        <source>Scan for PCs</source>
+        <translation>Scan for PCs</translation>
+    </message>
+    <message>
+        <source>Diagnostics</source>
+        <translation>Diagnostics</translation>
+    </message>
+    <message>
+        <source>Settings</source>
+        <translation>Settings</translation>
     </message>
 </context>
 </TS>

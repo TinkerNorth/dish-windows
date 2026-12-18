@@ -7,14 +7,26 @@
 
 #pragma once
 
+#include <QString>
+
 namespace dish {
 class AppModel;
 }
 
+namespace dish::source {
+class SingleInstanceGuard;
+}
+
 namespace dish::qml {
+
+struct StartupOptions {
+    QString initialDeepLink;
+    bool startInBackground = false;
+    dish::source::SingleInstanceGuard* singleInstance = nullptr;
+};
 
 // Returns the exec() code. `model` must already be started, and must outlive
 // the engine: the AppViewModel wrapping it is the `App` singleton.
-int runQmlApp(dish::AppModel& model);
+int runQmlApp(dish::AppModel& model, const StartupOptions& options = {});
 
 } // namespace dish::qml

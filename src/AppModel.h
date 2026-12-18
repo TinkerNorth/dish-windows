@@ -23,6 +23,7 @@
 #include "composer/CrashReportingController.h"
 #include "composer/RumbleSwitchController.h"
 #include "composer/SleepCoordinator.h"
+#include "composer/TaskbarController.h"
 #include "composer/TrayComposer.h"
 #include "composer/TrayController.h"
 #include "composer/ThemeController.h"
@@ -80,7 +81,9 @@
 #include "source/system/DiagnosticsHandoff.h"
 #include "source/system/MachineIdentity.h"
 #include "source/system/SleepMonitor.h"
+#include "source/system/StartupRegistration.h"
 #include "source/system/WakeInhibitor.h"
+#include "source/system/Win32TaskbarGateway.h"
 #include "source/tray/TrayBalloonNotifier.h"
 #include "source/tray/Win32TrayIcon.h"
 #include "source/usb/UsbGamepadManager.h"
@@ -158,6 +161,10 @@ class AppModel : public QObject {
     composer::BackgroundCoordinator* background() { return backgroundCoordinator_; }
     // The suspend edge and the lid; the view model forwards its one notice.
     composer::SleepCoordinator* sleepCoordinator() { return sleepCoordinator_; }
+    composer::TaskbarController* taskbar() { return &taskbarController_; }
+    source::StartupGateway* startupGateway() { return startupGateway_.get(); }
+    void setTaskbarApplyInFlight(bool inFlight);
+    void stopAllStreaming();
 
     // The auto-updater. The store is the reactive preference slice the Settings
     // page binds to; the coordinator owns the state machine, the timers and the
@@ -393,6 +400,8 @@ class AppModel : public QObject {
     void crossReferenceBindings(QList<models::ControllerSlot>& next);
     void republishRouting();
     void republishStreamingCount(const QHash<QString, QString>& bindings);
+    void republishTrayContext();
+    void republishTaskbar();
     void onHubChanged();
     // A connection's host grant for controller audio moved: every slot bound there re-folds its
     // descriptor, since the three audio caps are folded from the grant. Queued behind the
@@ -637,13 +646,21 @@ class AppModel : public QObject {
     source::BackgroundPreferenceStore backgroundStore_;
     composer::BackgroundCoordinator* backgroundCoordinator_;
     composer::SleepCoordinator* sleepCoordinator_;
+    arch::Observable<reducer::TrayContext> trayContext_{reducer::TrayContext{}};
     composer::TrayComposer trayComposer_;
     composer::TrayController trayController_;
+
+    std::unique_ptr<source::StartupGateway> startupGateway_;
+    // Declaration order matters: the gateway must outlive the controller.
+    std::unique_ptr<source::Win32TaskbarGateway> taskbarGateway_;
+    composer::TaskbarController taskbarController_;
+    bool taskbarApplyInFlight_ = false;
 
     // Declaration order matters: the coordinator subscribes to the store's
     // Observable, so the store must outlive it.
     source::UpdatePreferenceStore updatePrefs_;
     update::UpdateCoordinator updateCoordinator_;
+    arch::Observable<reducer::UpdateStatus>::Subscription taskbarUpdateSub_;
 
     MainUiState state_;
 

@@ -14,6 +14,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "../kit" as Kit
 import Dish.Chrome
+import Dish.Kit.Face as Face
 
 Kit.Page {
     id: donatePage
@@ -138,14 +139,13 @@ Kit.Page {
                     border.width: sponsorCta.visualFocus ? 1 : 0
                     border.color: Theme.primary
 
-                    Rectangle {
+                    Face.FocusFace {
                         anchors.fill: parent
-                        anchors.margins: -Tokens.s1
-                        visible: sponsorCta.visualFocus
-                        radius: parent.radius + Tokens.s1
-                        color: "transparent"
-                        border.width: 2
-                        border.color: Theme.focusRing
+                        active: sponsorCta.visualFocus
+                        cornerRadius: Tokens.radiusButton
+                        contrastThemeActive: Theme.contrastThemeActive
+                        ringColor: Theme.focusRing
+                        innerColor: Theme.surface
                     }
                 }
 

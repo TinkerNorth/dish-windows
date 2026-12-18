@@ -3,6 +3,7 @@
 
 #include "qml/chrome/FramelessWindowChrome.h"
 
+#include <QMetaObject>
 #include <QWindow>
 
 #include <cstring>
@@ -16,11 +17,23 @@
 #ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
 #endif
+#ifndef DWMWA_WINDOW_CORNER_PREFERENCE
+#define DWMWA_WINDOW_CORNER_PREFERENCE 33
+#endif
+#ifndef DWMWCP_ROUND
+#define DWMWCP_ROUND 2
+#endif
+#ifndef DWMWA_BORDER_COLOR
+#define DWMWA_BORDER_COLOR 34
+#endif
+#ifndef DWMWA_COLOR_DEFAULT
+#define DWMWA_COLOR_DEFAULT 0xFFFFFFFFu
+#endif
 #ifndef DWMWA_SYSTEMBACKDROP_TYPE
 #define DWMWA_SYSTEMBACKDROP_TYPE 38
 #endif
-#ifndef DWMSBT_MAINWINDOW
-#define DWMSBT_MAINWINDOW 2
+#ifndef DWMSBT_NONE
+#define DWMSBT_NONE 1
 #endif
 
 namespace dish::chrome {
@@ -80,6 +93,29 @@ int resizeFrameThickness(HWND hwnd, int sizeFrameMetric) {
     return ::GetSystemMetrics(sizeFrameMetric) + ::GetSystemMetrics(SM_CXPADDEDBORDER);
 }
 
+void openNativeSystemMenu(HWND target, int screenX, int screenY) {
+    HMENU menu = ::GetSystemMenu(target, FALSE);
+    if (menu == nullptr) { return; }
+
+    const bool maximized = ::IsZoomed(target) != FALSE;
+    const SystemMenuEnableState state = systemMenuEnableFlags(maximized);
+    const auto setItem = [menu](UINT cmd, bool enabled) {
+        ::EnableMenuItem(menu, cmd, MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED));
+    };
+    setItem(SC_RESTORE, state.restoreEnabled);
+    setItem(SC_MOVE, state.moveEnabled);
+    setItem(SC_SIZE, state.sizeEnabled);
+    setItem(SC_MINIMIZE, state.minimizeEnabled);
+    setItem(SC_MAXIMIZE, state.maximizeEnabled);
+    setItem(SC_CLOSE, state.closeEnabled);
+    ::SetMenuDefaultItem(menu, maximized ? SC_RESTORE : SC_MAXIMIZE, FALSE);
+
+    const UINT picked =
+        static_cast<UINT>(::TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_LEFTALIGN,
+                                           screenX, screenY, 0, target, nullptr));
+    if (picked != 0U) { ::PostMessageW(target, WM_SYSCOMMAND, static_cast<WPARAM>(picked), 0); }
+}
+
 } // namespace
 
 FramelessWindowChrome::FramelessWindowChrome(QWindow* window, QObject* parent)
@@ -123,42 +159,37 @@ void FramelessWindowChrome::setLeftClientRect(const QRect& rect) { m_leftClientR
 
 void FramelessWindowChrome::setUpdatePillRect(const QRect& rect) { m_updatePillRect = rect; }
 
-bool FramelessWindowChrome::applyMicaBackdrop() {
+void FramelessWindowChrome::applyWindowChromeStyle(bool dark, bool contrastThemeActive) {
     HWND hwnd = hwndOf(m_window);
-    if (hwnd == nullptr) { return false; }
-    if (!isWin11OrLater(osBuildNumber())) {
-        // The attribute ids are unsupported (and immersive-dark had a different,
-        // reserved id) on early builds. QML paints a solid themed background.
-        return false;
-    }
-
-    // setImmersiveDarkMode flips this later without re-applying Mica.
-    const BOOL dark = TRUE;
-    ::DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
-
-    const int backdrop = DWMSBT_MAINWINDOW;
-    ::DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &backdrop, sizeof(backdrop));
+    if (hwnd == nullptr) { return; }
 
     // 1 px is enough for DWM to draw the shadow and resize border on a window
-    // whose non-client area WM_NCCALCSIZE zeroes. A -1 sheet-of-glass margin
-    // would instead let Mica bleed under content painted opaque.
+    // whose non-client area WM_NCCALCSIZE zeroes, while keeping our solid
+    // deep-space ground cleanly opaque.
     MARGINS margins{0, 0, 1, 0};
     ::DwmExtendFrameIntoClientArea(hwnd, &margins);
 
-    return true;
+    if (!isWin11OrLater(osBuildNumber())) { return; }
+
+    const DWORD corner = DWMWCP_ROUND;
+    ::DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner, sizeof(corner));
+
+    const DWORD backdrop = DWMSBT_NONE;
+    ::DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &backdrop, sizeof(backdrop));
+
+    const COLORREF defaultBorder = DWMWA_COLOR_DEFAULT;
+    ::DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &defaultBorder, sizeof(defaultBorder));
+
+    if (!contrastThemeActive) {
+        const BOOL value = dark ? TRUE : FALSE;
+        ::DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &value, sizeof(value));
+    }
 }
 
 void FramelessWindowChrome::setMaximizeButtonHovered(bool hovered) {
     if (m_maximizeButtonHovered == hovered) { return; }
     m_maximizeButtonHovered = hovered;
     emit maximizeButtonHoveredChanged(hovered);
-}
-
-void FramelessWindowChrome::setImmersiveDarkMode(bool dark) {
-    HWND hwnd = hwndOf(m_window);
-    if (hwnd == nullptr || !isWin11OrLater(osBuildNumber())) { return; }
-    const BOOL value = dark ? TRUE : FALSE;
-    ::DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &value, sizeof(value));
 }
 
 bool FramelessWindowChrome::nativeEventFilter(const QByteArray& eventType, void* message,
@@ -339,6 +370,35 @@ bool FramelessWindowChrome::nativeEventFilter(const QByteArray& eventType, void*
     case WM_MOUSEMOVE: // crossed into the client area
         setMaximizeButtonHovered(false);
         return false;
+    case WM_NCRBUTTONUP: {
+        if (msg->wParam != HTCAPTION) { return false; }
+        openNativeSystemMenu(target, GET_X_LPARAM(msg->lParam), GET_Y_LPARAM(msg->lParam));
+        reply(0);
+        return true;
+    }
+    case WM_SYSCOMMAND: {
+        if (!canAnswer) { return false; }
+        if ((msg->wParam & 0xFFF0U) == static_cast<WPARAM>(SC_KEYMENU) &&
+            msg->lParam == static_cast<LPARAM>(VK_SPACE)) {
+            const qreal dpr = m_window != nullptr ? m_window->devicePixelRatio() : 1.0;
+            POINT origin{0, static_cast<LONG>((m_captionRect.bottom() + 1) * dpr)};
+            ::ClientToScreen(target, &origin);
+            openNativeSystemMenu(target, static_cast<int>(origin.x), static_cast<int>(origin.y));
+            *result = 0;
+            return true;
+        }
+        return false;
+    }
+    case WM_APPCOMMAND: {
+        if (!canAnswer) { return false; }
+        if (static_cast<int>(GET_APPCOMMAND_LPARAM(msg->lParam)) == APPCOMMAND_BROWSER_BACKWARD) {
+            QMetaObject::invokeMethod(
+                this, [this] { emit navigateBackRequested(); }, Qt::QueuedConnection);
+            *result = TRUE;
+            return true;
+        }
+        return false;
+    }
     case WM_LBUTTONUP:
         // Released in the client area after pressing the button: not a click.
         m_maximizeButtonPressed = false;

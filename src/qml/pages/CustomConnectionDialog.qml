@@ -33,12 +33,18 @@ Kit.ContentDialog {
     acceptEnabled: addressField.text.trim().length > 0 && !dialog.probing
 
     function openFor(defaultTransport) {
+        dialog.openPrefilled(defaultTransport, "", "");
+    }
+
+    // Pre-fills fields from a dish://custom-connection deep link without ever
+    // auto-connecting (N-12 zero-auto-mutation law).
+    function openPrefilled(defaultTransport, prefillAddress, prefillName) {
         App.cancelCustomConnection();
         dialog.probing = false;
         dialog.transport = defaultTransport === "moonlight" ? "moonlight" : "satellite";
         dialog.addressError = "";
-        addressField.text = "";
-        nameField.text = "";
+        addressField.text = prefillAddress ? String(prefillAddress) : "";
+        nameField.text = prefillName ? String(prefillName) : "";
         dialog.open();
     }
 

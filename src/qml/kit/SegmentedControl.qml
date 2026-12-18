@@ -17,6 +17,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import Dish.Chrome
+import Dish.Kit.Face as Face
 
 Control {
     id: control
@@ -63,14 +64,13 @@ Control {
             border.width: 1
             border.color: control.enabled ? Theme.outline : Theme.disabledFg
         }
-        Rectangle {
+        Face.FocusFace {
             anchors.fill: parent
-            anchors.margins: -2
-            radius: (control.small ? Tokens.radiusButton : Tokens.radiusCard) + 2
-            visible: control.visualFocus
-            color: "transparent"
-            border.width: 2
-            border.color: Theme.focusRing
+            active: control.visualFocus
+            cornerRadius: control.small ? Tokens.radiusButton : Tokens.radiusCard
+            contrastThemeActive: Theme.contrastThemeActive
+            ringColor: Theme.focusRing
+            innerColor: Theme.surface
         }
     }
 

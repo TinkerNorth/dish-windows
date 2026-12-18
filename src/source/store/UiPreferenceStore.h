@@ -19,14 +19,26 @@
 namespace dish::source {
 
 // ==-comparable so distinct-until-changed suppresses no-op re-emits.
+struct WindowGeometry {
+    bool valid = false;
+    int x = 0;
+    int y = 0;
+    int width = 0;
+    int height = 0;
+    bool maximized = false;
+
+    bool operator==(const WindowGeometry&) const = default;
+};
+
 struct UiPreferences {
     bool railCollapsed = false;
     double uiScale = 1.0;
     QString deviceName;
+    WindowGeometry windowGeometry;
 
     bool operator==(const UiPreferences& o) const {
         return railCollapsed == o.railCollapsed && std::abs(uiScale - o.uiScale) < 0.001 &&
-               deviceName == o.deviceName;
+               deviceName == o.deviceName && windowGeometry == o.windowGeometry;
     }
     bool operator!=(const UiPreferences& o) const { return !(*this == o); }
 };
@@ -36,6 +48,11 @@ class UiPreferenceStore : public arch::StateSource<UiPreferences> {
     static constexpr const char* kKeyRailCollapsed = "ui_rail_collapsed";
     static constexpr const char* kKeyUiScale = "ui_scale";
     static constexpr const char* kKeyDeviceName = "device_name";
+    static constexpr const char* kKeyWindowX = "ui_window_x";
+    static constexpr const char* kKeyWindowY = "ui_window_y";
+    static constexpr const char* kKeyWindowWidth = "ui_window_width";
+    static constexpr const char* kKeyWindowHeight = "ui_window_height";
+    static constexpr const char* kKeyWindowMaximized = "ui_window_maximized";
     static constexpr double kMinUiScale = 1.0;
     static constexpr double kMaxUiScale = 1.5;
 
@@ -48,6 +65,7 @@ class UiPreferenceStore : public arch::StateSource<UiPreferences> {
     bool railCollapsed() const { return state().value().railCollapsed; }
     double uiScale() const { return state().value().uiScale; }
     QString deviceName() const { return state().value().deviceName; }
+    WindowGeometry windowGeometry() const { return state().value().windowGeometry; }
 
     void setRailCollapsed(bool collapsed) {
         UiPreferences next = state().value();
@@ -78,6 +96,20 @@ class UiPreferenceStore : public arch::StateSource<UiPreferences> {
         setState(next);
     }
 
+    void setWindowGeometry(const WindowGeometry& geometry) {
+        if (!geometry.valid || geometry.width <= 0 || geometry.height <= 0) { return; }
+        UiPreferences next = state().value();
+        if (next.windowGeometry == geometry) { return; }
+        next.windowGeometry = geometry;
+        settings_->setValue(QLatin1String(kKeyWindowX), geometry.x);
+        settings_->setValue(QLatin1String(kKeyWindowY), geometry.y);
+        settings_->setValue(QLatin1String(kKeyWindowWidth), geometry.width);
+        settings_->setValue(QLatin1String(kKeyWindowHeight), geometry.height);
+        settings_->setValue(QLatin1String(kKeyWindowMaximized), geometry.maximized);
+        settings_->sync();
+        setState(next);
+    }
+
   private:
     static UiPreferences readInitial(QSettings& settings) {
         UiPreferences initial;
@@ -85,6 +117,21 @@ class UiPreferenceStore : public arch::StateSource<UiPreferences> {
         initial.uiScale = std::clamp(settings.value(QLatin1String(kKeyUiScale), 1.0).toDouble(),
                                      kMinUiScale, kMaxUiScale);
         initial.deviceName = settings.value(QLatin1String(kKeyDeviceName)).toString().trimmed();
+        const QVariant rawW = settings.value(QLatin1String(kKeyWindowWidth));
+        const QVariant rawH = settings.value(QLatin1String(kKeyWindowHeight));
+        if (rawW.isValid() && rawH.isValid()) {
+            const int w = rawW.toInt();
+            const int h = rawH.toInt();
+            if (w > 0 && h > 0) {
+                initial.windowGeometry.valid = true;
+                initial.windowGeometry.x = settings.value(QLatin1String(kKeyWindowX), 0).toInt();
+                initial.windowGeometry.y = settings.value(QLatin1String(kKeyWindowY), 0).toInt();
+                initial.windowGeometry.width = w;
+                initial.windowGeometry.height = h;
+                initial.windowGeometry.maximized =
+                    settings.value(QLatin1String(kKeyWindowMaximized), false).toBool();
+            }
+        }
         return initial;
     }
 
