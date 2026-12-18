@@ -142,6 +142,14 @@
         <source>Diagnostics</source>
         <translation>Diagnostics</translation>
     </message>
+    <message>
+        <source>That controller isn’t connected right now.</source>
+        <translation>That controller isn’t connected right now.</translation>
+    </message>
+    <message>
+        <source>That PC isn’t in Dish right now.</source>
+        <translation>That PC isn’t in Dish right now.</translation>
+    </message>
 </context>
 <context>
     <name>ApplyOverlay</name>
@@ -1430,6 +1438,18 @@
     <message>
         <source>Unbind</source>
         <translation>Unbind</translation>
+    </message>
+    <message>
+        <source>PC</source>
+        <translation>PC</translation>
+    </message>
+    <message>
+        <source>Unbound %1 from %2.</source>
+        <translation>Unbound %1 from %2.</translation>
+    </message>
+    <message>
+        <source>Undo</source>
+        <translation>Undo</translation>
     </message>
     <message>
         <source>Unbind %1 while streaming?</source>
@@ -3039,6 +3059,18 @@
     <message>
         <source>Unbind</source>
         <translation>Unbind</translation>
+    </message>
+    <message>
+        <source>PC</source>
+        <translation>PC</translation>
+    </message>
+    <message>
+        <source>Unbound %1 from %2.</source>
+        <translation>Unbound %1 from %2.</translation>
+    </message>
+    <message>
+        <source>Undo</source>
+        <translation>Undo</translation>
     </message>
     <message>
         <source>Forget</source>

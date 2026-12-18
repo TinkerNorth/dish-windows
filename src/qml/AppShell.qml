@@ -42,13 +42,11 @@ Item {
     property string currentTitle: destinations[0].label
     property var pendingCustomPrefill: null
     property bool modalDialogOpen: false
-    readonly property var hostWindow: Window.window
-    readonly property var hostOverlay: Overlay.overlay
+    readonly property Window hostWindow: Window.window
+    readonly property Item hostOverlay: Overlay.overlay
     readonly property bool hasPendingDraft: Boolean(shell._cur && shell._cur.blocksLeave === true)
     readonly property string activeLivePcName: String(shell.sessionSummary.activeLabel || "")
     readonly property bool hasActiveStream: Boolean(shell.sessionSummary.hasActiveStream)
-
-    signal customPrefillReady()
 
     function consumeCustomPrefill() {
         const out = shell.pendingCustomPrefill;
@@ -76,14 +74,27 @@ Item {
                 shell.selectDestination(1);
             } else if (target === "controller") {
                 shell.selectDestination(1);
-                if (entityId.length > 0)
-                    shell.openControllerDetail(entityId, "");
+                if (entityId.length > 0) {
+                    const liveSlotId = App.resolveLiveSlotId(entityId) || entityId;
+                    const slotDetail = App.slotDetail(liveSlotId);
+                    if (slotDetail && String(slotDetail.slotId || "").length > 0) {
+                        shell.openControllerDetail(liveSlotId, String(slotDetail.name || ""));
+                    } else {
+                        shell.toast(qsTr("That controller isn’t connected right now."), "warning");
+                    }
+                }
             } else if (target === "connections") {
                 shell.selectDestination(2);
             } else if (target === "pc") {
                 shell.selectDestination(2);
-                if (entityId.length > 0)
-                    shell.openPcDetail(entityId, "");
+                if (entityId.length > 0) {
+                    const detail = App.pcDetail(entityId);
+                    if (detail && String(detail.id || "").length > 0) {
+                        shell.openPcDetail(entityId, String(detail.label || ""));
+                    } else {
+                        shell.toast(qsTr("That PC isn’t in Dish right now."), "warning");
+                    }
+                }
             } else if (target === "settings") {
                 shell.selectDestination(3);
             } else if (target === "diagnostics") {
@@ -101,7 +112,8 @@ Item {
                     name: String(route.name || "")
                 };
                 shell.selectDestination(2);
-                shell.customPrefillReady();
+                if (shell._cur && typeof shell._cur.applyPendingCustomPrefill === "function")
+                    shell._cur.applyPendingCustomPrefill();
             }
         });
     }
@@ -109,7 +121,7 @@ Item {
     function isTextInputFocused() {
         const win = shell.hostWindow;
         const item = win ? win.activeFocusItem : null;
-        return item !== null && item.cursorPosition !== undefined && !item.readOnly;
+        return item !== null && item["cursorPosition"] !== undefined && !item["readOnly"];
     }
 
     function focusFirstHeaderControl() {

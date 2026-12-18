@@ -46,6 +46,7 @@ ApplicationWindow {
     // callback issues passes straight through.
     property bool closeApproved: false
     property bool geometryReady: false
+    property var queuedDeepLink: null
     property int normalX: 0
     property int normalY: 0
     property int normalWidth: Tokens.windowDefaultWidth
@@ -130,7 +131,10 @@ ApplicationWindow {
     function dispatchPendingDeepLink() {
         if (appRoot.depth > 1)
             return;
-        const route = App.takePendingDeepLink();
+        const queued = root.queuedDeepLink;
+        root.queuedDeepLink = null;
+        const initial = App.takePendingDeepLink();
+        const route = (queued && queued.target) ? queued : initial;
         if (route && route.target)
             shell.openDeepLink(route);
     }
@@ -161,7 +165,9 @@ ApplicationWindow {
 
         function onDeepLinkRequested(route) {
             root.restoreAndActivate();
-            if (appRoot.depth <= 1)
+            if (appRoot.depth > 1)
+                root.queuedDeepLink = route;
+            else
                 shell.openDeepLink(route);
         }
 

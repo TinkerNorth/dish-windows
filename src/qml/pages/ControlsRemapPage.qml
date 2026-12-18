@@ -15,6 +15,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import "../kit" as Kit
 import Dish.Chrome
+import Dish.Kit.Face as Face
 
 Kit.Page {
     id: page
@@ -284,13 +285,13 @@ Kit.Page {
                         color: armButton.hovered ? Theme.primaryHover : "transparent"
                     }
                     // visualFocus only, so a mouse press never rings.
-                    Rectangle {
+                    Face.FocusFace {
                         anchors.fill: parent
-                        visible: armButton.visualFocus
-                        radius: Tokens.radiusChip
-                        color: "transparent"
-                        border.width: 2
-                        border.color: Theme.focusRing
+                        active: armButton.visualFocus
+                        cornerRadius: Tokens.radiusChip
+                        contrastThemeActive: Theme.contrastThemeActive
+                        ringColor: Theme.focusRing
+                        innerColor: Theme.surface
                     }
                 }
 

@@ -117,8 +117,8 @@ bool SingleInstanceGuard::forwardToPrimary(const QString& deepLink, int timeoutM
     // Receive the primary PID first so Windows lets the primary raise itself
     // above the caller's window stack.
     const qint64 greetBudget = static_cast<qint64>(budgetMs) - timer.elapsed();
-    if (greetBudget > 0 && (socket.canReadLine() || socket.waitForReadyRead(static_cast<int>(
-                                                        greetBudget < 500 ? greetBudget : 500)))) {
+    const int greetWaitMs = static_cast<int>(greetBudget < 500 ? greetBudget : 500);
+    if (greetWaitMs > 0 && (socket.canReadLine() || socket.waitForReadyRead(greetWaitMs))) {
         QByteArray greet = socket.readLine(kMaxIpcLineBytes);
         while (!greet.isEmpty() && (greet.endsWith('\n') || greet.endsWith('\r'))) {
             greet.chop(1);
@@ -133,9 +133,13 @@ bool SingleInstanceGuard::forwardToPrimary(const QString& deepLink, int timeoutM
     const QByteArray payload = encodeActivationPayload(deepLink);
     if (socket.write(payload) != payload.size()) { return false; }
     socket.flush();
-    const qint64 writeBudget = static_cast<qint64>(budgetMs) - timer.elapsed();
-    const int waitWrite = static_cast<int>(writeBudget > 100 ? writeBudget : 100);
-    const bool written = socket.waitForBytesWritten(waitWrite);
+    while (socket.bytesToWrite() > 0) {
+        const qint64 writeBudget = static_cast<qint64>(budgetMs) - timer.elapsed();
+        if (writeBudget <= 0) { break; }
+        const int sliceMs = static_cast<int>(writeBudget < 250 ? writeBudget : 250);
+        if (!socket.waitForBytesWritten(sliceMs)) { break; }
+    }
+    const bool written = socket.bytesToWrite() == 0;
     socket.disconnectFromServer();
     return written;
 }

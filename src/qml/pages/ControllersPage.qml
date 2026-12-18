@@ -64,6 +64,39 @@ Kit.Page {
         return out;
     }
 
+    function unbindSlotWithUndo(row) {
+        const detail = App.slotDetail(row.slotId);
+        const connId = String(detail.boundConnectionId || "");
+        const kind = String(detail.boundHostKind || "satellite");
+        const savedType = kind === "moonlight"
+                          ? App.moonlightBindingType(row.slotId)
+                          : App.emulateCurrentTypeForHost(connId, row.slotId);
+        const tpStr = String(detail.touchpadMode || "pad");
+        const tpMode = tpStr === "off" ? 0 : tpStr === "mouse" ? 2 : 1;
+        const snap = {
+            slotId: row.slotId,
+            connId: connId,
+            type: savedType,
+            path: String(detail.desiredPath || "standard"),
+            motion: Boolean(detail.motionOn),
+            rumble: Boolean(detail.rumbleOn),
+            touchpadMode: tpMode,
+            mic: Boolean(detail.micOn),
+            speaker: Boolean(detail.speakerOn),
+            padName: String(detail.name || row.name || ""),
+            hostLabel: String(detail.boundLabel || row.boundLabel || qsTr("PC"))
+        };
+        App.unbindSlot(row.slotId);
+        if (page.shellApi && snap.connId.length > 0) {
+            const msg = qsTr("Unbound %1 from %2.").arg(snap.padName).arg(snap.hostLabel);
+            page.shellApi.toast(msg, "success", qsTr("Undo"), function () {
+                const live = App.resolveLiveSlotId(snap.slotId) || snap.slotId;
+                App.applyBinding(live, snap.connId, snap.type, snap.path, snap.motion,
+                                 snap.rumble, snap.touchpadMode, snap.mic, snap.speaker);
+            });
+        }
+    }
+
     function runControllerContextAction(row, actionId) {
         if (actionId === "open") {
             page.openControllerDetail(row.slotId, row.name);
@@ -82,7 +115,7 @@ Kit.Page {
                 page.pendingUnbindHostLabel = row.boundLabel;
                 unbindConfirm.open();
             } else {
-                App.unbindSlot(row.slotId);
+                page.unbindSlotWithUndo(row);
             }
         }
     }

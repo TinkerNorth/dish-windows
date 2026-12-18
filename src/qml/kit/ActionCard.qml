@@ -8,6 +8,7 @@
 import QtQuick
 import QtQuick.Controls
 import Dish.Chrome
+import Dish.Kit.Face as Face
 
 AbstractButton {
     id: card
@@ -37,14 +38,13 @@ AbstractButton {
     }
 
     background: Item {
-        Rectangle {
+        Face.FocusFace {
             anchors.fill: parent
-            anchors.margins: -2
-            radius: Tokens.radiusCard + 2
-            visible: card.visualFocus && !card.placeholder
-            color: "transparent"
-            border.width: 2
-            border.color: Theme.focusRing
+            active: card.visualFocus && !card.placeholder
+            cornerRadius: Tokens.radiusCard
+            contrastThemeActive: Theme.contrastThemeActive
+            ringColor: Theme.focusRing
+            innerColor: Theme.surface
         }
 
         Rectangle {

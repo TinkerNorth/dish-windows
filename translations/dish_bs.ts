@@ -143,6 +143,14 @@
         <source>Diagnostics</source>
         <translation>Dijagnostika</translation>
     </message>
+    <message>
+        <source>That controller isn’t connected right now.</source>
+        <translation>Taj kontroler trenutno nije povezan.</translation>
+    </message>
+    <message>
+        <source>That PC isn’t in Dish right now.</source>
+        <translation>Taj računar trenutno nije u Dishu.</translation>
+    </message>
 </context>
 <context>
     <name>ApplyOverlay</name>
@@ -1438,6 +1446,18 @@
     <message>
         <source>Unbind</source>
         <translation>Odveži</translation>
+    </message>
+    <message>
+        <source>PC</source>
+        <translation>Računar</translation>
+    </message>
+    <message>
+        <source>Unbound %1 from %2.</source>
+        <translation>Prekinuto povezivanje %1 sa %2.</translation>
+    </message>
+    <message>
+        <source>Undo</source>
+        <translation>Poništi</translation>
     </message>
     <message>
         <source>Unbind %1 while streaming?</source>
@@ -3052,6 +3072,18 @@
     <message>
         <source>Unbind</source>
         <translation>Odveži</translation>
+    </message>
+    <message>
+        <source>PC</source>
+        <translation>Računar</translation>
+    </message>
+    <message>
+        <source>Unbound %1 from %2.</source>
+        <translation>Prekinuto povezivanje %1 sa %2.</translation>
+    </message>
+    <message>
+        <source>Undo</source>
+        <translation>Poništi</translation>
     </message>
     <message>
         <source>Forget</source>

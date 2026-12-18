@@ -43,10 +43,20 @@ TEST_CASE("dish deep link: parses controller and pc detail routes with percent-d
     CHECK(ctrl->target == DeepLinkTarget::ControllerDetail);
     CHECK(ctrl->id == "usb:054c:0ce6");
 
+    const auto ctrlPlural = parseDishDeepLink("dish://controllers/usb%3A054c%3A0ce6");
+    REQUIRE(ctrlPlural.has_value());
+    CHECK(ctrlPlural->target == DeepLinkTarget::ControllerDetail);
+    CHECK(ctrlPlural->id == "usb:054c:0ce6");
+
     const auto pc = parseDishDeepLink("dish://pc/living%20room-1");
     REQUIRE(pc.has_value());
     CHECK(pc->target == DeepLinkTarget::PcDetail);
     CHECK(pc->id == "living room-1");
+
+    const auto connPlural = parseDishDeepLink("dish://connections/living%20room-1");
+    REQUIRE(connPlural.has_value());
+    CHECK(connPlural->target == DeepLinkTarget::PcDetail);
+    CHECK(connPlural->id == "living room-1");
 
     const auto setupSeeded = parseDishDeepLink("dish://setup?slot=pad-1");
     REQUIRE(setupSeeded.has_value());
@@ -72,6 +82,14 @@ TEST_CASE("dish deep link: custom-connection parses prefill fields safely", "[de
     CHECK(moon->transport == "moonlight");
     CHECK(moon->address == "10.0.0.5:47989");
     CHECK(moon->name == "TV Rig");
+
+    const auto protoAlias =
+        parseDishDeepLink("dish://custom-connection?protocol=moonlight&host=10.0.0.9&name=Den");
+    REQUIRE(protoAlias.has_value());
+    CHECK(protoAlias->target == DeepLinkTarget::CustomConnection);
+    CHECK(protoAlias->transport == "moonlight");
+    CHECK(protoAlias->address == "10.0.0.9");
+    CHECK(protoAlias->name == "Den");
 
     // Unknown transport falls back to satellite.
     const auto unknownTransport =

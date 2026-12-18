@@ -11,6 +11,10 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QEventLoop>
+
 #include <vector>
 
 using dish::composer::TaskbarController;
@@ -185,6 +189,32 @@ TEST_CASE("TaskbarController: distinct-until-changed and debounced Jump List com
     CHECK_FALSE(gateway.lastOverlay.active);
     CHECK(gateway.lastProgress.mode == TaskbarProgressMode::None);
     CHECK(gateway.lastWindow == nullptr);
+}
+
+TEST_CASE("TaskbarController: repeated identical updates before first commit do not starve timer",
+          "[taskbar]") {
+    dish::test::ensureApp();
+    FakeTaskbarGateway gateway;
+    TaskbarController controller(&gateway, /*jumpListDebounceMs=*/50);
+
+    TaskbarInputs in;
+    in.pairedPcs = {JumpListPcEntry{"pc1", "Living Room", true}};
+    controller.update(deriveTaskbarPresentation(in));
+    controller.start();
+    CHECK(gateway.jumpListCalls == 0);
+
+    // Hammer with identical updates faster than the 50 ms debounce window.
+    // The pending initial commit must still fire instead of resetting forever.
+    QElapsedTimer timer;
+    timer.start();
+    while (gateway.jumpListCalls == 0 && timer.elapsed() < 500) {
+        controller.update(deriveTaskbarPresentation(in));
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    }
+
+    CHECK(gateway.jumpListCalls == 1);
+    REQUIRE(gateway.lastJumpList.size() == 1U);
+    CHECK(gateway.lastJumpList[0].id == "pc1");
 }
 
 TEST_CASE("TaskbarController: tolerates a null gateway", "[taskbar]") {

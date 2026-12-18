@@ -236,7 +236,7 @@ inline std::optional<DishDeepLink> parseDishDeepLink(std::string_view raw) {
     }
     if (route == "scan" && segments.size() == 1U) { return simpleTarget(DeepLinkTarget::Scan); }
 
-    if (route == "controller" && segments.size() == 2U) {
+    if ((route == "controller" || route == "controllers") && segments.size() == 2U) {
         const auto decoded = detail::percentDecode(segments[1], /*plusAsSpace=*/false);
         if (!decoded.has_value() || !detail::isSafeEntityId(*decoded)) { return std::nullopt; }
         DishDeepLink link;
@@ -245,7 +245,7 @@ inline std::optional<DishDeepLink> parseDishDeepLink(std::string_view raw) {
         return link;
     }
 
-    if (route == "pc" && segments.size() == 2U) {
+    if ((route == "pc" || route == "connections") && segments.size() == 2U) {
         const auto decoded = detail::percentDecode(segments[1], /*plusAsSpace=*/false);
         if (!decoded.has_value() || !detail::isSafeEntityId(*decoded)) { return std::nullopt; }
         DishDeepLink link;
@@ -270,7 +270,7 @@ inline std::optional<DishDeepLink> parseDishDeepLink(std::string_view raw) {
         std::string host;
         std::string port;
         for (const auto& [k, v] : params) {
-            if (k == "transport") {
+            if (k == "transport" || k == "protocol") {
                 const std::string lower = detail::toAsciiLower(v);
                 if (lower == "moonlight" || lower == "satellite") { link.transport = lower; }
             } else if (k == "address" && v.size() <= kMaxDeepLinkFieldLength) {

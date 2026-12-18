@@ -49,10 +49,10 @@ QSize taskbarSmallIconSize() {
     if (dpi > 0U) {
         const int cx = ::GetSystemMetricsForDpi(SM_CXSMICON, dpi);
         const int cy = ::GetSystemMetricsForDpi(SM_CYSMICON, dpi);
-        if (cx > 0 && cy > 0) { return QSize(cx, cy); }
+        if (cx > 0 && cy > 0) { return {cx, cy}; }
     }
 #endif
-    return QSize(::GetSystemMetrics(SM_CXSMICON), ::GetSystemMetrics(SM_CYSMICON));
+    return {::GetSystemMetrics(SM_CXSMICON), ::GetSystemMetrics(SM_CYSMICON)};
 }
 
 // The exe's own icon at the requested size, or the stock application icon when

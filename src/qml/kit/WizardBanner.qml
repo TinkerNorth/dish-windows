@@ -15,6 +15,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Dish.Chrome
+import Dish.Kit.Face as Face
 
 Item {
     id: banner
@@ -291,14 +292,13 @@ Item {
                         onClicked: banner.stageClicked(marker.stageNumber)
 
                         background: Item {
-                            Rectangle {
+                            Face.FocusFace {
                                 anchors.fill: parent
-                                anchors.margins: -Tokens.s1
-                                radius: Tokens.radiusButton
-                                visible: marker.visualFocus
-                                color: "transparent"
-                                border.width: 2
-                                border.color: Theme.focusRing
+                                active: marker.visualFocus
+                                cornerRadius: Tokens.radiusButton
+                                contrastThemeActive: Theme.contrastThemeActive
+                                ringColor: Theme.focusRing
+                                innerColor: Theme.surface
                             }
                         }
 

@@ -63,8 +63,9 @@ void TaskbarController::attachWindow(void* nativeWindow) {
 void TaskbarController::update(const reducer::TaskbarPresentation& presentation) {
     const bool overlayChanged = !overlayApplied_ || presentation.overlay != lastOverlay_;
     const bool progressChanged = !progressApplied_ || presentation.progress != lastProgress_;
-    const bool pcsChanged = !jumpListPublished_ || presentation.pairedPcs != lastJumpListPcs_ ||
-                            (jumpListDirty_ && presentation.pairedPcs != pendingJumpListPcs_);
+    const bool pcsChanged = (!jumpListPublished_ && !jumpListDirty_) ||
+                            (jumpListDirty_ ? presentation.pairedPcs != pendingJumpListPcs_
+                                            : presentation.pairedPcs != lastJumpListPcs_);
 
     lastOverlay_ = presentation.overlay;
     lastProgress_ = presentation.progress;

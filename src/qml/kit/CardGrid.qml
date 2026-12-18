@@ -15,7 +15,7 @@ Flow {
     id: grid
 
     property int activeIndex: 0
-    readonly property var hostWindow: Window.window
+    readonly property Window hostWindow: Window.window
 
     spacing: Tokens.cardGap
 

@@ -210,7 +210,7 @@ Root: HKA; Subkey: "Software\Classes\dish"; ValueType: string; ValueName: "URL P
 Root: HKA; Subkey: "Software\Classes\dish\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"",0"
 Root: HKA; Subkey: "Software\Classes\dish\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
 ; Clean up opt-in "Start Dish when Windows starts" entry on uninstall without writing it on install.
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "{#MyAppName}"; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "{#MyAppName}"; Flags: dontcreatekey uninsdeletevalue
 
 [Run]
 ; Interactive installs offer a launch checkbox (the old wizard's default-on

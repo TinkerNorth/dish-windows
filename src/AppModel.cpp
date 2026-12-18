@@ -655,6 +655,7 @@ void AppModel::republishTaskbar() {
     const reducer::UpdateStatus upd = updateCoordinator_.status().value();
     in.updateDownloading = upd.phase == reducer::UpdatePhase::Downloading;
     in.updateVerifying = upd.phase == reducer::UpdatePhase::Verifying;
+    in.progressError = upd.phase == reducer::UpdatePhase::Failed;
     in.updateReceivedBytes = static_cast<std::uint64_t>(upd.receivedBytes);
     in.updateTotalBytes = static_cast<std::uint64_t>(upd.totalBytes);
 

@@ -250,11 +250,6 @@ Kit.Page {
     }
 
     Connections {
-        target: page.shellApi
-        function onCustomPrefillReady() { page.applyPendingCustomPrefill(); }
-    }
-
-    Connections {
         target: App
         function onStateChanged() {
             page.syncMoonlightPcs();

@@ -46,10 +46,10 @@ void clearDisabledStartupApprovalIfPresent(const std::wstring& valueName) {
         ERROR_SUCCESS) {
         return;
     }
-    constexpr std::array<std::uint8_t, 12> kApprovedBlob{0x02U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U,
-                                                         0x00U, 0x00U, 0x00U, 0x00U, 0x00U, 0x00U};
-    ::RegSetValueExW(key, valueName.c_str(), 0, REG_BINARY, kApprovedBlob.data(),
-                     static_cast<DWORD>(kApprovedBlob.size()));
+    std::array<std::uint8_t, 12> approvedBlob{};
+    approvedBlob[0] = 0x02U;
+    ::RegSetValueExW(key, valueName.c_str(), 0, REG_BINARY, approvedBlob.data(),
+                     static_cast<DWORD>(approvedBlob.size()));
     ::RegCloseKey(key);
 }
 
