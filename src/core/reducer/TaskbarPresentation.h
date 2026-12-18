@@ -75,17 +75,14 @@ inline TaskbarPresentation deriveTaskbarPresentation(const TaskbarInputs& in) {
     out.overlay.active = activeSlots > 0;
     out.overlay.streamingSlots = activeSlots;
 
-    if (in.applyInFlight) {
-        out.progress.mode = TaskbarProgressMode::Indeterminate;
-    } else if (in.updateDownloading) {
-        if (in.updateTotalBytes > 0U) {
-            out.progress.mode = TaskbarProgressMode::Normal;
-            out.progress.completed = std::min(in.updateReceivedBytes, in.updateTotalBytes);
-            out.progress.total = in.updateTotalBytes;
-        } else {
-            out.progress.mode = TaskbarProgressMode::Indeterminate;
-        }
-    } else if (in.updateVerifying) {
+    const bool determinateDownload =
+        !in.applyInFlight && in.updateDownloading && in.updateTotalBytes > 0U;
+    const bool indeterminate = in.applyInFlight || in.updateDownloading || in.updateVerifying;
+    if (determinateDownload) {
+        out.progress.mode = TaskbarProgressMode::Normal;
+        out.progress.completed = std::min(in.updateReceivedBytes, in.updateTotalBytes);
+        out.progress.total = in.updateTotalBytes;
+    } else if (indeterminate) {
         out.progress.mode = TaskbarProgressMode::Indeterminate;
     } else if (in.progressError) {
         out.progress.mode = TaskbarProgressMode::Error;

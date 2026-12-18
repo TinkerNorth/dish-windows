@@ -80,12 +80,10 @@ void applyUiAppearance(QGuiApplication& app) {
     app.setFont(uiFont);
 }
 
-} // namespace
-
 // Long because it is the boot order, and the order is the point: the crash handler before
 // anything that can fault, the update hand-off before anything an installer would have to wait
 // for, Winsock and libsodium before the application that assumes them.
-int main(int argc, char* argv[]) {
+int runMain(int argc, char* argv[]) {
     // FIRST, before any other subsystem can fault, so a crash still leaves a minidump behind.
     dish::crash::install();
     dish::thread::setThreadRole(dish::thread::ThreadRole::Gui);
@@ -160,4 +158,12 @@ int main(int argc, char* argv[]) {
     options.startInBackground = startInBackground;
     options.singleInstance = &singleInstance;
     return dish::qml::runQmlApp(model, options);
+}
+
+} // namespace
+
+int main(int argc, char* argv[]) {
+    try {
+        return runMain(argc, argv);
+    } catch (...) { return 1; }
 }

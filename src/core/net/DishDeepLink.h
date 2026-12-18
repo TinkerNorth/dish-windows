@@ -102,7 +102,8 @@ inline std::optional<std::string> percentDecode(std::string_view input, bool plu
             const int hi = hexDigitValue(input[i + 1]);
             const int lo = hexDigitValue(input[i + 2]);
             if (hi < 0 || lo < 0) { return std::nullopt; }
-            const auto byte = static_cast<unsigned char>((hi << 4) | lo);
+            const auto byte = static_cast<unsigned char>((static_cast<unsigned int>(hi) << 4U) |
+                                                         static_cast<unsigned int>(lo));
             if (byte < 0x20U || byte == 0x7FU) { return std::nullopt; }
             out.push_back(static_cast<char>(byte));
             i += 2;
@@ -139,9 +140,10 @@ inline std::string percentEncode(std::string_view input) {
         if (isUnreservedUriChar(u)) {
             out.push_back(ch);
         } else {
+            const unsigned int bits = u;
             out.push_back('%');
-            out.push_back(kHex[(u >> 4U) & 0x0FU]);
-            out.push_back(kHex[u & 0x0FU]);
+            out.push_back(kHex[(bits >> 4U) & 0x0FU]);
+            out.push_back(kHex[bits & 0x0FU]);
         }
     }
     return out;
