@@ -755,19 +755,19 @@ void MoonlightManager::installDirectHandlersOn(const QString& id, MoonlightSessi
         return;
     }
     const std::size_t slot = *participant;
-    const std::string hostIdStr = id.toStdString();
+    auto hostId = std::make_shared<const std::string>(id.toStdString());
     if (directRumbleHandler_) {
-        session->setDirectRumbleHandler([fn = directRumbleHandler_, slot, hostIdStr](
-                                            int n, std::uint16_t strong, std::uint16_t weak) {
-            fn(slot, hostIdStr, n, strong, weak);
+        session->setDirectRumbleHandler([fn = directRumbleHandler_, slot,
+                                         hostId](int n, std::uint16_t strong, std::uint16_t weak) {
+            fn(slot, *hostId, n, strong, weak);
         });
     } else {
         session->setDirectRumbleHandler({});
     }
     if (directRgbLedHandler_) {
-        session->setDirectRgbLedHandler([fn = directRgbLedHandler_, slot, hostIdStr](
+        session->setDirectRgbLedHandler([fn = directRgbLedHandler_, slot, hostId](
                                             int n, std::uint8_t r, std::uint8_t g, std::uint8_t b) {
-            fn(slot, hostIdStr, n, r, g, b);
+            fn(slot, *hostId, n, r, g, b);
         });
     } else {
         session->setDirectRgbLedHandler({});

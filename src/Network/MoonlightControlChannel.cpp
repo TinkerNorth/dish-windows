@@ -366,7 +366,10 @@ void MoonlightControlChannel::waitForActivityOnRx(ENetSocket socket) {
     }
     const int rc = ::WSAPoll(fds.data(), nfds, timeoutMs);
     rxSleeping_.store(false, std::memory_order_relaxed);
-    if (rc > 0 && nfds == 2 && (fds[1].revents & POLLRDNORM) != 0) { drainWakeSocket(); }
+    if (rc > 0 && nfds == 2 &&
+        (static_cast<unsigned int>(fds[1].revents) & static_cast<unsigned int>(POLLRDNORM)) != 0U) {
+        drainWakeSocket();
+    }
 #else
     enet_uint32 condition = ENET_SOCKET_WAIT_RECEIVE;
     (void)enet_socket_wait(socket, &condition, static_cast<enet_uint32>(timeoutMs));
