@@ -4,6 +4,7 @@
 #include "source/controllerdb/ControllerDbStore.h"
 
 #include "core/controllerdb/DbFetch.h"
+#include "core/controllerdb/DirectModel.h"
 #include "source/controllerdb/ControllerDbJson.h"
 
 #include <QCryptographicHash>
@@ -190,7 +191,9 @@ cdb::CatalogPtr ControllerDbStore::fallbackFor(const cdb::CatalogPtr& active) co
     if (bundled_ != nullptr) { return bundled_; }
     if (active == nullptr || active->source() != cdb::DbSource::Cache) { return nullptr; }
     for (const cdb::ControllerRecord& record : active->db().records) {
-        if (cdb::isInert(record)) { return bundled(); }
+        if (cdb::isInert(record) || record.verification == cdb::Verification::Flagged) {
+            return bundled();
+        }
     }
     return nullptr;
 }

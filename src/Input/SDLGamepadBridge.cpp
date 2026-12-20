@@ -528,10 +528,9 @@ void SDLGamepadBridge::runLoop() {
             wasHighRate = false;
             idleSleeping_.store(true, std::memory_order_seq_cst);
             const bool sessionWantsHighRate =
-                activeOpenPads > 0 &&
-                (highRateActive_.load(std::memory_order_seq_cst) ||
-                 routedActive_.load(std::memory_order_seq_cst) ||
-                 captureEnabled_.load(std::memory_order_seq_cst));
+                activeOpenPads > 0 && (highRateActive_.load(std::memory_order_seq_cst) ||
+                                       routedActive_.load(std::memory_order_seq_cst) ||
+                                       captureEnabled_.load(std::memory_order_seq_cst));
             const bool wakeNow = !running_.load(std::memory_order_seq_cst) ||
                                  sessionWantsHighRate ||
                                  suppressionPending_.exchange(false, std::memory_order_seq_cst) ||

@@ -63,16 +63,16 @@ void SlotRouter::attach() {
     deps_.processor->setSink(this);
     if (deps_.moonlight != nullptr) {
         moonlightFeedback_->router.store(this, std::memory_order_release);
-        deps_.moonlight->setDirectRumbleHandler([share = moonlightFeedback_](
-                                                    std::size_t participant,
-                                                    const std::string& hostId, int controllerNumber,
-                                                    std::uint16_t strong, std::uint16_t weak) {
-            const std::size_t slot = participant % kMoonlightFeedbackParticipants;
-            const thread::GraceGuard guard(share->grace, slot);
-            if (SlotRouter* router = share->router.load(std::memory_order_acquire)) {
-                router->deliverMoonlightRumbleFromRx(hostId, controllerNumber, strong, weak);
-            }
-        });
+        deps_.moonlight->setDirectRumbleHandler(
+            [share = moonlightFeedback_](std::size_t participant, const std::string& hostId,
+                                         int controllerNumber, std::uint16_t strong,
+                                         std::uint16_t weak) {
+                const std::size_t slot = participant % kMoonlightFeedbackParticipants;
+                const thread::GraceGuard guard(share->grace, slot);
+                if (SlotRouter* router = share->router.load(std::memory_order_acquire)) {
+                    router->deliverMoonlightRumbleFromRx(hostId, controllerNumber, strong, weak);
+                }
+            });
         deps_.moonlight->setDirectRgbLedHandler(
             [share = moonlightFeedback_](std::size_t participant, const std::string& hostId,
                                          int controllerNumber, std::uint8_t r, std::uint8_t g,
@@ -411,12 +411,11 @@ void SlotRouter::touchpad(DeviceIndex index, const DeviceId& /*id*/, const Touch
             // Mouse-mode timing scales by the delta between uptime-ms stamps, so a frame keeps
             // the stamp its source gave it (a heal repeats one) and an unstamped one gets now.
             const std::uint32_t eventTimeMs =
-                s.eventTimeMs != 0
-                    ? s.eventTimeMs
-                    : static_cast<std::uint32_t>(
-                          std::chrono::duration_cast<std::chrono::milliseconds>(
-                              std::chrono::steady_clock::now().time_since_epoch())
-                              .count());
+                s.eventTimeMs != 0 ? s.eventTimeMs
+                                   : static_cast<std::uint32_t>(
+                                         std::chrono::duration_cast<std::chrono::milliseconds>(
+                                             std::chrono::steady_clock::now().time_since_epoch())
+                                             .count());
             const auto fwd = reducer::assembleTouchpadForward(
                 s.finger0Active, s.finger0Id, s.finger0X, s.finger0Y, s.finger1Active, s.finger1Id,
                 s.finger1X, s.finger1Y, s.buttonPressed, eventTimeMs);

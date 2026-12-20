@@ -192,15 +192,14 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
             deliverRumble(slotId, static_cast<std::uint16_t>(lowFreq),
                           static_cast<std::uint16_t>(highFreq), 0);
         });
-    QObject::connect(&moonlight_, &net::MoonlightManager::rgbLedReceived, this,
-                     [this](const QString& hostId, int controllerNumber, int r, int g, int b) {
-                         const QString slotId =
-                             moonlight_.slotForController(hostId, controllerNumber);
-                         if (slotId.isEmpty()) { return; }
-                         actuateLightbar(slotId, static_cast<std::uint8_t>(r),
-                                         static_cast<std::uint8_t>(g),
-                                         static_cast<std::uint8_t>(b));
-                     });
+    QObject::connect(
+        &moonlight_, &net::MoonlightManager::rgbLedReceived, this,
+        [this](const QString& hostId, int controllerNumber, int r, int g, int b) {
+            const QString slotId = moonlight_.slotForController(hostId, controllerNumber);
+            if (slotId.isEmpty()) { return; }
+            actuateLightbar(slotId, static_cast<std::uint8_t>(r), static_cast<std::uint8_t>(g),
+                            static_cast<std::uint8_t>(b));
+        });
 
     // A pad's Motion switch, for the slots bound to a Moonlight host: read when a slot binds and
     // again whenever the store moves, whoever moved it.

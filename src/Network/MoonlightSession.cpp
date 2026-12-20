@@ -221,9 +221,7 @@ void MoonlightSession::dispatch(moonlight::SessionEvent event) {
     runEffects(r.effects);
 }
 
-bool MoonlightSession::streaming() const {
-    return streaming_->load(std::memory_order_acquire);
-}
+bool MoonlightSession::streaming() const { return streaming_->load(std::memory_order_acquire); }
 
 void MoonlightSession::syncStreamingFlag() {
     const bool live = state_.phase == moonlight::SessionPhase::Streaming ||
@@ -841,8 +839,7 @@ void MoonlightSession::sendPendingArrivals() {
 
 moonlight::BodyRumble MoonlightSession::updateRumbleMix(
     int controllerNumber, const std::function<moonlight::RumbleMix(moonlight::RumbleMix)>& apply) {
-    if (controllerNumber < 0 ||
-        static_cast<std::size_t>(controllerNumber) >= rumbleMix_.size()) {
+    if (controllerNumber < 0 || static_cast<std::size_t>(controllerNumber) >= rumbleMix_.size()) {
         return moonlight::mixRumble(apply(moonlight::RumbleMix{}));
     }
     auto& mix = rumbleMix_[static_cast<std::size_t>(controllerNumber)];

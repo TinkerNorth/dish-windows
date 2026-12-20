@@ -175,8 +175,7 @@ class SpeakerPlayoutEngine {
             return std::tuple<std::string_view, int, PlayoutLane>{k.connectionId, k.controllerIndex,
                                                                   k.lane};
         }
-        template <typename A, typename B>
-        bool operator()(const A& a, const B& b) const noexcept {
+        template <typename A, typename B> bool operator()(const A& a, const B& b) const noexcept {
             return tieOf(a) < tieOf(b);
         }
     };

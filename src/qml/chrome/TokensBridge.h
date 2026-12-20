@@ -147,8 +147,8 @@ class TokensBridge : public QObject {
     Q_PROPERTY(bool reducedMotion READ reducedMotion NOTIFY reducedMotionChanged)
     // True while the main window is shown on screen (neither minimized nor hidden in tray);
     // kit animations gate on this so zero timers tick when the app is in the tray.
-    Q_PROPERTY(bool windowVisible READ windowVisible WRITE setWindowVisible NOTIFY
-                   windowVisibleChanged)
+    Q_PROPERTY(
+        bool windowVisible READ windowVisible WRITE setWindowVisible NOTIFY windowVisibleChanged)
 
   public:
     explicit TokensBridge(QObject* parent = nullptr);

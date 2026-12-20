@@ -500,11 +500,11 @@ TEST_CASE("lock law 7: Moonlight hot path takes zero TrackedMutexes on SdlInput,
         const QString hostId = QStringLiteral("ml:ip:192.0.2.44");
         REQUIRE(rig.moonlight().addManualHost(hostIp, QStringLiteral("Moonlight Lock Host")));
         REQUIRE(rig.moonlight().bindSlot(padId, hostId, dish::models::kMoonlightDevicePlayStation,
-                                         true, true, true, true, true) ==
-                dish::moonlight::BindOutcome::Bound);
+                                         true, true, true, true,
+                                         true) == dish::moonlight::BindOutcome::Bound);
         REQUIRE(rig.moonlight().bindSlot(usbSlot, hostId, dish::models::kMoonlightDevicePlayStation,
-                                         true, true, true, true, true) ==
-                dish::moonlight::BindOutcome::Bound);
+                                         true, true, true, true,
+                                         true) == dish::moonlight::BindOutcome::Bound);
 
         dish::net::MoonlightSession* session = nullptr;
         for (auto* candidate : rig.moonlight().findChildren<dish::net::MoonlightSession*>()) {
@@ -534,9 +534,8 @@ TEST_CASE("lock law 7: Moonlight hot path takes zero TrackedMutexes on SdlInput,
         const std::uint64_t lightbarsBefore = rig.router().lightbarsRouted();
 
         {
-            const Worker stimulus(dt::ThreadRole::Other, kTick, [&pad](std::uint32_t tick) {
-                pad.setRightX(stickValue(tick));
-            });
+            const Worker stimulus(dt::ThreadRole::Other, kTick,
+                                  [&pad](std::uint32_t tick) { pad.setRightX(stickValue(tick)); });
             const Worker reader(dt::ThreadRole::UsbReader, kTick, [&rig](std::uint32_t tick) {
                 rig.usbGateway().deliver(movingFingerReport(tick));
             });
@@ -566,12 +565,11 @@ TEST_CASE("lock law 7: Moonlight hot path takes zero TrackedMutexes on SdlInput,
             // reach the pads directly on MoonlightRx -> SlotRouter without a GUI-thread bounce.
             const auto deadline = hp::Clock::now() + 10s;
             while (hp::Clock::now() < deadline) {
-                const bool enoughTraffic =
-                    mlHost.inputs() >= 200 &&
-                    rig.router().rumblesRouted() >= rumblesBefore + 20 &&
-                    rig.router().lightbarsRouted() >= lightbarsBefore + 4 &&
-                    pad.rumbles() >= kEnoughPadRumbles &&
-                    rig.usbGateway().writes() >= kEnoughWrites;
+                const bool enoughTraffic = mlHost.inputs() >= 200 &&
+                                           rig.router().rumblesRouted() >= rumblesBefore + 20 &&
+                                           rig.router().lightbarsRouted() >= lightbarsBefore + 4 &&
+                                           pad.rumbles() >= kEnoughPadRumbles &&
+                                           rig.usbGateway().writes() >= kEnoughWrites;
                 if (enoughTraffic) { break; }
                 std::this_thread::sleep_for(5ms);
             }

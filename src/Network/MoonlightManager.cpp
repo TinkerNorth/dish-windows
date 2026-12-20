@@ -757,11 +757,10 @@ void MoonlightManager::installDirectHandlersOn(const QString& id, MoonlightSessi
     const std::size_t slot = *participant;
     const std::string hostIdStr = id.toStdString();
     if (directRumbleHandler_) {
-        session->setDirectRumbleHandler(
-            [fn = directRumbleHandler_, slot, hostIdStr](int n, std::uint16_t strong,
-                                                         std::uint16_t weak) {
-                fn(slot, hostIdStr, n, strong, weak);
-            });
+        session->setDirectRumbleHandler([fn = directRumbleHandler_, slot, hostIdStr](
+                                            int n, std::uint16_t strong, std::uint16_t weak) {
+            fn(slot, hostIdStr, n, strong, weak);
+        });
     } else {
         session->setDirectRumbleHandler({});
     }
@@ -1223,8 +1222,7 @@ void MoonlightManager::unbindSlot(const QString& slotId) {
     const std::string key = slotId.toStdString();
     const auto it = routes_.find(key);
     if (it == routes_.end()) {
-        qCDebug(lcMoonlightManager)
-            << "unbind:" << slotId << "was not routed at a Moonlight host";
+        qCDebug(lcMoonlightManager) << "unbind:" << slotId << "was not routed at a Moonlight host";
         return;
     }
     Route route = std::move(it->second);
@@ -1274,10 +1272,9 @@ void MoonlightManager::syncActiveMasksForHost(const QString& hostId) {
     const auto padIt = padSlots_.constFind(hostId);
     for (const auto& [slotId, route] : routes_) {
         if (route.hostId != hostId || !route.hot) { continue; }
-        const std::uint16_t mask =
-            padIt == padSlots_.constEnd()
-                ? static_cast<std::uint16_t>(1U << route.controllerNumber)
-                : padIt->activeMask();
+        const std::uint16_t mask = padIt == padSlots_.constEnd()
+                                       ? static_cast<std::uint16_t>(1U << route.controllerNumber)
+                                       : padIt->activeMask();
         route.hot->activeGamepadMask.store(mask, std::memory_order_release);
     }
 }
@@ -1310,8 +1307,8 @@ MoonlightManager::lookupHotRouteLockFree(const std::string& slotId) const {
         }
         participant = static_cast<std::size_t>(std::countr_one(taken));
         const std::uint64_t nextTaken = taken | (std::uint64_t{1} << participant);
-        if (readerParticipants_.compare_exchange_weak(
-                taken, nextTaken, std::memory_order_acquire, std::memory_order_relaxed)) {
+        if (readerParticipants_.compare_exchange_weak(taken, nextTaken, std::memory_order_acquire,
+                                                      std::memory_order_relaxed)) {
             break;
         }
     }

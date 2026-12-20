@@ -38,9 +38,7 @@ constexpr GUID kAudioCaptureGuid = {
 
 constexpr wchar_t kNotifyWindowClassName[] = L"DishUsbDeviceNotifyWindow";
 
-bool guidEquals(const GUID& a, const GUID& b) {
-    return std::memcmp(&a, &b, sizeof(GUID)) == 0;
-}
+bool guidEquals(const GUID& a, const GUID& b) { return std::memcmp(&a, &b, sizeof(GUID)) == 0; }
 
 HDEVNOTIFY registerInterface(HWND window, const GUID& classGuid) {
     DEV_BROADCAST_DEVICEINTERFACE_W filter{};

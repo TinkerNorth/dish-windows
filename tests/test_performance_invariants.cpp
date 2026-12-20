@@ -246,8 +246,8 @@ TEST_CASE("SpeakerPlayoutEngine does not hold its voice-table lock across openPl
           "closePlayback",
           "[perf][audio][playout]") {
     ReentrantCheckGateway gateway;
-    dish::source::audio::SpeakerPlayoutEngine engine(
-        &gateway, {}, dish::source::audio::PlayoutDispatch::Inline);
+    dish::source::audio::SpeakerPlayoutEngine engine(&gateway, {},
+                                                     dish::source::audio::PlayoutDispatch::Inline);
     gateway.engine = &engine;
 
     dish::source::audio::SpeakerVoiceTarget target;
