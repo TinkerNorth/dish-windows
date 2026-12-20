@@ -145,6 +145,10 @@ class TokensBridge : public QObject {
 
     // The OS "animate controls inside windows" preference, inverted.
     Q_PROPERTY(bool reducedMotion READ reducedMotion NOTIFY reducedMotionChanged)
+    // True while the main window is shown on screen (neither minimized nor hidden in tray);
+    // kit animations gate on this so zero timers tick when the app is in the tray.
+    Q_PROPERTY(
+        bool windowVisible READ windowVisible WRITE setWindowVisible NOTIFY windowVisibleChanged)
 
   public:
     explicit TokensBridge(QObject* parent = nullptr);
@@ -295,9 +299,11 @@ class TokensBridge : public QObject {
     int wideBreakpoint() const { return DishTokens::Layout::windowDefaultWidth; }
 
     bool reducedMotion() const { return reducedMotion_; }
+    bool windowVisible() const { return windowVisible_; }
 
     void setUserScale(qreal scale);
 
+    Q_INVOKABLE void setWindowVisible(bool visible);
     Q_INVOKABLE bool shouldAutoCollapseRail(int windowWidth, int scrollbarWidth = 16) const {
         return railShouldAutoCollapse(windowWidth, textScale(), scrollbarWidth);
     }
@@ -307,9 +313,11 @@ class TokensBridge : public QObject {
   signals:
     void reducedMotionChanged();
     void textScaleChanged();
+    void windowVisibleChanged();
 
   private:
     bool reducedMotion_ = false;
+    bool windowVisible_ = true;
     qreal osTextScale_ = 1.0;
     qreal userScale_ = 1.0;
 };

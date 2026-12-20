@@ -51,6 +51,8 @@ $appId = '{0B4F3D3C-9526-4953-9CCA-BAAD2AF4A5A1}'
 $arpKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\${appId}_is1"
 # The Privacy page's answers (installer.iss [Registry]), one DWORD per switch.
 $defaultsKey = 'HKCU:\Software\TinkerNorth\Dish\InstallDefaults'
+$protocolKey = 'HKCU:\Software\Classes\dish'
+$protocolCmdKey = 'HKCU:\Software\Classes\dish\shell\open\command'
 $privacyValues = @('UpdateCheck', 'CrashReports', 'ControllerUpdates')
 
 $Setup = (Resolve-Path $Setup).Path
@@ -111,6 +113,20 @@ try {
         Assert (-not [string]::IsNullOrWhiteSpace($arp.DisplayVersion)) 'DisplayVersion recorded'
     }
 
+    # --- 2a. dish:// protocol handler ----------------------------------------
+    'step 2a: dish:// protocol handler registration'
+    Assert (Test-Path $protocolKey) 'dish:// protocol key exists'
+    if (Test-Path $protocolKey) {
+        $proto = Get-ItemProperty $protocolKey
+        Assert ($proto.'(default)' -eq 'URL:Dish Protocol') "dish:// default description recorded (got '$($proto.'(default)')')"
+        Assert ($null -ne $proto.'URL Protocol') 'dish:// URL Protocol marker present'
+    }
+    Assert (Test-Path $protocolCmdKey) 'dish:// open command key exists'
+    if (Test-Path $protocolCmdKey) {
+        $cmd = (Get-ItemProperty $protocolCmdKey).'(default)'
+        Assert ($cmd -like "*dish.exe*" -and $cmd -like '*%1*') "dish:// open command targets dish.exe with %1 (got '$cmd')"
+    }
+
     # --- 2b. The installed app starts and speaks HTTPS ------------------------
     # The smoke test over the installed directory, in place, with the uninstaller
     # beside it: the app this installer leaves behind must start and finish its
@@ -159,13 +175,14 @@ try {
     # The uninstaller deletes itself and the directory through a helper after
     # exiting; poll rather than assert immediately.
     $deadline = [DateTime]::UtcNow.AddSeconds(30)
-    while ([DateTime]::UtcNow -lt $deadline -and ((Test-Path $installDir) -or (Test-Path $arpKey) -or (Test-Path $defaultsKey))) {
+    while ([DateTime]::UtcNow -lt $deadline -and ((Test-Path $installDir) -or (Test-Path $arpKey) -or (Test-Path $defaultsKey) -or (Test-Path $protocolKey))) {
         Start-Sleep -Milliseconds 500
     }
     Assert (-not (Test-Path (Join-Path $installDir 'dish.exe'))) 'dish.exe removed'
     Assert (-not (Test-Path $installDir)) 'install directory removed'
     Assert (-not (Test-Path $arpKey)) 'ARP key removed'
     Assert (-not (Test-Path $defaultsKey)) 'InstallDefaults key removed'
+    Assert (-not (Test-Path $protocolKey)) 'dish:// protocol key removed'
 }
 finally {
     if (Test-Path $installDir) {

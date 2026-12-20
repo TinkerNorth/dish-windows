@@ -35,7 +35,52 @@ Kit.Page {
     function toPercent(raw, range) { return Math.round(raw / range * 100); }
     function fromPercent(pct, range) { return Math.round(pct / 100 * range); }
 
-    property var deviceModel: App.deadzoneDevices()
+    ListModel { id: deviceListModel }
+
+    function syncDevices() {
+        const next = App.deadzoneDevices();
+        const alive = {};
+        for (let i = 0; i < next.length; ++i)
+            alive[String(next[i].id || "")] = true;
+
+        for (let r = deviceListModel.count - 1; r >= 0; --r) {
+            if (!alive[deviceListModel.get(r).deviceId])
+                deviceListModel.remove(r);
+        }
+        for (let i = 0; i < next.length; ++i) {
+            const raw = next[i];
+            const row = {
+                deviceId: String(raw.id || ""),
+                name: String(raw.name || ""),
+                hasGyro: raw.hasGyro === true,
+                stickFlat: Number(raw.stickFlat || 0),
+                triggerFlat: Number(raw.triggerFlat || 0),
+                forwardMotion: raw.forwardMotion === true
+            };
+            if (i >= deviceListModel.count || deviceListModel.get(i).deviceId !== row.deviceId) {
+                let existing = -1;
+                for (let j = i + 1; j < deviceListModel.count; ++j) {
+                    if (deviceListModel.get(j).deviceId === row.deviceId) {
+                        existing = j;
+                        break;
+                    }
+                }
+                if (existing >= 0) {
+                    deviceListModel.move(existing, i, 1);
+                } else {
+                    deviceListModel.insert(i, row);
+                    continue;
+                }
+            }
+            const cur = deviceListModel.get(i);
+            for (const k in row) {
+                if (cur[k] !== row[k])
+                    deviceListModel.setProperty(i, k, row[k]);
+            }
+        }
+    }
+
+    Component.onCompleted: deadzonePage.syncDevices()
 
     // The gesture in flight. Only one slider can be dragged at a time, so one
     // pending triple is enough.
@@ -81,7 +126,7 @@ Kit.Page {
 
     Connections {
         target: App
-        function onDeadzonesChanged() { deadzonePage.deviceModel = App.deadzoneDevices(); }
+        function onDeadzonesChanged() { deadzonePage.syncDevices(); }
     }
 
     ColumnLayout {
@@ -90,7 +135,7 @@ Kit.Page {
         spacing: Tokens.s6
 
         Kit.EmptyState {
-            visible: deadzonePage.deviceModel.length === 0
+            visible: deviceListModel.count === 0
             Layout.fillWidth: true
             glyph: "dish-off"
             title: qsTr("No controllers connected")
@@ -98,18 +143,21 @@ Kit.Page {
         }
 
         Repeater {
-            model: deadzonePage.deviceModel
+            model: deviceListModel
 
             delegate: Kit.Card {
                 id: deviceCard
-                required property var modelData
+                required property string deviceId
+                required property string name
+                required property bool hasGyro
+                required property int stickFlat
+                required property int triggerFlat
+                required property bool forwardMotion
 
-                readonly property string deviceId: deviceCard.modelData.id
-                readonly property bool hasGyro: deviceCard.modelData.hasGyro === true
                 readonly property int stickPct: deadzonePage.toPercent(
-                    deviceCard.modelData.stickFlat, deadzonePage.stickRange)
+                    deviceCard.stickFlat, deadzonePage.stickRange)
                 readonly property int triggerPct: deadzonePage.toPercent(
-                    deviceCard.modelData.triggerFlat, deadzonePage.triggerRange)
+                    deviceCard.triggerFlat, deadzonePage.triggerRange)
 
                 Layout.fillWidth: true
 
@@ -125,8 +173,8 @@ Kit.Page {
                         Label {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
-                            text: deviceCard.modelData.name.length > 0
-                                  ? deviceCard.modelData.name : deviceCard.deviceId
+                            text: deviceCard.name.length > 0
+                                  ? deviceCard.name : deviceCard.deviceId
                             color: Theme.onSurface
                             font.pixelSize: Tokens.textBase
                             font.weight: Font.DemiBold
@@ -148,7 +196,7 @@ Kit.Page {
                                 size: Kit.DishButton.Small
                                 text: qsTr("Reset")
                                 Accessible.name: qsTr("Reset dead zones for %1")
-                                                 .arg(deviceCard.modelData.name)
+                                                 .arg(deviceCard.name)
                                 onClicked: deadzonePage.commit(deviceCard.deviceId, 0, 0)
                             }
                         }
@@ -208,7 +256,7 @@ Kit.Page {
                         visible: deviceCard.hasGyro
                         label: qsTr("Forward motion (gyro)")
                         description: qsTr("Send gyroscope and accelerometer readings to the host.")
-                        checked: deviceCard.modelData.forwardMotion === true
+                        checked: deviceCard.forwardMotion
                         onToggled: checked => App.setMotionEnabled(deviceCard.deviceId, checked)
                     }
                     Label {

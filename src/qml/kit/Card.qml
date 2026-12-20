@@ -21,7 +21,7 @@ Face.ControlFace {
     band: false
     contrastThemeActive: Theme.contrastThemeActive
     focusRingColor: Theme.focusRing
-    focusInnerColor: Theme.background
+    focusInnerColor: Theme.surface
 
     topPadding: card.dense ? Tokens.cardInsetDense : Tokens.cardInset
     bottomPadding: card.dense ? Tokens.cardInsetDense : Tokens.cardInset

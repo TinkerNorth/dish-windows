@@ -25,12 +25,21 @@ Item {
     // DROP_OLDEST beyond this, so a flood of errors can't grow without bound.
     property int maxVisible: 4
     property real extraBottomMargin: 0
+    // While true (e.g. a modal dialog is open, D-71), incoming toasts queue
+    // silently and flush in FIFO order once the modal closes.
+    property bool deferred: false
 
     // The host itself must stay hit-transparent: only the pills take clicks.
     anchors.fill: parent
 
     property int _nextId: 1
     property var _actions: ({})
+    property var _pendingQueue: []
+
+    onDeferredChanged: {
+        if (!host.deferred)
+            host._flushDeferred();
+    }
 
     // { toastId, message, severity, actionLabel }. A ListModel rather than createObject so
     // each toast's lifetime is its row's lifetime.
@@ -49,13 +58,37 @@ Item {
         }
         if (sev !== "warning" && sev !== "success")
             sev = "error";
+        const label = actionLabel ? String(actionLabel) : "";
+        const callback = (typeof onAction === "function" && label.length > 0) ? onAction : null;
+        if (host.deferred) {
+            const nextQueue = host._pendingQueue.slice();
+            while (nextQueue.length >= host.maxVisible)
+                nextQueue.shift();
+            nextQueue.push({ message: message, severity: sev, actionLabel: label, onAction: callback });
+            host._pendingQueue = nextQueue;
+            return;
+        }
+        host._enqueueVisible(message, sev, label, callback);
+    }
+
+    function _enqueueVisible(message, severity, actionLabel, callback) {
         while (toastModel.count >= host.maxVisible)
             host._dismiss(toastModel.get(0).toastId);
         const id = host._nextId++;
-        const label = actionLabel ? String(actionLabel) : "";
-        if (typeof onAction === "function" && label.length > 0)
-            host._actions[id] = onAction;
-        toastModel.append({ toastId: id, message: message, severity: sev, actionLabel: label });
+        if (callback !== null)
+            host._actions[id] = callback;
+        toastModel.append({ toastId: id, message: message, severity: severity, actionLabel: actionLabel });
+    }
+
+    function _flushDeferred() {
+        if (host._pendingQueue.length === 0)
+            return;
+        const batch = host._pendingQueue.slice();
+        host._pendingQueue = [];
+        for (let i = 0; i < batch.length; ++i) {
+            const entry = batch[i];
+            host._enqueueVisible(entry.message, entry.severity, entry.actionLabel, entry.onAction);
+        }
     }
 
     // By id, not index: the index shifts as earlier toasts dismiss.
@@ -167,34 +200,33 @@ Item {
                             onClicked: host._triggerAction(toast.toastId)
                         }
 
-                        // Drawn, not typed: ✕ has no reliable Windows glyph.
-                        Canvas {
+                        // Pure scene-graph strokes: ✕ has no reliable Windows glyph.
+                        Item {
                             id: dismissMark
                             implicitWidth: Tokens.s5
                             implicitHeight: Tokens.s5
                             Layout.alignment: Qt.AlignTop
-                            onPaint: {
-                                var ctx = getContext("2d");
-                                ctx.reset();
-                                // The whole pill is the dismiss target, so the
-                                // mark brightens with the pill.
-                                var c = pillMouse.containsMouse ? Theme.onSurface : Theme.muted;
-                                ctx.strokeStyle = Qt.rgba(c.r, c.g, c.b, c.a);
-                                ctx.lineWidth = 1.4;
-                                ctx.beginPath();
-                                ctx.moveTo(1.5, 1.5);
-                                ctx.lineTo(width - 1.5, height - 1.5);
-                                ctx.moveTo(width - 1.5, 1.5);
-                                ctx.lineTo(1.5, height - 1.5);
-                                ctx.stroke();
+                            // The whole pill is the dismiss target, so the
+                            // mark brightens with the pill.
+                            readonly property color markColor: pillMouse.containsMouse
+                                                               ? Theme.onSurface : Theme.muted
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: Math.max(8, dismissMark.width * 1.1)
+                                height: 1.4
+                                radius: height / 2
+                                rotation: 45
+                                antialiasing: true
+                                color: dismissMark.markColor
                             }
-                            Connections {
-                                target: Theme
-                                function onPaletteChanged() { dismissMark.requestPaint(); }
-                            }
-                            Connections {
-                                target: pillMouse
-                                function onContainsMouseChanged() { dismissMark.requestPaint(); }
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: Math.max(8, dismissMark.width * 1.1)
+                                height: 1.4
+                                radius: height / 2
+                                rotation: -45
+                                antialiasing: true
+                                color: dismissMark.markColor
                             }
                         }
                     }

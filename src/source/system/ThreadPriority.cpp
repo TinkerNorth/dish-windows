@@ -114,4 +114,19 @@ TimerPeriodGuard::~TimerPeriodGuard() {
     if (held_) { scheduler_.endTimerPeriod(periodMs_); }
 }
 
+DynamicTimerPeriod::DynamicTimerPeriod(unsigned periodMs, SchedulerGateway& scheduler)
+    : scheduler_(scheduler), periodMs_(periodMs) {}
+
+DynamicTimerPeriod::~DynamicTimerPeriod() { setActive(false); }
+
+void DynamicTimerPeriod::setActive(bool active) {
+    if (active == held_) { return; }
+    if (active) {
+        held_ = scheduler_.beginTimerPeriod(periodMs_);
+        return;
+    }
+    scheduler_.endTimerPeriod(periodMs_);
+    held_ = false;
+}
+
 } // namespace dish::source

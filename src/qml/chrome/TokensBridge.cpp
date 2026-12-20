@@ -64,6 +64,12 @@ void TokensBridge::setUserScale(qreal scale) {
     emit textScaleChanged();
 }
 
+void TokensBridge::setWindowVisible(bool visible) {
+    if (visible == windowVisible_) { return; }
+    windowVisible_ = visible;
+    emit windowVisibleChanged();
+}
+
 void TokensBridge::refreshMotionPreference() {
     const bool next = probeReducedMotion();
     if (next != reducedMotion_) {

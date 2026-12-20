@@ -325,3 +325,31 @@ TEST_CASE("ConnectionListModel: removing a non-tail row emits exact rowsRemoved 
     CHECK(spy.changes == 0);
     CHECK(roleOf(model, 0, ConnectionListModel::IdRole).toString() == QStringLiteral("conn-3"));
 }
+
+TEST_CASE("ConnectionListModel: latency-only updates emit latencyChanged, not nonLatencyChanged",
+          "[connmodel][signals][perf]") {
+    ConnectionListModel model;
+    auto r1 = connectedRow("conn-1");
+    model.setRows({r1});
+
+    int latencyTicks = 0;
+    int structuralTicks = 0;
+    QObject::connect(&model, &ConnectionListModel::latencyChanged, [&] { ++latencyTicks; });
+    QObject::connect(&model, &ConnectionListModel::nonLatencyChanged, [&] { ++structuralTicks; });
+
+    r1.latencyOneWayMs = 4.2;
+    r1.latencySamples = 65;
+    model.setRows({r1});
+    CHECK(latencyTicks == 1);
+    CHECK(structuralTicks == 0);
+    CHECK(model.latencyTextFor(QStringLiteral("conn-1")) == QStringLiteral("~4.2 ms"));
+
+    r1.label = "Renamed Living Room";
+    model.setRows({r1});
+    CHECK(structuralTicks == 1);
+
+    // Same-count replacement [A] -> [B] removes A and inserts B: must still fire nonLatencyChanged.
+    auto r2 = connectedRow("conn-2");
+    model.setRows({r2});
+    CHECK(structuralTicks == 2);
+}

@@ -71,6 +71,8 @@ set(DISH_KIT_QML_FILES
     src/qml/kit/EmptyCard.qml
     src/qml/kit/DirectOfferCard.qml
     src/qml/kit/SessionPopover.qml
+    src/qml/kit/DishContextMenu.qml
+    src/qml/kit/CardGrid.qml
     # The visual-regression gallery. Deliberately has no runtime entry
     # point: it is reached only by editing Main.qml.
     src/qml/kit/KitGallery.qml)

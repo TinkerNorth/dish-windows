@@ -93,41 +93,47 @@ Column {
                     font.pixelSize: Tokens.textSummary
                 }
 
-                Canvas {
+                Item {
                     id: ring
                     visible: stepRow.stepState === "active"
                     anchors.centerIn: parent
                     width: 12
                     height: 12
 
-                    onPaint: {
-                        const ctx = getContext("2d");
-                        ctx.reset();
-                        const r = width / 2 - 1;
-                        ctx.lineWidth = 2;
-                        const o = Theme.outline;
-                        ctx.strokeStyle = Qt.rgba(o.r, o.g, o.b, o.a);
-                        ctx.beginPath();
-                        ctx.arc(width / 2, height / 2, r, 0, Math.PI * 2);
-                        ctx.stroke();
-                        const p = Theme.primary;
-                        ctx.strokeStyle = Qt.rgba(p.r, p.g, p.b, p.a);
-                        ctx.beginPath();
-                        ctx.arc(width / 2, height / 2, r, -Math.PI / 2, 0);
-                        ctx.stroke();
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: width / 2
+                        color: "transparent"
+                        border.width: 2
+                        border.color: Theme.outline
+                    }
+
+                    // Top-right 90-degree accent arc clipped to the quadrant.
+                    Item {
+                        x: parent.width / 2
+                        y: 0
+                        width: parent.width / 2
+                        height: parent.height / 2
+                        clip: true
+
+                        Rectangle {
+                            x: -parent.width
+                            y: 0
+                            width: ring.width
+                            height: ring.height
+                            radius: width / 2
+                            color: "transparent"
+                            border.width: 2
+                            border.color: Theme.primary
+                        }
                     }
 
                     RotationAnimator on rotation {
-                        running: ring.visible && !Tokens.reducedMotion
+                        running: ring.visible && Tokens.windowVisible && !Tokens.reducedMotion
                         loops: Animation.Infinite
                         from: 0
                         to: 360
                         duration: Tokens.durBusy
-                    }
-
-                    Connections {
-                        target: Theme
-                        function onPaletteChanged() { ring.requestPaint(); }
                     }
                 }
 

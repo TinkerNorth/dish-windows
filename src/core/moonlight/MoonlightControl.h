@@ -132,10 +132,15 @@ inline std::uint8_t batteryStateFromSatelliteStatus(std::uint8_t satelliteStatus
     }
 }
 
-// The exact byte length of a CONTROLLER_MULTI plaintext control payload, header
-// included. Fixed so the hot path can preallocate: 4 (ptype+len) + 4 (input
-// size BE) + 4 (input type LE) + 26 (struct) = 38.
+// The exact byte lengths of fixed-layout plaintext control payloads, header included.
 inline constexpr std::size_t kControllerMultiBytes = 38;
+inline constexpr std::size_t kControllerArrivalBytes = 20;
+inline constexpr std::size_t kControllerTouchBytes = 32;
+inline constexpr std::size_t kControllerMotionBytes = 28;
+inline constexpr std::size_t kControllerBatteryBytes = 16;
+inline constexpr std::size_t kPeriodicPingBytes = 12;
+inline constexpr std::size_t kTerminationBytes = 8;
+inline constexpr std::size_t kMaxControlPlaintextBytes = kControllerMultiBytes;
 
 // One controller's live state, the input to the hot-path encoder. Values map
 // 1:1 onto the CONTROLLER_MULTI struct fields.
@@ -193,6 +198,9 @@ std::vector<std::uint8_t> encodeControllerMulti(const ControllerState& state);
 inline constexpr std::size_t kControllerArrivalBody = 8;
 
 // CONTROLLER_ARRIVAL: announce a new virtual pad and its emulated type + caps.
+std::size_t encodeControllerArrival(std::uint8_t controllerNumber, std::uint8_t controllerType,
+                                    std::uint8_t capabilities, std::uint32_t supportedButtons,
+                                    std::uint8_t* out) noexcept;
 std::vector<std::uint8_t> encodeControllerArrival(std::uint8_t controllerNumber,
                                                   std::uint8_t controllerType,
                                                   std::uint8_t capabilities,
@@ -203,16 +211,23 @@ std::vector<std::uint8_t> encodeControllerArrival(std::uint8_t controllerNumber,
 // emulated touchpad's resolution) and `pressure` is 1.0 for a solid contact,
 // 0.0 on release. Unlike the satellite's full-state frame this is an EVENT
 // stream, so the caller diffs first (MoonlightTouchDiffer.h).
+std::size_t encodeControllerTouch(std::uint8_t controllerNumber, std::uint8_t eventType,
+                                  std::uint32_t pointerId, float x, float y, float pressure,
+                                  std::uint8_t* out) noexcept;
 std::vector<std::uint8_t> encodeControllerTouch(std::uint8_t controllerNumber,
                                                 std::uint8_t eventType, std::uint32_t pointerId,
                                                 float x, float y, float pressure);
 
 // CONTROLLER_MOTION: forward a gyro/accel sample (3 little-endian floats).
+std::size_t encodeControllerMotion(std::uint8_t controllerNumber, std::uint8_t motionType, float x,
+                                   float y, float z, std::uint8_t* out) noexcept;
 std::vector<std::uint8_t> encodeControllerMotion(std::uint8_t controllerNumber,
                                                  std::uint8_t motionType, float x, float y,
                                                  float z);
 
 // CONTROLLER_BATTERY: forward the pad's charge state.
+std::size_t encodeControllerBattery(std::uint8_t controllerNumber, std::uint8_t batteryState,
+                                    std::uint8_t percentage, std::uint8_t* out) noexcept;
 std::vector<std::uint8_t> encodeControllerBattery(std::uint8_t controllerNumber,
                                                   std::uint8_t batteryState,
                                                   std::uint8_t percentage);
@@ -221,9 +236,11 @@ std::vector<std::uint8_t> encodeControllerBattery(std::uint8_t controllerNumber,
 std::vector<std::uint8_t> encodeMouseMoveRel(std::int16_t dx, std::int16_t dy);
 
 // PERIODIC_PING keepalive: header only, no payload.
+std::size_t encodePeriodicPing(std::uint8_t* out) noexcept;
 std::vector<std::uint8_t> encodePeriodicPing();
 
 // TERMINATION on graceful quit.
+std::size_t encodeTermination(std::uint8_t* out) noexcept;
 std::vector<std::uint8_t> encodeTermination();
 
 // The RTP client ping datagram for the video/audio UDP ports: the host learns

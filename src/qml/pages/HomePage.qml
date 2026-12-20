@@ -30,8 +30,190 @@ Kit.Page {
     readonly property string headerDot: App.streamingSlotCount > 0 ? "success"
                                       : App.onlineCount > 0 ? "primary" : "muted"
 
+    property var hostShellApi: null
     readonly property var shellStack: StackView.view
-    readonly property var shellApi: shellStack ? shellStack.shellApi : null
+    readonly property var shellApi: hostShellApi ? hostShellApi : (shellStack ? shellStack.shellApi : null)
+
+    property string pendingUnbindSlotId: ""
+    property string pendingUnbindPadName: ""
+    property string pendingUnbindHostLabel: ""
+
+    property string pendingForgetPcId: ""
+    property string pendingForgetPcLabel: ""
+    property bool pendingForgetIsMoonlight: false
+    property string pendingForgetBody: ""
+
+    function openForgetConfirm(pcId, pcLabel, isMoonlight) {
+        page.pendingForgetPcId = pcId;
+        page.pendingForgetPcLabel = pcLabel;
+        page.pendingForgetIsMoonlight = isMoonlight;
+        const d = App.pcDetail(pcId);
+        const boundList = d && d.boundControllers ? d.boundControllers : [];
+        if (boundList.length === 0) {
+            page.pendingForgetBody = qsTr("Remove %1 from Dish? You will need to pair again to reconnect.")
+                .arg(pcLabel);
+        } else {
+            const names = [];
+            for (let i = 0; i < boundList.length; ++i)
+                names.push(String(boundList[i].name || ""));
+            page.pendingForgetBody = qsTr("Remove %1 from Dish? This will unbind: %2.")
+                .arg(pcLabel).arg(names.join(", "));
+        }
+        forgetConfirm.open();
+    }
+
+    function controllerContextMenu(row) {
+        const raw = App.controllerContextMenuItems(
+            row.bound, row.bindable, row.registering, row.micArmed, row.micMuted,
+            row.pathSupported, row.desiredPath === "direct", row.claimInProgress);
+        const out = [];
+        for (let i = 0; i < raw.length; ++i) {
+            const id = String(raw[i].id || "");
+            let label = "";
+            if (id === "open") label = qsTr("Open");
+            else if (id === "bind") label = qsTr("Bind…");
+            else if (id === "configure") label = qsTr("Configure");
+            else if (id === "muteMic") label = qsTr("Mute microphone");
+            else if (id === "unmuteMic") label = qsTr("Unmute microphone");
+            else if (id === "useDirect") label = qsTr("Use Direct input");
+            else if (id === "useStandard") label = qsTr("Use Standard input");
+            else if (id === "unbind") label = qsTr("Unbind");
+            if (label.length > 0) {
+                out.push({ id: id, label: label, group: Number(raw[i].group || 0),
+                           destructive: Boolean(raw[i].destructive) });
+            }
+        }
+        return out;
+    }
+
+    function unbindSlotWithUndo(row) {
+        const detail = App.slotDetail(row.slotId);
+        const connId = String(detail.boundConnectionId || "");
+        const kind = String(detail.boundHostKind || "satellite");
+        const savedType = kind === "moonlight"
+                          ? App.moonlightBindingType(row.slotId)
+                          : App.emulateCurrentTypeForHost(connId, row.slotId);
+        const tpStr = String(detail.touchpadMode || "pad");
+        const tpMode = tpStr === "off" ? 0 : tpStr === "mouse" ? 2 : 1;
+        const snap = {
+            slotId: row.slotId,
+            connId: connId,
+            type: savedType,
+            path: String(detail.desiredPath || "standard"),
+            motion: Boolean(detail.motionOn),
+            rumble: Boolean(detail.rumbleOn),
+            touchpadMode: tpMode,
+            mic: Boolean(detail.micOn),
+            speaker: Boolean(detail.speakerOn),
+            padName: String(detail.name || row.name || ""),
+            hostLabel: String(detail.boundLabel || row.boundLabel || qsTr("PC"))
+        };
+        App.unbindSlot(row.slotId);
+        if (page.shellApi && snap.connId.length > 0) {
+            const msg = qsTr("Unbound %1 from %2.").arg(snap.padName).arg(snap.hostLabel);
+            page.shellApi.toast(msg, "success", qsTr("Undo"), function () {
+                const live = App.resolveLiveSlotId(snap.slotId) || snap.slotId;
+                App.applyBinding(live, snap.connId, snap.type, snap.path, snap.motion,
+                                 snap.rumble, snap.touchpadMode, snap.mic, snap.speaker);
+            });
+        }
+    }
+
+    function runControllerContextAction(row, actionId) {
+        if (actionId === "open") {
+            if (page.shellApi)
+                page.shellApi.openControllerDetail(row.slotId, row.name);
+        } else if (actionId === "bind" || actionId === "configure") {
+            if (page.shellApi)
+                page.shellApi.openBindingEditor(row.slotId, "");
+        } else if (actionId === "muteMic" || actionId === "unmuteMic") {
+            App.toggleSlotMicMute(row.slotId);
+        } else if (actionId === "useDirect") {
+            App.setSlotPath(row.slotId, "direct");
+        } else if (actionId === "useStandard") {
+            App.setSlotPath(row.slotId, "standard");
+        } else if (actionId === "unbind") {
+            if (row.live) {
+                page.pendingUnbindSlotId = row.slotId;
+                page.pendingUnbindPadName = row.name;
+                page.pendingUnbindHostLabel = row.boundLabel;
+                unbindConfirm.open();
+            } else {
+                page.unbindSlotWithUndo(row);
+            }
+        }
+    }
+
+    function pcContextMenu(pc, paired, canOpenDetail) {
+        const isMoonlight = String(pc.kind || "satellite") === "moonlight";
+        const st = String(pc.linkState || "");
+        const mSt = String(pc.moonlightSessionState || "");
+        const isPairing = st === "pairing" || mSt === "pairingPin";
+        const isConnecting = !Boolean(pc.liveLink) && !isPairing
+            && (st === "connecting" || st === "launching"
+                || (isMoonlight && (mSt === "joining" || mSt === "appsLoading")));
+        const needsPairing = st === "stale"
+            || (isMoonlight && (mSt === "trustLost" || mSt === "notPaired"));
+        const raw = App.pcContextMenuItems(
+            paired, Boolean(pc.liveLink), isConnecting, isPairing,
+            needsPairing, Boolean(pc.serverBusy), isMoonlight, canOpenDetail);
+        const out = [];
+        for (let i = 0; i < raw.length; ++i) {
+            const id = String(raw[i].id || "");
+            let label = "";
+            if (id === "open") label = qsTr("Open");
+            else if (id === "connect") label = qsTr("Connect");
+            else if (id === "disconnect") label = qsTr("Disconnect");
+            else if (id === "cancel") label = qsTr("Cancel");
+            else if (id === "retry") label = qsTr("Retry");
+            else if (id === "pair") label = qsTr("Pair");
+            else if (id === "pairAgain") label = qsTr("Pair again");
+            else if (id === "forget") label = qsTr("Forget");
+            if (label.length > 0) {
+                out.push({ id: id, label: label, group: Number(raw[i].group || 0),
+                           destructive: Boolean(raw[i].destructive) });
+            }
+        }
+        return out;
+    }
+
+    function runPcContextAction(pc, actionId) {
+        const pcId = String(pc.id || "");
+        const pcLabel = String(pc.label || "");
+        const isMoonlight = String(pc.kind || "satellite") === "moonlight";
+        const isPairing = String(pc.linkState || "") === "pairing"
+            || String(pc.moonlightSessionState || "") === "pairingPin";
+        if (actionId === "open") {
+            if (page.shellApi)
+                page.shellApi.openPcDetail(pcId, pcLabel);
+        } else if (actionId === "connect" || actionId === "retry") {
+            if (isMoonlight)
+                App.connectMoonlightHost(pcId, "");
+            else
+                App.reconnectConnection(pcId);
+        } else if (actionId === "disconnect") {
+            if (isMoonlight)
+                App.disconnectMoonlightHost(pcId);
+            else
+                App.disconnectConnection(pcId);
+        } else if (actionId === "cancel") {
+            if (isMoonlight) {
+                if (isPairing)
+                    App.cancelMoonlightPairing(pcId);
+                else
+                    App.disconnectMoonlightHost(pcId);
+            } else {
+                App.disconnectConnection(pcId);
+            }
+        } else if (actionId === "pair" || actionId === "pairAgain") {
+            if (isMoonlight)
+                moonlightPairDialog.openFor(pcId, pcLabel);
+            else
+                homePairDialog.openFor(pcId, pcLabel);
+        } else if (actionId === "forget") {
+            page.openForgetConfirm(pcId, pcLabel, isMoonlight);
+        }
+    }
 
     // In-place synced ListModels keep delegates stable across telemetry ticks and
     // foreground discovery sweeps (D-82 + D-83.2): paired Satellites/Moonlight
@@ -323,7 +505,7 @@ Kit.Page {
         const st = String(pc.linkState || "");
         const mSt = String(pc.moonlightSessionState || "");
         if (pc.liveLink)
-            return qsTr("Open");
+            return qsTr("Disconnect");
         if (st === "connecting" || st === "launching" || st === "pairing"
                 || (String(pc.kind) === "moonlight"
                     && (mSt === "joining" || mSt === "appsLoading" || mSt === "pairingPin")))
@@ -375,7 +557,7 @@ Kit.Page {
                 onActionRequested: if (page.shellApi) page.shellApi.openSetupWizard("")
             }
 
-            Flow {
+            Kit.CardGrid {
                 id: controllerFlow
                 visible: App.slotCount > 0
                 Layout.fillWidth: true
@@ -406,6 +588,7 @@ Kit.Page {
                         required property bool gamepadHzLive
                         required property bool gamepadHzShown
                         required property string pathPhase
+                        required property string desiredPath
                         required property bool pathSupported
                         required property bool claimInProgress
                         required property string directFailure
@@ -438,29 +621,27 @@ Kit.Page {
                             bindable: ctrlCell.bindable
                             micArmed: ctrlCell.micArmed
                             micMuted: ctrlCell.micMuted
-                            primaryActionLabel: !ctrlCell.bindable ? qsTr("Open")
-                                              : ctrlCell.bound ? qsTr("Open")
+                            primaryActionLabel: !ctrlCell.bindable ? ""
+                                              : ctrlCell.bound ? qsTr("Configure")
                                               : qsTr("Bind…")
                             primaryEmphasized: ctrlCell.bindable && !ctrlCell.bound
-                            secondaryActionLabel: ctrlCell.bound ? qsTr("Configure") : ""
+                            secondaryActionLabel: ""
+                            contextMenuItemsProvider: function () {
+                                return page.controllerContextMenu(ctrlCell);
+                            }
 
                             onOpenRequested: {
                                 if (page.shellApi)
                                     page.shellApi.openControllerDetail(ctrlCell.slotId, ctrlCell.name);
                             }
                             onPrimaryActionRequested: {
-                                if (!page.shellApi)
-                                    return;
-                                if (ctrlCell.bindable && !ctrlCell.bound)
-                                    page.shellApi.openBindingEditor(ctrlCell.slotId, "");
-                                else
-                                    page.shellApi.openControllerDetail(ctrlCell.slotId, ctrlCell.name);
-                            }
-                            onSecondaryActionRequested: {
-                                if (page.shellApi)
+                                if (page.shellApi && ctrlCell.bindable)
                                     page.shellApi.openBindingEditor(ctrlCell.slotId, "");
                             }
                             onMicMuteToggled: App.toggleSlotMicMute(ctrlCell.slotId)
+                            onContextActionTriggered: function (actionId) {
+                                page.runControllerContextAction(ctrlCell, actionId);
+                            }
                         }
                     }
                 }
@@ -528,7 +709,7 @@ Kit.Page {
                 onClicked: customConnectionDialog.openFor("satellite")
             }
 
-            Flow {
+            Kit.CardGrid {
                 id: pcFlow
                 visible: page.totalPcCount > 0
                 Layout.fillWidth: true
@@ -565,7 +746,6 @@ Kit.Page {
                             ip: satCell.ip,
                             linkState: satCell.linkState,
                             liveLink: satCell.liveLink,
-                            latencyText: satCell.latencyText,
                             compat: satCell.compat,
                             maxControllers: satCell.maxControllers,
                             ownSlots: satCell.ownSlots,
@@ -600,19 +780,17 @@ Kit.Page {
                             showSlotMeter: true
                             primaryActionLabel: page.pcPrimaryActionLabel(satCell.pcModelData)
                             primaryEmphasized: !satCell.liveLink && !satCell.isConnecting
-                            secondaryActionLabel: satCell.liveLink ? qsTr("Disconnect") : qsTr("Open")
+                            secondaryActionLabel: ""
+                            contextMenuItemsProvider: function () {
+                                return page.pcContextMenu(satCell.pcModelData, true, true);
+                            }
 
                             onOpenRequested: {
                                 if (page.shellApi)
                                     page.shellApi.openPcDetail(satCell.connectionId, satCell.label);
                             }
                             onPrimaryActionRequested: {
-                                if (satCell.liveLink) {
-                                    if (page.shellApi)
-                                        page.shellApi.openPcDetail(satCell.connectionId, satCell.label);
-                                    return;
-                                }
-                                if (satCell.isConnecting) {
+                                if (satCell.liveLink || satCell.isConnecting) {
                                     App.disconnectConnection(satCell.connectionId);
                                     return;
                                 }
@@ -622,11 +800,8 @@ Kit.Page {
                                 }
                                 App.reconnectConnection(satCell.connectionId);
                             }
-                            onSecondaryActionRequested: {
-                                if (satCell.liveLink)
-                                    App.disconnectConnection(satCell.connectionId);
-                                else if (page.shellApi)
-                                    page.shellApi.openPcDetail(satCell.connectionId, satCell.label);
+                            onContextActionTriggered: function (actionId) {
+                                page.runPcContextAction(satCell.pcModelData, actionId);
                             }
                         }
                     }
@@ -665,7 +840,6 @@ Kit.Page {
                             ip: moonCell.ip,
                             linkState: moonCell.linkState,
                             liveLink: moonCell.liveLink,
-                            latencyText: moonCell.latencyText,
                             compat: moonCell.compat,
                             mouseControlStatus: moonCell.mouseControlStatus,
                             pointerRefused: moonCell.pointerRefused,
@@ -705,7 +879,10 @@ Kit.Page {
                             showSlotMeter: true
                             primaryActionLabel: page.pcPrimaryActionLabel(moonCell.pcModelData)
                             primaryEmphasized: !moonCell.liveLink && !moonCell.isConnecting
-                            secondaryActionLabel: moonCell.liveLink ? qsTr("Disconnect") : qsTr("Open")
+                            secondaryActionLabel: ""
+                            contextMenuItemsProvider: function () {
+                                return page.pcContextMenu(moonCell.pcModelData, true, true);
+                            }
 
                             onOpenRequested: {
                                 if (page.shellApi)
@@ -713,8 +890,7 @@ Kit.Page {
                             }
                             onPrimaryActionRequested: {
                                 if (moonCell.liveLink) {
-                                    if (page.shellApi)
-                                        page.shellApi.openPcDetail(moonCell.pcId, moonCell.label);
+                                    App.disconnectMoonlightHost(moonCell.pcId);
                                     return;
                                 }
                                 if (moonCell.isConnecting) {
@@ -733,11 +909,8 @@ Kit.Page {
                                 }
                                 App.connectMoonlightHost(moonCell.pcId, "");
                             }
-                            onSecondaryActionRequested: {
-                                if (moonCell.liveLink)
-                                    App.disconnectMoonlightHost(moonCell.pcId);
-                                else if (page.shellApi)
-                                    page.shellApi.openPcDetail(moonCell.pcId, moonCell.label);
+                            onContextActionTriggered: function (actionId) {
+                                page.runPcContextAction(moonCell.pcModelData, actionId);
                             }
                         }
                     }
@@ -770,9 +943,20 @@ Kit.Page {
                             primaryActionLabel: qsTr("Pair")
                             primaryEmphasized: true
                             secondaryActionLabel: ""
+                            contextMenuItemsProvider: function () {
+                                return page.pcContextMenu({
+                                    id: foundSatCell.satId, kind: "satellite", label: foundSatCell.label,
+                                    liveLink: false, linkState: "found", serverBusy: false,
+                                    moonlightSessionState: ""
+                                }, false, false);
+                            }
 
                             onOpenRequested: homePairDialog.openFor(foundSatCell.satId, foundSatCell.label)
                             onPrimaryActionRequested: homePairDialog.openFor(foundSatCell.satId, foundSatCell.label)
+                            onContextActionTriggered: function (actionId) {
+                                if (actionId === "pair")
+                                    homePairDialog.openFor(foundSatCell.satId, foundSatCell.label);
+                            }
                         }
                     }
                 }
@@ -808,7 +992,15 @@ Kit.Page {
                             showSlotMeter: false
                             primaryActionLabel: foundMoonCell.pairing ? qsTr("Cancel") : qsTr("Pair")
                             primaryEmphasized: !foundMoonCell.pairing
-                            secondaryActionLabel: qsTr("Open")
+                            secondaryActionLabel: ""
+                            contextMenuItemsProvider: function () {
+                                return page.pcContextMenu({
+                                    id: foundMoonCell.pcId, kind: "moonlight", label: foundMoonCell.label,
+                                    liveLink: false, linkState: foundMoonCell.linkState,
+                                    serverBusy: false,
+                                    moonlightSessionState: foundMoonCell.moonlightSessionState
+                                }, false, true);
+                            }
 
                             onOpenRequested: {
                                 if (page.shellApi)
@@ -820,9 +1012,12 @@ Kit.Page {
                                 else
                                     moonlightPairDialog.openFor(foundMoonCell.pcId, foundMoonCell.label);
                             }
-                            onSecondaryActionRequested: {
-                                if (page.shellApi)
-                                    page.shellApi.openPcDetail(foundMoonCell.pcId, foundMoonCell.label);
+                            onContextActionTriggered: function (actionId) {
+                                page.runPcContextAction({
+                                    id: foundMoonCell.pcId, kind: "moonlight", label: foundMoonCell.label,
+                                    liveLink: false, linkState: foundMoonCell.linkState,
+                                    moonlightSessionState: foundMoonCell.moonlightSessionState
+                                }, actionId);
                             }
                         }
                     }
@@ -839,4 +1034,39 @@ Kit.Page {
     }
     PairingDialog { id: homePairDialog }
     MoonlightPairDialog { id: moonlightPairDialog }
+
+    Kit.ConfirmDialog {
+        id: unbindConfirm
+        eyebrow: qsTr("Unbind")
+        heading: qsTr("Unbind %1 while streaming?").arg(page.pendingUnbindPadName)
+        bodyText: qsTr("The controller will stop sending input to %1 immediately.")
+            .arg(page.pendingUnbindHostLabel.length > 0 ? page.pendingUnbindHostLabel : qsTr("this PC"))
+        acceptText: qsTr("Unbind")
+        rejectText: qsTr("Cancel")
+        destructiveAccept: true
+        onAccepted: {
+            unbindConfirm.close();
+            if (page.pendingUnbindSlotId.length > 0)
+                App.unbindSlot(page.pendingUnbindSlotId);
+        }
+    }
+
+    Kit.ConfirmDialog {
+        id: forgetConfirm
+        eyebrow: qsTr("Forget PC")
+        heading: qsTr("Forget %1?").arg(page.pendingForgetPcLabel)
+        bodyText: page.pendingForgetBody
+        acceptText: qsTr("Forget")
+        rejectText: qsTr("Cancel")
+        destructiveAccept: true
+        onAccepted: {
+            forgetConfirm.close();
+            if (page.pendingForgetPcId.length === 0)
+                return;
+            if (page.pendingForgetIsMoonlight)
+                App.forgetMoonlightHost(page.pendingForgetPcId);
+            else
+                App.forgetConnection(page.pendingForgetPcId);
+        }
+    }
 }

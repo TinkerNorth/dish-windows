@@ -38,7 +38,8 @@ Item {
         border.color: mark.fillColor
 
         SequentialAnimation on opacity {
-            running: mark.stateToken === "connecting" && !Tokens.reducedMotion
+            running: mark.stateToken === "connecting" && mark.visible && Tokens.windowVisible
+                     && !Tokens.reducedMotion
             loops: Animation.Infinite
             NumberAnimation { to: 0.35; duration: Tokens.durPulse }
             NumberAnimation { to: 1.0; duration: Tokens.durPulse }

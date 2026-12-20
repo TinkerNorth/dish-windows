@@ -6,6 +6,7 @@
 #include "ControllerShadow.h"
 #include "GamepadInputProcessor.h"
 #include "JoystickMapping.h"
+#include "PumpWaiter.h"
 #include "core/controllerdb/PadModel.h"
 #include "core/input/DirtySet.h"
 #include "core/input/HidTransport.h"
@@ -134,6 +135,19 @@ class SDLGamepadBridge : public QObject {
     // during capture, and the flag costs a relaxed atomic load when off.
     void setJoystickCaptureEnabled(bool enabled);
 
+    // Gates the 500 us (2,000 Hz) pump cadence on active high-rate demand
+    // (input inspection, bench run, or active streaming). When false and no
+    // non-suppressed SDL pad is actively routed, the bridge drops to a coarse
+    // idle wait (kIdlePollInterval) and wakes immediately when re-activated.
+    void setHighRateActive(bool active);
+    // Owned by SlotRouter::republish(): true while at least one non-suppressed
+    // SDL pad has a live Satellite or Moonlight route.
+    void setRoutedActive(bool active);
+
+    // Inspection/test diagnostics for pacing verification.
+    bool isHighRatePumping() const { return highRatePumping_.load(std::memory_order_relaxed); }
+    std::uint64_t pumpCycles() const { return pumpCycles_.load(std::memory_order_relaxed); }
+
     // Feedback for a pad, by its processor device index. Callable from any thread (in practice a
     // SatelliteClient receive thread): the newest value of each kind waits in the device's mailbox
     // and the next pump cycle makes the SDL call on the SDL thread, so a burst collapses to its
@@ -188,10 +202,10 @@ class SDLGamepadBridge : public QObject {
     // One pump cycle: every queued SDL event, then the output queue, then the batteries when their
     // sweep is due.
     void pumpOnce(TimePoint now);
+    int nonSuppressedOpenPads() const;
+    void wakeIfIdle() noexcept;
+    void markMailboxWork() noexcept;
 
-    // With no pad open the loop blocks in SDL_WaitEventTimeout as it always did: long enough that
-    // an idle pump does not spin, short enough that a stop is observed promptly.
-    static constexpr int kSdlWaitMs = 100;
     static constexpr int kPeepBatch = 32;
     static constexpr std::chrono::seconds kBatterySweepInterval{1};
     static constexpr std::size_t kMaxPads = 32;
@@ -328,6 +342,14 @@ class SDLGamepadBridge : public QObject {
     // JOY event cases can gate the emit with no lock when capture is off (the
     // overwhelmingly common case).
     std::atomic<bool> captureEnabled_{false};
+    std::atomic<bool> highRateActive_{false};
+    std::atomic<bool> routedActive_{false};
+    std::atomic<bool> idleSleeping_{false};
+    std::atomic<bool> mailboxPending_{false};
+    std::atomic<bool> suppressionPending_{false};
+    std::atomic<bool> highRatePumping_{false};
+    std::atomic<std::uint64_t> pumpCycles_{0};
+    PumpWake idleWake_;
 
     // One mailbox per processor device index: written by whoever routes feedback to the device,
     // taken by the SDL thread, which alone may call SDL on a pad it might also close.

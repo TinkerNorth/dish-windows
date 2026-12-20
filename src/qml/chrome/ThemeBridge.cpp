@@ -75,10 +75,7 @@ QColor ThemeBridge::hoverWash() const { return QColor::fromRgba(dish::ui::Theme:
 QColor ThemeBridge::pressWash() const { return QColor::fromRgba(dish::ui::Theme::pressWash); }
 QColor ThemeBridge::scrim() const { return QColor::fromRgba(dish::ui::Theme::scrim); }
 
-QColor ThemeBridge::focusRing() const {
-    if (dish::ui::contrastThemeActive()) { return QColor::fromRgba(dish::ui::Theme::onSurface); }
-    return withAlphaF(dish::ui::Theme::primary, 0.30);
-}
+QColor ThemeBridge::focusRing() const { return QColor::fromRgba(dish::ui::Theme::onSurface); }
 
 QColor ThemeBridge::pulse() const { return QColor::fromRgba(dish::ui::Theme::pulse); }
 QColor ThemeBridge::pulseFill() const { return QColor::fromRgba(dish::ui::Theme::pulseFill); }

@@ -18,6 +18,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Dish.Chrome
+import Dish.Kit.Face as Face
 import "../kit" as Kit
 
 ColumnLayout {
@@ -272,14 +273,13 @@ ColumnLayout {
                         ColorAnimation { duration: Tokens.durFast }
                     }
                 }
-                Rectangle {
+                Face.FocusFace {
                     anchors.fill: parent
-                    anchors.margins: -2
-                    radius: Tokens.radiusCard + 2
-                    visible: typeCard.visualFocus
-                    color: "transparent"
-                    border.width: 2
-                    border.color: Theme.focusRing
+                    active: typeCard.visualFocus
+                    cornerRadius: Tokens.radiusCard
+                    contrastThemeActive: Theme.contrastThemeActive
+                    ringColor: Theme.focusRing
+                    innerColor: Theme.surface
                 }
             }
 

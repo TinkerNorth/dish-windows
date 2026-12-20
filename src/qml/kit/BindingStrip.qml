@@ -16,6 +16,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import Dish.Chrome
+import Dish.Kit.Face as Face
 
 Item {
     id: strip
@@ -212,14 +213,13 @@ Item {
                         ColorAnimation { duration: Tokens.durFast }
                     }
                 }
-                Rectangle {
+                Face.FocusFace {
                     anchors.fill: parent
-                    anchors.margins: -2
-                    radius: Tokens.radiusChip + 2
-                    visible: overflowChip.visualFocus
-                    color: "transparent"
-                    border.width: 2
-                    border.color: Theme.focusRing
+                    active: overflowChip.visualFocus
+                    cornerRadius: Tokens.radiusChip
+                    contrastThemeActive: Theme.contrastThemeActive
+                    ringColor: Theme.focusRing
+                    innerColor: Theme.surface
                 }
             }
 

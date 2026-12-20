@@ -228,7 +228,7 @@ WindowsSystemColors readWindowsSystemColors() {
 }
 
 void applyApplicationStylePalette(Appearance appearance, bool contrastActive) {
-    if (QGuiApplication::instance() == nullptr) { return; }
+    if (qobject_cast<QGuiApplication*>(QCoreApplication::instance()) == nullptr) { return; }
     auto* hints = QGuiApplication::styleHints();
     if (contrastActive) {
         // D-46: stand down explicit colorScheme and palette overrides so

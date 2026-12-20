@@ -22,6 +22,26 @@ void* createHighResolutionTimer(pump::WaitStrategy strategy) {
 
 } // namespace
 
+PumpWake::PumpWake() : event_(::CreateEventW(nullptr, FALSE, FALSE, nullptr)) {}
+
+PumpWake::~PumpWake() {
+    if (event_ != nullptr) { ::CloseHandle(event_); }
+}
+
+void PumpWake::notify() noexcept {
+    if (event_ != nullptr) { ::SetEvent(event_); }
+}
+
+void PumpWake::waitFor(std::chrono::milliseconds timeout) const {
+    const auto ms = timeout.count() > 0 ? static_cast<DWORD>(timeout.count()) : DWORD{1};
+    thread::blockingRegion("pump.idle");
+    if (event_ == nullptr) {
+        ::Sleep(ms);
+        return;
+    }
+    ::WaitForSingleObject(event_, ms);
+}
+
 PumpWaiter::PumpWaiter(pump::WaitStrategy strategy)
     : strategy_(strategy), timer_(createHighResolutionTimer(strategy)) {}
 

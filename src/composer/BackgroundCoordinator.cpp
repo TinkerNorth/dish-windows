@@ -16,6 +16,16 @@ BackgroundCoordinator::BackgroundCoordinator(source::BackgroundPreferenceStore* 
     if (tray_ == nullptr) { return; }
     QObject::connect(tray_, &source::TrayIcon::showWindowRequested, this,
                      &BackgroundCoordinator::showWindowRequested);
+    QObject::connect(tray_, &source::TrayIcon::stopStreamingRequested, this,
+                     &BackgroundCoordinator::stopStreamingRequested);
+    QObject::connect(tray_, &source::TrayIcon::toggleMicMuteRequested, this,
+                     &BackgroundCoordinator::toggleMicMuteRequested);
+    QObject::connect(tray_, &source::TrayIcon::scanForPcsRequested, this,
+                     &BackgroundCoordinator::scanForPcsRequested);
+    QObject::connect(tray_, &source::TrayIcon::openDiagnosticsRequested, this,
+                     &BackgroundCoordinator::openDiagnosticsRequested);
+    QObject::connect(tray_, &source::TrayIcon::openSettingsRequested, this,
+                     &BackgroundCoordinator::openSettingsRequested);
     QObject::connect(tray_, &source::TrayIcon::quitRequested, this,
                      &BackgroundCoordinator::quitRequested);
     QObject::connect(tray_, &source::TrayIcon::availabilityChanged, this,

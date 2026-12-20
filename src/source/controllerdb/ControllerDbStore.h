@@ -70,11 +70,23 @@ class ControllerDbStore : public arch::StateSource<ControllerDbStatus> {
     ControllerDbStore(source::ControllerDbPreferenceStore* prefs, QString bundledDir,
                       QString cacheRoot);
 
-    // Reads the bundled copy and the cache and puts the newer in force.
+    // Single-pass startup load: peeks the bundled manifest version first, loads and verifies the
+    // cache directly when a strictly newer cached version exists, and falls back to loading the
+    // bundled copy otherwise. Never parses and SHA-256 hashes both 390 KB catalogs at startup.
     void load();
 
     cdb::CatalogPtr active() const { return active_; }
-    cdb::CatalogPtr bundled() const { return bundled_; }
+    // Lazily loads the bundled catalog on demand if startup won from a newer cache.
+    cdb::CatalogPtr bundled() const;
+    // Returns the bundled catalog only if already loaded in memory (zero disk/parse work).
+    cdb::CatalogPtr bundledIfLoaded() const { return bundled_; }
+    // Returns the bundled catalog as a fallback for `active` ONLY when `active` is a cached
+    // catalog containing at least one inert record that needs the bundled row to stand in.
+    cdb::CatalogPtr fallbackFor(const cdb::CatalogPtr& active) const;
+    // True when the bundled catalog's records have been parsed into memory.
+    bool bundledLoaded() const { return bundled_ != nullptr; }
+    // Number of full catalog parse+hash passes performed during the last load() call.
+    int lastLoadPasses() const { return lastLoadPasses_; }
 
     // Writes a verified download into its own folder, then moves `current` onto it and puts it in
     // force. False when any write failed; the previous database then stays in force.
@@ -84,13 +96,16 @@ class ControllerDbStore : public arch::StateSource<ControllerDbStatus> {
     void recordCheck(std::int64_t atMs, cdb::CheckResult result);
 
   private:
-    cdb::CatalogPtr loadCache() const;
+    int readBundledManifestVersion() const;
+    cdb::CatalogPtr loadCacheIfNewerThan(int minExclusiveVersion, int& passes) const;
     void publish();
 
     source::ControllerDbPreferenceStore* prefs_;
     const QString bundledDir_;
     const QString cacheRoot_;
-    cdb::CatalogPtr bundled_;
+    mutable cdb::CatalogPtr bundled_;
+    int bundledVersion_ = 0;
+    int lastLoadPasses_ = 0;
     cdb::CatalogPtr active_;
 };
 

@@ -6,11 +6,11 @@
 // path: it connects to the host's control port, forwards controller state, and
 // receives rumble / trigger / motion-request / LED events back.
 //
-// Hot path: sendControllerState() encodes CONTROLLER_MULTI into a preallocated
-// buffer and seals it with a reused GCM context (crypto::ControlSealer), so a
-// per-report send does no heap allocation in our code. ENet's own
-// enet_packet_create still allocates inside the library; that is inherent to the
-// ENet API and out of our control.
+// Hot path: sendControllerState/Motion/Touch/Battery encode into stack structs
+// and push onto a bounded lock-free MPSC ring buffer drained exclusively by the
+// MoonlightRx thread (which owns the ENet host, peer, sequence counter, and
+// AES-GCM sealer). SdlInput and UsbReader take ZERO locks, do ZERO heap
+// allocations, and never call enet_host_flush().
 //
 // The ENet C library is the MIT cgutman fork, vendored via FetchContent; see
 // THIRD_PARTY.md.
@@ -19,11 +19,12 @@
 
 #include "core/moonlight/MoonlightControl.h"
 #include "core/moonlight/MoonlightCrypto.h"
-#include "core/thread/TrackedMutex.h"
+#include "core/thread/MpscRing.h"
 
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -81,19 +82,19 @@ class MoonlightControlChannel {
     // TERMINATION (best effort) + ENet disconnect + receive-thread join.
     void disconnect();
 
-    bool isConnected() const { return connected_.load(std::memory_order_relaxed); }
+    bool isConnected() const { return connected_.load(std::memory_order_acquire); }
 
-    // Hot path: called from the SDL input thread. Encodes + seals + sends one
-    // CONTROLLER_MULTI. No heap allocation in our layer.
+    // Hot path: lock-free, zero heap allocation. Encodes onto the stack and enqueues for
+    // MoonlightRx to seal and flush over ENet.
     void sendControllerState(const moonlight::ControllerState& state);
 
-    // Cold-path control messages (arrival, motion forward, termination).
+    // Cold-path control messages (arrival, replug) and hot-path motion/touch/battery:
+    // all lock-free enqueues drained in FIFO order by MoonlightRx.
     void sendControllerArrival(std::uint8_t controllerNumber, std::uint8_t controllerType,
                                std::uint8_t capabilities, std::uint32_t supportedButtons);
     // The CONTROLLER_MULTI that names `controllerNumber` with its bit cleared (the unplug), then
-    // the arrival that plugs it back in as another pad. One hold of the send lock covers both: an
-    // input frame for the number sent between them would make Wolf plug a default Xbox pad there
-    // and skip the arrival.
+    // the arrival that plugs it back in as another pad. Packed into one atomic queue entry so
+    // MoonlightRx seals them with consecutive sequence numbers and nothing can land between them.
     void sendControllerReplug(std::uint8_t controllerNumber, std::uint16_t otherPadsMask,
                               std::uint8_t controllerType, std::uint8_t capabilities,
                               std::uint32_t supportedButtons);
@@ -107,41 +108,58 @@ class MoonlightControlChannel {
                                std::uint8_t percentage);
 
   private:
-    // Seals `plaintext` under the next seq and reliably sends it. Serialised by
-    // sendMtx_ because the seq counter and the ENet host are single-writer.
-    void sealAndSend(const std::uint8_t* plaintext, std::size_t len);
-    // sealAndSend's body, for a caller that already holds sendMtx_ over a live link.
-    void sealAndSendLocked(const std::uint8_t* plaintext, std::size_t len);
-    void receiveLoop(ENetSocket socket);
+    static constexpr std::size_t kOutboundRingCapacity = 512;
 
-    // The loop's parts: the keepalive it owes the host, what it waits for without the send lock,
-    // what it takes the lock for, what it does with a packet, and where an event goes. All on the
-    // ENet receive thread.
-    void keepAliveIfDue();
-    bool serviceDue(ENetSocket socket) const;
-    int serviceEnet(ENetEvent& event, std::vector<std::uint8_t>& payload);
+    struct OutboundCommand {
+        std::uint32_t epoch = 0;
+        std::uint8_t count = 1;
+        std::uint8_t len0 = 0;
+        std::uint8_t len1 = 0;
+        std::array<std::uint8_t, moonlight::kMaxControlPlaintextBytes> pkt0{};
+        std::array<std::uint8_t, moonlight::kMaxControlPlaintextBytes> pkt1{};
+    };
+
+    void initWakeSocket();
+    void closeWakeSocket();
+    void signalWake() noexcept;
+    void drainWakeSocket() noexcept;
+
+    void enqueueCommand(OutboundCommand& cmd) noexcept;
+
+    // MoonlightRx-thread-only helpers (zero mutexes).
+    void receiveLoop(ENetSocket socket, std::uint32_t epoch);
+    bool sealAndQueueOnRx(const std::uint8_t* plaintext, std::size_t len);
+    void drainOutboundOnRx(std::uint32_t epoch);
+    void keepAliveIfDueOnRx();
+    void waitForActivityOnRx(ENetSocket socket);
     void onPacket(const std::vector<std::uint8_t>& sealed);
     void dispatchServerEvent(const moonlight::ServerEvent& ev);
 
     const PacketOpener open_;
 
+    // Cold-only lifecycle lock: taken ONLY by connect() and disconnect(). Never touched by
+    // SdlInput, UsbReader, or MoonlightRx.
+    std::mutex lifecycleMtx_;
     ENetHost* host_ = nullptr;
     ENetPeer* peer_ = nullptr;
-
-    thread::TrackedMutex sendMtx_{"moonlight.send"};
     std::unique_ptr<moonlight::crypto::ControlSealer> sealer_;
     std::uint32_t seq_ = 0;
-    // Reused plaintext scratch for the hot-path encoder (never per-packet heap).
-    std::array<std::uint8_t, moonlight::kControllerMultiBytes> multiScratch_{};
-    // Written under sendMtx_, read by the receive thread without it: ENet holds data the host has
-    // not acknowledged, and only a service pass runs its retransmit and timeout clocks.
-    std::atomic<bool> awaitingAck_{false};
+    // Receive-thread only once the link is up; connect() resets it before the thread starts.
+    bool awaitingAck_ = false;
+    std::chrono::steady_clock::time_point lastKeepalive_{};
+
+    // Lock-free outbound command ring drained solely by MoonlightRx.
+    thread::MpscRing<OutboundCommand, kOutboundRingCapacity> outbound_;
+    std::atomic<std::uint32_t> connectEpoch_{0};
+    // Loopback non-blocking UDP socket created once in ctor and closed only in dtor so
+    // signalWake() is always race-free.
+    ENetSocket wakeSock_ = ENET_SOCKET_NULL;
+    std::atomic<bool> rxSleeping_{false};
+    std::atomic<bool> wakePending_{false};
 
     std::thread rxThread_;
     std::atomic<bool> running_{false};
     std::atomic<bool> connected_{false};
-    // Receive-thread only once the link is up; connect() resets it before the thread starts.
-    std::chrono::steady_clock::time_point lastKeepalive_{};
 
     RumbleHandler rumbleHandler_;
     RumbleTriggerHandler triggerHandler_;

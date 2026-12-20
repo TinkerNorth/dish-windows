@@ -34,6 +34,9 @@
 #include <QString>
 
 #include <array>
+#include <atomic>
+#include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -201,12 +204,27 @@ class MoonlightSession : public QObject {
     // Whether the host has asked for this pad's motion at all. The capability
     // pills read it, and forwardMotion skips the unit conversion when false.
     bool motionWanted(std::uint8_t number, std::uint8_t motionType) const {
-        return motionGate_.wanted(number, motionType);
+        return motionGate_->wanted(number, motionType);
     }
 
     // Forget a pad's motion subscriptions when it unbinds. A returning pad waits
     // to be asked again rather than resuming a stream the host forgot.
-    void forgetMotionSubscriptions(std::uint8_t number) { motionGate_.clear(number); }
+    void forgetMotionSubscriptions(std::uint8_t number) { motionGate_->clear(number); }
+
+    // Hot-path lock-free handles shared with MoonlightHotRoute / SlotRouter. Outlive this session
+    // safely via shared_ptr so input threads never dereference MoonlightSession*.
+    std::shared_ptr<MoonlightControlChannel> controlChannel() const { return control_; }
+    std::shared_ptr<moonlight::MoonlightMotionGate> motionGate() const { return motionGate_; }
+    std::shared_ptr<std::atomic<bool>> streamingFlag() const { return streaming_; }
+
+    // Direct lock-free feedback sinks invoked straight on MoonlightRx (zero GUI-thread hop).
+    // When installed, rumble and RGB LED bypass QMetaObject::invokeMethod entirely.
+    using DirectRumbleHandler =
+        std::function<void(int controllerNumber, std::uint16_t strong, std::uint16_t weak)>;
+    using DirectRgbLedHandler =
+        std::function<void(int controllerNumber, std::uint8_t r, std::uint8_t g, std::uint8_t b)>;
+    void setDirectRumbleHandler(DirectRumbleHandler h) { directRumbleHandler_ = std::move(h); }
+    void setDirectRgbLedHandler(DirectRgbLedHandler h) { directRgbLedHandler_ = std::move(h); }
 
   signals:
     void phaseChanged();
@@ -278,6 +296,7 @@ class MoonlightSession : public QObject {
     void onRtspNamedPorts(const RtspHandshakeResult& rtsp);
     void startPinging();
     bool streaming() const;
+    void syncStreamingFlag();
     // One tick of the RTP client pings on the negotiated video/audio UDP ports.
     // The host gates media startup on them; their incoming payloads are read and
     // discarded (we never decode media). The control stream's PERIODIC_PING is
@@ -297,7 +316,7 @@ class MoonlightSession : public QObject {
     repository::MoonlightHostRepository* repo_;
 
     MoonlightHttpClient* http_;
-    MoonlightControlChannel control_;
+    std::shared_ptr<MoonlightControlChannel> control_ = std::make_shared<MoonlightControlChannel>();
     std::thread worker_;
 
     // Applies one stream's update to a controller's mix and returns what the
@@ -306,12 +325,15 @@ class MoonlightSession : public QObject {
     updateRumbleMix(int controllerNumber,
                     const std::function<moonlight::RumbleMix(moonlight::RumbleMix)>& apply);
 
-    // Written from the ENet receive thread, read from the input thread; the gate
-    // carries its own lock.
-    mutable moonlight::MoonlightMotionGate motionGate_;
+    // Written from the ENet receive thread, read from input threads; lock-free atomics.
+    std::shared_ptr<moonlight::MoonlightMotionGate> motionGate_ =
+        std::make_shared<moonlight::MoonlightMotionGate>();
+    std::shared_ptr<std::atomic<bool>> streaming_ = std::make_shared<std::atomic<bool>>(false);
     // Per controller number, the live mix of the host's two rumble streams. Only
-    // touched on the ENet receive thread (both handlers run there), so no lock.
-    std::map<int, moonlight::RumbleMix> rumbleMix_;
+    // touched on the ENet receive thread (both handlers run there), so no lock and no heap alloc.
+    std::array<moonlight::RumbleMix, moonlight::kMaxPads> rumbleMix_{};
+    DirectRumbleHandler directRumbleHandler_;
+    DirectRgbLedHandler directRgbLedHandler_;
 
     moonlight::SessionState state_;
     QString pendingAppId_;

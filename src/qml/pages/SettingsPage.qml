@@ -45,8 +45,10 @@ Kit.Page {
         { "keys": "Ctrl+1–4", "action": qsTr("Switch between Home, Controllers, Connections, and Settings") },
         { "keys": "Ctrl+N", "action": qsTr("Open Setup") },
         { "keys": "Ctrl+,", "action": qsTr("Open Settings") },
-        { "keys": "F6", "action": qsTr("Move focus between the rail and page") },
-        { "keys": "Alt+Left", "action": qsTr("Go back from a detail page") }
+        { "keys": "F5 / Ctrl+R", "action": qsTr("Scan for PCs") },
+        { "keys": "F6 / Shift+F6", "action": qsTr("Move focus between rail, header, and page") },
+        { "keys": "Alt+Left / Backspace", "action": qsTr("Go back from a detail page") },
+        { "keys": "Shift+F10 / Menu", "action": qsTr("Open the focused card’s context menu") }
     ]
 
     // ── Updates ──────────────────────────────────────────────────────────────
@@ -109,8 +111,11 @@ Kit.Page {
 
     ControllerDbVocabulary { id: dbWords }
 
+    property var hostShellApi: null
     readonly property var shellView: StackView.view
-    readonly property var shellApi: settingsPage.shellView ? settingsPage.shellView.shellApi : null
+    readonly property var shellApi: settingsPage.hostShellApi
+        ? settingsPage.hostShellApi
+        : (settingsPage.shellView ? settingsPage.shellView.shellApi : null)
     // D-080: textScale-aware 2-column threshold against actual content width;
     // 1-column caps at contentMaxReading (680), 2-column at contentMaxGrid (1440).
     readonly property bool twoColumns:
@@ -120,16 +125,24 @@ Kit.Page {
                                    : settingsGrid.width) < Math.round(480 * Tokens.textScale)
 
     function pushDetail(file, title) {
-        if (!settingsPage.shellView)
-            return;
         if (settingsPage.shellApi) {
             settingsPage.shellApi.pushDetail(Qt.resolvedUrl(file), title);
-        } else {
+        } else if (settingsPage.shellView) {
             settingsPage.shellView.push(Qt.resolvedUrl(file));
         }
     }
 
-    Component.onCompleted: App.refreshBluetoothState()
+    onVisibleChanged: {
+        if (settingsPage.visible) {
+            App.refreshBluetoothState();
+            App.refreshStartWithWindows();
+        }
+    }
+
+    Component.onCompleted: {
+        App.refreshBluetoothState();
+        App.refreshStartWithWindows();
+    }
 
     GridLayout {
         id: settingsGrid
@@ -454,6 +467,18 @@ Kit.Page {
                         enabled: App.keepAwakeMode !== 0
                         checked: App.keepDisplayAwake
                         onToggled: (checked) => App.setKeepDisplayAwake(checked)
+                    }
+                }
+
+                Kit.Card {
+                    Layout.fillWidth: true
+                    contentItem: Kit.LabeledSwitch {
+                        label: qsTr("Start Dish when Windows starts")
+                        description: App.startWithWindowsBlocked
+                            ? qsTr("Disabled in Windows Startup Apps. Re-enable Dish in Windows Settings › Apps › Startup.")
+                            : qsTr("Starts Dish in the notification area when you sign in to Windows.")
+                        checked: App.startWithWindows
+                        onToggled: (checked) => App.setStartWithWindows(checked)
                     }
                 }
 

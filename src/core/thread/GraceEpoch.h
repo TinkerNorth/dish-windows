@@ -47,12 +47,14 @@ template <std::size_t Participants> class GraceEpoch {
     }
 
   private:
-    // A cache line each, so two readers' brackets never share one.
+    // A cache line each, so two readers' brackets never share one. Explicit padding rather than
+    // alignas(64) keeps enclosing classes free of MSVC /W4 /WX C4324.
     static constexpr std::size_t kLineBytes = 64;
     struct Slot {
         std::atomic<std::uint64_t> epoch{0};
         std::array<char, kLineBytes - sizeof(std::atomic<std::uint64_t>)> padding{};
     };
+    static_assert(sizeof(Slot) == kLineBytes);
 
     std::array<Slot, Participants> slots_{};
 };

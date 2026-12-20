@@ -34,6 +34,7 @@
 #include <QDateTime>
 #include <QLocale>
 #include <QStringList>
+#include <QtConcurrent/QtConcurrent>
 
 namespace dish {
 
@@ -127,13 +128,18 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
       sleepCoordinator_(new composer::SleepCoordinator(
           sleepMonitor_.get(), connections_, [this] { return streamingSlotCount_.value() > 0; },
           this)),
-      trayComposer_(backgroundCoordinator_->windowVisible(), streamingSlotCount_),
-      trayController_(trayComposer_.state(), tray_.get()), updateCoordinator_(&updatePrefs_, this),
+      trayComposer_(backgroundCoordinator_->windowVisible(), streamingSlotCount_, trayContext_),
+      trayController_(trayComposer_.state(), tray_.get()),
+      startupGateway_(std::make_unique<source::WindowsRunKeyStartupGateway>()),
+      taskbarGateway_(std::make_unique<source::Win32TaskbarGateway>()),
+      taskbarController_(taskbarGateway_.get()), updateCoordinator_(&updatePrefs_, this),
       catalogHttp_(new net::HTTPClient(this)), catalogRepo_(catalogHttp_),
       motionEnabledStore_(&motionPrefRepo_), joystickRemapStore_(&joystickRemapRepo_),
       catalogSnapshot_(composer::CatalogSnapshot{}), catalogComposer_(catalogSnapshot_),
-      usbPathStore_(&usbPathRepo_), usbObserver_(this), usbScanTimer_(new QTimer(this)),
-      inputRateTimer_(new QTimer(this)) {
+      usbPathStore_(&usbPathRepo_), usbObserver_(this), usbNotify_(this),
+      usbScanWatcher_(new QFutureWatcher<std::vector<source::usb::UsbDeviceInfo>>(this)),
+      usbDepartureConfirmTimer_(new QTimer(this)), usbDirectHealthTimer_(new QTimer(this)),
+      usbFallbackScanTimer_(new QTimer(this)), inputRateTimer_(new QTimer(this)) {
     QObject::connect(hub_, &net::ConnectionHub::changed, this, &AppModel::onHubChanged);
     QObject::connect(bridge_, &input::SDLGamepadBridge::devicesChanged, this,
                      &AppModel::onBridgeDevicesChanged);
@@ -169,25 +175,26 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
     QObject::connect(wifi_, &net::WifiConnectionManager::hostControllerAudioChanged, this,
                      &AppModel::onHostControllerAudioChanged, Qt::QueuedConnection);
 
-    // Moonlight host -> local pad: rumble and LED come back over the control
-    // stream and actuate through the SAME bridge plumbing the Satellite path
-    // uses, resolved from the controller number the host addressed.
+    // Moonlight host -> local pad rumble and RGB LED route directly on MoonlightRx through
+    // SlotRouter's lock-free RCU feedback table (installed in SlotRouter::attach()). Republish
+    // whenever Moonlight slot bindings change so both input and feedback tables stay in sync.
+    QObject::connect(&moonlight_, &net::MoonlightManager::routesChanged, this, [this] {
+        republishRouting();
+        reconcileHighRateSession();
+    });
+    // Overflow fallback only (fires exclusively if >32 simultaneous live Moonlight hosts exhaust
+    // direct GraceEpoch feedback slots; normal hosts dispatch directly on MoonlightRx).
     QObject::connect(
         &moonlight_, &net::MoonlightManager::rumbleReceived, this,
         [this](const QString& hostId, int controllerNumber, int lowFreq, int highFreq) {
-            if (!featureSettings_->rumbleForwardingEnabled()) { return; }
             const QString slotId = moonlight_.slotForController(hostId, controllerNumber);
             if (slotId.isEmpty()) { return; }
-            // Duration 0: the host refreshes rumble on its own schedule and a
-            // stop is an explicit 0,0, so nothing here should expire it early.
             deliverRumble(slotId, static_cast<std::uint16_t>(lowFreq),
-                          static_cast<std::uint16_t>(highFreq),
-                          /*durationMs=*/0);
+                          static_cast<std::uint16_t>(highFreq), 0);
         });
     QObject::connect(
         &moonlight_, &net::MoonlightManager::rgbLedReceived, this,
         [this](const QString& hostId, int controllerNumber, int r, int g, int b) {
-            if (!featureSettings_->lightbarFollowGame()) { return; }
             const QString slotId = moonlight_.slotForController(hostId, controllerNumber);
             if (slotId.isEmpty()) { return; }
             actuateLightbar(slotId, static_cast<std::uint8_t>(r), static_cast<std::uint8_t>(g),
@@ -220,11 +227,45 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
     QObject::connect(foregroundDiscoveryTimer_, &QTimer::timeout, this,
                      &AppModel::runForegroundDiscoverySweep);
     windowVisibleSub_ = backgroundCoordinator_->windowVisible().subscribe(
-        [this](bool) { reconcileForegroundDiscovery(); }, /*emitCurrent=*/false);
+        [this](bool) {
+            reconcileForegroundDiscovery();
+            reconcileInputRateTimer();
+            reconcileHighRateSession();
+        },
+        /*emitCurrent=*/false);
     streamingDiscoverySub_ = streamingSlotCount_.subscribe(
-        [this](int) { reconcileForegroundDiscovery(); }, /*emitCurrent=*/false);
+        [this](int) {
+            reconcileForegroundDiscovery();
+            reconcileInputRateTimer();
+            reconcileHighRateSession();
+        },
+        /*emitCurrent=*/false);
     QObject::connect(&moonlight_, &net::MoonlightManager::sessionPhaseChanged, this,
-                     [this](const QString&) { reconcileForegroundDiscovery(); });
+                     [this](const QString&) {
+                         reconcileForegroundDiscovery();
+                         reconcileInputRateTimer();
+                         reconcileHighRateSession();
+                         republishTrayContext();
+                         republishTaskbar();
+                     });
+    QObject::connect(&moonlight_, &net::MoonlightManager::hostsChanged, this, [this] {
+        republishTrayContext();
+        republishTaskbar();
+    });
+    QObject::connect(&moonlight_, &net::MoonlightManager::scanningChanged, this,
+                     [this] { republishTrayContext(); });
+    QObject::connect(wifi_, &net::WifiConnectionManager::scanningChanged, this,
+                     [this] { republishTrayContext(); });
+    QObject::connect(backgroundCoordinator_,
+                     &composer::BackgroundCoordinator::stopStreamingRequested, this,
+                     &AppModel::stopAllStreaming);
+    QObject::connect(backgroundCoordinator_,
+                     &composer::BackgroundCoordinator::toggleMicMuteRequested, this,
+                     &AppModel::toggleAllMics);
+    QObject::connect(backgroundCoordinator_, &composer::BackgroundCoordinator::scanForPcsRequested,
+                     this, &AppModel::rescanAll);
+    taskbarUpdateSub_ = updateCoordinator_.status().subscribe(
+        [this](const reducer::UpdateStatus&) { republishTaskbar(); }, /*emitCurrent=*/false);
     QObject::connect(sleepCoordinator_, &composer::SleepCoordinator::sleepEffectApplied, this,
                      &AppModel::onSleepEffect);
 
@@ -306,6 +347,8 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
     benchClock_ = std::make_unique<composer::QtBenchClock>();
     bench_ = std::make_unique<composer::FeedbackBenchCoordinator>(router_.get(), &audioGateway_,
                                                                   &padOutcomes_, benchClock_.get());
+    QObject::connect(bench_.get(), &composer::FeedbackBenchCoordinator::benchChanged, this,
+                     &AppModel::reconcileHighRateSession);
     // The rumble switch rides the published routes, so a flip republishes them.
     rumbleSwitchSub_ = rumbleEnabledStore_.state().subscribe(
         [this](const source::RumbleEnabledMap&) { republishRouting(); }, /*emitCurrent=*/false);
@@ -322,10 +365,26 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
     // A trackpad pick moves the pad's decoder and the slot's declared touchpadMode.
     trackpadPickSub_ = trackpadPickStore_.state().subscribe(
         [this](const source::TrackpadPickMap&) { syncTrackpadPicks(); }, /*emitCurrent=*/false);
-    // Enumeration only, never per-report, and on the main thread because that is
-    // the only thread that may mutate the FSM.
-    usbScanTimer_->setInterval(1000);
-    QObject::connect(usbScanTimer_, &QTimer::timeout, this, &AppModel::pollUsbDirect);
+    // Event-driven HID/audio notifications + off-main-thread SetupAPI scan.
+    QObject::connect(&usbNotify_, &source::usb::UsbDeviceNotification::hidDevicesChanged, this,
+                     &AppModel::scheduleUsbScan);
+    QObject::connect(&usbNotify_, &source::usb::UsbDeviceNotification::audioDevicesChanged, this,
+                     &AppModel::onAudioDevicesChanged);
+    QObject::connect(usbScanWatcher_,
+                     &QFutureWatcher<std::vector<source::usb::UsbDeviceInfo>>::finished, this,
+                     &AppModel::onUsbScanFinished);
+    // Single-shot confirmation scan 500 ms after a pad's first missed scan so
+    // unplugs confirm cleanly without a 1 Hz background poll.
+    usbDepartureConfirmTimer_->setSingleShot(true);
+    usbDepartureConfirmTimer_->setInterval(500);
+    QObject::connect(usbDepartureConfirmTimer_, &QTimer::timeout, this, &AppModel::scheduleUsbScan);
+    // Active ONLY while Direct claims or async hardware reads exist; performs
+    // zero SetupAPI enumeration.
+    usbDirectHealthTimer_->setInterval(1000);
+    QObject::connect(usbDirectHealthTimer_, &QTimer::timeout, this, &AppModel::onDirectHealthTick);
+    // Slow safety fallback used ONLY if RegisterDeviceNotificationW fails.
+    usbFallbackScanTimer_->setInterval(10'000);
+    QObject::connect(usbFallbackScanTimer_, &QTimer::timeout, this, &AppModel::scheduleUsbScan);
 
     // emitCurrent=false because the explicit push below covers the initial
     // state; the subscription handles only subsequent republishes.
@@ -413,12 +472,20 @@ AppModel::~AppModel() {
     wifi_->stopEverySession();
     foregroundDiscoveryTimer_->stop();
     autoReconnectTimer_->stop();
-    usbScanTimer_->stop();
+    usbNotify_.stop();
+    usbDepartureConfirmTimer_->stop();
+    usbDirectHealthTimer_->stop();
+    usbFallbackScanTimer_->stop();
     inputRateTimer_->stop();
+    highResTimer_.setActive(false);
+    QObject::disconnect(usbScanWatcher_, nullptr, this, nullptr);
+    if (usbScanWatcher_->isRunning()) { usbScanWatcher_->waitForFinished(); }
     windowVisibleSub_ = arch::Observable<bool>::Subscription{};
     streamingDiscoverySub_ = arch::Observable<int>::Subscription{};
-    // Remove the tray item and the power filter explicitly: a shell that
-    // outlives us must not keep drawing a dead icon.
+    taskbarUpdateSub_ = arch::Observable<reducer::UpdateStatus>::Subscription{};
+    // Remove the tray item, taskbar badges, and the power filter explicitly: a
+    // shell that outlives us must not keep drawing a dead icon.
+    taskbarController_.stop();
     trayController_.stop();
     sleepMonitor_->stop();
     // Drop each subscription before its store, so no late emission races
@@ -451,17 +518,21 @@ void AppModel::start() {
     autoReconnectTimer_->start();
     started_ = true;
     reconcileForegroundDiscovery();
-    // An immediate scan so a pad plugged in before launch is claimed promptly.
-    pollUsbDirect();
-    usbScanTimer_->start();
-    // The first tick only baselines each tracker, so numbers appear from the
-    // second tick on.
-    inputRateTimer_->start();
+    // Register Win32 WM_DEVICECHANGE notifications for HID + audio endpoints
+    // and kick off ONE asynchronous initial HID scan off the main thread.
+    const bool hidRegistered = usbNotify_.start();
+    scheduleUsbScan();
+    if (!hidRegistered) { usbFallbackScanTimer_->start(); }
+    reconcileInputRateTimer();
+    reconcileHighRateSession();
     // Both touch the shell, so they belong here and not in the constructor: a
     // test that builds an AppModel must not add an icon to the notification
     // area or filter the application's native events.
     sleepMonitor_->start();
     trayController_.start();
+    taskbarController_.start();
+    republishTrayContext();
+    republishTaskbar();
     // Last: the janitor pass and the staged-update scan are disk IO, and the
     // first check is 15 s out, so nothing here delays the first frame.
     updateCoordinator_.start();
@@ -514,6 +585,7 @@ void AppModel::onBridgeDevicesChanged() {
     syncFrameworkPresence();
 
     rebuild();
+    if (started_) { scheduleUsbScan(); }
 }
 
 void AppModel::applyDeadzones(const QString& deviceId, const input::deadzone::Deadzones& dz) {
@@ -557,7 +629,18 @@ void AppModel::clearJoystickRemap(int vendorId, int productId) {
     bridge_->clearJoystickRemap(vendorId, productId);
 }
 
-void AppModel::setInputCaptureEnabled(bool enabled) { bridge_->setJoystickCaptureEnabled(enabled); }
+void AppModel::setInputCaptureEnabled(bool enabled) {
+    inputCaptureActive_ = enabled;
+    bridge_->setJoystickCaptureEnabled(enabled);
+    reconcileHighRateSession();
+}
+
+void AppModel::setInputInspectionActive(bool active) {
+    if (inputInspectionActive_ == active) { return; }
+    inputInspectionActive_ = active;
+    reconcileInputRateTimer();
+    reconcileHighRateSession();
+}
 
 void AppModel::setPriorityDiscoveryActive(bool active) {
     if (priorityDiscoveryActive_ == active) { return; }
@@ -569,6 +652,92 @@ void AppModel::rescanAll() {
     if (sleeping_) { return; }
     if (discoveryActive_) { foregroundDiscoveryTimer_->start(); }
     runForegroundDiscoverySweep();
+}
+
+void AppModel::stopAllStreaming() {
+    for (const auto& summary : state_.connections) {
+        if (summary.live == models::LinkState::Connected ||
+            summary.live == models::LinkState::Connecting ||
+            summary.live == models::LinkState::Unstable) {
+            wifi_->disconnect(summary.id);
+        }
+    }
+    const auto hosts = moonlight_.hostRows();
+    for (const auto& host : hosts) {
+        if (host.phaseToken == QLatin1String("streaming") ||
+            host.phaseToken == QLatin1String("faltering") ||
+            host.phaseToken == QLatin1String("connecting") ||
+            host.phaseToken == QLatin1String("launching")) {
+            moonlight_.disconnectHost(host.id);
+        }
+    }
+}
+
+void AppModel::setTaskbarApplyInFlight(bool inFlight) {
+    if (taskbarApplyInFlight_ == inFlight) { return; }
+    taskbarApplyInFlight_ = inFlight;
+    republishTaskbar();
+}
+
+void AppModel::republishTrayContext() {
+    reducer::TrayContext ctx;
+    for (const auto& summary : state_.connections) {
+        if (summary.live == models::LinkState::Connected ||
+            summary.live == models::LinkState::Unstable) {
+            ++ctx.onlinePcs;
+        }
+    }
+    const auto hosts = moonlight_.hostRows();
+    for (const auto& host : hosts) {
+        if (host.phaseToken == QLatin1String("streaming") ||
+            host.phaseToken == QLatin1String("faltering")) {
+            ++ctx.onlinePcs;
+        }
+    }
+    ctx.micArmed = !armedMicSlotIds_.empty();
+    ctx.micMuted = micIndicator_ == reducer::MicIndicatorState::Muted;
+    ctx.scanning = wifi_->isScanning() || moonlight_.isScanning();
+    trayContext_.set(ctx);
+}
+
+void AppModel::republishTaskbar() {
+    reducer::TaskbarInputs in;
+    in.streamingSlots = streamingSlotCount_.value();
+    in.applyInFlight = taskbarApplyInFlight_;
+
+    const reducer::UpdateStatus upd = updateCoordinator_.status().value();
+    in.updateDownloading = upd.phase == reducer::UpdatePhase::Downloading;
+    in.updateVerifying = upd.phase == reducer::UpdatePhase::Verifying;
+    in.progressError = upd.phase == reducer::UpdatePhase::Failed;
+    in.updateReceivedBytes = static_cast<std::uint64_t>(upd.receivedBytes);
+    in.updateTotalBytes = static_cast<std::uint64_t>(upd.totalBytes);
+
+    for (const auto& summary : state_.connections) {
+        reducer::JumpListPcEntry pc;
+        pc.id = summary.id.toStdString();
+        const QString fallback = summary.detail.isEmpty() ? summary.id : summary.detail;
+        pc.label = (summary.label.isEmpty() ? fallback : summary.label).toStdString();
+        pc.live = summary.live == models::LinkState::Connected ||
+                  summary.live == models::LinkState::Unstable;
+        in.pairedPcs.push_back(std::move(pc));
+    }
+    const auto hosts = moonlight_.hostRows();
+    for (const auto& host : hosts) {
+        const bool live = host.phaseToken == QLatin1String("streaming") ||
+                          host.phaseToken == QLatin1String("faltering");
+        if (live) {
+            const int bound = moonlight_.boundSlotCount(host.id);
+            in.streamingSlots += bound > 0 ? bound : 1;
+        }
+        if (!host.paired) { continue; }
+        reducer::JumpListPcEntry pc;
+        pc.id = host.id.toStdString();
+        pc.label = (host.name.isEmpty() ? host.ip : host.name).toStdString();
+        pc.live = live;
+        in.pairedPcs.push_back(std::move(pc));
+    }
+
+    taskbarController_.update(reducer::deriveTaskbarPresentation(in));
 }
 
 void AppModel::runForegroundDiscoverySweep() {
@@ -608,10 +777,15 @@ void AppModel::onSleepEffect(reducer::SleepEffect effect) {
     case reducer::SleepEffect::TearDown:
         sleeping_ = true;
         reconcileForegroundDiscovery();
+        reconcileInputRateTimer();
+        reconcileHighRateSession();
         break;
     case reducer::SleepEffect::Reconnect:
         sleeping_ = false;
         reconcileForegroundDiscovery(/*forceRescan=*/true);
+        reconcileInputRateTimer();
+        reconcileHighRateSession();
+        scheduleUsbScan();
         break;
     }
 }
@@ -649,14 +823,38 @@ void AppModel::onUsbNotice(const reducer::UsbController& c, reducer::UsbNotice n
     if (!msg.isEmpty()) { emit errorMessage(msg); }
 }
 
-// True when a rate moved or a departed pad's rate was dropped, either of which the slot list
-// renders.
+bool AppModel::patchSlotDirectPollRates() {
+    bool visibleChange = false;
+    for (auto& s : state_.slotList) {
+        if (!s.usbDirect) { continue; }
+        const int nextHz = usbPollRateHz_.value(s.id, 0);
+        if (s.liveRates.directPollHz != nextHz) {
+            s.liveRates.directPollHz = nextHz;
+            visibleChange = true;
+        }
+    }
+    return visibleChange;
+}
+
+// True when a rate moved or a departed pad's rate was dropped. Patches
+// state_.slotList in-place and emits the lightweight slotRatesChanged() signal
+// so ±1 Hz USB poll jitter NEVER triggers a full AppModel::rebuild() or
+// SlotRouter quiescent wait.
 bool AppModel::applyUsbPollRates(const DirectPads& pads) {
     source::usb::WinHidGateway* gw = usbGateway_.get();
-    const auto updates = usbPollSampler_.sampleAll(
-        steadyNowMs(), directSyntheticIds(pads),
-        [gw](int id) -> std::int64_t { return gw != nullptr ? gw->completionCount(id) : 0; });
-    if (updates.empty()) { return false; }
+    return applyUsbPollRatesWithReader(pads, steadyNowMs(), [gw](int id) -> std::int64_t {
+        return gw != nullptr ? gw->completionCount(id) : 0;
+    });
+}
+
+bool AppModel::applyUsbPollRatesWithReader(const DirectPads& pads, std::int64_t nowMs,
+                                           const std::function<std::int64_t(int)>& completions) {
+    const auto updates = usbPollSampler_.sampleAll(nowMs, directSyntheticIds(pads), completions);
+    if (updates.empty()) {
+        if (!pruneDeparted(usbPollRateHz_, pads)) { return false; }
+        if (patchSlotDirectPollRates()) { emit slotRatesChanged(); }
+        return true;
+    }
 
     // The sampler is keyed by syntheticId but the UI's slot id is the pad's, so they are
     // translated here while both are in hand. A first sample emits no update and an idle one
@@ -673,27 +871,98 @@ bool AppModel::applyUsbPollRates(const DirectPads& pads) {
             changed = true;
         }
     }
-    return pruneDeparted(usbPollRateHz_, pads) || changed;
+    const bool pruned = pruneDeparted(usbPollRateHz_, pads);
+    if (!changed && !pruned) { return false; }
+    if (patchSlotDirectPollRates()) { emit slotRatesChanged(); }
+    return true;
 }
 
-void AppModel::pollUsbDirect() {
+void AppModel::scheduleUsbScan() {
+    if (usbGateway_ == nullptr || usbManager_ == nullptr) { return; }
+    if (usbScanInFlight_) {
+        usbScanPending_ = true;
+        return;
+    }
+    usbScanInFlight_ = true;
+    usbScanPending_ = false;
+    source::usb::WinHidGateway* gw = usbGateway_.get();
+    usbScanWatcher_->setFuture(QtConcurrent::run([gw] { return gw->enumerate(); }));
+}
+
+void AppModel::onUsbScanFinished() {
+    usbScanInFlight_ = false;
     if (usbManager_ == nullptr) { return; }
-    // A pad that fails to claim falls back to SDL via the FSM, so an idempotent re-enumeration
-    // never regresses a working SDL pad.
-    usbManager_->reconcile();
+    const std::vector<source::usb::UsbDeviceInfo> scan = usbScanWatcher_->result();
+    usbManager_->reconcileWith(scan);
 
-    // ONE snapshot for the whole pass: directPads() returns BY VALUE.
     const DirectPads pads = usbManager_->directPads();
-    if (applyUsbPollRates(pads)) { rebuild(); }
+    applyUsbPollRates(pads);
     syncTrackpadPicks();
-    // The charge readings prune on the same rule, so a re-claimed pad starts from its own first
-    // report rather than the last pad's.
     if (pruneDeparted(usbPadBattery_, pads)) { rebuild(); }
-
     heartbeatDirectBatteries();
-    // Claims move on this poll, and a claimed pad is what makes an endpoint matchable at all.
-    // Cheap when nothing moved: the resolve compares before it publishes.
     resolveAudioRoutes();
+
+    if (usbManager_->hasPendingDepartureConfirmation()) {
+        if (!usbDepartureConfirmTimer_->isActive()) { usbDepartureConfirmTimer_->start(); }
+    } else {
+        usbDepartureConfirmTimer_->stop();
+    }
+    syncDirectHealthTimer();
+
+    if (usbScanPending_) { scheduleUsbScan(); }
+}
+
+void AppModel::onDirectHealthTick() {
+    if (usbManager_ == nullptr) { return; }
+    const bool needsRescan = usbManager_->tickDirectHealth();
+    const DirectPads pads = usbManager_->directPads();
+    applyUsbPollRates(pads);
+    if (pruneDeparted(usbPadBattery_, pads)) { rebuild(); }
+    heartbeatDirectBatteries();
+    if (needsRescan) { scheduleUsbScan(); }
+    syncDirectHealthTimer();
+}
+
+void AppModel::syncDirectHealthTimer() {
+    const bool active =
+        started_ && usbManager_ != nullptr && usbManager_->hasActiveDirectOrPending();
+    if (active) {
+        if (!usbDirectHealthTimer_->isActive()) { usbDirectHealthTimer_->start(); }
+    } else if (usbDirectHealthTimer_->isActive()) {
+        usbDirectHealthTimer_->stop();
+    }
+}
+
+void AppModel::reconcileInputRateTimer() {
+    const bool streaming = streamingSlotCount_.value() > 0 || moonlight_.hasActiveSession();
+    const bool visible = backgroundCoordinator_->windowVisible().value();
+    const bool wantRates = started_ && !sleeping_ && !state_.slotList.isEmpty() &&
+                           (visible || streaming || inputInspectionActive_);
+    if (wantRates) {
+        if (!inputRateTimer_->isActive()) { inputRateTimer_->start(); }
+    } else if (inputRateTimer_->isActive()) {
+        inputRateTimer_->stop();
+    }
+
+    if (started_ && !usbNotify_.isHidRegistered()) {
+        const bool wantFallback = !sleeping_ && (visible || streaming);
+        if (wantFallback) {
+            if (!usbFallbackScanTimer_->isActive()) { usbFallbackScanTimer_->start(); }
+        } else if (usbFallbackScanTimer_->isActive()) {
+            usbFallbackScanTimer_->stop();
+        }
+    }
+}
+
+void AppModel::reconcileHighRateSession() {
+    const bool awake = started_ && !sleeping_;
+    const bool streaming = streamingSlotCount_.value() > 0 || moonlight_.hasActiveSession();
+    const bool benchActive = bench_ != nullptr && bench_->anyRunning();
+    const bool wantHighResTimer =
+        awake && (streaming || inputInspectionActive_ || inputCaptureActive_ || benchActive);
+    highResTimer_.setActive(wantHighResTimer);
+    bridge_->setHighRateActive(awake &&
+                               (inputInspectionActive_ || inputCaptureActive_ || benchActive));
 }
 
 void AppModel::onPadBatteryChanged(const reducer::DirectPadKey& pad, std::uint8_t level,
@@ -747,7 +1016,9 @@ void AppModel::onUsbDirectChanged() {
     // runs effects with its own lock released, and rebuild() only takes a fresh
     // snapshot of controllers().
     rebuild();
+    syncTrackpadPicks();
     resolveAudioRoutes();
+    syncDirectHealthTimer();
 
     // A Direct->Standard pick parks the controller in AwaitingFramework, but on
     // Windows the SDL twin never left bridge_->devices(), so
@@ -1027,6 +1298,7 @@ void AppModel::republishStreamingCount(const QHash<QString, QString>& bindings) 
 // Long because it is the order: every pass below is named, and the sequence (slots, then the
 // binding cross-reference, publish, converge, notify, presence) is the contract the comments pin.
 void AppModel::rebuild() {
+    ++rebuildCount_;
     QList<models::ControllerSlot> next;
     // Every slot this pass SHOWS, with the USB identity of the pad behind it. Published before the
     // binding cross-reference, because both the emulation-type seed and the binding-presence gate
@@ -1053,6 +1325,7 @@ void AppModel::rebuild() {
     state_.slotList = std::move(next);
 
     syncInputRateDevices();
+    reconcileInputRateTimer();
 
     // Topology rides REST with no per-add UDP ACK poll, so "busy" is a session in its Linking
     // handshake.
@@ -1066,6 +1339,9 @@ void AppModel::rebuild() {
 
     republishRouting();
     republishStreamingCount(hub_->bindings());
+    reconcileHighRateSession();
+    republishTrayContext();
+    republishTaskbar();
 
     // Mute is a live control over a present pad: a departed slot's entry is dropped so a replugged
     // pad (which reuses its model-keyed id) comes back live, the way the hardware itself does.
@@ -1238,9 +1514,24 @@ void AppModel::resolveAudioRoutes() {
                                                 input::usbparse::parserHasUsbAudio(parser),
                                                 input::usbparse::parserHasHapticLanes(parser)});
     }
-    // The channel query is per matched endpoint, not per device: this runs on
-    // every USB poll, and asking the audio stack about every sound card each
-    // time would be the expensive part of an otherwise cheap compare.
+    if (pads.empty()) {
+        lastAudioPadCandidates_.clear();
+        audioEndpointsDirty_ = false;
+        if (!router_->setPadAudioRoutes({})) { return; }
+        const auto bindings = hub_->bindings();
+        for (auto it = bindings.cbegin(); it != bindings.cend(); ++it) {
+            republishSlotCaps(it.key());
+        }
+        rebuild();
+        return;
+    }
+    if (!audioEndpointsDirty_ && pads == lastAudioPadCandidates_) { return; }
+    lastAudioPadCandidates_ = pads;
+    audioEndpointsDirty_ = false;
+
+    // The channel query is per matched endpoint, not per device: asking the
+    // audio stack about every sound card only runs when USB pads or audio
+    // endpoints actually changed.
     auto routes = audio::resolvePadAudioRoutes(
         pads, audioGateway_.captureDeviceNames(), audioGateway_.playbackDeviceNames(),
         [this](const std::string& name) { return audioGateway_.playbackDeviceChannels(name); });
@@ -1458,6 +1749,9 @@ void AppModel::collectSpeakerForSlot(const models::ControllerSlot& s, net::WifiC
 // slots that lost one re-fold AFTER the reconcile, so a device that came back and refused again is
 // on record before its descriptor is read: one PUT with the right answer, not one on and one off.
 void AppModel::onAudioDevicesChanged() {
+    audioEndpointsDirty_ = true;
+    const bool anyUsbPads = usbManager_ != nullptr && !usbManager_->controllers().empty();
+    if (!anyUsbPads && lastAudioPadCandidates_.empty()) { return; }
     const audio::RefusedSlots lapsedPlayout =
         speakerEngine_.closeOnDevicesAbsent(audioGateway_.playbackDeviceNames());
     const audio::RefusedSlots lapsedCapture =
@@ -1495,6 +1789,7 @@ void AppModel::reconcileAudioEngines() {
     capturingMicSlots_ = out.capturingMicSlots;
     micIndicator_ =
         reducer::micIndicatorFor(static_cast<int>(armedMicSlotIds_.size()), capturingMicSlots_);
+    republishTrayContext();
 }
 
 // Stays long because its steps are one guarded sequence: the notices are read before the detach
@@ -1596,7 +1891,7 @@ void AppModel::onInputRatesChanged(const source::SlotInputRatesMap& rates) {
             visibleChange = true;
         }
     }
-    if (visibleChange) { emit stateChanged(); }
+    if (visibleChange) { emit slotRatesChanged(); }
 }
 
 int AppModel::resolveControllerType(const QString& slotId) const {
@@ -1740,7 +2035,7 @@ void AppModel::refreshPadModels() {
     const bool sameDatabase = padModelsActive_ != nullptr && active == padModelsActive_;
     if (sameDatabase) { return; }
     padModelsActive_ = active;
-    padModels_.install(active, controllerDbStore_->bundled());
+    padModels_.install(active, controllerDbStore_->fallbackFor(active));
 }
 
 // A Direct slot is matched once its hub has answered, which is what names its endpoints; until

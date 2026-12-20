@@ -9,6 +9,7 @@
 #include <QDateTime>
 #include <QTimer>
 
+#include <algorithm>
 #include <cstddef>
 #include <utility>
 
@@ -136,6 +137,11 @@ void FeedbackBenchCoordinator::answer(const QString& slotId, bool worked) {
 reducer::BenchRun FeedbackBenchCoordinator::runFor(const QString& slotId) const {
     const auto it = benches_.find(slotId);
     return it == benches_.end() ? reducer::BenchRun{} : it->second.run;
+}
+
+bool FeedbackBenchCoordinator::anyRunning() const {
+    return std::any_of(benches_.begin(), benches_.end(),
+                       [](const auto& entry) { return entry.second.run.running.has_value(); });
 }
 
 audio::MicMeter FeedbackBenchCoordinator::micMeterFor(const QString& slotId) const {

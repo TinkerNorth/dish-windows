@@ -840,11 +840,13 @@ Kit.Page {
 
                     readonly property var stableBinding: page.revision >= 0
                                                          ? App.bindingDiagnostics(pad.slotId) : ({})
+                    readonly property var stableRecord: page.revision >= 0
+                                                        ? App.controllerRecordFacts(pad.slotId) : ({})
                     readonly property var binding: page.telemetryRevision >= 0 && page.revision >= 0
                                                    ? App.bindingDiagnostics(pad.slotId) : ({})
                     readonly property var record: page.telemetryRevision >= 0 && page.revision >= 0
                                                   ? App.controllerRecordFacts(pad.slotId) : ({})
-                    readonly property bool bound: pad.binding.bound === true
+                    readonly property bool bound: pad.stableBinding.bound === true
 
                     // The binding editor's explanations, so a diagnosed pad and an
                     // edited one never read two different reasons for one row.
@@ -904,9 +906,9 @@ Kit.Page {
                                 spacing: Tokens.s3
 
                                 Kit.CapabilityChip {
-                                    visible: pad.record.matched === true
-                                    text: page.chipText(pad.record.chip)
-                                    tone: page.chipTone(pad.record.chip)
+                                    visible: pad.stableRecord.matched === true
+                                    text: page.chipText(pad.stableRecord.chip)
+                                    tone: page.chipTone(pad.stableRecord.chip)
                                 }
                                 Kit.OutlineButton {
                                     size: Kit.DishButton.Small
@@ -927,7 +929,7 @@ Kit.Page {
                         }
 
                         Repeater {
-                            model: pad.record.matched === true ? pad.record.issues : []
+                            model: pad.stableRecord.matched === true ? pad.stableRecord.issues : []
 
                             delegate: Kit.Callout {
                                 id: issueNote

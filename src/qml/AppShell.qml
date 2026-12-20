@@ -14,7 +14,9 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Window
 import Dish.Chrome
+import Dish.Kit.Face as Face
 import "kit" as Kit
 
 Item {
@@ -29,6 +31,13 @@ Item {
     ]
 
     property int currentIndex: 0
+    // Retained top-level tabs: Home loads immediately; the other three stay
+    // unloaded until first visit and remain alive once instantiated so tab
+    // switches avoid destroying and recreating entire page trees.
+    property bool homeVisited: true
+    property bool controllersVisited: false
+    property bool connectionsVisited: false
+    property bool settingsVisited: false
     // D-080 Law 1 (amending D-65): monotonic reactive rail auto-collapse.
     // Reading Tokens.textScale registers a live QML binding dependency so scale
     // changes re-evaluate autoCollapsed immediately.
@@ -38,15 +47,165 @@ Item {
     readonly property bool collapsed: App.railCollapsed || shell.autoCollapsed
 
     property string currentTitle: destinations[0].label
+    property var pendingCustomPrefill: null
+    property bool modalDialogOpen: false
+    readonly property Window hostWindow: Window.window
+    readonly property Item hostOverlay: Overlay.overlay
+    readonly property bool hasPendingDraft: Boolean(shell._cur && shell._cur.blocksLeave === true)
+    readonly property string activeLivePcName: String(shell.sessionSummary.activeLabel || "")
+    readonly property bool hasActiveStream: Boolean(shell.sessionSummary.hasActiveStream)
+
+    function consumeCustomPrefill() {
+        const out = shell.pendingCustomPrefill;
+        shell.pendingCustomPrefill = null;
+        return out;
+    }
+
+    function openDiagnostics() {
+        shell.requestNavigation(function () {
+            shell.selectDestination(3);
+            shell.pushDetail("pages/DiagnosticsPage.qml", qsTr("Diagnostics"), {});
+        });
+    }
+
+    // Routes allowlisted dish:// deep links through requestNavigation (N-12, N-14).
+    function openDeepLink(route) {
+        if (!route || !route.target)
+            return;
+        const target = String(route.target);
+        const entityId = String(route.id || "");
+        shell.requestNavigation(function () {
+            if (target === "home") {
+                shell.selectDestination(0);
+            } else if (target === "controllers") {
+                shell.selectDestination(1);
+            } else if (target === "controller") {
+                shell.selectDestination(1);
+                if (entityId.length > 0) {
+                    const liveSlotId = App.resolveLiveSlotId(entityId) || entityId;
+                    const slotDetail = App.slotDetail(liveSlotId);
+                    if (slotDetail && String(slotDetail.slotId || "").length > 0) {
+                        shell.openControllerDetail(liveSlotId, String(slotDetail.name || ""));
+                    } else {
+                        shell.toast(qsTr("That controller isn’t connected right now."), "warning");
+                    }
+                }
+            } else if (target === "connections") {
+                shell.selectDestination(2);
+            } else if (target === "pc") {
+                shell.selectDestination(2);
+                if (entityId.length > 0) {
+                    const detail = App.pcDetail(entityId);
+                    if (detail && String(detail.id || "").length > 0) {
+                        shell.openPcDetail(entityId, String(detail.label || ""));
+                    } else {
+                        shell.toast(qsTr("That PC isn’t in Dish right now."), "warning");
+                    }
+                }
+            } else if (target === "settings") {
+                shell.selectDestination(3);
+            } else if (target === "diagnostics") {
+                shell.selectDestination(3);
+                shell.pushDetail("pages/DiagnosticsPage.qml", qsTr("Diagnostics"), {});
+            } else if (target === "setup") {
+                shell.openSetupWizard(entityId);
+            } else if (target === "scan") {
+                shell.selectDestination(2);
+                App.rescanAll();
+            } else if (target === "customConnection") {
+                shell.pendingCustomPrefill = {
+                    transport: String(route.transport || "satellite"),
+                    address: String(route.address || ""),
+                    name: String(route.name || "")
+                };
+                shell.selectDestination(2);
+                if (shell._cur && typeof shell._cur.applyPendingCustomPrefill === "function")
+                    shell._cur.applyPendingCustomPrefill();
+            }
+        });
+    }
+
+    function isTextInputFocused() {
+        const win = shell.hostWindow;
+        const item = win ? win.activeFocusItem : null;
+        return item !== null && item["cursorPosition"] !== undefined && !item["readOnly"];
+    }
+
+    function focusFirstHeaderControl() {
+        const controls = [backChevron, sessionPill, configureKeepAwakeBtn, micChip];
+        for (let i = 0; i < controls.length; ++i) {
+            if (controls[i] && controls[i].visible && controls[i].enabled) {
+                controls[i].forceActiveFocus(Qt.TabFocusReason);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function hasFocusableHeaderControl() {
+        return (backChevron.visible && backChevron.enabled)
+               || (sessionPill.visible && sessionPill.enabled)
+               || (configureKeepAwakeBtn.visible && configureKeepAwakeBtn.enabled)
+               || (micChip.visible && micChip.enabled);
+    }
+
+    function cyclePane(delta) {
+        const panes = shell.hasFocusableHeaderControl()
+                      ? ["rail", "header", "content"]
+                      : ["rail", "content"];
+        let currentPane = "content";
+        if (shell.railFocused)
+            currentPane = "rail";
+        else if (shell.headerFocused)
+            currentPane = "header";
+        const idx = panes.indexOf(currentPane);
+        const nextIdx = (idx + delta + panes.length) % panes.length;
+        const target = panes[nextIdx];
+        if (target === "rail") {
+            railHome.forceActiveFocus(Qt.TabFocusReason);
+        } else if (target === "header") {
+            shell.focusFirstHeaderControl();
+        } else if (shell._cur) {
+            shell._cur.forceActiveFocus(Qt.TabFocusReason);
+        }
+    }
+
+    function refreshModalDeferred() {
+        const ov = shell.hostOverlay;
+        if (!ov) {
+            shell.modalDialogOpen = false;
+            return;
+        }
+        const kids = ov.children;
+        let found = false;
+        for (let i = 0; i < kids.length; ++i) {
+            const child = kids[i];
+            if (child && child.visible && child.objectName === "dishModalScrim") {
+                found = true;
+                break;
+            }
+        }
+        shell.modalDialogOpen = found;
+    }
 
     function selectDestination(index) {
         if (index < 0 || index >= shell.destinations.length)
             return;
+        if (index === 0)
+            shell.homeVisited = true;
+        else if (index === 1)
+            shell.controllersVisited = true;
+        else if (index === 2)
+            shell.connectionsVisited = true;
+        else if (index === 3)
+            shell.settingsVisited = true;
+
         if (index === shell.currentIndex && contentStack.depth <= 1)
             return;
+        if (contentStack.depth > 1)
+            contentStack.pop(null);
         shell.currentIndex = index;
         shell.currentTitle = shell.destinations[index].label;
-        contentStack.replace(null, Qt.resolvedUrl(shell.destinations[index].source));
     }
 
     function pushDetail(url, title, props) {
@@ -86,7 +245,12 @@ Item {
         toastHost.show(message, severity, actionLabel, onAction);
     }
 
-    readonly property var _cur: contentStack.currentItem
+    readonly property var activeTabItem: shell.currentIndex === 0 ? homeTabLoader.item
+                                       : shell.currentIndex === 1 ? controllersTabLoader.item
+                                       : shell.currentIndex === 2 ? connectionsTabLoader.item
+                                       : settingsTabLoader.item
+    readonly property var _cur: contentStack.depth > 1
+                                ? contentStack.currentItem : shell.activeTabItem
     readonly property string headerTitle: _cur && _cur.headerTitle !== undefined
                                           ? _cur.headerTitle : currentTitle
     readonly property string headerSub: _cur && _cur.headerSub !== undefined ? _cur.headerSub : ""
@@ -129,6 +293,8 @@ Item {
     readonly property bool railFocused: railHome.activeFocus || railControllers.activeFocus
                                         || railConnections.activeFocus || railAdd.activeFocus
                                         || railSettings.activeFocus
+    readonly property bool headerFocused: backChevron.activeFocus || sessionPill.activeFocus
+                                          || configureKeepAwakeBtn.activeFocus || micChip.activeFocus
 
     readonly property bool telemetryNeeded: shell.visible
         && (App.streamingSlotCount > 0
@@ -142,6 +308,25 @@ Item {
     Component.onCompleted: {
         App.setTelemetryActive(shell.telemetryNeeded);
         App.setPriorityDiscoveryActive(shell.priorityDiscoveryNeeded);
+        shell.refreshModalDeferred();
+    }
+
+    Connections {
+        target: shell.hostOverlay
+        function onChildrenChanged() { shell.refreshModalDeferred(); }
+    }
+
+    Connections {
+        target: shell.hostWindow
+        function onActiveFocusItemChanged() { shell.refreshModalDeferred(); }
+    }
+
+    Connections {
+        target: ChromeBridge
+        function onNavigateBackRequested() {
+            if (shell.backVisible)
+                shell.requestNavigation(function () { contentStack.pop(); });
+        }
     }
 
     Connections {
@@ -176,19 +361,29 @@ Item {
         onActivated: shell.requestNavigation(function () { shell.selectDestination(3); })
     }
     Shortcut {
+        sequence: "F5"
+        onActivated: App.rescanAll()
+    }
+    Shortcut {
+        sequence: "Ctrl+R"
+        onActivated: App.rescanAll()
+    }
+    Shortcut {
         sequence: "F6"
-        onActivated: {
-            if (shell.railFocused) {
-                if (contentStack.currentItem)
-                    contentStack.currentItem.forceActiveFocus(Qt.TabFocusReason);
-            } else {
-                railHome.forceActiveFocus(Qt.TabFocusReason);
-            }
-        }
+        onActivated: shell.cyclePane(1)
+    }
+    Shortcut {
+        sequence: "Shift+F6"
+        onActivated: shell.cyclePane(-1)
     }
     Shortcut {
         sequence: "Alt+Left"
         enabled: shell.backVisible
+        onActivated: shell.requestNavigation(function () { contentStack.pop(); })
+    }
+    Shortcut {
+        sequence: "Backspace"
+        enabled: shell.backVisible && !shell.isTextInputFocused()
         onActivated: shell.requestNavigation(function () { contentStack.pop(); })
     }
 
@@ -262,14 +457,13 @@ Item {
                         color: Theme.contrastThemeActive ? Theme.onPrimaryFill : Theme.primary
                     }
 
-                    Rectangle {
-                        visible: railItem.visualFocus
+                    Face.FocusFace {
                         anchors.fill: parent
-                        anchors.margins: -Tokens.s1
-                        radius: Tokens.radiusChip + Tokens.s1
-                        color: "transparent"
-                        border.width: 2
-                        border.color: Theme.focusRing
+                        active: railItem.visualFocus
+                        cornerRadius: Tokens.radiusChip
+                        contrastThemeActive: Theme.contrastThemeActive
+                        ringColor: Theme.focusRing
+                        innerColor: Theme.surface
                     }
                 }
 
@@ -353,14 +547,13 @@ Item {
                         border.width: 1
                         border.color: Theme.contrastThemeActive ? Theme.onSurface : Theme.primary
 
-                        Rectangle {
-                            visible: railAdd.visualFocus
+                        Face.FocusFace {
                             anchors.fill: parent
-                            anchors.margins: -Tokens.s1
-                            radius: Tokens.radiusButton + Tokens.s1
-                            color: "transparent"
-                            border.width: 2
-                            border.color: Theme.focusRing
+                            active: railAdd.visualFocus
+                            cornerRadius: Tokens.radiusButton
+                            contrastThemeActive: Theme.contrastThemeActive
+                            ringColor: Theme.focusRing
+                            innerColor: Theme.surface
                         }
                     }
                     contentItem: Item {
@@ -476,20 +669,14 @@ Item {
 
                             onClicked: shell.requestNavigation(function () { contentStack.pop(); })
 
-                            background: Rectangle {
-                                visible: backChevron.visualFocus
-                                radius: Tokens.radiusChip
-                                color: "transparent"
-                                border.width: 1
-                                border.color: Theme.primary
-
-                                Rectangle {
+                            background: Item {
+                                Face.FocusFace {
                                     anchors.fill: parent
-                                    anchors.margins: -Tokens.s1
-                                    radius: Tokens.radiusChip + Tokens.s1
-                                    color: "transparent"
-                                    border.width: 2
-                                    border.color: Theme.focusRing
+                                    active: backChevron.visualFocus
+                                    cornerRadius: Tokens.radiusChip
+                                    contrastThemeActive: Theme.contrastThemeActive
+                                    ringColor: Theme.focusRing
+                                    innerColor: Theme.surface
                                 }
                             }
                             contentItem: Text {
@@ -543,18 +730,28 @@ Item {
 
                             onClicked: sessionPopover.opened ? sessionPopover.close() : sessionPopover.open()
 
-                            background: Rectangle {
-                                radius: Tokens.radiusPill
-                                color: Theme.contrastThemeActive
-                                     ? Theme.surface
-                                     : shell.sessionStateToken === "error" ? Theme.errorFill
-                                     : shell.sessionStateToken === "warning" ? Theme.warningFill
-                                     : shell.sessionStateToken === "connecting" ? Theme.primaryFill
-                                     : Theme.sessionPillFill
-                                border.width: sessionPill.visualFocus ? 2 : Theme.bandBorderWidth
-                                border.color: sessionPill.visualFocus ? Theme.focusRing
-                                            : Theme.contrastThemeActive ? Theme.onSurface
-                                            : Theme.outline
+                            background: Item {
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: Tokens.radiusPill
+                                    color: Theme.contrastThemeActive
+                                         ? Theme.surface
+                                         : shell.sessionStateToken === "error" ? Theme.errorFill
+                                         : shell.sessionStateToken === "warning" ? Theme.warningFill
+                                         : shell.sessionStateToken === "connecting" ? Theme.primaryFill
+                                         : Theme.sessionPillFill
+                                    border.width: Theme.bandBorderWidth
+                                    border.color: Theme.contrastThemeActive ? Theme.onSurface
+                                                : Theme.outline
+                                }
+                                Face.FocusFace {
+                                    anchors.fill: parent
+                                    active: sessionPill.visualFocus
+                                    cornerRadius: Tokens.radiusPill
+                                    contrastThemeActive: Theme.contrastThemeActive
+                                    ringColor: Theme.focusRing
+                                    innerColor: Theme.surface
+                                }
                             }
 
                             contentItem: RowLayout {
@@ -590,7 +787,7 @@ Item {
                                 y: sessionPill.height + Tokens.s2
                                 summaryTitle: shell.headerPillText
                                 keepAwakeReach: App.keepAwakeReach
-                                entries: shell.sessionSummary.entries || []
+                                entries: sessionPopover.visible ? (shell.sessionSummary.entries || []) : []
                                 onOpenPcRequested: function (pcId) {
                                     shell.requestNavigation(function () { shell.openPcDetail(pcId, ""); });
                                 }
@@ -638,15 +835,25 @@ Item {
 
                             onClicked: App.toggleAllMics()
 
-                            background: Rectangle {
-                                radius: Tokens.radiusChip
-                                color: Theme.contrastThemeActive
-                                     ? Theme.surface
-                                     : (micChip.live ? Theme.errorFill : Theme.surfaceDim)
-                                border.width: micChip.visualFocus ? 2 : Theme.bandBorderWidth
-                                border.color: micChip.visualFocus ? Theme.focusRing
-                                            : Theme.contrastThemeActive ? Theme.onSurface
-                                            : Theme.outline
+                            background: Item {
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: Tokens.radiusChip
+                                    color: Theme.contrastThemeActive
+                                         ? Theme.surface
+                                         : (micChip.live ? Theme.errorFill : Theme.surfaceDim)
+                                    border.width: Theme.bandBorderWidth
+                                    border.color: Theme.contrastThemeActive ? Theme.onSurface
+                                                : Theme.outline
+                                }
+                                Face.FocusFace {
+                                    anchors.fill: parent
+                                    active: micChip.visualFocus
+                                    cornerRadius: Tokens.radiusChip
+                                    contrastThemeActive: Theme.contrastThemeActive
+                                    ringColor: Theme.focusRing
+                                    innerColor: Theme.surface
+                                }
                             }
                             contentItem: Text {
                                 id: micChipText
@@ -683,18 +890,140 @@ Item {
                 }
             }
 
-            StackView {
-                id: contentStack
+            Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                background: null
-                readonly property var shellApi: shell
                 clip: true
-                onDepthChanged: {
-                    if (contentStack.depth <= 1)
-                        shell.currentTitle = shell.destinations[shell.currentIndex].label;
+
+                StackLayout {
+                    id: tabStack
+                    anchors.fill: parent
+                    visible: contentStack.depth <= 1
+                    currentIndex: shell.currentIndex
+
+                    Loader {
+                        id: homeTabLoader
+                        active: shell.homeVisited
+                        sourceComponent: Component {
+                            HomePage { hostShellApi: shell }
+                        }
+                    }
+                    Loader {
+                        id: controllersTabLoader
+                        active: shell.controllersVisited
+                        sourceComponent: Component {
+                            ControllersPage { hostShellApi: shell }
+                        }
+                    }
+                    Loader {
+                        id: connectionsTabLoader
+                        active: shell.connectionsVisited
+                        sourceComponent: Component {
+                            ConnectionsPage { hostShellApi: shell }
+                        }
+                    }
+                    Loader {
+                        id: settingsTabLoader
+                        active: shell.settingsVisited
+                        sourceComponent: Component {
+                            SettingsPage { hostShellApi: shell }
+                        }
+                    }
                 }
-                Component.onCompleted: contentStack.push(Qt.resolvedUrl(shell.destinations[0].source))
+
+                StackView {
+                    id: contentStack
+                    anchors.fill: parent
+                    visible: contentStack.depth > 1 || contentStack.busy
+                    background: null
+                    readonly property var shellApi: shell
+                    clip: true
+                    initialItem: Item { visible: false }
+
+                    pushEnter: Transition {
+                        ParallelAnimation {
+                            NumberAnimation {
+                                property: "opacity"
+                                from: 0
+                                to: 1
+                                duration: Tokens.reducedMotion ? 0 : Tokens.durFast
+                                easing.type: Easing.OutCubic
+                            }
+                            NumberAnimation {
+                                property: "y"
+                                from: Tokens.reducedMotion ? 0 : Tokens.s3
+                                to: 0
+                                duration: Tokens.reducedMotion ? 0 : Tokens.durFast
+                                easing.type: Easing.OutCubic
+                            }
+                        }
+                    }
+                    pushExit: Transition {
+                        NumberAnimation {
+                            property: "opacity"
+                            from: 1
+                            to: 0
+                            duration: Tokens.reducedMotion ? 0 : Tokens.durInstant
+                            easing.type: Easing.OutCubic
+                        }
+                    }
+                    popEnter: Transition {
+                        ParallelAnimation {
+                            PropertyAction { property: "y"; value: 0 }
+                            NumberAnimation {
+                                property: "opacity"
+                                from: 0
+                                to: 1
+                                duration: Tokens.reducedMotion ? 0 : Tokens.durFast
+                                easing.type: Easing.OutCubic
+                            }
+                        }
+                    }
+                    popExit: Transition {
+                        ParallelAnimation {
+                            NumberAnimation {
+                                property: "opacity"
+                                from: 1
+                                to: 0
+                                duration: Tokens.reducedMotion ? 0 : Tokens.durFast
+                                easing.type: Easing.OutCubic
+                            }
+                            NumberAnimation {
+                                property: "y"
+                                from: 0
+                                to: Tokens.reducedMotion ? 0 : Tokens.s2
+                                duration: Tokens.reducedMotion ? 0 : Tokens.durFast
+                                easing.type: Easing.OutCubic
+                            }
+                        }
+                    }
+                    replaceEnter: Transition {
+                        ParallelAnimation {
+                            PropertyAction { property: "y"; value: 0 }
+                            NumberAnimation {
+                                property: "opacity"
+                                from: 0
+                                to: 1
+                                duration: Tokens.reducedMotion ? 0 : Tokens.durFast
+                                easing.type: Easing.OutCubic
+                            }
+                        }
+                    }
+                    replaceExit: Transition {
+                        NumberAnimation {
+                            property: "opacity"
+                            from: 1
+                            to: 0
+                            duration: Tokens.reducedMotion ? 0 : Tokens.durInstant
+                            easing.type: Easing.OutCubic
+                        }
+                    }
+
+                    onDepthChanged: {
+                        if (contentStack.depth <= 1)
+                            shell.currentTitle = shell.destinations[shell.currentIndex].label;
+                    }
+                }
             }
         }
     }
@@ -702,6 +1031,7 @@ Item {
     Kit.NotificationToastHost {
         id: toastHost
         anchors.fill: parent
+        deferred: shell.modalDialogOpen || App.applyInFlight
         extraBottomMargin: {
             const cur = shell._cur;
             const key = "footer";

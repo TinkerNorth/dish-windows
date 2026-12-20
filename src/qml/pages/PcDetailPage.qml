@@ -21,8 +21,15 @@ Kit.Page {
 
     property string pcId: ""
     property int revision: 0
+    property int latencyRevision: 0
 
     readonly property var detail: page.revision >= 0 ? App.pcDetail(page.pcId) : ({})
+    readonly property string liveLatencyText: {
+        void page.latencyRevision;
+        if (page.isMoonlight)
+            return "";
+        return App.connectionModel.latencyTextFor(page.pcId);
+    }
     readonly property bool isMoonlight: String(page.detail.kind || "") === "moonlight"
     readonly property string moonlightSessionState: String(page.detail.moonlightSessionState || "")
     readonly property string linkState: String(page.detail.linkState || "")
@@ -49,7 +56,9 @@ Kit.Page {
     readonly property string headerSub: {
         const ip = String(page.detail.ip || "");
         const kindWord = page.isMoonlight ? qsTr("Moonlight") : qsTr("Satellite");
-        const lat = String(page.detail.latencyText || "");
+        const lat = page.liveLatencyText.length > 0
+            ? page.liveLatencyText
+            : String(page.detail.latencyText || "");
         if (lat.length > 0)
             return qsTr("%1 · %2 · %3").arg(kindWord).arg(ip).arg(lat);
         return ip.length > 0 ? qsTr("%1 · %2").arg(kindWord).arg(ip) : kindWord;
@@ -63,7 +72,53 @@ Kit.Page {
 
     property var moonlightAppsList: []
 
+    ListModel { id: boundControllersModel }
+
+    function syncBoundControllers() {
+        const next = page.boundControllers || [];
+        const alive = {};
+        for (let i = 0; i < next.length; ++i)
+            alive[String(next[i].slotId || "")] = true;
+
+        for (let r = boundControllersModel.count - 1; r >= 0; --r) {
+            if (!alive[boundControllersModel.get(r).slotId])
+                boundControllersModel.remove(r);
+        }
+        for (let i = 0; i < next.length; ++i) {
+            const raw = next[i];
+            const row = {
+                slotId: String(raw.slotId || ""),
+                name: String(raw.name || ""),
+                emulateName: String(raw.emulateName || "")
+            };
+            if (i >= boundControllersModel.count
+                    || boundControllersModel.get(i).slotId !== row.slotId) {
+                let existing = -1;
+                for (let j = i + 1; j < boundControllersModel.count; ++j) {
+                    if (boundControllersModel.get(j).slotId === row.slotId) {
+                        existing = j;
+                        break;
+                    }
+                }
+                if (existing >= 0) {
+                    boundControllersModel.move(existing, i, 1);
+                } else {
+                    boundControllersModel.insert(i, row);
+                    continue;
+                }
+            }
+            const cur = boundControllersModel.get(i);
+            for (const k in row) {
+                if (cur[k] !== row[k])
+                    boundControllersModel.setProperty(i, k, row[k]);
+            }
+        }
+    }
+
+    onBoundControllersChanged: page.syncBoundControllers()
+
     Component.onCompleted: {
+        page.syncBoundControllers();
         if (page.isMoonlight && page.pcId.length > 0) {
             App.probeMoonlightHost(page.pcId);
             if (Boolean(page.detail.paired))
@@ -89,8 +144,8 @@ Kit.Page {
 
     Connections {
         target: App.connectionModel
-        function onDataChanged() { page.revision += 1; }
-        function onCountChanged() { page.revision += 1; }
+        function onNonLatencyChanged() { page.revision += 1; }
+        function onLatencyChanged() { page.latencyRevision += 1; }
     }
 
     function mouseControlLabel() {
@@ -289,25 +344,27 @@ Kit.Page {
                     }
 
                     Repeater {
-                        model: page.boundControllers
+                        model: boundControllersModel
                         delegate: Kit.RowButton {
-                            required property var modelData
+                            id: boundRow
+                            required property string slotId
+                            required property string name
+                            required property string emulateName
                             Layout.fillWidth: true
-                            title: String(modelData.name || "")
-                            subtitle: String(modelData.emulateName || "").length > 0
-                                      ? qsTr("Emulated as %1").arg(String(modelData.emulateName))
+                            title: boundRow.name
+                            subtitle: boundRow.emulateName.length > 0
+                                      ? qsTr("Emulated as %1").arg(boundRow.emulateName)
                                       : qsTr("Bound to this PC")
                             onClicked: {
                                 if (page.shellApi) {
-                                    page.shellApi.openControllerDetail(String(modelData.slotId || ""),
-                                                                       String(modelData.name || ""));
+                                    page.shellApi.openControllerDetail(boundRow.slotId, boundRow.name);
                                 }
                             }
                         }
                     }
 
                     Label {
-                        visible: page.boundControllers.length === 0
+                        visible: boundControllersModel.count === 0
                         text: qsTr("No local controllers bound to this PC.")
                         font.pixelSize: Tokens.textDetail
                         color: Theme.muted

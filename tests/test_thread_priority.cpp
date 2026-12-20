@@ -22,6 +22,7 @@
 #include <utility>
 #include <vector>
 
+using dish::source::DynamicTimerPeriod;
 using dish::source::PriorityRequest;
 using dish::source::priorityRequestFor;
 using dish::source::RaisedPriority;
@@ -77,7 +78,8 @@ class FakeScheduler final : public SchedulerGateway {
 
 } // namespace
 
-TEST_CASE("Only the SDL input, USB reader and receive threads ask for the Games task",
+TEST_CASE("Only the SDL input, USB reader, Satellite receive and Moonlight receive threads ask for "
+          "the Games task",
           "[thread-priority]") {
     constexpr std::array<std::pair<ThreadRole, PriorityRequest>, dish::thread::kThreadRoleCount>
         kTable{{
@@ -88,7 +90,7 @@ TEST_CASE("Only the SDL input, USB reader and receive threads ask for the Games 
             {ThreadRole::Heartbeat, PriorityRequest::None},
             {ThreadRole::Playout, PriorityRequest::None},
             {ThreadRole::AudioCapture, PriorityRequest::None},
-            {ThreadRole::MoonlightRx, PriorityRequest::None},
+            {ThreadRole::MoonlightRx, PriorityRequest::Games},
             {ThreadRole::Update, PriorityRequest::None},
             {ThreadRole::Other, PriorityRequest::None},
         }};
@@ -154,7 +156,7 @@ TEST_CASE("A guard that cannot raise the thread has nothing to restore", "[threa
 TEST_CASE("A role that asks for nothing leaves the scheduler alone", "[thread-priority]") {
     for (const ThreadRole role :
          {ThreadRole::Gui, ThreadRole::Heartbeat, ThreadRole::Playout, ThreadRole::AudioCapture,
-          ThreadRole::MoonlightRx, ThreadRole::Update, ThreadRole::Other}) {
+          ThreadRole::Update, ThreadRole::Other}) {
         INFO(dish::thread::threadRoleName(role));
         FakeScheduler fake;
         int task = 0;
@@ -261,4 +263,54 @@ TEST_CASE("The real timer takes a 1 ms period and refuses a period out of range"
     REQUIRE(oneMs.held());
     const TimerPeriodGuard zero(0, scheduler);
     REQUIRE_FALSE(zero.held());
+}
+
+TEST_CASE("DynamicTimerPeriod scopes timeBeginPeriod(1) strictly to active streaming transitions",
+          "[thread-priority][idle-power]") {
+    FakeScheduler fake;
+    SECTION("idle stays completely quiet and transitions 0 -> 1 -> 0 exactly once") {
+        DynamicTimerPeriod timer(1, fake);
+        REQUIRE_FALSE(timer.held());
+        REQUIRE(fake.calls.empty());
+
+        timer.setActive(false);
+        REQUIRE_FALSE(timer.held());
+        REQUIRE(fake.calls.empty());
+
+        timer.setActive(true);
+        REQUIRE(timer.held());
+        REQUIRE(fake.calls == Calls{"begin 1"});
+
+        // Idempotent when already active.
+        timer.setActive(true);
+        REQUIRE(timer.held());
+        REQUIRE(fake.calls == Calls{"begin 1"});
+
+        timer.setActive(false);
+        REQUIRE_FALSE(timer.held());
+        REQUIRE(fake.calls == Calls{"begin 1", "end 1"});
+
+        // Idempotent when already idle.
+        timer.setActive(false);
+        REQUIRE_FALSE(timer.held());
+        REQUIRE(fake.calls == Calls{"begin 1", "end 1"});
+    }
+    SECTION("destructor releases an active timer period") {
+        {
+            DynamicTimerPeriod timer(1, fake);
+            timer.setActive(true);
+            REQUIRE(timer.held());
+        }
+        REQUIRE(fake.calls == Calls{"begin 1", "end 1"});
+    }
+    SECTION("refused period does not claim active and does not call endTimerPeriod") {
+        fake.timerAccepts = false;
+        {
+            DynamicTimerPeriod timer(1, fake);
+            timer.setActive(true);
+            REQUIRE_FALSE(timer.held());
+            timer.setActive(false);
+        }
+        REQUIRE(fake.calls == Calls{"begin 1"});
+    }
 }

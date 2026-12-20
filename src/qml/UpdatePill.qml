@@ -28,9 +28,6 @@ AbstractButton {
                                  || App.updatePhase === "verifying"
     readonly property bool ready: App.updatePhase === "ready"
 
-    // Canvas 2D parses a stringified colour as #RRGGBBAA, so only an OPAQUE
-    // Theme role may be handed to it this way — muted, primary and onSurface
-    // are opaque by construction (kit rule C5).
     readonly property color glyphColor: App.updateRequired && !pill.busy ? Theme.warning
                                       : pill.ready ? Theme.onSurface
                                       : pill.busy ? Theme.primary
@@ -49,8 +46,6 @@ AbstractButton {
 
     onClicked: popover.opened ? popover.close() : popover.open()
 
-    onGlyphColorChanged: glyphCanvas.requestPaint()
-
     background: Rectangle {
         color: pill.hovered ? Theme.primaryHover : "transparent"
     }
@@ -59,35 +54,62 @@ AbstractButton {
         id: glyphCell
 
         // The arrow-into-tray mark: a shaft with a head, over an open tray.
-        // Redrawn on every colour move because Canvas does not rebind.
-        Canvas {
-            id: glyphCanvas
-            anchors.fill: parent
-            onPaint: {
-                var ctx = getContext("2d");
-                ctx.reset();
-                ctx.strokeStyle = String(pill.glyphColor);
-                ctx.lineWidth = 1.4;
-                ctx.lineCap = "round";
-                ctx.lineJoin = "round";
-                var cx = width / 2, cy = height / 2;
-                ctx.beginPath();
-                ctx.moveTo(cx, cy - 6);
-                ctx.lineTo(cx, cy + 1);
-                ctx.moveTo(cx - 3.5, cy - 2.5);
-                ctx.lineTo(cx, cy + 1);
-                ctx.lineTo(cx + 3.5, cy - 2.5);
-                ctx.stroke();
-                ctx.beginPath();
-                ctx.moveTo(cx - 5, cy + 2.5);
-                ctx.lineTo(cx - 5, cy + 5);
-                ctx.lineTo(cx + 5, cy + 5);
-                ctx.lineTo(cx + 5, cy + 2.5);
-                ctx.stroke();
+        Item {
+            anchors.centerIn: parent
+            width: 12
+            height: 12
+
+            Rectangle {
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: 0
+                width: 1.5
+                height: 7.5
+                radius: width / 2
+                color: pill.glyphColor
             }
-            Connections {
-                target: Theme
-                function onPaletteChanged() { glyphCanvas.requestPaint(); }
+            Rectangle {
+                x: 2.3
+                y: 4.5
+                width: 4.8
+                height: 1.5
+                radius: height / 2
+                rotation: 45
+                antialiasing: true
+                color: pill.glyphColor
+            }
+            Rectangle {
+                x: 4.9
+                y: 4.5
+                width: 4.8
+                height: 1.5
+                radius: height / 2
+                rotation: -45
+                antialiasing: true
+                color: pill.glyphColor
+            }
+            Rectangle {
+                x: 0.5
+                y: 10
+                width: 11
+                height: 1.5
+                radius: height / 2
+                color: pill.glyphColor
+            }
+            Rectangle {
+                x: 0.5
+                y: 7.5
+                width: 1.5
+                height: 4
+                radius: width / 2
+                color: pill.glyphColor
+            }
+            Rectangle {
+                x: 10
+                y: 7.5
+                width: 1.5
+                height: 4
+                radius: width / 2
+                color: pill.glyphColor
             }
         }
 
@@ -163,7 +185,8 @@ AbstractButton {
             color: Theme.primary
 
             SequentialAnimation on x {
-                running: underlineSweep.visible && !Tokens.reducedMotion
+                running: underlineSweep.visible && pill.visible && Tokens.windowVisible
+                         && !Tokens.reducedMotion
                 loops: Animation.Infinite
                 NumberAnimation {
                     from: -underlineSweep.width

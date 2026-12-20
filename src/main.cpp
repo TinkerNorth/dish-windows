@@ -6,23 +6,40 @@
 #include "UI/CrashHandler.h"
 #include "UI/DishTokens.h"
 #include "UI/FontStacks.h"
+#include "core/net/DishDeepLink.h"
 #include "core/thread/TrackedMutex.h"
 #include "Util/Localization.h"
 #include "qml/QmlEntryPoint.h"
 #include "source/store/InstallDefaults.h"
-#include "source/system/ThreadPriority.h"
+#include "source/system/SingleInstanceGuard.h"
+#include "source/system/Win32TaskbarGateway.h"
 #include "update/UpdateHandoff.h"
 
 #include <QFont>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QLocale>
+#include <QString>
 #include <QTextStream>
 #include <QTranslator>
 
 #include <sodium.h>
 
+#include <cstddef>
 #include <cstdio>
+#include <string>
+#include <vector>
+
+// Pulls windows.h / shobjidl.h last so Win32 macros never reach Qt headers.
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+#include <shobjidl.h>
 
 namespace {
 
@@ -62,12 +79,10 @@ void applyUiAppearance(QGuiApplication& app) {
     app.setFont(uiFont);
 }
 
-} // namespace
-
 // Long because it is the boot order, and the order is the point: the crash handler before
 // anything that can fault, the update hand-off before anything an installer would have to wait
 // for, Winsock and libsodium before the application that assumes them.
-int main(int argc, char* argv[]) {
+int runMain(int argc, char* argv[]) {
     // FIRST, before any other subsystem can fault, so a crash still leaves a minidump behind.
     dish::crash::install();
     dish::thread::setThreadRole(dish::thread::ThreadRole::Gui);
@@ -79,9 +94,34 @@ int main(int argc, char* argv[]) {
     // completely normal startup.
     if (dish::update::UpdateHandoff::runStartupHandoff(argc, argv)) { return 0; }
 
-    // Held for the process lifetime. A second instance's boot gate probes this and declines to hand
-    // off, so exactly one instance ever owns an apply. It is a presence beacon, NOT
-    // single-instancing: the second instance runs.
+    // Stable Windows 11 taskbar/Jump List identity, set before any window or
+    // shell surface is created.
+    ::SetCurrentProcessExplicitAppUserModelID(dish::source::Win32TaskbarGateway::kAppUserModelId);
+
+    std::vector<std::string> launchArgs;
+    launchArgs.reserve(argc > 0 ? static_cast<std::size_t>(argc) : 0U);
+    for (int i = 0; i < argc; ++i) { launchArgs.emplace_back(argv[i] != nullptr ? argv[i] : ""); }
+    const auto parsedDeepLink = dish::net::findDeepLinkArg(launchArgs);
+    const QString initialDeepLink =
+        parsedDeepLink.has_value() ? QString::fromStdString(*parsedDeepLink) : QString();
+    const bool startInBackground = dish::net::hasBackgroundArg(launchArgs);
+
+    // QGuiApplication, not QApplication: no QWidget is ever constructed, so the widgets module
+    // stays out of the process. Constructed before SingleInstanceGuard so QLocalServer/Socket
+    // can run its activation handoff cleanly without touching AppModel or SDL.
+    QGuiApplication app(argc, argv);
+    applyApplicationIdentity();
+
+    // Single-instance activation and dish:// protocol handoff (N-12). Runs after
+    // UpdateHandoff::runStartupHandoff() so an OTA handoff never collides with it.
+    dish::source::SingleInstanceGuard singleInstance;
+    if (!singleInstance.tryAcquirePrimary()) {
+        singleInstance.forwardToPrimary(initialDeepLink);
+        return 0;
+    }
+
+    // Held for the process lifetime so a racing launch's update boot gate sees
+    // this process owns the update lifecycle.
     const dish::update::RunningInstanceMutex runningInstance;
 
     // Every network call assumes Winsock is up; this RAII guard holds it for the lifetime of
@@ -100,15 +140,6 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    // Waits and sleeps round to the timer period, 15.6 ms by default, and since Windows 10 2004 a
-    // process only runs at 1 ms when it asks for that itself.
-    dish::source::WindowsSchedulerGateway scheduler;
-    const dish::source::TimerPeriodGuard timerPeriod(1, scheduler);
-
-    // QGuiApplication, not QApplication: no QWidget is ever constructed, so the widgets module
-    // stays out of the process.
-    QGuiApplication app(argc, argv);
-    applyApplicationIdentity();
     dish::source::applyInstallDefaultsFromRegistry();
     installUiTranslator();
     applyUiAppearance(app);
@@ -116,5 +147,17 @@ int main(int argc, char* argv[]) {
     // runQmlApp owns the engine and chrome, and exposes the model to QML as the `App` singleton.
     dish::AppModel model;
     model.start();
-    return dish::qml::runQmlApp(model);
+    dish::qml::StartupOptions options;
+    options.initialDeepLink = initialDeepLink;
+    options.startInBackground = startInBackground;
+    options.singleInstance = &singleInstance;
+    return dish::qml::runQmlApp(model, options);
+}
+
+} // namespace
+
+int main(int argc, char* argv[]) {
+    try {
+        return runMain(argc, argv);
+    } catch (...) { return 1; }
 }

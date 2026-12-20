@@ -4,6 +4,7 @@
 #include "core/thread/GraceEpoch.h"
 #include "core/thread/LatestValue.h"
 #include "core/thread/MpscQueue.h"
+#include "core/thread/MpscRing.h"
 #include "core/thread/Seqlock.h"
 #include "core/thread/SpscRing.h"
 #include "core/thread/WorkerWake.h"
@@ -416,4 +417,53 @@ TEST_CASE("a timed sleep takes the release a racing producer owed it",
     const auto started = std::chrono::steady_clock::now();
     wake.sleepUnlessUntil([] { return false; }, started + std::chrono::milliseconds(50));
     CHECK(std::chrono::steady_clock::now() - started >= std::chrono::milliseconds(25));
+}
+
+TEST_CASE("cache-line padding prevents false sharing in GraceEpoch, SpscRing, and MpscRing",
+          "[thread-primitives][alignment]") {
+    STATIC_REQUIRE(sizeof(dish::thread::GraceEpoch<4>) >= 4 * 64);
+    STATIC_REQUIRE(sizeof(dish::thread::SpscRing<int, 4>) >= 2 * 64);
+    STATIC_REQUIRE(sizeof(dish::thread::MpscRing<int, 4>) >= 3 * 64);
+}
+
+TEST_CASE("MpscRing rejects when full and preserves per-producer order across concurrent threads",
+          "[thread-primitives][mpsc-ring]") {
+    dish::thread::MpscRing<int, 4> small;
+    for (int i = 0; i < 4; ++i) { CHECK(small.tryPush(i)); }
+    CHECK_FALSE(small.tryPush(99));
+    for (int i = 0; i < 4; ++i) {
+        int out = -1;
+        REQUIRE(small.tryPop(out));
+        CHECK(out == i);
+    }
+    int none = -1;
+    CHECK_FALSE(small.tryPop(none));
+
+    constexpr int kProducers = 3;
+    constexpr int kEach = 20'000;
+    dish::thread::MpscRing<std::uint64_t, 64> ring;
+    std::vector<std::thread> producers;
+    for (int p = 0; p < kProducers; ++p) {
+        producers.emplace_back([&ring, p] {
+            for (int i = 0; i < kEach;) {
+                const auto item =
+                    (static_cast<std::uint64_t>(p) << 32U) | static_cast<std::uint64_t>(i);
+                if (ring.tryPush(item)) { ++i; }
+            }
+        });
+    }
+    std::array<std::int64_t, kProducers> last{-1, -1, -1};
+    bool ordered = true;
+    int popped = 0;
+    std::uint64_t item = 0;
+    while (popped < kProducers * kEach) {
+        if (!ring.tryPop(item)) { continue; }
+        const auto producer = static_cast<std::size_t>(item >> 32U);
+        const auto sequence = static_cast<std::int64_t>(item & 0xFFFFFFFFU);
+        ordered = ordered && sequence == last[producer] + 1;
+        last[producer] = sequence;
+        ++popped;
+    }
+    for (auto& p : producers) { p.join(); }
+    CHECK(ordered);
 }

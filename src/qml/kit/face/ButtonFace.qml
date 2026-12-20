@@ -33,8 +33,8 @@ Fluent.Button {
     property color pressWashColor: "transparent"
     property color foregroundColor: control.palette.buttonText
     property color disabledColor: control.palette.placeholderText
-    property color focusRingColor: control.palette.accent
-    property color focusInnerColor: control.palette.window
+    property color focusRingColor: control.palette.windowText
+    property color focusInnerColor: control.palette.base
 
     readonly property color resolvedForeground: !control.enabled
         ? control.disabledColor

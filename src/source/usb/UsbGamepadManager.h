@@ -121,15 +121,28 @@ class UsbGamepadManager {
 
     // Re-scan the USB bus: (idempotently) start tracking present pads, driving
     // each toward its resolved path automatically (not user-initiated), and
-    // forget tracked pads that no longer enumerate (the departed-device sweep —
-    // the polled unplug signal on Windows, where no detach broadcast exists).
+    // forget tracked pads that no longer enumerate (the departed-device sweep).
     // The sweep is debounced: a pad must miss kDepartedScanThreshold consecutive
     // scans before it reads as unplugged, so a single-pass enumeration hiccup
     // (Bluetooth link parking, a momentary open elsewhere) can never tear down a
     // live claim. A receiver's slot whose controller connected or disconnected
-    // since the last scan joins or leaves directPads() here. Safe to call
-    // repeatedly (the 1 s poll).
+    // since the last scan joins or leaves directPads() here.
     void reconcile();
+
+    // Runs the same reconciliation pass against a pre-enumerated HID scan
+    // produced off the main thread so SetupAPI/CreateFileW I/O never blocks UI.
+    void reconcileWith(const std::vector<UsbDeviceInfo>& scan);
+
+    // Lightweight health tick for already-claimed Direct pads and in-flight
+    // descriptor reads — performs ZERO SetupAPI enumeration. Returns true when
+    // a Direct claim's reader has ended and an off-main-thread rescan is needed.
+    bool tickDirectHealth();
+
+    // True when at least one Direct claim or async hardware read is active.
+    bool hasActiveDirectOrPending() const;
+
+    // True when a tracked pad missed one scan and awaits a confirmation scan.
+    bool hasPendingDepartureConfirmation() const;
 
     // The user explicitly picks Direct for a model (the Settings toggle / card
     // action). Persists the pick and drives a user-initiated Choose(Direct).

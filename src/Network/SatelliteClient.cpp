@@ -11,6 +11,7 @@
 #include <QtGlobal>
 
 #include <sodium.h>
+#include <windows.h>
 
 #include <array>
 #include <chrono>
@@ -327,7 +328,7 @@ bool SatelliteClient::sendMicAudio(int controllerIndex, std::uint16_t seq, const
     if (opus == nullptr || opusLen == 0 || opusLen > proto::kAudioWireMaxOpusBytes) {
         return false;
     }
-    std::array<std::uint8_t, proto::kUdpMaxInnerPayloadBytes> payload{};
+    std::array<std::uint8_t, proto::kUdpMaxInnerPayloadBytes> payload;
     const auto header = encodeAudioFrameHeader(static_cast<std::uint8_t>(controllerIndex), seq);
     std::memcpy(payload.data(), header.data(), header.size());
     std::memcpy(payload.data() + header.size(), opus, opusLen);
@@ -340,11 +341,25 @@ bool SatelliteClient::readMaterial(Material& out, std::uint32_t& generation) con
 }
 
 void SatelliteClient::holdSendGate() {
-    std::uint32_t free = 0;
-    while (!sendGate_.compare_exchange_weak(free, 1, std::memory_order_acquire,
-                                            std::memory_order_relaxed)) {
-        free = 0;
-        std::this_thread::yield();
+    // Test-and-test-and-set: spin read-only with CPU pause while contended so waiting cores keep
+    // the cache line in Shared state instead of bouncing Modified ownership or trapping into the
+    // kernel scheduler on every short (~1-2 us) AEAD + nonblocking sendto().
+    constexpr int kPauseSpins = 32;
+    int spins = 0;
+    for (;;) {
+        if (sendGate_.load(std::memory_order_relaxed) == 0) {
+            std::uint32_t free = 0;
+            if (sendGate_.compare_exchange_weak(free, 1, std::memory_order_acquire,
+                                                std::memory_order_relaxed)) {
+                return;
+            }
+        }
+        if (spins < kPauseSpins) {
+            ++spins;
+            YieldProcessor();
+        } else {
+            std::this_thread::yield();
+        }
     }
 }
 
@@ -352,7 +367,7 @@ void SatelliteClient::releaseSendGate() { sendGate_.store(0, std::memory_order_r
 
 bool SatelliteClient::sendEncrypted(std::uint16_t msgType, const std::uint8_t* payload,
                                     std::size_t len) {
-    if (sock_ == INVALID_SOCKET) { return false; }
+    if (sock_.load(std::memory_order_acquire) == INVALID_SOCKET) { return false; }
     // Datagram ceiling. Nothing legitimate approaches it — everything but
     // audio sits under 30 bytes, and a real 20 ms Opus packet is ~80-240 — so
     // an oversize payload is a caller bug: refuse it here rather than emit a
@@ -371,40 +386,55 @@ bool SatelliteClient::sendEncrypted(std::uint16_t msgType, const std::uint8_t* p
 
     // token(4) | counter(4 BE) | ciphertext+tag, sealed in place over the inner message
     // msgType(BE16) + payloadLen(BE16) + payload. The nonce and AAD are built inside
-    // wire::encryptPacket.
-    std::array<std::uint8_t, proto::kUdpDatagramMaxBytes> packet{};
-    std::uint8_t* const inner = packet.data() + kHeaderSize;
-    const std::size_t innerLen = kInnerHeaderSize + len;
-    putU16Be(inner, msgType);
-    putU16Be(inner + 2, static_cast<std::uint16_t>(len));
-    if (len > 0) { std::memcpy(inner + kInnerHeaderSize, payload, len); }
-    std::memcpy(packet.data(), m.token.data(), m.token.size());
+    // wire::encryptPacket. Use a compact 96-byte uninitialized fast-path buffer for small control
+    // packets (input, motion, touchpad, battery, heartbeat) instead of zero-filling 1.4 KB on
+    // every hot-path send.
+    constexpr std::size_t kSmallInnerPayloadMax = 64;
+    constexpr std::size_t kSmallPacketBytes =
+        kHeaderSize + kInnerHeaderSize + kSmallInnerPayloadMax + kAuthTag;
+    const std::uint32_t tokenBe = util::readU32Be(m.token.data());
 
-    bool sent = false;
-    holdSendGate();
-    // Must never wrap: a second plaintext under one (key, nonce) leaks
-    // keystream, so past 2^32-1 the session goes silent instead. The proactive
-    // re-key re-PUTs long before that.
-    const auto ctr = reducer::wireSendCounter(sendCounter_.fetch_add(1, std::memory_order_acq_rel));
-    const SOCKET sock = sock_.load(std::memory_order_acquire);
-    unsigned long long cipherLen = 0;
-    if (ctr.has_value() && sock != INVALID_SOCKET && materialSeq_.generation() == generation) {
-        putU32Be(packet.data() + 4, *ctr);
-        if (wire::encryptPacket(m.key.data(), wire::kDirClientToServer, *ctr,
-                                util::readU32Be(m.token.data()), inner, innerLen, inner,
-                                &cipherLen)) {
-            const int rc = ::sendto(sock, reinterpret_cast<const char*>(packet.data()),
-                                    static_cast<int>(kHeaderSize + cipherLen), MSG_NOSIGNAL,
-                                    reinterpret_cast<const sockaddr*>(&dest_), sizeof(dest_));
-            sent = rc != SOCKET_ERROR;
-            if (sent) { wireCounters_.countSent(msgType); }
-            if (!sent && ::WSAGetLastError() == WSAEWOULDBLOCK) {
-                softDrops_.fetch_add(1, std::memory_order_relaxed);
+    auto sealAndSend = [&](std::uint8_t* packetData) -> bool {
+        std::uint8_t* const inner = packetData + kHeaderSize;
+        const std::size_t innerLen = kInnerHeaderSize + len;
+        putU16Be(inner, msgType);
+        putU16Be(inner + 2, static_cast<std::uint16_t>(len));
+        if (len > 0) { std::memcpy(inner + kInnerHeaderSize, payload, len); }
+        std::memcpy(packetData, m.token.data(), m.token.size());
+
+        bool sent = false;
+        holdSendGate();
+        // Must never wrap: a second plaintext under one (key, nonce) leaks
+        // keystream, so past 2^32-1 the session goes silent instead. The proactive
+        // re-key re-PUTs long before that.
+        const auto ctr =
+            reducer::wireSendCounter(sendCounter_.fetch_add(1, std::memory_order_acq_rel));
+        const SOCKET sock = sock_.load(std::memory_order_acquire);
+        unsigned long long cipherLen = 0;
+        if (ctr.has_value() && sock != INVALID_SOCKET && materialSeq_.generation() == generation) {
+            putU32Be(packetData + 4, *ctr);
+            if (wire::encryptPacket(m.key.data(), wire::kDirClientToServer, *ctr, tokenBe, inner,
+                                    innerLen, inner, &cipherLen)) {
+                const int rc = ::sendto(sock, reinterpret_cast<const char*>(packetData),
+                                        static_cast<int>(kHeaderSize + cipherLen), MSG_NOSIGNAL,
+                                        reinterpret_cast<const sockaddr*>(&dest_), sizeof(dest_));
+                sent = rc != SOCKET_ERROR;
+                if (sent) { wireCounters_.countSent(msgType); }
+                if (!sent && ::WSAGetLastError() == WSAEWOULDBLOCK) {
+                    softDrops_.fetch_add(1, std::memory_order_relaxed);
+                }
             }
         }
+        releaseSendGate();
+        return sent;
+    };
+
+    if (len <= kSmallInnerPayloadMax) {
+        std::array<std::uint8_t, kSmallPacketBytes> smallPacket;
+        return sealAndSend(smallPacket.data());
     }
-    releaseSendGate();
-    return sent;
+    std::array<std::uint8_t, proto::kUdpDatagramMaxBytes> largePacket;
+    return sealAndSend(largePacket.data());
 }
 
 void SatelliteClient::startHeartbeat() {
@@ -609,7 +639,7 @@ void SatelliteClient::dispatchIncoming(std::uint16_t msgType, const std::uint8_t
 
 void SatelliteClient::processIncoming(const std::uint8_t* buf, std::size_t n) {
     if (n > proto::kUdpDatagramMaxBytes) { return; }
-    std::array<std::uint8_t, proto::kUdpDatagramMaxBytes> copy{};
+    std::array<std::uint8_t, proto::kUdpDatagramMaxBytes> copy;
     std::memcpy(copy.data(), buf, n);
     processIncomingInPlace(copy.data(), n);
 }

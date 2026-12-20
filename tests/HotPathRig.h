@@ -619,6 +619,7 @@ class HotPathRig {
     const SlotRouter& router() const { return router_; }
     net::ConnectionHub& hub() { return *hub_; }
     net::WifiConnectionManager& manager() { return *manager_; }
+    net::MoonlightManager& moonlight() { return moonlight_; }
     const FakeDualSenseGateway& usbGateway() const { return usbGateway_; }
 
   private:

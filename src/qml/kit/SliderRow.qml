@@ -13,6 +13,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Dish.Chrome
+import Dish.Kit.Face as Face
 
 ColumnLayout {
     id: control
@@ -30,6 +31,11 @@ ColumnLayout {
     signal moved(int value)
     // Terminal, on release. Persist from here.
     signal committed(int value)
+
+    onValueChanged: {
+        if (!slider.pressed)
+            slider.value = control.value;
+    }
 
     spacing: Tokens.s4
 
@@ -64,10 +70,10 @@ ColumnLayout {
         from: control.minValue
         to: control.maxValue
         stepSize: 1
-        value: control.value
         focusPolicy: Qt.StrongFocus
         hoverEnabled: true
         opacity: slider.enabled ? 1.0 : Tokens.disabledOpacity
+        Component.onCompleted: slider.value = control.value
 
         // No horizontal padding: the track takes the cell. The vertical padding
         // is the knob's growth room.
@@ -134,14 +140,13 @@ ColumnLayout {
                 color: slider.enabled ? Theme.primary : Theme.disabledFg
             }
 
-            Rectangle {
+            Face.FocusFace {
                 anchors.fill: parent
-                anchors.margins: -2
-                radius: (grip.width + 4) / 2
-                visible: slider.visualFocus
-                color: "transparent"
-                border.width: 2
-                border.color: Theme.focusRing
+                active: slider.visualFocus
+                cornerRadius: Math.round(grip.width / 2)
+                contrastThemeActive: Theme.contrastThemeActive
+                ringColor: Theme.focusRing
+                innerColor: Theme.surface
             }
         }
     }

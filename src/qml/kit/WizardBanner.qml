@@ -14,7 +14,9 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Window
 import Dish.Chrome
+import Dish.Kit.Face as Face
 
 Item {
     id: banner
@@ -128,36 +130,30 @@ Item {
             border.color: slot.edge
         }
 
-        // Canvas because Qt 6.7 has no rounded dashed-rect primitive (Qt.rgba
-        // per kit rule C5).
-        Canvas {
-            id: edgeCanvas
+        // An empty slot's edge is rendered asynchronously via image://ui/dashed-rect.
+        function colorHex(c) {
+            function b(v) {
+                const n = Math.max(0, Math.min(255, Math.round(v * 255)));
+                return (n < 16 ? "0" : "") + n.toString(16);
+            }
+            return b(c.a) + b(c.r) + b(c.g) + b(c.b);
+        }
+
+        Image {
+            id: dashedEdge
             anchors.fill: parent
             visible: slot.empty
-
-            onPaint: {
-                const ctx = getContext("2d");
-                ctx.reset();
-                const c = slot.edge;
-                ctx.strokeStyle = Qt.rgba(c.r, c.g, c.b, c.a);
-                ctx.lineWidth = 1;
-                ctx.setLineDash([3, 3]);
-                ctx.beginPath();
-                ctx.roundedRect(0.5, 0.5, width - 1, height - 1,
-                                Tokens.radiusCard, Tokens.radiusCard);
-                ctx.stroke();
-            }
-
-            Connections {
-                target: Theme
-                function onPaletteChanged() { edgeCanvas.requestPaint(); }
-            }
-            Connections {
-                target: slot
-                function onEmptyChanged() { edgeCanvas.requestPaint(); }
-                function onHotChanged() { edgeCanvas.requestPaint(); }
-                function onToneChanged() { edgeCanvas.requestPaint(); }
-            }
+            asynchronous: true
+            smooth: false
+            readonly property real dpr: Math.max(1.0, Screen.devicePixelRatio)
+            readonly property int physW: Math.round(dashedEdge.width * dashedEdge.dpr)
+            readonly property int physH: Math.round(dashedEdge.height * dashedEdge.dpr)
+            sourceSize.width: Math.max(2, dashedEdge.physW)
+            sourceSize.height: Math.max(2, dashedEdge.physH)
+            source: dashedEdge.visible && dashedEdge.physW >= 2 && dashedEdge.physH >= 2
+                    ? "image://ui/dashed-rect/" + Tokens.radiusCard + "/"
+                      + Math.round(dashedEdge.dpr * 100) + "/" + slot.colorHex(slot.edge)
+                    : ""
         }
 
         Column {
@@ -291,14 +287,13 @@ Item {
                         onClicked: banner.stageClicked(marker.stageNumber)
 
                         background: Item {
-                            Rectangle {
+                            Face.FocusFace {
                                 anchors.fill: parent
-                                anchors.margins: -Tokens.s1
-                                radius: Tokens.radiusButton
-                                visible: marker.visualFocus
-                                color: "transparent"
-                                border.width: 2
-                                border.color: Theme.focusRing
+                                active: marker.visualFocus
+                                cornerRadius: Tokens.radiusButton
+                                contrastThemeActive: Theme.contrastThemeActive
+                                ringColor: Theme.focusRing
+                                innerColor: Theme.surface
                             }
                         }
 
