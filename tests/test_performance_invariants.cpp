@@ -46,6 +46,7 @@ namespace dish {
 
 class AppModelTestAccess {
   public:
+    using DirectPads = AppModel::DirectPads;
     static std::uint64_t rebuildCount(const AppModel& model) { return model.rebuildCount_; }
     static std::uint64_t routerPublishCount(const AppModel& model) {
         return model.router_ != nullptr ? model.router_->publishCount() : 0;
@@ -141,7 +142,7 @@ TEST_CASE("applyUsbPollRates and 1 Hz input rate ticks never trigger AppModel re
     const std::uint64_t rebuildsBefore = dish::AppModelTestAccess::rebuildCount(model);
     const std::uint64_t publishesBefore = dish::AppModelTestAccess::routerPublishCount(model);
 
-    const dish::AppModel::DirectPads pads{
+    const dish::AppModelTestAccess::DirectPads pads{
         dish::source::usb::UsbGamepadManager::DirectPad{key, /*syntheticId=*/42}};
 
     // Baseline sample, then 1000 Hz, then ±1 Hz jitter ticks (999 Hz, 1001 Hz).
