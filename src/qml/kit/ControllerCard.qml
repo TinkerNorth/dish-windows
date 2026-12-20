@@ -34,6 +34,7 @@ Face.ControlFace {
     property bool primaryEmphasized: false
     property string secondaryActionLabel: ""
     property var contextMenuItems: []
+    property var contextMenuItemsProvider: null
 
     signal openRequested()
     signal primaryActionRequested()
@@ -42,10 +43,7 @@ Face.ControlFace {
     signal contextActionTriggered(string actionId)
 
     function openContextMenuAt(xPos, yPos) {
-        if (!card.contextMenuItems || card.contextMenuItems.length === 0)
-            return false;
-        contextMenu.popup(xPos, yPos);
-        return true;
+        return contextMenu.popup(xPos, yPos);
     }
 
     implicitWidth: Tokens.cardWidth
@@ -115,6 +113,7 @@ Face.ControlFace {
     DishContextMenu {
         id: contextMenu
         items: card.contextMenuItems
+        itemsProvider: card.contextMenuItemsProvider
         onActionTriggered: function (actionId) { card.contextActionTriggered(actionId); }
     }
 

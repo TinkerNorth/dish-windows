@@ -36,6 +36,7 @@
 #include "source/store/UpdatePreferenceStore.h"
 
 #include <QDateTime>
+#include <QFutureWatcher>
 #include <QObject>
 #include <QSet>
 #include <QString>
@@ -48,6 +49,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 class QTimer;
@@ -263,6 +265,7 @@ class AppViewModel : public QObject {
 
   public:
     explicit AppViewModel(dish::AppModel* model, QObject* parent = nullptr);
+    ~AppViewModel() override;
 
     QString statusText() const { return statusText_; }
     QString summaryText() const { return summaryText_; }
@@ -908,6 +911,8 @@ class AppViewModel : public QObject {
 
   private:
     void onStateChanged();
+    void onSlotRatesChanged();
+    void emitDeadzonesIfChanged();
 
     // What the header strip reads off the connection list.
     struct ConnectionTally {
@@ -968,6 +973,9 @@ class AppViewModel : public QObject {
     // Edge detector for pairingSucceeded().
     int lastOnlineCount_ = 0;
 
+    // Edge detector so deadzonesChanged() fires only when deadzone rows move.
+    QVariantList lastDeadzoneDevices_;
+
     // Edge detector only: discoveredServers() re-reads the coordinator's rows on
     // every call, never this cache. A membership move re-emits discoveredChanged
     // because the FOUND list excludes ids that already have a row.
@@ -982,10 +990,14 @@ class AppViewModel : public QObject {
     bool customConnectionBusy_ = false;
     std::uint64_t customConnGeneration_ = 0;
 
-    // The probe enumerates SetupAPI, so it is sampled on demand rather than on
-    // every binding read.
+    // The probe enumerates SetupAPI + BluetoothFindFirstRadio, so it runs asynchronously on the
+    // thread pool with in-flight coalescing and never stalls the GUI thread.
+    void onBluetoothProbeFinished();
     bool bluetoothPresent_ = false;
     bool bluetoothEnabled_ = false;
+    bool bluetoothProbeInFlight_ = false;
+    bool bluetoothProbePending_ = false;
+    QFutureWatcher<std::pair<bool, bool>>* bluetoothProbeWatcher_ = nullptr;
 
     std::vector<reducer::SlotIdentityEntry> buildSlotIdentities() const;
     std::optional<reducer::SlotIdentityEntry> resolveKnownSlotTarget(const QString& slotId) const;

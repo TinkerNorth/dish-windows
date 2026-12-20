@@ -32,6 +32,11 @@ ColumnLayout {
     // Terminal, on release. Persist from here.
     signal committed(int value)
 
+    onValueChanged: {
+        if (!slider.pressed)
+            slider.value = control.value;
+    }
+
     spacing: Tokens.s4
 
     RowLayout {
@@ -65,10 +70,10 @@ ColumnLayout {
         from: control.minValue
         to: control.maxValue
         stepSize: 1
-        value: control.value
         focusPolicy: Qt.StrongFocus
         hoverEnabled: true
         opacity: slider.enabled ? 1.0 : Tokens.disabledOpacity
+        Component.onCompleted: slider.value = control.value
 
         // No horizontal padding: the track takes the cell. The vertical padding
         // is the knob's growth room.

@@ -5,7 +5,30 @@
 
 #include "core/input/PumpPacing.h"
 
+#include <chrono>
+
 namespace dish::input {
+
+// Cancellable Win32 auto-reset event used to sleep at coarse idle cadence and
+// wake immediately on route activation, feedback delivery, or shutdown.
+class PumpWake {
+  public:
+    PumpWake();
+    ~PumpWake();
+
+    PumpWake(const PumpWake&) = delete;
+    PumpWake& operator=(const PumpWake&) = delete;
+    PumpWake(PumpWake&&) = delete;
+    PumpWake& operator=(PumpWake&&) = delete;
+
+    // Thread-safe, lock-free wakeup from any thread.
+    void notify() noexcept;
+    // Blocks up to `timeout`, returning early when notified.
+    void waitFor(std::chrono::milliseconds timeout) const;
+
+  private:
+    void* const event_;
+};
 
 // Waits for the pump's next deadline: on a high-resolution waitable timer, or by spinning on one
 // core when the policy asks for it. Owned and used by the SDL thread alone.

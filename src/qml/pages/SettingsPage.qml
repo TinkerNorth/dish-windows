@@ -111,8 +111,11 @@ Kit.Page {
 
     ControllerDbVocabulary { id: dbWords }
 
+    property var hostShellApi: null
     readonly property var shellView: StackView.view
-    readonly property var shellApi: settingsPage.shellView ? settingsPage.shellView.shellApi : null
+    readonly property var shellApi: settingsPage.hostShellApi
+        ? settingsPage.hostShellApi
+        : (settingsPage.shellView ? settingsPage.shellView.shellApi : null)
     // D-080: textScale-aware 2-column threshold against actual content width;
     // 1-column caps at contentMaxReading (680), 2-column at contentMaxGrid (1440).
     readonly property bool twoColumns:
@@ -122,12 +125,17 @@ Kit.Page {
                                    : settingsGrid.width) < Math.round(480 * Tokens.textScale)
 
     function pushDetail(file, title) {
-        if (!settingsPage.shellView)
-            return;
         if (settingsPage.shellApi) {
             settingsPage.shellApi.pushDetail(Qt.resolvedUrl(file), title);
-        } else {
+        } else if (settingsPage.shellView) {
             settingsPage.shellView.push(Qt.resolvedUrl(file));
+        }
+    }
+
+    onVisibleChanged: {
+        if (settingsPage.visible) {
+            App.refreshBluetoothState();
+            App.refreshStartWithWindows();
         }
     }
 

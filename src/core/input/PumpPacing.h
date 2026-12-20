@@ -13,10 +13,20 @@ namespace dish::input::pump {
 using Clock = std::chrono::steady_clock;
 
 enum class WaitStrategy : std::uint8_t { Timer, Spin };
+enum class PumpCadence : std::uint8_t { Idle, HighRate };
 
 inline constexpr std::chrono::microseconds kDefaultPeriod{500};
 inline constexpr std::chrono::microseconds kMinPeriod{125};
 inline constexpr std::chrono::microseconds kMaxPeriod{4000};
+inline constexpr std::chrono::milliseconds kIdlePollInterval{50};
+
+// High-rate 500 us pumping runs ONLY when at least one non-suppressed SDL pad is
+// open AND an active session (bound streaming route, input inspection, capture,
+// or bench) needs live polling. When idle, the pump drops to kIdlePollInterval
+// so background/tray operation pays near-zero CPU and zero high-frequency timer wakes.
+constexpr PumpCadence cadenceFor(int nonSuppressedOpenPads, bool activeSession) {
+    return (nonSuppressedOpenPads > 0 && activeSession) ? PumpCadence::HighRate : PumpCadence::Idle;
+}
 
 struct PumpPolicy {
     std::chrono::microseconds period = kDefaultPeriod;

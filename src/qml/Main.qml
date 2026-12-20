@@ -142,7 +142,10 @@ ApplicationWindow {
     // The tray item and continuous foreground discovery follow true foreground visibility
     // (neither closed-to-tray nor minimized to taskbar).
     readonly property bool foregroundVisible: root.visible && root.visibility !== Window.Minimized
-    onForegroundVisibleChanged: App.setWindowVisible(root.foregroundVisible)
+    onForegroundVisibleChanged: {
+        App.setWindowVisible(root.foregroundVisible);
+        Tokens.setWindowVisible(root.foregroundVisible);
+    }
 
     Connections {
         target: App
@@ -304,6 +307,7 @@ ApplicationWindow {
     // and launch first-run onboarding or any pending dish:// deep link.
     Component.onCompleted: {
         App.setWindowVisible(root.foregroundVisible);
+        Tokens.setWindowVisible(root.foregroundVisible);
         const restored = App.restoredWindowGeometry();
         if (restored && restored.width > 0 && restored.height > 0) {
             root.x = restored.x;

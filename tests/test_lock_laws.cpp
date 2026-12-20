@@ -7,9 +7,13 @@
 
 #include "HotPathRig.h"
 #include "InstalledCatalog.h"
+#include "MoonlightFakeControlHost.h"
+#include "MoonlightSessionTestAccess.h"
 
+#include "Network/MoonlightSession.h"
 #include "Network/WinsockInit.h"
 #include "core/model/Protocol.h"
+#include "core/moonlight/MoonlightControl.h"
 #include "core/thread/TrackedMutex.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -67,6 +71,8 @@ constexpr std::array<LockName, 0> kUsbReaderMayAcquire{};
 constexpr std::array<LockName, 0> kReceiveMayAcquire{};
 
 constexpr std::array<LockName, 0> kAudioCaptureMayAcquire{};
+
+constexpr std::array<LockName, 0> kMoonlightRxMayAcquire{};
 
 constexpr std::array<LockPair, 0> kBlockingMayHold{};
 
@@ -465,4 +471,125 @@ TEST_CASE("lock law 6: the mic capture thread takes exactly today's locks", "[lo
     const LawRun run = wiredRun();
     expectExactly("AudioCapture law", acquiredBy(run.snap, dt::ThreadRole::AudioCapture),
                   kAudioCaptureMayAcquire);
+}
+
+TEST_CASE("lock law 7: Moonlight hot path takes zero TrackedMutexes on SdlInput, UsbReader, and "
+          "MoonlightRx and routes feedback directly without GUI bounce",
+          "[lockstats][laws][moonlight]") {
+    dish::test::ensureApp();
+    const dish::net::WinsockInit winsock;
+    const dt::ScopedThreadRole gui(dt::ThreadRole::Gui);
+
+    const std::array<std::uint8_t, 16> key = {0x3C, 0x1F, 0x8A, 0x52, 0x07, 0xE4, 0x96, 0x2B,
+                                              0xD1, 0x68, 0x4E, 0xA5, 0x13, 0xF0, 0x7D, 0xC9};
+    dish::test::MoonlightFakeControlHost mlHost(key);
+    REQUIRE(mlHost.listening());
+
+    lockstats::reset();
+    {
+        hp::HotPathRig rig(0, [](int) { return hp::LoopbackSatellite::Handler{}; });
+        REQUIRE(rig.startBridge());
+        const hp::VirtualPad pad("Moonlight lock law pad");
+        const QString padId = pad.deviceId();
+        REQUIRE(pad.ok());
+        REQUIRE(hp::pumpUntil([&] { return padPresent(rig.bridge(), padId); }));
+        REQUIRE(rig.claimDualSense());
+        const QString usbSlot = hp::FakeDualSenseGateway::slotId();
+
+        const QString hostIp = QStringLiteral("192.0.2.44");
+        const QString hostId = QStringLiteral("ml:ip:192.0.2.44");
+        REQUIRE(rig.moonlight().addManualHost(hostIp, QStringLiteral("Moonlight Lock Host")));
+        REQUIRE(rig.moonlight().bindSlot(padId, hostId, dish::models::kMoonlightDevicePlayStation,
+                                         true, true, true, true, true) ==
+                dish::moonlight::BindOutcome::Bound);
+        REQUIRE(rig.moonlight().bindSlot(usbSlot, hostId, dish::models::kMoonlightDevicePlayStation,
+                                         true, true, true, true, true) ==
+                dish::moonlight::BindOutcome::Bound);
+
+        dish::net::MoonlightSession* session = nullptr;
+        for (auto* candidate : rig.moonlight().findChildren<dish::net::MoonlightSession*>()) {
+            if (candidate->host().ip == hostIp) {
+                session = candidate;
+                break;
+            }
+        }
+        REQUIRE(session != nullptr);
+        REQUIRE(dish::net::MoonlightSessionTestAccess::connectControl(*session, "127.0.0.1",
+                                                                      mlHost.port(), key));
+
+        const QStringList slotIds{padId, usbSlot};
+        rig.router().republish(slotIds);
+
+        // Subscribe pad 1 (Direct DualSense) to gyro and accel motion at 100 Hz.
+        mlHost.send({0x01, 0x55, 0x05, 0x00, 0x01, 0x00, 100, 0x00, dish::moonlight::kMotionGyro});
+        mlHost.send({0x01, 0x55, 0x05, 0x00, 0x01, 0x00, 100, 0x00, dish::moonlight::kMotionAccel});
+        REQUIRE(hp::pumpUntil([session] {
+            return session->motionWanted(1, dish::moonlight::kMotionGyro) &&
+                   session->motionWanted(1, dish::moonlight::kMotionAccel);
+        }));
+
+        // Reset lockstats AFTER setup so we strictly assert steady-state hot-path execution.
+        lockstats::reset();
+        const std::uint64_t rumblesBefore = rig.router().rumblesRouted();
+        const std::uint64_t lightbarsBefore = rig.router().lightbarsRouted();
+
+        {
+            const Worker stimulus(dt::ThreadRole::Other, kTick, [&pad](std::uint32_t tick) {
+                pad.setRightX(stickValue(tick));
+            });
+            const Worker reader(dt::ThreadRole::UsbReader, kTick, [&rig](std::uint32_t tick) {
+                rig.usbGateway().deliver(movingFingerReport(tick));
+            });
+            const Worker hostFeedback(
+                dt::ThreadRole::Other, kFeedbackPeriod, [&mlHost](std::uint32_t tick) {
+                    const auto lo = static_cast<std::uint16_t>(kRumbleBase + (tick % kRumbleSteps));
+                    // RUMBLE_DATA for pad 0 (SDL) and pad 1 (Direct USB).
+                    for (std::uint16_t ctrl : {std::uint16_t{0}, std::uint16_t{1}}) {
+                        mlHost.send({0x0B, 0x01, 0x0A, 0x00, 0x00, 0x00, 0x00, 0x00,
+                                     static_cast<std::uint8_t>(ctrl & 0xFFU),
+                                     static_cast<std::uint8_t>(ctrl >> 8U),
+                                     static_cast<std::uint8_t>(lo & 0xFFU),
+                                     static_cast<std::uint8_t>(lo >> 8U), 0x00, 0x20});
+                    }
+                    if (tick % kLightbarEvery == 0) {
+                        // RGB_LED for pad 0 (SDL) and pad 1 (Direct USB).
+                        for (std::uint16_t ctrl : {std::uint16_t{0}, std::uint16_t{1}}) {
+                            mlHost.send({0x02, 0x55, 0x05, 0x00,
+                                         static_cast<std::uint8_t>(ctrl & 0xFFU),
+                                         static_cast<std::uint8_t>(ctrl >> 8U),
+                                         static_cast<std::uint8_t>(tick), 0x40, 0x80});
+                        }
+                    }
+                });
+
+            // Deliberately do NOT pump Qt GUI events here: Moonlight rumble and RGB LED must
+            // reach the pads directly on MoonlightRx -> SlotRouter without a GUI-thread bounce.
+            const auto deadline = hp::Clock::now() + 10s;
+            while (hp::Clock::now() < deadline) {
+                const bool enoughTraffic =
+                    mlHost.inputs() >= 200 &&
+                    rig.router().rumblesRouted() >= rumblesBefore + 20 &&
+                    rig.router().lightbarsRouted() >= lightbarsBefore + 4 &&
+                    pad.rumbles() >= kEnoughPadRumbles &&
+                    rig.usbGateway().writes() >= kEnoughWrites;
+                if (enoughTraffic) { break; }
+                std::this_thread::sleep_for(5ms);
+            }
+            CHECK(mlHost.inputs() >= 200);
+            CHECK(rig.router().rumblesRouted() >= rumblesBefore + 20);
+            CHECK(rig.router().lightbarsRouted() >= lightbarsBefore + 4);
+            CHECK(pad.rumbles() >= kEnoughPadRumbles);
+            CHECK(rig.usbGateway().writes() >= kEnoughWrites);
+        }
+
+        const lockstats::Snapshot snap = lockstats::snapshot();
+        REQUIRE(snap.overflows == 0U);
+        expectExactly("Moonlight SdlInput law", acquiredBy(snap, dt::ThreadRole::SdlInput),
+                      kSdlInputMayAcquire);
+        expectExactly("Moonlight UsbReader law", acquiredBy(snap, dt::ThreadRole::UsbReader),
+                      kUsbReaderMayAcquire);
+        expectExactly("Moonlight MoonlightRx law", acquiredBy(snap, dt::ThreadRole::MoonlightRx),
+                      kMoonlightRxMayAcquire);
+        expectExactly("Moonlight blocking law", pairsOf(snap.blocking), kBlockingMayHold);
+    }
 }

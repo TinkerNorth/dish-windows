@@ -82,14 +82,17 @@
 #include "source/system/MachineIdentity.h"
 #include "source/system/SleepMonitor.h"
 #include "source/system/StartupRegistration.h"
+#include "source/system/ThreadPriority.h"
 #include "source/system/WakeInhibitor.h"
 #include "source/system/Win32TaskbarGateway.h"
 #include "source/tray/TrayBalloonNotifier.h"
 #include "source/tray/Win32TrayIcon.h"
+#include "source/usb/UsbDeviceNotification.h"
 #include "source/usb/UsbGamepadManager.h"
 #include "source/usb/WinHidGateway.h"
 #include "update/UpdateCoordinator.h"
 
+#include <QFutureWatcher>
 #include <QHash>
 #include <QObject>
 #include <QSet>
@@ -215,6 +218,10 @@ class AppModel : public QObject {
     // While capture is on, the bridge emits rawJoystickInput, which AppModel
     // re-emits.
     void setInputCaptureEnabled(bool enabled);
+    // While the Input Inspector is visible, high-rate SDL polling and 1 ms timer
+    // resolution stay active even for unbound pads.
+    void setInputInspectionActive(bool active);
+    bool isHighResTimerHeld() const { return highResTimer_.held(); }
 
     QList<input::SDLGamepadBridge::Device> attachedDevices() const { return bridge_->devices(); }
 
@@ -354,8 +361,13 @@ class AppModel : public QObject {
     }
 
   signals:
-    // Emitted after any field of state() changes.
+    // Emitted after any structural/non-rate field of state() changes.
     void stateChanged();
+
+    // Lightweight 1 Hz telemetry signal emitted when only liveRates (gamepadHz,
+    // motionHz, directPollHz) moved on state().slotList — never triggers a
+    // SlotRouter rebuild or deadzone refresh.
+    void slotRatesChanged();
 
     // Transient one-shot: errors are events, not state.
     void errorMessage(const QString& msg);
@@ -374,6 +386,8 @@ class AppModel : public QObject {
     void discoveryActiveChanged();
 
   private:
+    friend class AppModelTestAccess;
+
     void rebuild();
 
     // rebuild's passes, in the order it runs them. The three append* build the slot list, the
@@ -415,12 +429,24 @@ class AppModel : public QObject {
     void onSleepEffect(reducer::SleepEffect effect);
     // Called from UsbObserver on the Qt main thread, the only FSM-mutating one.
     void onUsbNotice(const reducer::UsbController& c, reducer::UsbNotice notice);
-    // Main thread only — it mutates the FSM.
-    void pollUsbDirect();
+    // Schedules an off-main-thread HID enumeration (coalesced when in flight).
+    void scheduleUsbScan();
+    // Main thread only — reconciles the FSM with the background scan result.
+    void onUsbScanFinished();
+    // 1 Hz health/poll-rate/battery tick active ONLY while Direct pads or
+    // pending hardware reads exist — zero SetupAPI enumeration.
+    void onDirectHealthTick();
+    void syncDirectHealthTimer();
+    void reconcileInputRateTimer();
+    void reconcileHighRateSession();
+    // Patches liveRates.directPollHz in-place on state_.slotList without rebuild().
+    bool patchSlotDirectPollRates();
 
-    // The poll-rate half of pollUsbDirect: sample, translate to slot keys, prune. True when the
-    // slot list has something new to render.
+    // The poll-rate half of Direct health: sample, translate to slot keys, prune.
+    // Returns true when any slot's directPollHz moved.
     bool applyUsbPollRates(const DirectPads& pads);
+    bool applyUsbPollRatesWithReader(const DirectPads& pads, std::int64_t nowMs,
+                                     const std::function<std::int64_t(int)>& completions);
     void onUsbDirectChanged();
     // The read thread's battery edge, marshalled to the main thread.
     void onPadBatteryChanged(const reducer::DirectPadKey& pad, std::uint8_t level,
@@ -448,8 +474,8 @@ class AppModel : public QObject {
     void installRumbleHandlers();
 
     void syncInputRateDevices();
-    // Emits stateChanged() only when a visible number moved, so a quiet 1 Hz
-    // tick doesn't thrash the UI.
+    // Patches state_.slotList live rates in-place and emits slotRatesChanged()
+    // only when a visible number moved.
     void onInputRatesChanged(const source::SlotInputRatesMap& rates);
 
     // The user's Emulate override wins; absent that, the type whose catalog
@@ -779,7 +805,19 @@ class AppModel : public QObject {
     std::unique_ptr<source::usb::WinHidGateway> usbGateway_;
     UsbObserver usbObserver_;
     std::unique_ptr<source::usb::UsbGamepadManager> usbManager_;
-    QTimer* usbScanTimer_;
+    source::usb::UsbDeviceNotification usbNotify_;
+    QFutureWatcher<std::vector<source::usb::UsbDeviceInfo>>* usbScanWatcher_ = nullptr;
+    bool usbScanInFlight_ = false;
+    bool usbScanPending_ = false;
+    QTimer* usbDepartureConfirmTimer_ = nullptr;
+    QTimer* usbDirectHealthTimer_ = nullptr;
+    QTimer* usbFallbackScanTimer_ = nullptr;
+    std::vector<audio::AudioPadCandidate> lastAudioPadCandidates_;
+    bool audioEndpointsDirty_ = true;
+    source::WindowsSchedulerGateway schedulerGateway_;
+    source::DynamicTimerPeriod highResTimer_{1, schedulerGateway_};
+    bool inputInspectionActive_ = false;
+    bool inputCaptureActive_ = false;
     reducer::PollRateSampler usbPollSampler_;
     // Keyed by the Direct pad's slot id (reducer::directSlotId). Main-thread-only.
     // A pad that leaves the slot list is pruned so a reused id can't show a
@@ -843,6 +881,7 @@ class AppModel : public QObject {
     // before the bench so no step falls due on a bench that is gone, and the bench before the
     // rest so a test still running gives its pad back while everything it writes through is
     // still there.
+    std::uint64_t rebuildCount_ = 0;
     std::unique_ptr<composer::QtBenchClock> benchClock_;
     std::unique_ptr<composer::FeedbackBenchCoordinator> bench_;
 };

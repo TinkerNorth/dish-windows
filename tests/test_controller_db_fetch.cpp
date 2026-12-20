@@ -357,14 +357,18 @@ TEST_CASE("controller db check: a newer database is fetched, verified and put in
     CHECK(status.source == DbSource::Cache);
     CHECK(rig.prefs.etagVersion() == 2);
 
-    SECTION("a fresh start reads the cache back in force") {
+    SECTION("a fresh start reads the cache back in force in one pass without loading bundled") {
         ControllerDbStore again(&rig.prefs, QStringLiteral(DISH_CONTROLLER_DB_DIR),
                                 rig.dir.filePath(QStringLiteral("cache")));
         again.load();
         CHECK(again.state().value().activeVersion == 2);
+        CHECK(again.state().value().bundledVersion == 1);
+        CHECK(again.state().value().source == DbSource::Cache);
+        CHECK(again.lastLoadPasses() == 1);
+        CHECK_FALSE(again.bundledLoaded());
         CHECK(again.active()->db().records.size() == rig.store.bundled()->db().records.size());
     }
-    SECTION("a cache tampered with on disk is ignored for the bundled copy") {
+    SECTION("a cache tampered with on disk is ignored and falls back to the bundled copy") {
         QFile records(rig.dir.filePath(QStringLiteral("cache/2/controllers.json")));
         REQUIRE(records.open(QIODevice::Append));
         records.write(" ");
@@ -374,6 +378,7 @@ TEST_CASE("controller db check: a newer database is fetched, verified and put in
         again.load();
         CHECK(again.state().value().activeVersion == 1);
         CHECK(again.state().value().source == DbSource::Bundled);
+        CHECK(again.bundledLoaded());
     }
 }
 

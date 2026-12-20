@@ -63,7 +63,14 @@ std::optional<QList<int>> changedSlotRoles(const models::ControllerSlot& a,
         roles.append({SlotListModel::GamepadHzRole, SlotListModel::GamepadHzLiveRole,
                       SlotListModel::GamepadHzShownRole, SlotListModel::MotionHzRole,
                       SlotListModel::MotionHzShownRole, SlotListModel::PollHzRole,
-                      SlotListModel::PollHzShownRole, SlotListModel::ClaimInProgressRole});
+                      SlotListModel::PollHzShownRole});
+        const bool wasSwitching = reducer::slotPathSwitching(
+            a.pathPhase, a.desiredPath, a.usbDirect, a.liveRates.directPollHz,
+            a.directFailure.has_value(), a.waitingForController);
+        const bool isSwitching = reducer::slotPathSwitching(
+            b.pathPhase, b.desiredPath, b.usbDirect, b.liveRates.directPollHz,
+            b.directFailure.has_value(), b.waitingForController);
+        if (wasSwitching != isSwitching) { roles.append(SlotListModel::ClaimInProgressRole); }
     }
     if (a.capabilities.batteryLevel != b.capabilities.batteryLevel ||
         a.capabilities.batteryStatus != b.capabilities.batteryStatus) {

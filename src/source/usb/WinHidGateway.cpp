@@ -552,6 +552,7 @@ WinHidGateway::~WinHidGateway() {
 }
 
 std::vector<UsbDeviceInfo> WinHidGateway::enumerate() {
+    std::lock_guard<thread::TrackedMutex> lock(enumerateMtx_);
     std::vector<UsbDeviceInfo> out;
 
     GUID hidGuid{};

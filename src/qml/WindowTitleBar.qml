@@ -95,33 +95,32 @@ Item {
             background: Rectangle {
                 color: hamburger.hovered && hamburger.enabled ? Theme.primaryHover : "transparent"
             }
-            // Canvas 2D parses a stringified colour as #RRGGBBAA, so only an
-            // OPAQUE Theme role may be handed to it this way — every role used
-            // in this file (onSurface, onPrimary) is opaque by construction.
-            // Anything else must go through Qt.rgba() (kit rule C5).
-            contentItem: Canvas {
-                id: hamburgerCanvas
-                onPaint: {
-                    var ctx = getContext("2d");
-                    ctx.reset();
-                    ctx.strokeStyle = String(bar.inkColor);
-                    ctx.lineWidth = 1.6;
-                    ctx.lineCap = "round";
-                    var cx = width / 2, cy = height / 2;
-                    ctx.beginPath();
-                    ctx.moveTo(cx - 5.5, cy - 4); ctx.lineTo(cx + 5.5, cy - 4);
-                    ctx.moveTo(cx - 5.5, cy);     ctx.lineTo(cx + 5.5, cy);
-                    ctx.moveTo(cx - 5.5, cy + 4); ctx.lineTo(cx + 5.5, cy + 4);
-                    ctx.stroke();
-                }
-                // Repaint when the palette or active focus flips (Canvas doesn't rebind colors).
-                Connections {
-                    target: Theme
-                    function onPaletteChanged() { hamburgerCanvas.requestPaint(); }
-                }
-                Connections {
-                    target: bar
-                    function onInactiveDimmedChanged() { hamburgerCanvas.requestPaint(); }
+            contentItem: Item {
+                Item {
+                    anchors.centerIn: parent
+                    width: 11
+                    height: 10
+                    Rectangle {
+                        y: 0
+                        width: 11
+                        height: 1.6
+                        radius: height / 2
+                        color: bar.inkColor
+                    }
+                    Rectangle {
+                        y: 4.2
+                        width: 11
+                        height: 1.6
+                        radius: height / 2
+                        color: bar.inkColor
+                    }
+                    Rectangle {
+                        y: 8.4
+                        width: 11
+                        height: 1.6
+                        radius: height / 2
+                        color: bar.inkColor
+                    }
                 }
             }
 
@@ -199,25 +198,12 @@ Item {
             id: minimizeButton
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Minimize")
-            contentItem: Canvas {
-                id: minimizeCanvas
-                onPaint: {
-                    var ctx = getContext("2d");
-                    ctx.reset();
-                    ctx.strokeStyle = String(minimizeButton.glyphColor);
-                    ctx.lineWidth = 1;
-                    ctx.beginPath();
-                    ctx.moveTo(width / 2 - 5, height / 2);
-                    ctx.lineTo(width / 2 + 5, height / 2);
-                    ctx.stroke();
-                }
-                Connections {
-                    target: Theme
-                    function onPaletteChanged() { minimizeCanvas.requestPaint(); }
-                }
-                Connections {
-                    target: bar
-                    function onInactiveDimmedChanged() { minimizeCanvas.requestPaint(); }
+            contentItem: Item {
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: 10
+                    height: 1
+                    color: minimizeButton.glyphColor
                 }
             }
             Kit.DishToolTip {
@@ -240,41 +226,50 @@ Item {
             // without the native tracker this button would never light.
             nativeHovered: ChromeBridge.maximizeHovered
 
-            // Maximise and restore are the same button, so the glyph is the only
-            // signal the click landed. Canvas doesn't rebind: repaint on flip.
             readonly property bool zoomed: bar.window.visibility === Window.Maximized
-            onZoomedChanged: maximizeCanvas.requestPaint()
 
             Accessible.role: Accessible.Button
             Accessible.name: maximizeButton.zoomed ? qsTr("Restore") : qsTr("Maximize")
 
-            contentItem: Canvas {
-                id: maximizeCanvas
-                onPaint: {
-                    var ctx = getContext("2d");
-                    ctx.reset();
-                    ctx.strokeStyle = String(maximizeButton.glyphColor);
-                    ctx.lineWidth = 1;
-                    var cx = width / 2, cy = height / 2;
-                    if (maximizeButton.zoomed) {
-                        // Front pane, then the two exposed edges of the one behind.
-                        ctx.strokeRect(cx - 5, cy - 3, 8, 8);
-                        ctx.beginPath();
-                        ctx.moveTo(cx - 3, cy - 5);
-                        ctx.lineTo(cx + 5, cy - 5);
-                        ctx.lineTo(cx + 5, cy + 3);
-                        ctx.stroke();
-                    } else {
-                        ctx.strokeRect(cx - 5, cy - 5, 10, 10);
+            contentItem: Item {
+                Rectangle {
+                    visible: !maximizeButton.zoomed
+                    anchors.centerIn: parent
+                    width: 10
+                    height: 10
+                    color: "transparent"
+                    border.width: 1
+                    border.color: maximizeButton.glyphColor
+                }
+                Item {
+                    visible: maximizeButton.zoomed
+                    anchors.centerIn: parent
+                    width: 10
+                    height: 10
+                    // Front pane, then the two exposed edges of the one behind.
+                    Rectangle {
+                        x: 0
+                        y: 2
+                        width: 8
+                        height: 8
+                        color: "transparent"
+                        border.width: 1
+                        border.color: maximizeButton.glyphColor
                     }
-                }
-                Connections {
-                    target: Theme
-                    function onPaletteChanged() { maximizeCanvas.requestPaint(); }
-                }
-                Connections {
-                    target: bar
-                    function onInactiveDimmedChanged() { maximizeCanvas.requestPaint(); }
+                    Rectangle {
+                        x: 2
+                        y: 0
+                        width: 8
+                        height: 1
+                        color: maximizeButton.glyphColor
+                    }
+                    Rectangle {
+                        x: 9
+                        y: 0
+                        width: 1
+                        height: 8
+                        color: maximizeButton.glyphColor
+                    }
                 }
             }
             Kit.DishToolTip {
@@ -296,33 +291,27 @@ Item {
             hoverColor: Theme.error
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Close")
-            contentItem: Canvas {
-                id: closeCanvas
-                onPaint: {
-                    var ctx = getContext("2d");
-                    ctx.reset();
-                    // On-accent ink over the red hover fill; themed otherwise.
-                    ctx.strokeStyle = closeButton.hovered ? String(Theme.onPrimary)
-                                                          : String(closeButton.glyphColor);
-                    ctx.lineWidth = 1;
-                    ctx.beginPath();
-                    ctx.moveTo(width / 2 - 5, height / 2 - 5);
-                    ctx.lineTo(width / 2 + 5, height / 2 + 5);
-                    ctx.moveTo(width / 2 + 5, height / 2 - 5);
-                    ctx.lineTo(width / 2 - 5, height / 2 + 5);
-                    ctx.stroke();
+            contentItem: Item {
+                id: closeGlyph
+                // On-accent ink over the red hover fill; themed otherwise.
+                readonly property color strokeColor: closeButton.hovered
+                                                     ? Theme.onPrimary
+                                                     : closeButton.glyphColor
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: 13
+                    height: 1
+                    rotation: 45
+                    antialiasing: true
+                    color: closeGlyph.strokeColor
                 }
-                Connections {
-                    target: Theme
-                    function onPaletteChanged() { closeCanvas.requestPaint(); }
-                }
-                Connections {
-                    target: bar
-                    function onInactiveDimmedChanged() { closeCanvas.requestPaint(); }
-                }
-                Connections {
-                    target: closeButton
-                    function onHoveredChanged() { closeCanvas.requestPaint(); }
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: 13
+                    height: 1
+                    rotation: -45
+                    antialiasing: true
+                    color: closeGlyph.strokeColor
                 }
             }
             Kit.DishToolTip {

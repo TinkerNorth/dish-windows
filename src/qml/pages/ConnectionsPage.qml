@@ -34,8 +34,9 @@ Kit.Page {
 
     readonly property string satelliteUrl: "https://dish.tinkernorth.com/downloads/satellite"
 
+    property var hostShellApi: null
     readonly property var shellStack: StackView.view
-    readonly property var shellApi: shellStack ? shellStack.shellApi : null
+    readonly property var shellApi: hostShellApi ? hostShellApi : (shellStack ? shellStack.shellApi : null)
     readonly property bool needsPriorityDiscovery: true
     readonly property bool discoveryLive:
         App.discoveryActive || App.scanning || App.moonlightScanActive
@@ -237,6 +238,11 @@ Kit.Page {
             });
         }
         page.syncListModel(discoveredSatelliteModel, details, "satId");
+    }
+
+    onVisibleChanged: {
+        if (page.visible)
+            page.applyPendingCustomPrefill();
     }
 
     Component.onCompleted: {
@@ -521,7 +527,6 @@ Kit.Page {
                             ip: satCell.ip,
                             linkState: satCell.linkState,
                             liveLink: satCell.liveLink,
-                            latencyText: satCell.latencyText,
                             compat: satCell.compat,
                             maxControllers: satCell.maxControllers,
                             ownSlots: satCell.ownSlots,
@@ -554,7 +559,9 @@ Kit.Page {
                             primaryActionLabel: page.pcPrimaryActionLabel(satCell.pcModelData)
                             primaryEmphasized: !satCell.liveLink && !satCell.isConnecting
                             secondaryActionLabel: ""
-                            contextMenuItems: page.pcContextMenu(satCell.pcModelData, true, true)
+                            contextMenuItemsProvider: function () {
+                                return page.pcContextMenu(satCell.pcModelData, true, true);
+                            }
 
                             onOpenRequested: {
                                 if (page.shellApi)
@@ -619,7 +626,6 @@ Kit.Page {
                             ip: moonCell.ip,
                             linkState: moonCell.linkState,
                             liveLink: moonCell.liveLink,
-                            latencyText: moonCell.latencyText,
                             compat: moonCell.compat,
                             mouseControlStatus: moonCell.mouseControlStatus,
                             pointerRefused: moonCell.pointerRefused,
@@ -652,7 +658,9 @@ Kit.Page {
                             primaryActionLabel: page.pcPrimaryActionLabel(moonCell.pcModelData)
                             primaryEmphasized: !moonCell.liveLink && !moonCell.isConnecting
                             secondaryActionLabel: ""
-                            contextMenuItems: page.pcContextMenu(moonCell.pcModelData, true, true)
+                            contextMenuItemsProvider: function () {
+                                return page.pcContextMenu(moonCell.pcModelData, true, true);
+                            }
 
                             onOpenRequested: {
                                 if (page.shellApi)
@@ -771,11 +779,13 @@ Kit.Page {
                             primaryActionLabel: qsTr("Pair")
                             primaryEmphasized: true
                             secondaryActionLabel: ""
-                            contextMenuItems: page.pcContextMenu({
-                                id: foundSatCell.satId, kind: "satellite", label: foundSatCell.label,
-                                liveLink: false, linkState: "found", serverBusy: false,
-                                moonlightSessionState: ""
-                            }, false, false)
+                            contextMenuItemsProvider: function () {
+                                return page.pcContextMenu({
+                                    id: foundSatCell.satId, kind: "satellite", label: foundSatCell.label,
+                                    liveLink: false, linkState: "found", serverBusy: false,
+                                    moonlightSessionState: ""
+                                }, false, false);
+                            }
 
                             onOpenRequested: pairDialog.openFor(foundSatCell.satId, foundSatCell.label)
                             onPrimaryActionRequested: pairDialog.openFor(foundSatCell.satId, foundSatCell.label)
@@ -818,12 +828,14 @@ Kit.Page {
                             primaryActionLabel: foundMoonCell.pairing ? qsTr("Cancel") : qsTr("Pair")
                             primaryEmphasized: !foundMoonCell.pairing
                             secondaryActionLabel: ""
-                            contextMenuItems: page.pcContextMenu({
-                                id: foundMoonCell.pcId, kind: "moonlight", label: foundMoonCell.label,
-                                liveLink: false, linkState: foundMoonCell.linkState,
-                                serverBusy: false,
-                                moonlightSessionState: foundMoonCell.moonlightSessionState
-                            }, false, true)
+                            contextMenuItemsProvider: function () {
+                                return page.pcContextMenu({
+                                    id: foundMoonCell.pcId, kind: "moonlight", label: foundMoonCell.label,
+                                    liveLink: false, linkState: foundMoonCell.linkState,
+                                    serverBusy: false,
+                                    moonlightSessionState: foundMoonCell.moonlightSessionState
+                                }, false, true);
+                            }
 
                             onOpenRequested: {
                                 if (page.shellApi)

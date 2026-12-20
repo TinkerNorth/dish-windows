@@ -503,9 +503,17 @@ class SatelliteClient {
     // 64-bit so exhaustion parks the sender silent rather than wrapping the
     // 32-bit wire field into nonce reuse.
     std::atomic<std::uint64_t> sendCounter_{1};
-    // Held by one sender from its counter draw to sendto's return, so the session's datagrams leave
-    // in counter order, which the satellite's replay guard requires.
+    // Held by one sender from its counter draw through AEAD seal and non-blocking sendto().
+    // Ordering the counter draw with sendto() is load-bearing for two invariants:
+    //   1. Satellite's strict monotonic replay window drops out-of-order datagrams and re-key
+    //      boundaries must never interleave old-key packets behind new-key packets.
+    //   2. closeSocket() swaps sock_ to INVALID_SOCKET inside the gate before ::closesocket() so
+    //      no concurrent sender can issue sendto() against a closed/recycled Win32 SOCKET handle.
+    // Isolated by 64-byte flanking padding (avoiding alignas(64) / MSVC C4324) so contention does
+    // not false-share with sendCounter_ or softDrops_.
+    std::array<char, 64> sendGateLeadPad_{};
     std::atomic<std::uint32_t> sendGate_{0};
+    std::array<char, 64 - sizeof(std::atomic<std::uint32_t>)> sendGateTrailPad_{};
     std::atomic<std::uint64_t> softDrops_{0};
     // Hot path: a relaxed add per datagram sent and per message dispatched, never a lock.
     diagnostics::WireCounters wireCounters_;

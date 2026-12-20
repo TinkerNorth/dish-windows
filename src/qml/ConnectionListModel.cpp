@@ -178,7 +178,21 @@ QHash<int, QByteArray> ConnectionListModel::roleNames() const {
     };
 }
 
+QString ConnectionListModel::latencyTextFor(const QString& connectionId) const {
+    const std::string target = connectionId.toStdString();
+    for (const auto& r : rows_) {
+        if (r.id == target) {
+            return r.latencySamples > 0
+                       ? QString::fromStdString(rd::formatLatencyMs(r.latencyOneWayMs))
+                       : QString();
+        }
+    }
+    return {};
+}
+
 void ConnectionListModel::setRows(const std::vector<composer::ConnectionRow>& rows) {
+    bool sawLatencyChange = false;
+    bool sawNonLatencyChange = false;
     const bool countMoved = detail::syncListById(
         rows_, rows, [](const composer::ConnectionRow& r) { return r.id; },
         [](const composer::ConnectionRow& a,
@@ -188,26 +202,46 @@ void ConnectionListModel::setRows(const std::vector<composer::ConnectionRow>& ro
             if (roles.isEmpty()) { return std::nullopt; }
             return roles;
         },
-        [this](int first, int last) {
+        [this, &sawNonLatencyChange](int first, int last) {
+            sawNonLatencyChange = true;
             beginRemoveRows({}, first, last);
             rows_.erase(rows_.begin() + first, rows_.begin() + last + 1);
             endRemoveRows();
         },
-        [this](int from, int to) {
+        [this, &sawNonLatencyChange](int from, int to) {
+            sawNonLatencyChange = true;
             beginMoveRows({}, from, from, {}, to);
             std::rotate(rows_.begin() + to, rows_.begin() + from, rows_.begin() + from + 1);
             endMoveRows();
         },
-        [this, &rows](int first, int last) {
+        [this, &rows, &sawNonLatencyChange](int first, int last) {
+            sawNonLatencyChange = true;
             beginInsertRows({}, first, last);
             rows_.insert(rows_.begin() + first, rows.begin() + first, rows.begin() + last + 1);
             endInsertRows();
         },
-        [this](int first, int last, const QList<int>& roles) {
+        [this, &sawLatencyChange, &sawNonLatencyChange](int first, int last,
+                                                        const QList<int>& roles) {
+            if (roles.isEmpty()) {
+                sawLatencyChange = true;
+                sawNonLatencyChange = true;
+            }
+            for (const int role : roles) {
+                if (role == LatencyTextRole || role == LatencySamplesRole) {
+                    sawLatencyChange = true;
+                } else {
+                    sawNonLatencyChange = true;
+                }
+            }
             emit dataChanged(index(first), index(last), roles);
         });
 
-    if (countMoved) { emit countChanged(); }
+    if (countMoved) {
+        sawNonLatencyChange = true;
+        emit countChanged();
+    }
+    if (sawNonLatencyChange) { emit nonLatencyChanged(); }
+    if (sawLatencyChange) { emit latencyChanged(); }
 }
 
 } // namespace dish::qml

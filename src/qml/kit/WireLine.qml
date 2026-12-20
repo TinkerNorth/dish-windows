@@ -5,9 +5,10 @@
 // `transmitting` keeps the dashes and crawls them toward the host, because the
 // wire must NOT read live until the bind has actually succeeded.
 //
-// The dash is a Canvas (Qt 6.7 has no dashed-line primitive) and takes its
-// colour through Qt.rgba(). NEVER String(Theme.outline): a QColor stringifies
-// to #AARRGGBB and Canvas 2D parses that as #RRGGBBAA.
+// GPU-accelerated pure Qt Quick scene-graph dashes (zero software Canvas paints)
+// with all animations gated on visibility, window presence, and reducedMotion.
+
+pragma ComponentBehavior: Bound
 
 import QtQuick
 import Dish.Chrome
@@ -20,17 +21,58 @@ Item {
     property bool showGlyph: true
     property bool transmitting: false
 
-    // Distance (px) into the 8px dash pattern, read by the Canvas as a NEGATIVE
-    // lineDashOffset so the pattern walks toward the host. Declared WITHOUT an
-    // initialiser: that would be a binding, and a binding plus the
-    // NumberAnimation value source below is a duplicate-property-binding error.
-    property real dashPhase
-
     readonly property color lineColor: (wire.live || wire.transmitting) ? Theme.primary
                                                                         : Theme.outline
+    readonly property bool animating: wire.transmitting && !wire.live && wire.visible
+                                      && Tokens.windowVisible && !Tokens.reducedMotion
 
     implicitWidth: 60
     implicitHeight: stack.implicitHeight
+
+    component WireSegment: Item {
+        id: seg
+
+        height: 2
+        clip: true
+
+        Rectangle {
+            visible: wire.live
+            anchors.fill: parent
+            color: wire.lineColor
+        }
+
+        Row {
+            id: dashRow
+            visible: !wire.live && seg.width > 0
+            height: parent.height
+            spacing: 4
+            x: -8
+
+            Repeater {
+                model: !wire.live && seg.width > 0 ? Math.ceil(seg.width / 8) + 2 : 0
+                delegate: Rectangle {
+                    width: 4
+                    height: 2
+                    color: wire.lineColor
+                }
+            }
+
+            XAnimator {
+                id: dashAnim
+                target: dashRow
+                running: wire.animating && seg.width > 0
+                loops: Animation.Infinite
+                from: -8
+                to: 0
+                duration: Tokens.durBusy
+                // Park on a phase boundary so a stopped wire never freezes mid-crawl.
+                onRunningChanged: {
+                    if (!dashAnim.running)
+                        dashRow.x = -8;
+                }
+            }
+        }
+    }
 
     Column {
         id: stack
@@ -56,40 +98,21 @@ Item {
             width: parent.width
             height: wire.showGlyph ? Tokens.glyphMd : 2
 
-            Canvas {
-                id: dashCanvas
-                anchors.fill: parent
+            readonly property real gap: wire.showGlyph ? Tokens.glyphMd / 2 + Tokens.s4 : 0
+            readonly property real leftWidth: Math.max(0, line.width / 2 - line.gap)
+            readonly property real rightX: Math.min(line.width, line.width / 2 + line.gap)
+            readonly property real rightWidth: Math.max(0, line.width - line.rightX)
 
-                onPaint: {
-                    const ctx = getContext("2d");
-                    ctx.reset();
-                    const c = wire.lineColor;
-                    ctx.strokeStyle = Qt.rgba(c.r, c.g, c.b, c.a);
-                    ctx.lineWidth = 2;
-                    if (!wire.live)
-                        ctx.setLineDash([4, 4]);
-                    ctx.lineDashOffset = -wire.dashPhase;
-                    const y = height / 2;
-                    const gap = wire.showGlyph ? Tokens.glyphMd / 2 + Tokens.s4 : 0;
-                    ctx.beginPath();
-                    ctx.moveTo(0, y);
-                    ctx.lineTo(Math.max(0, width / 2 - gap), y);
-                    ctx.moveTo(Math.min(width, width / 2 + gap), y);
-                    ctx.lineTo(width, y);
-                    ctx.stroke();
-                }
+            WireSegment {
+                x: 0
+                y: (line.height - height) / 2
+                width: line.leftWidth
+            }
 
-                Connections {
-                    target: Theme
-                    function onPaletteChanged() { dashCanvas.requestPaint(); }
-                }
-                Connections {
-                    target: wire
-                    function onLiveChanged() { dashCanvas.requestPaint(); }
-                    function onTransmittingChanged() { dashCanvas.requestPaint(); }
-                    function onShowGlyphChanged() { dashCanvas.requestPaint(); }
-                    function onDashPhaseChanged() { dashCanvas.requestPaint(); }
-                }
+            WireSegment {
+                x: line.rightX
+                y: (line.height - height) / 2
+                width: line.rightWidth
             }
 
             BrandGlyph {
@@ -104,8 +127,7 @@ Item {
                 // pulse over the BASE asset, never a `*-animated` file (those
                 // ship no <animate> and Qt runs no SMIL).
                 SequentialAnimation on opacity {
-                    running: wire.transmitting && !wire.live && wire.visible
-                             && !Tokens.reducedMotion
+                    running: wire.animating
                     loops: Animation.Infinite
                     alwaysRunToEnd: true
                     NumberAnimation { to: 0.45; duration: Tokens.durBusy / 2 }
@@ -113,19 +135,5 @@ Item {
                 }
             }
         }
-    }
-
-    NumberAnimation on dashPhase {
-        running: wire.transmitting && !wire.live && wire.visible && !Tokens.reducedMotion
-        loops: Animation.Infinite
-        from: 0
-        to: 8
-        duration: Tokens.durBusy
-    }
-
-    onTransmittingChanged: {
-        // Park on a phase boundary so a stopped wire never freezes mid-crawl.
-        if (!wire.transmitting)
-            wire.dashPhase = 0;
     }
 }

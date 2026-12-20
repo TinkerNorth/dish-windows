@@ -34,17 +34,24 @@ Image {
 
     // An empty glyph must not attempt a load — "qrc:/brand/.svg" warns on
     // every create.
-    // Pre-tinted SVGs are rasterized once and cached via BrandGlyphImageProvider
-    // so scrolling pays zero per-glyph GPU offscreen FBO passes.
+    // Pre-tinted and untinted SVGs are rasterized asynchronously on Qt's image
+    // loader pool and cached via BrandGlyphImageProvider so scrolling and tab
+    // switches pay zero GUI-thread SVG stalls or per-glyph GPU FBO passes.
     source: root.asset.length === 0 ? ""
           : root.recolour ? ("image://brand/" + root.asset + "/" + root.tintToken)
-          : ("qrc:/brand/" + root.asset + ".svg")
-    // Request the exact target device px so the SVG rasterises crisp.
-    sourceSize.width: Math.max(1, Math.ceil(Math.max(root.width, root.implicitWidth)
+          : ("image://brand/" + root.asset)
+    // Request the exact target device px so the SVG rasterises crisp. Never
+    // read root.implicitWidth/implicitHeight here: on HiDPI displays Image
+    // derives implicitWidth from sourceSize, which would otherwise feed back
+    // exponentially on every async load.
+    readonly property real targetLogicalWidth: root.width > 0 ? root.width : Tokens.glyphSm
+    readonly property real targetLogicalHeight: root.height > 0 ? root.height : Tokens.glyphSm
+    sourceSize.width: Math.max(1, Math.ceil(root.targetLogicalWidth
                                             * Math.max(1.0, Screen.devicePixelRatio)))
-    sourceSize.height: Math.max(1, Math.ceil(Math.max(root.height, root.implicitHeight)
+    sourceSize.height: Math.max(1, Math.ceil(root.targetLogicalHeight
                                              * Math.max(1.0, Screen.devicePixelRatio)))
     fillMode: Image.PreserveAspectFit
+    asynchronous: true
     smooth: true
     cache: true
 

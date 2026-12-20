@@ -16,10 +16,14 @@
 #include "UI/common/ExternalLink.h"
 #include "source/system/SingleInstanceGuard.h"
 
+#include <QByteArray>
 #include <QEvent>
+#include <QFile>
 #include <QGuiApplication>
+#include <QHash>
 #include <QImage>
 #include <QPainter>
+#include <QPen>
 #include <QQmlApplicationEngine>
 #include <QQmlExtensionPlugin>
 #include <QQuickImageProvider>
@@ -34,7 +38,9 @@
 #endif
 #include <qqml.h>
 
+#include <algorithm>
 #include <memory>
+#include <mutex>
 
 Q_IMPORT_QML_PLUGIN(DishKitFacePlugin)
 
@@ -44,7 +50,9 @@ namespace {
 
 class BrandGlyphImageProvider final : public QQuickImageProvider {
   public:
-    BrandGlyphImageProvider() : QQuickImageProvider(QQuickImageProvider::Image) {}
+    BrandGlyphImageProvider()
+        : QQuickImageProvider(QQuickImageProvider::Image,
+                              QQmlImageProviderBase::ForceAsynchronousImageLoading) {}
 
     QImage requestImage(const QString& id, QSize* size, const QSize& requestedSize) override {
         const qsizetype slash = id.indexOf(QLatin1Char('/'));
@@ -53,30 +61,164 @@ class BrandGlyphImageProvider final : public QQuickImageProvider {
         static const QRegularExpression kSafeAsset(QStringLiteral("^[a-z0-9-]+$"));
         if (!kSafeAsset.match(asset).hasMatch()) { return {}; }
 
-        QSvgRenderer renderer(QStringLiteral(":/brand/") + asset + QStringLiteral(".svg"));
-        if (!renderer.isValid()) { return {}; }
+        const QSize clampedReq =
+            requestedSize.isValid() && !requestedSize.isEmpty()
+                ? QSize(std::clamp(requestedSize.width(), 1, kMaxGlyphExtentPx),
+                        std::clamp(requestedSize.height(), 1, kMaxGlyphExtentPx))
+                : QSize();
+        const QString cacheKey = QStringLiteral("%1@%2x%3")
+                                     .arg(id)
+                                     .arg(clampedReq.isValid() ? clampedReq.width() : 0)
+                                     .arg(clampedReq.isValid() ? clampedReq.height() : 0);
+        {
+            const std::lock_guard<std::mutex> lock(cacheMtx_);
+            if (const auto it = imageCache_.constFind(cacheKey); it != imageCache_.constEnd()) {
+                if (size != nullptr) { *size = it.value().size(); }
+                return it.value();
+            }
+        }
 
-        QSize target = requestedSize.isValid() && !requestedSize.isEmpty() ? requestedSize
-                                                                           : renderer.defaultSize();
-        if (target.isEmpty()) { target = QSize(32, 32); }
+        std::shared_ptr<CachedSvg> svgEntry;
+        {
+            const std::lock_guard<std::mutex> lock(cacheMtx_);
+            if (const auto it = svgCache_.constFind(asset); it != svgCache_.constEnd()) {
+                svgEntry = it.value();
+            }
+        }
+        if (!svgEntry) {
+            QFile file(QStringLiteral(":/brand/") + asset + QStringLiteral(".svg"));
+            if (!file.open(QIODevice::ReadOnly)) { return {}; }
+            const QByteArray svgBytes = file.readAll();
+            if (svgBytes.isEmpty()) { return {}; }
+            auto parsed = std::make_shared<CachedSvg>();
+            parsed->renderer = std::make_unique<QSvgRenderer>(svgBytes);
+            if (!parsed->renderer->isValid()) { return {}; }
+
+            const std::lock_guard<std::mutex> lock(cacheMtx_);
+            if (const auto it = svgCache_.constFind(asset); it != svgCache_.constEnd()) {
+                svgEntry = it.value();
+            } else {
+                svgCache_.insert(asset, parsed);
+                svgEntry = std::move(parsed);
+            }
+        }
+
+        // Rasterize outside cacheMtx_ on Qt's image-loader worker thread using the cached parsed
+        // QSvgRenderer (serialized per-asset via renderMtx). The GUI thread never stalls on SVG
+        // parsing or rasterization.
+        QSize target;
+        QImage img;
+        {
+            const std::lock_guard<std::mutex> renderLock(svgEntry->renderMtx);
+            target = clampedReq.isValid() ? clampedReq : svgEntry->renderer->defaultSize();
+            if (target.isEmpty()) {
+                target = QSize(32, 32);
+            } else {
+                target = QSize(std::clamp(target.width(), 1, kMaxGlyphExtentPx),
+                               std::clamp(target.height(), 1, kMaxGlyphExtentPx));
+            }
+            img = QImage(target, QImage::Format_ARGB32_Premultiplied);
+            img.fill(Qt::transparent);
+            QPainter painter(&img);
+            painter.setRenderHint(QPainter::Antialiasing, true);
+            painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+            svgEntry->renderer->render(&painter, QRectF(QPointF(0.0, 0.0), QSizeF(target)));
+            if (!hex.isEmpty()) {
+                const QColor tint(QStringLiteral("#") + hex);
+                if (tint.isValid()) {
+                    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+                    painter.fillRect(img.rect(), tint);
+                }
+            }
+            painter.end();
+        }
         if (size != nullptr) { *size = target; }
 
-        QImage img(target, QImage::Format_ARGB32_Premultiplied);
+        {
+            const std::lock_guard<std::mutex> lock(cacheMtx_);
+            if (imageCache_.size() >= kMaxCachedImages) { imageCache_.clear(); }
+            imageCache_.insert(cacheKey, img);
+        }
+        return img;
+    }
+
+  private:
+    struct CachedSvg {
+        std::mutex renderMtx;
+        std::unique_ptr<QSvgRenderer> renderer;
+    };
+
+    static constexpr int kMaxGlyphExtentPx = 512;
+    static constexpr qsizetype kMaxCachedImages = 256;
+    std::mutex cacheMtx_;
+    QHash<QString, std::shared_ptr<CachedSvg>> svgCache_;
+    QHash<QString, QImage> imageCache_;
+};
+
+// Lightweight async vector-stroke provider for rounded dashed borders (ActionCard, WizardBanner) so
+// QML cards never allocate per-item software Canvas 2D contexts or JS FBOs.
+class UiVectorImageProvider final : public QQuickImageProvider {
+  public:
+    UiVectorImageProvider()
+        : QQuickImageProvider(QQuickImageProvider::Image,
+                              QQmlImageProviderBase::ForceAsynchronousImageLoading) {}
+
+    QImage requestImage(const QString& id, QSize* size, const QSize& requestedSize) override {
+        const QStringList parts = id.split(QLatin1Char('/'));
+        if (parts.size() != 4 || parts[0] != QLatin1String("dashed-rect")) { return {}; }
+
+        bool radiusOk = false;
+        bool dprOk = false;
+        const double radius = std::clamp(parts[1].toDouble(&radiusOk), 0.0, 64.0);
+        const int dpr100 = std::clamp(parts[2].toInt(&dprOk), 50, 400);
+        const QColor color(QStringLiteral("#") + parts[3]);
+        if (!radiusOk || !dprOk || !color.isValid()) { return {}; }
+
+        if (!requestedSize.isValid() || requestedSize.width() < 2 || requestedSize.height() < 2) {
+            return {};
+        }
+        const QSize clamped(std::min(requestedSize.width(), 4096),
+                            std::min(requestedSize.height(), 4096));
+        const QString cacheKey =
+            QStringLiteral("%1@%2x%3").arg(id).arg(clamped.width()).arg(clamped.height());
+        {
+            const std::lock_guard<std::mutex> lock(cacheMtx_);
+            if (const auto it = imageCache_.constFind(cacheKey); it != imageCache_.constEnd()) {
+                if (size != nullptr) { *size = it.value().size(); }
+                return it.value();
+            }
+        }
+
+        const double dpr = static_cast<double>(dpr100) / 100.0;
+        const double logicalW = static_cast<double>(clamped.width()) / dpr;
+        const double logicalH = static_cast<double>(clamped.height()) / dpr;
+        if (logicalW < 2.0 || logicalH < 2.0) { return {}; }
+
+        QImage img(clamped, QImage::Format_ARGB32_Premultiplied);
         img.fill(Qt::transparent);
         QPainter painter(&img);
         painter.setRenderHint(QPainter::Antialiasing, true);
-        painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
-        renderer.render(&painter, QRectF(QPointF(0.0, 0.0), QSizeF(target)));
-        if (!hex.isEmpty()) {
-            const QColor tint(QStringLiteral("#") + hex);
-            if (tint.isValid()) {
-                painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
-                painter.fillRect(img.rect(), tint);
-            }
-        }
+        painter.scale(dpr, dpr);
+        QPen pen(color, 1.0, Qt::CustomDashLine, Qt::FlatCap, Qt::RoundJoin);
+        pen.setDashPattern({3.0, 3.0});
+        painter.setPen(pen);
+        painter.setBrush(Qt::NoBrush);
+        painter.drawRoundedRect(QRectF(0.5, 0.5, logicalW - 1.0, logicalH - 1.0), radius, radius);
         painter.end();
+
+        if (size != nullptr) { *size = clamped; }
+        {
+            const std::lock_guard<std::mutex> lock(cacheMtx_);
+            if (imageCache_.size() >= kMaxCachedImages) { imageCache_.clear(); }
+            imageCache_.insert(cacheKey, img);
+        }
         return img;
     }
+
+  private:
+    static constexpr qsizetype kMaxCachedImages = 128;
+    std::mutex cacheMtx_;
+    QHash<QString, QImage> imageCache_;
 };
 
 void registerListModelTypes() {
@@ -243,6 +385,7 @@ int runQmlApp(dish::AppModel& model, const StartupOptions& options) {
 
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("brand"), new BrandGlyphImageProvider);
+    engine.addImageProvider(QStringLiteral("ui"), new UiVectorImageProvider);
     auto chromeHolder = std::make_shared<dish::chrome::FramelessWindowChrome*>(nullptr);
     wireWindowChrome(engine, bridges, model, chromeHolder);
     wireViewModelSinks(appVm, bridges, chromeHolder);

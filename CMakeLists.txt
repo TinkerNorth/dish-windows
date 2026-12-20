@@ -39,11 +39,15 @@ option(DISH_REQUIRE_TRANSLATIONS
 option(DISH_LOCK_STATS "Count tracked-lock use per lock and thread role" OFF)
 option(DISH_BUILD_BENCH "Build the input-path latency bench (tools/bench)" OFF)
 
-if(DISH_ENABLE_LTO AND CMAKE_BUILD_TYPE STREQUAL "Release")
+if(DISH_ENABLE_LTO AND (CMAKE_BUILD_TYPE STREQUAL "Release" OR CMAKE_CONFIGURATION_TYPES))
     include(CheckIPOSupported)
     check_ipo_supported(RESULT _ipo_supported OUTPUT _ipo_error)
     if(_ipo_supported)
-        set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
+        if(CMAKE_CONFIGURATION_TYPES)
+            set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+        else()
+            set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
+        endif()
     endif()
 endif()
 
@@ -342,6 +346,7 @@ set(DISH_CORE_SOURCES
     src/Input/TouchGate.h
     src/core/thread/GraceEpoch.h
     src/core/thread/MpscQueue.h
+    src/core/thread/MpscRing.h
     src/core/thread/WorkerWake.h
     src/core/input/OutputMailbox.h
     src/core/input/OutputCadence.h
@@ -456,6 +461,8 @@ set(DISH_CORE_SOURCES
     # XInput hides Xbox pads from raw HID, so this path serves DualSense/DS4/
     # 8BitDo and Xbox pads fall back to SDL/XInput.
     src/source/usb/UsbDeviceGateway.h
+    src/source/usb/UsbDeviceNotification.h
+    src/source/usb/UsbDeviceNotification.cpp
     src/source/usb/WinHidGateway.h
     src/source/usb/WinHidGateway.cpp
     # The pad's raw hardware through its hub (USBView's method): the topology and the request in
@@ -786,6 +793,22 @@ if(sentry_FOUND)
 endif()
 set_target_properties(Dish PROPERTIES OUTPUT_NAME dish)
 target_link_libraries(Dish PRIVATE dish_core Qt6::Gui Qt6::Svg dish_warnings dish_strict)
+# MSVC Release size & codegen optimizations: unconditional (independent of
+# Sentry) so every shipped or local Release binary strips unreferenced COMDATs
+# and folds identical functions/data across LTCG.
+if(MSVC)
+    target_compile_options(dish_core PRIVATE
+        $<$<CONFIG:Release>:/Gw>
+        $<$<CONFIG:Release>:/Gy>
+        $<$<CONFIG:Release>:/Zc:inline>)
+    target_compile_options(Dish PRIVATE
+        $<$<CONFIG:Release>:/Gw>
+        $<$<CONFIG:Release>:/Gy>
+        $<$<CONFIG:Release>:/Zc:inline>)
+    target_link_options(Dish PRIVATE
+        $<$<CONFIG:Release>:/OPT:REF>
+        $<$<CONFIG:Release>:/OPT:ICF>)
+endif()
 # Debug information for the symbol upload in release.yml. Embedded (/Z7) keeps
 # it in the objects, /DEBUG:FULL writes dish.pdb beside dish.exe, and neither
 # the install image nor the portable bundle picks a .pdb up, so nothing shipped
@@ -813,7 +836,7 @@ if(sentry_FOUND AND MSVC)
         endforeach()
     endforeach()
     set_target_properties(dish_core Dish PROPERTIES MSVC_DEBUG_INFORMATION_FORMAT Embedded)
-    target_link_options(Dish PRIVATE /DEBUG:FULL /OPT:REF /OPT:ICF)
+    target_link_options(Dish PRIVATE /DEBUG:FULL)
 endif()
 # CrashHandler.cpp: dbghelp writes the minidump and symbolizes the stack;
 # shell32 + ole32 resolve %LOCALAPPDATA%. The latter two are already in Qt's

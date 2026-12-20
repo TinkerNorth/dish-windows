@@ -25,6 +25,8 @@
 
 #include "core/moonlight/MoonlightControl.h"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -73,17 +75,25 @@ class MoonlightTouchDiffer {
         last_[1] = TouchFinger{};
     }
 
+    // Hot-path zero-allocation diff into a fixed 4-element buffer (at most 2 events per finger).
+    // Returns the number of transitions written.
+    std::size_t diffInto(const TouchFinger& finger0, const TouchFinger& finger1,
+                         std::array<TouchEvent, 4>& out) noexcept {
+        std::size_t count = 0;
+        diffFinger(last_[0], finger0, out, count);
+        diffFinger(last_[1], finger1, out, count);
+        last_[0] = finger0;
+        last_[1] = finger1;
+        return count;
+    }
+
     // The transitions between the remembered frame and this one, in slot order.
     // Empty when nothing changed, which is the common case: a pad streams its
     // touch block every report whether or not a finger moved.
     std::vector<TouchEvent> diff(const TouchFinger& finger0, const TouchFinger& finger1) {
-        std::vector<TouchEvent> out;
-        out.reserve(4);
-        diffFinger(last_[0], finger0, out);
-        diffFinger(last_[1], finger1, out);
-        last_[0] = finger0;
-        last_[1] = finger1;
-        return out;
+        std::array<TouchEvent, 4> buf{};
+        const std::size_t count = diffInto(finger0, finger1, buf);
+        return {buf.begin(), buf.begin() + static_cast<std::ptrdiff_t>(count)};
     }
 
   private:
@@ -92,19 +102,19 @@ class MoonlightTouchDiffer {
     // pointer's identity into a contact that is not it. Closing the old one
     // first is what keeps the host's pointer set from leaking.
     static void diffFinger(const TouchFinger& prev, const TouchFinger& cur,
-                           std::vector<TouchEvent>& out) {
+                           std::array<TouchEvent, 4>& out, std::size_t& count) noexcept {
         if (!prev.active && cur.active) {
-            out.push_back(TouchEvent{kTouchEventDown, cur.id, cur.x, cur.y, kTouchPressureDown});
+            out[count++] = TouchEvent{kTouchEventDown, cur.id, cur.x, cur.y, kTouchPressureDown};
             return;
         }
         if (prev.active && !cur.active) {
-            out.push_back(TouchEvent{kTouchEventUp, prev.id, prev.x, prev.y, kTouchPressureUp});
+            out[count++] = TouchEvent{kTouchEventUp, prev.id, prev.x, prev.y, kTouchPressureUp};
             return;
         }
         if (!prev.active && !cur.active) { return; }
         if (prev.id != cur.id) {
-            out.push_back(TouchEvent{kTouchEventUp, prev.id, prev.x, prev.y, kTouchPressureUp});
-            out.push_back(TouchEvent{kTouchEventDown, cur.id, cur.x, cur.y, kTouchPressureDown});
+            out[count++] = TouchEvent{kTouchEventUp, prev.id, prev.x, prev.y, kTouchPressureUp};
+            out[count++] = TouchEvent{kTouchEventDown, cur.id, cur.x, cur.y, kTouchPressureDown};
             return;
         }
         // Position-only: a MOVE for the same pointer. Deliberately exact
@@ -112,7 +122,7 @@ class MoonlightTouchDiffer {
         // hardware counts, so "unchanged" is exact, and a threshold here would
         // silently swallow slow drags.
         if (prev.x != cur.x || prev.y != cur.y) {
-            out.push_back(TouchEvent{kTouchEventMove, cur.id, cur.x, cur.y, kTouchPressureDown});
+            out[count++] = TouchEvent{kTouchEventMove, cur.id, cur.x, cur.y, kTouchPressureDown};
         }
     }
 

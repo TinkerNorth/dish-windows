@@ -10,11 +10,14 @@
 #include <optional>
 
 using namespace std::chrono_literals;
+using dish::input::pump::cadenceFor;
 using dish::input::pump::Clock;
 using dish::input::pump::kDefaultPeriod;
+using dish::input::pump::kIdlePollInterval;
 using dish::input::pump::kMaxPeriod;
 using dish::input::pump::kMinPeriod;
 using dish::input::pump::policyFromSettings;
+using dish::input::pump::PumpCadence;
 using dish::input::pump::PumpPolicy;
 using dish::input::pump::Schedule;
 using dish::input::pump::WaitStrategy;
@@ -90,4 +93,16 @@ TEST_CASE("a clock reading before the anchor still advances by one", "[pump-paci
     Schedule schedule(kAnchor, 500us);
     schedule.advance(kAnchor - 1ms);
     CHECK(schedule.index() == 1);
+}
+
+TEST_CASE("high-rate pump cadence engages only when non-suppressed pads are actively routed or "
+          "inspected",
+          "[pump-pacing][idle-power]") {
+    CHECK(kIdlePollInterval >= 50ms);
+    CHECK(cadenceFor(0, false) == PumpCadence::Idle);
+    CHECK(cadenceFor(0, true) == PumpCadence::Idle);
+    CHECK(cadenceFor(1, false) == PumpCadence::Idle);
+    CHECK(cadenceFor(4, false) == PumpCadence::Idle);
+    CHECK(cadenceFor(1, true) == PumpCadence::HighRate);
+    CHECK(cadenceFor(2, true) == PumpCadence::HighRate);
 }

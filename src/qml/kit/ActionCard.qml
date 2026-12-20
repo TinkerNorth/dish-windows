@@ -7,6 +7,7 @@
 
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Window
 import Dish.Chrome
 import Dish.Kit.Face as Face
 
@@ -17,6 +18,17 @@ AbstractButton {
     property string subtitle: ""
     property bool showPlus: false
     property bool placeholder: false
+
+    readonly property color borderColor: card.placeholder ? Theme.outline
+                                       : card.enabled ? Theme.primary : Theme.disabledFg
+
+    function colorHex(c) {
+        function b(v) {
+            const n = Math.max(0, Math.min(255, Math.round(v * 255)));
+            return (n < 16 ? "0" : "") + n.toString(16);
+        }
+        return b(c.a) + b(c.r) + b(c.g) + b(c.b);
+    }
 
     focusPolicy: card.placeholder ? Qt.NoFocus : Qt.StrongFocus
     hoverEnabled: !card.placeholder
@@ -54,6 +66,8 @@ AbstractButton {
                  : card.down ? Theme.accentWash24
                  : card.hovered ? Theme.primaryPress
                  : Theme.primaryFill
+            border.width: card.visualFocus ? 1 : 0
+            border.color: card.borderColor
 
             Behavior on color {
                 enabled: !Tokens.reducedMotion
@@ -61,34 +75,21 @@ AbstractButton {
             }
         }
 
-        // Canvas because Qt 6.7 Shapes has no rounded dashed rect primitive.
-        Canvas {
-            id: borderCanvas
+        Image {
+            id: dashedBorder
             anchors.fill: parent
-            onPaint: {
-                var ctx = getContext("2d");
-                ctx.reset();
-                var c = card.placeholder ? Theme.outline
-                      : card.enabled ? Theme.primary : Theme.disabledFg;
-                ctx.strokeStyle = Qt.rgba(c.r, c.g, c.b, c.a);
-                ctx.lineWidth = 1;
-                if (!card.visualFocus)
-                    ctx.setLineDash([3, 3]);
-                ctx.beginPath();
-                ctx.roundedRect(0.5, 0.5, width - 1, height - 1,
-                                Tokens.radiusCard, Tokens.radiusCard);
-                ctx.stroke();
-            }
-            Connections {
-                target: Theme
-                function onPaletteChanged() { borderCanvas.requestPaint(); }
-            }
-            Connections {
-                target: card
-                function onVisualFocusChanged() { borderCanvas.requestPaint(); }
-                function onPlaceholderChanged() { borderCanvas.requestPaint(); }
-                function onEnabledChanged() { borderCanvas.requestPaint(); }
-            }
+            visible: !card.visualFocus
+            asynchronous: true
+            smooth: false
+            readonly property real dpr: Math.max(1.0, Screen.devicePixelRatio)
+            readonly property int physW: Math.round(dashedBorder.width * dashedBorder.dpr)
+            readonly property int physH: Math.round(dashedBorder.height * dashedBorder.dpr)
+            sourceSize.width: Math.max(2, dashedBorder.physW)
+            sourceSize.height: Math.max(2, dashedBorder.physH)
+            source: dashedBorder.visible && dashedBorder.physW >= 2 && dashedBorder.physH >= 2
+                    ? "image://ui/dashed-rect/" + Tokens.radiusCard + "/"
+                      + Math.round(dashedBorder.dpr * 100) + "/" + card.colorHex(card.borderColor)
+                    : ""
         }
     }
 

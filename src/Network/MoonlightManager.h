@@ -20,7 +20,7 @@
 #include "core/moonlight/MoonlightSessionUi.h"
 #include "core/moonlight/MoonlightTelemetry.h"
 #include "core/moonlight/MoonlightTouchDiffer.h"
-#include "core/thread/TrackedMutex.h"
+#include "core/thread/GraceEpoch.h"
 
 #include <QHash>
 #include <QList>
@@ -29,14 +29,15 @@
 #include <QStringList>
 
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 class QSettings;
 
@@ -46,7 +47,40 @@ class MoonlightHostRepository;
 
 namespace dish::net {
 
+class MoonlightControlChannel;
 class MoonlightSession;
+
+// Lock-free per-pad hot route shared between MoonlightManager (GUI mutations) and SlotRouter
+// (SdlInput / UsbReader hot reads). Holds shared_ptrs to the control channel, motion gate, and
+// streaming flag so hot threads never dereference MoonlightSession* and take zero locks or heap
+// allocations.
+struct MoonlightHotRoute {
+    std::shared_ptr<MoonlightControlChannel> control;
+    std::shared_ptr<moonlight::MoonlightMotionGate> motionGate;
+    std::shared_ptr<std::atomic<bool>> streaming;
+    std::uint8_t controllerNumber = 0;
+
+    std::atomic<std::uint16_t> activeGamepadMask{0};
+    std::atomic<bool> userMotionOn{true};
+    std::atomic<bool> touchReaches{true};
+    std::atomic<bool> active{true};
+    std::atomic<std::uint64_t> touchResetEpoch{0};
+
+    // Single-writer hot-thread state (owned by the slot's single SdlInput or UsbReader thread).
+    std::uint64_t seenTouchResetEpoch = 0;
+    moonlight::MoonlightTouchDiffer touchDiffer;
+    bool clickHeld = false;
+    moonlight::ControllerState lastFrame;
+
+    void forwardReport(std::uint16_t buttons, std::uint8_t lt, std::uint8_t rt, std::int16_t lx,
+                       std::int16_t ly, std::int16_t rx, std::int16_t ry) noexcept;
+    void forwardMotion(std::int16_t gyroX, std::int16_t gyroY, std::int16_t gyroZ,
+                       std::int16_t accelX, std::int16_t accelY, std::int16_t accelZ) noexcept;
+    void forwardBattery(std::uint8_t level, std::uint8_t satelliteStatus) noexcept;
+    void forwardTouch(bool finger0Active, std::uint8_t finger0Id, std::int16_t finger0X,
+                      std::int16_t finger0Y, bool finger1Active, std::uint8_t finger1Id,
+                      std::int16_t finger1X, std::int16_t finger1Y, bool buttonPressed) noexcept;
+};
 
 // The flat row the host-list UI renders: identity crossed with live phase, as
 // tokens the QML localizes (never sentences), matching the Satellite path's
@@ -282,6 +316,29 @@ class MoonlightManager : public QObject {
     // True while at least one slot is bound to a Moonlight host.
     bool hasBoundSlots() const { return anyBound_.load(std::memory_order_relaxed); }
 
+    // GUI thread: lock-free hot route handle for SlotRouter's RCU RouteTable.
+    std::shared_ptr<MoonlightHotRoute> hotRouteFor(const QString& slotId) const;
+
+    // GUI thread: snapshot of active (hostId, controllerNumber, slotId) bindings so SlotRouter can
+    // route inbound Moonlight rumble/LED directly on MoonlightRx with zero GUI-thread hop.
+    struct ActiveBinding {
+        std::string hostId;
+        int controllerNumber = 0;
+        QString slotId;
+    };
+    std::vector<ActiveBinding> activeBindings() const;
+
+    static constexpr std::size_t kMaxFeedbackParticipants = 32;
+    using DirectRumbleHandler =
+        std::function<void(std::size_t participant, const std::string& hostId, int controllerNumber,
+                           std::uint16_t strong, std::uint16_t weak)>;
+    using DirectRgbLedHandler =
+        std::function<void(std::size_t participant, const std::string& hostId, int controllerNumber,
+                           std::uint8_t r, std::uint8_t g, std::uint8_t b)>;
+    // GUI thread: installs direct MoonlightRx feedback handlers (SlotRouter).
+    void setDirectRumbleHandler(DirectRumbleHandler handler);
+    void setDirectRgbLedHandler(DirectRgbLedHandler handler);
+
     // The pad's Motion switch: whether the user lets a slot's motion reach its host. Asked on the
     // main thread when the slot is bound and again by refreshMotionSwitches, and kept with the
     // slot's route, so the input thread never reads the store behind it. The arrival still
@@ -302,6 +359,7 @@ class MoonlightManager : public QObject {
 
   signals:
     void hostsChanged();
+    void routesChanged();
     void scanningChanged();
     void pairingFinished(const QString& id, bool ok);
     void sessionPhaseChanged(const QString& id);
@@ -332,6 +390,7 @@ class MoonlightManager : public QObject {
     // The client identity, loaded or created on first use; nullptr when neither worked.
     const moonlight::Identity* ensureIdentity();
     void wireSession(const QString& id, MoonlightSession* session);
+    void installDirectHandlersOn(const QString& id, MoonlightSession* session);
     void onSessionPhaseChanged(const QString& id, MoonlightSession* session);
     void onSessionPairingFinished(const QString& id, bool ok);
     void recordAppListProbe(const QString& id, const QStringList& ids, bool ok, bool unauthorized);
@@ -384,31 +443,25 @@ class MoonlightManager : public QObject {
     // Main thread. Keeps whether the slot's touches reach its host with its route.
     void keepTouchReach(const QString& slotId, bool touchReaches);
 
-    // Resolves a slot to its live session + controller number under routeMtx_.
+    // GUI-thread-only route bookkeeping; hot reads use publishedRoutes_ (or SlotRouter's table).
     struct Route {
         MoonlightSession* session = nullptr;
         std::uint8_t controllerNumber = 0;
         QString hostId;
-        bool userMotionOn = true;
-        bool touchReaches = true;
-        // Per bound pad: the last touch frame, so the event stream is the
-        // difference between frames. Dies with the route, which is exactly when
-        // the host forgets the pad's contacts too.
-        moonlight::MoonlightTouchDiffer touchDiffer;
-        // The touchpad click, which rides every pad frame as BTN_TOUCHPAD while
-        // held, and the last frame the pad sent (at rest before it has sent one),
-        // which a click edge replays with the bit flipped.
-        bool clickHeld = false;
-        moonlight::ControllerState lastFrame;
+        std::shared_ptr<MoonlightHotRoute> hot;
     };
 
-    // routeMtx_ held. The active-pad mask the host holds for the route's host,
-    // or this pad alone before the host's set is known.
-    std::uint16_t activeMaskLocked(const Route& route) const;
-    // routeMtx_ held. The frame a click edge replays, with BTN_TOUCHPAD flipped;
-    // nothing when the click did not change, or when the pad's touches do not
-    // reach the host, where the click does not either.
-    std::optional<moonlight::ControllerState> clickEdgeLocked(Route& route, bool buttonPressed);
+    struct PublishedRouteEntry {
+        std::string slotId;
+        std::shared_ptr<MoonlightHotRoute> hot;
+    };
+    struct PublishedRoutes {
+        std::vector<PublishedRouteEntry> entries;
+    };
+
+    void publishHotRoutes();
+    void syncActiveMasksForHost(const QString& hostId);
+    std::shared_ptr<MoonlightHotRoute> lookupHotRouteLockFree(const std::string& slotId) const;
 
     // Per host: what the last probe and the last /applist answered, so the
     // session section renders from what we asked rather than from a guess.
@@ -455,16 +508,22 @@ class MoonlightManager : public QObject {
     HostResolveFn customResolveHost_;
     PlainServerInfoProbeFn customServerInfoProbe_;
 
-    // The routing table is written on the main thread and read on the SDL input
-    // thread, so it has its own mutex, held only for the lookup. anyBound_ keeps
-    // the uncontended no-Moonlight case off the lock entirely.
-    mutable thread::TrackedMutex routeMtx_{"moonlight.routes"};
+    // GUI-thread-only authoritative map of active Moonlight routes. Hot threads never lock this;
+    // SlotRouter reads InputRoute::moonlight directly and standalone callers read publishedTable_
+    // inside routesGrace_.
     std::map<std::string, Route> routes_;
+    std::unique_ptr<const PublishedRoutes> publishedOwned_;
+    std::atomic<const PublishedRoutes*> publishedTable_{nullptr};
+    mutable thread::GraceEpoch<64> routesGrace_;
+    mutable std::atomic<std::uint64_t> readerParticipants_{0};
     // Per host: which controller numbers are in use and the active mask.
     QHash<QString, moonlight::PadSlots> padSlots_;
     std::atomic<bool> anyBound_{false};
     MotionSwitch motionSwitch_;
     TouchpadPick touchpadPick_;
+    DirectRumbleHandler directRumbleHandler_;
+    DirectRgbLedHandler directRgbLedHandler_;
+    QHash<QString, std::size_t> feedbackParticipants_;
 };
 
 } // namespace dish::net

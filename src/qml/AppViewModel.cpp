@@ -80,6 +80,7 @@
 #include <QUrl>
 #include <QVariantMap>
 #include <QWindow>
+#include <QtConcurrent/QtConcurrent>
 
 #include <array>
 #include <chrono>
@@ -433,6 +434,8 @@ void fetchSnapshotThrough(dish::AppModel* model, const QString& connectionKey, i
 AppViewModel::AppViewModel(dish::AppModel* model, QObject* parent)
     : QObject(parent), model_(model), slotModel_(this), connectionModel_(this) {
     QObject::connect(model_, &dish::AppModel::stateChanged, this, &AppViewModel::onStateChanged);
+    QObject::connect(model_, &dish::AppModel::slotRatesChanged, this,
+                     &AppViewModel::onSlotRatesChanged);
     QObject::connect(model_, &dish::AppModel::errorMessage, this, &AppViewModel::errorMessage);
     QObject::connect(model_->connections(), &composer::ConnectionCoordinator::connectionsChanged,
                      this, &AppViewModel::onConnectionsChanged);
@@ -593,9 +596,10 @@ AppViewModel::AppViewModel(dish::AppModel* model, QObject* parent)
     applyTickTimer_->setInterval(kApplyTickMs);
     QObject::connect(applyTickTimer_, &QTimer::timeout, this, &AppViewModel::onApplyTick);
 
-    const auto radio = source::probeBluetoothRadio();
-    bluetoothPresent_ = radio.present;
-    bluetoothEnabled_ = radio.enabled;
+    bluetoothProbeWatcher_ = new QFutureWatcher<std::pair<bool, bool>>(this);
+    QObject::connect(bluetoothProbeWatcher_, &QFutureWatcherBase::finished, this,
+                     &AppViewModel::onBluetoothProbeFinished);
+    refreshBluetoothState();
 
     telemetryTimer_ = new QTimer(this);
     telemetryTimer_->setInterval(1'000);
@@ -633,6 +637,14 @@ AppViewModel::AppViewModel(dish::AppModel* model, QObject* parent)
 
     onStateChanged();
     onConnectionsChanged();
+}
+
+AppViewModel::~AppViewModel() {
+    if (bluetoothProbeWatcher_ != nullptr) {
+        QObject::disconnect(bluetoothProbeWatcher_, nullptr, this, nullptr);
+        if (bluetoothProbeWatcher_->isRunning()) { bluetoothProbeWatcher_->waitForFinished(); }
+    }
+    if (!inspectedSlotId_.isEmpty()) { model_->setInputInspectionActive(false); }
 }
 
 // What the header strip reads off the connection list: how many are live, how many exist, and the
@@ -735,15 +747,28 @@ void AppViewModel::onStateChanged() {
     if (tally.live > lastOnlineCount_) { emit pairingSucceeded(); }
     lastOnlineCount_ = tally.live;
 
-    // A device attach or detach also moves the slot list, so the deadzone rows may have changed
-    // with it.
-    emit deadzonesChanged();
+    // A device attach or detach also moves the slot list, so check whether
+    // deadzone rows actually changed before notifying DeadzoneSettingsPage.
+    emitDeadzonesIfChanged();
 
     // And a pad that has just appeared may already carry a standing Moonlight binding, which is
     // what starts its session.
     reattachMoonlightBindings();
 
     emit stateChanged();
+}
+
+void AppViewModel::onSlotRatesChanged() {
+    // 1 Hz live-rate patch only: updates SlotListModel roles in-place with zero
+    // coarse stateChanged() or deadzonesChanged() fan-out.
+    slotModel_.setState(model_->state().slotList);
+}
+
+void AppViewModel::emitDeadzonesIfChanged() {
+    const QVariantList next = deadzoneDevices();
+    if (next == lastDeadzoneDevices_) { return; }
+    lastDeadzoneDevices_ = next;
+    emit deadzonesChanged();
 }
 
 void AppViewModel::onConnectionsChanged() {
@@ -1647,7 +1672,7 @@ QVariantMap AppViewModel::restoredWindowGeometry() const {
     const source::WindowGeometry saved = uiPrefs_.windowGeometry();
     std::vector<ui::ScreenWorkArea> screens;
     ui::ScreenWorkArea primary{};
-    if (QGuiApplication::instance() != nullptr) {
+    if (qobject_cast<QGuiApplication*>(QCoreApplication::instance()) != nullptr) {
         const auto qtScreens = QGuiApplication::screens();
         screens.reserve(static_cast<std::size_t>(qtScreens.size()));
         for (const QScreen* s : qtScreens) {
@@ -1809,7 +1834,7 @@ void AppViewModel::setDeadzones(const QString& deviceId, int stickFlat, int trig
     // re-tune the hot path without a re-attach.
     model_->deadzoneRepository()->setDeadzones(deviceId, dz);
     model_->applyDeadzones(deviceId, dz);
-    emit deadzonesChanged();
+    emitDeadzonesIfChanged();
 }
 
 void AppViewModel::setMotionEnabled(const QString& deviceId, bool enabled) {
@@ -1819,7 +1844,7 @@ void AppViewModel::setMotionEnabled(const QString& deviceId, bool enabled) {
     if (target != deviceId) {
         model_->motionEnabledStore()->setEnabled(deviceId.toStdString(), enabled);
     }
-    emit deadzonesChanged();
+    emitDeadzonesIfChanged();
 }
 
 // ── Configure-controls (raw-joystick remap) ──────────────────────────────────
@@ -1918,11 +1943,31 @@ void AppViewModel::onRawJoystickInput(const QString& deviceId, int kind, int ind
 // ── Bluetooth radio ─────────────────────────────────────────────────────────
 
 void AppViewModel::refreshBluetoothState() {
-    const auto radio = source::probeBluetoothRadio();
-    if (radio.present == bluetoothPresent_ && radio.enabled == bluetoothEnabled_) { return; }
-    bluetoothPresent_ = radio.present;
-    bluetoothEnabled_ = radio.enabled;
-    emit bluetoothChanged();
+    if (bluetoothProbeWatcher_ == nullptr) { return; }
+    if (bluetoothProbeInFlight_) {
+        bluetoothProbePending_ = true;
+        return;
+    }
+    bluetoothProbeInFlight_ = true;
+    bluetoothProbePending_ = false;
+    bluetoothProbeWatcher_->setFuture(QtConcurrent::run([] {
+        const auto radio = source::probeBluetoothRadio();
+        return std::pair<bool, bool>{radio.present, radio.enabled};
+    }));
+}
+
+void AppViewModel::onBluetoothProbeFinished() {
+    bluetoothProbeInFlight_ = false;
+    const auto [present, enabled] = bluetoothProbeWatcher_->result();
+    if (present != bluetoothPresent_ || enabled != bluetoothEnabled_) {
+        bluetoothPresent_ = present;
+        bluetoothEnabled_ = enabled;
+        emit bluetoothChanged();
+    }
+    if (bluetoothProbePending_) {
+        bluetoothProbePending_ = false;
+        refreshBluetoothState();
+    }
 }
 
 void AppViewModel::openBluetoothSettings() {
@@ -3409,6 +3454,7 @@ void AppViewModel::copyToClipboard(const QString& text) const {
 void AppViewModel::startInputInspection(const QString& slotId) {
     if (slotId != inspectedSlotId_) { dropStickTest(); }
     inspectedSlotId_ = slotId;
+    model_->setInputInspectionActive(true);
     inspectionTimer_->start();
     onInspectionTick();
 }
@@ -3424,6 +3470,7 @@ void AppViewModel::dropStickTest() {
 
 void AppViewModel::stopInputInspection() {
     inspectionTimer_->stop();
+    model_->setInputInspectionActive(false);
     dropStickTest();
     inspectedSlotId_.clear();
     publishInputSnapshot({});

@@ -127,30 +127,85 @@ ControllerDbStore::ControllerDbStore(source::ControllerDbPreferenceStore* prefs,
     : arch::StateSource<ControllerDbStatus>(ControllerDbStatus{}), prefs_(prefs),
       bundledDir_(std::move(bundledDir)), cacheRoot_(std::move(cacheRoot)) {}
 
-void ControllerDbStore::load() {
-    bundled_ = catalogFromFiles(readDbFolder(bundledDir_), cdb::DbSource::Bundled);
-    if (bundled_ == nullptr) {
-        qCWarning(lcDishControllerDb) << "the bundled controller database did not verify";
-    }
-    active_ = cdb::chooseActive(bundled_, loadCache());
-    publish();
-    // Once at start, so an image whose dish.exe lost the compiled-in resource (bundled version 0)
-    // fails the bundle smoke test instead of shipping.
-    const int bundledVersion = bundled_ != nullptr ? bundled_->dbVersion() : 0;
-    const qsizetype bundledRecords =
-        bundled_ != nullptr ? static_cast<qsizetype>(bundled_->db().records.size()) : 0;
-    const int activeVersion = active_ != nullptr ? active_->dbVersion() : 0;
-    qCInfo(lcDishControllerDb).nospace()
-        << "controller database: bundled dbVersion " << bundledVersion << " with " << bundledRecords
-        << " records; in force dbVersion " << activeVersion;
+int ControllerDbStore::readBundledManifestVersion() const {
+    if (bundledDir_.isEmpty()) { return 0; }
+    const QByteArray manifestBytes =
+        readWhole(bundledDir_ + QLatin1Char('/') + pathOf(cdb::kManifestPath));
+    if (manifestBytes.isEmpty()) { return 0; }
+    auto parsed = parseDbManifest(manifestBytes);
+    const auto* manifest = std::get_if<cdb::DbManifest>(&parsed);
+    if (manifest == nullptr || !cdb::manifestIsUsable(*manifest)) { return 0; }
+    return manifest->dbVersion;
 }
 
-cdb::CatalogPtr ControllerDbStore::loadCache() const {
+void ControllerDbStore::load() {
+    bundled_.reset();
+    active_.reset();
+    lastLoadPasses_ = 0;
+
+    bundledVersion_ = readBundledManifestVersion();
+    cdb::CatalogPtr cached = loadCacheIfNewerThan(bundledVersion_, lastLoadPasses_);
+    if (cached != nullptr && cached->dbVersion() > bundledVersion_) {
+        active_ = std::move(cached);
+        publish();
+        qCInfo(lcDishControllerDb).nospace()
+            << "controller database: bundled dbVersion " << bundledVersion_ << " with "
+            << active_->db().records.size() << " records; in force dbVersion "
+            << active_->dbVersion() << " (cache)";
+        return;
+    }
+
+    bundled_ = catalogFromFiles(readDbFolder(bundledDir_), cdb::DbSource::Bundled);
+    ++lastLoadPasses_;
+    if (bundled_ == nullptr) {
+        bundledVersion_ = 0;
+        qCWarning(lcDishControllerDb) << "the bundled controller database did not verify";
+    } else {
+        bundledVersion_ = bundled_->dbVersion();
+    }
+    active_ = cdb::chooseActive(bundled_, cached);
+    publish();
+    // Once at start, so an image whose dish.exe lost the compiled-in resource (bundled version 0)
+    // fails the bundle smoke test instead of shipping. When a newer cache won in single-pass load,
+    // bundledVersion_ was already verified from the bundled manifest and active_ supplies the
+    // non-zero record count without parsing the 390 KB bundled JSON a second time.
+    const qsizetype reportedRecords =
+        bundled_ != nullptr
+            ? static_cast<qsizetype>(bundled_->db().records.size())
+            : (active_ != nullptr ? static_cast<qsizetype>(active_->db().records.size()) : 0);
+    const int activeVersion = active_ != nullptr ? active_->dbVersion() : 0;
+    qCInfo(lcDishControllerDb).nospace()
+        << "controller database: bundled dbVersion " << bundledVersion_ << " with "
+        << reportedRecords << " records; in force dbVersion " << activeVersion;
+}
+
+cdb::CatalogPtr ControllerDbStore::bundled() const {
+    if (bundled_ == nullptr && !bundledDir_.isEmpty()) {
+        bundled_ = catalogFromFiles(readDbFolder(bundledDir_), cdb::DbSource::Bundled);
+    }
+    return bundled_;
+}
+
+cdb::CatalogPtr ControllerDbStore::fallbackFor(const cdb::CatalogPtr& active) const {
+    if (bundled_ != nullptr) { return bundled_; }
+    if (active == nullptr || active->source() != cdb::DbSource::Cache) { return nullptr; }
+    for (const cdb::ControllerRecord& record : active->db().records) {
+        if (cdb::isInert(record)) { return bundled(); }
+    }
+    return nullptr;
+}
+
+cdb::CatalogPtr ControllerDbStore::loadCacheIfNewerThan(int minExclusiveVersion,
+                                                        int& passes) const {
     if (cacheRoot_.isEmpty()) { return nullptr; }
     const QByteArray current =
         readWhole(cacheRoot_ + QLatin1Char('/') + QLatin1String(kCurrentFile)).trimmed();
     if (current.isEmpty()) { return nullptr; }
+    bool ok = false;
+    const int cachedVersion = current.toInt(&ok);
+    if (ok && cachedVersion <= minExclusiveVersion) { return nullptr; }
     const QString folder = cacheRoot_ + QLatin1Char('/') + QString::fromLatin1(current);
+    ++passes;
     return catalogFromFiles(readDbFolder(folder), cdb::DbSource::Cache);
 }
 
@@ -199,7 +254,7 @@ void ControllerDbStore::recordCheck(std::int64_t atMs, cdb::CheckResult result) 
 
 void ControllerDbStore::publish() {
     ControllerDbStatus next = state().value();
-    next.bundledVersion = bundled_ != nullptr ? bundled_->dbVersion() : 0;
+    next.bundledVersion = bundled_ != nullptr ? bundled_->dbVersion() : bundledVersion_;
     next.activeVersion = active_ != nullptr ? active_->dbVersion() : 0;
     next.source = active_ != nullptr ? active_->source() : cdb::DbSource::Bundled;
     const ControllerDbLastCheck last = prefs_->lastCheck();

@@ -33,15 +33,24 @@ void SdlAudioGateway::captureCallback(void* userdata, std::uint8_t* stream, int 
                       static_cast<std::size_t>(len) / sizeof(std::int16_t));
 }
 
-SdlAudioGateway::SdlAudioGateway() {
+SdlAudioGateway::SdlAudioGateway() = default;
+
+bool SdlAudioGateway::ensureAudioInitialized() {
+    const int state = initState_.load(std::memory_order_acquire);
+    if (state != 0) { return state > 0; }
+    const std::lock_guard<std::mutex> lock(initMtx_);
+    const int lockedState = initState_.load(std::memory_order_relaxed);
+    if (lockedState != 0) { return lockedState > 0; }
     // Ref-counted per subsystem, so this coexists with the bridge's
     // GAMECONTROLLER|JOYSTICK init on its own thread. Failure is tolerated:
     // every entry point below degrades to "nothing there".
-    audioReady_ = SDL_InitSubSystem(SDL_INIT_AUDIO) == 0;
-    if (!audioReady_) {
+    const bool ready = SDL_InitSubSystem(SDL_INIT_AUDIO) == 0;
+    if (!ready) {
         qWarning("SdlAudioGateway: SDL audio unavailable (%s); controller audio stays off",
                  SDL_GetError());
     }
+    initState_.store(ready ? 1 : -1, std::memory_order_release);
+    return ready;
 }
 
 SdlAudioGateway::~SdlAudioGateway() {
@@ -59,11 +68,11 @@ SdlAudioGateway::~SdlAudioGateway() {
         captureHolders_.clear();
         playbackDevices_.clear();
     }
-    if (audioReady_) { SDL_QuitSubSystem(SDL_INIT_AUDIO); }
+    if (initState_.load(std::memory_order_acquire) > 0) { SDL_QuitSubSystem(SDL_INIT_AUDIO); }
 }
 
 std::vector<std::string> SdlAudioGateway::captureDeviceNames() {
-    if (!audioReady_) { return {}; }
+    if (!ensureAudioInitialized()) { return {}; }
     std::vector<std::string> out;
     const int n = SDL_GetNumAudioDevices(SDL_TRUE);
     for (int i = 0; i < n; i++) {
@@ -74,7 +83,7 @@ std::vector<std::string> SdlAudioGateway::captureDeviceNames() {
 }
 
 std::vector<std::string> SdlAudioGateway::playbackDeviceNames() {
-    if (!audioReady_) { return {}; }
+    if (!ensureAudioInitialized()) { return {}; }
     std::vector<std::string> out;
     const int n = SDL_GetNumAudioDevices(SDL_FALSE);
     for (int i = 0; i < n; i++) {
@@ -85,7 +94,7 @@ std::vector<std::string> SdlAudioGateway::playbackDeviceNames() {
 }
 
 int SdlAudioGateway::playbackDeviceChannels(const std::string& deviceName) {
-    if (!audioReady_ || deviceName.empty()) { return 0; }
+    if (deviceName.empty() || !ensureAudioInitialized()) { return 0; }
     // SDL's preferred spec is the endpoint's own mix format, which on the
     // DualSense is the 4-channel layout the actuator lanes live in.
     const int n = SDL_GetNumAudioDevices(SDL_FALSE);
@@ -101,7 +110,7 @@ int SdlAudioGateway::playbackDeviceChannels(const std::string& deviceName) {
 
 int SdlAudioGateway::openCapture(const std::string& deviceName,
                                  std::function<void(const std::int16_t*, std::size_t)> onSamples) {
-    if (!audioReady_ || deviceName.empty() || !onSamples) { return kNoAudioDevice; }
+    if (deviceName.empty() || !onSamples || !ensureAudioInitialized()) { return kNoAudioDevice; }
     auto holder = std::make_unique<CaptureHolder>();
     holder->onSamples = std::move(onSamples);
 
@@ -159,7 +168,7 @@ void SdlAudioGateway::closeCapture(int handle) {
 }
 
 int SdlAudioGateway::openPlayback(const std::string& deviceName, int channels) {
-    if (!audioReady_ || deviceName.empty() || channels <= 0 || channels > 8) {
+    if (deviceName.empty() || channels <= 0 || channels > 8 || !ensureAudioInitialized()) {
         return kNoAudioDevice;
     }
     SDL_AudioSpec want{};

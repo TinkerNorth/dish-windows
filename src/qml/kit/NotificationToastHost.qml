@@ -200,34 +200,33 @@ Item {
                             onClicked: host._triggerAction(toast.toastId)
                         }
 
-                        // Drawn, not typed: ✕ has no reliable Windows glyph.
-                        Canvas {
+                        // Pure scene-graph strokes: ✕ has no reliable Windows glyph.
+                        Item {
                             id: dismissMark
                             implicitWidth: Tokens.s5
                             implicitHeight: Tokens.s5
                             Layout.alignment: Qt.AlignTop
-                            onPaint: {
-                                var ctx = getContext("2d");
-                                ctx.reset();
-                                // The whole pill is the dismiss target, so the
-                                // mark brightens with the pill.
-                                var c = pillMouse.containsMouse ? Theme.onSurface : Theme.muted;
-                                ctx.strokeStyle = Qt.rgba(c.r, c.g, c.b, c.a);
-                                ctx.lineWidth = 1.4;
-                                ctx.beginPath();
-                                ctx.moveTo(1.5, 1.5);
-                                ctx.lineTo(width - 1.5, height - 1.5);
-                                ctx.moveTo(width - 1.5, 1.5);
-                                ctx.lineTo(1.5, height - 1.5);
-                                ctx.stroke();
+                            // The whole pill is the dismiss target, so the
+                            // mark brightens with the pill.
+                            readonly property color markColor: pillMouse.containsMouse
+                                                               ? Theme.onSurface : Theme.muted
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: Math.max(8, dismissMark.width * 1.1)
+                                height: 1.4
+                                radius: height / 2
+                                rotation: 45
+                                antialiasing: true
+                                color: dismissMark.markColor
                             }
-                            Connections {
-                                target: Theme
-                                function onPaletteChanged() { dismissMark.requestPaint(); }
-                            }
-                            Connections {
-                                target: pillMouse
-                                function onContainsMouseChanged() { dismissMark.requestPaint(); }
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: Math.max(8, dismissMark.width * 1.1)
+                                height: 1.4
+                                radius: height / 2
+                                rotation: -45
+                                antialiasing: true
+                                color: dismissMark.markColor
                             }
                         }
                     }

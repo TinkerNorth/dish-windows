@@ -29,8 +29,9 @@ Kit.Page {
     readonly property string headerDot: App.slotCount > 0 ? "success" : "muted"
 
     // var-typed so the shell's dynamic `shellApi` resolves without lint warnings.
+    property var hostShellApi: null
     readonly property var shellStack: StackView.view
-    readonly property var shellApi: shellStack ? shellStack.shellApi : null
+    readonly property var shellApi: hostShellApi ? hostShellApi : (shellStack ? shellStack.shellApi : null)
 
     // At or under this charge the battery chip turns amber.
     readonly property int batteryLowLevel: 20
@@ -290,7 +291,9 @@ Kit.Page {
 
                     Kit.DishContextMenu {
                         id: cardMenu
-                        items: page.controllerContextMenu(card)
+                        itemsProvider: function () {
+                            return page.controllerContextMenu(card);
+                        }
                         onActionTriggered: function (actionId) {
                             page.runControllerContextAction(card, actionId);
                         }

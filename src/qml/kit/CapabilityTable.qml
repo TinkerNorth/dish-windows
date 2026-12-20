@@ -219,7 +219,7 @@ Item {
                             spacing: 0
 
                             Repeater {
-                                model: capRow.layerCells
+                                model: !table.stacked ? capRow.layerCells : []
 
                                 delegate: Text {
                                     id: cell
@@ -257,7 +257,7 @@ Item {
                         spacing: Tokens.s5
 
                         Repeater {
-                            model: capRow.layerCells
+                            model: table.stacked ? capRow.layerCells : []
 
                             delegate: Row {
                                 id: layerChip

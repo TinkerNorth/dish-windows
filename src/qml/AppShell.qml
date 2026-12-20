@@ -31,6 +31,13 @@ Item {
     ]
 
     property int currentIndex: 0
+    // Retained top-level tabs: Home loads immediately; the other three stay
+    // unloaded until first visit and remain alive once instantiated so tab
+    // switches avoid destroying and recreating entire page trees.
+    property bool homeVisited: true
+    property bool controllersVisited: false
+    property bool connectionsVisited: false
+    property bool settingsVisited: false
     // D-080 Law 1 (amending D-65): monotonic reactive rail auto-collapse.
     // Reading Tokens.textScale registers a live QML binding dependency so scale
     // changes re-evaluate autoCollapsed immediately.
@@ -158,8 +165,8 @@ Item {
             railHome.forceActiveFocus(Qt.TabFocusReason);
         } else if (target === "header") {
             shell.focusFirstHeaderControl();
-        } else if (contentStack.currentItem) {
-            contentStack.currentItem.forceActiveFocus(Qt.TabFocusReason);
+        } else if (shell._cur) {
+            shell._cur.forceActiveFocus(Qt.TabFocusReason);
         }
     }
 
@@ -184,11 +191,21 @@ Item {
     function selectDestination(index) {
         if (index < 0 || index >= shell.destinations.length)
             return;
+        if (index === 0)
+            shell.homeVisited = true;
+        else if (index === 1)
+            shell.controllersVisited = true;
+        else if (index === 2)
+            shell.connectionsVisited = true;
+        else if (index === 3)
+            shell.settingsVisited = true;
+
         if (index === shell.currentIndex && contentStack.depth <= 1)
             return;
+        if (contentStack.depth > 1)
+            contentStack.pop(null);
         shell.currentIndex = index;
         shell.currentTitle = shell.destinations[index].label;
-        contentStack.replace(null, Qt.resolvedUrl(shell.destinations[index].source));
     }
 
     function pushDetail(url, title, props) {
@@ -228,7 +245,12 @@ Item {
         toastHost.show(message, severity, actionLabel, onAction);
     }
 
-    readonly property var _cur: contentStack.currentItem
+    readonly property var activeTabItem: shell.currentIndex === 0 ? homeTabLoader.item
+                                       : shell.currentIndex === 1 ? controllersTabLoader.item
+                                       : shell.currentIndex === 2 ? connectionsTabLoader.item
+                                       : settingsTabLoader.item
+    readonly property var _cur: contentStack.depth > 1
+                                ? contentStack.currentItem : shell.activeTabItem
     readonly property string headerTitle: _cur && _cur.headerTitle !== undefined
                                           ? _cur.headerTitle : currentTitle
     readonly property string headerSub: _cur && _cur.headerSub !== undefined ? _cur.headerSub : ""
@@ -765,7 +787,7 @@ Item {
                                 y: sessionPill.height + Tokens.s2
                                 summaryTitle: shell.headerPillText
                                 keepAwakeReach: App.keepAwakeReach
-                                entries: shell.sessionSummary.entries || []
+                                entries: sessionPopover.visible ? (shell.sessionSummary.entries || []) : []
                                 onOpenPcRequested: function (pcId) {
                                     shell.requestNavigation(function () { shell.openPcDetail(pcId, ""); });
                                 }
@@ -868,98 +890,140 @@ Item {
                 }
             }
 
-            StackView {
-                id: contentStack
+            Item {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                background: null
-                readonly property var shellApi: shell
                 clip: true
 
-                pushEnter: Transition {
-                    ParallelAnimation {
-                        NumberAnimation {
-                            property: "opacity"
-                            from: 0
-                            to: 1
-                            duration: Tokens.reducedMotion ? 0 : Tokens.durFast
-                            easing.type: Easing.OutCubic
-                        }
-                        NumberAnimation {
-                            property: "y"
-                            from: Tokens.reducedMotion ? 0 : Tokens.s3
-                            to: 0
-                            duration: Tokens.reducedMotion ? 0 : Tokens.durFast
-                            easing.type: Easing.OutCubic
+                StackLayout {
+                    id: tabStack
+                    anchors.fill: parent
+                    visible: contentStack.depth <= 1
+                    currentIndex: shell.currentIndex
+
+                    Loader {
+                        id: homeTabLoader
+                        active: shell.homeVisited
+                        sourceComponent: Component {
+                            HomePage { hostShellApi: shell }
                         }
                     }
-                }
-                pushExit: Transition {
-                    NumberAnimation {
-                        property: "opacity"
-                        from: 1
-                        to: 0
-                        duration: Tokens.reducedMotion ? 0 : Tokens.durInstant
-                        easing.type: Easing.OutCubic
+                    Loader {
+                        id: controllersTabLoader
+                        active: shell.controllersVisited
+                        sourceComponent: Component {
+                            ControllersPage { hostShellApi: shell }
+                        }
                     }
-                }
-                popEnter: Transition {
-                    ParallelAnimation {
-                        PropertyAction { property: "y"; value: 0 }
-                        NumberAnimation {
-                            property: "opacity"
-                            from: 0
-                            to: 1
-                            duration: Tokens.reducedMotion ? 0 : Tokens.durFast
-                            easing.type: Easing.OutCubic
+                    Loader {
+                        id: connectionsTabLoader
+                        active: shell.connectionsVisited
+                        sourceComponent: Component {
+                            ConnectionsPage { hostShellApi: shell }
+                        }
+                    }
+                    Loader {
+                        id: settingsTabLoader
+                        active: shell.settingsVisited
+                        sourceComponent: Component {
+                            SettingsPage { hostShellApi: shell }
                         }
                     }
                 }
-                popExit: Transition {
-                    ParallelAnimation {
+
+                StackView {
+                    id: contentStack
+                    anchors.fill: parent
+                    visible: contentStack.depth > 1 || contentStack.busy
+                    background: null
+                    readonly property var shellApi: shell
+                    clip: true
+                    initialItem: Item { visible: false }
+
+                    pushEnter: Transition {
+                        ParallelAnimation {
+                            NumberAnimation {
+                                property: "opacity"
+                                from: 0
+                                to: 1
+                                duration: Tokens.reducedMotion ? 0 : Tokens.durFast
+                                easing.type: Easing.OutCubic
+                            }
+                            NumberAnimation {
+                                property: "y"
+                                from: Tokens.reducedMotion ? 0 : Tokens.s3
+                                to: 0
+                                duration: Tokens.reducedMotion ? 0 : Tokens.durFast
+                                easing.type: Easing.OutCubic
+                            }
+                        }
+                    }
+                    pushExit: Transition {
                         NumberAnimation {
                             property: "opacity"
                             from: 1
                             to: 0
-                            duration: Tokens.reducedMotion ? 0 : Tokens.durFast
-                            easing.type: Easing.OutCubic
-                        }
-                        NumberAnimation {
-                            property: "y"
-                            from: 0
-                            to: Tokens.reducedMotion ? 0 : Tokens.s2
-                            duration: Tokens.reducedMotion ? 0 : Tokens.durFast
+                            duration: Tokens.reducedMotion ? 0 : Tokens.durInstant
                             easing.type: Easing.OutCubic
                         }
                     }
-                }
-                replaceEnter: Transition {
-                    ParallelAnimation {
-                        PropertyAction { property: "y"; value: 0 }
+                    popEnter: Transition {
+                        ParallelAnimation {
+                            PropertyAction { property: "y"; value: 0 }
+                            NumberAnimation {
+                                property: "opacity"
+                                from: 0
+                                to: 1
+                                duration: Tokens.reducedMotion ? 0 : Tokens.durFast
+                                easing.type: Easing.OutCubic
+                            }
+                        }
+                    }
+                    popExit: Transition {
+                        ParallelAnimation {
+                            NumberAnimation {
+                                property: "opacity"
+                                from: 1
+                                to: 0
+                                duration: Tokens.reducedMotion ? 0 : Tokens.durFast
+                                easing.type: Easing.OutCubic
+                            }
+                            NumberAnimation {
+                                property: "y"
+                                from: 0
+                                to: Tokens.reducedMotion ? 0 : Tokens.s2
+                                duration: Tokens.reducedMotion ? 0 : Tokens.durFast
+                                easing.type: Easing.OutCubic
+                            }
+                        }
+                    }
+                    replaceEnter: Transition {
+                        ParallelAnimation {
+                            PropertyAction { property: "y"; value: 0 }
+                            NumberAnimation {
+                                property: "opacity"
+                                from: 0
+                                to: 1
+                                duration: Tokens.reducedMotion ? 0 : Tokens.durFast
+                                easing.type: Easing.OutCubic
+                            }
+                        }
+                    }
+                    replaceExit: Transition {
                         NumberAnimation {
                             property: "opacity"
-                            from: 0
-                            to: 1
-                            duration: Tokens.reducedMotion ? 0 : Tokens.durFast
+                            from: 1
+                            to: 0
+                            duration: Tokens.reducedMotion ? 0 : Tokens.durInstant
                             easing.type: Easing.OutCubic
                         }
                     }
-                }
-                replaceExit: Transition {
-                    NumberAnimation {
-                        property: "opacity"
-                        from: 1
-                        to: 0
-                        duration: Tokens.reducedMotion ? 0 : Tokens.durInstant
-                        easing.type: Easing.OutCubic
+
+                    onDepthChanged: {
+                        if (contentStack.depth <= 1)
+                            shell.currentTitle = shell.destinations[shell.currentIndex].label;
                     }
                 }
-
-                onDepthChanged: {
-                    if (contentStack.depth <= 1)
-                        shell.currentTitle = shell.destinations[shell.currentIndex].label;
-                }
-                Component.onCompleted: contentStack.push(Qt.resolvedUrl(shell.destinations[0].source))
             }
         }
     }

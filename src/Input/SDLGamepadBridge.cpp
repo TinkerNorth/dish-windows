@@ -109,7 +109,8 @@ void SDLGamepadBridge::start(pump::PumpPolicy policy) {
 }
 
 void SDLGamepadBridge::stop() {
-    if (!running_.exchange(false)) { return; }
+    if (!running_.exchange(false, std::memory_order_seq_cst)) { return; }
+    idleWake_.notify();
     if (thread_.joinable()) { thread_.join(); }
 }
 
@@ -473,6 +474,24 @@ void SDLGamepadBridge::closeAllDevices() {
     publishDevices();
 }
 
+int SDLGamepadBridge::nonSuppressedOpenPads() const {
+    if (openPads_ == 0) { return 0; }
+    int active = 0;
+    for (const Pad& pad : pads_) {
+        if (pad.kind != PadKind::Free && !pad.suppressed) { ++active; }
+    }
+    return active;
+}
+
+void SDLGamepadBridge::wakeIfIdle() noexcept {
+    if (idleSleeping_.load(std::memory_order_seq_cst)) { idleWake_.notify(); }
+}
+
+void SDLGamepadBridge::markMailboxWork() noexcept {
+    mailboxPending_.store(true, std::memory_order_seq_cst);
+    wakeIfIdle();
+}
+
 void SDLGamepadBridge::runLoop() {
     const thread::ScopedThreadRole role(thread::ThreadRole::SdlInput);
     const source::ScopedThreadPriority priority(thread::ThreadRole::SdlInput);
@@ -483,21 +502,48 @@ void SDLGamepadBridge::runLoop() {
         return;
     }
 
-    // SDL_WaitEventTimeout with no window is a pump and a 1 ms sleep, which samples a pad every 1.5
-    // to 2 ms; an open pad is pumped on the policy's period instead, from absolute deadlines.
+    // High-rate pacing (policy_.period, 500 us default) runs ONLY while at least
+    // one non-suppressed SDL pad is actively routed, inspected, captured, or on
+    // the bench. Otherwise the thread sleeps on a cancellable 50 ms idle wait
+    // and wakes immediately on activation, feedback, suppression change, or stop.
     const PumpWaiter waiter(policy_.wait);
     pump::Schedule schedule(pump::Clock::now(), policy_.period);
+    bool wasHighRate = false;
     while (running_.load(std::memory_order_relaxed)) {
-        if (openPads_ == 0) {
-            adoptInputs();
-            if (SDL_Event ev; SDL_WaitEventTimeout(&ev, kSdlWaitMs) != 0) { dispatchSdlEvent(ev); }
-            schedule = pump::Schedule(pump::Clock::now(), policy_.period);
-        } else {
+        adoptInputs();
+        const int activeOpenPads = nonSuppressedOpenPads();
+        const bool activeSession = highRateActive_.load(std::memory_order_acquire) ||
+                                   routedActive_.load(std::memory_order_acquire) ||
+                                   captureEnabled_.load(std::memory_order_relaxed);
+        const bool highRate =
+            pump::cadenceFor(activeOpenPads, activeSession) == pump::PumpCadence::HighRate;
+        highRatePumping_.store(highRate, std::memory_order_relaxed);
+        if (highRate) {
+            if (!wasHighRate) {
+                schedule = pump::Schedule(pump::Clock::now(), policy_.period);
+                wasHighRate = true;
+            }
             waiter.waitUntil(schedule.deadline());
+        } else {
+            wasHighRate = false;
+            idleSleeping_.store(true, std::memory_order_seq_cst);
+            const bool sessionWantsHighRate =
+                activeOpenPads > 0 &&
+                (highRateActive_.load(std::memory_order_seq_cst) ||
+                 routedActive_.load(std::memory_order_seq_cst) ||
+                 captureEnabled_.load(std::memory_order_seq_cst));
+            const bool wakeNow = !running_.load(std::memory_order_seq_cst) ||
+                                 sessionWantsHighRate ||
+                                 suppressionPending_.exchange(false, std::memory_order_seq_cst) ||
+                                 mailboxPending_.exchange(false, std::memory_order_seq_cst);
+            if (!wakeNow) { idleWake_.waitFor(pump::kIdlePollInterval); }
+            idleSleeping_.store(false, std::memory_order_release);
         }
         pumpOnce(pump::Clock::now());
-        schedule.advance(pump::Clock::now());
+        pumpCycles_.fetch_add(1, std::memory_order_relaxed);
+        if (highRate) { schedule.advance(pump::Clock::now()); }
     }
+    highRatePumping_.store(false, std::memory_order_relaxed);
 
     // Once, at exit: a post that landed after the last cycle's drain (a bench test's give-back at
     // quit, which comes just before stop()) still reaches its pad before the pads close. The
@@ -536,13 +582,18 @@ void SDLGamepadBridge::postRumble(GamepadInputProcessor::DeviceIndex device,
                                   std::uint16_t durationMs) {
     if (device < mailboxes_.size()) {
         mailboxes_[device].postRumble(strongMagnitude, weakMagnitude, durationMs);
+        markMailboxWork();
     }
 }
 
 void SDLGamepadBridge::setSuppressedDeviceIds(const std::unordered_set<std::string>& ids) {
-    std::lock_guard<thread::TrackedMutex> lock(inputsMtx_);
-    inputsDraft_.suppressed = ids;
-    inputsBox_.publish(std::make_unique<const Inputs>(inputsDraft_));
+    {
+        std::lock_guard<thread::TrackedMutex> lock(inputsMtx_);
+        inputsDraft_.suppressed = ids;
+        inputsBox_.publish(std::make_unique<const Inputs>(inputsDraft_));
+    }
+    suppressionPending_.store(true, std::memory_order_seq_cst);
+    wakeIfIdle();
 }
 
 void SDLGamepadBridge::setJoystickRemap(int vendorId, int productId, const JoystickRemap& remap) {
@@ -558,7 +609,18 @@ void SDLGamepadBridge::clearJoystickRemap(int vendorId, int productId) {
 }
 
 void SDLGamepadBridge::setJoystickCaptureEnabled(bool enabled) {
-    captureEnabled_.store(enabled, std::memory_order_relaxed);
+    captureEnabled_.store(enabled, std::memory_order_seq_cst);
+    if (enabled) { wakeIfIdle(); }
+}
+
+void SDLGamepadBridge::setHighRateActive(bool active) {
+    highRateActive_.store(active, std::memory_order_seq_cst);
+    if (active) { wakeIfIdle(); }
+}
+
+void SDLGamepadBridge::setRoutedActive(bool active) {
+    routedActive_.store(active, std::memory_order_seq_cst);
+    if (active) { wakeIfIdle(); }
 }
 
 void SDLGamepadBridge::maybeEmitCapture(int iid, int kind, int index, int value) {
@@ -686,28 +748,41 @@ void SDLGamepadBridge::postTriggerRumble(GamepadInputProcessor::DeviceIndex devi
                                          std::uint16_t durationMs) {
     if (device < mailboxes_.size()) {
         mailboxes_[device].postTriggerRumble(left, right, durationMs);
+        markMailboxWork();
     }
 }
 
 void SDLGamepadBridge::postLightbar(GamepadInputProcessor::DeviceIndex device, std::uint8_t r,
                                     std::uint8_t g, std::uint8_t b) {
-    if (device < mailboxes_.size()) { mailboxes_[device].postLightbar(r, g, b); }
+    if (device < mailboxes_.size()) {
+        mailboxes_[device].postLightbar(r, g, b);
+        markMailboxWork();
+    }
 }
 
 void SDLGamepadBridge::postTriggerEffects(
     GamepadInputProcessor::DeviceIndex device,
     const std::array<std::uint8_t, usbout::kTriggerEffectBlockBytes>& left,
     const std::array<std::uint8_t, usbout::kTriggerEffectBlockBytes>& right) {
-    if (device < mailboxes_.size()) { mailboxes_[device].postTriggerEffects(left, right); }
+    if (device < mailboxes_.size()) {
+        mailboxes_[device].postTriggerEffects(left, right);
+        markMailboxWork();
+    }
 }
 
 void SDLGamepadBridge::postPlayerLeds(GamepadInputProcessor::DeviceIndex device,
                                       std::uint8_t ledMask) {
-    if (device < mailboxes_.size()) { mailboxes_[device].postPlayerLeds(ledMask); }
+    if (device < mailboxes_.size()) {
+        mailboxes_[device].postPlayerLeds(ledMask);
+        markMailboxWork();
+    }
 }
 
 void SDLGamepadBridge::postMicLed(GamepadInputProcessor::DeviceIndex device, std::uint8_t state) {
-    if (device < mailboxes_.size()) { mailboxes_[device].postMicLed(state); }
+    if (device < mailboxes_.size()) {
+        mailboxes_[device].postMicLed(state);
+        markMailboxWork();
+    }
 }
 
 void SDLGamepadBridge::drainMailboxes() {
