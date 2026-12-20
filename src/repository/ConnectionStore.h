@@ -24,10 +24,28 @@
 #include <QSettings>
 #include <QString>
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 
 namespace dish::repository {
+
+enum class RepointStatus : std::uint8_t {
+    Updated,
+    Unchanged,
+    NotFound,
+    RowCollision,
+    PinConflict,
+};
+
+struct RepointResult {
+    RepointStatus status = RepointStatus::NotFound;
+    std::optional<models::RememberedWifi> row;
+
+    bool ok() const {
+        return status == RepointStatus::Updated || status == RepointStatus::Unchanged;
+    }
+};
 
 class ConnectionStore {
   public:
@@ -52,6 +70,12 @@ class ConnectionStore {
     // un-remembered satellite; a beacon without a machineId never re-points.
     void refreshFromDiscovery(const QList<models::DiscoveredServer>& discovered);
 
+    // Re-points a remembered satellite to `newIp` after asynchronous hostname
+    // re-resolution, migrating its TLS pin (and pairing key + id when the row
+    // has no machineId). Refuses with PinConflict when `newIp` already trusts a
+    // different fingerprint, and RowCollision when a legacy id already exists.
+    RepointResult repointRememberedAddress(const QString& id, const QString& newIp);
+
     void forgetSatellite(const QString& id);
 
     std::optional<QString> satelliteSharedKey(const QString& id) const;
@@ -65,9 +89,13 @@ class ConnectionStore {
     // Refresh an existing STABLE row at the server's address in place. Returns
     // true if it handled the server.
     bool refreshKnownBox(const models::DiscoveredServer& server);
-    void collapseLegacyGhosts(const models::DiscoveredServer& server, const QString& id);
+    QString collapseLegacyGhosts(const models::DiscoveredServer& server, const QString& id);
+    bool anotherRowUsesIp(const QString& ip, const QString& excludeId) const;
     // The cert pin is keyed by IP, so it has to follow the box to a new address.
-    void migratePinOnAddressChange(const std::optional<QString>& oldIp, const QString& newIp);
+    // Returns false (leaving both pins intact) when `newIp` already trusts a
+    // different fingerprint than `*oldIp`.
+    bool migratePinOnAddressChange(const std::optional<QString>& oldIp, const QString& newIp,
+                                   const QString& movingId);
 
     std::shared_ptr<QSettings> settings_;
     std::unique_ptr<RememberedSatelliteRepository> satellites_;

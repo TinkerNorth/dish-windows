@@ -96,6 +96,72 @@ TEST_CASE("dish deep link: custom-connection parses prefill fields safely", "[de
         parseDishDeepLink("dish://custom-connection?transport=ssh&address=10.0.0.1");
     REQUIRE(unknownTransport.has_value());
     CHECK(unknownTransport->transport == "satellite");
+    CHECK(unknownTransport->udpPort == 0);
+
+    // Optional Satellite UDP streaming port via `udp` or `udpport`.
+    const auto satUdp = parseDishDeepLink(
+        "dish://custom-connection?transport=satellite&address=100.64.0.10:9444&name=Tailscale%20PC"
+        "&udp=9900");
+    REQUIRE(satUdp.has_value());
+    CHECK(satUdp->transport == "satellite");
+    CHECK(satUdp->address == "100.64.0.10:9444");
+    CHECK(satUdp->name == "Tailscale PC");
+    CHECK(satUdp->udpPort == 9900);
+
+    const auto satUdpAlias =
+        parseDishDeepLink("dish://custom-connection?host=desk-pc.ts.net&port=9445&udpport=9901");
+    REQUIRE(satUdpAlias.has_value());
+    CHECK(satUdpAlias->transport == "satellite");
+    CHECK(satUdpAlias->address == "desk-pc.ts.net:9445");
+    CHECK(satUdpAlias->udpPort == 9901);
+
+    // Out-of-range or malformed udp params are ignored (0 = default 9876).
+    const auto udpZero = parseDishDeepLink("dish://custom-connection?address=10.0.0.1&udp=0");
+    REQUIRE(udpZero.has_value());
+    CHECK(udpZero->udpPort == 0);
+    const auto udpHigh = parseDishDeepLink("dish://custom-connection?address=10.0.0.1&udp=65536");
+    REQUIRE(udpHigh.has_value());
+    CHECK(udpHigh->udpPort == 0);
+    const auto udpAlpha = parseDishDeepLink("dish://custom-connection?address=10.0.0.1&udp=abc");
+    REQUIRE(udpAlpha.has_value());
+    CHECK(udpAlpha->udpPort == 0);
+
+    // UDP port is omitted for Moonlight regardless of parameter order.
+    const auto moonWithUdp =
+        parseDishDeepLink("dish://custom-connection?udp=9900&transport=moonlight&address=10.0.0.5");
+    REQUIRE(moonWithUdp.has_value());
+    CHECK(moonWithUdp->transport == "moonlight");
+    CHECK(moonWithUdp->udpPort == 0);
+
+    // `port=` combines with `address=` (unless `address=` already carries an explicit port),
+    // brackets bare IPv6 hosts, preserves bracketed IPv6 hosts, and ignores out-of-range ports.
+    const auto addrWithPort = parseDishDeepLink(
+        "dish://custom-connection?transport=satellite&address=100.80.1.2&port=9444");
+    REQUIRE(addrWithPort.has_value());
+    CHECK(addrWithPort->address == "100.80.1.2:9444");
+
+    const auto addrAlreadyHasPort = parseDishDeepLink(
+        "dish://custom-connection?transport=satellite&address=100.80.1.2:9445&port=9444");
+    REQUIRE(addrAlreadyHasPort.has_value());
+    CHECK(addrAlreadyHasPort->address == "100.80.1.2:9445");
+
+    const auto bracketedIpv6WithPort = parseDishDeepLink(
+        "dish://custom-connection?transport=moonlight&host=%5Bfe80%3A%3A1%5D&port=47989");
+    REQUIRE(bracketedIpv6WithPort.has_value());
+    CHECK(bracketedIpv6WithPort->address == "[fe80::1]:47989");
+
+    const auto bareIpv6WithPort = parseDishDeepLink(
+        "dish://custom-connection?transport=moonlight&host=fe80%3A%3A1&port=47989");
+    REQUIRE(bareIpv6WithPort.has_value());
+    CHECK(bareIpv6WithPort->address == "[fe80::1]:47989");
+
+    const auto portZero = parseDishDeepLink("dish://custom-connection?host=10.0.0.5&port=0");
+    REQUIRE(portZero.has_value());
+    CHECK(portZero->address == "10.0.0.5");
+
+    const auto portTooHigh = parseDishDeepLink("dish://custom-connection?host=10.0.0.5&port=65536");
+    REQUIRE(portTooHigh.has_value());
+    CHECK(portTooHigh->address == "10.0.0.5");
 }
 
 TEST_CASE("dish deep link: rejects non-allowlisted, mutating, traversal, and malformed URIs",
@@ -135,6 +201,18 @@ TEST_CASE("dish deep link: formatDishDeepLink round-trips through parseDishDeepL
     DishDeepLink scan;
     scan.target = DeepLinkTarget::Scan;
     CHECK(formatDishDeepLink(scan) == "dish://scan");
+
+    DishDeepLink customSat;
+    customSat.target = DeepLinkTarget::CustomConnection;
+    customSat.transport = "satellite";
+    customSat.address = "100.64.0.10:9444";
+    customSat.name = "Tailscale PC";
+    customSat.udpPort = 9900;
+    const std::string customFormatted = formatDishDeepLink(customSat);
+    CHECK(customFormatted.find("&udp=9900") != std::string::npos);
+    const auto customReparsed = parseDishDeepLink(customFormatted);
+    REQUIRE(customReparsed.has_value());
+    CHECK(*customReparsed == customSat);
 }
 
 TEST_CASE("dish deep link: CLI argument helpers locate deep links and --background", "[deeplink]") {

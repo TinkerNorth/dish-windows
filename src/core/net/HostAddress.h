@@ -61,6 +61,12 @@ inline std::optional<ParsedHostPort> parseHostPort(std::string_view raw, int def
     if (trimmed.empty() || host_address_detail::containsWhitespaceOrControl(trimmed)) {
         return std::nullopt;
     }
+    // Reject URI scheme prefixes (e.g. "https://192.168.1.50:9443") and path slashes
+    // before colon counting so two colons are never misclassified as a bare IPv6 literal.
+    if (trimmed.find("://") != std::string_view::npos ||
+        trimmed.find('/') != std::string_view::npos) {
+        return std::nullopt;
+    }
 
     if (trimmed.front() == '[') {
         const std::size_t close = trimmed.find(']');

@@ -116,7 +116,8 @@ Item {
                 shell.pendingCustomPrefill = {
                     transport: String(route.transport || "satellite"),
                     address: String(route.address || ""),
-                    name: String(route.name || "")
+                    name: String(route.name || ""),
+                    udpPort: Number(route.udpPort || 0)
                 };
                 shell.selectDestination(2);
                 if (shell._cur && typeof shell._cur.applyPendingCustomPrefill === "function")

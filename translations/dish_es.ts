@@ -1714,10 +1714,6 @@
         <translation>Introduce la dirección IP o el nombre de host, con un puerto opcional para Moonlight.</translation>
     </message>
     <message>
-        <source>Enter the IP address or hostname of a PC running Dish Satellite, with an optional port.</source>
-        <translation>Introduce la dirección IP o el nombre de host de un PC que ejecute Dish Satellite, con un puerto opcional.</translation>
-    </message>
-    <message>
         <source>192.168.1.20</source>
         <translation>192.168.1.20</translation>
     </message>
@@ -1740,6 +1736,26 @@
     <message>
         <source>Connecting…</source>
         <translation>Conectando…</translation>
+    </message>
+    <message>
+        <source>Enter a port between 1 and 65535.</source>
+        <translation>Introduce un puerto entre 1 y 65535.</translation>
+    </message>
+    <message>
+        <source>Enter the IP address or hostname of a PC running Dish Satellite. Add :port to override the default HTTPS/pairing port (9443).</source>
+        <translation>Introduce la dirección IP o el nombre de host de un PC que ejecute Dish Satellite. Añade :puerto para cambiar el puerto HTTPS/emparejamiento predeterminado (9443).</translation>
+    </message>
+    <message>
+        <source>Advanced</source>
+        <translation>Avanzado</translation>
+    </message>
+    <message>
+        <source>UDP streaming port (optional, default 9876)</source>
+        <translation>Puerto UDP de transmisión (opcional, predeterminado 9876)</translation>
+    </message>
+    <message>
+        <source>UDP streaming port (optional)</source>
+        <translation>Puerto UDP de transmisión (opcional)</translation>
     </message>
 </context>
 <context>
@@ -6697,6 +6713,10 @@
     <message>
         <source>Enter a valid address or hostname, such as 192.168.1.50.</source>
         <translation>Introduce una dirección o nombre de host válido, como 192.168.1.50.</translation>
+    </message>
+    <message>
+        <source>Enter a valid UDP port between 1 and 65535.</source>
+        <translation>Introduce un puerto UDP válido entre 1 y 65535.</translation>
     </message>
 </context>
 <context>

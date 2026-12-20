@@ -63,6 +63,9 @@ struct DiscoveredServer {
     // Stable per-install satellite identity from the beacon ("machineId") /
     // mDNS TXT ("mid"). Empty for satellites that predate it.
     QString machineId;
+    // Optional non-IP hostname for manual connections (e.g. "desk-pc.ts.net"),
+    // carried to RememberedWifi so reconnects can re-resolve DNS. Not on the wire.
+    QString hostname;
     // Not serialised: `toJson`/`fromJson` omit it, so a decoded beacon keeps
     // the Broadcast default.
     DiscoverySource source = DiscoverySource::Broadcast;
@@ -521,6 +524,9 @@ struct RememberedWifi {
     int httpPort = kDefaultHttpPort;
     // Persisted so a remembered satellite that changes IP keeps its identity.
     QString machineId;
+    // Optional non-IP hostname for manual connections so reconnects can
+    // re-resolve if the host's IP changes (e.g. DHCP or Tailscale MagicDNS).
+    QString hostname;
 
     DiscoveredServer toDiscovered() const;
     QJsonObject toJson() const;

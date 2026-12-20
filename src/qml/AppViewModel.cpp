@@ -1511,6 +1511,10 @@ void AppViewModel::requestReversePairing(const QString& serverId) {
 
 void AppViewModel::cancelReversePairing() { model_->wifi()->cancelReversePairing(); }
 
+void AppViewModel::abandonPairing(const QString& serverId) {
+    model_->wifi()->abandonPairing(serverId);
+}
+
 // ── Settings: appearance + diagnostics ──────────────────────────────────────
 
 int AppViewModel::themeMode() const { return themeModeToInt(model_->themeStore()->mode()); }
@@ -1603,6 +1607,7 @@ QVariantMap deepLinkToVariantMap(const QString& rawUrl) {
     out[QStringLiteral("transport")] = QString::fromStdString(parsed->transport);
     out[QStringLiteral("address")] = QString::fromStdString(parsed->address);
     out[QStringLiteral("name")] = QString::fromStdString(parsed->name);
+    out[QStringLiteral("udpPort")] = parsed->udpPort;
     return out;
 }
 
@@ -2606,12 +2611,12 @@ void AppViewModel::cancelCustomConnection() {
     }
 }
 
-bool AppViewModel::addManualSatellite(const QString& ip, const QString& name) {
-    return addCustomConnection(QStringLiteral("satellite"), ip, name);
+bool AppViewModel::addManualSatellite(const QString& ip, const QString& name, int udpPort) {
+    return addCustomConnection(QStringLiteral("satellite"), ip, name, udpPort);
 }
 
 bool AppViewModel::addCustomConnection(const QString& transport, const QString& address,
-                                       const QString& name) {
+                                       const QString& name, int udpPort) {
     cancelCustomConnection();
     const std::uint64_t gen = ++customConnGeneration_;
     const QString cleanTransport = (transport == QLatin1String("moonlight"))
@@ -2652,7 +2657,8 @@ bool AppViewModel::addCustomConnection(const QString& transport, const QString& 
                 }
                 emit customConnectionFinished(res.ok, QStringLiteral("satellite"), res.serverId,
                                               res.serverLabel, res.needsPairing, res.errorMessage);
-            });
+            },
+            udpPort);
     }
     return sync->settled ? sync->ok : true;
 }

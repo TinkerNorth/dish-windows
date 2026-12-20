@@ -179,6 +179,13 @@ TEST_CASE("parseHostPort handles bare hosts, custom ports, IPv6, and rejects mal
     CHECK_FALSE(parseHostPort("[]", 9443).has_value());
     CHECK_FALSE(parseHostPort("[::1]extra", 9443).has_value());
     CHECK_FALSE(parseHostPort("::1]", 9443).has_value());
+    // URI schemes and path suffixes must fail immediately rather than being misclassified as IPv6.
+    CHECK_FALSE(parseHostPort("https://192.168.1.50:9443", 9443).has_value());
+    CHECK_FALSE(parseHostPort("http://192.168.1.50:9443", 9443).has_value());
+    CHECK_FALSE(parseHostPort("http://desk-pc.local", 9443).has_value());
+    CHECK_FALSE(parseHostPort("https://[::1]:9443", 9443).has_value());
+    CHECK_FALSE(parseHostPort("dish://192.168.1.50:9443", 9443).has_value());
+    CHECK_FALSE(parseHostPort("192.168.1.50/api", 9443).has_value());
 }
 
 TEST_CASE("Home and Connections loader predicates follow D-83.3 rules", "[discovery][loader]") {
@@ -318,6 +325,7 @@ TEST_CASE("D-83 QML pages enforce three-way CTA grammar, loaders, and bug fixes"
     CHECK(wiz.find("↗") == std::string::npos);
     CHECK(wiz.find("Scanning your Wi-Fi") == std::string::npos);
     CHECK(wiz.find("App.rescanAll()") != std::string::npos);
+    CHECK(wiz.find("clearSelectionIfMissing") != std::string::npos);
 
     const std::string customDlg = readText(root / "src/qml/pages/CustomConnectionDialog.qml");
     CHECK(customDlg.find("qsTr(\"Custom connection\")") != std::string::npos);
@@ -328,6 +336,13 @@ TEST_CASE("D-83 QML pages enforce three-way CTA grammar, loaders, and bug fixes"
     CHECK(customDlg.find("onCustomConnectionFinished") != std::string::npos);
     CHECK(customDlg.find("App.cancelCustomConnection()") != std::string::npos);
     CHECK(customDlg.find("App.addCustomConnection") != std::string::npos);
+    CHECK(customDlg.find("qsTr(\"Advanced\")") != std::string::npos);
+    CHECK(customDlg.find("placeholderText: \"9876\"") != std::string::npos);
+    CHECK(customDlg.find("if (!dialog.advancedOpen)") != std::string::npos);
+    CHECK(customDlg.find("udpPortField.clear()") != std::string::npos);
+
+    const std::string pairDlg = readText(root / "src/qml/pages/PairingDialog.qml");
+    CHECK(pairDlg.find("App.abandonPairing(pairDialog.serverId)") != std::string::npos);
 
     const std::string appVmCpp = readText(root / "src/qml/AppViewModel.cpp");
     CHECK(appVmCpp.find("Open Connections to add one") == std::string::npos);

@@ -106,13 +106,18 @@ class WifiConnectionManager : public QObject {
     };
     using CustomConnectCb = std::function<void(const CustomSatelliteResult&)>;
     // Parses `host[:port]`, resolves hostnames asynchronously off the GUI thread,
-    // enforces private IPv4 validation post-resolution, and probes reachability before
-    // keeping an unremembered entry or closing the caller's dialog.
-    void connectCustomAddress(const QString& address, const QString& name, CustomConnectCb cb);
+    // enforces private/CGNAT IPv4 validation post-resolution, and probes reachability
+    // before keeping an unremembered entry or closing the caller's dialog.
+    void connectCustomAddress(const QString& address, const QString& name, CustomConnectCb cb,
+                              int udpPort = models::kDefaultUdpPort);
     void cancelCustomConnect();
 
     void connectTo(const models::DiscoveredServer& server,
                    ConnectIntent intent = ConnectIntent::UserInitiated);
+    // Reconnects a remembered satellite, asynchronously re-resolving its stored
+    // hostname (if any) without overlapping lookups and falling back to last known IP.
+    void reconnectRemembered(const models::RememberedWifi& row,
+                             ConnectIntent intent = ConnectIntent::AutoReconnect);
     void pairWithPin(const models::DiscoveredServer& server, const QString& pin);
 
     // Posts a generated clientPin, then polls /api/pair/status until the operator
@@ -135,6 +140,10 @@ class WifiConnectionManager : public QObject {
                             const models::DiscoveredServer& server, const QString& pin, int offered,
                             const models::PairResponse& pair, bool pinMismatch);
     void cancelReversePairing();
+    // Abandons an uncompleted pairing attempt for `id`: stops any matching reverse
+    // pairing poll and drops a transient unremembered connection created solely for
+    // a custom probe, without touching remembered or discovered hosts.
+    void abandonPairing(const QString& id);
 
     ReversePairingPhase reversePairingPhase() const { return reversePhase_; }
     QString reversePairingPin() const { return reversePin_; }
@@ -192,8 +201,11 @@ class WifiConnectionManager : public QObject {
     bool refusesHost(const models::DiscoveredServer& server, ConnectIntent intent);
     bool heldByUser(const QString& id, ConnectIntent intent);
     // Whether a key is on file for a satellite at `host`: what a pin there stands in front of.
-    // Every request goes out on a connection, so the connections are where to look.
+    // Checks both live connections and persisted remembered rows so an un-instantiated
+    // remembered satellite's pin cannot be overwritten on a cold start.
     bool pinGuardsAPairingAt(const QString& host) const;
+    bool otherHostUsesIp(const QString& ip, const QString& excludeId) const;
+    bool hasConflictingPinForRememberedRow(const QString& id, const QString& targetIp) const;
     // Closes the local side and releases the session, without the user's hold.
     void closeSession(const QString& id);
     void onVersionRejected(WifiConnection* conn, const models::DiscoveredServer& server,
@@ -325,12 +337,15 @@ class WifiConnectionManager : public QObject {
     void emitErrorIfUserInitiated(ConnectIntent intent, const QString& message,
                                   const QString& serverId = QString());
     void markStale(const QString& id);
+    bool isRemembered(const QString& id) const;
     void probeCustomResolvedSatellite(std::uint64_t gen, const QString& resolvedIp,
-                                      const QString& displayHost, int port,
+                                      const QString& displayHost, int port, int udpPort,
                                       const QString& trimmedName, CustomConnectCb cb);
     bool settleCustomSuccess(const QString& id, bool needsPairing);
     bool consumeCustomError(const QString& id, const QString& message);
     void dropTemporaryCustomConnection(const QString& id);
+    void retireReplacedConnectionId(const QString& id);
+    void stopReversePairingState();
 
     // One pairStatus round-trip, fed with the elapsed clock through
     // reducer::nextReversePairingAction to decide re-arm / open / abort.
@@ -376,6 +391,16 @@ class WifiConnectionManager : public QObject {
     };
     std::optional<PendingCustomProbe> pendingCustomProbe_;
     std::uint64_t customProbeGen_ = 0;
+    // Unremembered transient connections created solely for a custom probe that
+    // reached PairingRequired; cleaned up if pairing is cancelled/abandoned.
+    QSet<QString> transientCustomPairingIds_;
+    struct PendingReconnectResolve {
+        std::uint64_t token = 0;
+        ConnectIntent intent = ConnectIntent::AutoReconnect;
+    };
+    // Single-flight guard for async hostname re-resolution on reconnect/retry.
+    QHash<QString, PendingReconnectResolve> reconnectResolves_;
+    std::uint64_t reconnectResolveSeq_ = 0;
     QSet<QString> pairingInFlight_;
     // Drives the backoff. Reset on a successful session or any user action.
     QHash<QString, int> retryAttempts_;
