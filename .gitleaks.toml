@@ -21,8 +21,7 @@ title = "dish-windows gitleaks config"
 useDefault = true
 
 # Anchored. gitleaks treats these as unanchored regexes against the whole
-# path, so a bare `LICENSE` also exempted packaging/fonts/Inter-LICENSE.txt
-# and would exempt anything else with LICENSE anywhere in its path.
+# path, so a bare `LICENSE` would exempt any file with LICENSE anywhere in its path.
 [[allowlists]]
 description = "License texts (LGPL header boilerplate scans as key material)."
 paths = [

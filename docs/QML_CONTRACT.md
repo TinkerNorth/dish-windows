@@ -407,7 +407,8 @@ vends a sentence; QML localizes.
 | Method | Returns |
 |---|---|
 | `hostBoundSlotCount(connectionId)` | Pads already bound to that host. |
-| `hostSlotCapacity()` | `4`. Compose "\<n\> slots free" in QML, and **never assert a slot number before `applyBinding` allocates one**. |
+| `hostSlotCapacityFor(connectionId)` | Per-host dynamic capacity (up to `16` on Satellite from `maxControllers`, `4` on Moonlight). Compose "\<n\> slots free" in QML, and **never assert a slot number before `applyBinding` allocates one**. |
+| `hostOtherSlotCount(connectionId)` | Slots held on that PC by other devices (`max(0, totalActive - popcount(activeBitmap))`), shown only as aggregate `"elsewhere"` counts. |
 | `displacedSlotName(connectionId)` | The pad a bind would push off a full host; `""` when there is room. |
 | `resolveSlotIdForBind(slotId)` | The slot id re-resolved by `(vid, pid)`; `""` when the pad is gone. A Direct claim **retires** the framework slot id and publishes a synthetic twin, so an id a page opened with can be stale by the time the user presses Bind. |
 | `isVerifiedModel(slotId)` | The raw-HID report layout for this model is known rather than guessed. Drives the Direct card's "Layout guessed" chip. Always `false` over Bluetooth. |
@@ -696,10 +697,11 @@ read makes `qmllint`'s `missing-property` gate fire.
 success or cancel always lands on Home. The wizard's result is a Home row, so it
 must never strand the user in Settings.
 
-The five destinations, in rail order, are Home, Controllers and Connections at
-the top, then Support Dish and Settings pinned to the footer. Between the two
-groups sits the Set up action, which is an action and not a destination.
-`selectDestination(2)` is Connections.
+The four destinations, in rail order (D-63), are Home (`0`), Controllers (`1`),
+and Connections (`2`) at the top, then Settings (`3`) pinned to the footer.
+Between the two groups sits the Set up action (`Ctrl+N`), which is an action
+and not a destination. Support Dish lives last inside Settings › About and Support Dish.
+`selectDestination(2)` is Connections; `Ctrl+1`..`Ctrl+4` and `Ctrl+,` navigate directly.
 
 ### Per-page header
 

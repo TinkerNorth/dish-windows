@@ -66,6 +66,7 @@ class FeedbackBenchCoordinator : public QObject {
     void answer(const QString& slotId, bool worked);
 
     reducer::BenchRun runFor(const QString& slotId) const;
+    bool anyRunning() const;
     // The microphone test's level as the page shows it; empty while none runs.
     audio::MicMeter micMeterFor(const QString& slotId) const;
     // The last test that could not reach the pad's endpoint (the audio stack refused it).

@@ -64,6 +64,8 @@ struct AudioPadCandidate {
     // (DualSense only). Same gate, one level down: a 4-channel endpoint that
     // happens to match a DualShock 4's name is not a pair of actuators.
     bool hasHapticLanes = false;
+
+    bool operator==(const AudioPadCandidate&) const = default;
 };
 
 // Which of a pad's own endpoints this machine can name, per direction, and the

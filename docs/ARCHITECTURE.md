@@ -328,19 +328,25 @@ The threads in the app:
 | Thread | Owner | What runs on it |
 |---|---|---|
 | GUI | `QGuiApplication` | Everything in `qml/`, `composer/`, the stores, `AppModel::rebuild` |
-| SDL input | [`SDLGamepadBridge`](../src/Input/SDLGamepadBridge.h) | The pump cycle (every 500 us while a pad is open), every open pad's record, the publish and the `sendto` that follows it, and the pads' feedback mailboxes |
+| SDL input | [`SDLGamepadBridge`](../src/Input/SDLGamepadBridge.h) | The pump cycle (500 us high-rate only while a non-suppressed pad is routed, captured, benched, or inspected; 50 ms interruptible `PumpWake` idle wait otherwise), every open pad's record, the publish and the `sendto` that follows it, and the pads' feedback mailboxes |
 | USB direct | `UsbGamepadManager` per claimed device | Raw-HID reads, feeding the same publish path |
 | USB output | [`OutputWorker`](../src/source/usb/OutputWorker.h) per claimed device | The claim's OUT reports, built and written (overlapped, 250 ms cap) from its mailbox |
 | Heartbeat | [`SatelliteClient`](../src/Network/SatelliteClient.h) | Per-session keepalive sends and ping arming |
 | Receive | `SatelliteClient` | Ack decode, RTT sampling, the feedback callbacks (rumble, lightbar, trigger effects, player LEDs, mic LED), the hand-off of speaker and haptics frames to the playout thread, close-notify |
+| MoonlightRx | [`MoonlightControlChannel`](../src/Network/MoonlightControlChannel.h) | Exclusive owner of ENet host/peer, AES-GCM seal/open, draining the lock-free outbound `MpscRing` (woken via loopback UDP + `WSAPoll`) and dispatching inbound rumble/RGB LED directly through `SlotRouter`'s lock-free feedback table |
 | Playout | [`SpeakerPlayoutEngine`](../src/source/audio/SpeakerPlayoutEngine.h) | The reorder window, the Opus decode and the capped queue to the pad's own endpoint, off the receive thread |
 | Mic capture | [`SdlAudioGateway`](../src/source/audio/SdlAudioGateway.h), one per open capture | The 20 ms window, the Opus encode and the send through the slot's mic sender, which reads the published table |
 | `dish-update` | [`UpdateCoordinator`](../src/update/UpdateCoordinator.h) | The update payload download, its incremental hash, and every staging-directory write. Progress is marshalled back queued and throttled. Nothing here touches the input path. |
 
-The SDL input, USB direct and receive threads ask Windows for game priority
-(MMCSS "Games", falling back to `THREAD_PRIORITY_TIME_CRITICAL`,
-[`ThreadPriority`](../src/source/system/ThreadPriority.h)), and `main` asks for
-the 1 ms timer.
+The SDL input, USB direct, Satellite receive, and Moonlight receive threads ask
+Windows for game priority (MMCSS "Games", falling back to
+`THREAD_PRIORITY_TIME_CRITICAL`,
+[`ThreadPriority`](../src/source/system/ThreadPriority.h)). System timer
+resolution (`timeBeginPeriod(1)`) is **never** held permanently from `main`:
+`DynamicTimerPeriod` acquires it strictly on the `0 -> >0` transition into
+active streaming, input inspection, capture, or bench runs and releases it
+immediately on `>0 -> 0` so an idle or tray-minimized process causes zero
+1 ms global timer ticks.
 
 **The input hot path is intentionally not routed through the kernel.** The
 input, decode, encode, `sendto` path is plain C++ with no queue, no Qt event
@@ -374,16 +380,82 @@ changes reaches them in one of four ways, each with one owner:
   [`LatestValue`](../src/core/thread/LatestValue.h); a session's handlers reach
   its receive thread the same way.
 - **A bounded queue.** Speaker and haptic frames go to the playout thread
-  through [`MpscQueue`](../src/core/thread/MpscQueue.h), round trips to the
-  latency readers through [`SpscRing`](../src/core/thread/SpscRing.h), and a
-  worker sleeps on [`WorkerWake`](../src/core/thread/WorkerWake.h).
+  through [`MpscQueue`](../src/core/thread/MpscQueue.h), outbound Moonlight
+  control commands go from the input threads to `MoonlightRx` through a
+  cache-line-aligned Vyukov [`MpscRing`](../src/core/thread/MpscRing.h), round
+  trips to the latency readers go through
+  [`SpscRing`](../src/core/thread/SpscRing.h), and a worker sleeps on
+  [`WorkerWake`](../src/core/thread/WorkerWake.h). `GraceEpoch::Slot`,
+  `SpscRing::Position`, `MpscRing` positions, and `SatelliteClient::sendGate_`
+  carry explicit 64-byte cache-line padding to prevent cross-core false sharing
+  without triggering MSVC C4324.
 
 [`tests/test_lock_laws.cpp`](../tests/test_lock_laws.cpp) runs every hot thread
-at once over the production objects and fails if one of these three, or the
-mic capture thread's send, takes any tracked lock;
-[`tools/bench`](../tools/bench/README.md) measures the path, and
-`measurements.yml` reads the same rule off the shipped configuration's bench
-before every release and attaches the record to it.
+at once (Satellite and Moonlight alike) over the production objects and fails if
+`SdlInput`, `UsbReader`, `Receive`, `MoonlightRx`, or the mic capture thread's
+send takes any tracked lock; [`tools/bench`](../tools/bench/README.md) measures
+the path, and `measurements.yml` reads the same rule off the shipped
+configuration's bench before every release and attaches the record to it.
+
+### Performance, idle-power, and UI reactivity invariants
+
+Every invariant below is enforced structurally and pinned by deterministic tests
+(`test_performance_invariants`, `test_lock_laws`, `test_pump_pacing`,
+`test_thread_priority`, `test_controller_db_fetch`, `test_connection_list_model`,
+`test_thread_primitives`):
+
+- **Event-driven USB & audio discovery.**
+  [`UsbDeviceNotification`](../src/source/usb/UsbDeviceNotification.h) listens
+  for `WM_DEVICECHANGE` (`RegisterDeviceNotificationW` for `GUID_DEVINTERFACE_HID`
+  and audio render/capture classes, debounced 150 ms) and dispatches SetupAPI
+  enumeration off the main thread via `QtConcurrent::run`. There is no 1 Hz
+  main-thread SetupAPI poll (a 10 s fallback activates only if device
+  notification registration fails, and pauses when hidden/sleeping).
+  `AppModel::resolveAudioRoutes()` short-circuits immediately when zero USB pads
+  are attached and caches endpoint snapshots, and `SdlAudioGateway` defers
+  `SDL_InitSubSystem(SDL_INIT_AUDIO)` until first audio enumeration or stream
+  open.
+- **Zero-churn 1 Hz telemetry channels.** `AppModel::applyUsbPollRates()` and
+  `AppModel::onInputRatesChanged()` patch `state_.slotList` in-place and emit
+  the lightweight `slotRatesChanged()` signal rather than calling
+  `AppModel::rebuild()` (which would wait on `SlotRouter`'s grace epoch) or
+  `AppModel::stateChanged()`. `AppViewModel` routes `slotRatesChanged()` solely
+  to `SlotListModel` and diffs `lastDeadzoneDevices_` before emitting
+  `deadzonesChanged()` so active sliders never rebuild mid-drag.
+  `ConnectionListModel` separates `latencyChanged()` from `nonLatencyChanged()`
+  so 1 Hz RTT updates never reconstruct detail panels or host cards.
+- **Zero software `Canvas` & zero tray animations.** QML contains zero software
+  `Canvas` elements: `WireLine` renders GPU `XAnimator` dashes, titlebar/toast/
+  update/step glyphs use pure scene-graph `Rectangle` primitives, and rounded
+  dashed borders (`ActionCard`, `WizardBanner`) render asynchronously via
+  `UiVectorImageProvider`. `BrandGlyphImageProvider` caches parsed
+  `QSvgRenderer` instances and rasterizes asynchronously off the GUI thread.
+  Every infinite animation gates on
+  `visible && Tokens.windowVisible && !Tokens.reducedMotion`, so zero animation
+  timers tick while minimized or hidden to tray.
+- **Retained tabs, lazy menus, and non-blocking startup.** `AppShell` retains
+  top-level tabs (`Home`, `Controllers`, `Connections`, `Settings`) in a
+  `StackLayout` of lazy-once-visited `Loader`s instead of destroying and
+  recreating pages on tab switches. `DishContextMenu` instantiates its popup,
+  `MultiEffect`, and `TextMetrics` lazily on `open()`. `InputInspectorPage`
+  binds static stick/trigger controls directly (zero 30 Hz Repeater teardown),
+  and `CapabilityTable` populates only the active horizontal or stacked subtree.
+  `BluetoothRadioProbe` runs asynchronously off the main thread with in-flight
+  coalescing. `ControllerDbStore::load()` peeks the bundled manifest first and
+  loads a valid newer cache in a single pass without parsing/hashing the 390 KB
+  bundled database.
+- **Audio & UDP send-path discipline.** `SatelliteClient::sendEncrypted()` uses
+  an uninitialized 96-byte stack fast-path buffer for small control packets
+  (eliminating 1.4 KB zero-fills) and a TTAS `YieldProcessor()` spin inside
+  `sendGate_` while keeping the counter-draw + AEAD + `sendto()` sequence atomic
+  so Satellite's strict monotonic replay window and `closeSocket()` socket-handle
+  lifetime remain provably sound. `SpeakerPlayoutEngine` restricts `mtx_` to
+  sub-microsecond voice-table lookups (never held across blocking WASAPI
+  open/close or per-frame Opus decode), uses transparent `std::string_view`
+  lookup, and reuses pre-allocated silence and channel-spread buffers.
+- **Release build optimization.** MSVC Release builds unconditionally enable
+  `/Gw /Gy /Zc:inline`, `/OPT:REF /OPT:ICF`, and LTO/IPO (for both single-config
+  and multi-config CMake generators), independent of whether Sentry is linked.
 
 ### The feedback path: one owner for "may I" and "where to"
 

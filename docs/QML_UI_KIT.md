@@ -11,9 +11,11 @@ what `test_theme_contrast` computes WCAG ratios over.
 
 ## Conventions
 
-**Style.** `QtQuick.Controls.Basic`, imported in every file that uses Controls.
-Every kit control is custom-painted from `Theme` tokens. Do not import Material,
-Universal or FluentWinUI3.
+**Style.** `FluentWinUI3` is selected globally at startup (`QQuickStyle::setStyle("FluentWinUI3")`),
+so QML pages import `QtQuick.Controls` without a style suffix (never `QtQuick.Controls.Basic`).
+Platform chrome differences are isolated to the 3-file `Dish.Kit.Face` module (`ButtonFace.qml`,
+`ControlFace.qml`, `FocusFace.qml`), and every colour and metric comes from generated
+[`DishTokens.h`](../src/UI/DishTokens.h) (or Windows Contrast Theme `GetSysColor` when active).
 
 **Imports.** Kit components live in `src/qml/kit/`. From a page in
 `src/qml/pages/`:
@@ -185,7 +187,7 @@ A page extends `Kit.Page`. Its default content is a padded `Column`, so just
 declare children and they stack.
 
 ```qml
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import QtQuick.Layouts
 import Dish.Chrome
 import "../kit" as Kit
@@ -305,15 +307,15 @@ non-colour metric. All values are `CONSTANT` except `reducedMotion`.
 
 | Group | Names |
 |---|---|
-| Type scale (px) | `textDisplay` 26 · `textHero` 21 · `textTitle` 20 · `textStatus` 17 · `textHeading` 16 · `textBase` 13 · `textSummary` 12 · `textMeta` 11 · `textChip` 10 |
-| Type treatment | `sectionLetterSpacing` 1.5 · `monoFamily` · `sansFamily` |
+| Type scale (px, `>= 12 px` floor) | `textDisplay` 28 · `textNumeric` 22 · `textTitle`/`textHero` 20 · `textHeading`/`textStatus` 16 · `textBody`/`textBase` 14 · `textSummary`/`textDetail`/`textCaption`/`textEyebrow`/`textMono`/`textMonoDetail` 12 (scaled by OS TextScaleFactor × UI scale) |
+| Type treatment | `sectionLetterSpacing` 1.5 · `monoFamily` (`Cascadia Mono` → `Consolas`) · `sansFamily` (`Segoe UI Variable Text` → `Segoe UI`) |
 | Spacing (px) | `s0` 0 · `s1` 2 · `s2` 4 · `s3` 6 · `s4` 8 · `s5` 10 · `s6` 12 · `s7` 14 · `s8` 16 · `s9` 20 · `s10` 24 · `s11` 32 · `pagePadding` 24 |
-| Radii (px) | `radiusBar` 2 · `radiusChip` 5 · `radiusButton` 6 · `radiusCard` 8 · `radiusDialog` 10 |
+| Radii (px) | `radiusBar` 2 · `radiusButton`/`radiusControl` 4 (Windows) · `radiusChip` 6 · `radiusCard` 8 · `radiusTile`/`radiusDialog` 10 · `radiusPill` 999 |
 | Glyph rungs (px) | `glyphSm` 16 · `glyphMd` 20 · `glyphLg` 28 · `glyphXl` 40 · `glyphHero` 76 |
-| Durations (ms) | `durFast` 120 · `durNormal` 200 · `durBusy` 1100 · `durToast` 4000 |
-| Shell metrics (px) | `titleBarHeight` 44 · `captionButtonWidth` 46 · `railCompact` 48 · `railExpanded` 236 · `navItemHeight` 40 · `hitRow` 44 · `minTouch` 32 · `dotSize` 8 |
-| Breakpoints (px) | `minWindowWidth` 900 · `minWindowHeight` 620 · `narrowBreakpoint` 860 · `stackBreakpoint` 760 · `wideBreakpoint` 980 |
-| Other | `disabledOpacity` 0.55 · `reducedMotion` |
+| Durations (ms) | `durInstant` 0 · `durFast` 120 · `durNormal` 250 · `durBusy` 1200 · `durToast` 4000 |
+| Shell metrics (px) | `titleBarHeight` 44 · `captionButtonWidth` 46 · `railCompact` 48 · `railExpanded` 236 · `navItemHeight` 40 · `hitRow` 44 · `minTouch` 32 · `dotSize` 8 · `desktopCardWidth` 340 |
+| Breakpoints (px) | `minWindowWidth` 900 · `minWindowHeight` 620 · `defaultWindowWidth` 1040 · `defaultWindowHeight` 680 · `narrowBreakpoint` 860 · `stackBreakpoint` 760 · `wideBreakpoint` 1040 |
+| Other | `disabledOpacity` 0.38 · `reducedMotion` · `osTextScale` · `userScale` · `textScale` |
 
 `s0` is **flush**, not "unset": a seam the design draws with a divider or a
 colour change instead of a gap. Naming it makes those sites read as a decision

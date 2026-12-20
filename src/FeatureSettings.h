@@ -46,7 +46,26 @@ class FeatureSettings : public QObject {
     LightbarMode lightbarMode() const { return lightbarMode_; }
     void setLightbarMode(LightbarMode mode);
 
-    bool lightbarFollowGame() const { return lightbarFollowGame_.load(std::memory_order_relaxed); }
+    bool lightbarFollowGame() const noexcept {
+        return lightbarFollowGame_.load(std::memory_order_relaxed);
+    }
+
+    // D-4 global forwarded-feature switches (main-thread setters, lock-free
+    // atomic getters safe to read on SdlInput, UsbReader, and Receive threads).
+    bool motionForwardingEnabled() const noexcept {
+        return motionForwardingAtomic_.load(std::memory_order_relaxed);
+    }
+    void setMotionForwardingEnabled(bool enabled);
+
+    bool rumbleForwardingEnabled() const noexcept {
+        return rumbleForwardingAtomic_.load(std::memory_order_relaxed);
+    }
+    void setRumbleForwardingEnabled(bool enabled);
+
+    bool touchpadForwardingEnabled() const noexcept {
+        return touchpadForwardingAtomic_.load(std::memory_order_relaxed);
+    }
+    void setTouchpadForwardingEnabled(bool enabled);
 
     // How the SDL thread paces its pump, from input/pumpSpin and input/pumpPeriodUs as they were
     // when this object loaded. Neither key is in the GUI; both are an experiment.
@@ -60,9 +79,14 @@ class FeatureSettings : public QObject {
 
     std::unique_ptr<QSettings> settings_;
     LightbarMode lightbarMode_ = LightbarMode::FollowGame;
-    // Mirrors (lightbarMode_ == FollowGame) so the receive thread never reads
-    // lightbarMode_ directly.
+    // Atomic mirrors so hot input/receive threads never touch QObject or QSettings.
     std::atomic<bool> lightbarFollowGame_{true};
+    bool motionForwarding_ = true;
+    std::atomic<bool> motionForwardingAtomic_{true};
+    bool rumbleForwarding_ = true;
+    std::atomic<bool> rumbleForwardingAtomic_{true};
+    bool touchpadForwarding_ = true;
+    std::atomic<bool> touchpadForwardingAtomic_{true};
     input::pump::PumpPolicy pumpPolicy_{};
 };
 

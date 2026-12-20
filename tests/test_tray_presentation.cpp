@@ -69,3 +69,31 @@ TEST_CASE("TrayPresentation: a differing window visibility compares unequal", "[
     const TrayPresentation b{TrayActivity::Streaming, 2, false};
     REQUIRE(a != b);
 }
+
+TEST_CASE("deriveTrayPresentation: carries rich menu state and normalizes muted when unarmed",
+          "[tray]") {
+    const auto p = deriveTrayPresentation(false, 2, 3, true, true, true);
+    CHECK(p.activity == TrayActivity::Streaming);
+    CHECK(p.streamingSlots == 2);
+    CHECK_FALSE(p.windowVisible);
+    CHECK(p.onlinePcs == 3);
+    CHECK(p.micArmed);
+    CHECK(p.micMuted);
+    CHECK(p.scanning);
+
+    // Negative onlinePcs clamps to zero, and micMuted clears when micArmed is false.
+    const auto normalized = deriveTrayPresentation(true, 0, -4, false, true, false);
+    CHECK(normalized.onlinePcs == 0);
+    CHECK_FALSE(normalized.micArmed);
+    CHECK_FALSE(normalized.micMuted);
+
+    // Every new field participates in distinct-until-changed equality.
+    CHECK(deriveTrayPresentation(true, 0, 1, false, false, false) !=
+          deriveTrayPresentation(true, 0, 2, false, false, false));
+    CHECK(deriveTrayPresentation(true, 0, 0, true, false, false) !=
+          deriveTrayPresentation(true, 0, 0, false, false, false));
+    CHECK(deriveTrayPresentation(true, 0, 0, true, false, false) !=
+          deriveTrayPresentation(true, 0, 0, true, true, false));
+    CHECK(deriveTrayPresentation(true, 0, 0, false, false, false) !=
+          deriveTrayPresentation(true, 0, 0, false, false, true));
+}

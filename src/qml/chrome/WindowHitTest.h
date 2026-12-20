@@ -135,4 +135,54 @@ constexpr HitRegion hitTest(const HitTestInput& in) {
 // threshold (all of Windows 10) return false; 22000 and up return true.
 constexpr bool isWin11OrLater(unsigned long buildNumber) { return buildNumber >= 22000UL; }
 
+// Adjusts a maximized frameless window's proposed WM_NCCALCSIZE client rect so
+// the OS off-screen sizing frame (~8 px at 100% DPI) does not clip the edges.
+// Windows expands a maximized WS_THICKFRAME window past the monitor's work area
+// on all four sides; clamping to MONITORINFO::rcWork recovers the exact visible
+// desktop area across mixed-DPI monitors and fractional scaling. Falls back to
+// insetting by (frameX, frameY) if no valid work area is supplied.
+constexpr Rect adjustMaximizedClientRect(const Rect& proposed, const Rect& workArea, int frameX,
+                                         int frameY) {
+    const bool validWork = workArea.right > workArea.left && workArea.bottom > workArea.top;
+    if (validWork) {
+        return Rect{
+            proposed.left < workArea.left ? workArea.left : proposed.left,
+            proposed.top < workArea.top ? workArea.top : proposed.top,
+            proposed.right > workArea.right ? workArea.right : proposed.right,
+            proposed.bottom > workArea.bottom ? workArea.bottom : proposed.bottom,
+        };
+    }
+    const int fx = frameX > 0 ? frameX : 0;
+    const int fy = frameY > 0 ? frameY : 0;
+    if (proposed.right - proposed.left <= 2 * fx || proposed.bottom - proposed.top <= 2 * fy) {
+        return proposed;
+    }
+    return Rect{proposed.left + fx, proposed.top + fy, proposed.right - fx, proposed.bottom - fy};
+}
+
+// Pure enable-state derivation for the native title-bar system menu
+// (WM_NCRBUTTONUP on HTCAPTION and Alt+Space SC_KEYMENU). Tested without an
+// HWND so the maximized vs windowed menu contract cannot drift.
+struct SystemMenuEnableState {
+    bool restoreEnabled = false;
+    bool moveEnabled = true;
+    bool sizeEnabled = true;
+    bool minimizeEnabled = true;
+    bool maximizeEnabled = true;
+    bool closeEnabled = true;
+
+    constexpr bool operator==(const SystemMenuEnableState&) const = default;
+};
+
+constexpr SystemMenuEnableState systemMenuEnableFlags(bool maximized) noexcept {
+    return SystemMenuEnableState{
+        /*restoreEnabled=*/maximized,
+        /*moveEnabled=*/!maximized,
+        /*sizeEnabled=*/!maximized,
+        /*minimizeEnabled=*/true,
+        /*maximizeEnabled=*/!maximized,
+        /*closeEnabled=*/true,
+    };
+}
+
 } // namespace dish::chrome

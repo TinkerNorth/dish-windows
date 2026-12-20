@@ -28,6 +28,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 namespace dish::source {
 
@@ -50,20 +51,40 @@ class Win32TrayIcon final : public TrayIcon {
     void showBalloon(const QString& title, const QString& body);
 
     // ── The event side, public so the dispatch is pinned without a shell ────
-    enum MenuCommand : std::uint8_t { CommandNone = 0, CommandShowWindow = 1, CommandQuit = 2 };
+    enum MenuCommand : std::uint8_t {
+        CommandNone = 0,
+        CommandShowWindow = 1,
+        CommandQuit = 2,
+        CommandStopStreaming = 3,
+        CommandToggleMicMute = 4,
+        CommandScanForPcs = 5,
+        CommandOpenDiagnostics = 6,
+        CommandOpenSettings = 7,
+    };
+
+    struct MenuEntry {
+        MenuCommand command = CommandNone;
+        QString label;
+        bool separator = false;
+        bool enabled = true;
+        bool isDefault = false;
+
+        bool operator==(const MenuEntry&) const = default;
+    };
 
     // `event` is the low word of the callback message's lParam under
-    // NOTIFYICON_VERSION_4. A select (click or keyboard) shows the window; the
-    // context-menu request opens the menu, which the window procedure does
-    // because it needs the HWND and the cursor. Everything else (the mouse
-    // moves and button messages the shell still sends beside the NIN_ ones)
+    // NOTIFYICON_VERSION_4. A select (click, keyboard, or balloon click) shows
+    // the window; the context-menu request opens the menu, which the window
+    // procedure does because it needs the HWND and the cursor. Everything else
     // resolves to nothing, so a click can never be handled twice.
     static MenuCommand commandForEvent(unsigned event);
     static bool eventOpensMenu(unsigned event);
     void runCommand(MenuCommand command);
 
-    // The tooltip: the app name idle, the streaming count otherwise.
+    // The tooltip and native menu entries, pure for unit testing.
     static QString tooltipFor(const reducer::TrayPresentation& presentation);
+    static QString statusHeaderFor(const reducer::TrayPresentation& presentation);
+    static std::vector<MenuEntry> menuEntriesFor(const reducer::TrayPresentation& presentation);
 
     bool isShown() const { return shown_; }
 

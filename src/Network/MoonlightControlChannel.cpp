@@ -4,9 +4,14 @@
 #include "Network/MoonlightControlChannel.h"
 
 #include "core/Bits.h"
+#include "core/thread/TrackedMutex.h"
+#include "source/system/ThreadPriority.h"
 
-#include <enet/enet.h>
+#ifdef _WIN32
+#include <ws2tcpip.h>
+#endif
 
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <mutex>
@@ -23,7 +28,11 @@ int g_enetRefs = 0;
 // The PERIODIC_PING cadence every Moonlight client keeps.
 constexpr std::chrono::milliseconds kKeepaliveInterval{500};
 
-constexpr enet_uint32 kServicePollMs = 2;
+// Poll ceiling while unacknowledged reliable ENet packets need timely resend clocks.
+constexpr int kAckPollMs = 2;
+// Coarser poll ceiling when no reliable ENet packets are awaiting acknowledgement; outbound
+// producer pushes and inbound host datagrams wake WSAPoll immediately.
+constexpr int kIdlePollMs = 50;
 
 // ENet reads every datagram into a buffer this size, so a packet it did not fragment always fits.
 constexpr std::size_t kDatagramBytes = ENET_PROTOCOL_MAXIMUM_MTU;
@@ -31,13 +40,13 @@ constexpr std::size_t kDatagramBytes = ENET_PROTOCOL_MAXIMUM_MTU;
 } // namespace
 
 void moonlightEnetRef() {
-    std::lock_guard<std::mutex> lock(g_enetMtx);
+    const std::lock_guard<std::mutex> lock(g_enetMtx);
     if (g_enetRefs == 0) { enet_initialize(); }
     ++g_enetRefs;
 }
 
 void moonlightEnetUnref() {
-    std::lock_guard<std::mutex> lock(g_enetMtx);
+    const std::lock_guard<std::mutex> lock(g_enetMtx);
     if (g_enetRefs > 0) {
         --g_enetRefs;
         if (g_enetRefs == 0) { enet_deinitialize(); }
@@ -47,11 +56,62 @@ void moonlightEnetUnref() {
 MoonlightControlChannel::MoonlightControlChannel(PacketOpener opener) : open_(std::move(opener)) {
     moonlightEnetRef();
     enetRef_ = true;
+    initWakeSocket();
 }
 
 MoonlightControlChannel::~MoonlightControlChannel() {
     disconnect();
+    closeWakeSocket();
     if (enetRef_) { moonlightEnetUnref(); }
+}
+
+void MoonlightControlChannel::initWakeSocket() {
+#ifdef _WIN32
+    const SOCKET sock = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (sock == INVALID_SOCKET) { return; }
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    ::inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
+    int len = static_cast<int>(sizeof(addr));
+    u_long nonBlocking = 1;
+    if (::bind(sock, reinterpret_cast<const sockaddr*>(&addr), len) != 0 ||
+        ::getsockname(sock, reinterpret_cast<sockaddr*>(&addr), &len) != 0 ||
+        ::connect(sock, reinterpret_cast<const sockaddr*>(&addr), len) != 0 ||
+        ::ioctlsocket(sock, FIONBIO, &nonBlocking) != 0) {
+        ::closesocket(sock);
+        return;
+    }
+    wakeSock_ = sock;
+#endif
+}
+
+void MoonlightControlChannel::closeWakeSocket() {
+#ifdef _WIN32
+    if (wakeSock_ != ENET_SOCKET_NULL) {
+        ::closesocket(wakeSock_);
+        wakeSock_ = ENET_SOCKET_NULL;
+    }
+#endif
+}
+
+void MoonlightControlChannel::signalWake() noexcept {
+#ifdef _WIN32
+    if (wakeSock_ == ENET_SOCKET_NULL) { return; }
+    if (wakePending_.exchange(true, std::memory_order_acq_rel)) { return; }
+    const char byte = 1;
+    if (::send(wakeSock_, &byte, 1, 0) == SOCKET_ERROR) {
+        wakePending_.store(false, std::memory_order_release);
+    }
+#endif
+}
+
+void MoonlightControlChannel::drainWakeSocket() noexcept {
+#ifdef _WIN32
+    if (wakeSock_ == ENET_SOCKET_NULL) { return; }
+    std::array<char, 64> drain{};
+    while (::recv(wakeSock_, drain.data(), static_cast<int>(drain.size()), 0) > 0) {}
+    wakePending_.store(false, std::memory_order_seq_cst);
+#endif
 }
 
 bool MoonlightControlChannel::connect(const std::string& hostIp, std::uint16_t port,
@@ -60,9 +120,7 @@ bool MoonlightControlChannel::connect(const std::string& hostIp, std::uint16_t p
     disconnect();
 
     {
-        // The key and the sealer are read under sendMtx_ by every sender, and
-        // the cancel flag is what a disconnect() landing mid-handshake raises.
-        std::lock_guard<thread::TrackedMutex> lock(sendMtx_);
+        const std::lock_guard<std::mutex> lock(lifecycleMtx_);
         key_ = rikey;
         terminated_ = false;
         cancelled_ = false;
@@ -74,16 +132,8 @@ bool MoonlightControlChannel::connect(const std::string& hostIp, std::uint16_t p
         seq_ = 0;
     }
 
-    // LOCALS UNTIL THE LINK IS UP. host_ and peer_ are what disconnect() destroys
-    // and what every sender reads, and this call blocks in the handshake below
-    // with no lock it could hold for that long, so nothing is published until
-    // the host has answered. A disconnect() that lands meanwhile finds nothing
-    // to destroy and leaves the flag; the link it would have cut is torn down
-    // here instead of outliving it.
-    //
-    // A client host (no bound address): 1 outgoing peer, 1 channel is enough for
-    // the control stream. The cgutman fork takes the address family first and a
-    // sockaddr_storage-based ENetAddress, so the port is set via the setter.
+    // LOCALS UNTIL THE LINK IS UP. A disconnect() landing mid-handshake sets cancelled_, so this
+    // link is torn down here rather than published.
     ENetHost* host = enet_host_create(AF_INET, nullptr, 1, 1, 0, 0);
     if (host == nullptr) { return false; }
 
@@ -94,8 +144,6 @@ bool MoonlightControlChannel::connect(const std::string& hostIp, std::uint16_t p
     }
     enet_address_set_port(&address, port);
 
-    // The connect `data` word carries the ENet secret the host handed us in the
-    // control SETUP response, so it can match this peer to the launched session.
     ENetPeer* peer = enet_host_connect(host, &address, 1, connectData);
     if (peer == nullptr) {
         enet_host_destroy(host);
@@ -106,16 +154,19 @@ bool MoonlightControlChannel::connect(const std::string& hostIp, std::uint16_t p
     const bool up =
         enet_host_service(host, &event, timeoutMs) > 0 && event.type == ENET_EVENT_TYPE_CONNECT;
     if (up) {
-        std::lock_guard<thread::TrackedMutex> lock(sendMtx_);
+        const std::lock_guard<std::mutex> lock(lifecycleMtx_);
         if (!cancelled_) {
             host_ = host;
             peer_ = peer;
-            // Pairs with the acquire in sealAndSend: a sender that sees the link
-            // up sees the host and peer it was published with.
-            connected_.store(true, std::memory_order_release);
-            running_.store(true, std::memory_order_relaxed);
+            awaitingAck_ = false;
             lastKeepalive_ = {};
-            rxThread_ = std::thread([this, socket = host->socket] { receiveLoop(socket); });
+            rxSleeping_.store(false, std::memory_order_relaxed);
+            drainWakeSocket();
+            const std::uint32_t epoch = connectEpoch_.fetch_add(1, std::memory_order_acq_rel) + 1;
+            running_.store(true, std::memory_order_release);
+            connected_.store(true, std::memory_order_release);
+            rxThread_ =
+                std::thread([this, socket = host->socket, epoch] { receiveLoop(socket, epoch); });
             return true;
         }
     }
@@ -126,28 +177,23 @@ bool MoonlightControlChannel::connect(const std::string& hostIp, std::uint16_t p
         enet_peer_reset(peer);
     }
     enet_host_destroy(host);
-    std::lock_guard<thread::TrackedMutex> lock(sendMtx_);
+    const std::lock_guard<std::mutex> lock(lifecycleMtx_);
     sealer_.reset();
     return false;
 }
 
 void MoonlightControlChannel::disconnect() {
+    std::thread toJoin;
     {
-        // A connect() blocked in its handshake cannot be interrupted; the flag
-        // makes it tear down whatever it establishes instead of publishing it.
-        std::lock_guard<thread::TrackedMutex> lock(sendMtx_);
+        const std::lock_guard<std::mutex> lock(lifecycleMtx_);
         cancelled_ = true;
+        if (running_.exchange(false, std::memory_order_acq_rel)) { signalWake(); }
+        toJoin = std::move(rxThread_);
     }
-    if (running_.exchange(false, std::memory_order_relaxed)) {
-        // Best-effort graceful TERMINATION before we drop the link.
-        if (connected_.load(std::memory_order_relaxed)) {
-            const auto term = moonlight::encodeTermination();
-            sealAndSend(term.data(), term.size());
-        }
-    }
-    if (rxThread_.joinable()) { rxThread_.join(); }
+    if (toJoin.joinable()) { toJoin.join(); }
 
-    std::lock_guard<thread::TrackedMutex> lock(sendMtx_);
+    const std::lock_guard<std::mutex> lock(lifecycleMtx_);
+    connected_.store(false, std::memory_order_release);
     if (peer_ != nullptr) {
         thread::blockingRegion("enet.teardown");
         enet_peer_disconnect_now(peer_, 0);
@@ -158,52 +204,35 @@ void MoonlightControlChannel::disconnect() {
         enet_host_destroy(host_);
         host_ = nullptr;
     }
-    connected_.store(false, std::memory_order_relaxed);
     sealer_.reset();
 }
 
-void MoonlightControlChannel::sealAndSend(const std::uint8_t* plaintext, std::size_t len) {
-    // Before the lock: a send during the handshake must not wait on it, and
-    // until the link is published there is nothing here to send on.
+void MoonlightControlChannel::enqueueCommand(OutboundCommand& cmd) noexcept {
     if (!connected_.load(std::memory_order_acquire)) { return; }
-    std::lock_guard<thread::TrackedMutex> lock(sendMtx_);
-    if (host_ == nullptr || peer_ == nullptr || !sealer_) { return; }
-    sealAndSendLocked(plaintext, len);
-}
-
-void MoonlightControlChannel::sealAndSendLocked(const std::uint8_t* plaintext, std::size_t len) {
-    std::size_t outLen = 0;
-    const std::uint8_t* pkt = sealer_->seal(seq_, plaintext, len, &outLen);
-    if (pkt == nullptr) { return; }
-    ++seq_;
-    // ENet copies our buffer into its own packet (RELIABLE, ordered).
-    ENetPacket* packet = enet_packet_create(pkt, outLen, ENET_PACKET_FLAG_RELIABLE);
-    if (packet == nullptr) { return; }
-    if (enet_peer_send(peer_, 0, packet) < 0) {
-        enet_packet_destroy(packet);
-        return;
-    }
-    awaitingAck_.store(true, std::memory_order_relaxed);
-    thread::blockingRegion("enet.flush");
-    enet_host_flush(host_);
+    cmd.epoch = connectEpoch_.load(std::memory_order_acquire);
+    if (!outbound_.tryPush(cmd)) { return; }
+    // Dekker pair with waitForActivityOnRx: guarantees either MoonlightRx observes the item in
+    // outbound_ before sleeping, or we observe rxSleeping_ == true and wake WSAPoll immediately.
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    if (rxSleeping_.load(std::memory_order_relaxed)) { signalWake(); }
 }
 
 void MoonlightControlChannel::sendControllerState(const moonlight::ControllerState& state) {
-    // Hot path: encode into the reused scratch, then seal+send. No allocation
-    // in our code; the seq counter and host are serialised by sendMtx_.
-    std::lock_guard<thread::TrackedMutex> lock(sendMtx_);
-    if (host_ == nullptr || peer_ == nullptr || !sealer_) { return; }
-    const std::size_t n = moonlight::encodeControllerMulti(state, multiScratch_.data());
-    sealAndSendLocked(multiScratch_.data(), n);
+    OutboundCommand cmd;
+    cmd.count = 1;
+    cmd.len0 = static_cast<std::uint8_t>(moonlight::encodeControllerMulti(state, cmd.pkt0.data()));
+    enqueueCommand(cmd);
 }
 
 void MoonlightControlChannel::sendControllerArrival(std::uint8_t controllerNumber,
                                                     std::uint8_t controllerType,
                                                     std::uint8_t capabilities,
                                                     std::uint32_t supportedButtons) {
-    const auto p = moonlight::encodeControllerArrival(controllerNumber, controllerType,
-                                                      capabilities, supportedButtons);
-    sealAndSend(p.data(), p.size());
+    OutboundCommand cmd;
+    cmd.count = 1;
+    cmd.len0 = static_cast<std::uint8_t>(moonlight::encodeControllerArrival(
+        controllerNumber, controllerType, capabilities, supportedButtons, cmd.pkt0.data()));
+    enqueueCommand(cmd);
 }
 
 void MoonlightControlChannel::sendControllerReplug(std::uint8_t controllerNumber,
@@ -214,78 +243,140 @@ void MoonlightControlChannel::sendControllerReplug(std::uint8_t controllerNumber
     moonlight::ControllerState unplug;
     unplug.controllerNumber = controllerNumber;
     unplug.activeGamepadMask = otherPadsMask;
-    const auto arrival = moonlight::encodeControllerArrival(controllerNumber, controllerType,
-                                                            capabilities, supportedButtons);
-    if (!connected_.load(std::memory_order_acquire)) { return; }
-    std::lock_guard<thread::TrackedMutex> lock(sendMtx_);
-    if (host_ == nullptr || peer_ == nullptr || !sealer_) { return; }
-    const std::size_t unplugLen = moonlight::encodeControllerMulti(unplug, multiScratch_.data());
-    sealAndSendLocked(multiScratch_.data(), unplugLen);
-    sealAndSendLocked(arrival.data(), arrival.size());
+    OutboundCommand cmd;
+    cmd.count = 2;
+    cmd.len0 = static_cast<std::uint8_t>(moonlight::encodeControllerMulti(unplug, cmd.pkt0.data()));
+    cmd.len1 = static_cast<std::uint8_t>(moonlight::encodeControllerArrival(
+        controllerNumber, controllerType, capabilities, supportedButtons, cmd.pkt1.data()));
+    enqueueCommand(cmd);
 }
 
 void MoonlightControlChannel::sendControllerMotion(std::uint8_t controllerNumber,
                                                    std::uint8_t motionType, float x, float y,
                                                    float z) {
-    const auto p = moonlight::encodeControllerMotion(controllerNumber, motionType, x, y, z);
-    sealAndSend(p.data(), p.size());
+    OutboundCommand cmd;
+    cmd.count = 1;
+    cmd.len0 = static_cast<std::uint8_t>(
+        moonlight::encodeControllerMotion(controllerNumber, motionType, x, y, z, cmd.pkt0.data()));
+    enqueueCommand(cmd);
 }
 
 void MoonlightControlChannel::sendControllerTouch(std::uint8_t controllerNumber,
                                                   std::uint8_t eventType, std::uint32_t pointerId,
                                                   float x, float y, float pressure) {
-    const auto p =
-        moonlight::encodeControllerTouch(controllerNumber, eventType, pointerId, x, y, pressure);
-    sealAndSend(p.data(), p.size());
+    OutboundCommand cmd;
+    cmd.count = 1;
+    cmd.len0 = static_cast<std::uint8_t>(moonlight::encodeControllerTouch(
+        controllerNumber, eventType, pointerId, x, y, pressure, cmd.pkt0.data()));
+    enqueueCommand(cmd);
 }
 
 void MoonlightControlChannel::sendControllerBattery(std::uint8_t controllerNumber,
                                                     std::uint8_t batteryState,
                                                     std::uint8_t percentage) {
-    const auto p = moonlight::encodeControllerBattery(controllerNumber, batteryState, percentage);
-    sealAndSend(p.data(), p.size());
+    OutboundCommand cmd;
+    cmd.count = 1;
+    cmd.len0 = static_cast<std::uint8_t>(moonlight::encodeControllerBattery(
+        controllerNumber, batteryState, percentage, cmd.pkt0.data()));
+    enqueueCommand(cmd);
 }
 
-// On this thread's clock, not the owner's: a host ends a session whose control stream is silent for
-// its ping timeout (Sunshine's is ten seconds), and the owner is the UI thread, which can stall.
-void MoonlightControlChannel::keepAliveIfDue() {
+bool MoonlightControlChannel::sealAndQueueOnRx(const std::uint8_t* plaintext, std::size_t len) {
+    if (host_ == nullptr || peer_ == nullptr || !sealer_) { return false; }
+    std::size_t outLen = 0;
+    const std::uint8_t* pkt = sealer_->seal(seq_, plaintext, len, &outLen);
+    if (pkt == nullptr) { return false; }
+    ++seq_;
+    ENetPacket* packet = enet_packet_create(pkt, outLen, ENET_PACKET_FLAG_RELIABLE);
+    if (packet == nullptr) { return false; }
+    if (enet_peer_send(peer_, 0, packet) < 0) {
+        enet_packet_destroy(packet);
+        return false;
+    }
+    awaitingAck_ = true;
+    return true;
+}
+
+void MoonlightControlChannel::drainOutboundOnRx(std::uint32_t epoch) {
+    bool queuedAny = false;
+    OutboundCommand cmd;
+    while (outbound_.tryPop(cmd)) {
+        if (cmd.epoch != epoch) { continue; }
+        if (sealAndQueueOnRx(cmd.pkt0.data(), cmd.len0)) { queuedAny = true; }
+        if (cmd.count == 2 && sealAndQueueOnRx(cmd.pkt1.data(), cmd.len1)) { queuedAny = true; }
+    }
+    if (queuedAny && host_ != nullptr) {
+        thread::blockingRegion("enet.flush");
+        enet_host_flush(host_);
+    }
+}
+
+void MoonlightControlChannel::keepAliveIfDueOnRx() {
     const auto now = std::chrono::steady_clock::now();
-    const bool due = now - lastKeepalive_ >= kKeepaliveInterval;
+    const bool due = lastKeepalive_.time_since_epoch().count() == 0 ||
+                     now - lastKeepalive_ >= kKeepaliveInterval;
     if (!due) { return; }
     lastKeepalive_ = now;
-    const auto ping = moonlight::encodePeriodicPing();
-    sealAndSend(ping.data(), ping.size());
-}
-
-bool MoonlightControlChannel::serviceDue(ENetSocket socket) const {
-    thread::blockingRegion("enet.wait");
-    enet_uint32 condition = ENET_SOCKET_WAIT_RECEIVE;
-    if (enet_socket_wait(socket, &condition, kServicePollMs) != 0) { return true; }
-    return bits::anySet(condition, static_cast<std::uint32_t>(ENET_SOCKET_WAIT_RECEIVE)) ||
-           awaitingAck_.load(std::memory_order_relaxed);
-}
-
-// Serviced without waiting: this lock is the one every hot-path send takes, and a 16 ms wait held
-// inside it was 16 ms a controller report could queue behind the receive side.
-//
-// Negative when the channel is gone, which ends the loop; 0 when nothing arrived.
-int MoonlightControlChannel::serviceEnet(ENetEvent& event, std::vector<std::uint8_t>& payload) {
-    std::lock_guard<thread::TrackedMutex> lock(sendMtx_);
-    if (host_ == nullptr) { return -1; }
-    thread::blockingRegion("enet.service");
-    const int rc = enet_host_service(host_, &event, 0);
-    awaitingAck_.store(peer_ != nullptr && enet_peer_has_outgoing_commands(peer_) != 0,
-                       std::memory_order_relaxed);
-    if (rc > 0 && event.type == ENET_EVENT_TYPE_RECEIVE) {
-        payload.assign(event.packet->data, event.packet->data + event.packet->dataLength);
-        enet_packet_destroy(event.packet);
-        event.packet = nullptr;
+    std::array<std::uint8_t, moonlight::kPeriodicPingBytes> ping{};
+    const std::size_t len = moonlight::encodePeriodicPing(ping.data());
+    if (sealAndQueueOnRx(ping.data(), len) && host_ != nullptr) {
+        thread::blockingRegion("enet.flush");
+        enet_host_flush(host_);
     }
-    return rc;
 }
 
-// Runs on the ENet receive thread. Each handler decides for itself what to marshal; nothing here
-// hops threads, because the gate on a motion request has to apply before the next send.
+void MoonlightControlChannel::waitForActivityOnRx(ENetSocket socket) {
+    rxSleeping_.store(true, std::memory_order_relaxed);
+    // Dekker pair with enqueueCommand(): prevents the load of outbound_.hasReady() from hoisting
+    // above rxSleeping_.store(true) on either x64 or ARM64.
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    if (!running_.load(std::memory_order_acquire) || outbound_.hasReady()) {
+        rxSleeping_.store(false, std::memory_order_relaxed);
+        return;
+    }
+    if (outbound_.hasPending()) {
+        // A producer claimed an MPSC slot and is mid-memcpy; yield once rather than parking.
+        rxSleeping_.store(false, std::memory_order_relaxed);
+        std::this_thread::yield();
+        return;
+    }
+
+    int timeoutMs = awaitingAck_ ? kAckPollMs : kIdlePollMs;
+    if (wakeSock_ == ENET_SOCKET_NULL) { timeoutMs = std::min(timeoutMs, kAckPollMs); }
+    const auto now = std::chrono::steady_clock::now();
+    const auto elapsed =
+        std::chrono::duration_cast<std::chrono::milliseconds>(now - lastKeepalive_);
+    const auto untilPing = kKeepaliveInterval - elapsed;
+    if (untilPing.count() <= 0) {
+        rxSleeping_.store(false, std::memory_order_relaxed);
+        return;
+    }
+    timeoutMs = std::min(timeoutMs, static_cast<int>(untilPing.count()));
+
+    thread::blockingRegion("enet.wait");
+#ifdef _WIN32
+    std::array<WSAPOLLFD, 2> fds{};
+    fds[0].fd = socket;
+    fds[0].events = POLLRDNORM;
+    ULONG nfds = 1;
+    if (wakeSock_ != ENET_SOCKET_NULL) {
+        fds[1].fd = wakeSock_;
+        fds[1].events = POLLRDNORM;
+        nfds = 2;
+    }
+    const int rc = ::WSAPoll(fds.data(), nfds, timeoutMs);
+    rxSleeping_.store(false, std::memory_order_relaxed);
+    if (rc > 0 && nfds == 2 &&
+        (static_cast<unsigned int>(fds[1].revents) & static_cast<unsigned int>(POLLRDNORM)) != 0U) {
+        drainWakeSocket();
+    }
+#else
+    enet_uint32 condition = ENET_SOCKET_WAIT_RECEIVE;
+    (void)enet_socket_wait(socket, &condition, static_cast<enet_uint32>(timeoutMs));
+    rxSleeping_.store(false, std::memory_order_relaxed);
+#endif
+}
+
 void MoonlightControlChannel::dispatchServerEvent(const moonlight::ServerEvent& ev) {
     switch (ev.type) {
     case moonlight::ServerEventType::Rumble:
@@ -301,18 +392,13 @@ void MoonlightControlChannel::dispatchServerEvent(const moonlight::ServerEvent& 
         if (ledHandler_) { ledHandler_(ev.led); }
         break;
     case moonlight::ServerEventType::Termination:
-        // Recorded, not acted on: the DISCONNECT that follows is what ends the loop, and this is
-        // what tells the disconnect handler the host meant to end the session.
         terminated_ = true;
         break;
     case moonlight::ServerEventType::Unknown:
-        // Ignored gracefully.
         break;
     }
 }
 
-// A packet that will not open, or opens into something this version does not model, is dropped
-// silently: the host is entitled to send events a client need not understand.
 void MoonlightControlChannel::onPacket(const std::vector<std::uint8_t>& sealed) {
     const auto opened = open_(key_, sealed.data(), sealed.size());
     if (!opened.has_value()) { return; }
@@ -321,26 +407,56 @@ void MoonlightControlChannel::onPacket(const std::vector<std::uint8_t>& sealed) 
     dispatchServerEvent(*ev);
 }
 
-void MoonlightControlChannel::receiveLoop(ENetSocket socket) {
+void MoonlightControlChannel::receiveLoop(ENetSocket socket, std::uint32_t epoch) {
     const thread::ScopedThreadRole role(thread::ThreadRole::MoonlightRx);
+    const source::ScopedThreadPriority priority(thread::ThreadRole::MoonlightRx);
     std::vector<std::uint8_t> payload;
     payload.reserve(kDatagramBytes);
-    bool drained = false;
-    while (running_.load(std::memory_order_relaxed)) {
-        keepAliveIfDue();
-        if (drained && !serviceDue(socket)) { continue; }
-        ENetEvent event{};
-        const int rc = serviceEnet(event, payload);
-        if (rc < 0) { break; }
-        drained = rc == 0;
-        if (drained) { continue; }
 
-        if (event.type == ENET_EVENT_TYPE_DISCONNECT) {
-            connected_.store(false, std::memory_order_relaxed);
-            if (disconnectHandler_) { disconnectHandler_(terminated_); }
-            break;
+    while (running_.load(std::memory_order_acquire)) {
+        keepAliveIfDueOnRx();
+        drainOutboundOnRx(epoch);
+
+        bool disconnected = false;
+        for (;;) {
+            ENetEvent event{};
+            thread::blockingRegion("enet.service");
+            const int rc = enet_host_service(host_, &event, 0);
+            awaitingAck_ = peer_ != nullptr && enet_peer_has_outgoing_commands(peer_) != 0;
+            if (rc <= 0) {
+                if (rc < 0) { disconnected = true; }
+                break;
+            }
+            if (event.type == ENET_EVENT_TYPE_DISCONNECT) {
+                connected_.store(false, std::memory_order_release);
+                if (disconnectHandler_) { disconnectHandler_(terminated_); }
+                disconnected = true;
+                break;
+            }
+            if (event.type == ENET_EVENT_TYPE_RECEIVE) {
+                payload.assign(event.packet->data, event.packet->data + event.packet->dataLength);
+                enet_packet_destroy(event.packet);
+                event.packet = nullptr;
+                onPacket(payload);
+                // Drain any outbound reports queued while onPacket ran before looping.
+                drainOutboundOnRx(epoch);
+            }
         }
-        if (event.type == ENET_EVENT_TYPE_RECEIVE) { onPacket(payload); }
+        if (disconnected) { return; }
+
+        if (!outbound_.hasPending()) { waitForActivityOnRx(socket); }
+    }
+
+    // Graceful teardown: flush any final queued packets (such as an unplug farewell) before
+    // sending TERMINATION.
+    drainOutboundOnRx(epoch);
+    if (connected_.exchange(false, std::memory_order_acq_rel)) {
+        std::array<std::uint8_t, moonlight::kTerminationBytes> term{};
+        const std::size_t len = moonlight::encodeTermination(term.data());
+        if (sealAndQueueOnRx(term.data(), len) && host_ != nullptr) {
+            thread::blockingRegion("enet.flush");
+            enet_host_flush(host_);
+        }
     }
 }
 

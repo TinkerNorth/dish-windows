@@ -39,11 +39,15 @@ option(DISH_REQUIRE_TRANSLATIONS
 option(DISH_LOCK_STATS "Count tracked-lock use per lock and thread role" OFF)
 option(DISH_BUILD_BENCH "Build the input-path latency bench (tools/bench)" OFF)
 
-if(DISH_ENABLE_LTO AND CMAKE_BUILD_TYPE STREQUAL "Release")
+if(DISH_ENABLE_LTO AND (CMAKE_BUILD_TYPE STREQUAL "Release" OR CMAKE_CONFIGURATION_TYPES))
     include(CheckIPOSupported)
     check_ipo_supported(RESULT _ipo_supported OUTPUT _ipo_error)
     if(_ipo_supported)
-        set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
+        if(CMAKE_CONFIGURATION_TYPES)
+            set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+        else()
+            set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
+        endif()
     endif()
 endif()
 
@@ -281,10 +285,12 @@ set(DISH_CORE_SOURCES
     src/core/reducer/DirectPadKey.h
     src/core/reducer/UsbTwinDedup.h
     src/core/reducer/SatelliteLinkState.h
+    src/core/reducer/SlotOccupancy.h
     src/core/reducer/ConnectionRows.h
     src/core/reducer/LateSlotConverge.h
     src/core/reducer/ResendPacer.h
     src/core/reducer/BindingPresence.h
+    src/core/reducer/SlotIdentity.h
     src/core/reducer/PickerVisibility.h
     src/core/reducer/RumbleRouting.h
     src/core/reducer/BatteryRouting.h
@@ -292,6 +298,10 @@ set(DISH_CORE_SOURCES
     src/core/reducer/InputRateTracker.h
     src/core/reducer/MotionIndicatorState.h
     src/core/reducer/LatencyWindow.h
+    src/core/net/HostAddress.h
+    src/core/net/DishDeepLink.h
+    src/core/reducer/CardContextMenu.h
+    src/core/reducer/ForegroundDiscovery.h
     # The Diagnostics page: the session's own account of itself, the flight
     # recorder's diff, and the input inspector's readout and stick tests.
     src/core/reducer/SessionDiagnostics.h
@@ -336,6 +346,7 @@ set(DISH_CORE_SOURCES
     src/Input/TouchGate.h
     src/core/thread/GraceEpoch.h
     src/core/thread/MpscQueue.h
+    src/core/thread/MpscRing.h
     src/core/thread/WorkerWake.h
     src/core/input/OutputMailbox.h
     src/core/input/OutputCadence.h
@@ -450,6 +461,8 @@ set(DISH_CORE_SOURCES
     # XInput hides Xbox pads from raw HID, so this path serves DualSense/DS4/
     # 8BitDo and Xbox pads fall back to SDL/XInput.
     src/source/usb/UsbDeviceGateway.h
+    src/source/usb/UsbDeviceNotification.h
+    src/source/usb/UsbDeviceNotification.cpp
     src/source/usb/WinHidGateway.h
     src/source/usb/WinHidGateway.cpp
     # The pad's raw hardware through its hub (USBView's method): the topology and the request in
@@ -542,10 +555,18 @@ set(DISH_CORE_SOURCES
     src/core/reducer/SleepCycle.h
     src/core/reducer/LidSleep.h
     src/core/reducer/TrayPresentation.h
+    src/core/reducer/TaskbarPresentation.h
     src/source/store/BackgroundPreferenceStore.h
     src/source/notification/DesktopNotifier.h
+    src/source/system/SingleInstanceGuard.h
+    src/source/system/SingleInstanceGuard.cpp
     src/source/system/SleepMonitor.h
     src/source/system/SleepMonitor.cpp
+    src/source/system/StartupRegistration.h
+    src/source/system/StartupRegistration.cpp
+    src/source/system/TaskbarGateway.h
+    src/source/system/Win32TaskbarGateway.h
+    src/source/system/Win32TaskbarGateway.cpp
     src/source/tray/TrayIcon.h
     src/source/tray/NotifyIconShell.h
     src/source/tray/Win32TrayIcon.h
@@ -556,6 +577,8 @@ set(DISH_CORE_SOURCES
     src/composer/BackgroundCoordinator.cpp
     src/composer/SleepCoordinator.h
     src/composer/SleepCoordinator.cpp
+    src/composer/TaskbarController.h
+    src/composer/TaskbarController.cpp
     src/composer/TrayComposer.h
     src/composer/TrayController.h
     src/composer/TrayController.cpp
@@ -569,6 +592,8 @@ set(DISH_CORE_SOURCES
     # Theme and FontStacks are in dish_core, not the exe, so ThemeController,
     # ThemeBridge/TokensBridge and the tests can all reach them; the tests
     # cannot link the exe target.
+    src/UI/AdaptiveLayout.h
+    src/UI/DishTokens.h
     src/UI/Theme.h
     src/UI/Theme.cpp
     src/UI/FontStacks.h
@@ -601,6 +626,7 @@ set(DISH_CORE_SOURCES
     # QObject/QAbstractListModel only, no Qml/Quick, so the tests link them
     # directly. Registration into QML happens in the exe's QmlEntryPoint.
     src/qml/RenderTokens.h
+    src/qml/ModelListDiff.h
     src/qml/SlotListModel.h
     src/qml/SlotListModel.cpp
     src/qml/ConnectionListModel.h
@@ -720,12 +746,14 @@ target_link_libraries(dish_core
         bthprops
         # DpapiSecretCipher: CryptProtectData / CryptUnprotectData.
         crypt32
-        # The notification-area item (Shell_NotifyIcon) and its hidden
-        # window, menu and cursor calls.
+        # The notification-area item (Shell_NotifyIcon), Jump Lists, taskbar
+        # overlays (ITaskbarList3 / ICustomDestinationList), and startup Run key.
         shell32
         user32
-        # DiagnosticsHandoff: the apartment Simple MAPI is called from (CoInitializeEx).
+        # DiagnosticsHandoff + Win32TaskbarGateway: COM + PropertyStore/PKEY_Title.
         ole32
+        propsys
+        advapi32
     PRIVATE
         dish_warnings
         dish_strict)
@@ -765,6 +793,22 @@ if(sentry_FOUND)
 endif()
 set_target_properties(Dish PROPERTIES OUTPUT_NAME dish)
 target_link_libraries(Dish PRIVATE dish_core Qt6::Gui Qt6::Svg dish_warnings dish_strict)
+# MSVC Release size & codegen optimizations: unconditional (independent of
+# Sentry) so every shipped or local Release binary strips unreferenced COMDATs
+# and folds identical functions/data across LTCG.
+if(MSVC)
+    target_compile_options(dish_core PRIVATE
+        $<$<CONFIG:Release>:/Gw>
+        $<$<CONFIG:Release>:/Gy>
+        $<$<CONFIG:Release>:/Zc:inline>)
+    target_compile_options(Dish PRIVATE
+        $<$<CONFIG:Release>:/Gw>
+        $<$<CONFIG:Release>:/Gy>
+        $<$<CONFIG:Release>:/Zc:inline>)
+    target_link_options(Dish PRIVATE
+        $<$<CONFIG:Release>:/OPT:REF>
+        $<$<CONFIG:Release>:/OPT:ICF>)
+endif()
 # Debug information for the symbol upload in release.yml. Embedded (/Z7) keeps
 # it in the objects, /DEBUG:FULL writes dish.pdb beside dish.exe, and neither
 # the install image nor the portable bundle picks a .pdb up, so nothing shipped
@@ -792,7 +836,7 @@ if(sentry_FOUND AND MSVC)
         endforeach()
     endforeach()
     set_target_properties(dish_core Dish PROPERTIES MSVC_DEBUG_INFORMATION_FORMAT Embedded)
-    target_link_options(Dish PRIVATE /DEBUG:FULL /OPT:REF /OPT:ICF)
+    target_link_options(Dish PRIVATE /DEBUG:FULL)
 endif()
 # CrashHandler.cpp: dbghelp writes the minidump and symbolizes the stack;
 # shell32 + ole32 resolve %LOCALAPPDATA%. The latter two are already in Qt's
@@ -814,6 +858,29 @@ target_sources(Dish PRIVATE
     # QML_FOREIGN declarations for dish_core's view-model types; see the header.
     src/qml/chrome/ForeignTypes.h)
 
+# --- Dish.Kit.Face: 3-file Windows FluentWinUI3 face adapter (D-26, D-76) ---
+set_source_files_properties(src/qml/kit/face/ButtonFace.qml PROPERTIES QT_RESOURCE_ALIAS ButtonFace.qml)
+set_source_files_properties(src/qml/kit/face/ControlFace.qml PROPERTIES QT_RESOURCE_ALIAS ControlFace.qml)
+set_source_files_properties(src/qml/kit/face/FocusFace.qml PROPERTIES QT_RESOURCE_ALIAS FocusFace.qml)
+qt_add_library(dish_kit_face STATIC)
+qt_add_qml_module(dish_kit_face
+    URI Dish.Kit.Face
+    VERSION 1.0
+    RESOURCE_PREFIX /qt/qml
+    OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/qml/Dish/Kit/Face"
+    CLASS_NAME DishKitFacePlugin
+    DEPENDENCIES QtQuick QtQuick.Controls.FluentWinUI3
+    QML_FILES
+        src/qml/kit/face/ButtonFace.qml
+        src/qml/kit/face/ControlFace.qml
+        src/qml/kit/face/FocusFace.qml)
+target_link_libraries(dish_kit_face PRIVATE Qt6::Quick Qt6::Qml Qt6::QuickControls2)
+if(MSVC)
+    get_target_property(_dish_face_qmlcache_sources dish_kit_face SOURCES)
+    list(FILTER _dish_face_qmlcache_sources INCLUDE REGEX "/\\.rcc/qmlcache/")
+    set_source_files_properties(${_dish_face_qmlcache_sources} PROPERTIES COMPILE_OPTIONS /wd4702)
+endif()
+
 # DISH_KIT_QML_FILES: the canonical design-kit file list, kept in its own
 # file so the kit reads as a unit rather than as lines lost in this one.
 include(src/qml/kit/KitFiles.cmake)
@@ -823,7 +890,7 @@ qt_add_qml_module(Dish
     VERSION 1.0
     # So qmllint/qmlcachegen load QtQuick's type database when analysing this
     # module; without it the singletons' QColor properties don't resolve.
-    DEPENDENCIES QtQuick
+    DEPENDENCIES QtQuick Dish.Kit.Face
     QML_FILES
         src/qml/Main.qml
         src/qml/WindowTitleBar.qml
@@ -838,19 +905,21 @@ qt_add_qml_module(Dish
         src/qml/pages/HomePage.qml
         src/qml/pages/ControllersPage.qml
         src/qml/pages/ConnectionsPage.qml
-        src/qml/pages/MoonlightHostsPage.qml
         src/qml/pages/SettingsPage.qml
         # Detail pages pushed via Qt.resolvedUrl, so they must be listed in the
         # module or the resolved URL maps to no registered component.
+        src/qml/pages/PcDetailPage.qml
+        src/qml/pages/ControllerPage.qml
         src/qml/pages/DeadzoneSettingsPage.qml
         src/qml/pages/DonatePage.qml
         src/qml/pages/LicensesPage.qml
         src/qml/pages/ControlsRemapPage.qml
-        src/qml/pages/ConfigureBindingPage.qml
         src/qml/pages/DiagnosticsPage.qml
         src/qml/pages/InputInspectorPage.qml
         src/qml/pages/ReportProblemPage.qml
         src/qml/pages/PairingDialog.qml
+        src/qml/pages/CustomConnectionDialog.qml
+        src/qml/pages/MoonlightPairDialog.qml
         src/qml/onboarding/OnboardingFlow.qml
         src/qml/onboarding/WelcomeScreen.qml
         src/qml/onboarding/HelpScreen.qml
@@ -881,6 +950,7 @@ if(MSVC)
 endif()
 
 target_link_libraries(Dish PRIVATE
+    dish_kit_face dish_kit_faceplugin
     Qt6::Quick Qt6::Qml Qt6::QuickControls2
     # Mica/dark mode + the shadow and resize frame.
     dwmapi)
@@ -901,6 +971,7 @@ add_custom_target(dish_setup_image
         -DIMAGE_DIR=${CMAKE_BINARY_DIR}/setup-image
         -DDISH_EXE=$<TARGET_FILE:Dish>
         -DQMLDIR_FILE=${CMAKE_BINARY_DIR}/Dish/Chrome/qmldir
+        -DFACE_QMLDIR_FILE=${CMAKE_BINARY_DIR}/qml/Dish/Kit/Face/qmldir
         -DQT_BIN_DIR=${_dish_image_qt_bin}
         -DSRC_DIR=${CMAKE_SOURCE_DIR}
         -DDEPLOY_CONFIG=$<CONFIG>

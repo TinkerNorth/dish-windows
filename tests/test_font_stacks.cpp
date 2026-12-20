@@ -63,16 +63,12 @@ TEST_CASE("the mono stack never yields Courier New while a real mono is installe
     REQUIRE(picked == QStringLiteral("Consolas"));
 }
 
-TEST_CASE("the sans stack prefers the bundled Inter over the system face", "[fonts][stacks]") {
-    // Inter ships in the qrc and is registered at startup, so it is present on
-    // every machine; the Segoe rungs cover a build without it.
-    const QStringList candidates{QStringLiteral("Inter"), QStringLiteral("Segoe UI Variable Text"),
+TEST_CASE("the sans stack prefers Segoe UI Variable Text over Segoe UI", "[fonts][stacks]") {
+    const QStringList candidates{QStringLiteral("Segoe UI Variable Text"),
                                  QStringLiteral("Segoe UI")};
-    REQUIRE(pickFamily(candidates,
-                       {QStringLiteral("Segoe UI"), QStringLiteral("Inter"),
-                        QStringLiteral("Segoe UI Variable Text")},
-                       QStringLiteral("MS Shell Dlg 2")) == QStringLiteral("Inter"));
     REQUIRE(pickFamily(
                 candidates, {QStringLiteral("Segoe UI"), QStringLiteral("Segoe UI Variable Text")},
                 QStringLiteral("MS Shell Dlg 2")) == QStringLiteral("Segoe UI Variable Text"));
+    REQUIRE(pickFamily(candidates, {QStringLiteral("Segoe UI")},
+                       QStringLiteral("MS Shell Dlg 2")) == QStringLiteral("Segoe UI"));
 }

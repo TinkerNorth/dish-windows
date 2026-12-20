@@ -26,12 +26,12 @@ constexpr PriorityRequest priorityRequestFor(thread::ThreadRole role) {
     case thread::ThreadRole::SdlInput:
     case thread::ThreadRole::UsbReader:
     case thread::ThreadRole::Receive:
+    case thread::ThreadRole::MoonlightRx:
         return PriorityRequest::Games;
     case thread::ThreadRole::Gui:
     case thread::ThreadRole::Heartbeat:
     case thread::ThreadRole::Playout:
     case thread::ThreadRole::AudioCapture:
-    case thread::ThreadRole::MoonlightRx:
     case thread::ThreadRole::Update:
     case thread::ThreadRole::Other:
         break;
@@ -113,6 +113,27 @@ class TimerPeriodGuard {
     SchedulerGateway& scheduler_;
     const unsigned periodMs_;
     const bool held_;
+};
+
+// Dynamically scopes timeBeginPeriod/timeEndPeriod to active high-rate sessions
+// (0 -> >0 acquires, >0 -> 0 releases) so idle/tray execution never overrides
+// the OS system timer resolution.
+class DynamicTimerPeriod {
+  public:
+    DynamicTimerPeriod(unsigned periodMs, SchedulerGateway& scheduler);
+    ~DynamicTimerPeriod();
+    DynamicTimerPeriod(const DynamicTimerPeriod&) = delete;
+    DynamicTimerPeriod& operator=(const DynamicTimerPeriod&) = delete;
+    DynamicTimerPeriod(DynamicTimerPeriod&&) = delete;
+    DynamicTimerPeriod& operator=(DynamicTimerPeriod&&) = delete;
+
+    void setActive(bool active);
+    bool held() const { return held_; }
+
+  private:
+    SchedulerGateway& scheduler_;
+    const unsigned periodMs_;
+    bool held_ = false;
 };
 
 } // namespace dish::source

@@ -13,7 +13,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import QtQuick.Effects
 import QtQuick.Layouts
 import Dish.Chrome
@@ -24,18 +24,29 @@ Item {
     property int durationMs: Tokens.durToast
     // DROP_OLDEST beyond this, so a flood of errors can't grow without bound.
     property int maxVisible: 4
+    property real extraBottomMargin: 0
+    // While true (e.g. a modal dialog is open, D-71), incoming toasts queue
+    // silently and flush in FIFO order once the modal closes.
+    property bool deferred: false
 
     // The host itself must stay hit-transparent: only the pills take clicks.
     anchors.fill: parent
 
     property int _nextId: 1
+    property var _actions: ({})
+    property var _pendingQueue: []
 
-    // { toastId, message, severity }. A ListModel rather than createObject so
+    onDeferredChanged: {
+        if (!host.deferred)
+            host._flushDeferred();
+    }
+
+    // { toastId, message, severity, actionLabel }. A ListModel rather than createObject so
     // each toast's lifetime is its row's lifetime.
     ListModel { id: toastModel }
 
     // `severity` defaults to "error" (the App.errorMessage channel).
-    function show(message, severity) {
+    function show(message, severity, actionLabel, onAction) {
         if (!message || message.length === 0)
             return;
         let sev = severity;
@@ -47,13 +58,42 @@ Item {
         }
         if (sev !== "warning" && sev !== "success")
             sev = "error";
+        const label = actionLabel ? String(actionLabel) : "";
+        const callback = (typeof onAction === "function" && label.length > 0) ? onAction : null;
+        if (host.deferred) {
+            const nextQueue = host._pendingQueue.slice();
+            while (nextQueue.length >= host.maxVisible)
+                nextQueue.shift();
+            nextQueue.push({ message: message, severity: sev, actionLabel: label, onAction: callback });
+            host._pendingQueue = nextQueue;
+            return;
+        }
+        host._enqueueVisible(message, sev, label, callback);
+    }
+
+    function _enqueueVisible(message, severity, actionLabel, callback) {
         while (toastModel.count >= host.maxVisible)
-            toastModel.remove(0);
-        toastModel.append({ toastId: host._nextId++, message: message, severity: sev });
+            host._dismiss(toastModel.get(0).toastId);
+        const id = host._nextId++;
+        if (callback !== null)
+            host._actions[id] = callback;
+        toastModel.append({ toastId: id, message: message, severity: severity, actionLabel: actionLabel });
+    }
+
+    function _flushDeferred() {
+        if (host._pendingQueue.length === 0)
+            return;
+        const batch = host._pendingQueue.slice();
+        host._pendingQueue = [];
+        for (let i = 0; i < batch.length; ++i) {
+            const entry = batch[i];
+            host._enqueueVisible(entry.message, entry.severity, entry.actionLabel, entry.onAction);
+        }
     }
 
     // By id, not index: the index shifts as earlier toasts dismiss.
     function _dismiss(toastId) {
+        delete host._actions[toastId];
         for (let i = 0; i < toastModel.count; ++i) {
             if (toastModel.get(i).toastId === toastId) {
                 toastModel.remove(i);
@@ -62,11 +102,18 @@ Item {
         }
     }
 
+    function _triggerAction(toastId) {
+        const fn = host._actions[toastId];
+        host._dismiss(toastId);
+        if (typeof fn === "function")
+            fn();
+    }
+
     Column {
         id: stack
         anchors.bottom: parent.bottom
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottomMargin: Tokens.s8
+        anchors.bottomMargin: Tokens.s8 + host.extraBottomMargin
         spacing: Tokens.s4
 
         Repeater {
@@ -78,6 +125,7 @@ Item {
                 required property int toastId
                 required property string message
                 required property string severity
+                required property string actionLabel
 
                 implicitWidth: pill.implicitWidth
                 implicitHeight: pill.implicitHeight
@@ -95,16 +143,16 @@ Item {
                     id: pill
                     implicitWidth: Math.min(pillRow.implicitWidth + 28, 380)
                     implicitHeight: Math.max(pillRow.implicitHeight + 24, 40)
-                    radius: Tokens.radiusButton
-                    color: Theme.surface
+                    radius: Tokens.radiusFloating
+                    color: Theme.surfaceFloating
                     border.width: 1
                     border.color: Theme.outline
-                    layer.enabled: true
+                    layer.enabled: !Theme.contrastThemeActive
                     layer.effect: MultiEffect {
                         shadowEnabled: true
-                        shadowBlur: 0.8
-                        shadowVerticalOffset: 8
-                        shadowColor: Qt.rgba(0, 0, 0, 0.45)
+                        shadowBlur: Theme.contrastThemeActive ? 0.0 : Math.min(1.0, Theme.shadowFloatingBlur / 64.0)
+                        shadowVerticalOffset: Theme.shadowFloatingY
+                        shadowColor: Theme.shadowFloatingColor
                     }
 
                     Rectangle {
@@ -113,6 +161,14 @@ Item {
                         anchors.bottom: parent.bottom
                         width: 3
                         color: toast.accent
+                    }
+
+                    MouseArea {
+                        id: pillMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.ArrowCursor
+                        onClicked: host._dismiss(toast.toastId)
                     }
 
                     RowLayout {
@@ -135,47 +191,44 @@ Item {
                             Layout.alignment: Qt.AlignVCenter
                         }
 
-                        // Drawn, not typed: ✕ has no reliable Windows glyph.
-                        Canvas {
+                        DishButton {
+                            visible: toast.actionLabel.length > 0
+                            text: toast.actionLabel
+                            variant: DishButton.Outline
+                            size: DishButton.Small
+                            Layout.alignment: Qt.AlignVCenter
+                            onClicked: host._triggerAction(toast.toastId)
+                        }
+
+                        // Pure scene-graph strokes: ✕ has no reliable Windows glyph.
+                        Item {
                             id: dismissMark
                             implicitWidth: Tokens.s5
                             implicitHeight: Tokens.s5
                             Layout.alignment: Qt.AlignTop
-                            onPaint: {
-                                var ctx = getContext("2d");
-                                ctx.reset();
-                                // The whole pill is the dismiss target, so the
-                                // mark brightens with the pill.
-                                var c = pillMouse.containsMouse ? Theme.onSurface : Theme.muted;
-                                ctx.strokeStyle = Qt.rgba(c.r, c.g, c.b, c.a);
-                                ctx.lineWidth = 1.4;
-                                ctx.beginPath();
-                                ctx.moveTo(1.5, 1.5);
-                                ctx.lineTo(width - 1.5, height - 1.5);
-                                ctx.moveTo(width - 1.5, 1.5);
-                                ctx.lineTo(1.5, height - 1.5);
-                                ctx.stroke();
+                            // The whole pill is the dismiss target, so the
+                            // mark brightens with the pill.
+                            readonly property color markColor: pillMouse.containsMouse
+                                                               ? Theme.onSurface : Theme.muted
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: Math.max(8, dismissMark.width * 1.1)
+                                height: 1.4
+                                radius: height / 2
+                                rotation: 45
+                                antialiasing: true
+                                color: dismissMark.markColor
                             }
-                            Connections {
-                                target: Theme
-                                function onPaletteChanged() { dismissMark.requestPaint(); }
-                            }
-                            Connections {
-                                target: pillMouse
-                                function onContainsMouseChanged() { dismissMark.requestPaint(); }
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: Math.max(8, dismissMark.width * 1.1)
+                                height: 1.4
+                                radius: height / 2
+                                rotation: -45
+                                antialiasing: true
+                                color: dismissMark.markColor
                             }
                         }
-                    }
-
-                    // Never in the tab order: it announces itself as an
-                    // AlertMessage and leaves on its own, so taking focus would
-                    // interrupt whatever the user is actually doing.
-                    MouseArea {
-                        id: pillMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: host._dismiss(toast.toastId)
                     }
                 }
 

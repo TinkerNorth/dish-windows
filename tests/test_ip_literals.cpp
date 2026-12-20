@@ -71,3 +71,52 @@ TEST_CASE("classifySatelliteHost: a public literal or a hostname is not local, w
     CHECK(classifySatelliteHost("example.com") == SatelliteHostVerdict::NotLocal);
     CHECK(classifySatelliteHost("") == SatelliteHostVerdict::NotLocal);
 }
+
+TEST_CASE("isIpLiteral distinguishes numeric literals from hostnames", "[iplit]") {
+    using dish::net::isIpLiteral;
+    CHECK(isIpLiteral("192.168.1.50"));
+    CHECK(isIpLiteral("8.8.8.8"));
+    CHECK(isIpLiteral("fe80::1"));
+    CHECK(isIpLiteral("[fd00::5]"));
+    CHECK_FALSE(isIpLiteral("den-pc.local"));
+    CHECK_FALSE(isIpLiteral("localhost"));
+    CHECK_FALSE(isIpLiteral(""));
+    CHECK_FALSE(isIpLiteral("999.1.1.1"));
+}
+
+TEST_CASE("pickPrivateIpv4ForSatellite validates resolved addresses post-lookup",
+          "[iplit][satellite]") {
+    using dish::net::pickPrivateIpv4ForSatellite;
+    using dish::net::ResolvedSatelliteHostKind;
+
+    // Prefers private IPv4 even when IPv6 or public IPv4 is also present.
+    const auto lanHit = pickPrivateIpv4ForSatellite({"fe80::1", "203.0.113.5", "192.168.1.42"});
+    CHECK(lanHit.kind == ResolvedSatelliteHostKind::ValidPrivateIpv4);
+    CHECK(lanHit.ipv4 == "192.168.1.42");
+
+    const auto publicOnly = pickPrivateIpv4ForSatellite({"203.0.113.5"});
+    CHECK(publicOnly.kind == ResolvedSatelliteHostKind::PublicOnly);
+    CHECK(publicOnly.ipv4.empty());
+
+    const auto publicV6Only = pickPrivateIpv4ForSatellite({"2001:4860:4860::8888"});
+    CHECK(publicV6Only.kind == ResolvedSatelliteHostKind::PublicOnly);
+
+    const auto ipv6Only = pickPrivateIpv4ForSatellite({"fe80::1", "[fd00::5]"});
+    CHECK(ipv6Only.kind == ResolvedSatelliteHostKind::Ipv6Only);
+
+    const auto empty = pickPrivateIpv4ForSatellite({});
+    CHECK(empty.kind == ResolvedSatelliteHostKind::Unresolved);
+}
+
+TEST_CASE("pickMoonlightResolvedAddress prefers private IPv4, falls back to IPv4 or IPv6",
+          "[iplit][moonlight]") {
+    using dish::net::pickMoonlightResolvedAddress;
+
+    CHECK(pickMoonlightResolvedAddress({"fe80::1", "10.0.0.15"}) ==
+          std::optional<std::string>{"10.0.0.15"});
+    CHECK(pickMoonlightResolvedAddress({"fe80::1", "203.0.113.5"}) ==
+          std::optional<std::string>{"203.0.113.5"});
+    CHECK(pickMoonlightResolvedAddress({"2001:4860:4860::8888", "[fd00::5]"}) ==
+          std::optional<std::string>{"fd00::5"});
+    CHECK_FALSE(pickMoonlightResolvedAddress({}).has_value());
+}

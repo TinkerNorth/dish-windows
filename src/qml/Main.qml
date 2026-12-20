@@ -8,20 +8,20 @@
 // all of them run before the window may go.
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import QtQuick.Window
 import Dish.Chrome
 import "kit" as Kit
 
 ApplicationWindow {
     id: root
-    width: 980
-    height: 640
-    // The wizard is the tightest surface in the app: two 232px banner slots, a
-    // >=60px wire, the rail and the page padding. Below this it clips.
-    minimumWidth: Tokens.minWindowWidth
-    minimumHeight: Tokens.minWindowHeight
-    visible: true
+    width: Tokens.windowDefaultWidth
+    height: Tokens.windowDefaultHeight
+    minimumWidth: Tokens.windowMinWidth
+    minimumHeight: Tokens.windowMinHeight
+    readonly property bool hideAtLaunch:
+        App.startInBackground && !App.onboardingNeeded && App.runInBackground && App.trayAvailable
+    visible: !hideAtLaunch
     title: qsTr("Dish")
 
     // The C++ FramelessWindowChrome filter restores the native snap/resize/
@@ -45,37 +45,149 @@ ApplicationWindow {
     // Set once both guards have cleared, so the re-entrant close() the guard
     // callback issues passes straight through.
     property bool closeApproved: false
+    property bool geometryReady: false
+    property var queuedDeepLink: null
+    property int normalX: 0
+    property int normalY: 0
+    property int normalWidth: Tokens.windowDefaultWidth
+    property int normalHeight: Tokens.windowDefaultHeight
+
+    function recordNormalBounds() {
+        if (!root.geometryReady || root.visibility !== Window.Windowed)
+            return;
+        if (root.width <= 0 || root.height <= 0)
+            return;
+        root.normalX = Math.round(root.x);
+        root.normalY = Math.round(root.y);
+        root.normalWidth = Math.round(root.width);
+        root.normalHeight = Math.round(root.height);
+    }
+
+    function persistWindowGeometry() {
+        if (!root.geometryReady)
+            return;
+        if (root.visibility === Window.Windowed)
+            root.recordNormalBounds();
+        if (root.normalWidth <= 0 || root.normalHeight <= 0)
+            return;
+        const isMaximized = root.visibility === Window.Maximized;
+        App.saveWindowGeometry(root.normalX, root.normalY, root.normalWidth,
+                               root.normalHeight, isMaximized);
+    }
+
+    function scheduleGeometrySave() {
+        if (!root.geometryReady)
+            return;
+        if (root.visibility === Window.Windowed)
+            root.recordNormalBounds();
+        if (root.visibility === Window.Windowed || root.visibility === Window.Maximized)
+            geometrySaveTimer.restart();
+    }
+
+    Timer {
+        id: geometrySaveTimer
+        interval: 400
+        repeat: false
+        onTriggered: root.persistWindowGeometry()
+    }
+
+    onXChanged: root.scheduleGeometrySave()
+    onYChanged: root.scheduleGeometrySave()
+    onWidthChanged: root.scheduleGeometrySave()
+    onHeightChanged: root.scheduleGeometrySave()
+    onVisibilityChanged: root.scheduleGeometrySave()
+
+    function restoreAndActivate() {
+        if (root.visibility === Window.Minimized)
+            root.showNormal();
+        root.show();
+        root.raise();
+        root.requestActivate();
+    }
 
     function approveClose() {
+        geometrySaveTimer.stop();
+        root.persistWindowGeometry();
         root.closeApproved = true;
         // Qt.quit(), not close(): quitOnLastWindowClosed is false so the process
         // outlives its window, and closing one would only hide it.
         Qt.callLater(function () { Qt.quit(); });
     }
 
-    // The tray item is derived from this, and the shell is the only thing that
-    // knows it.
-    onVisibleChanged: App.setWindowVisible(root.visible)
+    function requestQuit() {
+        const needsPrompt = shell.hasActiveStream || shell.hasPendingDraft;
+        if (needsPrompt)
+            root.restoreAndActivate();
+        shell.requestNavigation(function () {
+            if (shell.hasActiveStream) {
+                root.restoreAndActivate();
+                quitConfirm.open();
+            } else {
+                root.approveClose();
+            }
+        });
+    }
+
+    function dispatchPendingDeepLink() {
+        if (appRoot.depth > 1)
+            return;
+        const queued = root.queuedDeepLink;
+        root.queuedDeepLink = null;
+        const initial = App.takePendingDeepLink();
+        const route = (queued && queued.target) ? queued : initial;
+        if (route && route.target)
+            shell.openDeepLink(route);
+    }
+
+    // The tray item and continuous foreground discovery follow true foreground visibility
+    // (neither closed-to-tray nor minimized to taskbar).
+    readonly property bool foregroundVisible: root.visible && root.visibility !== Window.Minimized
+    onForegroundVisibleChanged: {
+        App.setWindowVisible(root.foregroundVisible);
+        Tokens.setWindowVisible(root.foregroundVisible);
+    }
 
     Connections {
         target: App
 
         function onShowWindowRequested() {
-            root.show();
-            root.raise();
-            root.requestActivate();
+            root.restoreAndActivate();
+        }
+
+        function onOpenDiagnosticsRequested() {
+            root.restoreAndActivate();
+            if (appRoot.depth <= 1)
+                shell.openDiagnostics();
+        }
+
+        function onOpenSettingsRequested() {
+            root.restoreAndActivate();
+            if (appRoot.depth <= 1)
+                shell.requestNavigation(function () { shell.selectDestination(3); });
+        }
+
+        function onDeepLinkRequested(route) {
+            root.restoreAndActivate();
+            if (appRoot.depth > 1)
+                root.queuedDeepLink = route;
+            else
+                shell.openDeepLink(route);
         }
 
         function onQuitRequested() {
-            root.approveClose();
+            root.requestQuit();
         }
     }
 
     // Windows sends no broadcast a Quick app can bind to for the "animate
-    // controls inside windows" preference; re-sample whenever we regain focus.
+    // controls inside windows" preference; re-sample whenever we regain focus,
+    // and re-probe Bluetooth + Windows Startup Apps approval on return.
     onActiveChanged: {
-        if (root.active)
-            Tokens.refreshMotionPreference();
+        if (root.active) {
+            Tokens.refreshSystemPreferences();
+            App.refreshBluetoothState();
+            App.refreshStartWithWindows();
+        }
     }
 
     // Closing is an intent, not a fact: a page holding an unsaved draft gets
@@ -87,22 +199,17 @@ ApplicationWindow {
         // A hide discards nothing, so it skips the leave guard and the
         // keep-awake confirm: the stream is meant to survive it.
         if (App.requestWindowClose()) {
+            root.persistWindowGeometry();
             root.hide();
             return;
         }
-        shell.requestNavigation(function () {
-            // Gated on the stream, not on the keep-awake hold: turning keep-awake
-            // off must not also remove the confirm before a live stream dies.
-            if (App.streamingSlotCount > 0)
-                quitConfirm.open();
-            else
-                root.approveClose();
-        });
+        root.requestQuit();
     }
 
     WindowTitleBar {
         id: titleBar
         window: root
+        railAutoCollapsed: shell.autoCollapsed
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
@@ -118,6 +225,43 @@ ApplicationWindow {
         anchors.bottom: parent.bottom
         background: null
 
+        pushEnter: Transition {
+            NumberAnimation {
+                property: "opacity"
+                from: 0
+                to: 1
+                duration: Tokens.reducedMotion ? 0 : Tokens.durFast
+                easing.type: Easing.OutCubic
+            }
+        }
+        pushExit: Transition {
+            NumberAnimation {
+                property: "opacity"
+                from: 1
+                to: 0
+                duration: Tokens.reducedMotion ? 0 : Tokens.durInstant
+                easing.type: Easing.OutCubic
+            }
+        }
+        popEnter: Transition {
+            NumberAnimation {
+                property: "opacity"
+                from: 0
+                to: 1
+                duration: Tokens.reducedMotion ? 0 : Tokens.durFast
+                easing.type: Easing.OutCubic
+            }
+        }
+        popExit: Transition {
+            NumberAnimation {
+                property: "opacity"
+                from: 1
+                to: 0
+                duration: Tokens.reducedMotion ? 0 : Tokens.durFast
+                easing.type: Easing.OutCubic
+            }
+        }
+
         initialItem: AppShell { id: shell }
     }
 
@@ -125,11 +269,31 @@ ApplicationWindow {
         id: quitConfirm
         eyebrow: qsTr("Streaming")
         heading: qsTr("Stop streaming and quit?")
-        bodyText: App.keepAwakeReach === "display"
-                  ? qsTr("A controller is still streaming, and the display is being kept awake.")
-                  : App.keepAwakeReach === "system"
-                    ? qsTr("A controller is still streaming, and the computer is being kept awake.")
-                    : qsTr("A controller is still streaming.")
+        bodyText: {
+            if (shell.sessionLiveCount === 1 && shell.activeLivePcName.length > 0) {
+                if (App.keepAwakeReach === "display")
+                    return qsTr("Streaming to %1 will stop, and the display will no longer be kept awake.")
+                        .arg(shell.activeLivePcName);
+                if (App.keepAwakeReach === "system")
+                    return qsTr("Streaming to %1 will stop, and the computer will no longer be kept awake.")
+                        .arg(shell.activeLivePcName);
+                return qsTr("Streaming to %1 will stop.").arg(shell.activeLivePcName);
+            }
+            if (shell.sessionLiveCount > 1) {
+                if (App.keepAwakeReach === "display")
+                    return qsTr("Streaming to %n PCs will stop, and the display will no longer be kept awake.",
+                                "", shell.sessionLiveCount);
+                if (App.keepAwakeReach === "system")
+                    return qsTr("Streaming to %n PCs will stop, and the computer will no longer be kept awake.",
+                                "", shell.sessionLiveCount);
+                return qsTr("Streaming to %n PCs will stop.", "", shell.sessionLiveCount);
+            }
+            if (App.keepAwakeReach === "display")
+                return qsTr("A controller is still streaming, and the display is being kept awake.");
+            if (App.keepAwakeReach === "system")
+                return qsTr("A controller is still streaming, and the computer is being kept awake.");
+            return qsTr("A controller is still streaming.");
+        }
         acceptText: qsTr("Quit")
         rejectText: qsTr("Cancel")
         destructiveAccept: true
@@ -139,8 +303,26 @@ ApplicationWindow {
         }
     }
 
-    // Skip is a completion too, or the welcome loops forever.
+    // Restore persisted window geometry clamped to connected screens (D-65 / D-80)
+    // and launch first-run onboarding or any pending dish:// deep link.
     Component.onCompleted: {
+        App.setWindowVisible(root.foregroundVisible);
+        Tokens.setWindowVisible(root.foregroundVisible);
+        const restored = App.restoredWindowGeometry();
+        if (restored && restored.width > 0 && restored.height > 0) {
+            root.x = restored.x;
+            root.y = restored.y;
+            root.width = restored.width;
+            root.height = restored.height;
+            root.normalX = restored.x;
+            root.normalY = restored.y;
+            root.normalWidth = restored.width;
+            root.normalHeight = restored.height;
+        }
+        root.geometryReady = true;
+        if (restored && restored.maximized && !root.hideAtLaunch)
+            Qt.callLater(function () { root.showMaximized(); });
+
         if (App.onboardingNeeded) {
             const flow = appRoot.push(Qt.resolvedUrl("onboarding/OnboardingFlow.qml"));
             flow.completed.connect(function (runSetup) {
@@ -148,7 +330,11 @@ ApplicationWindow {
                 App.markOnboardingComplete();
                 if (runSetup)
                     shell.openSetupWizard("");
+                else
+                    root.dispatchPendingDeepLink();
             });
+        } else {
+            root.dispatchPendingDeepLink();
         }
     }
 }

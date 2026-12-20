@@ -49,6 +49,7 @@ $files = git ls-files 'src/qml/*.qml'
 if (-not $files) { throw 'git ls-files found no QML files' }
 & (Join-Path $QtBin 'qmllint.exe') `
     -I $BuildDir `
+    -I (Join-Path $BuildDir 'qml') `
     -I $qtQml `
     $files
 if ($LASTEXITCODE -ne 0) { throw 'qmllint failed' }

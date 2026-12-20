@@ -9,7 +9,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import QtQuick.Layouts
 import Dish.Chrome
 import "../kit" as Kit
@@ -244,9 +244,11 @@ ColumnLayout {
         Layout.topMargin: Tokens.s2
     }
 
-    RowLayout {
+    GridLayout {
         visible: !page.waiting && page.pathIsAQuestion
-        spacing: Tokens.s5
+        columns: page.width < Math.round(460 * Tokens.textScale) ? 1 : 2
+        columnSpacing: Tokens.s5
+        rowSpacing: Tokens.s4
         Layout.fillWidth: true
 
         Kit.OptionCard {

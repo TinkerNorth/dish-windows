@@ -69,12 +69,14 @@ template <typename T, std::size_t Capacity> class SpscRing {
   private:
     static constexpr std::uint64_t kMask = Capacity - 1;
 
-    // Padded to a cache line, so head and tail never share one.
+    // Padded to a cache line, so head and tail never share one. Explicit padding rather than
+    // alignas(64) keeps enclosing classes free of MSVC /W4 /WX C4324.
     static constexpr std::size_t kLineBytes = 64;
     struct Position {
         std::atomic<std::uint64_t> value{0};
         std::array<char, kLineBytes - sizeof(std::atomic<std::uint64_t>)> padding{};
     };
+    static_assert(sizeof(Position) == kLineBytes);
 
     std::array<T, Capacity> cells_{};
     Position head_{};

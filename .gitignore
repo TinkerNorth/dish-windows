@@ -82,3 +82,6 @@ lcov.info
 *.log
 .scratch/
 
+# Agent worktrees and per-user harness settings
+.claude/
+

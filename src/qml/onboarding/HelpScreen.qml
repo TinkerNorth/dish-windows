@@ -9,10 +9,11 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import QtQuick.Layouts
 import "../kit" as Kit
 import Dish.Chrome
+import Dish.Kit.Face as Face
 
 Kit.Page {
     id: screen
@@ -97,7 +98,7 @@ Kit.Page {
     // One column inside Kit.Page's scroller — never a second, nested scroller.
     Column {
         id: helpBody
-        width: Math.min(parent ? parent.width : 640, 640)
+        width: Math.min(parent ? parent.width : Tokens.contentMaxReading, Tokens.contentMaxReading)
         spacing: Tokens.s2
 
         Repeater {
@@ -180,14 +181,13 @@ Kit.Page {
                                 border.width: header.visualFocus ? 1 : 0
                                 border.color: Theme.primary
 
-                                Rectangle {
-                                    visible: header.visualFocus
+                                Face.FocusFace {
                                     anchors.fill: parent
-                                    anchors.margins: -Tokens.s1
-                                    radius: Tokens.radiusButton + Tokens.s1
-                                    color: "transparent"
-                                    border.width: 2
-                                    border.color: Theme.focusRing
+                                    active: header.visualFocus
+                                    cornerRadius: Tokens.radiusButton
+                                    contrastThemeActive: Theme.contrastThemeActive
+                                    ringColor: Theme.focusRing
+                                    innerColor: Theme.surface
                                 }
                             }
                         }

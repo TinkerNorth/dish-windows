@@ -8,7 +8,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import QtQuick.Layouts
 import Dish.Chrome
 
@@ -21,7 +21,7 @@ ColumnLayout {
     spacing: Tokens.s6
 
     BusyIndicator {
-        running: spinner.running
+        running: spinner.running && spinner.visible && Tokens.windowVisible
         // Hidden when idle so the column collapses instead of leaving a gap.
         visible: spinner.running
         implicitWidth: Tokens.s11
@@ -52,7 +52,8 @@ ColumnLayout {
             }
 
             RotationAnimation on rotation {
-                running: spinner.running && !Tokens.reducedMotion
+                running: spinner.running && spinner.visible && Tokens.windowVisible
+                         && !Tokens.reducedMotion
                 from: 0
                 to: 360
                 duration: Tokens.durBusy

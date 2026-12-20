@@ -122,6 +122,7 @@ set(DISH_TEST_SOURCES
     test_resend_pacer.cpp
     test_late_slot_converge.cpp
     test_binding_presence.cpp
+    test_slot_identity.cpp
     test_pad_identity_seed.cpp
     test_connections_composer.cpp
     test_connection_coordinator.cpp
@@ -290,7 +291,18 @@ set(DISH_TEST_SOURCES
     # The support report: the report, both ends of each host, every path.
     test_support_report.cpp
     test_connection_snapshot_gateway.cpp
-    test_translations.cpp)
+    test_translations.cpp
+    # Dish 1.0 token parity, Protocol v5, D-83 discovery, and static architecture purity gates.
+    test_card_context_menu.cpp
+    test_dish_deep_link.cpp
+    test_single_instance_guard.cpp
+    test_taskbar_presentation.cpp
+    test_startup_registration.cpp
+    test_foreground_discovery.cpp
+    test_dish_tokens_parity.cpp
+    test_protocol_v5.cpp
+    test_performance_invariants.cpp
+    test_architecture_purity.cpp)
 
 add_executable(DishTests ${DISH_TEST_SOURCES})
 # dish_strict too: the tests are first-party code and carry the same /WX as the
@@ -313,7 +325,8 @@ target_compile_definitions(DishTests PRIVATE
 # Same reason for the .qm files, which land beside the top-level binary dir.
 target_compile_definitions(DishTests PRIVATE
     DISH_QM_DIR="${CMAKE_BINARY_DIR}"
-    DISH_TS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../translations")
+    DISH_TS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../translations"
+    DISH_REPO_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/..")
 target_compile_definitions(DishTests PRIVATE
     DISH_INSTALLER_ISS_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../installer.iss")
 # The bundled controller database is a resource of the Dish exe too, so its tests read the

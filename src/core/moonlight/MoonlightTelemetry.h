@@ -2,10 +2,10 @@
 // Copyright (C) 2026 Dish contributors.
 //
 // The unit translation between the satellite's wire conventions and Moonlight's,
-// plus the host's motion subscription gate. One owner for both, because the two
-// transports share every telemetry source: the same decoded pad report feeds a
-// satellite MSG_MOTION and a Moonlight CONTROLLER_MOTION, and only the units and
-// the cadence differ.
+// plus the host's lock-free motion subscription gate. One owner for both,
+// because the two transports share every telemetry source: the same decoded pad
+// report feeds a satellite MSG_MOTION and a Moonlight CONTROLLER_MOTION, and
+// only the units and the cadence differ.
 //
 // Satellite (docs/contract.md): fixed-point int16, gyro at +/-2000 deg/s full
 // scale, accel at +/-4 g, touch coordinates full-range int16.
@@ -14,11 +14,11 @@
 
 #pragma once
 
-#include "core/thread/TrackedMutex.h"
-
+#include <array>
+#include <atomic>
+#include <cstddef>
 #include <cstdint>
-#include <map>
-#include <mutex>
+#include <limits>
 
 namespace dish::moonlight {
 
@@ -54,74 +54,108 @@ inline float touchNorm(std::int16_t wire) {
 // polls -- so shouldSend() applies the host's ceiling on top, dropping samples
 // that arrive faster than asked for rather than trying to reschedule them.
 //
-// Thread-safe: the control-stream receive thread writes subscriptions while the
-// input thread reads them.
+// Lock-free: the control-stream receive thread writes subscriptions while input
+// threads read and rate-gate them with zero mutexes and zero heap allocations.
 class MoonlightMotionGate {
   public:
+    static constexpr std::size_t kMaxPads = 16;
+    static constexpr std::size_t kMotionTypes = 2; // 1 = accel, 2 = gyro
+
     // rateHz 0 (or negative) unsubscribes, which is how a host says stop.
-    void onMotionRequest(int controllerNumber, int reportRateHz, int motionType) {
-        const Key key{controllerNumber, motionType};
-        std::lock_guard<thread::TrackedMutex> lock(mtx_);
+    void onMotionRequest(int controllerNumber, int reportRateHz, int motionType) noexcept {
+        Slot* slot = slotFor(controllerNumber, motionType);
+        if (slot == nullptr) { return; }
         if (reportRateHz <= 0) {
-            rates_.erase(key);
-            lastSentUs_.erase(key);
+            slot->rateHz.store(0, std::memory_order_release);
+            slot->lastSentUs.store(kUnsetUs, std::memory_order_release);
+            slot->generation.fetch_add(1, std::memory_order_release);
             return;
         }
-        rates_[key] = reportRateHz;
+        const int prev = slot->rateHz.exchange(reportRateHz, std::memory_order_acq_rel);
+        if (prev <= 0) { slot->lastSentUs.store(kUnsetUs, std::memory_order_release); }
     }
 
     // Forget one pad's subscriptions (it unbound), or all of them (the session
     // ended). A returning pad must wait to be asked again rather than resuming
     // a stream the host has forgotten about.
-    void clear(int controllerNumber) {
-        std::lock_guard<thread::TrackedMutex> lock(mtx_);
-        for (auto it = rates_.begin(); it != rates_.end();) {
-            it = it->first.controllerNumber == controllerNumber ? rates_.erase(it) : std::next(it);
+    void clear(int controllerNumber) noexcept {
+        if (controllerNumber < 0 || static_cast<std::size_t>(controllerNumber) >= kMaxPads) {
+            return;
         }
-        for (auto it = lastSentUs_.begin(); it != lastSentUs_.end();) {
-            it = it->first.controllerNumber == controllerNumber ? lastSentUs_.erase(it)
-                                                                : std::next(it);
+        for (Slot& slot : slots_[static_cast<std::size_t>(controllerNumber)]) {
+            slot.rateHz.store(0, std::memory_order_release);
+            slot.lastSentUs.store(kUnsetUs, std::memory_order_release);
+            slot.generation.fetch_add(1, std::memory_order_release);
         }
     }
 
-    void clearAll() {
-        std::lock_guard<thread::TrackedMutex> lock(mtx_);
-        rates_.clear();
-        lastSentUs_.clear();
+    void clearAll() noexcept {
+        for (auto& pad : slots_) {
+            for (Slot& slot : pad) {
+                slot.rateHz.store(0, std::memory_order_release);
+                slot.lastSentUs.store(kUnsetUs, std::memory_order_release);
+                slot.generation.fetch_add(1, std::memory_order_release);
+            }
+        }
     }
 
-    bool wanted(int controllerNumber, int motionType) const {
-        std::lock_guard<thread::TrackedMutex> lock(mtx_);
-        return rates_.count(Key{controllerNumber, motionType}) != 0;
+    bool wanted(int controllerNumber, int motionType) const noexcept {
+        const Slot* slot = slotFor(controllerNumber, motionType);
+        return slot != nullptr && slot->rateHz.load(std::memory_order_acquire) > 0;
     }
 
     // True, and marks the send, when a sample of this type is due under the
     // requested rate. `nowUs` is any monotonic microsecond clock.
-    bool shouldSend(int controllerNumber, int motionType, std::int64_t nowUs) {
-        const Key key{controllerNumber, motionType};
-        std::lock_guard<thread::TrackedMutex> lock(mtx_);
-        const auto rate = rates_.find(key);
-        if (rate == rates_.end()) { return false; }
-        const std::int64_t intervalUs = 1000000 / rate->second;
-        const auto last = lastSentUs_.find(key);
-        if (last != lastSentUs_.end() && nowUs - last->second < intervalUs) { return false; }
-        lastSentUs_[key] = nowUs;
-        return true;
+    bool shouldSend(int controllerNumber, int motionType, std::int64_t nowUs) noexcept {
+        Slot* slot = slotFor(controllerNumber, motionType);
+        if (slot == nullptr) { return false; }
+        const std::uint64_t gen = slot->generation.load(std::memory_order_acquire);
+        const int rate = slot->rateHz.load(std::memory_order_acquire);
+        if (rate <= 0) { return false; }
+        const std::int64_t intervalUs = 1000000 / rate;
+        std::int64_t last = slot->lastSentUs.load(std::memory_order_acquire);
+        for (;;) {
+            if (last != kUnsetUs && nowUs - last < intervalUs) { return false; }
+            if (slot->generation.load(std::memory_order_acquire) != gen) { return false; }
+            if (slot->lastSentUs.compare_exchange_weak(last, nowUs, std::memory_order_acq_rel,
+                                                       std::memory_order_acquire)) {
+                return true;
+            }
+        }
     }
 
   private:
-    struct Key {
-        int controllerNumber;
-        int motionType;
-        bool operator<(const Key& o) const {
-            return controllerNumber != o.controllerNumber ? controllerNumber < o.controllerNumber
-                                                          : motionType < o.motionType;
-        }
+    static constexpr std::int64_t kUnsetUs = std::numeric_limits<std::int64_t>::min();
+
+    struct Slot {
+        std::atomic<int> rateHz{0};
+        std::atomic<std::int64_t> lastSentUs{kUnsetUs};
+        std::atomic<std::uint64_t> generation{0};
     };
 
-    mutable thread::TrackedMutex mtx_{"moonlight.motionGate"};
-    std::map<Key, int> rates_;
-    std::map<Key, std::int64_t> lastSentUs_;
+    Slot* slotFor(int controllerNumber, int motionType) noexcept {
+        if (controllerNumber < 0 || static_cast<std::size_t>(controllerNumber) >= kMaxPads) {
+            return nullptr;
+        }
+        if (motionType < 1 || static_cast<std::size_t>(motionType) > kMotionTypes) {
+            return nullptr;
+        }
+        return &slots_[static_cast<std::size_t>(controllerNumber)]
+                      [static_cast<std::size_t>(motionType - 1)];
+    }
+
+    const Slot* slotFor(int controllerNumber, int motionType) const noexcept {
+        if (controllerNumber < 0 || static_cast<std::size_t>(controllerNumber) >= kMaxPads) {
+            return nullptr;
+        }
+        if (motionType < 1 || static_cast<std::size_t>(motionType) > kMotionTypes) {
+            return nullptr;
+        }
+        return &slots_[static_cast<std::size_t>(controllerNumber)]
+                      [static_cast<std::size_t>(motionType - 1)];
+    }
+
+    std::array<std::array<Slot, kMotionTypes>, kMaxPads> slots_{};
 };
 
 } // namespace dish::moonlight

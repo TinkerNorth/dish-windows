@@ -12,27 +12,215 @@
 #include "qml/chrome/FramelessWindowChrome.h"
 #include "qml/chrome/ThemeBridge.h"
 #include "qml/chrome/TokensBridge.h"
-#include "UI/common/ExternalLink.h"
-
 #include "UI/Theme.h"
+#include "UI/common/ExternalLink.h"
+#include "source/system/SingleInstanceGuard.h"
 
+#include <QByteArray>
+#include <QEvent>
+#include <QFile>
 #include <QGuiApplication>
+#include <QHash>
+#include <QImage>
+#include <QPainter>
+#include <QPen>
 #include <QQmlApplicationEngine>
+#include <QQmlExtensionPlugin>
+#include <QQuickImageProvider>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QRegularExpression>
+#include <QStyleHints>
+#include <QSvgRenderer>
 #include <QWindow>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+#include <QAccessibilityHints>
+#endif
 #include <qqml.h>
 
+#include <algorithm>
 #include <memory>
+#include <mutex>
+
+Q_IMPORT_QML_PLUGIN(DishKitFacePlugin)
 
 namespace dish::qml {
 
 namespace {
 
-// Uncreatable: instances are only ever vended through App.slotModel / App.connectionModel, but QML
-// must be able to name the type in a delegate. By instance for the same LTCG reason the singletons
-// below are; the matching QML_FOREIGN declarations in ForeignTypes.h are what put the two names
-// into the module's qmltypes for qmllint.
+class BrandGlyphImageProvider final : public QQuickImageProvider {
+  public:
+    BrandGlyphImageProvider()
+        : QQuickImageProvider(QQuickImageProvider::Image,
+                              QQmlImageProviderBase::ForceAsynchronousImageLoading) {}
+
+    QImage requestImage(const QString& id, QSize* size, const QSize& requestedSize) override {
+        const qsizetype slash = id.indexOf(QLatin1Char('/'));
+        const QString asset = slash >= 0 ? id.left(slash) : id;
+        const QString hex = slash >= 0 ? id.mid(slash + 1) : QString();
+        static const QRegularExpression kSafeAsset(QStringLiteral("^[a-z0-9-]+$"));
+        if (!kSafeAsset.match(asset).hasMatch()) { return {}; }
+
+        const QSize clampedReq =
+            requestedSize.isValid() && !requestedSize.isEmpty()
+                ? QSize(std::clamp(requestedSize.width(), 1, kMaxGlyphExtentPx),
+                        std::clamp(requestedSize.height(), 1, kMaxGlyphExtentPx))
+                : QSize();
+        const QString cacheKey = QStringLiteral("%1@%2x%3")
+                                     .arg(id)
+                                     .arg(clampedReq.isValid() ? clampedReq.width() : 0)
+                                     .arg(clampedReq.isValid() ? clampedReq.height() : 0);
+        {
+            const std::lock_guard<std::mutex> lock(cacheMtx_);
+            if (const auto it = imageCache_.constFind(cacheKey); it != imageCache_.constEnd()) {
+                if (size != nullptr) { *size = it.value().size(); }
+                return it.value();
+            }
+        }
+
+        std::shared_ptr<CachedSvg> svgEntry;
+        {
+            const std::lock_guard<std::mutex> lock(cacheMtx_);
+            if (const auto it = svgCache_.constFind(asset); it != svgCache_.constEnd()) {
+                svgEntry = it.value();
+            }
+        }
+        if (!svgEntry) {
+            QFile file(QStringLiteral(":/brand/") + asset + QStringLiteral(".svg"));
+            if (!file.open(QIODevice::ReadOnly)) { return {}; }
+            const QByteArray svgBytes = file.readAll();
+            if (svgBytes.isEmpty()) { return {}; }
+            auto parsed = std::make_shared<CachedSvg>();
+            parsed->renderer = std::make_unique<QSvgRenderer>(svgBytes);
+            if (!parsed->renderer->isValid()) { return {}; }
+
+            const std::lock_guard<std::mutex> lock(cacheMtx_);
+            if (const auto it = svgCache_.constFind(asset); it != svgCache_.constEnd()) {
+                svgEntry = it.value();
+            } else {
+                svgCache_.insert(asset, parsed);
+                svgEntry = std::move(parsed);
+            }
+        }
+
+        // Rasterize outside cacheMtx_ on Qt's image-loader worker thread using the cached parsed
+        // QSvgRenderer (serialized per-asset via renderMtx). The GUI thread never stalls on SVG
+        // parsing or rasterization.
+        QSize target;
+        QImage img;
+        {
+            const std::lock_guard<std::mutex> renderLock(svgEntry->renderMtx);
+            target = clampedReq.isValid() ? clampedReq : svgEntry->renderer->defaultSize();
+            if (target.isEmpty()) {
+                target = QSize(32, 32);
+            } else {
+                target = QSize(std::clamp(target.width(), 1, kMaxGlyphExtentPx),
+                               std::clamp(target.height(), 1, kMaxGlyphExtentPx));
+            }
+            img = QImage(target, QImage::Format_ARGB32_Premultiplied);
+            img.fill(Qt::transparent);
+            QPainter painter(&img);
+            painter.setRenderHint(QPainter::Antialiasing, true);
+            painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+            svgEntry->renderer->render(&painter, QRectF(QPointF(0.0, 0.0), QSizeF(target)));
+            if (!hex.isEmpty()) {
+                const QColor tint(QStringLiteral("#") + hex);
+                if (tint.isValid()) {
+                    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+                    painter.fillRect(img.rect(), tint);
+                }
+            }
+            painter.end();
+        }
+        if (size != nullptr) { *size = target; }
+
+        {
+            const std::lock_guard<std::mutex> lock(cacheMtx_);
+            if (imageCache_.size() >= kMaxCachedImages) { imageCache_.clear(); }
+            imageCache_.insert(cacheKey, img);
+        }
+        return img;
+    }
+
+  private:
+    struct CachedSvg {
+        std::mutex renderMtx;
+        std::unique_ptr<QSvgRenderer> renderer;
+    };
+
+    static constexpr int kMaxGlyphExtentPx = 512;
+    static constexpr qsizetype kMaxCachedImages = 256;
+    std::mutex cacheMtx_;
+    QHash<QString, std::shared_ptr<CachedSvg>> svgCache_;
+    QHash<QString, QImage> imageCache_;
+};
+
+// Lightweight async vector-stroke provider for rounded dashed borders (ActionCard, WizardBanner) so
+// QML cards never allocate per-item software Canvas 2D contexts or JS FBOs.
+class UiVectorImageProvider final : public QQuickImageProvider {
+  public:
+    UiVectorImageProvider()
+        : QQuickImageProvider(QQuickImageProvider::Image,
+                              QQmlImageProviderBase::ForceAsynchronousImageLoading) {}
+
+    QImage requestImage(const QString& id, QSize* size, const QSize& requestedSize) override {
+        const QStringList parts = id.split(QLatin1Char('/'));
+        if (parts.size() != 4 || parts[0] != QLatin1String("dashed-rect")) { return {}; }
+
+        bool radiusOk = false;
+        bool dprOk = false;
+        const double radius = std::clamp(parts[1].toDouble(&radiusOk), 0.0, 64.0);
+        const int dpr100 = std::clamp(parts[2].toInt(&dprOk), 50, 400);
+        const QColor color(QStringLiteral("#") + parts[3]);
+        if (!radiusOk || !dprOk || !color.isValid()) { return {}; }
+
+        if (!requestedSize.isValid() || requestedSize.width() < 2 || requestedSize.height() < 2) {
+            return {};
+        }
+        const QSize clamped(std::min(requestedSize.width(), 4096),
+                            std::min(requestedSize.height(), 4096));
+        const QString cacheKey =
+            QStringLiteral("%1@%2x%3").arg(id).arg(clamped.width()).arg(clamped.height());
+        {
+            const std::lock_guard<std::mutex> lock(cacheMtx_);
+            if (const auto it = imageCache_.constFind(cacheKey); it != imageCache_.constEnd()) {
+                if (size != nullptr) { *size = it.value().size(); }
+                return it.value();
+            }
+        }
+
+        const double dpr = static_cast<double>(dpr100) / 100.0;
+        const double logicalW = static_cast<double>(clamped.width()) / dpr;
+        const double logicalH = static_cast<double>(clamped.height()) / dpr;
+        if (logicalW < 2.0 || logicalH < 2.0) { return {}; }
+
+        QImage img(clamped, QImage::Format_ARGB32_Premultiplied);
+        img.fill(Qt::transparent);
+        QPainter painter(&img);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        painter.scale(dpr, dpr);
+        QPen pen(color, 1.0, Qt::CustomDashLine, Qt::FlatCap, Qt::RoundJoin);
+        pen.setDashPattern({3.0, 3.0});
+        painter.setPen(pen);
+        painter.setBrush(Qt::NoBrush);
+        painter.drawRoundedRect(QRectF(0.5, 0.5, logicalW - 1.0, logicalH - 1.0), radius, radius);
+        painter.end();
+
+        if (size != nullptr) { *size = clamped; }
+        {
+            const std::lock_guard<std::mutex> lock(cacheMtx_);
+            if (imageCache_.size() >= kMaxCachedImages) { imageCache_.clear(); }
+            imageCache_.insert(cacheKey, img);
+        }
+        return img;
+    }
+
+  private:
+    static constexpr qsizetype kMaxCachedImages = 128;
+    std::mutex cacheMtx_;
+    QHash<QString, QImage> imageCache_;
+};
+
 void registerListModelTypes() {
     qmlRegisterUncreatableType<dish::qml::SlotListModel>(
         "Dish.Chrome", 1, 0, "SlotListModel",
@@ -42,110 +230,138 @@ void registerListModelTypes() {
         QStringLiteral("ConnectionListModel is owned by AppViewModel"));
 }
 
-// model.start() already ran the ThemeController, but depending on who ran last a System+dark cold
-// start painted the body light under a dark title bar. Re-resolving here unconditionally
-// (idempotent) makes the active palette provably match the mode before the Theme singleton is first
-// read.
 void resolveStartupAppearance(dish::AppModel& model) {
     const auto mode = model.themeStore()->mode();
     const auto appearance = mode == dish::source::ThemeMode::Light ? dish::ui::Appearance::Light
                             : mode == dish::source::ThemeMode::Dark
                                 ? dish::ui::Appearance::Dark
                                 : dish::ui::detectSystemAppearance();
+    dish::ui::setContrastThemeActive(dish::ui::detectWindowsContrastTheme());
     dish::ui::setActiveAppearance(appearance);
 }
 
-// The two the window wiring needs later. Tokens is registered and never referred to again.
 struct ChromeBridges {
     dish::chrome::ChromeBridge* chrome = nullptr;
     dish::chrome::ThemeBridge* theme = nullptr;
+    dish::chrome::TokensBridge* tokens = nullptr;
+};
+
+// Re-reads Windows Contrast Theme system colours (D-46), OS light/dark preference,
+// and Windows TextScaleFactor whenever QEvent::ThemeChange fires.
+class SystemThemeEventFilter : public QObject {
+  public:
+    SystemThemeEventFilter(ChromeBridges bridges, dish::AppModel* model,
+                           std::shared_ptr<dish::chrome::FramelessWindowChrome*> chromeHolder,
+                           QObject* parent = nullptr)
+        : QObject(parent), bridges_(bridges), model_(model),
+          chromeHolder_(std::move(chromeHolder)) {}
+
+    void syncFromSystem() {
+        if (model_ != nullptr && model_->themeStore()->mode() == dish::source::ThemeMode::System) {
+            dish::ui::setContrastThemeActive(dish::ui::detectWindowsContrastTheme());
+            dish::ui::setActiveAppearance(dish::ui::detectSystemAppearance());
+        } else {
+            dish::ui::syncSystemContrastTheme();
+        }
+        const bool dark = dish::ui::activeAppearance() == dish::ui::Appearance::Dark;
+        const bool contrast = dish::ui::contrastThemeActive();
+        if (bridges_.theme != nullptr) { bridges_.theme->refresh(); }
+        if (bridges_.tokens != nullptr) { bridges_.tokens->refreshSystemPreferences(); }
+        if (bridges_.chrome != nullptr) {
+            bridges_.chrome->setDark(dark);
+            bridges_.chrome->setMicaActive(false);
+        }
+        if (*chromeHolder_ != nullptr) { (*chromeHolder_)->applyWindowChromeStyle(dark, contrast); }
+    }
+
+  protected:
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (event != nullptr && event->type() == QEvent::ThemeChange) { syncFromSystem(); }
+        return QObject::eventFilter(watched, event);
+    }
+
+  private:
+    ChromeBridges bridges_;
+    dish::AppModel* model_ = nullptr;
+    std::shared_ptr<dish::chrome::FramelessWindowChrome*> chromeHolder_;
 };
 
 // Registered BY INSTANCE, not via QML_SINGLETON: under this target's LTCG (/GL) the generated
-// QQmlModuleRegistration static initializer is stripped, so the auto-registered names never reach
-// the engine and every `Theme.*` / `ChromeBridge.*` reference becomes a ReferenceError - leaving
-// the window at QtQuick's default white. Parented to qApp so they outlive the engine; CppOwnership
-// so QML never deletes them.
+// QQmlModuleRegistration static initializer is stripped. Parented to qApp so they outlive the
+// engine; CppOwnership so QML never deletes them.
 ChromeBridges registerChromeSingletons() {
-    ChromeBridges bridges{new dish::chrome::ChromeBridge(qApp),
-                          new dish::chrome::ThemeBridge(qApp)};
-    auto* tokensBridge = new dish::chrome::TokensBridge(qApp);
+    ChromeBridges bridges{new dish::chrome::ChromeBridge(qApp), new dish::chrome::ThemeBridge(qApp),
+                          new dish::chrome::TokensBridge(qApp)};
     QQmlEngine::setObjectOwnership(bridges.chrome, QQmlEngine::CppOwnership);
     QQmlEngine::setObjectOwnership(bridges.theme, QQmlEngine::CppOwnership);
-    QQmlEngine::setObjectOwnership(tokensBridge, QQmlEngine::CppOwnership);
+    QQmlEngine::setObjectOwnership(bridges.tokens, QQmlEngine::CppOwnership);
     qmlRegisterSingletonInstance("Dish.Chrome", 1, 0, "ChromeBridge", bridges.chrome);
     qmlRegisterSingletonInstance("Dish.Chrome", 1, 0, "Theme", bridges.theme);
-    qmlRegisterSingletonInstance("Dish.Chrome", 1, 0, "Tokens", tokensBridge);
+    qmlRegisterSingletonInstance("Dish.Chrome", 1, 0, "Tokens", bridges.tokens);
     return bridges;
 }
 
-// `App` is a module singleton, not a context property: a context property is invisible to qmllint,
-// so every `App.x` in the QML read as an unqualified access and the whole category had to be
-// downgraded. It is registered by instance like the three above, and ForeignTypes.h declares the
-// same name declaratively so it reaches the qmltypes; that declaration vends THIS object too, so
-// the two registrations cannot disagree. The caller's appVm outlives the engine, and CppOwnership
-// keeps QML from ever deleting a stack object.
 void registerAppSingleton(dish::qml::AppViewModel& appVm) {
     QQmlEngine::setObjectOwnership(&appVm, QQmlEngine::CppOwnership);
     dish::chrome::AppViewModelForeign::setInstance(&appVm);
     qmlRegisterSingletonInstance("Dish.Chrome", 1, 0, "App", &appVm);
 }
 
-// The chrome exists only once the window does, so `chromeHolder` is what the sinks below borrow it
-// through. Null until this fires.
-void wireWindowChrome(QQmlApplicationEngine& engine, ChromeBridges bridges,
+void wireWindowChrome(QQmlApplicationEngine& engine, ChromeBridges bridges, dish::AppModel& model,
                       const std::shared_ptr<dish::chrome::FramelessWindowChrome*>& chromeHolder) {
     QObject::connect(
         &engine, &QQmlApplicationEngine::objectCreated, qApp,
-        [bridges, chromeHolder](QObject* obj, const QUrl&) {
+        [bridges, &model, chromeHolder](QObject* obj, const QUrl&) {
             auto* window = qobject_cast<QQuickWindow*>(obj);
-            if (!window) { return; }
-            // Parented to the app, not the window: it must survive the messages that still pump
-            // while the engine tears the window down.
+            if (window == nullptr) { return; }
+            if (window->handle() == nullptr) { window->create(); }
             auto* chrome = new dish::chrome::FramelessWindowChrome(window, qApp);
             *chromeHolder = chrome;
             qApp->installNativeEventFilter(chrome);
-            if (bridges.chrome) { bridges.chrome->setChrome(chrome); }
-            const bool mica = chrome->applyMicaBackdrop();
-            // The theme-applied sink only fires on a later user toggle, so the STARTUP appearance
-            // has to be pushed here or a cold start in Light keeps the dark Mica backdrop until the
-            // user toggles the theme.
+            if (bridges.chrome != nullptr) { bridges.chrome->setChrome(chrome); }
+            const bool contrast = dish::ui::contrastThemeActive();
             const bool startupDark = dish::ui::activeAppearance() == dish::ui::Appearance::Dark;
-            chrome->setImmersiveDarkMode(startupDark);
-            if (bridges.chrome) {
-                bridges.chrome->setMicaActive(mica);
+            chrome->applyWindowChromeStyle(startupDark, contrast);
+            if (bridges.chrome != nullptr) {
+                bridges.chrome->setMicaActive(false);
                 bridges.chrome->setDark(startupDark);
             }
-            // Any binding that evaluated before the palette settled re-reads now that the window
-            // exists.
-            if (bridges.theme) { bridges.theme->refresh(); }
+            if (bridges.theme != nullptr) { bridges.theme->refresh(); }
+            if (window->handle() != nullptr) {
+                model.taskbar()->attachWindow(reinterpret_cast<void*>(window->winId()));
+            }
         },
         Qt::DirectConnection);
 }
 
 void wireViewModelSinks(dish::qml::AppViewModel& appVm, ChromeBridges bridges,
                         const std::shared_ptr<dish::chrome::FramelessWindowChrome*>& chromeHolder) {
-    // A false return falls through to App.errorMessage (the QML toast channel).
     appVm.setExternalOpenSink([](const QString& url) { return dish::ui::openExternalUrl(url); });
 
-    // The frame must re-theme with the body, or it drifts light while the body re-darks.
     appVm.setThemeAppliedSink([bridges, chromeHolder](bool dark) {
-        if (bridges.theme) { bridges.theme->refresh(); }
-        if (bridges.chrome) {
-            // Drives Main.qml's transparent-vs-solid background: a light app over a dark desktop
-            // must not keep the dark Mica backdrop showing through.
+        const bool contrast = dish::ui::contrastThemeActive();
+        if (bridges.theme != nullptr) { bridges.theme->refresh(); }
+        if (bridges.chrome != nullptr) {
             bridges.chrome->setDark(dark);
+            bridges.chrome->setMicaActive(false);
         }
-        if (*chromeHolder) { (*chromeHolder)->setImmersiveDarkMode(dark); }
+        if (*chromeHolder != nullptr) { (*chromeHolder)->applyWindowChromeStyle(dark, contrast); }
     });
+
+    if (bridges.tokens != nullptr) {
+        bridges.tokens->setUserScale(appVm.uiScale());
+        QObject::connect(
+            &appVm, &dish::qml::AppViewModel::uiScaleChanged, bridges.tokens,
+            [tokens = bridges.tokens, &appVm] { tokens->setUserScale(appVm.uiScale()); });
+    }
 }
 
 } // namespace
 
-int runQmlApp(dish::AppModel& model) {
-    // FluentWinUI3 needs Qt 6.8 and is unavailable here; the Win11 look comes from the native
-    // chrome filter, not the style.
-    QQuickStyle::setStyle(QStringLiteral("Basic"));
+int runQmlApp(dish::AppModel& model, const StartupOptions& options) {
+    // Dish 1.0 (D-26, D-76): native Windows 11 FluentWinUI3 Quick Controls style,
+    // paired with Dish.Kit.Face and D-46 system-colour stand-down under contrast themes.
+    QQuickStyle::setStyle(QStringLiteral("FluentWinUI3"));
 
     // Closing the window is allowed to mean "keep streaming", so the process must outlive it.
     // Main.qml's approveClose() is the one real quit path.
@@ -155,15 +371,35 @@ int runQmlApp(dish::AppModel& model) {
 
     // Declared before the engine so it outlives it.
     dish::qml::AppViewModel appVm(&model);
+    appVm.setStartInBackground(options.startInBackground);
+    if (!options.initialDeepLink.isEmpty()) { appVm.setInitialDeepLink(options.initialDeepLink); }
+    if (options.singleInstance != nullptr) {
+        QObject::connect(options.singleInstance,
+                         &dish::source::SingleInstanceGuard::activationRequested, &appVm,
+                         &dish::qml::AppViewModel::handleActivation);
+    }
 
     resolveStartupAppearance(model);
     const ChromeBridges bridges = registerChromeSingletons();
     registerAppSingleton(appVm);
 
     QQmlApplicationEngine engine;
+    engine.addImageProvider(QStringLiteral("brand"), new BrandGlyphImageProvider);
+    engine.addImageProvider(QStringLiteral("ui"), new UiVectorImageProvider);
     auto chromeHolder = std::make_shared<dish::chrome::FramelessWindowChrome*>(nullptr);
-    wireWindowChrome(engine, bridges, chromeHolder);
+    wireWindowChrome(engine, bridges, model, chromeHolder);
     wireViewModelSinks(appVm, bridges, chromeHolder);
+
+    auto* themeFilter = new SystemThemeEventFilter(bridges, &model, chromeHolder, qApp);
+    qApp->installEventFilter(themeFilter);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+    if (auto* hints = QGuiApplication::styleHints()) {
+        if (auto* accessibility = hints->accessibility()) {
+            QObject::connect(accessibility, &QAccessibilityHints::contrastPreferenceChanged,
+                             themeFilter, [themeFilter] { themeFilter->syncFromSystem(); });
+        }
+    }
+#endif
 
     engine.loadFromModule(QStringLiteral("Dish.Chrome"), QStringLiteral("Main"));
     if (engine.rootObjects().isEmpty()) { return 1; }

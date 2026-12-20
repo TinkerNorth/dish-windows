@@ -6,9 +6,10 @@
 // reach it and Narrator announces it.
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import QtQuick.Layouts
 import Dish.Chrome
+import Dish.Kit.Face as Face
 
 AbstractButton {
     id: control
@@ -34,7 +35,7 @@ AbstractButton {
     Accessible.name: control.title
     Accessible.description: control.subtitle
 
-    HoverHandler { cursorShape: Qt.PointingHandCursor }
+    HoverHandler { cursorShape: Qt.ArrowCursor }
 
     background: Item {
         Rectangle {
@@ -53,14 +54,13 @@ AbstractButton {
             }
         }
 
-        Rectangle {
+        Face.FocusFace {
             anchors.fill: parent
-            anchors.margins: -2
-            radius: Tokens.radiusCard + 2
-            visible: control.visualFocus
-            color: "transparent"
-            border.width: 2
-            border.color: Theme.focusRing
+            active: control.visualFocus
+            cornerRadius: Tokens.radiusCard
+            contrastThemeActive: Theme.contrastThemeActive
+            ringColor: Theme.focusRing
+            innerColor: Theme.surface
         }
     }
 
@@ -83,7 +83,7 @@ AbstractButton {
             Text {
                 text: control.subtitle
                 visible: control.subtitle.length > 0
-                font.pixelSize: Tokens.textMeta
+                font.pixelSize: Tokens.textDetail
                 color: Theme.muted
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true

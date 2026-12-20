@@ -34,6 +34,7 @@ class MoonlightSessionTestAccess {
     static void settle(MoonlightSession& session, moonlight::SessionPhase phase,
                        moonlight::SessionFailure failure = moonlight::SessionFailure::None) {
         session.state_ = moonlight::SessionState{phase, failure};
+        session.syncStreamingFlag();
     }
 
     // Feed one world signal through the real reducer and run the real effects.
@@ -58,14 +59,14 @@ class MoonlightSessionTestAccess {
     static bool connectControl(MoonlightSession& session, const std::string& ip, std::uint16_t port,
                                const std::array<std::uint8_t, 16>& key) {
         settle(session, moonlight::SessionPhase::ControlConnecting);
-        const bool connected = session.control_.connect(ip, port, key, 0);
+        const bool connected = session.control_->connect(ip, port, key, 0);
         if (connected) { feed(session, moonlight::SessionEvent::ControlConnected); }
         return connected;
     }
 
     // The session's own control link, so a case can connect it to a host on loopback and read
     // what the session puts on the wire. Setup only, like settle.
-    static MoonlightControlChannel& control(MoonlightSession& session) { return session.control_; }
+    static MoonlightControlChannel& control(MoonlightSession& session) { return *session.control_; }
 };
 
 } // namespace dish::net

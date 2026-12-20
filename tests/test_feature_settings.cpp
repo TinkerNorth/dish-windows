@@ -152,3 +152,35 @@ TEST_CASE("a pump period that is not a number is the default", "[featuresettings
     }
     CHECK(makeSettings(dir)->pumpPolicy().period == dish::input::pump::kDefaultPeriod);
 }
+
+TEST_CASE("D-4 global switches (Motion, Rumble, Touchpad) default ON, persist, and mirror atomics",
+          "[featuresettings][global-switches]") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    {
+        auto settings = makeSettings(dir);
+        CHECK(settings->motionForwardingEnabled());
+        CHECK(settings->rumbleForwardingEnabled());
+        CHECK(settings->touchpadForwardingEnabled());
+
+        int changes = 0;
+        QObject::connect(settings.get(), &FeatureSettings::changed, [&] { ++changes; });
+
+        settings->setMotionForwardingEnabled(true); // no-op
+        CHECK(changes == 0);
+
+        settings->setMotionForwardingEnabled(false);
+        settings->setRumbleForwardingEnabled(false);
+        settings->setTouchpadForwardingEnabled(false);
+        CHECK(changes == 3);
+        CHECK_FALSE(settings->motionForwardingEnabled());
+        CHECK_FALSE(settings->rumbleForwardingEnabled());
+        CHECK_FALSE(settings->touchpadForwardingEnabled());
+    }
+    {
+        auto reloaded = makeSettings(dir);
+        CHECK_FALSE(reloaded->motionForwardingEnabled());
+        CHECK_FALSE(reloaded->rumbleForwardingEnabled());
+        CHECK_FALSE(reloaded->touchpadForwardingEnabled());
+    }
+}

@@ -10,7 +10,7 @@
 // Image OBJECT and every glyph in the app would silently render nothing.
 
 import QtQuick
-import QtQuick.Effects
+import QtQuick.Window
 import Dish.Chrome
 
 Image {
@@ -29,27 +29,35 @@ Image {
                                     ? root.glyph.substring(0, root.glyph.indexOf("-"))
                                     : root.glyph
 
-    // Qt.colorEqual, not `!==`: a QColor is never strictly equal to a string.
-    readonly property bool recolour: root.tinted && !Qt.colorEqual(Theme.glyph, "#8fcfe3")
+    readonly property bool recolour: root.tinted && Theme.glyphTinted
+    readonly property string tintToken: String(Theme.glyph).replace("#", "")
 
     // An empty glyph must not attempt a load — "qrc:/brand/.svg" warns on
     // every create.
-    source: root.asset.length > 0 ? "qrc:/brand/" + root.asset + ".svg" : ""
-    // Request the exact target px so the SVG rasterises crisp.
-    sourceSize.width: width
-    sourceSize.height: height
+    // Pre-tinted and untinted SVGs are rasterized asynchronously on Qt's image
+    // loader pool and cached via BrandGlyphImageProvider so scrolling and tab
+    // switches pay zero GUI-thread SVG stalls or per-glyph GPU FBO passes.
+    source: root.asset.length === 0 ? ""
+          : root.recolour ? ("image://brand/" + root.asset + "/" + root.tintToken)
+          : ("image://brand/" + root.asset)
+    // Request the exact target device px so the SVG rasterises crisp. Never
+    // read root.implicitWidth/implicitHeight here: on HiDPI displays Image
+    // derives implicitWidth from sourceSize, which would otherwise feed back
+    // exponentially on every async load.
+    readonly property real targetLogicalWidth: root.width > 0 ? root.width : Tokens.glyphSm
+    readonly property real targetLogicalHeight: root.height > 0 ? root.height : Tokens.glyphSm
+    sourceSize.width: Math.max(1, Math.ceil(root.targetLogicalWidth
+                                            * Math.max(1.0, Screen.devicePixelRatio)))
+    sourceSize.height: Math.max(1, Math.ceil(root.targetLogicalHeight
+                                             * Math.max(1.0, Screen.devicePixelRatio)))
     fillMode: Image.PreserveAspectFit
+    asynchronous: true
     smooth: true
+    cache: true
 
     Accessible.role: Accessible.Graphic
     Accessible.name: root.accessibleName
     Accessible.ignored: root.accessibleName.length === 0
-
-    layer.enabled: root.recolour
-    layer.effect: MultiEffect {
-        colorization: 1.0
-        colorizationColor: Theme.glyph
-    }
 
     // Resolve a ConnectionListModel `glyph` role token to a brand asset name.
     function glyphForToken(token) {

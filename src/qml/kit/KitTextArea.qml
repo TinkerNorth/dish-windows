@@ -6,8 +6,9 @@
 // wraps, and the field starts at three lines and grows with what is written.
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import Dish.Chrome
+import Dish.Kit.Face as Face
 
 TextArea {
     id: area
@@ -48,14 +49,13 @@ TextArea {
             }
         }
 
-        Rectangle {
+        Face.FocusFace {
             anchors.fill: frame
-            anchors.margins: -2
-            radius: Tokens.radiusButton + 2
-            visible: area.keyboardFocus
-            color: "transparent"
-            border.width: 2
-            border.color: Theme.focusRing
+            active: area.keyboardFocus
+            cornerRadius: Tokens.radiusButton
+            contrastThemeActive: Theme.contrastThemeActive
+            ringColor: Theme.focusRing
+            innerColor: Theme.surface
         }
     }
 }

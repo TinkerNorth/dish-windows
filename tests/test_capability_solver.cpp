@@ -594,3 +594,55 @@ TEST_CASE("capability solver: default inputs advertise no audio anywhere",
     CHECK_FALSE(CapabilityInputs{}.userMicOn);
     CHECK(CapabilityInputs{}.userSpeakerOn);
 }
+
+TEST_CASE("canonical 12-feature solver matches D-70 order and folds global switches",
+          "[capability][solver][canonical]") {
+    auto in = everythingCarries();
+    in.linkDirect = false;
+    in.padTriggerRumble = true;
+    in.typeTriggerRumble = true;
+    in.padExtendedButtons = true;
+    in.typeExtendedButtons = true;
+    in.padMicLed = true;
+    in.typeMicLed = true;
+    in.padHapticAudio = true;
+    in.typeHapticAudio = true;
+    in.hostHapticAudio = true;
+
+    const auto rows = dish::reducer::solveCanonicalCapabilities(in);
+    REQUIRE(rows.size() == 12);
+    CHECK(rows[0].feature == CapFeature::Motion);
+    CHECK(rows[1].feature == CapFeature::Touchpad);
+    CHECK(rows[2].feature == CapFeature::Rumble);
+    CHECK(rows[3].feature == CapFeature::TriggerRumble);
+    CHECK(rows[4].feature == CapFeature::TriggerEffects);
+    CHECK(rows[5].feature == CapFeature::Lightbar);
+    CHECK(rows[6].feature == CapFeature::PlayerLeds);
+    CHECK(rows[7].feature == CapFeature::ExtendedButtons);
+    CHECK(rows[8].feature == CapFeature::MicLed);
+    CHECK(rows[9].feature == CapFeature::Mic);
+    CHECK(rows[10].feature == CapFeature::Speaker);
+    CHECK(rows[11].feature == CapFeature::HapticAudio);
+
+    SECTION("D-4 global switches turn off features with Off verdict without blaming a layer") {
+        in.globalMotionOn = false;
+        in.globalRumbleOn = false;
+        in.globalTouchpadOn = false;
+        in.globalLightbarOn = false;
+        const auto gated = dish::reducer::solveCanonicalCapabilities(in);
+        for (const auto f : {CapFeature::Motion, CapFeature::Touchpad, CapFeature::Rumble,
+                             CapFeature::TriggerRumble, CapFeature::Lightbar}) {
+            const auto row = rowFor(gated, f);
+            CHECK(row.verdict == CapVerdict::Off);
+            CHECK_FALSE(row.hasFailingLayer);
+        }
+    }
+
+    SECTION("Direct path reports Link unavailable for Xbox trigger rumble") {
+        in.linkDirect = true;
+        const auto gated = dish::reducer::solveCanonicalCapabilities(in);
+        const auto row = rowFor(gated, CapFeature::TriggerRumble);
+        CHECK(row.verdict == CapVerdict::Unavailable);
+        CHECK(row.failingLayer == CapLayer::Link);
+    }
+}

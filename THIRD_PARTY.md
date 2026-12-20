@@ -32,7 +32,6 @@ today.
 | [sentry-native](#sentry-native) | 0.17.6 (vcpkg baseline `277978ad`) | `MIT` | Dynamically linked. `sentry.dll` ships in the release zip and in the installer payload. Only official release builds compile in a Sentry address. | Keep the copyright and permission notice |
 | [Crashpad](#crashpad) | as vendored by sentry-native 0.17.6 | `Apache-2.0` (with `BSD-3-Clause` and ICU parts) | `crashpad_handler.exe` ships beside `dish.exe` in the release zip and in the installer payload; `sentry.dll` links the client library. | Keep the notice, ship the Apache-2.0 text |
 | [ENet (cgutman fork)](#enet-cgutman-fork) | commit `44c85e1` | `MIT` | Statically linked into `dish.exe`. Moonlight control stream. | Keep the copyright and permission notice |
-| [Inter](#4-inter) | 4.001 | `OFL-1.1` | Four `.ttf` faces embedded in `dish.exe` as Qt resources under `:/fonts/`. | Ship the license text with every copy. See section 4. |
 | [Catch2](#5-catch2) | 3.16.1 | `BSL-1.0` | Test binary only. Not linked into `dish.exe`, not in the release zip. | None for redistributors of the app |
 | [Visual C++ runtime](#visual-c-runtime) | 14.4x (`Microsoft.VC143.CRT`) | Proprietary, Microsoft | Five DLLs staged app-local, in the installer payload and in the release zip alike. | Microsoft Visual Studio redistributable terms |
 | [Windows SDK shader binaries](#windows-sdk-shader-binaries) | `dxcompiler.dll` 1.6.2112.16, `dxil.dll` 101.6.2112.13 | Proprietary, Microsoft | Copied into the release zip and the installer payload by `windeployqt` from the installed Windows SDK. | Microsoft Windows SDK redistribution terms |
@@ -393,40 +392,6 @@ code is compiled into `dish.exe`; only the wire formats it documents were
 reimplemented. No GPL Moonlight source (moonlight-common-c, moonlight-qt,
 Sunshine, Apollo) was consulted, in keeping with this project's LGPL license.
 
-
-## 4. Inter
-
-Inter 4.001, by Rasmus Andersson and the Inter Project Authors. SPDX `OFL-1.1`.
-Upstream: <https://rsms.me/inter/>.
-
-Four faces are bundled and embedded into `dish.exe` as Qt resources by
-`packaging/dish.qrc`: Regular, Medium, SemiBold, Bold. They are loaded at startup
-through `QFontDatabase` so the UI matches the design system on machines without
-Inter installed.
-
-The full license is at
-[`packaging/fonts/Inter-LICENSE.txt`](packaging/fonts/Inter-LICENSE.txt) and is
-embedded in the binary alongside the fonts at `:/fonts/Inter-LICENSE.txt`.
-
-```
-Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)
-```
-
-What the OFL requires here:
-
-- The fonts may be bundled and redistributed with this software, including
-  commercially, because they are not being sold on their own (OFL condition 1).
-- **Every copy that includes the fonts must include the copyright notice and the
-  license text** (OFL condition 2). Keep `Inter-LICENSE.txt` with any
-  distribution you make. The `.txt` is embedded in the executable as a resource,
-  but a copy as a plain file next to the binary is the safer reading of the
-  requirement and is what a redistributor should ship.
-- "Inter" is not a Reserved Font Name in this license file, but the faces are
-  shipped unmodified, so condition 3 does not bite either way. If you modify
-  them, rename them.
-- The fonts must stay under the OFL. Being bundled with LGPL software does not
-  relicense them, and the OFL does not reach the application code.
-
 ---
 
 ## 5. Catch2
@@ -603,7 +568,7 @@ upstream SHA-256 before it runs.
 [`assets/licenses/licenses.json`](assets/licenses/licenses.json) is the manifest
 the in-app Licenses screen renders, parsed by `src/UI/licenses/LicenseManifest.*`.
 It is hand-authored, not generated. It lists Qt 6, SDL2, libsodium, OpenSSL,
-Opus, ENet, sentry-native, Crashpad, Catch2 and Inter, which is the same set of
+Opus, ENet, sentry-native, Crashpad and Catch2, which is the same set of
 open-source components as this file, with the same licenses, and
 `scripts/check-versions.ps1` (run by `version-consistency.yml` and
 `scripts/ci-local.ps1`) fails when a version in either file stops matching its

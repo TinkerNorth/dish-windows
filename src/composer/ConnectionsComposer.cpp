@@ -85,6 +85,17 @@ std::vector<ConnectionRow> buildConnectionSummaries(
             row.latencyOneWayMs = conn->latencyOneWayMs;
             row.latencySamples = conn->latencySamples;
             row.compat = conn->compat;
+            row.maxControllers = conn->maxControllers;
+            row.ownSlots = conn->ownSlots;
+            row.otherSlots = conn->otherSlots;
+            row.settledProtocol = conn->settledProtocol;
+            row.mouseControlStatus = conn->mouseControlStatus;
+            row.pointerRefused = conn->pointerRefused;
+            row.serverBusy = conn->serverBusy;
+            row.backendAvailable = conn->backendAvailable;
+            row.lastCloseReason = conn->lastCloseReason;
+            row.serverVersion = conn->serverVersion;
+            row.backendName = conn->backendName;
         }
         row.tier = reducer::linkTierFor(row.kind);
         row.glyph = reducer::glyphForConnection(row.kind, live);

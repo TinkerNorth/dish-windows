@@ -8,6 +8,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+using dish::chrome::adjustMaximizedClientRect;
 using dish::chrome::HitRegion;
 using dish::chrome::hitTest;
 using dish::chrome::HitTestInput;
@@ -243,4 +244,81 @@ TEST_CASE("maximize still wins if a pill rect ever overlapped it", "[hittest][ca
     HitTestInput overlapping = makeWithPill(620, 20);
     overlapping.updatePill = Rect{600, 0, 646, 40};
     CHECK(hitTest(overlapping) == HitRegion::MaximizeButton);
+}
+
+TEST_CASE("maximized NCCALCSIZE clamps off-screen sizing frame to monitor work area",
+          "[nccalcsize][maximized]") {
+    // 1080p at 100% DPI with a 40 px bottom taskbar: Windows proposes an 8 px
+    // overshoot on all 4 sides around rcWork {0, 0, 1920, 1040}.
+    const Rect p100{-8, -8, 1928, 1048};
+    const Rect w100{0, 0, 1920, 1040};
+    const Rect r100 = adjustMaximizedClientRect(p100, w100, 8, 8);
+    CHECK(r100.left == 0);
+    CHECK(r100.top == 0);
+    CHECK(r100.right == 1920);
+    CHECK(r100.bottom == 1040);
+
+    // 4K at 150% DPI: 12 px frame overshoot clamps cleanly to rcWork.
+    const Rect p150{-12, -12, 3852, 2100};
+    const Rect w150{0, 0, 3840, 2088};
+    const Rect r150 = adjustMaximizedClientRect(p150, w150, 12, 12);
+    CHECK(r150.left == 0);
+    CHECK(r150.top == 0);
+    CHECK(r150.right == 3840);
+    CHECK(r150.bottom == 2088);
+
+    // Secondary monitor at negative coordinates.
+    const Rect pLeftMon{-1928, -8, 8, 1048};
+    const Rect wLeftMon{-1920, 0, 0, 1040};
+    const Rect rLeftMon = adjustMaximizedClientRect(pLeftMon, wLeftMon, 8, 8);
+    CHECK(rLeftMon.left == -1920);
+    CHECK(rLeftMon.top == 0);
+    CHECK(rLeftMon.right == 0);
+    CHECK(rLeftMon.bottom == 1040);
+
+    // Left-docked taskbar (rcWork starts at x=60).
+    const Rect pLeftBar{52, -8, 1928, 1088};
+    const Rect wLeftBar{60, 0, 1920, 1080};
+    const Rect rLeftBar = adjustMaximizedClientRect(pLeftBar, wLeftBar, 8, 8);
+    CHECK(rLeftBar.left == 60);
+    CHECK(rLeftBar.top == 0);
+    CHECK(rLeftBar.right == 1920);
+    CHECK(rLeftBar.bottom == 1080);
+}
+
+TEST_CASE("maximized NCCALCSIZE falls back to DPI frame inset when work area is unavailable",
+          "[nccalcsize][maximized]") {
+    const Rect proposed{-8, -8, 1928, 1048};
+    const Rect emptyWork{0, 0, 0, 0};
+    const Rect fallback = adjustMaximizedClientRect(proposed, emptyWork, 8, 8);
+    CHECK(fallback.left == 0);
+    CHECK(fallback.top == 0);
+    CHECK(fallback.right == 1920);
+    CHECK(fallback.bottom == 1040);
+
+    // Defensive: never invert a tiny rect.
+    const Rect tiny = adjustMaximizedClientRect(Rect{0, 0, 10, 10}, emptyWork, 8, 8);
+    CHECK(tiny.left == 0);
+    CHECK(tiny.top == 0);
+    CHECK(tiny.right == 10);
+    CHECK(tiny.bottom == 10);
+}
+
+TEST_CASE("system menu enable flags toggle Restore/Move/Size/Maximize by zoomed state",
+          "[hittest][sysmenu]") {
+    const auto windowed = dish::chrome::systemMenuEnableFlags(false);
+    CHECK_FALSE(windowed.restoreEnabled);
+    CHECK(windowed.moveEnabled);
+    CHECK(windowed.sizeEnabled);
+    CHECK(windowed.minimizeEnabled);
+    CHECK(windowed.maximizeEnabled);
+    CHECK(windowed.closeEnabled);
+
+    const auto maximized = dish::chrome::systemMenuEnableFlags(true);
+    CHECK(maximized.restoreEnabled);
+    CHECK_FALSE(maximized.moveEnabled);
+    CHECK_FALSE(maximized.sizeEnabled);
+    CHECK(maximized.minimizeEnabled);
+    CHECK_FALSE(maximized.maximizeEnabled);
+    CHECK(maximized.closeEnabled);
 }

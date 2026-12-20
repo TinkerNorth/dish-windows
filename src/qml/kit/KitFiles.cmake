@@ -62,6 +62,17 @@ set(DISH_KIT_QML_FILES
     src/qml/kit/ConfirmDialog.qml
     src/qml/kit/ApplyOverlay.qml
     src/qml/kit/BlockerDialog.qml
+    # Dish 1.0 desktop cards, adaptive slot meter, session flyout, and Direct HID offer.
+    src/qml/kit/StatusMark.qml
+    src/qml/kit/BatteryIndicator.qml
+    src/qml/kit/SlotMeter.qml
+    src/qml/kit/ControllerCard.qml
+    src/qml/kit/PcCard.qml
+    src/qml/kit/EmptyCard.qml
+    src/qml/kit/DirectOfferCard.qml
+    src/qml/kit/SessionPopover.qml
+    src/qml/kit/DishContextMenu.qml
+    src/qml/kit/CardGrid.qml
     # The visual-regression gallery. Deliberately has no runtime entry
     # point: it is reached only by editing Main.qml.
     src/qml/kit/KitGallery.qml)

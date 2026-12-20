@@ -36,10 +36,10 @@ inline QString preferredMonoFamily() {
                       QFontDatabase::systemFont(QFontDatabase::FixedFont).family());
 }
 
-// Inter is bundled; main.cpp registers it from :/fonts.
+// Dish 1.0 uses Windows' native sans-serif stack (D-0 / D-76): Segoe UI Variable Text
+// on Windows 11, falling back to Segoe UI on older installs.
 inline QString preferredSansFamily() {
-    static const QStringList kCandidates{QStringLiteral("Inter"),
-                                         QStringLiteral("Segoe UI Variable Text"),
+    static const QStringList kCandidates{QStringLiteral("Segoe UI Variable Text"),
                                          QStringLiteral("Segoe UI")};
     return pickFamily(kCandidates, QFontDatabase::families(), QGuiApplication::font().family());
 }

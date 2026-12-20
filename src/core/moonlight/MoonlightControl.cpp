@@ -93,69 +93,96 @@ std::vector<std::uint8_t> encodeControllerMulti(const ControllerState& s) {
     return out;
 }
 
-std::vector<std::uint8_t> encodeControllerArrival(std::uint8_t controllerNumber,
-                                                  std::uint8_t controllerType,
-                                                  std::uint8_t capabilities,
-                                                  std::uint32_t supportedButtons) {
+std::size_t encodeControllerArrival(std::uint8_t controllerNumber, std::uint8_t controllerType,
+                                    std::uint8_t capabilities, std::uint32_t supportedButtons,
+                                    std::uint8_t* out) noexcept {
     // body: ctrl#(1) + type(1) + cap(1) + reserved(1) + supportedButtons(4) = 8.
-    std::vector<std::uint8_t> out(12 + kControllerArrivalBody);
-    std::size_t off = writeInputHeader(out.data(), kInputControllerArrival, kControllerArrivalBody);
+    std::size_t off = writeInputHeader(out, kInputControllerArrival, kControllerArrivalBody);
     out[off++] = controllerNumber;
     out[off++] = controllerType;
     out[off++] = capabilities;
     out[off++] = 0;
-    bits::storeLe32(out.data() + off, supportedButtons);
+    bits::storeLe32(out + off, supportedButtons);
+    return off + 4;
+}
+
+std::vector<std::uint8_t> encodeControllerArrival(std::uint8_t controllerNumber,
+                                                  std::uint8_t controllerType,
+                                                  std::uint8_t capabilities,
+                                                  std::uint32_t supportedButtons) {
+    std::vector<std::uint8_t> out(kControllerArrivalBytes);
+    encodeControllerArrival(controllerNumber, controllerType, capabilities, supportedButtons,
+                            out.data());
     return out;
+}
+
+std::size_t encodeControllerTouch(std::uint8_t controllerNumber, std::uint8_t eventType,
+                                  std::uint32_t pointerId, float x, float y, float pressure,
+                                  std::uint8_t* out) noexcept {
+    // body: ctrl#(1) + eventType(1) + zero(2) + pointerId(4) + 3 netfloats(12) = 20.
+    std::size_t off = writeInputHeader(out, kInputControllerTouch, 20);
+    out[off++] = controllerNumber;
+    out[off++] = eventType;
+    out[off++] = 0;
+    out[off++] = 0;
+    bits::storeLe32(out + off, pointerId);
+    off += 4;
+    putFloatLe(out + off, x);
+    off += 4;
+    putFloatLe(out + off, y);
+    off += 4;
+    putFloatLe(out + off, pressure);
+    return off + 4;
 }
 
 std::vector<std::uint8_t> encodeControllerTouch(std::uint8_t controllerNumber,
                                                 std::uint8_t eventType, std::uint32_t pointerId,
                                                 float x, float y, float pressure) {
-    // body: ctrl#(1) + eventType(1) + zero(2) + pointerId(4) + 3 netfloats(12) = 20.
-    std::vector<std::uint8_t> out(12 + 20);
-    std::size_t off = writeInputHeader(out.data(), kInputControllerTouch, 20);
-    out[off++] = controllerNumber;
-    out[off++] = eventType;
-    out[off++] = 0;
-    out[off++] = 0;
-    bits::storeLe32(out.data() + off, pointerId);
-    off += 4;
-    putFloatLe(out.data() + off, x);
-    off += 4;
-    putFloatLe(out.data() + off, y);
-    off += 4;
-    putFloatLe(out.data() + off, pressure);
+    std::vector<std::uint8_t> out(kControllerTouchBytes);
+    encodeControllerTouch(controllerNumber, eventType, pointerId, x, y, pressure, out.data());
     return out;
+}
+
+std::size_t encodeControllerMotion(std::uint8_t controllerNumber, std::uint8_t motionType, float x,
+                                   float y, float z, std::uint8_t* out) noexcept {
+    // body: ctrl#(1) + motionType(1) + zero(2) + 3 netfloats(12) = 16.
+    std::size_t off = writeInputHeader(out, kInputControllerMotion, 16);
+    out[off++] = controllerNumber;
+    out[off++] = motionType;
+    out[off++] = 0;
+    out[off++] = 0;
+    putFloatLe(out + off, x);
+    off += 4;
+    putFloatLe(out + off, y);
+    off += 4;
+    putFloatLe(out + off, z);
+    return off + 4;
 }
 
 std::vector<std::uint8_t> encodeControllerMotion(std::uint8_t controllerNumber,
                                                  std::uint8_t motionType, float x, float y,
                                                  float z) {
-    // body: ctrl#(1) + motionType(1) + zero(2) + 3 netfloats(12) = 16.
-    std::vector<std::uint8_t> out(12 + 16);
-    std::size_t off = writeInputHeader(out.data(), kInputControllerMotion, 16);
-    out[off++] = controllerNumber;
-    out[off++] = motionType;
-    out[off++] = 0;
-    out[off++] = 0;
-    putFloatLe(out.data() + off, x);
-    off += 4;
-    putFloatLe(out.data() + off, y);
-    off += 4;
-    putFloatLe(out.data() + off, z);
+    std::vector<std::uint8_t> out(kControllerMotionBytes);
+    encodeControllerMotion(controllerNumber, motionType, x, y, z, out.data());
     return out;
+}
+
+std::size_t encodeControllerBattery(std::uint8_t controllerNumber, std::uint8_t batteryState,
+                                    std::uint8_t percentage, std::uint8_t* out) noexcept {
+    // body: ctrl#(1) + state(1) + percentage(1) + zero(1) = 4.
+    std::size_t off = writeInputHeader(out, kInputControllerBattery, 4);
+    out[off++] = controllerNumber;
+    out[off++] = batteryState;
+    out[off++] = percentage;
+    out[off++] = 0;
+    return off;
 }
 
 std::vector<std::uint8_t> encodeControllerBattery(std::uint8_t controllerNumber,
                                                   std::uint8_t batteryState,
                                                   std::uint8_t percentage) {
-    // body: ctrl#(1) + state(1) + percentage(1) + zero(1) = 4.
-    std::vector<std::uint8_t> out(12 + 4);
-    std::size_t off = writeInputHeader(out.data(), kInputControllerBattery, 4);
-    out[off++] = controllerNumber;
-    out[off++] = batteryState;
-    out[off++] = percentage;
-    out[off++] = 0;
+    std::vector<std::uint8_t> out(kControllerBatteryBytes);
+    encodeControllerBattery(controllerNumber, batteryState, percentage, out.data());
     return out;
 }
 
@@ -176,11 +203,16 @@ constexpr std::uint16_t kPeriodicPingBody = 8;
 constexpr std::uint32_t kPeriodicPingWord = 4;
 } // namespace
 
+std::size_t encodePeriodicPing(std::uint8_t* out) noexcept {
+    const std::size_t off = writeControlHeader(out, kCtrlPeriodicPing, kPeriodicPingBody);
+    bits::storeLe32(out + off, kPeriodicPingWord);
+    bits::storeLe32(out + off + 4, 0);
+    return off + kPeriodicPingBody;
+}
+
 std::vector<std::uint8_t> encodePeriodicPing() {
-    std::vector<std::uint8_t> out(4 + kPeriodicPingBody);
-    const std::size_t off = writeControlHeader(out.data(), kCtrlPeriodicPing, kPeriodicPingBody);
-    bits::storeLe32(out.data() + off, kPeriodicPingWord);
-    bits::storeLe32(out.data() + off + 4, 0);
+    std::vector<std::uint8_t> out(kPeriodicPingBytes);
+    encodePeriodicPing(out.data());
     return out;
 }
 
@@ -199,12 +231,17 @@ std::vector<std::uint8_t> encodeRtpPing(const std::string& pingPayload, std::uin
     return {'P', 'I', 'N', 'G'};
 }
 
-std::vector<std::uint8_t> encodeTermination() {
+std::size_t encodeTermination(std::uint8_t* out) noexcept {
     // Wolf's ControlTerminatePacket carries a 4-byte reason (graceful).
-    std::vector<std::uint8_t> out(4 + 4);
-    std::size_t off = writeControlHeader(out.data(), kCtrlTermination, 4);
+    const std::size_t off = writeControlHeader(out, kCtrlTermination, 4);
     // 0x80030023 big-endian (the "graceful" reason).
-    bits::storeBe32(out.data() + off, 0x80030023u);
+    bits::storeBe32(out + off, 0x80030023u);
+    return off + 4;
+}
+
+std::vector<std::uint8_t> encodeTermination() {
+    std::vector<std::uint8_t> out(kTerminationBytes);
+    encodeTermination(out.data());
     return out;
 }
 

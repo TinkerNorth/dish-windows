@@ -39,9 +39,20 @@ namespace {
 
 struct CommandSpy {
     int shows = 0;
+    int stops = 0;
+    int micToggles = 0;
+    int scans = 0;
+    int diagnostics = 0;
+    int settings = 0;
     int quits = 0;
     explicit CommandSpy(Win32TrayIcon* tray) {
         QObject::connect(tray, &Win32TrayIcon::showWindowRequested, [this]() { ++shows; });
+        QObject::connect(tray, &Win32TrayIcon::stopStreamingRequested, [this]() { ++stops; });
+        QObject::connect(tray, &Win32TrayIcon::toggleMicMuteRequested, [this]() { ++micToggles; });
+        QObject::connect(tray, &Win32TrayIcon::scanForPcsRequested, [this]() { ++scans; });
+        QObject::connect(tray, &Win32TrayIcon::openDiagnosticsRequested,
+                         [this]() { ++diagnostics; });
+        QObject::connect(tray, &Win32TrayIcon::openSettingsRequested, [this]() { ++settings; });
         QObject::connect(tray, &Win32TrayIcon::quitRequested, [this]() { ++quits; });
     }
 };
@@ -59,6 +70,8 @@ struct AvailabilitySpy {
 struct ShellLog {
     std::vector<DWORD> verbs;
     HWND window = nullptr;
+    DWORD lastInfoFlags = 0;
+    HICON lastBalloonIcon = nullptr;
     bool accepts = true;
 };
 
@@ -70,6 +83,10 @@ class RecordingShell final : public NotifyIconShell {
     bool notify(DWORD message, NOTIFYICONDATAW& data) override {
         log_.verbs.push_back(message);
         log_.window = data.hWnd;
+        if ((data.uFlags & NIF_INFO) != 0U) {
+            log_.lastInfoFlags = data.dwInfoFlags;
+            log_.lastBalloonIcon = data.hBalloonIcon;
+        }
         return log_.accepts;
     }
 
@@ -210,10 +227,12 @@ void dispatchPostedTo(HWND window) {
 
 } // namespace
 
-TEST_CASE("tray dispatch: a select (click or keyboard) is the way back to the window",
+TEST_CASE("tray dispatch: a select (click, keyboard, or balloon click) shows the window",
           "[tray][windows]") {
     REQUIRE(Win32TrayIcon::commandForEvent(NIN_SELECT) == Win32TrayIcon::CommandShowWindow);
     REQUIRE(Win32TrayIcon::commandForEvent(NIN_KEYSELECT) == Win32TrayIcon::CommandShowWindow);
+    REQUIRE(Win32TrayIcon::commandForEvent(NIN_BALLOONUSERCLICK) ==
+            Win32TrayIcon::CommandShowWindow);
 }
 
 TEST_CASE("tray dispatch: the mouse messages the shell sends beside a select do nothing",
@@ -349,4 +368,65 @@ TEST_CASE("tray tooltip: the app name idle, the streaming count otherwise", "[tr
     REQUIRE(one.contains(QStringLiteral("1")));
     REQUIRE(two.contains(QStringLiteral("2")));
     REQUIRE(one != two);
+}
+
+TEST_CASE("tray commands: every rich menu command emits its matching signal", "[tray][windows]") {
+    RecordedTray fixture;
+    CommandSpy spy(&fixture.tray);
+    fixture.tray.runCommand(Win32TrayIcon::CommandStopStreaming);
+    fixture.tray.runCommand(Win32TrayIcon::CommandToggleMicMute);
+    fixture.tray.runCommand(Win32TrayIcon::CommandScanForPcs);
+    fixture.tray.runCommand(Win32TrayIcon::CommandOpenDiagnostics);
+    fixture.tray.runCommand(Win32TrayIcon::CommandOpenSettings);
+    CHECK(spy.stops == 1);
+    CHECK(spy.micToggles == 1);
+    CHECK(spy.scans == 1);
+    CHECK(spy.diagnostics == 1);
+    CHECK(spy.settings == 1);
+}
+
+TEST_CASE("tray menu: hides Stop streaming and mic toggle when unavailable and marks Show default",
+          "[tray][windows]") {
+    const auto idleEntries = Win32TrayIcon::menuEntriesFor(
+        dish::reducer::deriveTrayPresentation(true, 0, 0, false, false, false));
+    REQUIRE_FALSE(idleEntries.empty());
+    CHECK_FALSE(idleEntries.front().enabled);
+    CHECK(idleEntries.front().command == Win32TrayIcon::CommandNone);
+
+    const auto hasCommand = [](const std::vector<Win32TrayIcon::MenuEntry>& entries,
+                               Win32TrayIcon::MenuCommand cmd) {
+        return std::any_of(entries.begin(), entries.end(),
+                           [cmd](const Win32TrayIcon::MenuEntry& e) { return e.command == cmd; });
+    };
+
+    CHECK(hasCommand(idleEntries, Win32TrayIcon::CommandShowWindow));
+    CHECK(hasCommand(idleEntries, Win32TrayIcon::CommandScanForPcs));
+    CHECK(hasCommand(idleEntries, Win32TrayIcon::CommandOpenDiagnostics));
+    CHECK(hasCommand(idleEntries, Win32TrayIcon::CommandOpenSettings));
+    CHECK(hasCommand(idleEntries, Win32TrayIcon::CommandQuit));
+    CHECK_FALSE(hasCommand(idleEntries, Win32TrayIcon::CommandStopStreaming));
+    CHECK_FALSE(hasCommand(idleEntries, Win32TrayIcon::CommandToggleMicMute));
+
+    const auto showIt =
+        std::find_if(idleEntries.begin(), idleEntries.end(), [](const Win32TrayIcon::MenuEntry& e) {
+            return e.command == Win32TrayIcon::CommandShowWindow;
+        });
+    REQUIRE(showIt != idleEntries.end());
+    CHECK(showIt->isDefault);
+
+    const auto liveEntries = Win32TrayIcon::menuEntriesFor(
+        dish::reducer::deriveTrayPresentation(false, 2, 1, true, false, false));
+    CHECK(hasCommand(liveEntries, Win32TrayIcon::CommandStopStreaming));
+    CHECK(hasCommand(liveEntries, Win32TrayIcon::CommandToggleMicMute));
+}
+
+TEST_CASE("tray balloon: uses NIIF_USER | NIIF_LARGE_ICON | NIIF_RESPECT_QUIET_TIME",
+          "[tray][windows]") {
+    RecordedTray fixture;
+    fixture.tray.show();
+    fixture.tray.showBalloon(QStringLiteral("Dish"), QStringLiteral("Still running"));
+    CHECK((fixture.shell.lastInfoFlags & NIIF_USER) != 0U);
+    CHECK((fixture.shell.lastInfoFlags & NIIF_LARGE_ICON) != 0U);
+    CHECK((fixture.shell.lastInfoFlags & NIIF_RESPECT_QUIET_TIME) != 0U);
+    CHECK(fixture.shell.lastBalloonIcon != nullptr);
 }

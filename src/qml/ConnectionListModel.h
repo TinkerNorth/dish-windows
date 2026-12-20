@@ -43,6 +43,17 @@ class ConnectionListModel : public QAbstractListModel {
         LatencySamplesRole,
         TierRole,
         CompatRole,
+        MaxControllersRole,
+        OwnSlotsRole,
+        OtherSlotsRole,
+        SettledProtocolRole,
+        MouseControlStatusRole,
+        PointerRefusedRole,
+        ServerBusyRole,
+        BackendAvailableRole,
+        LastCloseReasonRole,
+        ServerVersionRole,
+        BackendNameRole,
     };
     Q_ENUM(Roles)
 
@@ -57,8 +68,12 @@ class ConnectionListModel : public QAbstractListModel {
     // re-push on a quiet ~1 Hz latency tick never resets the ListView.
     void setRows(const std::vector<composer::ConnectionRow>& rows);
 
+    Q_INVOKABLE QString latencyTextFor(const QString& connectionId) const;
+
   signals:
     void countChanged();
+    void latencyChanged();
+    void nonLatencyChanged();
 
   private:
     std::vector<composer::ConnectionRow> rows_;

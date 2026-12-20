@@ -44,6 +44,7 @@ class SleepCoordinator : public QObject {
     // Once per resume, after a sleep that began (or went on) with the lid
     // closed while a slot was streaming.
     void pausedWhileLidClosed();
+    void sleepEffectApplied(dish::reducer::SleepEffect effect);
 
   private:
     void onPreparingForSleep(bool starting);

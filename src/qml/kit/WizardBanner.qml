@@ -12,9 +12,11 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Window
 import Dish.Chrome
+import Dish.Kit.Face as Face
 
 Item {
     id: banner
@@ -128,36 +130,30 @@ Item {
             border.color: slot.edge
         }
 
-        // Canvas because Qt 6.7 has no rounded dashed-rect primitive (Qt.rgba
-        // per kit rule C5).
-        Canvas {
-            id: edgeCanvas
+        // An empty slot's edge is rendered asynchronously via image://ui/dashed-rect.
+        function colorHex(c) {
+            function b(v) {
+                const n = Math.max(0, Math.min(255, Math.round(v * 255)));
+                return (n < 16 ? "0" : "") + n.toString(16);
+            }
+            return b(c.a) + b(c.r) + b(c.g) + b(c.b);
+        }
+
+        Image {
+            id: dashedEdge
             anchors.fill: parent
             visible: slot.empty
-
-            onPaint: {
-                const ctx = getContext("2d");
-                ctx.reset();
-                const c = slot.edge;
-                ctx.strokeStyle = Qt.rgba(c.r, c.g, c.b, c.a);
-                ctx.lineWidth = 1;
-                ctx.setLineDash([3, 3]);
-                ctx.beginPath();
-                ctx.roundedRect(0.5, 0.5, width - 1, height - 1,
-                                Tokens.radiusCard, Tokens.radiusCard);
-                ctx.stroke();
-            }
-
-            Connections {
-                target: Theme
-                function onPaletteChanged() { edgeCanvas.requestPaint(); }
-            }
-            Connections {
-                target: slot
-                function onEmptyChanged() { edgeCanvas.requestPaint(); }
-                function onHotChanged() { edgeCanvas.requestPaint(); }
-                function onToneChanged() { edgeCanvas.requestPaint(); }
-            }
+            asynchronous: true
+            smooth: false
+            readonly property real dpr: Math.max(1.0, Screen.devicePixelRatio)
+            readonly property int physW: Math.round(dashedEdge.width * dashedEdge.dpr)
+            readonly property int physH: Math.round(dashedEdge.height * dashedEdge.dpr)
+            sourceSize.width: Math.max(2, dashedEdge.physW)
+            sourceSize.height: Math.max(2, dashedEdge.physH)
+            source: dashedEdge.visible && dashedEdge.physW >= 2 && dashedEdge.physH >= 2
+                    ? "image://ui/dashed-rect/" + Tokens.radiusCard + "/"
+                      + Math.round(dashedEdge.dpr * 100) + "/" + slot.colorHex(slot.edge)
+                    : ""
         }
 
         Column {
@@ -182,7 +178,7 @@ Item {
                 width: parent.width
                 text: slot.sub
                 elide: Text.ElideRight
-                font.pixelSize: Tokens.textChip
+                font.pixelSize: Tokens.textCaption
                 color: Theme.mutedStrong
             }
         }
@@ -209,8 +205,10 @@ Item {
                     hot: banner.padHot
                     tone: banner.padTone
                     showSub: !banner.compact
+                    Layout.fillWidth: true
                     Layout.preferredWidth: 232
-                    Layout.minimumWidth: 160
+                    Layout.minimumWidth: 120
+                    Layout.maximumWidth: 232
                     Layout.alignment: Qt.AlignVCenter
                 }
 
@@ -219,7 +217,7 @@ Item {
                     transmitting: banner.transmitting
                     label: banner.foldLabel ? "" : banner.wireLabel
                     Layout.fillWidth: true
-                    Layout.minimumWidth: 60
+                    Layout.minimumWidth: 48
                     Layout.alignment: Qt.AlignVCenter
                 }
 
@@ -230,8 +228,10 @@ Item {
                     hot: banner.hostHot
                     tone: banner.hostTone
                     showSub: !banner.compact
+                    Layout.fillWidth: true
                     Layout.preferredWidth: 232
-                    Layout.minimumWidth: 160
+                    Layout.minimumWidth: 120
+                    Layout.maximumWidth: 232
                     Layout.alignment: Qt.AlignVCenter
                 }
             }
@@ -281,20 +281,19 @@ Item {
 
                         HoverHandler {
                             enabled: marker.completed
-                            cursorShape: Qt.PointingHandCursor
+                            cursorShape: Qt.ArrowCursor
                         }
 
                         onClicked: banner.stageClicked(marker.stageNumber)
 
                         background: Item {
-                            Rectangle {
+                            Face.FocusFace {
                                 anchors.fill: parent
-                                anchors.margins: -Tokens.s1
-                                radius: Tokens.radiusButton
-                                visible: marker.visualFocus
-                                color: "transparent"
-                                border.width: 2
-                                border.color: Theme.focusRing
+                                active: marker.visualFocus
+                                cornerRadius: Tokens.radiusButton
+                                contrastThemeActive: Theme.contrastThemeActive
+                                ringColor: Theme.focusRing
+                                innerColor: Theme.surface
                             }
                         }
 
@@ -303,8 +302,10 @@ Item {
 
                             Rectangle {
                                 id: circle
-                                Layout.preferredWidth: 16
-                                Layout.preferredHeight: 16
+                                readonly property int diameter: Math.max(Tokens.glyphSm,
+                                                                         Math.round(Tokens.textCaption * 1.5))
+                                Layout.preferredWidth: circle.diameter
+                                Layout.preferredHeight: circle.diameter
                                 Layout.alignment: Qt.AlignVCenter
                                 radius: width / 2
                                 color: marker.current ? Theme.primary
@@ -316,7 +317,7 @@ Item {
                                 Text {
                                     anchors.centerIn: parent
                                     text: marker.completed ? "✓" : String(marker.stageNumber)
-                                    font.pixelSize: Tokens.textChip
+                                    font.pixelSize: Tokens.textCaption
                                     font.weight: marker.current ? Font.Bold : Font.Normal
                                     color: marker.current ? Theme.onPrimary
                                          : marker.completed ? Theme.primary
@@ -329,7 +330,7 @@ Item {
                                 text: marker.modelData
                                 elide: Text.ElideRight
                                 font.family: Tokens.monoFamily
-                                font.pixelSize: Tokens.textChip
+                                font.pixelSize: Tokens.textCaption
                                 font.letterSpacing: Tokens.sectionLetterSpacing
                                 font.capitalization: Font.AllUppercase
                                 color: marker.current ? Theme.primary

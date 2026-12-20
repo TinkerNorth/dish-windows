@@ -14,8 +14,9 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import Dish.Chrome
+import Dish.Kit.Face as Face
 
 Item {
     id: strip
@@ -98,7 +99,7 @@ Item {
     TextMetrics {
         id: overflowMetrics
         font.family: Tokens.sansFamily
-        font.pixelSize: Tokens.textChip
+        font.pixelSize: Tokens.textCaption
         font.weight: Font.Medium
         text: "+" + strip.chipCount
     }
@@ -195,7 +196,7 @@ Item {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Show %n more binding settings", "", strip.hiddenCount)
 
-            HoverHandler { cursorShape: Qt.PointingHandCursor }
+            HoverHandler { cursorShape: Qt.ArrowCursor }
 
             background: Item {
                 Rectangle {
@@ -212,14 +213,13 @@ Item {
                         ColorAnimation { duration: Tokens.durFast }
                     }
                 }
-                Rectangle {
+                Face.FocusFace {
                     anchors.fill: parent
-                    anchors.margins: -2
-                    radius: Tokens.radiusChip + 2
-                    visible: overflowChip.visualFocus
-                    color: "transparent"
-                    border.width: 2
-                    border.color: Theme.focusRing
+                    active: overflowChip.visualFocus
+                    cornerRadius: Tokens.radiusChip
+                    contrastThemeActive: Theme.contrastThemeActive
+                    ringColor: Theme.focusRing
+                    innerColor: Theme.surface
                 }
             }
 
@@ -228,7 +228,7 @@ Item {
                 text: "+" + strip.hiddenCount
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
-                font.pixelSize: Tokens.textChip
+                font.pixelSize: Tokens.textCaption
                 font.weight: Font.Medium
                 color: Theme.mutedStrong
             }
@@ -290,7 +290,7 @@ Item {
                         text: overflowRow.modelData.reason !== undefined
                               ? overflowRow.modelData.reason : ""
                         wrapMode: Text.WordWrap
-                        font.pixelSize: Tokens.textMeta
+                        font.pixelSize: Tokens.textDetail
                         color: Theme.mutedStrong
                     }
                 }

@@ -48,6 +48,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <tuple>
 #include <utility>
@@ -130,14 +131,12 @@ class SpeakerPlayoutEngine {
                          int channels) const;
 
   private:
-    // reconcile's two halves. Both run under mtx_, which reconcile takes.
-    void closeDepartedLocked(const std::vector<SpeakerVoiceTarget>& targets);
-    void openMissingLocked(const std::vector<SpeakerVoiceTarget>& targets,
-                           dish::audio::RefusedSlots& moved);
-    // Every voice, at teardown.
-    void closeEverything();
-
     struct Voice {
+        // Guards handle/decoder/window/buffers for this single voice so mtx_ is never held across
+        // Opus decoding or blocking WASAPI open/close. Lock discipline: mtx_ and voiceMtx are
+        // strictly disjoint (never acquired while holding the other).
+        thread::TrackedMutex voiceMtx{"playout.voice"};
+        bool closed = false;
         int handle = kNoAudioDevice;
         std::string slotId;
         std::string deviceName;
@@ -148,15 +147,45 @@ class SpeakerPlayoutEngine {
         bool started = false;
         // Late frames in a row: a restarted stream under a living voice.
         int lateRun = 0;
-        // The decoded stereo window spread to the device's channel count.
+        // Pre-allocated silence window and channel-spread buffer (zero per-frame heap allocs).
+        std::vector<std::int16_t> silence;
         std::vector<std::int16_t> spread;
     };
-    using VoiceKey = std::tuple<std::string, int, PlayoutLane>;
 
-    void closeLocked(Voice& voice);
+    struct VoiceKey {
+        std::string connectionId;
+        int controllerIndex = 0;
+        PlayoutLane lane = PlayoutLane::Speaker;
+    };
+
+    struct VoiceKeyView {
+        std::string_view connectionId;
+        int controllerIndex = 0;
+        PlayoutLane lane = PlayoutLane::Speaker;
+    };
+
+    struct VoiceKeyLess {
+        using is_transparent = void;
+
+        static auto tieOf(const VoiceKey& k) noexcept {
+            return std::tuple<std::string_view, int, PlayoutLane>{k.connectionId, k.controllerIndex,
+                                                                  k.lane};
+        }
+        static auto tieOf(const VoiceKeyView& k) noexcept {
+            return std::tuple<std::string_view, int, PlayoutLane>{k.connectionId, k.controllerIndex,
+                                                                  k.lane};
+        }
+        template <typename A, typename B> bool operator()(const A& a, const B& b) const noexcept {
+            return tieOf(a) < tieOf(b);
+        }
+    };
+
+    // Every voice, at teardown.
+    void closeEverything();
+    void closeVoice(Voice& voice);
 
     // The whole per-frame pipeline, on the playout thread (or inline).
-    void decodeAndQueue(const std::string& connectionId, int controllerIndex, PlayoutLane lane,
+    void decodeAndQueue(std::string_view connectionId, int controllerIndex, PlayoutLane lane,
                         std::uint16_t seq, const std::uint8_t* opus, std::size_t opusLen);
     void workerLoop();
 
@@ -183,12 +212,10 @@ class SpeakerPlayoutEngine {
     thread::WorkerWake wake_;
     std::atomic<bool> stopping_{false};
     std::thread worker_;
-    // One mutex over the voice table: reconcile (main) against deliver
-    // (receive threads). Held across a voice's decode+queue so a close cannot
-    // free the decoder under a frame; both sides are bounded and 50 frames/s
-    // per voice is nothing next to it.
+    // Guards ONLY the voices_ map lookup/mutation (sub-microsecond). Never held across blocking
+    // WASAPI openPlayback/closePlayback or per-frame Opus decode.
     mutable thread::TrackedMutex mtx_{"playout.voices"};
-    std::map<VoiceKey, std::unique_ptr<Voice>> voices_;
+    std::map<VoiceKey, std::shared_ptr<Voice>, VoiceKeyLess> voices_;
     // Main thread only: written by reconcile and closeOnDevicesAbsent, read by
     // the caps fold; deliver never looks at it.
     dish::audio::AudioRefusalLedger refusals_;

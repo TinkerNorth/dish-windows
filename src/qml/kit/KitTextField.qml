@@ -6,8 +6,9 @@
 // height so the layout does not jump when the error appears.
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import Dish.Chrome
+import Dish.Kit.Face as Face
 
 TextField {
     id: field
@@ -58,14 +59,13 @@ TextField {
             }
         }
 
-        Rectangle {
+        Face.FocusFace {
             anchors.fill: frame
-            anchors.margins: -2
-            radius: Tokens.radiusButton + 2
-            visible: field.keyboardFocus
-            color: "transparent"
-            border.width: 2
-            border.color: Theme.focusRing
+            active: field.keyboardFocus
+            cornerRadius: Tokens.radiusButton
+            contrastThemeActive: Theme.contrastThemeActive
+            ringColor: Theme.focusRing
+            innerColor: Theme.surface
         }
 
         Text {
@@ -77,7 +77,7 @@ TextField {
             visible: field.hasError && field.errorText.length > 0
             text: field.errorText
             color: Theme.error
-            font.pixelSize: Tokens.textMeta
+            font.pixelSize: Tokens.textDetail
             wrapMode: Text.WordWrap
         }
     }

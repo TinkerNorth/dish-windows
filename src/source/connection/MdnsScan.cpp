@@ -29,7 +29,7 @@ bool bindEphemeral(SOCKET sock) {
 // timeout is what lets the loop notice its own deadline rather than blocking
 // past it; TTL 255 is what mDNS requires of a link-local query.
 void applyScanOptions(SOCKET sock) {
-    DWORD rcvTimeout = 300;
+    DWORD rcvTimeout = 100;
     ::setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&rcvTimeout),
                  sizeof(rcvTimeout));
     int ttl = 255;
@@ -49,9 +49,11 @@ void sendQuery(SOCKET sock, const std::vector<std::uint8_t>& query) {
 } // namespace
 
 void mdnsScan(const std::vector<std::uint8_t>& query, int timeoutMs,
-              const std::function<bool(const std::uint8_t*, std::size_t)>& onDatagram) {
+              const std::function<bool(const std::uint8_t*, std::size_t)>& onDatagram,
+              const std::atomic<bool>* cancelled) {
     using namespace std::chrono;
 
+    if (cancelled != nullptr && cancelled->load(std::memory_order_acquire)) { return; }
     const ScopedSocket sock;
     if (!sock.valid() || !bindEphemeral(sock.get())) { return; }
     applyScanOptions(sock.get());
@@ -62,8 +64,10 @@ void mdnsScan(const std::vector<std::uint8_t>& query, int timeoutMs,
     std::uint8_t buf[2048];
 
     while (steady_clock::now() < deadline) {
+        if (cancelled != nullptr && cancelled->load(std::memory_order_acquire)) { break; }
         const int n =
             ::recvfrom(sock.get(), reinterpret_cast<char*>(buf), sizeof(buf), 0, nullptr, nullptr);
+        if (cancelled != nullptr && cancelled->load(std::memory_order_acquire)) { break; }
         if (n <= 0) { continue; } // timeout / transient
         if (!onDatagram(buf, static_cast<std::size_t>(n))) { continue; }
         // Never past the caller's own deadline: the grace window shortens the

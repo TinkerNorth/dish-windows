@@ -85,6 +85,19 @@ QtObject {
         return draft.rowsFor(draft.type);
     }
 
+    function canonicalRowsFor(candidateType) {
+        if (draft.slotId.length === 0)
+            return [];
+        return App.canonicalCapabilityForCandidate(draft.slotId, candidateType, draft.hostKind,
+                                                   draft.hostId, draft.desiredPath, draft.motionOn,
+                                                   draft.rumbleOn, draft.touchpadMode, draft.micOn,
+                                                   draft.speakerOn);
+    }
+
+    function canonicalCapabilityRows() {
+        return draft.canonicalRowsFor(draft.type);
+    }
+
     // Adds the display fields Kit.CapabilityTable expects. `includeWhy` is
     // false for the compact table, which has no room for a reason line.
     function annotate(rows, includeWhy) {
@@ -167,6 +180,8 @@ QtObject {
             return qsTr("Mouse");
         case "rumble":
             return qsTr("Rumble");
+        case "triggerRumble":
+            return qsTr("Trigger rumble");
         case "lightbar":
             return qsTr("Lightbar");
         case "triggerEffects":
@@ -175,11 +190,12 @@ QtObject {
             return qsTr("Player LEDs");
         case "mic":
             return qsTr("Microphone");
+        case "micLed":
+            return qsTr("Mic LED");
         case "speaker":
             return qsTr("Controller sound");
-        // Advertised on the wire, but never a capability row of its own.
         case "hapticAudio":
-            return qsTr("Haptics");
+            return qsTr("Haptic audio");
         case "extendedButtons":
             return qsTr("Extra buttons");
         }
@@ -201,6 +217,8 @@ QtObject {
             return qsTr("mouse control");
         case "rumble":
             return qsTr("rumble motors");
+        case "triggerRumble":
+            return qsTr("trigger rumble motors");
         case "lightbar":
             return qsTr("lightbar");
         case "triggerEffects":
@@ -209,8 +227,14 @@ QtObject {
             return qsTr("player LEDs");
         case "mic":
             return qsTr("microphone");
+        case "micLed":
+            return qsTr("microphone mute LED");
         case "speaker":
             return qsTr("speaker");
+        case "hapticAudio":
+            return qsTr("haptic audio");
+        case "extendedButtons":
+            return qsTr("extra buttons");
         }
         return feature;
     }
@@ -222,11 +246,20 @@ QtObject {
             if (draft.hostId.length === 0)
                 return qsTr("Waiting on a destination.");
             if (draft.catalogFailed)
-                return qsTr("Couldn’t read the catalog from %1 — retry to resolve it.")
+                return qsTr("Couldn’t read the catalog from %1. Retry to resolve it.")
                           .arg(draft.hostName);
             return qsTr("Resolving from %1’s catalog…").arg(draft.hostName);
         }
         if (row.verdict === "off") {
+            if (row.feature === "motion" && !App.motionForwardingEnabled)
+                return qsTr("Turned off globally in Settings.");
+            if ((row.feature === "rumble" || row.feature === "triggerRumble" || row.feature === "hapticAudio")
+                && !App.rumbleForwardingEnabled)
+                return qsTr("Turned off globally in Settings.");
+            if ((row.feature === "touchpad" || row.feature === "mouse") && !App.touchpadForwardingEnabled)
+                return qsTr("Turned off globally in Settings.");
+            if (row.feature === "lightbar" && !App.lightbarFollowGame)
+                return qsTr("Turned off globally in Settings.");
             if (row.feature === "touchpad" && draft.touchpadMode === 2)
                 return qsTr("Routed to mouse instead.");
             return qsTr("Turned off for this binding.");
@@ -249,10 +282,10 @@ QtObject {
             // pad with no Direct to switch to (Bluetooth) gets the reason
             // instead of a path it cannot take.
             if (draft.desiredPath === "direct")
-                return qsTr("Direct mode can’t drive it — switch the connection to Standard.");
+                return qsTr("Direct mode can’t drive it. Switch the connection to Standard.");
             if (!draft.padClaimable)
                 return qsTr("The driver this controller is on can’t drive it.");
-            return qsTr("Standard mode can’t drive it — switch the connection to Direct.");
+            return qsTr("Standard mode can’t drive it. Switch the connection to Direct.");
         case "type":
             return qsTr("%1 doesn’t carry %2.").arg(draft.typeName)
                                                .arg(draft.featureNoun(row.feature));

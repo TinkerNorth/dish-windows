@@ -1,16 +1,21 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// Non-color design tokens (type scale, spacing, radii, shell metrics) as a
-// `Tokens` singleton beside the color `Theme` one. Registered by instance in
-// QmlEntryPoint: the declarative QML_SINGLETON registration is stripped under
-// this target's LTCG, same as ThemeBridge.
+// Non-color design tokens (type scale, spacing, radii, durations, shell metrics,
+// OS text scale) backed directly by DishTokens.h as the `Tokens` singleton.
+// Registered by instance in QmlEntryPoint for LTCG safety.
 
 #pragma once
+
+#include "UI/AdaptiveLayout.h"
+#include "UI/DishTokens.h"
 
 #include <QObject>
 #include <QString>
 #include <QtQml/qqmlregistration.h>
+
+#include <algorithm>
+#include <cmath>
 
 namespace dish::chrome {
 
@@ -19,23 +24,35 @@ class TokensBridge : public QObject {
     QML_NAMED_ELEMENT(Tokens)
     QML_SINGLETON
 
-    // ── Type scale (px) ──────────────────────────────────────────────────────
-    Q_PROPERTY(int textDisplay READ textDisplay CONSTANT)
-    Q_PROPERTY(int textHero READ textHero CONSTANT)
-    Q_PROPERTY(int textStatus READ textStatus CONSTANT)
-    Q_PROPERTY(int textTitle READ textTitle CONSTANT)
-    Q_PROPERTY(int textHeading READ textHeading CONSTANT)
-    Q_PROPERTY(int textBase READ textBase CONSTANT)
-    Q_PROPERTY(int textSummary READ textSummary CONSTANT)
-    Q_PROPERTY(int textMeta READ textMeta CONSTANT)
-    Q_PROPERTY(int textChip READ textChip CONSTANT)
+    // ── Type scale (px, >= 12 px hard floor per D-75, scaled by textScale) ───
+    Q_PROPERTY(int textDisplay READ textDisplay NOTIFY textScaleChanged)
+    Q_PROPERTY(int textNumeric READ textNumeric NOTIFY textScaleChanged)
+    Q_PROPERTY(int textTitle READ textTitle NOTIFY textScaleChanged)
+    Q_PROPERTY(int textHero READ textHero NOTIFY textScaleChanged)
+    Q_PROPERTY(int textHeading READ textHeading NOTIFY textScaleChanged)
+    Q_PROPERTY(int textStatus READ textStatus NOTIFY textScaleChanged)
+    Q_PROPERTY(int textBody READ textBody NOTIFY textScaleChanged)
+    Q_PROPERTY(int textBase READ textBase NOTIFY textScaleChanged)
+    Q_PROPERTY(int textSummary READ textSummary NOTIFY textScaleChanged)
+    Q_PROPERTY(int textDetail READ textDetail NOTIFY textScaleChanged)
+    Q_PROPERTY(int textCaption READ textCaption NOTIFY textScaleChanged)
+    Q_PROPERTY(int textEyebrow READ textEyebrow NOTIFY textScaleChanged)
+    Q_PROPERTY(int textMono READ textMono NOTIFY textScaleChanged)
+    Q_PROPERTY(int textMonoDetail READ textMonoDetail NOTIFY textScaleChanged)
     Q_PROPERTY(qreal sectionLetterSpacing READ sectionLetterSpacing CONSTANT)
     Q_PROPERTY(QString monoFamily READ monoFamily CONSTANT)
     Q_PROPERTY(QString sansFamily READ sansFamily CONSTANT)
 
-    // ── Spacing scale (px) ───────────────────────────────────────────────────
-    // s0 is FLUSH, not "unset": a seam the design draws with a divider or a
-    // colour change instead of a gap. Named so those sites read as a decision.
+    // ── Text scale (Windows UISettings.TextScaleFactor 1.00–2.25 × user UI scale)
+    Q_PROPERTY(qreal osTextScale READ osTextScale NOTIFY textScaleChanged)
+    Q_PROPERTY(qreal userScale READ userScale NOTIFY textScaleChanged)
+    Q_PROPERTY(qreal textScale READ textScale NOTIFY textScaleChanged)
+    Q_PROPERTY(int desktopCardWidth READ desktopCardWidth CONSTANT)
+    Q_PROPERTY(int cardWidth READ cardWidth NOTIFY textScaleChanged)
+    Q_PROPERTY(int controllerCardHeight READ controllerCardHeight NOTIFY textScaleChanged)
+    Q_PROPERTY(int pcCardHeight READ pcCardHeight NOTIFY textScaleChanged)
+
+    // ── Spacing scale (px, backed by DishTokens::Space) ──────────────────────
     Q_PROPERTY(int s0 READ s0 CONSTANT)
     Q_PROPERTY(int s1 READ s1 CONSTANT)
     Q_PROPERTY(int s2 READ s2 CONSTANT)
@@ -48,33 +65,52 @@ class TokensBridge : public QObject {
     Q_PROPERTY(int s9 READ s9 CONSTANT)
     Q_PROPERTY(int s10 READ s10 CONSTANT)
     Q_PROPERTY(int s11 READ s11 CONSTANT)
+    Q_PROPERTY(int s12 READ s12 CONSTANT)
+    Q_PROPERTY(int s16 READ s16 CONSTANT)
+    Q_PROPERTY(int s20 READ s20 CONSTANT)
+    Q_PROPERTY(int s24 READ s24 CONSTANT)
     Q_PROPERTY(int pagePadding READ pagePadding CONSTANT)
-    // Floor for a popup menu's width. A Menu sizes to its BACKGROUND, so any
-    // menu that restyles the background has to restate a width or it opens at
-    // zero and draws nothing; this is the shared floor those menus widen from.
+    Q_PROPERTY(int pageInset READ pageInset CONSTANT)
+    Q_PROPERTY(int cardInset READ cardInset CONSTANT)
+    Q_PROPERTY(int cardInsetDense READ cardInsetDense CONSTANT)
+    Q_PROPERTY(int cardGap READ cardGap CONSTANT)
+    Q_PROPERTY(int sectionGap READ sectionGap CONSTANT)
+    Q_PROPERTY(int rowGap READ rowGap CONSTANT)
+    Q_PROPERTY(int clusterGap READ clusterGap CONSTANT)
     Q_PROPERTY(int menuMinWidth READ menuMinWidth CONSTANT)
 
-    // ── Radii (px) ───────────────────────────────────────────────────────────
+    // ── Radii (px, backed by DishTokens::Radius) ─────────────────────────────
     Q_PROPERTY(int radiusChip READ radiusChip CONSTANT)
     Q_PROPERTY(int radiusButton READ radiusButton CONSTANT)
+    Q_PROPERTY(int radiusControl READ radiusControl CONSTANT)
     Q_PROPERTY(int radiusCard READ radiusCard CONSTANT)
-    Q_PROPERTY(int radiusBar READ radiusBar CONSTANT)
+    Q_PROPERTY(int radiusTile READ radiusTile CONSTANT)
     Q_PROPERTY(int radiusDialog READ radiusDialog CONSTANT)
+    Q_PROPERTY(int radiusFloating READ radiusFloating CONSTANT)
+    Q_PROPERTY(int radiusPill READ radiusPill CONSTANT)
+    Q_PROPERTY(int radiusBar READ radiusBar CONSTANT)
 
-    // ── Glyph sizes (px) ─────────────────────────────────────────────────────
+    // ── Glyph sizes (px, backed by DishTokens::Size) ─────────────────────────
     Q_PROPERTY(int glyphSm READ glyphSm CONSTANT)
     Q_PROPERTY(int glyphMd READ glyphMd CONSTANT)
     Q_PROPERTY(int glyphLg READ glyphLg CONSTANT)
     Q_PROPERTY(int glyphXl READ glyphXl CONSTANT)
     Q_PROPERTY(int glyphHero READ glyphHero CONSTANT)
 
-    // ── Motion durations (ms) ────────────────────────────────────────────────
+    // ── Motion durations & opacities (backed by DishTokens::Motion) ──────────
+    Q_PROPERTY(int durInstant READ durInstant CONSTANT)
     Q_PROPERTY(int durFast READ durFast CONSTANT)
     Q_PROPERTY(int durNormal READ durNormal CONSTANT)
+    Q_PROPERTY(int durPulse READ durPulse CONSTANT)
     Q_PROPERTY(int durBusy READ durBusy CONSTANT)
     Q_PROPERTY(int durToast READ durToast CONSTANT)
+    Q_PROPERTY(qreal hoverOpacity READ hoverOpacity CONSTANT)
+    Q_PROPERTY(qreal pressedOpacity READ pressedOpacity CONSTANT)
+    Q_PROPERTY(qreal draggedOpacity READ draggedOpacity CONSTANT)
+    Q_PROPERTY(qreal disabledOpacity READ disabledOpacity CONSTANT)
+    Q_PROPERTY(qreal pressScale READ pressScale CONSTANT)
 
-    // ── Shell metrics ────────────────────────────────────────────────────────
+    // ── Shell & layout metrics (backed by DishTokens::Size & Layout) ─────────
     Q_PROPERTY(int titleBarHeight READ titleBarHeight CONSTANT)
     Q_PROPERTY(int captionButtonWidth READ captionButtonWidth CONSTANT)
     Q_PROPERTY(int railCompact READ railCompact CONSTANT)
@@ -83,97 +119,207 @@ class TokensBridge : public QObject {
     Q_PROPERTY(int hitRow READ hitRow CONSTANT)
     Q_PROPERTY(int minTouch READ minTouch CONSTANT)
     Q_PROPERTY(int dotSize READ dotSize CONSTANT)
-
-    // ── Responsive breakpoints (CONTENT width, px) ───────────────────────────
     Q_PROPERTY(int minWindowWidth READ minWindowWidth CONSTANT)
     Q_PROPERTY(int minWindowHeight READ minWindowHeight CONSTANT)
+    Q_PROPERTY(int defaultWindowWidth READ defaultWindowWidth CONSTANT)
+    Q_PROPERTY(int defaultWindowHeight READ defaultWindowHeight CONSTANT)
+    Q_PROPERTY(int windowMedium READ windowMedium CONSTANT)
+    Q_PROPERTY(int windowExpanded READ windowExpanded CONSTANT)
+    Q_PROPERTY(int windowLarge READ windowLarge CONSTANT)
+    Q_PROPERTY(int windowXlarge READ windowXlarge CONSTANT)
+    Q_PROPERTY(int windowHeightCompact READ windowHeightCompact CONSTANT)
+    Q_PROPERTY(int windowHeightMedium READ windowHeightMedium CONSTANT)
+    Q_PROPERTY(int cardMinWidth READ cardMinWidth CONSTANT)
+    Q_PROPERTY(int contentMaxReading READ contentMaxReading CONSTANT)
+    Q_PROPERTY(int contentMaxGrid READ contentMaxGrid CONSTANT)
+    Q_PROPERTY(int sheetMaxWidth READ sheetMaxWidth CONSTANT)
+    Q_PROPERTY(int windowMinWidth READ windowMinWidth CONSTANT)
+    Q_PROPERTY(int windowMinHeight READ windowMinHeight CONSTANT)
+    Q_PROPERTY(int windowDefaultWidth READ windowDefaultWidth CONSTANT)
+    Q_PROPERTY(int windowDefaultHeight READ windowDefaultHeight CONSTANT)
+    Q_PROPERTY(int setupColumn READ setupColumn CONSTANT)
+    Q_PROPERTY(int floatingBarMaxWidth READ floatingBarMaxWidth CONSTANT)
     Q_PROPERTY(int narrowBreakpoint READ narrowBreakpoint CONSTANT)
     Q_PROPERTY(int stackBreakpoint READ stackBreakpoint CONSTANT)
     Q_PROPERTY(int wideBreakpoint READ wideBreakpoint CONSTANT)
 
-    // Only legal on an AbstractButton, with enabled:false and Theme.disabledFg.
-    // An unavailable capability keeps full opacity and uses Theme.mutedStrong.
-    Q_PROPERTY(qreal disabledOpacity READ disabledOpacity CONSTANT)
-
-    // The OS "animate controls inside windows" preference, inverted. Sampled in
-    // the ctor, re-sampled by refreshMotionPreference().
+    // The OS "animate controls inside windows" preference, inverted.
     Q_PROPERTY(bool reducedMotion READ reducedMotion NOTIFY reducedMotionChanged)
+    // True while the main window is shown on screen (neither minimized nor hidden in tray);
+    // kit animations gate on this so zero timers tick when the app is in the tray.
+    Q_PROPERTY(
+        bool windowVisible READ windowVisible WRITE setWindowVisible NOTIFY windowVisibleChanged)
 
   public:
     explicit TokensBridge(QObject* parent = nullptr);
 
-    int textDisplay() const { return 26; }
-    int textHero() const { return 21; }
-    int textStatus() const { return 17; }
-    int textTitle() const { return 20; }
-    int textHeading() const { return 16; }
-    int textBase() const { return 13; }
-    int textSummary() const { return 12; }
-    int textMeta() const { return 11; }
-    int textChip() const { return 10; }
-    qreal sectionLetterSpacing() const { return 1.5; }
+    static constexpr int kMinTextPx = 12;
+    static constexpr int kBaseControllerCardHeight = 242;
+    static constexpr int kBasePcCardHeight = 174;
+    static constexpr qreal kMinTextScale = 1.0;
+    static constexpr qreal kMaxTextScale = 2.25;
+
+    static int scaledTextPx(int basePx, qreal scale) noexcept {
+        const int scaled = static_cast<int>(std::lround(static_cast<double>(basePx) * scale));
+        return std::max(kMinTextPx, scaled);
+    }
+
+    // D-40 / qt-kit.md: 340 at 1.0x, else 4 * ceil(340 * s / 4).
+    static int cardWidthForScale(qreal scale) noexcept {
+        return dish::ui::cardWidthForScale(static_cast<double>(scale));
+    }
+
+    // D-080 Law 1 (amending D-65): monotonic auto-collapse whenever content
+    // space beside the expanded rail falls below max(2 * cardWidth(s) + cardGap, 640).
+    static bool railShouldAutoCollapse(int windowWidth, qreal scale,
+                                       int scrollbarWidth = 16) noexcept {
+        return dish::ui::railShouldAutoCollapse(windowWidth, static_cast<double>(scale),
+                                                scrollbarWidth);
+    }
+
+    int textDisplay() const { return scaledTextPx(DishTokens::Text::display.size, textScale()); }
+    int textNumeric() const { return scaledTextPx(DishTokens::Text::numeric.size, textScale()); }
+    int textTitle() const { return scaledTextPx(DishTokens::Text::title.size, textScale()); }
+    int textHero() const { return scaledTextPx(DishTokens::Text::title.size, textScale()); }
+    int textHeading() const { return scaledTextPx(DishTokens::Text::heading.size, textScale()); }
+    int textStatus() const { return scaledTextPx(DishTokens::Text::heading.size, textScale()); }
+    int textBody() const { return scaledTextPx(DishTokens::Text::body.size, textScale()); }
+    int textBase() const { return scaledTextPx(DishTokens::Text::body.size, textScale()); }
+    int textSummary() const { return scaledTextPx(DishTokens::Text::detail.size, textScale()); }
+    int textDetail() const { return scaledTextPx(DishTokens::Text::detail.size, textScale()); }
+    int textCaption() const { return scaledTextPx(DishTokens::Text::caption.size, textScale()); }
+    int textEyebrow() const { return scaledTextPx(DishTokens::Text::eyebrow.size, textScale()); }
+    int textMono() const { return scaledTextPx(DishTokens::Text::mono.size, textScale()); }
+    int textMonoDetail() const {
+        return scaledTextPx(DishTokens::Text::monoDetail.size, textScale());
+    }
+    qreal sectionLetterSpacing() const { return DishTokens::Text::eyebrowTracking; }
     QString monoFamily() const;
     QString sansFamily() const;
 
-    int s0() const { return 0; }
-    int s1() const { return 2; }
-    int s2() const { return 4; }
-    int s3() const { return 6; }
-    int s4() const { return 8; }
-    int s5() const { return 10; }
-    int s6() const { return 12; }
-    int s7() const { return 14; }
-    int s8() const { return 16; }
-    int s9() const { return 20; }
-    int s10() const { return 24; }
-    int s11() const { return 32; }
-    int pagePadding() const { return 24; }
+    qreal osTextScale() const { return osTextScale_; }
+    qreal userScale() const { return userScale_; }
+    qreal textScale() const {
+        return std::clamp(osTextScale_ * userScale_, kMinTextScale, kMaxTextScale);
+    }
+    int desktopCardWidth() const { return DishTokens::Layout::desktopCardWidth; }
+    int cardWidth() const { return cardWidthForScale(textScale()); }
+    int controllerCardHeight() const {
+        return static_cast<int>(std::ceil(kBaseControllerCardHeight * textScale()));
+    }
+    int pcCardHeight() const {
+        return static_cast<int>(std::ceil(kBasePcCardHeight * textScale()));
+    }
+
+    int s0() const { return DishTokens::Space::s0; }
+    int s1() const { return DishTokens::Space::s1; }
+    int s2() const { return DishTokens::Space::s2; }
+    int s3() const { return DishTokens::Space::s3; }
+    int s4() const { return DishTokens::Space::s4; }
+    int s5() const { return DishTokens::Space::s5; }
+    int s6() const { return DishTokens::Space::s6; }
+    int s7() const { return DishTokens::Space::s6 + DishTokens::Space::s1; }
+    int s8() const { return DishTokens::Space::s8; }
+    int s9() const { return DishTokens::Space::s10; }
+    int s10() const { return DishTokens::Space::s12; }
+    int s11() const { return DishTokens::Space::s16; }
+    int s12() const { return DishTokens::Space::s12; }
+    int s16() const { return DishTokens::Space::s16; }
+    int s20() const { return DishTokens::Space::s20; }
+    int s24() const { return DishTokens::Space::s24; }
+    int pagePadding() const { return DishTokens::Space::pageInset; }
+    int pageInset() const { return DishTokens::Space::pageInset; }
+    int cardInset() const { return DishTokens::Space::cardInset; }
+    int cardInsetDense() const { return DishTokens::Space::cardInsetDense; }
+    int cardGap() const { return DishTokens::Space::cardGap; }
+    int sectionGap() const { return DishTokens::Space::sectionGap; }
+    int rowGap() const { return DishTokens::Space::rowGap; }
+    int clusterGap() const { return DishTokens::Space::clusterGap; }
     int menuMinWidth() const { return 180; }
 
-    int radiusChip() const { return 5; }
-    int radiusButton() const { return 6; }
-    int radiusCard() const { return 8; }
-    int radiusBar() const { return 2; }
-    int radiusDialog() const { return 10; }
+    int radiusChip() const { return DishTokens::Radius::chip; }
+    int radiusButton() const { return DishTokens::Radius::control; }
+    int radiusControl() const { return DishTokens::Radius::control; }
+    int radiusCard() const { return DishTokens::Radius::card; }
+    int radiusTile() const { return DishTokens::Radius::tile; }
+    int radiusDialog() const { return DishTokens::Radius::dialog; }
+    int radiusFloating() const { return DishTokens::Radius::floating; }
+    int radiusPill() const { return DishTokens::Radius::pill; }
+    int radiusBar() const { return DishTokens::Radius::bar; }
 
-    int glyphSm() const { return 16; }
-    int glyphMd() const { return 20; }
-    int glyphLg() const { return 28; }
-    int glyphXl() const { return 40; }
+    int glyphSm() const { return DishTokens::Size::glyphSm; }
+    int glyphMd() const { return DishTokens::Size::glyphMd; }
+    int glyphLg() const { return DishTokens::Size::glyphLg; }
+    int glyphXl() const { return DishTokens::Size::glyphXl; }
     int glyphHero() const { return 76; }
 
-    int durFast() const { return 120; }
-    int durNormal() const { return 200; }
-    int durBusy() const { return 1100; }
-    int durToast() const { return 4000; }
+    int durInstant() const { return DishTokens::Motion::instant; }
+    int durFast() const { return DishTokens::Motion::fast; }
+    int durNormal() const { return DishTokens::Motion::normal; }
+    int durPulse() const { return DishTokens::Motion::pulse; }
+    int durBusy() const { return DishTokens::Motion::busy; }
+    int durToast() const { return DishTokens::Motion::toast; }
+    qreal hoverOpacity() const { return DishTokens::Motion::hoverOpacity; }
+    qreal pressedOpacity() const { return DishTokens::Motion::pressedOpacity; }
+    qreal draggedOpacity() const { return DishTokens::Motion::draggedOpacity; }
+    qreal disabledOpacity() const { return DishTokens::Motion::disabledOpacity; }
+    qreal pressScale() const { return DishTokens::Motion::pressScale; }
 
-    int titleBarHeight() const { return 44; }
+    int titleBarHeight() const { return DishTokens::Size::rowPointer; }
     int captionButtonWidth() const { return 46; }
-    int railCompact() const { return 48; }
-    int railExpanded() const { return 236; }
+    int railCompact() const { return DishTokens::Size::railCompact; }
+    int railExpanded() const { return DishTokens::Size::railExpanded; }
     int navItemHeight() const { return 40; }
-    int hitRow() const { return 44; }
-    int minTouch() const { return 32; }
-    int dotSize() const { return 8; }
+    int hitRow() const { return DishTokens::Size::rowPointer; }
+    int minTouch() const { return DishTokens::Size::targetPointer; }
+    int dotSize() const { return DishTokens::Size::statusDot; }
 
-    int minWindowWidth() const { return 900; }
-    int minWindowHeight() const { return 620; }
+    int minWindowWidth() const { return DishTokens::Layout::windowMinWidth; }
+    int minWindowHeight() const { return DishTokens::Layout::windowMinHeight; }
+    int defaultWindowWidth() const { return DishTokens::Layout::windowDefaultWidth; }
+    int defaultWindowHeight() const { return DishTokens::Layout::windowDefaultHeight; }
+    int windowMedium() const { return DishTokens::Layout::windowMedium; }
+    int windowExpanded() const { return DishTokens::Layout::windowExpanded; }
+    int windowLarge() const { return DishTokens::Layout::windowLarge; }
+    int windowXlarge() const { return DishTokens::Layout::windowXlarge; }
+    int windowHeightCompact() const { return DishTokens::Layout::windowHeightCompact; }
+    int windowHeightMedium() const { return DishTokens::Layout::windowHeightMedium; }
+    int cardMinWidth() const { return DishTokens::Layout::cardMinWidth; }
+    int contentMaxReading() const { return DishTokens::Layout::contentMaxReading; }
+    int contentMaxGrid() const { return DishTokens::Layout::contentMaxGrid; }
+    int sheetMaxWidth() const { return DishTokens::Layout::sheetMaxWidth; }
+    int windowMinWidth() const { return DishTokens::Layout::windowMinWidth; }
+    int windowMinHeight() const { return DishTokens::Layout::windowMinHeight; }
+    int windowDefaultWidth() const { return DishTokens::Layout::windowDefaultWidth; }
+    int windowDefaultHeight() const { return DishTokens::Layout::windowDefaultHeight; }
+    int setupColumn() const { return DishTokens::Layout::setupColumn; }
+    int floatingBarMaxWidth() const { return DishTokens::Layout::floatingBarMaxWidth; }
     int narrowBreakpoint() const { return 860; }
     int stackBreakpoint() const { return 760; }
-    int wideBreakpoint() const { return 980; }
-
-    qreal disabledOpacity() const { return 0.55; }
+    int wideBreakpoint() const { return DishTokens::Layout::windowDefaultWidth; }
 
     bool reducedMotion() const { return reducedMotion_; }
-    // Called on window activation: Windows sends no broadcast a Quick app can
-    // bind to without a native event filter.
+    bool windowVisible() const { return windowVisible_; }
+
+    void setUserScale(qreal scale);
+
+    Q_INVOKABLE void setWindowVisible(bool visible);
+    Q_INVOKABLE bool shouldAutoCollapseRail(int windowWidth, int scrollbarWidth = 16) const {
+        return railShouldAutoCollapse(windowWidth, textScale(), scrollbarWidth);
+    }
     Q_INVOKABLE void refreshMotionPreference();
+    Q_INVOKABLE void refreshSystemPreferences();
 
   signals:
     void reducedMotionChanged();
+    void textScaleChanged();
+    void windowVisibleChanged();
 
   private:
     bool reducedMotion_ = false;
+    bool windowVisible_ = true;
+    qreal osTextScale_ = 1.0;
+    qreal userScale_ = 1.0;
 };
 
 } // namespace dish::chrome

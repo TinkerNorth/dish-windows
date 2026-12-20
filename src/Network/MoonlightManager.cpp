@@ -3,15 +3,34 @@
 
 #include "Network/MoonlightManager.h"
 
+#include "Network/MoonlightControlChannel.h"
 #include "Network/MoonlightSession.h"
+#include "core/net/HostAddress.h"
+#include "core/net/IpLiterals.h"
+#include "core/reducer/ForegroundDiscovery.h"
 #include "repository/MoonlightHostRepository.h"
 #include "source/connection/NvstreamDiscovery.h"
 
+#include <QFutureWatcher>
+#include <QHostAddress>
+#include <QHostInfo>
 #include <QLoggingCategory>
 #include <QRandomGenerator>
 #include <QSet>
 #include <QSettings>
 #include <QTimer>
+#include <QtConcurrent/QtConcurrent>
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <chrono>
+#include <limits>
+#include <thread>
+#include <tuple>
+#include <unordered_set>
+#include <utility>
+#include <vector>
 
 namespace dish::net {
 
@@ -23,6 +42,32 @@ Q_LOGGING_CATEGORY(lcMoonlightManager, "dish.moonlight.manager")
 namespace {
 // How long a forget keeps a session alive for the /cancel it sent to be answered.
 constexpr int kForgetCancelGraceMs = 10'000;
+
+std::vector<reducer::DiscoveredHostKey> moonlightSnapshot(
+    const QList<MoonlightHostRow>& rows,
+    const std::function<std::optional<models::MoonlightHost>(const QString&)>& lookup) {
+    std::vector<reducer::DiscoveredHostKey> out;
+    out.reserve(static_cast<std::size_t>(rows.size()));
+    for (const auto& r : rows) {
+        const auto h = lookup(r.id);
+        reducer::DiscoveredHostKey k;
+        k.id = r.id.toStdString();
+        k.name = r.name.toStdString();
+        k.address = r.ip.toStdString();
+        k.port = h.has_value() ? h->httpPort : models::kMoonlightHttpPort;
+        k.reachable = r.discovered;
+        k.paired = r.paired;
+        k.auxPort = h.has_value() ? h->httpsPort : models::kMoonlightHttpsPort;
+        out.push_back(std::move(k));
+    }
+    std::sort(out.begin(), out.end(),
+              [](const reducer::DiscoveredHostKey& a, const reducer::DiscoveredHostKey& b) {
+                  return std::tie(a.id, a.address, a.port, a.name, a.reachable, a.paired,
+                                  a.auxPort) < std::tie(b.id, b.address, b.port, b.name,
+                                                        b.reachable, b.paired, b.auxPort);
+              });
+    return out;
+}
 } // namespace
 
 QString moonlightPhaseToken(moonlight::SessionPhase phase) {
@@ -103,6 +148,103 @@ QList<models::MoonlightHost> mergeDiscoverySweep(const QList<models::MoonlightHo
     return found;
 }
 
+void MoonlightHotRoute::forwardReport(std::uint16_t buttons, std::uint8_t lt, std::uint8_t rt,
+                                      std::int16_t lx, std::int16_t ly, std::int16_t rx,
+                                      std::int16_t ry) noexcept {
+    if (!active.load(std::memory_order_acquire) || !streaming ||
+        !streaming->load(std::memory_order_acquire) || !control) {
+        return;
+    }
+    moonlight::ControllerState state;
+    state.controllerNumber = controllerNumber;
+    state.activeGamepadMask = activeGamepadMask.load(std::memory_order_acquire);
+    state.buttonFlags = moonlight::sanitizeButtonFlags(buttons);
+    state.buttonFlags2 = moonlight::touchpadClickFlags2(clickHeld);
+    state.leftTrigger = lt;
+    state.rightTrigger = rt;
+    state.leftStickX = lx;
+    state.leftStickY = ly;
+    state.rightStickX = rx;
+    state.rightStickY = ry;
+    lastFrame = state;
+    control->sendControllerState(state);
+}
+
+void MoonlightHotRoute::forwardMotion(std::int16_t gyroX, std::int16_t gyroY, std::int16_t gyroZ,
+                                      std::int16_t accelX, std::int16_t accelY,
+                                      std::int16_t accelZ) noexcept {
+    if (!active.load(std::memory_order_acquire) || !userMotionOn.load(std::memory_order_acquire) ||
+        !streaming || !streaming->load(std::memory_order_acquire) || !control || !motionGate) {
+        return;
+    }
+    const auto nowUs = std::chrono::duration_cast<std::chrono::microseconds>(
+                           std::chrono::steady_clock::now().time_since_epoch())
+                           .count();
+    if (motionGate->shouldSend(controllerNumber, moonlight::kMotionGyro, nowUs)) {
+        control->sendControllerMotion(controllerNumber, moonlight::kMotionGyro,
+                                      moonlight::gyroDegS(gyroX), moonlight::gyroDegS(gyroY),
+                                      moonlight::gyroDegS(gyroZ));
+    }
+    if (motionGate->shouldSend(controllerNumber, moonlight::kMotionAccel, nowUs)) {
+        control->sendControllerMotion(controllerNumber, moonlight::kMotionAccel,
+                                      moonlight::accelMs2(accelX), moonlight::accelMs2(accelY),
+                                      moonlight::accelMs2(accelZ));
+    }
+}
+
+void MoonlightHotRoute::forwardBattery(std::uint8_t level, std::uint8_t satelliteStatus) noexcept {
+    if (!active.load(std::memory_order_acquire) || !streaming ||
+        !streaming->load(std::memory_order_acquire) || !control) {
+        return;
+    }
+    control->sendControllerBattery(
+        controllerNumber, moonlight::batteryStateFromSatelliteStatus(satelliteStatus), level);
+}
+
+void MoonlightHotRoute::forwardTouch(bool finger0Active, std::uint8_t finger0Id,
+                                     std::int16_t finger0X, std::int16_t finger0Y,
+                                     bool finger1Active, std::uint8_t finger1Id,
+                                     std::int16_t finger1X, std::int16_t finger1Y,
+                                     bool buttonPressed) noexcept {
+    if (!active.load(std::memory_order_acquire) || !streaming ||
+        !streaming->load(std::memory_order_acquire) || !control) {
+        return;
+    }
+    const std::uint64_t resetEpoch = touchResetEpoch.load(std::memory_order_acquire);
+    if (resetEpoch != seenTouchResetEpoch) {
+        touchDiffer.reset();
+        seenTouchResetEpoch = resetEpoch;
+    }
+    const bool reaches = touchReaches.load(std::memory_order_acquire);
+    const bool nextClick = buttonPressed && reaches;
+    if (nextClick != clickHeld) {
+        clickHeld = nextClick;
+        lastFrame.controllerNumber = controllerNumber;
+        lastFrame.activeGamepadMask = activeGamepadMask.load(std::memory_order_acquire);
+        lastFrame.buttonFlags2 = moonlight::touchpadClickFlags2(clickHeld);
+        control->sendControllerState(lastFrame);
+    }
+
+    moonlight::TouchFinger f0;
+    f0.active = finger0Active;
+    f0.id = finger0Id;
+    f0.x = moonlight::touchNorm(finger0X);
+    f0.y = moonlight::touchNorm(finger0Y);
+    moonlight::TouchFinger f1;
+    f1.active = finger1Active;
+    f1.id = finger1Id;
+    f1.x = moonlight::touchNorm(finger1X);
+    f1.y = moonlight::touchNorm(finger1Y);
+    const moonlight::TouchFinger nothing;
+    std::array<moonlight::TouchEvent, 4> events{};
+    const std::size_t count = reaches ? touchDiffer.diffInto(f0, f1, events)
+                                      : touchDiffer.diffInto(nothing, nothing, events);
+    for (std::size_t i = 0; i < count; ++i) {
+        control->sendControllerTouch(controllerNumber, events[i].eventType, events[i].pointerId,
+                                     events[i].x, events[i].y, events[i].pressure);
+    }
+}
+
 MoonlightManager::MoonlightManager(std::shared_ptr<QSettings> settings, QObject* parent)
     : QObject(parent),
       repo_(std::make_unique<repository::MoonlightHostRepository>(std::move(settings))) {
@@ -110,8 +252,21 @@ MoonlightManager::MoonlightManager(std::shared_ptr<QSettings> settings, QObject*
 }
 
 MoonlightManager::~MoonlightManager() {
-    if (discoveryThread_.joinable()) { discoveryThread_.join(); }
+    cancelDiscovery();
+    cancelCustomProbe();
+    publishedTable_.store(nullptr, std::memory_order_seq_cst);
+    routesGrace_.waitQuiescent();
     // Sessions are QObject children of this manager; Qt deletes them.
+}
+
+bool MoonlightManager::hasActiveSession() const {
+    for (auto it = sessions_.cbegin(); it != sessions_.cend(); ++it) {
+        const auto* session = it.value();
+        if (session != nullptr && moonlight::sessionAttemptInFlight(session->phase())) {
+            return true;
+        }
+    }
+    return false;
 }
 
 QList<MoonlightHostRow> MoonlightManager::hostRows() const {
@@ -126,39 +281,90 @@ QList<MoonlightHostRow> MoonlightManager::hostRows() const {
 
 void MoonlightManager::startDiscovery() {
     if (scanning_) { return; }
-    if (discoveryThread_.joinable()) { discoveryThread_.join(); }
     scanning_ = true;
+    ++scanGeneration_;
+    auto cancelToken = std::make_shared<std::atomic<bool>>(false);
+    activeCancel_ = cancelToken;
+    const std::uint64_t gen = scanGeneration_;
     emit scanningChanged();
-    discoveryThread_ = std::thread([this] {
-        const auto found = NvstreamDiscovery::discover();
-        QMetaObject::invokeMethod(
-            this, [this, found] { applyDiscoverySweep(found); }, Qt::QueuedConnection);
-    });
+    auto* watcher = new QFutureWatcher<QList<models::MoonlightHost>>(this);
+    QObject::connect(watcher, &QFutureWatcherBase::finished, this,
+                     [this, watcher, cancelToken, gen] {
+                         const bool cancelled =
+                             cancelToken->load(std::memory_order_acquire) || gen != scanGeneration_;
+                         const QList<models::MoonlightHost> found =
+                             cancelled ? QList<models::MoonlightHost>{} : watcher->result();
+                         watcher->deleteLater();
+                         if (cancelled) { return; }
+                         applyDiscoverySweep(found);
+                     });
+    watcher->setFuture(QtConcurrent::run([cancelToken] {
+        return NvstreamDiscovery::discover(NvstreamDiscovery::kDefaultTimeoutMs, cancelToken.get());
+    }));
+}
+
+void MoonlightManager::cancelDiscovery() {
+    if (activeCancel_) {
+        activeCancel_->store(true, std::memory_order_release);
+        activeCancel_.reset();
+    }
+    ++scanGeneration_;
+    if (scanning_) {
+        scanning_ = false;
+        emit scanningChanged();
+    }
 }
 
 void MoonlightManager::applyDiscoverySweep(const QList<models::MoonlightHost>& found) {
-    if (found.isEmpty() && !discovered_.isEmpty()) {
-        qCWarning(lcMoonlightManager)
-            << "scan: found nothing, keeping the" << discovered_.size()
-            << "host(s) the last sweep found. An empty answer is not a network with no"
-            << "hosts on it, and a host that leaves this list is one no binding can name.";
+    const auto lookup = [this](const QString& id) { return hostById(id); };
+    const auto prevSnapshot = moonlightSnapshot(hostRows(), lookup);
+
+    std::vector<std::string> prevIds;
+    prevIds.reserve(static_cast<std::size_t>(discovered_.size()));
+    for (const auto& h : discovered_) { prevIds.push_back(h.id().toStdString()); }
+
+    std::vector<std::string> foundIds;
+    foundIds.reserve(static_cast<std::size_t>(found.size()));
+    for (const auto& h : found) { foundIds.push_back(h.id().toStdString()); }
+
+    const auto retained = reducer::retainedIdsAfterMissGrace(prevIds, foundIds, discoveredMisses_);
+    QList<models::MoonlightHost> nextDiscovered = found;
+    if (!retained.empty()) {
+        std::unordered_set<std::string> retainedSet(retained.begin(), retained.end());
+        for (const auto& prev : discovered_) {
+            if (retainedSet.contains(prev.id().toStdString())) { nextDiscovered.append(prev); }
+        }
     }
-    discovered_ = mergeDiscoverySweep(discovered_, found);
+    if (found.isEmpty() && !nextDiscovered.isEmpty()) {
+        qCWarning(lcMoonlightManager) << "scan: found nothing, keeping the" << nextDiscovered.size()
+                                      << "host(s) in grace before pruning offline entries.";
+    }
+
+    discovered_ = std::move(nextDiscovered);
+    activeCancel_.reset();
     scanning_ = false;
+    const auto nextSnapshot = moonlightSnapshot(hostRows(), lookup);
+    const bool listChanged = !reducer::hostSnapshotsEqual(prevSnapshot, nextSnapshot);
     qCInfo(lcMoonlightManager) << "scan: finished with" << discovered_.size()
                                << "host(s) in the discovered list";
     emit scanningChanged();
-    emit hostsChanged();
+    if (listChanged) { emit hostsChanged(); }
 }
 
-void MoonlightManager::addManualHost(const QString& ip, const QString& name) {
-    if (ip.isEmpty()) {
-        qCWarning(lcMoonlightManager) << "add by address: refused an empty address";
-        return;
+bool MoonlightManager::addManualHost(const QString& ip, const QString& name) {
+    const auto parsed = parseHostPort(ip.toStdString(), models::kMoonlightHttpPort);
+    if (!parsed.has_value()) {
+        qCWarning(lcMoonlightManager) << "add by address: refused invalid address" << ip;
+        return false;
     }
     models::MoonlightHost h;
-    h.ip = ip;
-    h.name = name.isEmpty() ? ip : name;
+    h.ip = QString::fromStdString(parsed->host);
+    h.httpPort = parsed->port;
+    if (parsed->explicitPort && parsed->port != models::kMoonlightHttpPort && parsed->port > 5) {
+        h.httpsPort = parsed->port - 5;
+    }
+    const QString trimmedName = name.trimmed();
+    h.name = trimmedName.isEmpty() ? h.ip : trimmedName;
     qCInfo(lcMoonlightManager) << "add by address:" << h.id() << "remembered";
     repo_->rememberHost(h);
     emit hostsChanged();
@@ -167,6 +373,154 @@ void MoonlightManager::addManualHost(const QString& ip, const QString& name) {
     // of the typing. The probe is what turns it into an answer, and it is the same
     // one entering either screen runs.
     probeHost(h.id());
+    return true;
+}
+
+void MoonlightManager::cancelCustomProbe() { ++customProbeGeneration_; }
+
+void MoonlightManager::setCustomProbeEffectsForTest(HostResolveFn resolveFn,
+                                                    PlainServerInfoProbeFn probeFn) {
+    customResolveHost_ = std::move(resolveFn);
+    customServerInfoProbe_ = std::move(probeFn);
+}
+
+void MoonlightManager::probeCustomResolvedHost(std::uint64_t gen, const QString& resolvedIp,
+                                               const QString& displayHost, int httpPort,
+                                               int httpsPort, const QString& trimmedName,
+                                               CustomProbeCb cb) {
+    if (gen != customProbeGeneration_) { return; }
+
+    auto onReply = [this, gen, resolvedIp, displayHost, httpPort, httpsPort, trimmedName,
+                    callback = std::move(cb)](const MoonlightXmlResponse& r) {
+        if (gen != customProbeGeneration_) { return; }
+        if (!r.reachable || !r.ok()) {
+            const QString msg =
+                (r.reachable && !r.statusMessage.isEmpty())
+                    ? r.statusMessage
+                    : tr("Could not reach a Moonlight host at %1:%2. Check the address and try "
+                         "again.")
+                          .arg(displayHost)
+                          .arg(httpPort);
+            qCWarning(lcMoonlightManager)
+                << "custom probe failed for" << resolvedIp << "port" << httpPort << ":" << msg;
+            if (callback) { callback({false, false, {}, {}, msg}); }
+            return;
+        }
+
+        models::MoonlightHost candidate;
+        candidate.ip = resolvedIp;
+        const QString id = candidate.id();
+        const QString uid = r.value(QStringLiteral("uniqueid"));
+        const QString advertisedName = r.value(QStringLiteral("hostname")).trimmed();
+
+        models::MoonlightHost h;
+        if (const auto existing = rememberedHost(id)) {
+            h = *existing;
+            if (!trimmedName.isEmpty()) {
+                h.name = trimmedName;
+            } else if (h.name.isEmpty()) {
+                h.name = !advertisedName.isEmpty() ? advertisedName : displayHost;
+            }
+            if (h.uuid.isEmpty() && !uid.isEmpty()) { h.uuid = uid; }
+        } else {
+            h.ip = resolvedIp;
+            h.httpPort = httpPort;
+            h.httpsPort = httpsPort;
+            h.uuid = uid;
+            h.name = !trimmedName.isEmpty()
+                         ? trimmedName
+                         : (!advertisedName.isEmpty() ? advertisedName : displayHost);
+        }
+
+        repo_->rememberHost(h);
+        const bool identityMoved = recordProbeIdentity(id, /*answered=*/true, uid);
+        const bool asksTrust = !identityMoved && holdsPairing(id);
+        if (asksTrust) {
+            probes_[id].trustInFlight = true;
+            refreshApps(id);
+        }
+        emit hostsChanged();
+
+        const bool needsPairing = identityMoved || !holdsPairing(id);
+        const QString label = h.name.isEmpty() ? h.ip : h.name;
+        if (callback) { callback({true, needsPairing, id, label, {}}); }
+    };
+
+    if (customServerInfoProbe_) {
+        customServerInfoProbe_(resolvedIp, httpPort, this, std::move(onReply));
+        return;
+    }
+
+    if (customProbeHttp_ == nullptr) { customProbeHttp_ = new MoonlightHttpClient(this); }
+    const QString uniqueId = repo_->getOrCreateUniqueId();
+    customProbeHttp_->getHttp(resolvedIp, httpPort, QStringLiteral("/serverinfo"),
+                              {{QStringLiteral("uniqueid"), uniqueId}},
+                              MoonlightHttpClient::kPlainDeadlineMs, std::move(onReply));
+}
+
+void MoonlightManager::probeCustomHost(const QString& address, const QString& name,
+                                       CustomProbeCb cb) {
+    cancelCustomProbe();
+    const std::uint64_t gen = customProbeGeneration_;
+    const auto parsed = parseHostPort(address.toStdString(), models::kMoonlightHttpPort);
+    if (!parsed.has_value()) {
+        qCWarning(lcMoonlightManager) << "custom probe: refused invalid address" << address;
+        if (cb) {
+            cb({false,
+                false,
+                {},
+                {},
+                tr("Enter a valid address or hostname, such as 192.168.1.20.")});
+        }
+        return;
+    }
+
+    const int httpPort = parsed->port;
+    const int httpsPort =
+        (parsed->explicitPort && parsed->port != models::kMoonlightHttpPort && parsed->port > 5)
+            ? (parsed->port - 5)
+            : models::kMoonlightHttpsPort;
+    const QString hostQ = QString::fromStdString(parsed->host);
+    const QString trimmedName = name.trimmed();
+
+    if (isIpLiteral(parsed->host)) {
+        probeCustomResolvedHost(gen, hostQ, hostQ, httpPort, httpsPort, trimmedName, std::move(cb));
+        return;
+    }
+
+    auto onResolved = [this, gen, hostQ, httpPort, httpsPort, trimmedName,
+                       callback = std::move(cb)](const QStringList& addresses) mutable {
+        if (gen != customProbeGeneration_) { return; }
+        std::vector<std::string> candidates;
+        candidates.reserve(static_cast<std::size_t>(addresses.size()));
+        for (const QString& a : addresses) { candidates.push_back(a.toStdString()); }
+        const auto picked = pickMoonlightResolvedAddress(candidates);
+        if (!picked.has_value()) {
+            if (callback) {
+                callback(
+                    {false, false, {}, {}, tr("Could not find %1 on your network.").arg(hostQ)});
+            }
+            return;
+        }
+        probeCustomResolvedHost(gen, QString::fromStdString(*picked), hostQ, httpPort, httpsPort,
+                                trimmedName, std::move(callback));
+    };
+
+    if (customResolveHost_) {
+        customResolveHost_(hostQ, this, std::move(onResolved));
+        return;
+    }
+
+    QHostInfo::lookupHost(hostQ, this,
+                          [done = std::move(onResolved)](const QHostInfo& info) mutable {
+                              QStringList ips;
+                              if (info.error() == QHostInfo::NoError) {
+                                  const auto addrs = info.addresses();
+                                  ips.reserve(addrs.size());
+                                  for (const QHostAddress& a : addrs) { ips.append(a.toString()); }
+                              }
+                              done(ips);
+                          });
 }
 
 std::optional<models::MoonlightHost> MoonlightManager::hostById(const QString& id) const {
@@ -370,6 +724,68 @@ void MoonlightManager::wireSession(const QString& id, MoonlightSession* session)
                      [this, id](bool answered, const QString& uniqueId) {
                          onSessionProbeFinished(id, answered, uniqueId);
                      });
+    installDirectHandlersOn(id, session);
+}
+
+void MoonlightManager::installDirectHandlersOn(const QString& id, MoonlightSession* session) {
+    if (session == nullptr) { return; }
+    std::optional<std::size_t> participant;
+    if (const auto it = feedbackParticipants_.constFind(id);
+        it != feedbackParticipants_.constEnd()) {
+        participant = *it;
+    } else {
+        std::array<bool, kMaxFeedbackParticipants> used{};
+        for (const std::size_t slot : feedbackParticipants_) {
+            if (slot < kMaxFeedbackParticipants) { used[slot] = true; }
+        }
+        for (std::size_t cand = 0; cand < kMaxFeedbackParticipants; ++cand) {
+            if (!used[cand]) {
+                participant = cand;
+                feedbackParticipants_.insert(id, cand);
+                break;
+            }
+        }
+    }
+    // If all 32 lock-free GraceEpoch feedback slots are simultaneously occupied by live hosts,
+    // leave the direct handlers empty so MoonlightSession falls back cleanly to queued Qt signals
+    // instead of aliasing another host's GraceEpoch participant slot.
+    if (!participant.has_value()) {
+        session->setDirectRumbleHandler({});
+        session->setDirectRgbLedHandler({});
+        return;
+    }
+    const std::size_t slot = *participant;
+    auto hostId = std::make_shared<const std::string>(id.toStdString());
+    if (directRumbleHandler_) {
+        session->setDirectRumbleHandler([fn = directRumbleHandler_, slot,
+                                         hostId](int n, std::uint16_t strong, std::uint16_t weak) {
+            fn(slot, *hostId, n, strong, weak);
+        });
+    } else {
+        session->setDirectRumbleHandler({});
+    }
+    if (directRgbLedHandler_) {
+        session->setDirectRgbLedHandler([fn = directRgbLedHandler_, slot, hostId](
+                                            int n, std::uint8_t r, std::uint8_t g, std::uint8_t b) {
+            fn(slot, *hostId, n, r, g, b);
+        });
+    } else {
+        session->setDirectRgbLedHandler({});
+    }
+}
+
+void MoonlightManager::setDirectRumbleHandler(DirectRumbleHandler handler) {
+    directRumbleHandler_ = std::move(handler);
+    for (auto it = sessions_.cbegin(); it != sessions_.cend(); ++it) {
+        installDirectHandlersOn(it.key(), it.value());
+    }
+}
+
+void MoonlightManager::setDirectRgbLedHandler(DirectRgbLedHandler handler) {
+    directRgbLedHandler_ = std::move(handler);
+    for (auto it = sessions_.cbegin(); it != sessions_.cend(); ++it) {
+        installDirectHandlersOn(it.key(), it.value());
+    }
 }
 
 MoonlightSession* MoonlightManager::ensureSession(const models::MoonlightHost& host) {
@@ -449,18 +865,21 @@ void MoonlightManager::pairHost(const QString& id, const QString& pin) {
 
 void MoonlightManager::cancelPairing(const QString& id) {
     auto* session = sessions_.value(id, nullptr);
-    if (session == nullptr) {
+    if (session != nullptr) {
+        qCInfo(lcMoonlightManager) << "cancel pairing:" << id;
+        session->cancelPairing();
+    } else {
         qCDebug(lcMoonlightManager) << "cancel pairing:" << id << "carries no session";
-        return;
     }
-    qCInfo(lcMoonlightManager) << "cancel pairing:" << id;
-    session->cancelPairing();
     // The section renders from these, and a cancel is not a refusal: clearing both
     // drops it back to whatever the last probe said about this host.
-    auto& probe = probes_[id];
-    probe.pairingActive = false;
-    probe.pairingRefused = false;
-    emit hostsChanged();
+    const auto it = probes_.find(id);
+    if (session != nullptr || (it != probes_.end() && (it->pairingActive || it->pairingRefused))) {
+        auto& probe = probes_[id];
+        probe.pairingActive = false;
+        probe.pairingRefused = false;
+        emit hostsChanged();
+    }
 }
 
 void MoonlightManager::probeHost(const QString& id) {
@@ -560,7 +979,22 @@ void MoonlightManager::setHostDeviceType(const QString& id, int deviceType) {
 }
 
 void MoonlightManager::disconnectHost(const QString& id) {
-    if (auto* session = sessions_.value(id, nullptr)) {
+    auto* session = sessions_.value(id, nullptr);
+    const bool pairingActive =
+        probes_.value(id).pairingActive ||
+        (session != nullptr && session->phase() == moonlight::SessionPhase::Pairing);
+    if (pairingActive) {
+        cancelPairing(id);
+        if (session != nullptr) { session->quit(); }
+        return;
+    }
+    const auto probeIt = probes_.find(id);
+    if (probeIt != probes_.end() && (probeIt->appsInFlight || probeIt->trustInFlight)) {
+        probeIt->appsInFlight = false;
+        probeIt->trustInFlight = false;
+        emit hostsChanged();
+    }
+    if (session != nullptr) {
         qCInfo(lcMoonlightManager) << "disconnect:" << id;
         session->quit();
         return;
@@ -602,7 +1036,6 @@ void MoonlightManager::cancelHostApp(const QString& id) {
 }
 
 QStringList MoonlightManager::slotsRoutedTo(const QString& hostId) const {
-    std::lock_guard<thread::TrackedMutex> lock(routeMtx_);
     QStringList out;
     for (const auto& [slotId, route] : routes_) {
         if (route.hostId == hostId) { out.append(QString::fromStdString(slotId)); }
@@ -670,10 +1103,20 @@ void MoonlightManager::retireSession(MoonlightSession* session) {
 // The steps run in this order for the reasons each one carries, and in no other.
 void MoonlightManager::forgetHost(const QString& id) {
     qCInfo(lcMoonlightManager) << "forget:" << id << "dropping every piece of state it owns";
+    discoveredMisses_.erase(id.toStdString());
     MoonlightSession* session = detachSessionFromStore(id);
     releaseRoutesAt(id);
     forgetLearnedState(id);
     retireSession(session);
+    if (session != nullptr) {
+        // Reclaim the GraceEpoch participant slot only after the retired session is destroyed
+        // (and its MoonlightRx thread has joined), so no live thread can alias a recycled slot.
+        QObject::connect(session, &QObject::destroyed, this, [this, id] {
+            if (!sessions_.contains(id)) { feedbackParticipants_.remove(id); }
+        });
+    } else {
+        feedbackParticipants_.remove(id);
+    }
     repo_->forgetHost(id);
     emit hostsChanged();
 }
@@ -739,20 +1182,25 @@ moonlight::BindOutcome MoonlightManager::bindSlot(const QString& slotId, const Q
     }
 
     const bool userMotionOn = motionSwitchAllows(slotId);
-    {
-        std::lock_guard<thread::TrackedMutex> lock(routeMtx_);
-        // Named rather than braced-aggregate: the differ is default-constructed
-        // on purpose (a fresh binding starts from "nothing is touching"), and a
-        // positional init would have to spell that out to stay warning-clean.
-        Route route;
-        route.session = session;
-        route.controllerNumber = *number;
-        route.hostId = hostId;
-        route.userMotionOn = userMotionOn;
-        route.touchReaches = touchReaches;
-        routes_[key] = std::move(route);
-        anyBound_.store(true, std::memory_order_relaxed);
-    }
+    auto hot = std::make_shared<MoonlightHotRoute>();
+    hot->control = session->controlChannel();
+    hot->motionGate = session->motionGate();
+    hot->streaming = session->streamingFlag();
+    hot->controllerNumber = *number;
+    hot->activeGamepadMask.store(padSet.activeMask(), std::memory_order_release);
+    hot->userMotionOn.store(userMotionOn, std::memory_order_release);
+    hot->touchReaches.store(touchReaches, std::memory_order_release);
+    hot->active.store(true, std::memory_order_release);
+
+    Route route;
+    route.session = session;
+    route.controllerNumber = *number;
+    route.hostId = hostId;
+    route.hot = std::move(hot);
+    routes_[key] = std::move(route);
+    syncActiveMasksForHost(hostId);
+    publishHotRoutes();
+    emit routesChanged();
 
     session->sendControllerArrival(*number, arrival.type, arrival.capabilities,
                                    moonlight::declaredButtonFlags(arrival.capabilities));
@@ -772,22 +1220,21 @@ moonlight::BindOutcome MoonlightManager::bindSlot(const QString& slotId, const Q
 
 void MoonlightManager::unbindSlot(const QString& slotId) {
     const std::string key = slotId.toStdString();
-    Route route;
-    {
-        std::lock_guard<thread::TrackedMutex> lock(routeMtx_);
-        const auto it = routes_.find(key);
-        if (it == routes_.end()) {
-            qCDebug(lcMoonlightManager)
-                << "unbind:" << slotId << "was not routed at a Moonlight host";
-            return;
-        }
-        route = it->second;
-        routes_.erase(it);
-        anyBound_.store(!routes_.empty(), std::memory_order_relaxed);
+    const auto it = routes_.find(key);
+    if (it == routes_.end()) {
+        qCDebug(lcMoonlightManager) << "unbind:" << slotId << "was not routed at a Moonlight host";
+        return;
     }
+    Route route = std::move(it->second);
+    routes_.erase(it);
+    if (route.hot) { route.hot->active.store(false, std::memory_order_release); }
 
     auto& padSet = padSlots_[route.hostId];
     padSet.release(key);
+    syncActiveMasksForHost(route.hostId);
+    publishHotRoutes();
+    emit routesChanged();
+
     qCInfo(lcMoonlightManager) << "unbind:" << slotId << "left" << route.hostId << "as controller"
                                << static_cast<int>(route.controllerNumber) << "leaving"
                                << static_cast<int>(padSet.size()) << "on the host";
@@ -808,9 +1255,81 @@ void MoonlightManager::unbindSlot(const QString& slotId) {
     }
 }
 
+void MoonlightManager::publishHotRoutes() {
+    auto next = std::make_unique<PublishedRoutes>();
+    next->entries.reserve(routes_.size());
+    for (const auto& [slotId, route] : routes_) {
+        if (route.hot) { next->entries.push_back(PublishedRouteEntry{slotId, route.hot}); }
+    }
+    anyBound_.store(!next->entries.empty(), std::memory_order_release);
+    publishedTable_.store(next.get(), std::memory_order_seq_cst);
+    const std::unique_ptr<const PublishedRoutes> retired =
+        std::exchange(publishedOwned_, std::move(next));
+    routesGrace_.waitQuiescent();
+}
+
+void MoonlightManager::syncActiveMasksForHost(const QString& hostId) {
+    const auto padIt = padSlots_.constFind(hostId);
+    for (const auto& [slotId, route] : routes_) {
+        if (route.hostId != hostId || !route.hot) { continue; }
+        const std::uint16_t mask = padIt == padSlots_.constEnd()
+                                       ? static_cast<std::uint16_t>(1U << route.controllerNumber)
+                                       : padIt->activeMask();
+        route.hot->activeGamepadMask.store(mask, std::memory_order_release);
+    }
+}
+
+std::shared_ptr<MoonlightHotRoute> MoonlightManager::hotRouteFor(const QString& slotId) const {
+    const auto it = routes_.find(slotId.toStdString());
+    return it == routes_.end() ? nullptr : it->second.hot;
+}
+
+std::vector<MoonlightManager::ActiveBinding> MoonlightManager::activeBindings() const {
+    std::vector<ActiveBinding> out;
+    out.reserve(routes_.size());
+    for (const auto& [slotId, route] : routes_) {
+        out.push_back(ActiveBinding{route.hostId.toStdString(),
+                                    static_cast<int>(route.controllerNumber),
+                                    QString::fromStdString(slotId)});
+    }
+    return out;
+}
+
+std::shared_ptr<MoonlightHotRoute>
+MoonlightManager::lookupHotRouteLockFree(const std::string& slotId) const {
+    std::uint64_t taken = readerParticipants_.load(std::memory_order_relaxed);
+    std::size_t participant = 0;
+    for (;;) {
+        if (taken == std::numeric_limits<std::uint64_t>::max()) {
+            std::this_thread::yield();
+            taken = readerParticipants_.load(std::memory_order_relaxed);
+            continue;
+        }
+        participant = static_cast<std::size_t>(std::countr_one(taken));
+        const std::uint64_t nextTaken = taken | (std::uint64_t{1} << participant);
+        if (readerParticipants_.compare_exchange_weak(taken, nextTaken, std::memory_order_acquire,
+                                                      std::memory_order_relaxed)) {
+            break;
+        }
+    }
+    std::shared_ptr<MoonlightHotRoute> result;
+    {
+        const thread::GraceGuard guard(routesGrace_, participant);
+        if (const PublishedRoutes* table = publishedTable_.load(std::memory_order_acquire)) {
+            for (const auto& entry : table->entries) {
+                if (entry.slotId == slotId) {
+                    result = entry.hot;
+                    break;
+                }
+            }
+        }
+    }
+    readerParticipants_.fetch_and(~(std::uint64_t{1} << participant), std::memory_order_release);
+    return result;
+}
+
 std::optional<std::uint8_t>
 MoonlightManager::numberOnSession(const QString& slotId, const MoonlightSession* session) const {
-    std::lock_guard<thread::TrackedMutex> lock(routeMtx_);
     const auto it = routes_.find(slotId.toStdString());
     if (it == routes_.end() || it->second.session != session) { return std::nullopt; }
     return it->second.controllerNumber;
@@ -818,16 +1337,18 @@ MoonlightManager::numberOnSession(const QString& slotId, const MoonlightSession*
 
 // The pad the host builds next holds no contact, so the next frame is diffed from nothing.
 void MoonlightManager::forgetTouchFrame(const QString& slotId) {
-    std::lock_guard<thread::TrackedMutex> lock(routeMtx_);
     const auto it = routes_.find(slotId.toStdString());
-    if (it != routes_.end()) { it->second.touchDiffer.reset(); }
+    if (it != routes_.end() && it->second.hot) {
+        it->second.hot->touchResetEpoch.fetch_add(1, std::memory_order_release);
+    }
 }
 
 // A stream that comes up has the host build every pad on it afresh, holding no contact.
 void MoonlightManager::forgetTouchFramesOn(const MoonlightSession* session) {
-    std::lock_guard<thread::TrackedMutex> lock(routeMtx_);
     for (auto& entry : routes_) {
-        if (entry.second.session == session) { entry.second.touchDiffer.reset(); }
+        if (entry.second.session == session && entry.second.hot) {
+            entry.second.hot->touchResetEpoch.fetch_add(1, std::memory_order_release);
+        }
     }
 }
 
@@ -949,13 +1470,11 @@ moonlight::SessionUiInputs MoonlightManager::sessionUiInputs(const QString& host
 }
 
 QString MoonlightManager::boundHostFor(const QString& slotId) const {
-    std::lock_guard<thread::TrackedMutex> lock(routeMtx_);
     const auto it = routes_.find(slotId.toStdString());
     return it == routes_.end() ? QString() : it->second.hostId;
 }
 
 QString MoonlightManager::slotForController(const QString& hostId, int controllerNumber) const {
-    std::lock_guard<thread::TrackedMutex> lock(routeMtx_);
     for (const auto& [slotId, route] : routes_) {
         if (route.hostId == hostId && route.controllerNumber == controllerNumber) {
             return QString::fromStdString(slotId);
@@ -967,69 +1486,19 @@ QString MoonlightManager::slotForController(const QString& hostId, int controlle
 void MoonlightManager::forwardReport(const std::string& slotId, std::uint16_t buttons,
                                      std::uint8_t lt, std::uint8_t rt, std::int16_t lx,
                                      std::int16_t ly, std::int16_t rx, std::int16_t ry) {
-    if (!anyBound_.load(std::memory_order_relaxed)) { return; }
-    moonlight::ControllerState state;
-    // The processor's button word is XUSB, which is bit-for-bit the layout
-    // Moonlight's low 16 button flags use (pinned by a unit test), so the fold
-    // is the identity — minus the Satellite-only mic-mute state bit, which a
-    // Direct-claimed DualSense's decoder folds into the word and a GameStream
-    // host must never see.
-    state.buttonFlags = moonlight::sanitizeButtonFlags(buttons);
-    state.leftTrigger = lt;
-    state.rightTrigger = rt;
-    state.leftStickX = lx;
-    state.leftStickY = ly;
-    state.rightStickX = rx;
-    state.rightStickY = ry;
-    MoonlightSession* session = nullptr;
-    {
-        std::lock_guard<thread::TrackedMutex> lock(routeMtx_);
-        const auto it = routes_.find(slotId);
-        if (it == routes_.end()) { return; }
-        session = it->second.session;
-        state.controllerNumber = it->second.controllerNumber;
-        state.activeGamepadMask = activeMaskLocked(it->second);
-        // The touchpad click is a button in this frame, held from frame to frame
-        // until the touch stream says it lifted.
-        state.buttonFlags2 = moonlight::touchpadClickFlags2(it->second.clickHeld);
-        it->second.lastFrame = state;
+    if (!anyBound_.load(std::memory_order_acquire)) { return; }
+    if (const auto hot = lookupHotRouteLockFree(slotId)) {
+        hot->forwardReport(buttons, lt, rt, lx, ly, rx, ry);
     }
-    if (session != nullptr) { session->sendControllerState(state); }
-}
-
-std::uint16_t MoonlightManager::activeMaskLocked(const Route& route) const {
-    const auto padIt = padSlots_.constFind(route.hostId);
-    if (padIt == padSlots_.constEnd()) {
-        return static_cast<std::uint16_t>(1U << route.controllerNumber);
-    }
-    return padIt->activeMask();
 }
 
 void MoonlightManager::forwardMotion(const std::string& slotId, std::int16_t gyroX,
                                      std::int16_t gyroY, std::int16_t gyroZ, std::int16_t accelX,
                                      std::int16_t accelY, std::int16_t accelZ) {
-    if (!anyBound_.load(std::memory_order_relaxed)) { return; }
-    MoonlightSession* session = nullptr;
-    std::uint8_t number = 0;
-    {
-        std::lock_guard<thread::TrackedMutex> lock(routeMtx_);
-        const auto it = routes_.find(slotId);
-        if (it == routes_.end() || !it->second.userMotionOn) { return; }
-        session = it->second.session;
-        number = it->second.controllerNumber;
+    if (!anyBound_.load(std::memory_order_acquire)) { return; }
+    if (const auto hot = lookupHotRouteLockFree(slotId)) {
+        hot->forwardMotion(gyroX, gyroY, gyroZ, accelX, accelY, accelZ);
     }
-    if (session == nullptr) { return; }
-    // The wire carries floats in the sensors' natural units and the sources hand
-    // us the satellite's fixed-point scaling, so convert through the one owner
-    // of that translation. Accel in particular is metres per second squared on
-    // this wire, not g: the gravity factor is not decoration.
-    //
-    // The send is subscription-gated inside the session, so an unasked-for
-    // stream costs nothing beyond this conversion.
-    session->sendControllerMotion(number, moonlight::kMotionGyro, moonlight::gyroDegS(gyroX),
-                                  moonlight::gyroDegS(gyroY), moonlight::gyroDegS(gyroZ));
-    session->sendControllerMotion(number, moonlight::kMotionAccel, moonlight::accelMs2(accelX),
-                                  moonlight::accelMs2(accelY), moonlight::accelMs2(accelZ));
 }
 
 void MoonlightManager::forwardTouch(const std::string& slotId, bool finger0Active,
@@ -1037,72 +1506,19 @@ void MoonlightManager::forwardTouch(const std::string& slotId, bool finger0Activ
                                     std::int16_t finger0Y, bool finger1Active,
                                     std::uint8_t finger1Id, std::int16_t finger1X,
                                     std::int16_t finger1Y, bool buttonPressed) {
-    if (!anyBound_.load(std::memory_order_relaxed)) { return; }
-    MoonlightSession* session = nullptr;
-    std::uint8_t number = 0;
-    std::optional<moonlight::ControllerState> clickFrame;
-    std::vector<moonlight::TouchEvent> events;
-    {
-        std::lock_guard<thread::TrackedMutex> lock(routeMtx_);
-        const auto it = routes_.find(slotId);
-        if (it == routes_.end()) { return; }
-        session = it->second.session;
-        number = it->second.controllerNumber;
-        clickFrame = clickEdgeLocked(it->second, buttonPressed);
-        // Diffed under the route lock, because the differ IS the route's state:
-        // two threads diffing the same pad would each see the other's frame as
-        // the previous one and emit crossed DOWN/UP pairs.
-        moonlight::TouchFinger f0;
-        f0.active = finger0Active;
-        f0.id = finger0Id;
-        f0.x = moonlight::touchNorm(finger0X);
-        f0.y = moonlight::touchNorm(finger0Y);
-        moonlight::TouchFinger f1;
-        f1.active = finger1Active;
-        f1.id = finger1Id;
-        f1.x = moonlight::touchNorm(finger1X);
-        f1.y = moonlight::touchNorm(finger1Y);
-        // A pad whose touches do not reach the host is diffed against nothing touching, which
-        // lifts a contact the host still holds and sends nothing after it.
-        const moonlight::TouchFinger nothing;
-        events = it->second.touchReaches ? it->second.touchDiffer.diff(f0, f1)
-                                         : it->second.touchDiffer.diff(nothing, nothing);
+    if (!anyBound_.load(std::memory_order_acquire)) { return; }
+    if (const auto hot = lookupHotRouteLockFree(slotId)) {
+        hot->forwardTouch(finger0Active, finger0Id, finger0X, finger0Y, finger1Active, finger1Id,
+                          finger1X, finger1Y, buttonPressed);
     }
-    if (session == nullptr) { return; }
-    // The click first: it is a button in the pad frame, which the host reads before the finger
-    // that made it.
-    if (clickFrame.has_value()) { session->sendControllerState(*clickFrame); }
-    for (const auto& event : events) { session->sendControllerTouch(number, event); }
-}
-
-std::optional<moonlight::ControllerState> MoonlightManager::clickEdgeLocked(Route& route,
-                                                                            bool buttonPressed) {
-    const bool clickHeld = buttonPressed && route.touchReaches;
-    if (clickHeld == route.clickHeld) { return std::nullopt; }
-    route.clickHeld = clickHeld;
-    // The frame the pad last sent, at rest before it has sent one, under the mask the host holds
-    // now: a mask from an earlier frame could unplug a pad that joined since.
-    route.lastFrame.controllerNumber = route.controllerNumber;
-    route.lastFrame.activeGamepadMask = activeMaskLocked(route);
-    route.lastFrame.buttonFlags2 = moonlight::touchpadClickFlags2(clickHeld);
-    return route.lastFrame;
 }
 
 void MoonlightManager::forwardBattery(const std::string& slotId, std::uint8_t level,
                                       std::uint8_t satelliteStatus) {
-    if (!anyBound_.load(std::memory_order_relaxed)) { return; }
-    MoonlightSession* session = nullptr;
-    std::uint8_t number = 0;
-    {
-        std::lock_guard<thread::TrackedMutex> lock(routeMtx_);
-        const auto it = routes_.find(slotId);
-        if (it == routes_.end()) { return; }
-        session = it->second.session;
-        number = it->second.controllerNumber;
+    if (!anyBound_.load(std::memory_order_acquire)) { return; }
+    if (const auto hot = lookupHotRouteLockFree(slotId)) {
+        hot->forwardBattery(level, satelliteStatus);
     }
-    if (session == nullptr) { return; }
-    session->sendControllerBattery(
-        number, moonlight::batteryStateFromSatelliteStatus(satelliteStatus), level);
 }
 
 void MoonlightManager::setMotionSwitch(MotionSwitch motionSwitch) {
@@ -1119,17 +1535,15 @@ std::optional<std::string> MoonlightManager::touchpadPickFor(const QString& host
 }
 
 void MoonlightManager::keepTouchReach(const QString& slotId, bool touchReaches) {
-    std::lock_guard<thread::TrackedMutex> lock(routeMtx_);
     const auto it = routes_.find(slotId.toStdString());
-    if (it != routes_.end()) { it->second.touchReaches = touchReaches; }
+    if (it != routes_.end() && it->second.hot) {
+        it->second.hot->touchReaches.store(touchReaches, std::memory_order_release);
+    }
 }
 
 void MoonlightManager::refreshMotionSwitches() {
     QStringList routed;
-    {
-        std::lock_guard<thread::TrackedMutex> lock(routeMtx_);
-        for (const auto& entry : routes_) { routed.append(QString::fromStdString(entry.first)); }
-    }
+    for (const auto& entry : routes_) { routed.append(QString::fromStdString(entry.first)); }
     for (const auto& slotId : routed) { readMotionSwitch(slotId); }
 }
 
@@ -1137,12 +1551,12 @@ bool MoonlightManager::motionSwitchAllows(const QString& slotId) const {
     return !motionSwitch_ || motionSwitch_(slotId);
 }
 
-// Asked outside routeMtx_, because the switch reads a store the input thread must never wait on.
 void MoonlightManager::readMotionSwitch(const QString& slotId) {
     const bool on = motionSwitchAllows(slotId);
-    std::lock_guard<thread::TrackedMutex> lock(routeMtx_);
     const auto it = routes_.find(slotId.toStdString());
-    if (it != routes_.end()) { it->second.userMotionOn = on; }
+    if (it != routes_.end() && it->second.hot) {
+        it->second.hot->userMotionOn.store(on, std::memory_order_release);
+    }
 }
 
 } // namespace dish::net

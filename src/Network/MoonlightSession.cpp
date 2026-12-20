@@ -128,13 +128,19 @@ MoonlightSession::~MoonlightSession() {
     // resume, which is what the other two clients leave it for.
     if (worker_.joinable()) { worker_.join(); }
     if (pingTimer_ != nullptr) { pingTimer_->stop(); }
-    control_.disconnect();
+    streaming_->store(false, std::memory_order_release);
+    control_->disconnect();
 }
 
 // Mixed on THIS thread, where both rumble streams land, so the two can never interleave into a
-// torn mix. Only the result is marshalled, which keeps the UI routing off the ENet receive thread.
+// torn mix. When a direct lock-free handler (SlotRouter) is installed, dispatches straight to the
+// pad mailbox on MoonlightRx with zero GUI-thread hop.
 void MoonlightSession::publishRumbleMix(std::uint16_t controllerNumber,
                                         const moonlight::BodyRumble& mixed) {
+    if (directRumbleHandler_) {
+        directRumbleHandler_(static_cast<int>(controllerNumber), mixed.strong, mixed.weak);
+        return;
+    }
     QMetaObject::invokeMethod(
         this,
         [this, n = static_cast<int>(controllerNumber), mixed] {
@@ -161,6 +167,10 @@ void MoonlightSession::onRumbleTriggerEvent(const moonlight::RumbleTriggerEvent&
 }
 
 void MoonlightSession::onRgbLedEvent(const moonlight::RgbLedEvent& e) {
+    if (directRgbLedHandler_) {
+        directRgbLedHandler_(static_cast<int>(e.controllerNumber), e.r, e.g, e.b);
+        return;
+    }
     QMetaObject::invokeMethod(
         this, [this, e] { emit rgbLedReceived(e.controllerNumber, e.r, e.g, e.b); },
         Qt::QueuedConnection);
@@ -169,7 +179,7 @@ void MoonlightSession::onRgbLedEvent(const moonlight::RgbLedEvent& e) {
 // The gate is applied on this thread, not the marshalled one: it is what stops motion going out,
 // and a queued hop would leave a window where an unsubscribe has arrived but samples still stream.
 void MoonlightSession::onMotionRequestEvent(const moonlight::MotionRequestEvent& e) {
-    motionGate_.onMotionRequest(e.controllerNumber, e.reportRateHz, e.motionType);
+    motionGate_->onMotionRequest(e.controllerNumber, e.reportRateHz, e.motionType);
     QMetaObject::invokeMethod(
         this, [this, e] { emit motionRequested(e.controllerNumber, e.reportRateHz, e.motionType); },
         Qt::QueuedConnection);
@@ -188,13 +198,13 @@ void MoonlightSession::onControlDisconnect(bool terminated) {
 }
 
 void MoonlightSession::wireControlHandlers() {
-    control_.setRumbleHandler([this](const moonlight::RumbleEvent& e) { onRumbleEvent(e); });
-    control_.setRumbleTriggerHandler(
+    control_->setRumbleHandler([this](const moonlight::RumbleEvent& e) { onRumbleEvent(e); });
+    control_->setRumbleTriggerHandler(
         [this](const moonlight::RumbleTriggerEvent& e) { onRumbleTriggerEvent(e); });
-    control_.setRgbLedHandler([this](const moonlight::RgbLedEvent& e) { onRgbLedEvent(e); });
-    control_.setMotionRequestHandler(
+    control_->setRgbLedHandler([this](const moonlight::RgbLedEvent& e) { onRgbLedEvent(e); });
+    control_->setMotionRequestHandler(
         [this](const moonlight::MotionRequestEvent& e) { onMotionRequestEvent(e); });
-    control_.setDisconnectHandler([this](bool terminated) { onControlDisconnect(terminated); });
+    control_->setDisconnectHandler([this](bool terminated) { onControlDisconnect(terminated); });
 }
 
 void MoonlightSession::dispatch(moonlight::SessionEvent event) {
@@ -205,14 +215,18 @@ void MoonlightSession::dispatch(moonlight::SessionEvent event) {
             << static_cast<int>(r.next->phase) << "on event" << static_cast<int>(event) << "failure"
             << static_cast<int>(r.next->failure);
         state_ = *r.next;
+        syncStreamingFlag();
         emit phaseChanged();
     }
     runEffects(r.effects);
 }
 
-bool MoonlightSession::streaming() const {
-    return state_.phase == moonlight::SessionPhase::Streaming ||
-           state_.phase == moonlight::SessionPhase::Faltering;
+bool MoonlightSession::streaming() const { return streaming_->load(std::memory_order_acquire); }
+
+void MoonlightSession::syncStreamingFlag() {
+    const bool live = state_.phase == moonlight::SessionPhase::Streaming ||
+                      state_.phase == moonlight::SessionPhase::Faltering;
+    streaming_->store(live, std::memory_order_release);
 }
 
 void MoonlightSession::runEffects(const std::vector<moonlight::SessionEffect>& effects) {
@@ -238,7 +252,8 @@ void MoonlightSession::runEffects(const std::vector<moonlight::SessionEffect>& e
         case moonlight::SessionEffect::Teardown:
             if (pingTimer_ != nullptr) { pingTimer_->stop(); }
             closeMediaSockets();
-            control_.disconnect();
+            streaming_->store(false, std::memory_order_release);
+            control_->disconnect();
             qCInfo(lcMoonlightSession) << host_.ip << "tearing our end of the session down";
             break;
         case moonlight::SessionEffect::CancelOnHost:
@@ -646,7 +661,7 @@ void MoonlightSession::beginRtspAndControl() {
         QMetaObject::invokeMethod(
             this, [this, handshake = *result] { onRtspNamedPorts(handshake); },
             Qt::QueuedConnection);
-        const bool ok = control_.connect(ip, result->controlPort, rikey, result->connectData);
+        const bool ok = control_->connect(ip, result->controlPort, rikey, result->connectData);
         QMetaObject::invokeMethod(
             this, [this, ok, handshake = *result] { onRtspFinished(true, ok, handshake); },
             Qt::QueuedConnection);
@@ -754,7 +769,7 @@ void MoonlightSession::probe() {
 
 void MoonlightSession::sendControllerState(const moonlight::ControllerState& state) {
     if (!streaming()) { return; }
-    control_.sendControllerState(state);
+    control_->sendControllerState(state);
 }
 
 void MoonlightSession::sendControllerArrival(std::uint8_t number, std::uint8_t type,
@@ -767,7 +782,7 @@ void MoonlightSession::sendControllerArrival(std::uint8_t number, std::uint8_t t
     }
     qCInfo(lcMoonlightSession) << host_.ip << "CONTROLLER_ARRIVAL pad" << number << "type" << type
                                << "caps" << caps << "buttons" << supportedButtons;
-    control_.sendControllerArrival(number, type, caps, supportedButtons);
+    control_->sendControllerArrival(number, type, caps, supportedButtons);
     sendInitialState(number);
 }
 
@@ -783,7 +798,7 @@ void MoonlightSession::sendInitialState(std::uint8_t number) {
     moonlight::ControllerState state;
     state.controllerNumber = number;
     state.activeGamepadMask = presentMask();
-    control_.sendControllerState(state);
+    control_->sendControllerState(state);
 }
 
 void MoonlightSession::forgetControllerArrival(std::uint8_t number) { arrivals_.erase(number); }
@@ -808,7 +823,7 @@ void MoonlightSession::sendControllerReplug(std::uint8_t number, std::uint8_t ty
     qCInfo(lcMoonlightSession) << host_.ip << "replugging pad" << number << "as type" << type
                                << "caps" << caps;
     const auto otherPads = static_cast<std::uint16_t>(presentMask() & ~(1U << number));
-    control_.sendControllerReplug(number, otherPads, type, caps, supportedButtons);
+    control_->sendControllerReplug(number, otherPads, type, caps, supportedButtons);
     sendInitialState(number);
 }
 
@@ -817,14 +832,17 @@ void MoonlightSession::sendPendingArrivals() {
         qCInfo(lcMoonlightSession)
             << host_.ip << "CONTROLLER_ARRIVAL pad" << number << "type" << pad.type << "caps"
             << pad.capabilities << "buttons" << pad.supportedButtons;
-        control_.sendControllerArrival(number, pad.type, pad.capabilities, pad.supportedButtons);
+        control_->sendControllerArrival(number, pad.type, pad.capabilities, pad.supportedButtons);
         sendInitialState(number);
     }
 }
 
 moonlight::BodyRumble MoonlightSession::updateRumbleMix(
     int controllerNumber, const std::function<moonlight::RumbleMix(moonlight::RumbleMix)>& apply) {
-    auto& mix = rumbleMix_[controllerNumber];
+    if (controllerNumber < 0 || static_cast<std::size_t>(controllerNumber) >= rumbleMix_.size()) {
+        return moonlight::mixRumble(apply(moonlight::RumbleMix{}));
+    }
+    auto& mix = rumbleMix_[static_cast<std::size_t>(controllerNumber)];
     mix = apply(mix);
     return moonlight::mixRumble(mix);
 }
@@ -837,22 +855,22 @@ bool MoonlightSession::sendControllerMotion(std::uint8_t number, std::uint8_t mo
     const auto nowUs = std::chrono::duration_cast<std::chrono::microseconds>(
                            std::chrono::steady_clock::now().time_since_epoch())
                            .count();
-    if (!motionGate_.shouldSend(number, motionType, nowUs)) { return false; }
-    control_.sendControllerMotion(number, motionType, x, y, z);
+    if (!motionGate_->shouldSend(number, motionType, nowUs)) { return false; }
+    control_->sendControllerMotion(number, motionType, x, y, z);
     return true;
 }
 
 void MoonlightSession::sendControllerTouch(std::uint8_t number,
                                            const moonlight::TouchEvent& event) {
     if (!streaming()) { return; }
-    control_.sendControllerTouch(number, event.eventType, event.pointerId, event.x, event.y,
-                                 event.pressure);
+    control_->sendControllerTouch(number, event.eventType, event.pointerId, event.x, event.y,
+                                  event.pressure);
 }
 
 void MoonlightSession::sendControllerBattery(std::uint8_t number, std::uint8_t batteryState,
                                              std::uint8_t percentage) {
     if (!streaming()) { return; }
-    control_.sendControllerBattery(number, batteryState, percentage);
+    control_->sendControllerBattery(number, batteryState, percentage);
 }
 
 void MoonlightSession::quit() {

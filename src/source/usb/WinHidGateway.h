@@ -164,6 +164,8 @@ class WinHidGateway : public UsbDeviceGateway {
     const dish::controllerdb::PadModelResolver* resolver_ = nullptr;
     // enumerate()'s own, by each HID collection's interface path: the model its attach pinned,
     // forgotten when a scan no longer lists the path, so a scan resolves only what is new.
+    // Guarded by enumerateMtx_ so background scans and on-demand scans never race on pins_.
+    thread::TrackedMutex enumerateMtx_{"hid.enumerate"};
     dish::controllerdb::ModelPins pins_;
 
     mutable thread::TrackedMutex mtx_{"hid.claims"};

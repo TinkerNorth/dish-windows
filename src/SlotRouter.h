@@ -42,6 +42,7 @@ class SDLGamepadBridge;
 
 namespace net {
 class ConnectionHub;
+struct MoonlightHotRoute;
 class MoonlightManager;
 class WifiConnection;
 class WifiConnectionManager;
@@ -178,6 +179,7 @@ class SlotRouter final : public input::GamepadInputProcessor::InputSink,
     std::uint64_t lightbarsRouted() const {
         return lightbarsRouted_.load(std::memory_order_relaxed);
     }
+    std::uint64_t publishCount() const { return publishCount_.load(std::memory_order_relaxed); }
 
     // InputSink, on each device's own thread.
     void report(DeviceIndex index, const DeviceId& id, const DeviceState& state) override;
@@ -190,12 +192,15 @@ class SlotRouter final : public input::GamepadInputProcessor::InputSink,
     static constexpr std::size_t kFeedbackKinds = 5;
     static constexpr std::size_t kDeviceParticipants = input::GamepadInputProcessor::kMaxDevices;
     static constexpr std::size_t kSessionParticipants = 64;
+    static constexpr std::size_t kMoonlightFeedbackParticipants = 32;
     using Grace = thread::GraceEpoch<kDeviceParticipants + kSessionParticipants>;
 
     struct InputRoute {
         std::shared_ptr<net::SatelliteClient> client;
+        std::shared_ptr<net::MoonlightHotRoute> moonlight;
         int controllerIndex = 0;
         bool motion = false;
+        bool touchpad = true;
     };
     struct FeedbackRoute {
         QString connectionId;
@@ -214,6 +219,11 @@ class SlotRouter final : public input::GamepadInputProcessor::InputSink,
             return targets[static_cast<std::size_t>(kind)];
         }
     };
+    struct MoonlightFeedbackRoute {
+        std::string hostId;
+        int controllerNumber = 0;
+        FeedbackRoute feedback;
+    };
     struct MicRoute {
         std::string slotId;
         std::shared_ptr<net::SatelliteClient> client;
@@ -223,7 +233,10 @@ class SlotRouter final : public input::GamepadInputProcessor::InputSink,
         std::array<InputRoute, kDeviceParticipants> inputs;
         std::vector<MicRoute> mics;
         std::vector<FeedbackRoute> feedback;
+        std::vector<MoonlightFeedbackRoute> moonlightFeedback;
         const FeedbackRoute* feedbackFor(const QString& connectionId) const;
+        const FeedbackRoute* moonlightFeedbackFor(const std::string& hostId,
+                                                  int controllerNumber) const;
         const MicRoute* micFor(const std::string& slotId) const;
     };
     // What the mic senders share with the router and keep past it: the published table's address
@@ -233,7 +246,16 @@ class SlotRouter final : public input::GamepadInputProcessor::InputSink,
         std::atomic<const RouteTable*> table{nullptr};
         std::atomic<std::uint64_t> taken{0};
     };
+    struct MoonlightFeedbackShare {
+        thread::GraceEpoch<kMoonlightFeedbackParticipants> grace;
+        std::atomic<SlotRouter*> router{nullptr};
+    };
     class MicLease;
+
+    void deliverMoonlightRumbleFromRx(const std::string& hostId, int controllerNumber,
+                                      std::uint16_t strong, std::uint16_t weak);
+    void deliverMoonlightLightbarFromRx(const std::string& hostId, int controllerNumber,
+                                        std::uint8_t r, std::uint8_t g, std::uint8_t b);
 
     std::unique_ptr<const RouteTable> build(const QStringList& slotIds) const;
     SlotHardware syntheticHardware(const reducer::DirectPadKey& pad) const;
@@ -280,6 +302,8 @@ class SlotRouter final : public input::GamepadInputProcessor::InputSink,
     std::unique_ptr<const RouteTable> published_;
     std::atomic<const RouteTable*> table_{nullptr};
     const std::shared_ptr<MicShare> mics_ = std::make_shared<MicShare>();
+    const std::shared_ptr<MoonlightFeedbackShare> moonlightFeedback_ =
+        std::make_shared<MoonlightFeedbackShare>();
     // GUI thread only.
     QHash<QString, std::size_t> sessionParticipants_;
     // The matcher's answer, written and read on the GUI thread.
@@ -292,6 +316,7 @@ class SlotRouter final : public input::GamepadInputProcessor::InputSink,
     mutable std::map<QString, std::unique_ptr<reducer::SurfaceLedger>> padLedgers_;
     std::atomic<std::uint64_t> rumblesRouted_{0};
     std::atomic<std::uint64_t> lightbarsRouted_{0};
+    std::atomic<std::uint64_t> publishCount_{0};
 };
 
 } // namespace dish

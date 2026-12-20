@@ -3,14 +3,15 @@
 //
 // The setup wizard — the ONE way a binding is created; a pushed page on Home's
 // content stack, never a dialog. Layout law: the banner and the footer are
-// PINNED outside a scrolling body, so the primary action stays reachable at the
-// 900x620 minimum. Review's single App.applyBinding() carries every answer.
+// PINNED outside a scrolling body, centered in setupColumn (600 px), so the
+// primary action stays reachable at the 640x560 minimum. Review's single
+// App.applyBinding() carries every answer.
 
 // Bound: the host-row watcher's delegate reads the outer `wizard` id.
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import QtQuick.Layouts
 // BindingDraft comes from Dish.Chrome, NOT from a `import "../shared"` directory
 // import: the module copy and the source-tree copy are two distinct types, so a
@@ -29,6 +30,7 @@ Kit.Page {
 
     // Two controls named Back, 500px apart, is the defect this closes.
     readonly property bool suppressBack: true
+    readonly property bool needsPriorityDiscovery: wizard.step === 1
     // A rail click REPLACES the content stack. Ask first, but only once the
     // draft holds more than the pre-answered input — a pristine page 1 loses
     // nothing.
@@ -188,8 +190,10 @@ Kit.Page {
             return qsTr("moonlight · %n free", "",
                         Math.max(0, App.moonlightMaxControllers() - taken));
         }
+        const cap = App.hostSlotCapacityFor(wizard.draft.hostId);
         const free = wizard.accounting >= 0
-                   ? App.hostSlotCapacity() - App.hostBoundSlotCount(wizard.draft.hostId) : 0;
+                   ? Math.max(0, cap - App.hostBoundSlotCount(wizard.draft.hostId)
+                                     - App.hostOtherSlotCount(wizard.draft.hostId)) : 0;
         if (free <= 0)
             return qsTr("satellite · 0 slots free");
         return qsTr("satellite · %n slots free", "", free);
@@ -406,8 +410,9 @@ Kit.Page {
     // ── The page ────────────────────────────────────────────────────────────
     ColumnLayout {
         id: root
-        width: parent.width
-        height: parent.height
+        width: Math.min(Tokens.setupColumn, parent ? parent.width : Tokens.setupColumn)
+        x: parent ? Math.max(0, Math.floor((parent.width - root.width) / 2)) : 0
+        height: parent ? parent.height : root.implicitHeight
         spacing: Tokens.s6
 
         // The one rate formatter; Kit.LiveStat owns the ~ rule.
@@ -452,14 +457,11 @@ Kit.Page {
             stage: wizard.stage
             subStep: wizard.subStep
             subStepCount: wizard.subStepCount
-            // Below four-fifths of the minimum window the banner drops its slot
-            // sub-lines and marker labels rather than eating the body. Measured
-            // on the WINDOW, whose minimum the threshold is 0.8 of — this column
-            // runs ~150px shorter (title bar, shell header, page padding), so
-            // reading it against the same threshold held the banner compact at
-            // the 980x640 default. Attached height is 0 until parented; that
-            // must not read as short.
-            compact: Window.height > 0 && Window.height < Tokens.minWindowHeight * 0.8
+            // Below 640 px window height (active across the 560..639 px range)
+            // the banner drops its slot sub-lines and marker labels rather than
+            // eating the scrolling body. Attached height is 0 until parented;
+            // that must not read as short.
+            compact: Window.height > 0 && Window.height < 640
             Layout.fillWidth: true
 
             onStageClicked: function (clickedStage) { wizard.jumpToStage(clickedStage); }
@@ -470,8 +472,12 @@ Kit.Page {
             id: bodyScroll
             clip: true
             contentWidth: availableWidth
+            focusPolicy: Qt.NoFocus
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            ScrollBar.vertical.policy: ScrollBar.AsNeeded
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.minimumHeight: 0
 
             Item {
                 id: stepHost
@@ -572,9 +578,10 @@ Kit.Page {
             Label {
                 text: wizard.hintText
                 color: Theme.muted
-                font.pixelSize: Tokens.textMeta
+                font.pixelSize: Tokens.textDetail
                 elide: Text.ElideRight
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 Layout.leftMargin: Tokens.s2
             }
             Kit.DishButton {
@@ -625,8 +632,7 @@ Kit.Page {
                 "state": App.applyDestinationState
             }
         ]
-        // A Direct claim aborts to Standard, which is a warning. The 8s REST
-        // round-trip is short enough to need no escape.
+        // Cancel stays enabled across every in-flight apply step (D-84.1).
         cancellable: App.applyCancellable
         slowHint: (App.applyConnectionState === "active"
                    && App.applyElapsedMs >= wizard.slowHintAfterMs)

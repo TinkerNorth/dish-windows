@@ -59,6 +59,7 @@ void SleepCoordinator::onPreparingForSleep(bool starting) {
     const auto lidReduction = reducer::reduceLidOnSleepEffect(lid_, reduction.effect, streaming);
     lid_ = lidReduction.next;
     if (sink_) { sink_(reduction.effect); }
+    emit sleepEffectApplied(reduction.effect);
     announce(lidReduction.notice);
 }
 

@@ -9,15 +9,11 @@ namespace dish::chrome {
 
 namespace {
 
-// The washes are derived from the live accent rather than copied out of the
-// token sheet as rgba literals, so a palette swap has no second table to miss.
-QColor withAlpha(QRgb base, int alpha) {
+QColor withAlphaF(QRgb base, qreal alpha) {
     QColor c = QColor::fromRgba(base);
-    c.setAlpha(alpha);
+    c.setAlphaF(static_cast<float>(qBound(0.0, alpha, 1.0)));
     return c;
 }
-
-bool lightActive() { return dish::ui::activeAppearance() == dish::ui::Appearance::Light; }
 
 } // namespace
 
@@ -26,53 +22,102 @@ ThemeBridge::ThemeBridge(QObject* parent) : QObject(parent) {}
 QColor ThemeBridge::background() const { return QColor::fromRgba(dish::ui::Theme::background); }
 QColor ThemeBridge::surface() const { return QColor::fromRgba(dish::ui::Theme::surface); }
 QColor ThemeBridge::surfaceDim() const { return QColor::fromRgba(dish::ui::Theme::surfaceDim); }
+QColor ThemeBridge::surfaceFloating() const {
+    return QColor::fromRgba(dish::ui::Theme::surfaceFloating);
+}
+QColor ThemeBridge::controlFill() const { return QColor::fromRgba(dish::ui::Theme::controlFill); }
 QColor ThemeBridge::primary() const { return QColor::fromRgba(dish::ui::Theme::primary); }
 QColor ThemeBridge::primaryDark() const { return QColor::fromRgba(dish::ui::Theme::primaryDark); }
 QColor ThemeBridge::onPrimary() const { return QColor::fromRgba(dish::ui::Theme::onPrimary); }
+QColor ThemeBridge::primaryFill() const { return QColor::fromRgba(dish::ui::Theme::primaryFill); }
+QColor ThemeBridge::onPrimaryFill() const {
+    return QColor::fromRgba(dish::ui::Theme::onPrimaryFill);
+}
 QColor ThemeBridge::onSurface() const { return QColor::fromRgba(dish::ui::Theme::onSurface); }
 QColor ThemeBridge::muted() const { return QColor::fromRgba(dish::ui::Theme::muted); }
 QColor ThemeBridge::outline() const { return QColor::fromRgba(dish::ui::Theme::outline); }
+QColor ThemeBridge::outlineStrong() const {
+    return QColor::fromRgba(dish::ui::Theme::outlineStrong);
+}
+QColor ThemeBridge::outlineSubtle() const {
+    return QColor::fromRgba(dish::ui::Theme::outlineSubtle);
+}
 QColor ThemeBridge::success() const { return QColor::fromRgba(dish::ui::Theme::success); }
+QColor ThemeBridge::successFill() const { return QColor::fromRgba(dish::ui::Theme::successFill); }
 QColor ThemeBridge::error() const { return QColor::fromRgba(dish::ui::Theme::error); }
+QColor ThemeBridge::errorFill() const { return QColor::fromRgba(dish::ui::Theme::errorFill); }
 QColor ThemeBridge::warning() const { return QColor::fromRgba(dish::ui::Theme::warning); }
+QColor ThemeBridge::warningFill() const { return QColor::fromRgba(dish::ui::Theme::warningFill); }
 QColor ThemeBridge::glyph() const { return QColor::fromRgba(dish::ui::Theme::glyph); }
+bool ThemeBridge::glyphTinted() const {
+    return dish::ui::Theme::glyph != DishTokens::kDark.brandGlyph;
+}
 QColor ThemeBridge::disabledFg() const { return QColor::fromRgba(dish::ui::Theme::disabledFg); }
+QColor ThemeBridge::disabledFill() const { return QColor::fromRgba(dish::ui::Theme::disabledFill); }
 QColor ThemeBridge::mutedStrong() const { return QColor::fromRgba(dish::ui::Theme::mutedStrong); }
 
-// tokens/colors.css: dark hover/press/fill = 12/18/14 %, light = 10/16/12 %;
-// warning fill is 16 % in both.
 QColor ThemeBridge::primaryHover() const {
-    return withAlpha(dish::ui::Theme::primary, lightActive() ? 26 : 31);
+    if (dish::ui::contrastThemeActive()) { return hoverWash(); }
+    return withAlphaF(dish::ui::Theme::primary, DishTokens::Motion::hoverOpacity);
 }
+
 QColor ThemeBridge::primaryPress() const {
-    return withAlpha(dish::ui::Theme::primary, lightActive() ? 41 : 46);
+    if (dish::ui::contrastThemeActive()) { return pressWash(); }
+    return withAlphaF(dish::ui::Theme::primary, DishTokens::Motion::pressedOpacity);
 }
-QColor ThemeBridge::primaryFill() const {
-    return withAlpha(dish::ui::Theme::primary, lightActive() ? 31 : 36);
-}
-QColor ThemeBridge::warningFill() const { return withAlpha(dish::ui::Theme::warning, 41); }
 
-// The 24 % step above primaryHover (12 %) and primaryPress (18 %).
 QColor ThemeBridge::accentWash24() const {
-    return withAlpha(dish::ui::Theme::primary, lightActive() ? 56 : 61);
+    if (dish::ui::contrastThemeActive()) { return hoverWash(); }
+    return withAlphaF(dish::ui::Theme::primary, DishTokens::Motion::draggedOpacity);
 }
-QColor ThemeBridge::successFill() const {
-    return withAlpha(dish::ui::Theme::success, lightActive() ? 31 : 36);
-}
-QColor ThemeBridge::errorFill() const { return withAlpha(dish::ui::Theme::error, 41); }
 
-// Body colour at 60 %, so the scrim darkens on dark and lightens on light.
-QColor ThemeBridge::scrim() const { return withAlpha(dish::ui::Theme::background, 153); }
-// Accent at 30 %, drawn outside the 1 px accent border.
-QColor ThemeBridge::focusRing() const { return withAlpha(dish::ui::Theme::primary, 77); }
-// Accent at 9 %: a full `outline` on an intra-card divider reads as a second
-// card edge.
-QColor ThemeBridge::outlineSubtle() const { return withAlpha(dish::ui::Theme::primary, 23); }
+QColor ThemeBridge::hoverWash() const { return QColor::fromRgba(dish::ui::Theme::hoverWash); }
+QColor ThemeBridge::pressWash() const { return QColor::fromRgba(dish::ui::Theme::pressWash); }
+QColor ThemeBridge::scrim() const { return QColor::fromRgba(dish::ui::Theme::scrim); }
 
-// Donation accent, fill 12 % and edge 35 %; both alphas are appearance-invariant.
+QColor ThemeBridge::focusRing() const { return QColor::fromRgba(dish::ui::Theme::onSurface); }
+
 QColor ThemeBridge::pulse() const { return QColor::fromRgba(dish::ui::Theme::pulse); }
-QColor ThemeBridge::pulseFill() const { return withAlpha(dish::ui::Theme::pulse, 31); }
-QColor ThemeBridge::pulseEdge() const { return withAlpha(dish::ui::Theme::pulse, 89); }
+QColor ThemeBridge::pulseFill() const { return QColor::fromRgba(dish::ui::Theme::pulseFill); }
+
+QColor ThemeBridge::pulseEdge() const {
+    if (dish::ui::contrastThemeActive()) { return QColor::fromRgba(dish::ui::Theme::outline); }
+    return withAlphaF(dish::ui::Theme::pulse, 0.35);
+}
+
+QColor ThemeBridge::dimBackground() const {
+    return QColor::fromRgba(dish::ui::Theme::dimBackground);
+}
+QColor ThemeBridge::dimText() const { return QColor::fromRgba(dish::ui::Theme::dimText); }
+QColor ThemeBridge::dimCard() const { return QColor::fromRgba(dish::ui::Theme::dimCard); }
+QColor ThemeBridge::sessionPillFill() const {
+    return QColor::fromRgba(dish::ui::Theme::sessionPillFill);
+}
+QColor ThemeBridge::sessionPillText() const {
+    return QColor::fromRgba(dish::ui::Theme::sessionPillText);
+}
+QColor ThemeBridge::micChipLive() const { return QColor::fromRgba(dish::ui::Theme::micChipLive); }
+QColor ThemeBridge::hotlight() const { return QColor::fromRgba(dish::ui::Theme::hotlight); }
+
+bool ThemeBridge::contrastThemeActive() const { return dish::ui::contrastThemeActive(); }
+
+int ThemeBridge::bandBorderWidth() const { return dish::ui::contrastThemeActive() ? 2 : 1; }
+
+QColor ThemeBridge::shadowFloatingColor() const {
+    return dish::ui::contrastThemeActive()
+               ? QColor(Qt::transparent)
+               : QColor::fromRgba(dish::ui::activeShadows().floating.color);
+}
+int ThemeBridge::shadowFloatingY() const { return dish::ui::activeShadows().floating.y; }
+int ThemeBridge::shadowFloatingBlur() const { return dish::ui::activeShadows().floating.blur; }
+
+QColor ThemeBridge::shadowOverlayColor() const {
+    return dish::ui::contrastThemeActive()
+               ? QColor(Qt::transparent)
+               : QColor::fromRgba(dish::ui::activeShadows().overlay.color);
+}
+int ThemeBridge::shadowOverlayY() const { return dish::ui::activeShadows().overlay.y; }
+int ThemeBridge::shadowOverlayBlur() const { return dish::ui::activeShadows().overlay.blur; }
 
 void ThemeBridge::refresh() { emit paletteChanged(); }
 

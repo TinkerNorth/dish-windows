@@ -11,10 +11,11 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import QtQuick.Layouts
 import "../kit" as Kit
 import Dish.Chrome
+import Dish.Kit.Face as Face
 
 Kit.Page {
     id: page
@@ -28,7 +29,8 @@ Kit.Page {
         ? qsTr("%1 · raw DirectInput remap").arg(page.slotName)
         : qsTr("Raw DirectInput remap")
 
-    readonly property int bodyWidth: 760
+    readonly property bool twoColumns:
+        page.availableWidth >= Math.round(Tokens.stackBreakpoint * Tokens.textScale)
 
     // How long an armed row waits for a deliberate input before giving up. Long
     // enough to reach across a desk, short enough that a mis-click self-heals.
@@ -260,7 +262,7 @@ Kit.Page {
                 id: armButton
 
                 Layout.fillWidth: true
-                implicitHeight: Tokens.minTouch
+                implicitHeight: Math.max(Tokens.minTouch, armButton.implicitContentHeight + Tokens.s2)
                 focusPolicy: Qt.StrongFocus
                 hoverEnabled: true
 
@@ -274,7 +276,7 @@ Kit.Page {
                            : page.beginCapture(assignRow.modelData.target,
                                                assignRow.modelData.label)
 
-                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                HoverHandler { cursorShape: Qt.ArrowCursor }
 
                 background: Item {
                     Rectangle {
@@ -283,13 +285,13 @@ Kit.Page {
                         color: armButton.hovered ? Theme.primaryHover : "transparent"
                     }
                     // visualFocus only, so a mouse press never rings.
-                    Rectangle {
+                    Face.FocusFace {
                         anchors.fill: parent
-                        visible: armButton.visualFocus
-                        radius: Tokens.radiusChip
-                        color: "transparent"
-                        border.width: 2
-                        border.color: Theme.focusRing
+                        active: armButton.visualFocus
+                        cornerRadius: Tokens.radiusChip
+                        contrastThemeActive: Theme.contrastThemeActive
+                        ringColor: Theme.focusRing
+                        innerColor: Theme.surface
                     }
                 }
 
@@ -329,7 +331,7 @@ Kit.Page {
                                                   : assignRow.modelData.value
                             color: assignRow.armed ? Theme.primary : Theme.muted
                             font.family: Tokens.monoFamily
-                            font.pixelSize: Tokens.textChip
+                            font.pixelSize: Tokens.textCaption
                         }
                     }
                 }
@@ -351,7 +353,8 @@ Kit.Page {
 
     // ---- Body ---------------------------------------------------------------
     ColumnLayout {
-        width: Math.min(page.bodyWidth, parent ? parent.width : 0)
+        width: Math.min(page.twoColumns ? Tokens.contentMaxGrid : Tokens.contentMaxReading,
+                        parent ? parent.width : Tokens.contentMaxReading)
         spacing: Tokens.s5
 
         // Not remappable: the ControllersPage entry gates on the `remappable`
@@ -412,7 +415,7 @@ Kit.Page {
                                   ? qsTr("Press the input on your controller to assign <b>%1</b>. Idle jitter is ignored — a resting pad never self-assigns.").arg(page.capturingLabel)
                                   : qsTr("Then physically press or move the input on your controller to bind it. Esc cancels.")
                             color: Theme.muted
-                            font.pixelSize: Tokens.textMeta
+                            font.pixelSize: Tokens.textDetail
                             wrapMode: Text.WordWrap
                         }
                     }
@@ -431,7 +434,7 @@ Kit.Page {
                     Layout.fillWidth: true
                     text: qsTr("No input seen — click the row to try again.")
                     color: Theme.mutedStrong
-                    font.pixelSize: Tokens.textMeta
+                    font.pixelSize: Tokens.textDetail
                     wrapMode: Text.WordWrap
                 }
             }
@@ -440,7 +443,7 @@ Kit.Page {
         GridLayout {
             visible: page.hasRemap
             Layout.fillWidth: true
-            columns: page.availableWidth < Tokens.stackBreakpoint ? 1 : 2
+            columns: page.twoColumns ? 2 : 1
             columnSpacing: Tokens.s6
             rowSpacing: Tokens.s6
 
@@ -529,7 +532,7 @@ Kit.Page {
                         Layout.fillWidth: true
                         text: qsTr("Stored for this controller model — applies on the next report, no re-attach.")
                         color: Theme.muted
-                        font.pixelSize: Tokens.textMeta
+                        font.pixelSize: Tokens.textDetail
                         wrapMode: Text.WordWrap
                     }
                     Kit.DishButton {

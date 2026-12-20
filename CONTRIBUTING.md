@@ -665,7 +665,7 @@ you are modifying `SDLGamepadBridge`, `GamepadInputProcessor`,
 
 Dish for Windows, Android, iOS, macOS and Linux all talk to the same Satellite
 server and must produce byte-identical traffic. This client and its siblings
-speak protocol 4 (and fall back to 1 against an older satellite); the
+speak protocol 5 (and fall back to 1 against an older satellite); the
 contract lives in one place, `satellite/docs/contract.md`, and
 [`docs/contract.md`](docs/contract.md) maps it onto this repository. The parts
 a change here most often touches:

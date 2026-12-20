@@ -6,6 +6,7 @@
 #include "Models/Models.h"
 #include "SatelliteClient.h"
 #include "core/reducer/ProtocolNegotiation.h"
+#include "core/reducer/SlotOccupancy.h"
 #include "core/thread/TrackedMutex.h"
 
 #include <QObject>
@@ -93,6 +94,26 @@ class WifiConnection : public QObject {
     void adoptEpoch(int epoch) { lastAppliedEpoch_ = epoch; }
     // The server computes this grant only at session PUT, never per controller.
     bool mouseControlGranted() const { return mouseControlGranted_; }
+    QString mouseControlReason() const { return mouseControlReason_; }
+    reducer::MouseControlStatus mouseControlStatus() const {
+        return reducer::classifyMouseControlStatus(mouseControlGranted_,
+                                                   mouseControlReason_.toStdString());
+    }
+    void setMouseControlGrant(bool granted, const QString& reason);
+
+    // Dynamic slot capacity reported by Satellite (up to 16) and aggregate
+    // occupancy held by other paired devices ("elsewhere", D-66).
+    int maxControllers() const { return maxControllers_; }
+    void setMaxControllers(int maxControllers);
+    int ownSlots() const { return reducer::ownSlotsCount(registeredBitmap()); }
+    int otherSlots() const { return otherSlots_; }
+    bool pointerRefused() const { return pointerRefused_; }
+    bool serverBusy() const { return serverBusy_; }
+    void setServerBusy(bool busy);
+    bool backendAvailable() const { return backendAvailable_; }
+    void setBackendAvailable(bool available);
+    std::optional<std::uint8_t> lastCloseReason() const { return lastCloseReason_; }
+    void setLastCloseReason(std::optional<std::uint8_t> reason);
 
     void updateServer(const models::DiscoveredServer& s);
     void markConnecting();
@@ -289,6 +310,13 @@ class WifiConnection : public QObject {
     std::optional<QString> boundSlotId_;
     int lastAppliedEpoch_ = -1;
     bool mouseControlGranted_ = false;
+    QString mouseControlReason_;
+    int maxControllers_ = reducer::kDefaultSatelliteMaxControllers;
+    int otherSlots_ = 0;
+    bool pointerRefused_ = false;
+    bool serverBusy_ = false;
+    bool backendAvailable_ = true;
+    std::optional<std::uint8_t> lastCloseReason_;
     // Main-thread only.
     double latencyOneWayMs_ = 0.0;
     int latencySamples_ = 0;

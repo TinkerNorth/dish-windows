@@ -15,7 +15,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls
 import QtQuick.Layouts
 import "../kit" as Kit
 import Dish.Chrome
@@ -30,12 +30,57 @@ Kit.Page {
     readonly property real triggerRange: 255
     readonly property int percentMax: 30
 
-    readonly property int bodyWidth: 640
+    readonly property int bodyWidth: Tokens.contentMaxReading
 
     function toPercent(raw, range) { return Math.round(raw / range * 100); }
     function fromPercent(pct, range) { return Math.round(pct / 100 * range); }
 
-    property var deviceModel: App.deadzoneDevices()
+    ListModel { id: deviceListModel }
+
+    function syncDevices() {
+        const next = App.deadzoneDevices();
+        const alive = {};
+        for (let i = 0; i < next.length; ++i)
+            alive[String(next[i].id || "")] = true;
+
+        for (let r = deviceListModel.count - 1; r >= 0; --r) {
+            if (!alive[deviceListModel.get(r).deviceId])
+                deviceListModel.remove(r);
+        }
+        for (let i = 0; i < next.length; ++i) {
+            const raw = next[i];
+            const row = {
+                deviceId: String(raw.id || ""),
+                name: String(raw.name || ""),
+                hasGyro: raw.hasGyro === true,
+                stickFlat: Number(raw.stickFlat || 0),
+                triggerFlat: Number(raw.triggerFlat || 0),
+                forwardMotion: raw.forwardMotion === true
+            };
+            if (i >= deviceListModel.count || deviceListModel.get(i).deviceId !== row.deviceId) {
+                let existing = -1;
+                for (let j = i + 1; j < deviceListModel.count; ++j) {
+                    if (deviceListModel.get(j).deviceId === row.deviceId) {
+                        existing = j;
+                        break;
+                    }
+                }
+                if (existing >= 0) {
+                    deviceListModel.move(existing, i, 1);
+                } else {
+                    deviceListModel.insert(i, row);
+                    continue;
+                }
+            }
+            const cur = deviceListModel.get(i);
+            for (const k in row) {
+                if (cur[k] !== row[k])
+                    deviceListModel.setProperty(i, k, row[k]);
+            }
+        }
+    }
+
+    Component.onCompleted: deadzonePage.syncDevices()
 
     // The gesture in flight. Only one slider can be dragged at a time, so one
     // pending triple is enough.
@@ -81,15 +126,16 @@ Kit.Page {
 
     Connections {
         target: App
-        function onDeadzonesChanged() { deadzonePage.deviceModel = App.deadzoneDevices(); }
+        function onDeadzonesChanged() { deadzonePage.syncDevices(); }
     }
 
     ColumnLayout {
-        width: Math.min(deadzonePage.bodyWidth, parent ? parent.width : 0)
+        id: deadzoneBody
+        width: Math.min(deadzonePage.bodyWidth, parent ? parent.width : deadzonePage.bodyWidth)
         spacing: Tokens.s6
 
         Kit.EmptyState {
-            visible: deadzonePage.deviceModel.length === 0
+            visible: deviceListModel.count === 0
             Layout.fillWidth: true
             glyph: "dish-off"
             title: qsTr("No controllers connected")
@@ -97,49 +143,62 @@ Kit.Page {
         }
 
         Repeater {
-            model: deadzonePage.deviceModel
+            model: deviceListModel
 
             delegate: Kit.Card {
                 id: deviceCard
-                required property var modelData
+                required property string deviceId
+                required property string name
+                required property bool hasGyro
+                required property int stickFlat
+                required property int triggerFlat
+                required property bool forwardMotion
 
-                readonly property string deviceId: deviceCard.modelData.id
-                readonly property bool hasGyro: deviceCard.modelData.hasGyro === true
                 readonly property int stickPct: deadzonePage.toPercent(
-                    deviceCard.modelData.stickFlat, deadzonePage.stickRange)
+                    deviceCard.stickFlat, deadzonePage.stickRange)
                 readonly property int triggerPct: deadzonePage.toPercent(
-                    deviceCard.modelData.triggerFlat, deadzonePage.triggerRange)
+                    deviceCard.triggerFlat, deadzonePage.triggerRange)
 
                 Layout.fillWidth: true
 
                 contentItem: ColumnLayout {
                     spacing: Tokens.s3
 
-                    RowLayout {
+                    GridLayout {
                         Layout.fillWidth: true
-                        spacing: Tokens.s5
+                        columns: deviceCard.availableWidth < Math.round(460 * Tokens.textScale) ? 1 : 2
+                        columnSpacing: Tokens.s5
+                        rowSpacing: Tokens.s2
 
                         Label {
                             Layout.fillWidth: true
-                            text: deviceCard.modelData.name.length > 0
-                                  ? deviceCard.modelData.name : deviceCard.deviceId
+                            Layout.minimumWidth: 0
+                            text: deviceCard.name.length > 0
+                                  ? deviceCard.name : deviceCard.deviceId
                             color: Theme.onSurface
                             font.pixelSize: Tokens.textBase
                             font.weight: Font.DemiBold
                             elide: Text.ElideRight
                         }
-                        Kit.CapabilityChip {
-                            tone: deviceCard.hasGyro ? Kit.CapabilityChip.Present
-                                                     : Kit.CapabilityChip.Absent
-                            text: deviceCard.hasGyro ? qsTr("Gyro") : qsTr("No gyro")
-                        }
-                        // The repository's own default is a zero flat on both axes.
-                        Kit.DishButton {
-                            size: Kit.DishButton.Small
-                            text: qsTr("Reset")
-                            Accessible.name: qsTr("Reset dead zones for %1")
-                                             .arg(deviceCard.modelData.name)
-                            onClicked: deadzonePage.commit(deviceCard.deviceId, 0, 0)
+
+                        Flow {
+                            Layout.fillWidth: deviceCard.availableWidth < Math.round(460 * Tokens.textScale)
+                            Layout.alignment: Qt.AlignVCenter
+                            spacing: Tokens.s4
+
+                            Kit.CapabilityChip {
+                                tone: deviceCard.hasGyro ? Kit.CapabilityChip.Present
+                                                         : Kit.CapabilityChip.Absent
+                                text: deviceCard.hasGyro ? qsTr("Gyro") : qsTr("No gyro")
+                            }
+                            // The repository's own default is a zero flat on both axes.
+                            Kit.DishButton {
+                                size: Kit.DishButton.Small
+                                text: qsTr("Reset")
+                                Accessible.name: qsTr("Reset dead zones for %1")
+                                                 .arg(deviceCard.name)
+                                onClicked: deadzonePage.commit(deviceCard.deviceId, 0, 0)
+                            }
                         }
                     }
 
@@ -147,15 +206,19 @@ Kit.Page {
                         id: tuningGrid
                         Layout.fillWidth: true
                         Layout.topMargin: Tokens.s3
-                        columns: 2
+                        readonly property bool twoColumns:
+                            deadzoneBody.width >= Math.round(600 * Math.min(Tokens.textScale, 1.5))
+                        columns: tuningGrid.twoColumns ? 2 : 1
                         columnSpacing: Tokens.s10
+                        rowSpacing: Tokens.s5
 
                         // Layouts split surplus from the PREFERRED widths, so
                         // without an equal preference the column boundary would
                         // follow the label lengths, then twitch as the live %
                         // readout changes width.
-                        readonly property int cellWidth:
-                            (deadzonePage.bodyWidth - 2 * Tokens.s7 - Tokens.s10) / 2
+                        readonly property int cellWidth: tuningGrid.twoColumns
+                            ? Math.max(180, Math.floor((deviceCard.availableWidth - tuningGrid.columnSpacing) / 2))
+                            : -1
 
                         Kit.SliderRow {
                             Layout.fillWidth: true
@@ -193,7 +256,7 @@ Kit.Page {
                         visible: deviceCard.hasGyro
                         label: qsTr("Forward motion (gyro)")
                         description: qsTr("Send gyroscope and accelerometer readings to the host.")
-                        checked: deviceCard.modelData.forwardMotion === true
+                        checked: deviceCard.forwardMotion
                         onToggled: checked => App.setMotionEnabled(deviceCard.deviceId, checked)
                     }
                     Label {
@@ -203,7 +266,7 @@ Kit.Page {
                         visible: !deviceCard.hasGyro
                         text: qsTr("Motion forwarding unavailable — this device has no gyroscope.")
                         color: Theme.mutedStrong
-                        font.pixelSize: Tokens.textMeta
+                        font.pixelSize: Tokens.textDetail
                         wrapMode: Text.WordWrap
                     }
                 }
@@ -214,7 +277,7 @@ Kit.Page {
             Layout.fillWidth: true
             text: qsTr("Overrides are stored per device and take effect immediately.")
             color: Theme.muted
-            font.pixelSize: Tokens.textMeta
+            font.pixelSize: Tokens.textDetail
             wrapMode: Text.WordWrap
         }
     }

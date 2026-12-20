@@ -195,7 +195,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "{#ImageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
+Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; AppUserModelID: "TinkerNorth.Dish"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Registry]
@@ -204,6 +204,13 @@ Root: HKA; Subkey: "{#InstallDefaultsKey}"; ValueType: string; ValueName: "Stamp
 Root: HKA; Subkey: "{#InstallDefaultsKey}"; ValueType: dword; ValueName: "UpdateCheck"; ValueData: "{code:UpdateCheckValue}"; Check: WritesUpdateCheck
 Root: HKA; Subkey: "{#InstallDefaultsKey}"; ValueType: dword; ValueName: "CrashReports"; ValueData: "{code:CrashReportsValue}"; Check: WritesCrashReports
 Root: HKA; Subkey: "{#InstallDefaultsKey}"; ValueType: dword; ValueName: "ControllerUpdates"; ValueData: "{code:ControllerUpdatesValue}"; Check: WritesControllerUpdates
+; Register the dish:// protocol handler for deep links and Jump Lists (N-12).
+Root: HKA; Subkey: "Software\Classes\dish"; ValueType: string; ValueName: ""; ValueData: "URL:Dish Protocol"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\dish"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\dish\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"",0"
+Root: HKA; Subkey: "Software\Classes\dish\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
+; Clean up opt-in "Start Dish when Windows starts" entry on uninstall without writing it on install.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "{#MyAppName}"; Flags: dontcreatekey uninsdeletevalue
 
 [Run]
 ; Interactive installs offer a launch checkbox (the old wizard's default-on
@@ -281,6 +288,11 @@ begin
   Result := CompareText(SwitchValue(Name), 'no') <> 0;
 end;
 
+function SwitchEnabledDefaultOff(const Name: String): Boolean;
+begin
+  Result := CompareText(SwitchValue(Name), 'yes') = 0;
+end;
+
 function WritesInstallDefaults: Boolean;
 begin
   Result := (not WantsOTA) and
@@ -329,7 +341,7 @@ begin
   if PrivacyChoicesOffered then
     Result := DwordText(PrivacyPage.Values[1])
   else
-    Result := DwordText(SwitchEnabled('CRASHREPORTS'));
+    Result := DwordText(SwitchEnabledDefaultOff('CRASHREPORTS'));
 end;
 
 function ControllerUpdatesValue(Param: String): String;
@@ -353,7 +365,7 @@ begin
   PrivacyPage.Add(CustomMessage('PrivacyCrashReports'));
   PrivacyPage.Add(CustomMessage('PrivacyControllerUpdates'));
   PrivacyPage.Values[0] := SwitchEnabled('UPDATECHECK');
-  PrivacyPage.Values[1] := SwitchEnabled('CRASHREPORTS');
+  PrivacyPage.Values[1] := SwitchEnabledDefaultOff('CRASHREPORTS');
   PrivacyPage.Values[2] := SwitchEnabled('CONTROLLERUPDATES');
   PrivacyChoicesOffered := True;
 end;

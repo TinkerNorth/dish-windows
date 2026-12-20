@@ -5,11 +5,13 @@
 
 #include "core/Bits.h"
 #include "PairingOutcome.h"
+#include "core/net/HostAddress.h"
 #include "core/net/IpLiterals.h"
 #include "source/http/SatelliteTlsVerifier.h"
 #include "Util/Hex.h"
 #include "core/reducer/Backoff.h"
 #include "core/reducer/CloseNotify.h"
+#include "core/reducer/ForegroundDiscovery.h"
 #include "core/reducer/HostAudioVerdict.h"
 #include "core/reducer/ProtocolNegotiation.h"
 #include "core/reducer/Reconcile.h"
@@ -24,10 +26,14 @@
 #include <QTimer>
 #include <QtGlobal>
 
+#include <algorithm>
 #include <random>
+#include <tuple>
 #include <type_traits>
+#include <unordered_set>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace dish::net {
 
@@ -40,6 +46,31 @@ ConnectionEvent makeError(const QString& msg) { return {ConnectionEventKind::Err
 
 ConnectionEvent pairingRequired(const models::DiscoveredServer& s) {
     return {ConnectionEventKind::PairingRequired, s, {}};
+}
+
+std::vector<reducer::DiscoveredHostKey>
+satelliteSnapshot(const QList<models::DiscoveredServer>& servers, const ConnectionStore* store) {
+    std::vector<reducer::DiscoveredHostKey> out;
+    out.reserve(static_cast<std::size_t>(servers.size()));
+    for (const auto& s : servers) {
+        reducer::DiscoveredHostKey k;
+        k.id = s.id().toStdString();
+        k.name = s.name.toStdString();
+        k.address = s.ip.toStdString();
+        k.port = s.udpPort;
+        k.reachable = true;
+        k.paired = store != nullptr && store->sharedKey(s.id()).has_value();
+        k.auxPort = s.httpPort;
+        k.sourceTag = static_cast<int>(s.source);
+        out.push_back(std::move(k));
+    }
+    std::sort(out.begin(), out.end(),
+              [](const reducer::DiscoveredHostKey& a, const reducer::DiscoveredHostKey& b) {
+                  return std::tie(a.id, a.address, a.port, a.name, a.paired, a.auxPort,
+                                  a.sourceTag) < std::tie(b.id, b.address, b.port, b.name, b.paired,
+                                                          b.auxPort, b.sourceTag);
+              });
+    return out;
 }
 
 // Lives here rather than in core/reducer because it is the Qt-to-pure boundary.
@@ -158,6 +189,17 @@ QString ipv6Msg(const QString& ip) {
                                      "(%1) is IPv6. Scan again to find its IPv4 address.")
         .arg(ip);
 }
+QString ipv6OnlyHostMsg(const QString& host) {
+    return WifiConnectionManager::tr(
+               "Satellite can only be reached over IPv4, and %1 only resolved to IPv6.")
+        .arg(host);
+}
+QString resolveFailedMsg(const QString& host) {
+    return WifiConnectionManager::tr("Could not find %1 on your network.").arg(host);
+}
+QString invalidCustomAddressMsg() {
+    return WifiConnectionManager::tr("Enter a valid address or hostname, such as 192.168.1.50.");
+}
 QString wireFailedMsg() {
     return WifiConnectionManager::tr(
         "The satellite accepted, but the controller link would not open. Try again.");
@@ -190,7 +232,10 @@ WifiConnectionManager::WifiConnectionManager(ConnectionStore* store, HTTPClient*
                               [this](const QString& host) { return pinGuardsAPairingAt(host); }));
 }
 
-WifiConnectionManager::~WifiConnectionManager() { stopEverySession(); }
+WifiConnectionManager::~WifiConnectionManager() {
+    cancelDiscovery();
+    stopEverySession();
+}
 
 void WifiConnectionManager::stopEverySession() {
     // This loop exists to tear down live sessions, not to announce anything —
@@ -219,13 +264,79 @@ void WifiConnectionManager::stopEverySession() {
 void WifiConnectionManager::startDiscovery() {
     if (scanning_) { return; }
     scanning_ = true;
+    ++scanGeneration_;
+    auto cancelToken = std::make_shared<std::atomic<bool>>(false);
+    activeScanCancel_ = cancelToken;
+    const std::uint64_t gen = scanGeneration_;
     emit scanningChanged();
-    effects_.scan(
-        this, [this](const QList<models::DiscoveredServer>& found) { onDiscoveryFinished(found); });
+    auto done = [this, cancelToken, gen](const QList<models::DiscoveredServer>& found) {
+        if (cancelToken->load(std::memory_order_acquire) || gen != scanGeneration_) { return; }
+        onDiscoveryFinished(found);
+    };
+    if (effects_.scanCancellable) {
+        effects_.scanCancellable(this, std::move(cancelToken), std::move(done));
+    } else if (effects_.scan) {
+        effects_.scan(this, std::move(done));
+    } else {
+        onDiscoveryFinished({});
+    }
+}
+
+void WifiConnectionManager::cancelDiscovery() {
+    if (activeScanCancel_) {
+        activeScanCancel_->store(true, std::memory_order_release);
+        activeScanCancel_.reset();
+    }
+    ++scanGeneration_;
+    if (scanning_) {
+        scanning_ = false;
+        emit scanningChanged();
+    }
+}
+
+std::optional<models::DiscoveredServer>
+WifiConnectionManager::resolveServerTarget(const QString& id) const {
+    if (id.isEmpty()) { return std::nullopt; }
+    for (const auto& s : discovered_) {
+        if (s.id() == id) { return s; }
+    }
+    if (auto* conn = connections_.value(id, nullptr)) { return conn->server(); }
+    for (const auto& r : store_->remembered()) {
+        if (r.id == id) { return r.toDiscovered(); }
+    }
+    if (lastSeenDiscovered_.contains(id)) { return lastSeenDiscovered_.value(id); }
+    return std::nullopt;
 }
 
 void WifiConnectionManager::onDiscoveryFinished(const QList<models::DiscoveredServer>& found) {
-    discovered_ = found;
+    const auto prevSnapshot = satelliteSnapshot(discovered_, store_);
+
+    std::vector<std::string> prevIds;
+    prevIds.reserve(static_cast<std::size_t>(discovered_.size()));
+    for (const auto& s : discovered_) { prevIds.push_back(s.id().toStdString()); }
+
+    std::vector<std::string> foundIds;
+    foundIds.reserve(static_cast<std::size_t>(found.size()));
+    for (const auto& s : found) {
+        const QString id = s.id();
+        foundIds.push_back(id.toStdString());
+        lastSeenDiscovered_.insert(id, s);
+    }
+
+    const auto retained = reducer::retainedIdsAfterMissGrace(prevIds, foundIds, discoveredMisses_);
+    QList<models::DiscoveredServer> nextDiscovered = found;
+    if (!retained.empty()) {
+        std::unordered_set<std::string> retainedSet(retained.begin(), retained.end());
+        for (const auto& prev : discovered_) {
+            if (retainedSet.contains(prev.id().toStdString())) { nextDiscovered.append(prev); }
+        }
+    }
+
+    const auto nextSnapshot = satelliteSnapshot(nextDiscovered, store_);
+    const bool listChanged = !reducer::hostSnapshotsEqual(prevSnapshot, nextSnapshot);
+
+    discovered_ = std::move(nextDiscovered);
+    activeScanCancel_.reset();
     scanning_ = false;
     // Persist a moved satellite's new IP BEFORE anything else, so the next
     // launch's autoReconnectAll and any in-flight backoff retry (which
@@ -233,19 +344,30 @@ void WifiConnectionManager::onDiscoveryFinished(const QList<models::DiscoveredSe
     // other path that writes a fresh IP is a successful session PUT, which
     // cannot happen while the IP is wrong: that is the "must rescan, then
     // reconnect" trap.
-    store_->refreshFromDiscovery(discovered_);
-    // The same relearn for the in-memory connection.
-    for (const auto& server : discovered_) {
-        if (auto* conn = connections_.value(server.id(), nullptr)) {
-            if (conn->state() == SessionState::Idle || conn->state() == SessionState::Stale) {
-                conn->updateServer(server);
+    if (!found.isEmpty() && listChanged) { store_->refreshFromDiscovery(found); }
+    // The same relearn for the in-memory connection, and reconnect discovered
+    // remembered satellites that are not yet live (without hammering offline
+    // hosts that did not answer on this foreground sweep).
+    for (const auto& server : found) {
+        const QString id = server.id();
+        auto* conn = connections_.value(id, nullptr);
+        bool endpointChanged = false;
+        if (conn != nullptr &&
+            (conn->state() == SessionState::Idle || conn->state() == SessionState::Stale)) {
+            const auto prevServer = conn->server();
+            endpointChanged = prevServer.ip != server.ip ||
+                              prevServer.httpPort != server.httpPort ||
+                              prevServer.udpPort != server.udpPort;
+            conn->updateServer(server);
+        }
+        if (store_->sharedKey(id).has_value()) {
+            if (conn == nullptr || conn->state() == SessionState::Idle ||
+                (conn->state() == SessionState::Stale && endpointChanged)) {
+                connectTo(server, ConnectIntent::AutoReconnect);
             }
         }
     }
-    // So a moved box reconnects on its own once the scan finds it, with no
-    // manual Connect.
-    autoReconnectAll();
-    emit discoveredChanged();
+    if (listChanged) { emit discoveredChanged(); }
     emit scanningChanged();
     // No "found nothing" event is emitted: an empty discovered_ with
     // scanning_ false IS that state, and the page binds it directly.
@@ -300,13 +422,189 @@ bool WifiConnectionManager::refusesHost(const models::DiscoveredServer& server,
     case SatelliteHostVerdict::Reachable:
         return false;
     case SatelliteHostVerdict::NotLocal:
-        emitErrorIfUserInitiated(intent, nonLocalMsg(server.ip));
+        emitErrorIfUserInitiated(intent, nonLocalMsg(server.ip), server.id());
         return true;
     case SatelliteHostVerdict::NotIpv4:
-        emitErrorIfUserInitiated(intent, ipv6Msg(server.ip));
+        emitErrorIfUserInitiated(intent, ipv6Msg(server.ip), server.id());
         return true;
     }
     return true;
+}
+
+void WifiConnectionManager::cancelCustomConnect() {
+    ++customProbeGen_;
+    if (pendingCustomProbe_.has_value()) {
+        const auto probe = std::move(*pendingCustomProbe_);
+        pendingCustomProbe_.reset();
+        const QString id = probe.server.id();
+        if (!probe.wasAlreadyKnown && !store_->sharedKey(id).has_value()) {
+            dropTemporaryCustomConnection(id);
+        }
+    }
+}
+
+void WifiConnectionManager::dropTemporaryCustomConnection(const QString& id) {
+    cancelPendingRetries(id);
+    if (auto* taken = connections_.take(id)) {
+        taken->markDisconnected();
+        taken->deleteLater();
+        emit poolChanged();
+    }
+}
+
+bool WifiConnectionManager::settleCustomSuccess(const QString& id, bool needsPairing) {
+    if (!pendingCustomProbe_.has_value() || pendingCustomProbe_->server.id() != id) {
+        return false;
+    }
+    const auto probe = std::move(*pendingCustomProbe_);
+    pendingCustomProbe_.reset();
+    const QString label = probe.server.name.isEmpty() ? probe.server.ip : probe.server.name;
+    if (probe.callback) { probe.callback({true, needsPairing, id, label, {}}); }
+    return true;
+}
+
+bool WifiConnectionManager::consumeCustomError(const QString& id, const QString& message) {
+    if (id.isEmpty() || !pendingCustomProbe_.has_value() ||
+        pendingCustomProbe_->server.id() != id) {
+        return false;
+    }
+    const auto probe = std::move(*pendingCustomProbe_);
+    pendingCustomProbe_.reset();
+    if (!probe.wasAlreadyKnown && !store_->sharedKey(id).has_value()) {
+        dropTemporaryCustomConnection(id);
+    }
+    const QString label = probe.server.name.isEmpty() ? probe.server.ip : probe.server.name;
+    if (probe.callback) { probe.callback({false, false, id, label, message}); }
+    return true;
+}
+
+void WifiConnectionManager::probeCustomResolvedSatellite(std::uint64_t gen,
+                                                         const QString& resolvedIp,
+                                                         const QString& displayHost, int port,
+                                                         const QString& trimmedName,
+                                                         CustomConnectCb cb) {
+    if (gen != customProbeGen_) { return; }
+
+    models::DiscoveredServer server;
+    bool matchedExisting = false;
+    for (const auto& s : discovered_) {
+        if (s.ip == resolvedIp && s.httpPort == port) {
+            server = s;
+            matchedExisting = true;
+            break;
+        }
+    }
+    if (!matchedExisting) {
+        for (const auto& r : store_->remembered()) {
+            if (r.ip == resolvedIp && r.httpPort == port) {
+                server = r.toDiscovered();
+                matchedExisting = true;
+                break;
+            }
+        }
+    }
+    if (!matchedExisting) {
+        server.ip = resolvedIp;
+        server.udpPort = models::kDefaultUdpPort;
+        server.httpPort = port;
+        server.pairPort = port;
+    }
+    if (!trimmedName.isEmpty()) {
+        server.name = trimmedName;
+    } else if (server.name.isEmpty()) {
+        server.name = displayHost;
+    }
+
+    const QString id = server.id();
+    const auto verdict = classifySatelliteHost(server.ip.toStdString());
+    if (verdict != SatelliteHostVerdict::Reachable) {
+        if (cb) {
+            const QString msg = (verdict == SatelliteHostVerdict::NotIpv4)
+                                    ? ipv6Msg(displayHost)
+                                    : nonLocalMsg(displayHost);
+            cb({false, false, id, server.name, msg});
+        }
+        return;
+    }
+
+    bool alreadyRemembered = false;
+    for (const auto& r : store_->remembered()) {
+        if (r.id == id) {
+            alreadyRemembered = true;
+            break;
+        }
+    }
+    const bool wasKnown = connections_.contains(id) || alreadyRemembered;
+
+    auto* existing = connections_.value(id, nullptr);
+    if (existing != nullptr && existing->state() == SessionState::Live) {
+        existing->updateServer(server);
+        const QString label = server.name.isEmpty() ? server.ip : server.name;
+        if (cb) { cb({true, false, id, label, {}}); }
+        return;
+    }
+
+    pendingCustomProbe_ = PendingCustomProbe{gen, server, wasKnown, std::move(cb)};
+    connectTo(server, ConnectIntent::UserInitiated);
+}
+
+void WifiConnectionManager::connectCustomAddress(const QString& address, const QString& name,
+                                                 CustomConnectCb cb) {
+    cancelCustomConnect();
+    const std::uint64_t gen = customProbeGen_;
+    const auto parsed = parseHostPort(address.toStdString(), models::kDefaultHttpPort);
+    if (!parsed.has_value()) {
+        if (cb) { cb({false, false, {}, {}, invalidCustomAddressMsg()}); }
+        return;
+    }
+
+    const QString hostQ = QString::fromStdString(parsed->host);
+    const QString trimmedName = name.trimmed();
+    if (isIpLiteral(parsed->host)) {
+        switch (classifySatelliteHost(parsed->host)) {
+        case SatelliteHostVerdict::Reachable:
+            probeCustomResolvedSatellite(gen, hostQ, hostQ, parsed->port, trimmedName,
+                                         std::move(cb));
+            return;
+        case SatelliteHostVerdict::NotLocal:
+            if (cb) { cb({false, false, {}, {}, nonLocalMsg(hostQ)}); }
+            return;
+        case SatelliteHostVerdict::NotIpv4:
+            if (cb) { cb({false, false, {}, {}, ipv6Msg(hostQ)}); }
+            return;
+        }
+        return;
+    }
+
+    auto onResolved = [this, gen, hostQ, port = parsed->port, trimmedName,
+                       callback = std::move(cb)](const QStringList& addresses) mutable {
+        if (gen != customProbeGen_) { return; }
+        std::vector<std::string> candidates;
+        candidates.reserve(static_cast<std::size_t>(addresses.size()));
+        for (const QString& addr : addresses) { candidates.push_back(addr.toStdString()); }
+        const auto choice = pickPrivateIpv4ForSatellite(candidates);
+        switch (choice.kind) {
+        case ResolvedSatelliteHostKind::ValidPrivateIpv4:
+            probeCustomResolvedSatellite(gen, QString::fromStdString(choice.ipv4), hostQ, port,
+                                         trimmedName, std::move(callback));
+            return;
+        case ResolvedSatelliteHostKind::PublicOnly:
+            if (callback) { callback({false, false, {}, {}, nonLocalMsg(hostQ)}); }
+            return;
+        case ResolvedSatelliteHostKind::Ipv6Only:
+            if (callback) { callback({false, false, {}, {}, ipv6OnlyHostMsg(hostQ)}); }
+            return;
+        case ResolvedSatelliteHostKind::Unresolved:
+            if (callback) { callback({false, false, {}, {}, resolveFailedMsg(hostQ)}); }
+            return;
+        }
+    };
+
+    if (effects_.resolveHost) {
+        effects_.resolveHost(hostQ, this, std::move(onResolved));
+    } else {
+        onResolved({});
+    }
 }
 
 bool WifiConnectionManager::pinGuardsAPairingAt(const QString& host) const {
@@ -369,11 +667,11 @@ void WifiConnectionManager::sendPinPair(WifiConnection* conn,
                                         const QString& pin) {
     pairingInFlight_.insert(conn->id());
     emit pairingInFlightChanged();
-    http_->pair(server.ip, server.pairPort, deviceId_, deviceName_, pin, QString(),
-                conn->offeredProtocolVersion(),
-                [this, id = conn->id(), sentOn = QPointer<WifiConnection>(conn), server,
-                 pin](const models::PairResponse& response, bool pinMismatch) {
-                    onPinPairReply(id, sentOn, server, pin,
+    const int offered = conn->offeredProtocolVersion();
+    http_->pair(server.ip, server.pairPort, deviceId_, deviceName_, pin, QString(), offered,
+                [this, id = conn->id(), sentOn = QPointer<WifiConnection>(conn), server, pin,
+                 offered](const models::PairResponse& response, bool pinMismatch) {
+                    onPinPairReply(id, sentOn, server, pin, offered,
                                    PairingOutcome::classify(response, pinMismatch));
                 });
 }
@@ -382,7 +680,8 @@ void WifiConnectionManager::sendPinPair(WifiConnection* conn,
 void WifiConnectionManager::onPinPairReply(const QString& id,
                                            const QPointer<WifiConnection>& sentOn,
                                            const models::DiscoveredServer& server,
-                                           const QString& pin, const PairingOutcome::Arm& outcome) {
+                                           const QString& pin, int offered,
+                                           const PairingOutcome::Arm& outcome) {
     endPairingRequest(id, sentOn);
     // Forgotten while the POST was out, or forgotten and paired afresh: keeping the key would pair
     // a satellite the user removed, or key a newer attempt with an older answer.
@@ -402,7 +701,7 @@ void WifiConnectionManager::onPinPairReply(const QString& id,
                 emit connectionEvent(makeError(identityChangedMsg()));
             } else if constexpr (std::is_same_v<T, PairingOutcome::VersionMismatch>) {
                 // Refused before the satellite reads the PIN, so the same PIN is still good.
-                if (lowerOfferOrFail(conn, ConnectIntent::UserInitiated, arm.supported,
+                if (lowerOfferOrFail(conn, ConnectIntent::UserInitiated, offered, arm.supported,
                                      arm.supportedMin)) {
                     sendPinPair(conn, server, pin);
                 } else {
@@ -493,7 +792,7 @@ void WifiConnectionManager::adoptReverseGrant(const models::DiscoveredServer& se
     openSession(conn, server, ConnectIntent::UserInitiated);
 }
 
-void WifiConnectionManager::applyReverseOutcome(const models::DiscoveredServer& server,
+void WifiConnectionManager::applyReverseOutcome(const models::DiscoveredServer& server, int offered,
                                                 const models::PairResponse& pair,
                                                 bool pinMismatch) {
     std::visit(
@@ -507,7 +806,7 @@ void WifiConnectionManager::applyReverseOutcome(const models::DiscoveredServer& 
             } else if constexpr (std::is_same_v<T, PairingOutcome::VersionMismatch>) {
                 // Refused before the satellite reads the PIN, so the code on screen stays.
                 auto* conn = ensureConnection(server);
-                if (lowerOfferOrFail(conn, ConnectIntent::UserInitiated, arm.supported,
+                if (lowerOfferOrFail(conn, ConnectIntent::UserInitiated, offered, arm.supported,
                                      arm.supportedMin)) {
                     sendReversePair(conn, server, reversePin_);
                 } else {
@@ -532,11 +831,11 @@ void WifiConnectionManager::applyReverseOutcome(const models::DiscoveredServer& 
 void WifiConnectionManager::onReversePairReply(const QString& id,
                                                const QPointer<WifiConnection>& sentOn,
                                                const models::DiscoveredServer& server,
-                                               const QString& pin, const models::PairResponse& pair,
-                                               bool pinMismatch) {
+                                               const QString& pin, int offered,
+                                               const models::PairResponse& pair, bool pinMismatch) {
     endPairingRequest(id, sentOn);
     if (!reverseAttemptIsCurrent(server, pin)) { return; }
-    applyReverseOutcome(server, pair, pinMismatch);
+    applyReverseOutcome(server, offered, pair, pinMismatch);
 }
 
 void WifiConnectionManager::requestReversePairing(const models::DiscoveredServer& server) {
@@ -558,12 +857,12 @@ void WifiConnectionManager::sendReversePair(WifiConnection* conn,
     // The happy-path reply is {ok:false, pending:true}, which then gets polled.
     pairingInFlight_.insert(conn->id());
     emit pairingInFlightChanged();
+    const int offered = conn->offeredProtocolVersion();
     // Empty operator pin, displayed pin as clientPin: that is what selects Path B server-side.
-    http_->pair(server.ip, server.pairPort, deviceId_, deviceName_, QString(), pin,
-                conn->offeredProtocolVersion(),
-                [this, id = conn->id(), sentOn = QPointer<WifiConnection>(conn), server,
-                 pin](const models::PairResponse& response, bool pinMismatch) {
-                    onReversePairReply(id, sentOn, server, pin, response, pinMismatch);
+    http_->pair(server.ip, server.pairPort, deviceId_, deviceName_, QString(), pin, offered,
+                [this, id = conn->id(), sentOn = QPointer<WifiConnection>(conn), server, pin,
+                 offered](const models::PairResponse& response, bool pinMismatch) {
+                    onReversePairReply(id, sentOn, server, pin, offered, response, pinMismatch);
                 });
 }
 
@@ -673,11 +972,11 @@ void WifiConnectionManager::pairAndConnect(WifiConnection* conn,
                                            ConnectIntent intent) {
     pairingInFlight_.insert(conn->id());
     emit pairingInFlightChanged();
-    http_->pair(server.ip, server.pairPort, deviceId_, deviceName_, QString(), QString(),
-                conn->offeredProtocolVersion(),
-                [this, id = conn->id(), sentOn = QPointer<WifiConnection>(conn), server,
-                 intent](const models::PairResponse& response, bool pinMismatch) {
-                    onConnectPairReply(id, sentOn, server, intent,
+    const int offered = conn->offeredProtocolVersion();
+    http_->pair(server.ip, server.pairPort, deviceId_, deviceName_, QString(), QString(), offered,
+                [this, id = conn->id(), sentOn = QPointer<WifiConnection>(conn), server, intent,
+                 offered](const models::PairResponse& response, bool pinMismatch) {
+                    onConnectPairReply(id, sentOn, server, intent, offered,
                                        PairingOutcome::classify(response, pinMismatch));
                 });
 }
@@ -686,7 +985,7 @@ void WifiConnectionManager::pairAndConnect(WifiConnection* conn,
 void WifiConnectionManager::onConnectPairReply(const QString& id,
                                                const QPointer<WifiConnection>& sentOn,
                                                const models::DiscoveredServer& server,
-                                               ConnectIntent intent,
+                                               ConnectIntent intent, int offered,
                                                const PairingOutcome::Arm& outcome) {
     endPairingRequest(id, sentOn);
     auto* conn = replyTarget(id, sentOn);
@@ -703,23 +1002,28 @@ void WifiConnectionManager::onConnectPairReply(const QString& id,
                 // park in Stale so the next user tap gets the dialog.
                 if (intent == ConnectIntent::UserInitiated) {
                     conn->markDisconnected();
+                    settleCustomSuccess(id, /*needsPairing=*/true);
                     emit connectionEvent(pairingRequired(server));
                 } else {
                     conn->markStale();
+                    if (settleCustomSuccess(id, /*needsPairing=*/true)) {
+                        emit connectionEvent(pairingRequired(server));
+                    }
                 }
             } else if constexpr (std::is_same_v<T, PairingOutcome::VersionMismatch>) {
-                if (lowerOfferOrFail(conn, intent, arm.supported, arm.supportedMin)) {
+                if (lowerOfferOrFail(conn, intent, offered, arm.supported, arm.supportedMin)) {
                     pairAndConnect(conn, server, intent);
                 }
             } else if constexpr (std::is_same_v<T, PairingOutcome::IdentityChanged>) {
                 conn->markDisconnected();
-                emitErrorIfUserInitiated(intent, identityChangedMsg());
+                emitErrorIfUserInitiated(intent, identityChangedMsg(), id);
             } else {
                 if (intent == ConnectIntent::UserInitiated) {
                     conn->markDisconnected();
-                    emit connectionEvent(makeError(unreachableMsg()));
+                    emitErrorIfUserInitiated(intent, unreachableMsg(), id);
                 } else {
                     conn->markStale();
+                    consumeCustomError(id, unreachableMsg());
                 }
             }
         },
@@ -741,19 +1045,22 @@ void WifiConnectionManager::openSession(WifiConnection* conn,
     // std::function, and that copy can throw out of the closure's move ctor.
     auto sentDescriptors = descriptorsToDesired(descriptors);
 
-    http_->putSession(
-        server.ip, server.httpPort, deviceId_, deviceName_, creds->proof, descriptors,
-        conn->wantsMouseControl(), conn->offeredProtocolVersion(),
-        [this, id, sentOn = QPointer<WifiConnection>(conn), server, intent, sent = *creds,
-         sentDescriptors](const models::SessionResponse& resp, bool pinMismatch) {
-            onSessionReply(id, sentOn, server, intent, sent, sentDescriptors, resp, pinMismatch);
-        });
+    const int offered = conn->offeredProtocolVersion();
+    http_->putSession(server.ip, server.httpPort, deviceId_, deviceName_, creds->proof, descriptors,
+                      conn->wantsMouseControl(), offered,
+                      [this, id, sentOn = QPointer<WifiConnection>(conn), server, intent, offered,
+                       sent = *creds,
+                       sentDescriptors](const models::SessionResponse& resp, bool pinMismatch) {
+                          onSessionReply(id, sentOn, server, intent, offered, sent, sentDescriptors,
+                                         resp, pinMismatch);
+                      });
 }
 
 void WifiConnectionManager::onSessionReply(const QString& id,
                                            const QPointer<WifiConnection>& sentOn,
                                            const models::DiscoveredServer& server,
-                                           ConnectIntent intent, const Credentials& sent,
+                                           ConnectIntent intent, int offered,
+                                           const Credentials& sent,
                                            const std::vector<reducer::DesiredSlot>& sentDescriptors,
                                            const models::SessionResponse& resp, bool pinMismatch) {
     // Forgotten while the PUT was out, or forgotten and paired afresh: a session started now would
@@ -767,7 +1074,7 @@ void WifiConnectionManager::onSessionReply(const QString& id,
     const auto verdict = reducer::classifyRest(restReplyOf(resp, pinMismatch));
     if (verdict != reducer::RestVerdict::Ok || !resp.connectionId || !resp.token ||
         !resp.sessionSalt) {
-        onSessionRefused(conn, server, intent, verdict, resp);
+        onSessionRefused(conn, server, intent, offered, verdict, resp);
         return;
     }
     const auto material = sessionMaterialFrom(resp, sent.pairingKey);
@@ -787,14 +1094,15 @@ void WifiConnectionManager::onSessionReply(const QString& id,
 // Each refusal has its own way out. An Ok arrives here only when it is missing part of the session.
 void WifiConnectionManager::onSessionRefused(WifiConnection* conn,
                                              const models::DiscoveredServer& server,
-                                             ConnectIntent intent, reducer::RestVerdict verdict,
+                                             ConnectIntent intent, int offered,
+                                             reducer::RestVerdict verdict,
                                              const models::SessionResponse& resp) {
     switch (verdict) {
     case reducer::RestVerdict::Unauthorized:
         onTerminalAuthFailure(conn, conn->id(), intent);
         return;
     case reducer::RestVerdict::VersionMismatch:
-        onVersionRejected(conn, server, intent, resp);
+        onVersionRejected(conn, server, intent, offered, resp);
         return;
     case reducer::RestVerdict::IdentityChanged:
         // The pin still guards the OLD cert, so no retry can succeed: it
@@ -802,18 +1110,33 @@ void WifiConnectionManager::onSessionRefused(WifiConnection* conn,
         // backoff curve as if the box were merely offline.
         conn->markDisconnected();
         resetRetry(conn->id());
-        emitErrorIfUserInitiated(intent, identityChangedMsg());
+        emitErrorIfUserInitiated(intent, identityChangedMsg(), conn->id());
         return;
-    case reducer::RestVerdict::Ok:
     case reducer::RestVerdict::ShuttingDown:
-    case reducer::RestVerdict::Unreachable:
-    case reducer::RestVerdict::ServerError:
-        // Unreachable, 503 or malformed: park and back off.
+        conn->setServerBusy(true);
         if (intent == ConnectIntent::UserInitiated) {
             conn->markDisconnected();
-            emit connectionEvent(makeError(unreachableMsgFor(resp.failure)));
+            emitErrorIfUserInitiated(
+                intent, WifiConnectionManager::tr("PC is busy. Try again in a moment."),
+                conn->id());
         } else {
             conn->markStale();
+            consumeCustomError(conn->id(),
+                               WifiConnectionManager::tr("PC is busy. Try again in a moment."));
+        }
+        scheduleRetry(server, intent, resp.failure);
+        return;
+    case reducer::RestVerdict::Ok:
+    case reducer::RestVerdict::Unreachable:
+    case reducer::RestVerdict::ServerError:
+        conn->setServerBusy(false);
+        // Unreachable or malformed: park and back off.
+        if (intent == ConnectIntent::UserInitiated) {
+            conn->markDisconnected();
+            emitErrorIfUserInitiated(intent, unreachableMsgFor(resp.failure), conn->id());
+        } else {
+            conn->markStale();
+            consumeCustomError(conn->id(), unreachableMsgFor(resp.failure));
         }
         scheduleRetry(server, intent, resp.failure);
         return;
@@ -833,6 +1156,9 @@ void WifiConnectionManager::startSession(WifiConnection* conn,
     const auto negotiated = reducer::settleAccepted(resp.protocolVersion);
     conn->setSettledProtocolVersion(negotiated.settledVersion, negotiated.satelliteBehind);
     conn->setProtocolCompat(reducer::compatForOutcome(negotiated));
+    conn->setMaxControllers(resp.maxControllers);
+    conn->setMouseControlGrant(resp.mouseControl.granted,
+                               resp.mouseControl.reason.value_or(QString()));
     client->setConnectionParams(material.token, material.sessionKey, negotiated.settledVersion);
     store_->remember(server);
     resetRetry(id);
@@ -858,6 +1184,7 @@ void WifiConnectionManager::startSession(WifiConnection* conn,
         });
     conn->applyResults(resp.controllers);
     probeHostAudio(id, server);
+    settleCustomSuccess(id, /*needsPairing=*/false);
 }
 
 // The reply applied what was SENT, so a slot the user changed during the round trip is removed or
@@ -876,30 +1203,37 @@ void WifiConnectionManager::convergeLateSlots(WifiConnection* conn,
 
 void WifiConnectionManager::onVersionRejected(WifiConnection* conn,
                                               const models::DiscoveredServer& server,
-                                              ConnectIntent intent,
+                                              ConnectIntent intent, int offered,
                                               const models::SessionResponse& resp) {
-    if (lowerOfferOrFail(conn, intent, resp.supportedProtocol, resp.supportedProtocolMin)) {
+    if (lowerOfferOrFail(conn, intent, offered, resp.supportedProtocol,
+                         resp.supportedProtocolMin)) {
         openSession(conn, server, intent);
     }
 }
 
 bool WifiConnectionManager::lowerOfferOrFail(WifiConnection* conn, ConnectIntent intent,
-                                             int supported, int supportedMin) {
+                                             int offered, int supported, int supportedMin) {
     const auto negotiated = reducer::settleRejected(supported, supportedMin);
     const bool rangesOverlap = negotiated.verdict == reducer::ProtocolVerdict::RetryLower;
-    // Strictly lower, so a satellite that rejects its own ceiling ends the attempt, not loops.
-    const bool offersSomethingNew = negotiated.settledVersion < conn->offeredProtocolVersion();
+    // Compare against the version THIS request actually offered, not the live connection's
+    // current offer: if concurrent Path A + Path B requests both went out at v5 and one 409
+    // already lowered conn->offeredProtocolVersion() to v4, the sibling 409 still offered v5
+    // and must retry at v4 instead of falsely failing with versionMismatch.
+    const bool offersSomethingNew = negotiated.settledVersion < offered;
     if (rangesOverlap && offersSomethingNew) {
         // Re-offered at once, for every intent, as dish-android does: the answer is already
-        // known, so a backoff would only delay it. The lowered offer sticks to this connection.
-        conn->setOfferedProtocolVersion(negotiated.settledVersion);
+        // known, so a backoff would only delay it. The lowered offer sticks to this connection
+        // monotonically (never raised back up by an older reply).
+        if (negotiated.settledVersion < conn->offeredProtocolVersion()) {
+            conn->setOfferedProtocolVersion(negotiated.settledVersion);
+        }
         return true;
     }
     // The row keeps saying which end must update after the attempt is torn down; an unreadable
     // 409 leaves the chip alone.
     conn->setProtocolCompat(reducer::compatForOutcome(negotiated));
     conn->markDisconnected();
-    emitErrorIfUserInitiated(intent, versionMsgFor(negotiated.verdict));
+    emitErrorIfUserInitiated(intent, versionMsgFor(negotiated.verdict), conn->id());
     return false;
 }
 
@@ -938,6 +1272,9 @@ void WifiConnectionManager::reconcile(WifiConnection* conn,
                               c->matchesAppliedView(view)) {
                               // Benign drift, e.g. our own standalone PUT raced an ack.
                               c->adoptEpoch(view.epoch);
+                              c->setMaxControllers(view.maxControllers);
+                              c->setMouseControlGrant(view.mouseControl.granted,
+                                                      view.mouseControl.reason.value_or(QString()));
                               return;
                           }
                           // Tear the UDP tuple down first, since the converging PUT
@@ -1038,6 +1375,8 @@ void WifiConnectionManager::probeHostAudio(const QString& id,
             if (c == nullptr || c->state() != SessionState::Live) { return; }
             if (!caps.reachable || caps.httpStatus < 200 || caps.httpStatus > 299) { return; }
             c->setLastCapabilities(caps);
+            c->setMaxControllers(caps.maxControllers);
+            c->setBackendAvailable(caps.backendAvailable);
             const auto verdict = reducer::resolveHostControllerAudio(caps);
             c->setHostControllerAudio(verdict.mic, verdict.speaker, verdict.hapticAudio);
         });
@@ -1112,6 +1451,7 @@ void WifiConnectionManager::handleServerClose(WifiConnection* conn,
                                               const models::DiscoveredServer& server,
                                               std::uint8_t reason) {
     const QString id = conn->id();
+    conn->setLastCloseReason(reason);
     switch (reducer::closeActionForReason(reason)) {
     case reducer::CloseAction::DropKeyRePair:
         // unpaired: trust revoked.
@@ -1206,11 +1546,14 @@ void WifiConnectionManager::onTerminalAuthFailure(WifiConnection* conn, const QS
     conn->markStale();
     store_->forgetKey(id);
     resetRetry(id);
-    emitErrorIfUserInitiated(intent, rePairMsg());
+    emitErrorIfUserInitiated(intent, rePairMsg(), id);
 }
 
-void WifiConnectionManager::emitErrorIfUserInitiated(ConnectIntent intent, const QString& message) {
-    if (intent == ConnectIntent::UserInitiated) { emit connectionEvent(makeError(message)); }
+void WifiConnectionManager::emitErrorIfUserInitiated(ConnectIntent intent, const QString& message,
+                                                     const QString& serverId) {
+    if (consumeCustomError(serverId, message)) { return; }
+    if (intent != ConnectIntent::UserInitiated) { return; }
+    emit connectionEvent(makeError(message));
 }
 
 void WifiConnectionManager::markStale(const QString& id) {
@@ -1253,13 +1596,18 @@ void WifiConnectionManager::releaseUnusableGrant(WifiConnection* conn,
                                                  ConnectIntent intent) {
     conn->markDisconnected();
     releaseSession(server, connectionId, proof);
-    emitErrorIfUserInitiated(intent, wireFailedMsg());
+    emitErrorIfUserInitiated(intent, wireFailedMsg(), conn->id());
 }
 
 void WifiConnectionManager::forget(const QString& id) {
     // An approval request still aimed at this satellite would re-create it, keyed, when it lands.
     const bool anApprovalRequestAimsAtIt = reverseServer_.id() == id;
     if (anApprovalRequestAimsAtIt) { cancelReversePairing(); }
+    if (pendingCustomProbe_.has_value() && pendingCustomProbe_->server.id() == id) {
+        cancelCustomConnect();
+    }
+    discoveredMisses_.erase(id.toStdString());
+    lastSeenDiscovered_.remove(id);
     auto* conn = connections_.value(id, nullptr);
     // Self-unpair BEFORE dropping the key, since the proof needs it. Otherwise a
     // forgotten dish leaves a paired ghost row on the satellite.

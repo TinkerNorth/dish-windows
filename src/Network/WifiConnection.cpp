@@ -49,7 +49,41 @@ void WifiConnection::updateServer(const models::DiscoveredServer& s) {
 
 void WifiConnection::markConnecting() {
     if (state_ == SessionState::Live) { return; }
+    serverBusy_ = false;
+    lastCloseReason_.reset();
     state_ = SessionState::Linking;
+    emit changed();
+}
+
+void WifiConnection::setMouseControlGrant(bool granted, const QString& reason) {
+    if (mouseControlGranted_ == granted && mouseControlReason_ == reason) { return; }
+    mouseControlGranted_ = granted;
+    mouseControlReason_ = reason;
+    emit changed();
+}
+
+void WifiConnection::setMaxControllers(int maxControllers) {
+    const int clamped = reducer::clampSatelliteSlotCapacity(maxControllers);
+    if (maxControllers_ == clamped) { return; }
+    maxControllers_ = clamped;
+    emit changed();
+}
+
+void WifiConnection::setServerBusy(bool busy) {
+    if (serverBusy_ == busy) { return; }
+    serverBusy_ = busy;
+    emit changed();
+}
+
+void WifiConnection::setBackendAvailable(bool available) {
+    if (backendAvailable_ == available) { return; }
+    backendAvailable_ = available;
+    emit changed();
+}
+
+void WifiConnection::setLastCloseReason(std::optional<std::uint8_t> reason) {
+    if (lastCloseReason_ == reason) { return; }
+    lastCloseReason_ = reason;
     emit changed();
 }
 
@@ -102,6 +136,9 @@ void WifiConnection::teardownClient() {
     connectionId_.reset();
     lastAppliedEpoch_ = -1;
     mouseControlGranted_ = false;
+    mouseControlReason_.clear();
+    otherSlots_ = 0;
+    pointerRefused_ = false;
     // Session-scoped, so a reconnect must not show the old figure. Every teardown
     // path emits changed() right after, so no telemetryChanged is needed.
     latencyOneWayMs_ = 0.0;
@@ -124,6 +161,8 @@ void WifiConnection::markConnected(const std::shared_ptr<SatelliteClient>& clien
     connectionId_ = connectionId;
     lastAppliedEpoch_ = epoch;
     mouseControlGranted_ = mouseControlGranted;
+    serverBusy_ = false;
+    lastCloseReason_.reset();
     state_ = SessionState::Live;
     onDead_ = std::move(onDead);
     onClose_ = std::move(onClose);
@@ -210,6 +249,22 @@ void WifiConnection::onAliveTick() {
     if (!c) { return; }
 
     publishLatency(*c);
+    const std::int32_t bitmap = c->serverBitmap();
+    const std::int8_t activeCount = c->activeControllerCount();
+    const int nextOther = (bitmap >= 0 && activeCount >= 0)
+                              ? reducer::otherSlotsCount(static_cast<int>(activeCount),
+                                                         static_cast<std::uint16_t>(bitmap))
+                              : 0;
+    const bool nextRefused = c->pointerRefused();
+    const std::int8_t nextBackend = c->backendAvailable();
+    const bool nextBackendOk = nextBackend < 0 ? backendAvailable_ : (nextBackend != 0);
+    if (nextOther != otherSlots_ || nextRefused != pointerRefused_ ||
+        nextBackendOk != backendAvailable_) {
+        otherSlots_ = nextOther;
+        pointerRefused_ = nextRefused;
+        backendAvailable_ = nextBackendOk;
+        emit telemetryChanged();
+    }
     if (reportedGone(*c)) { return; }
     applySteadyState(*c);
     // A nudge only: the manager does the GET-then-rePUT solely when epoch or bitmap actually
