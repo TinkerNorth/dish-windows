@@ -131,6 +131,37 @@ TEST_CASE("pickPrivateIpv4ForSatellite validates resolved addresses post-lookup"
     CHECK(empty.kind == ResolvedSatelliteHostKind::Unresolved);
 }
 
+TEST_CASE("octal-ambiguous IPv4 leading zeros are rejected everywhere", "[iplit][security]") {
+    using dish::net::classifySatelliteHost;
+    using dish::net::isIpLiteral;
+    using dish::net::pickPrivateIpv4ForSatellite;
+    using dish::net::ResolvedSatelliteHostKind;
+    using dish::net::SatelliteHostVerdict;
+
+    // Leading-zero octets like 010.8.8.8 would parse as decimal 10.8.8.8 in a naive
+    // parser while QUrl/WHATWG/WinSock inet_aton treat 010 as octal 8.8.8.8 (public).
+    for (const char* const bad :
+         {"010.8.8.8", "100.064.0.1", "0127.0.0.1", "127.0.0.01", "00.0.0.0", "192.168.01.1"}) {
+        CHECK_FALSE(isPrivateHostLiteral(bad));
+        CHECK_FALSE(isIpLiteral(bad));
+        CHECK(classifySatelliteHost(bad) == SatelliteHostVerdict::NotLocal);
+    }
+
+    const auto picked = pickPrivateIpv4ForSatellite({"010.8.8.8", "100.064.0.1", "0127.0.0.1"});
+    CHECK(picked.kind == ResolvedSatelliteHostKind::Unresolved);
+    CHECK(picked.ipv4.empty());
+
+    const auto pickedFallback = pickPrivateIpv4ForSatellite({"010.8.8.8", "10.0.0.5"});
+    CHECK(pickedFallback.kind == ResolvedSatelliteHostKind::ValidPrivateIpv4);
+    CHECK(pickedFallback.ipv4 == "10.0.0.5");
+
+    // Single-digit zero octets remain valid.
+    CHECK(isPrivateHostLiteral("10.0.0.5"));
+    CHECK(isPrivateHostLiteral("100.64.0.0"));
+    CHECK(isPrivateHostLiteral("127.0.0.1"));
+    CHECK(isPrivateHostLiteral("192.168.0.1"));
+}
+
 TEST_CASE("pickMoonlightResolvedAddress prefers private IPv4, falls back to IPv4 or IPv6",
           "[iplit][moonlight]") {
     using dish::net::pickMoonlightResolvedAddress;

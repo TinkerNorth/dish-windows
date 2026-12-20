@@ -338,6 +338,8 @@ TEST_CASE("D-83 QML pages enforce three-way CTA grammar, loaders, and bug fixes"
     CHECK(customDlg.find("App.addCustomConnection") != std::string::npos);
     CHECK(customDlg.find("qsTr(\"Advanced\")") != std::string::npos);
     CHECK(customDlg.find("placeholderText: \"9876\"") != std::string::npos);
+    CHECK(customDlg.find("if (!dialog.advancedOpen)") != std::string::npos);
+    CHECK(customDlg.find("udpPortField.clear()") != std::string::npos);
 
     const std::string pairDlg = readText(root / "src/qml/pages/PairingDialog.qml");
     CHECK(pairDlg.find("App.abandonPairing(pairDialog.serverId)") != std::string::npos);

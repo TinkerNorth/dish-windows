@@ -14,6 +14,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace dish::net {
@@ -162,6 +163,28 @@ inline std::optional<int> parseStrictPort(std::string_view sv) noexcept {
     return value;
 }
 
+inline std::string combineHostAndPort(std::string_view base, std::string_view port) {
+    if (base.empty() || port.empty()) { return std::string(base); }
+    if (base.front() == '[') {
+        const std::size_t close = base.find(']');
+        if (close == std::string_view::npos || close + 1U < base.size()) {
+            return std::string(base);
+        }
+        return std::string(base) + ":" + std::string(port);
+    }
+    const std::size_t firstColon = base.find(':');
+    if (firstColon == std::string_view::npos) {
+        return std::string(base) + ":" + std::string(port);
+    }
+    const std::size_t lastColon = base.rfind(':');
+    if (firstColon != lastColon) {
+        // Bare IPv6 literal needs brackets before appending ":port".
+        if (base.find("://") != std::string_view::npos) { return std::string(base); }
+        return "[" + std::string(base) + "]:" + std::string(port);
+    }
+    return std::string(base);
+}
+
 inline bool parseQueryParams(std::string_view query,
                              std::vector<std::pair<std::string, std::string>>& out) {
     if (query.empty()) { return true; }
@@ -292,12 +315,10 @@ inline std::optional<DishDeepLink> parseDishDeepLink(std::string_view raw) {
                 link.address = v;
             } else if (k == "host" && v.size() <= kMaxDeepLinkFieldLength) {
                 host = v;
-            } else if (k == "port" && v.size() <= 5U) {
-                bool digits = !v.empty();
-                for (const char ch : v) {
-                    if (ch < '0' || ch > '9') { digits = false; }
+            } else if (k == "port") {
+                if (const auto parsedPort = detail::parseStrictPort(v)) {
+                    port = std::to_string(*parsedPort);
                 }
-                if (digits) { port = v; }
             } else if (k == "udp" || k == "udpport") {
                 if (const auto parsedUdp = detail::parseStrictPort(v)) {
                     link.udpPort = *parsedUdp;
@@ -307,11 +328,10 @@ inline std::optional<DishDeepLink> parseDishDeepLink(std::string_view raw) {
             }
         }
         if (link.transport != "satellite") { link.udpPort = 0; }
-        if (link.address.empty() && !host.empty()) {
-            link.address = port.empty() ? host : (host + ":" + port);
-            if (link.address.size() > kMaxDeepLinkFieldLength) {
-                link.address.resize(kMaxDeepLinkFieldLength);
-            }
+        if (link.address.empty() && !host.empty()) { link.address = std::move(host); }
+        if (!link.address.empty() && !port.empty()) {
+            std::string combined = detail::combineHostAndPort(link.address, port);
+            if (combined.size() <= kMaxDeepLinkFieldLength) { link.address = std::move(combined); }
         }
         return link;
     }

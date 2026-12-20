@@ -132,6 +132,36 @@ TEST_CASE("dish deep link: custom-connection parses prefill fields safely", "[de
     REQUIRE(moonWithUdp.has_value());
     CHECK(moonWithUdp->transport == "moonlight");
     CHECK(moonWithUdp->udpPort == 0);
+
+    // `port=` combines with `address=` (unless `address=` already carries an explicit port),
+    // brackets bare IPv6 hosts, preserves bracketed IPv6 hosts, and ignores out-of-range ports.
+    const auto addrWithPort = parseDishDeepLink(
+        "dish://custom-connection?transport=satellite&address=100.80.1.2&port=9444");
+    REQUIRE(addrWithPort.has_value());
+    CHECK(addrWithPort->address == "100.80.1.2:9444");
+
+    const auto addrAlreadyHasPort = parseDishDeepLink(
+        "dish://custom-connection?transport=satellite&address=100.80.1.2:9445&port=9444");
+    REQUIRE(addrAlreadyHasPort.has_value());
+    CHECK(addrAlreadyHasPort->address == "100.80.1.2:9445");
+
+    const auto bracketedIpv6WithPort = parseDishDeepLink(
+        "dish://custom-connection?transport=moonlight&host=%5Bfe80%3A%3A1%5D&port=47989");
+    REQUIRE(bracketedIpv6WithPort.has_value());
+    CHECK(bracketedIpv6WithPort->address == "[fe80::1]:47989");
+
+    const auto bareIpv6WithPort = parseDishDeepLink(
+        "dish://custom-connection?transport=moonlight&host=fe80%3A%3A1&port=47989");
+    REQUIRE(bareIpv6WithPort.has_value());
+    CHECK(bareIpv6WithPort->address == "[fe80::1]:47989");
+
+    const auto portZero = parseDishDeepLink("dish://custom-connection?host=10.0.0.5&port=0");
+    REQUIRE(portZero.has_value());
+    CHECK(portZero->address == "10.0.0.5");
+
+    const auto portTooHigh = parseDishDeepLink("dish://custom-connection?host=10.0.0.5&port=65536");
+    REQUIRE(portTooHigh.has_value());
+    CHECK(portTooHigh->address == "10.0.0.5");
 }
 
 TEST_CASE("dish deep link: rejects non-allowlisted, mutating, traversal, and malformed URIs",

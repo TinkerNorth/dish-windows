@@ -59,6 +59,8 @@ Kit.ContentDialog {
     }
 
     function parsedSatelliteUdpPort() {
+        if (!dialog.advancedOpen)
+            return 9876;
         const raw = udpPortField.text.trim();
         if (raw.length === 0)
             return 9876;
@@ -107,7 +109,6 @@ Kit.ContentDialog {
         if (dialog.transport === "satellite") {
             udpPort = dialog.parsedSatelliteUdpPort();
             if (udpPort < 1) {
-                dialog.advancedOpen = true;
                 dialog.udpPortError = qsTr("Enter a port between 1 and 65535.");
                 return;
             }
@@ -159,6 +160,10 @@ Kit.ContentDialog {
                 dialog.transport = option === dialog.moonOptionLabel ? "moonlight" : "satellite";
                 dialog.addressError = "";
                 dialog.udpPortError = "";
+                if (dialog.transport === "moonlight") {
+                    dialog.advancedOpen = false;
+                    udpPortField.clear();
+                }
             }
         },
         Label {
@@ -211,7 +216,13 @@ Kit.ContentDialog {
             Accessible.name: qsTr("Advanced")
             Accessible.checked: dialog.advancedOpen
 
-            onClicked: dialog.advancedOpen = !dialog.advancedOpen
+            onClicked: {
+                dialog.advancedOpen = !dialog.advancedOpen;
+                if (!dialog.advancedOpen) {
+                    udpPortField.clear();
+                    dialog.udpPortError = "";
+                }
+            }
 
             background: Item {
                 Rectangle {

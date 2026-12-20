@@ -360,11 +360,19 @@ void WifiConnectionManager::onDiscoveryFinished(const QList<models::DiscoveredSe
     // cannot happen while the IP is wrong: that is the "must rescan, then
     // reconnect" trap.
     if (!found.isEmpty() && listChanged) { store_->refreshFromDiscovery(found); }
+    QHash<QString, QString> rememberedIpById;
+    for (const auto& r : store_->remembered()) { rememberedIpById.insert(r.id, r.ip); }
     // The same relearn for the in-memory connection, and reconnect discovered
     // remembered satellites that are not yet live (without hammering offline
     // hosts that did not answer on this foreground sweep).
     for (const auto& server : found) {
         const QString id = server.id();
+        if (const auto it = rememberedIpById.constFind(id);
+            it != rememberedIpById.constEnd() && *it != server.ip) {
+            // refreshFromDiscovery refused to move this remembered satellite
+            // (for example, another TLS pin is already trusted at server.ip).
+            continue;
+        }
         auto* conn = connections_.value(id, nullptr);
         bool endpointChanged = false;
         if (conn != nullptr &&
@@ -528,11 +536,41 @@ void WifiConnectionManager::probeCustomResolvedSatellite(std::uint64_t gen,
 
     models::DiscoveredServer server;
     bool matchedExisting = false;
-    for (const auto& s : discovered_) {
-        if (s.ip == resolvedIp && s.httpPort == port && s.udpPort == udpPort) {
-            server = s;
-            matchedExisting = true;
-            break;
+    if (isHostnameInput) {
+        for (const auto& r : store_->remembered()) {
+            if (!r.hostname.isEmpty() &&
+                r.hostname.compare(displayHost, Qt::CaseInsensitive) == 0 && r.httpPort == port &&
+                r.udpPort == udpPort) {
+                if (r.ip != resolvedIp) {
+                    const auto repoint = store_->repointRememberedAddress(r.id, resolvedIp);
+                    if (repoint.status == repository::RepointStatus::PinConflict ||
+                        repoint.status == repository::RepointStatus::RowCollision) {
+                        const QString label = !trimmedName.isEmpty()
+                                                  ? trimmedName
+                                                  : (!r.name.isEmpty() ? r.name : displayHost);
+                        if (cb) { cb({false, false, r.id, label, identityChangedMsg()}); }
+                        return;
+                    }
+                    if (repoint.ok() && repoint.row.has_value()) {
+                        server = repoint.row->toDiscovered();
+                        if (repoint.row->id != r.id) { retireReplacedConnectionId(r.id); }
+                        matchedExisting = true;
+                    }
+                } else {
+                    server = r.toDiscovered();
+                    matchedExisting = true;
+                }
+                break;
+            }
+        }
+    }
+    if (!matchedExisting) {
+        for (const auto& s : discovered_) {
+            if (s.ip == resolvedIp && s.httpPort == port && s.udpPort == udpPort) {
+                server = s;
+                matchedExisting = true;
+                break;
+            }
         }
     }
     if (!matchedExisting) {
@@ -540,25 +578,6 @@ void WifiConnectionManager::probeCustomResolvedSatellite(std::uint64_t gen,
             if (r.ip == resolvedIp && r.httpPort == port && r.udpPort == udpPort) {
                 server = r.toDiscovered();
                 matchedExisting = true;
-                break;
-            }
-        }
-    }
-    if (!matchedExisting && isHostnameInput) {
-        for (const auto& r : store_->remembered()) {
-            if (!r.hostname.isEmpty() &&
-                r.hostname.compare(displayHost, Qt::CaseInsensitive) == 0 && r.httpPort == port &&
-                r.udpPort == udpPort) {
-                if (r.ip != resolvedIp) {
-                    if (const auto repointed = store_->repointRememberedAddress(r.id, resolvedIp)) {
-                        server = repointed->toDiscovered();
-                        if (repointed->id != r.id) { retireReplacedConnectionId(r.id); }
-                        matchedExisting = true;
-                    }
-                } else {
-                    server = r.toDiscovered();
-                    matchedExisting = true;
-                }
                 break;
             }
         }
@@ -671,6 +690,36 @@ bool WifiConnectionManager::pinGuardsAPairingAt(const QString& host) const {
         if (conn->server().ip != host) { continue; }
         if (store_->sharedKey(conn->id()).has_value()) { return true; }
     }
+    for (const auto& r : store_->remembered()) {
+        if (r.ip != host) { continue; }
+        if (store_->sharedKey(r.id).has_value()) { return true; }
+    }
+    return false;
+}
+
+bool WifiConnectionManager::otherHostUsesIp(const QString& ip, const QString& excludeId) const {
+    if (ip.isEmpty()) { return false; }
+    for (const auto* conn : connections_) {
+        if (conn->id() != excludeId && conn->server().ip == ip) { return true; }
+    }
+    for (const auto& r : store_->remembered()) {
+        if (r.id != excludeId && r.ip == ip) { return true; }
+    }
+    return false;
+}
+
+bool WifiConnectionManager::hasConflictingPinForRememberedRow(const QString& id,
+                                                              const QString& targetIp) const {
+    if (id.isEmpty() || targetIp.isEmpty()) { return false; }
+    for (const auto& r : store_->remembered()) {
+        if (r.id != id) { continue; }
+        if (r.ip == targetIp) { return false; }
+        const auto& pins = store_->facade().pins();
+        const auto oldPin = pins.pinnedFingerprint(r.ip);
+        if (!oldPin.has_value()) { return false; }
+        const auto newPin = pins.pinnedFingerprint(targetIp);
+        return newPin.has_value() && *newPin != *oldPin;
+    }
     return false;
 }
 
@@ -687,7 +736,14 @@ bool WifiConnectionManager::heldByUser(const QString& id, ConnectIntent intent) 
 void WifiConnectionManager::connectTo(const models::DiscoveredServer& server,
                                       ConnectIntent intent) {
     if (refusesHost(server, intent)) { return; }
-    if (heldByUser(WifiConnection::idFor(server), intent)) { return; }
+    const QString id = WifiConnection::idFor(server);
+    if (hasConflictingPinForRememberedRow(id, server.ip)) {
+        resetRetry(id);
+        if (auto* existing = connections_.value(id, nullptr)) { existing->markDisconnected(); }
+        emitErrorIfUserInitiated(intent, identityChangedMsg(), id);
+        return;
+    }
+    if (heldByUser(id, intent)) { return; }
     auto* conn = ensureConnection(server);
     if (intent == ConnectIntent::UserInitiated) { resetRetry(conn->id()); }
     if (conn->state() == SessionState::Live || conn->state() == SessionState::Linking) {
@@ -712,7 +768,12 @@ void WifiConnectionManager::pairWithPin(const models::DiscoveredServer& server,
         emit pairingFailed(WifiConnection::idFor(server), QStringLiteral("unreachable"));
         return;
     }
-    heldByUser(WifiConnection::idFor(server), ConnectIntent::UserInitiated);
+    const QString id = WifiConnection::idFor(server);
+    if (hasConflictingPinForRememberedRow(id, server.ip)) {
+        emit connectionEvent(makeError(identityChangedMsg()));
+        return;
+    }
+    heldByUser(id, ConnectIntent::UserInitiated);
     auto* conn = ensureConnection(server);
     resetRetry(conn->id());
     if (conn->state() == SessionState::Live) { return; }
@@ -907,7 +968,13 @@ void WifiConnectionManager::requestReversePairing(const models::DiscoveredServer
     stopReversePairingState();
     if (!prevReverseId.isEmpty() && prevReverseId != server.id()) { abandonPairing(prevReverseId); }
     if (refusesHost(server, ConnectIntent::UserInitiated)) { return; }
-    heldByUser(WifiConnection::idFor(server), ConnectIntent::UserInitiated);
+    const QString id = WifiConnection::idFor(server);
+    if (hasConflictingPinForRememberedRow(id, server.ip)) {
+        emit connectionEvent(makeError(identityChangedMsg()));
+        finishReverse(ReversePairingPhase::IdentityChanged);
+        return;
+    }
+    heldByUser(id, ConnectIntent::UserInitiated);
 
     auto* conn = ensureConnection(server);
     resetRetry(conn->id());
@@ -1697,18 +1764,17 @@ void WifiConnectionManager::forget(const QString& id) {
     discoveredMisses_.erase(id.toStdString());
     lastSeenDiscovered_.remove(id);
     auto* conn = connections_.value(id, nullptr);
+    QString forgottenIp;
     // Self-unpair BEFORE dropping the key, since the proof needs it. Otherwise a
     // forgotten dish leaves a paired ghost row on the satellite.
     if (conn != nullptr) {
         const auto server = conn->server();
+        forgottenIp = server.ip;
         const auto creds = credentialsFor(id);
         if (creds.has_value()) {
             http_->unpair(server.ip, server.httpPort, deviceId_, creds->proof,
                           [](int, bool, const QString&) {});
         }
-        // The store drops a pin through the remembered row, and a satellite never remembered has
-        // none: its pin, left by a handshake that never led to a key, would outlive the Forget.
-        store_->facade().pins().forget(server.ip);
     }
     closeSession(id);
     store_->forget(id);
@@ -1718,6 +1784,12 @@ void WifiConnectionManager::forget(const QString& id) {
     if (auto* taken = connections_.take(id)) {
         taken->deleteLater();
         emit poolChanged();
+    }
+    // The store drops a pin through the remembered row, and a satellite never remembered has
+    // none: its pin, left by a handshake that never led to a key, would outlive the Forget.
+    // Keep the pin if any sibling connection or remembered satellite still shares that IP.
+    if (!forgottenIp.isEmpty() && !otherHostUsesIp(forgottenIp, id)) {
+        store_->facade().pins().forget(forgottenIp);
     }
 }
 
@@ -1771,18 +1843,45 @@ void WifiConnectionManager::reconnectRemembered(const models::RememberedWifi& ro
         for (const QString& addr : addresses) { candidates.push_back(addr.toStdString()); }
         const auto choice = pickPrivateIpv4ForSatellite(candidates);
         models::DiscoveredServer target = current->toDiscovered();
-        if (choice.kind == ResolvedSatelliteHostKind::ValidPrivateIpv4) {
+        const QString displayHost =
+            current->hostname.trimmed().isEmpty() ? current->ip : current->hostname.trimmed();
+        switch (choice.kind) {
+        case ResolvedSatelliteHostKind::ValidPrivateIpv4: {
             const QString resolvedIp = QString::fromStdString(choice.ipv4);
             if (resolvedIp != current->ip) {
-                if (const auto repointed = store_->repointRememberedAddress(targetId, resolvedIp)) {
-                    target = repointed->toDiscovered();
-                    if (repointed->id != targetId) {
+                const auto repoint = store_->repointRememberedAddress(targetId, resolvedIp);
+                if (repoint.status == repository::RepointStatus::PinConflict ||
+                    repoint.status == repository::RepointStatus::RowCollision) {
+                    resetRetry(targetId);
+                    if (existing != nullptr) { existing->markDisconnected(); }
+                    emitErrorIfUserInitiated(effectiveIntent, identityChangedMsg(), targetId);
+                    return;
+                }
+                if (repoint.ok() && repoint.row.has_value()) {
+                    target = repoint.row->toDiscovered();
+                    if (repoint.row->id != targetId) {
                         retireReplacedConnectionId(targetId);
                     } else if (existing != nullptr) {
                         existing->updateServer(target);
                     }
                 }
             }
+            break;
+        }
+        case ResolvedSatelliteHostKind::PublicOnly:
+            resetRetry(targetId);
+            if (existing != nullptr) { existing->markDisconnected(); }
+            emitErrorIfUserInitiated(effectiveIntent, nonLocalMsg(displayHost), targetId);
+            return;
+        case ResolvedSatelliteHostKind::Ipv6Only:
+            resetRetry(targetId);
+            if (existing != nullptr) { existing->markDisconnected(); }
+            emitErrorIfUserInitiated(effectiveIntent, ipv6OnlyHostMsg(displayHost), targetId);
+            return;
+        case ResolvedSatelliteHostKind::Unresolved:
+            // Transient DNS outage (e.g., offline LAN / MagicDNS unreachable):
+            // fall back cleanly to the last known private IPv4 address.
+            break;
         }
         connectTo(target, effectiveIntent);
     });

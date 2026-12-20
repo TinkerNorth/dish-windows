@@ -32,8 +32,7 @@ class ConnectionStore {
     void refreshFromDiscovery(const QList<models::DiscoveredServer>& discovered) {
         facade_->refreshFromDiscovery(discovered);
     }
-    std::optional<models::RememberedWifi> repointRememberedAddress(const QString& id,
-                                                                   const QString& newIp) {
+    repository::RepointResult repointRememberedAddress(const QString& id, const QString& newIp) {
         return facade_->repointRememberedAddress(id, newIp);
     }
     void forget(const QString& id) { facade_->forgetSatellite(id); }

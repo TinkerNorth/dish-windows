@@ -10,6 +10,8 @@
 #include <QStringList>
 #include <QUuid>
 
+#include <utility>
+
 namespace dish::repository {
 
 namespace {
@@ -114,15 +116,26 @@ QString ConnectionStore::collapseLegacyGhosts(const models::DiscoveredServer& se
     return inheritedHostname;
 }
 
-void ConnectionStore::migratePinOnAddressChange(const std::optional<QString>& oldIp,
-                                                const QString& newIp) {
-    // A pin already trusted at the new address is NOT overwritten; the
-    // old-address pin is ALWAYS dropped.
-    if (!oldIp.has_value() || *oldIp == newIp) { return; }
-    if (!pins_->pinnedFingerprint(newIp).has_value()) {
-        if (const auto oldPin = pins_->pinnedFingerprint(*oldIp)) { pins_->pin(newIp, *oldPin); }
+bool ConnectionStore::anotherRowUsesIp(const QString& ip, const QString& excludeId) const {
+    if (ip.isEmpty()) { return false; }
+    for (const auto& row : satellites_->all()) {
+        if (row.id != excludeId && row.ip == ip) { return true; }
     }
-    pins_->forget(*oldIp);
+    return false;
+}
+
+bool ConnectionStore::migratePinOnAddressChange(const std::optional<QString>& oldIp,
+                                                const QString& newIp, const QString& movingId) {
+    // Never overwrite a different trusted pin at `newIp`, and never drop `*oldIp`
+    // while another remembered row still shares it or when the migration is refused.
+    if (!oldIp.has_value() || *oldIp == newIp) { return true; }
+    const auto oldPin = pins_->pinnedFingerprint(*oldIp);
+    if (!oldPin.has_value()) { return true; }
+    const auto newPin = pins_->pinnedFingerprint(newIp);
+    if (newPin.has_value() && *newPin != *oldPin) { return false; }
+    if (!newPin.has_value()) { pins_->pin(newIp, *oldPin); }
+    if (!anotherRowUsesIp(*oldIp, movingId)) { pins_->forget(*oldIp); }
+    return true;
 }
 
 void ConnectionStore::rememberSatellite(const models::DiscoveredServer& server) {
@@ -130,13 +143,13 @@ void ConnectionStore::rememberSatellite(const models::DiscoveredServer& server) 
     if (isBlank(server.machineId) && refreshKnownBox(server)) { return; }
 
     const QString id = idForServer(server);
-    QString inheritedHostname;
-    if (!isBlank(server.machineId)) { inheritedHostname = collapseLegacyGhosts(server, id); }
-
     const auto existing = satellites_->get(id);
     const std::optional<QString> oldIp =
         existing.has_value() ? std::optional<QString>(existing->ip) : std::nullopt;
-    migratePinOnAddressChange(oldIp, server.ip);
+    if (!migratePinOnAddressChange(oldIp, server.ip, id)) { return; }
+
+    QString inheritedHostname;
+    if (!isBlank(server.machineId)) { inheritedHostname = collapseLegacyGhosts(server, id); }
 
     models::RememberedWifi row;
     row.id = id;
@@ -151,7 +164,7 @@ void ConnectionStore::rememberSatellite(const models::DiscoveredServer& server) 
     } else if (existing.has_value() && !existing->hostname.isEmpty()) {
         row.hostname = existing->hostname;
     } else {
-        row.hostname = inheritedHostname;
+        row.hostname = std::move(inheritedHostname);
     }
     if (!existing.has_value() || *existing != row) { satellites_->put(id, row); }
 }
@@ -179,18 +192,23 @@ void ConnectionStore::refreshFromDiscovery(const QList<models::DiscoveredServer>
     }
 }
 
-std::optional<models::RememberedWifi>
-ConnectionStore::repointRememberedAddress(const QString& id, const QString& newIp) {
+RepointResult ConnectionStore::repointRememberedAddress(const QString& id, const QString& newIp) {
     const auto existing = satellites_->get(id);
-    if (!existing.has_value() || newIp.isEmpty()) { return std::nullopt; }
-    if (existing->ip == newIp) { return *existing; }
+    if (!existing.has_value() || newIp.isEmpty()) {
+        return {RepointStatus::NotFound, std::nullopt};
+    }
+    if (existing->ip == newIp) { return {RepointStatus::Unchanged, *existing}; }
 
     models::RememberedWifi updated = *existing;
     updated.ip = newIp;
     const QString newId = idForServer(updated.toDiscovered());
-    if (newId != id && satellites_->get(newId).has_value()) { return std::nullopt; }
+    if (newId != id && satellites_->get(newId).has_value()) {
+        return {RepointStatus::RowCollision, std::nullopt};
+    }
 
-    migratePinOnAddressChange(existing->ip, newIp);
+    if (!migratePinOnAddressChange(existing->ip, newIp, id)) {
+        return {RepointStatus::PinConflict, std::nullopt};
+    }
     if (newId != id) {
         if (!keys_->get(newId).has_value()) {
             if (const auto key = keys_->get(id)) { keys_->put(newId, *key); }
@@ -202,12 +220,15 @@ ConnectionStore::repointRememberedAddress(const QString& id, const QString& newI
     } else {
         satellites_->put(id, updated);
     }
-    return updated;
+    return {RepointStatus::Updated, std::move(updated)};
 }
 
 void ConnectionStore::forgetSatellite(const QString& id) {
-    // Pin is keyed by IP; drop it via the row's IP before the row goes.
-    if (const auto row = satellites_->get(id)) { pins_->forget(row->ip); }
+    // Pin is keyed by IP; drop it via the row's IP before the row goes,
+    // unless another remembered satellite still shares that IP.
+    if (const auto row = satellites_->get(id)) {
+        if (!anotherRowUsesIp(row->ip, id)) { pins_->forget(row->ip); }
+    }
     // Key before row: a crash mid-forget then leaves a re-pairable row rather
     // than an orphaned key.
     keys_->remove(id);

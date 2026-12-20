@@ -14,6 +14,7 @@
 
 using dish::models::DiscoveredServer;
 using dish::repository::ConnectionStore;
+using dish::repository::RepointStatus;
 using dish::test::makeSharedSettings;
 
 namespace {
@@ -189,14 +190,18 @@ TEST_CASE("the cert pin follows the box to a new address", "[cstore]") {
     CHECK_FALSE(store.pins().pinnedFingerprint("10.0.0.5").has_value());
 }
 
-TEST_CASE("a pin already trusted at the new address is not overwritten", "[cstore]") {
+TEST_CASE("a pin already trusted at the new address refuses the move and preserves both pins",
+          "[cstore][security]") {
     ConnectionStore store(makeSharedSettings());
     store.rememberSatellite(server("m1", "10.0.0.5"));
     store.pins().pin("10.0.0.5", "fp-old-box");
     store.pins().pin("10.0.0.99", "fp-new-box");
     store.refreshFromDiscovery({server("m1", "10.0.0.99")});
     CHECK(store.pins().pinnedFingerprint("10.0.0.99") == QStringLiteral("fp-new-box"));
-    CHECK_FALSE(store.pins().pinnedFingerprint("10.0.0.5").has_value());
+    CHECK(store.pins().pinnedFingerprint("10.0.0.5") == QStringLiteral("fp-old-box"));
+    const auto rows = store.remembered();
+    REQUIRE(rows.size() == 1);
+    CHECK(rows[0].ip == QStringLiteral("10.0.0.5"));
 }
 
 TEST_CASE("an unchanged address leaves the pin alone", "[cstore]") {
@@ -270,10 +275,12 @@ TEST_CASE("repointRememberedAddress migrates IP, pin, and legacy key without clo
     store.pins().pin("100.64.0.10", "fp-desk");
 
     const auto moved = store.repointRememberedAddress(legacyId("100.64.0.10", 9900), "100.64.0.22");
-    REQUIRE(moved.has_value());
-    CHECK(moved->id == legacyId("100.64.0.22", 9900));
-    CHECK(moved->ip == QStringLiteral("100.64.0.22"));
-    CHECK(moved->hostname == QStringLiteral("desk-pc.ts.net"));
+    REQUIRE(moved.ok());
+    CHECK(moved.status == RepointStatus::Updated);
+    REQUIRE(moved.row.has_value());
+    CHECK(moved.row->id == legacyId("100.64.0.22", 9900));
+    CHECK(moved.row->ip == QStringLiteral("100.64.0.22"));
+    CHECK(moved.row->hostname == QStringLiteral("desk-pc.ts.net"));
     CHECK(store.remembered().size() == 1);
     CHECK(store.satelliteSharedKey(legacyId("100.64.0.22", 9900)) == kKeyAA);
     CHECK_FALSE(store.satelliteSharedKey(legacyId("100.64.0.10", 9900)).has_value());
@@ -282,7 +289,56 @@ TEST_CASE("repointRememberedAddress migrates IP, pin, and legacy key without clo
 
     // Refuse to overwrite an existing unrelated remembered host on collision.
     store.rememberSatellite(server("", "100.64.0.30", QStringLiteral("Other"), 9900));
-    CHECK_FALSE(
-        store.repointRememberedAddress(legacyId("100.64.0.22", 9900), "100.64.0.30").has_value());
+    const auto collided =
+        store.repointRememberedAddress(legacyId("100.64.0.22", 9900), "100.64.0.30");
+    CHECK_FALSE(collided.ok());
+    CHECK(collided.status == RepointStatus::RowCollision);
+    CHECK_FALSE(collided.row.has_value());
     CHECK(store.remembered().size() == 2);
+}
+
+TEST_CASE("repointRememberedAddress refuses IP collision with a different trusted pin",
+          "[cstore][security]") {
+    ConnectionStore store(makeSharedSettings());
+    store.rememberSatellite(server("m1", "100.64.0.10", QStringLiteral("Host A")));
+    store.rememberSatellite(server("m2", "100.64.0.99", QStringLiteral("Host B")));
+    store.setSatelliteSharedKey(midId("m1"), kKeyAA);
+    store.setSatelliteSharedKey(midId("m2"), kKeyBB);
+    store.pins().pin("100.64.0.10", "fp-host-a");
+    store.pins().pin("100.64.0.99", "fp-host-b");
+
+    const auto res = store.repointRememberedAddress(midId("m1"), "100.64.0.99");
+    CHECK_FALSE(res.ok());
+    CHECK(res.status == RepointStatus::PinConflict);
+    CHECK_FALSE(res.row.has_value());
+    CHECK(store.pins().pinnedFingerprint("100.64.0.10") == QStringLiteral("fp-host-a"));
+    CHECK(store.pins().pinnedFingerprint("100.64.0.99") == QStringLiteral("fp-host-b"));
+
+    QString m1Ip;
+    for (const auto& r : store.remembered()) {
+        if (r.id == midId("m1")) { m1Ip = r.ip; }
+    }
+    CHECK(m1Ip == QStringLiteral("100.64.0.10"));
+}
+
+TEST_CASE("shared-IP sibling pin survives repoint and forget of one sibling",
+          "[cstore][security]") {
+    ConnectionStore store(makeSharedSettings());
+    store.rememberSatellite(server("m1", "10.0.0.5", QStringLiteral("First"), 9876));
+    store.rememberSatellite(server("m2", "10.0.0.5", QStringLiteral("Second"), 9900));
+    store.pins().pin("10.0.0.5", "fp-shared");
+
+    // Moving m1 off 10.0.0.5 migrates the pin to 10.0.0.42 while keeping 10.0.0.5 for m2.
+    const auto moved = store.repointRememberedAddress(midId("m1"), "10.0.0.42");
+    REQUIRE(moved.ok());
+    CHECK(store.pins().pinnedFingerprint("10.0.0.42") == QStringLiteral("fp-shared"));
+    CHECK(store.pins().pinnedFingerprint("10.0.0.5") == QStringLiteral("fp-shared"));
+
+    // Forgetting one of two siblings still sharing 10.0.0.5 keeps the pin until the last goes.
+    store.rememberSatellite(server("m3", "10.0.0.5", QStringLiteral("Third"), 9901));
+    store.forgetSatellite(midId("m2"));
+    CHECK(store.pins().pinnedFingerprint("10.0.0.5") == QStringLiteral("fp-shared"));
+
+    store.forgetSatellite(midId("m3"));
+    CHECK_FALSE(store.pins().pinnedFingerprint("10.0.0.5").has_value());
 }

@@ -201,8 +201,11 @@ class WifiConnectionManager : public QObject {
     bool refusesHost(const models::DiscoveredServer& server, ConnectIntent intent);
     bool heldByUser(const QString& id, ConnectIntent intent);
     // Whether a key is on file for a satellite at `host`: what a pin there stands in front of.
-    // Every request goes out on a connection, so the connections are where to look.
+    // Checks both live connections and persisted remembered rows so an un-instantiated
+    // remembered satellite's pin cannot be overwritten on a cold start.
     bool pinGuardsAPairingAt(const QString& host) const;
+    bool otherHostUsesIp(const QString& ip, const QString& excludeId) const;
+    bool hasConflictingPinForRememberedRow(const QString& id, const QString& targetIp) const;
     // Closes the local side and releases the session, without the user's hold.
     void closeSession(const QString& id);
     void onVersionRejected(WifiConnection* conn, const models::DiscoveredServer& server,
