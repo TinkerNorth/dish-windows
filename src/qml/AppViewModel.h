@@ -537,6 +537,7 @@ class AppViewModel : public QObject {
 
     Q_INVOKABLE void requestReversePairing(const QString& serverId);
     Q_INVOKABLE void cancelReversePairing();
+    Q_INVOKABLE void abandonPairing(const QString& serverId);
 
     // ── Deadzone settings page ───────────────────────────────────────────────
     // Rows of {id,name,hasGyro,stickFlat,triggerFlat,forwardMotion}, re-pulled on
@@ -612,9 +613,11 @@ class AppViewModel : public QObject {
     Q_INVOKABLE QVariantMap slotDetail(const QString& slotId) const;
     Q_INVOKABLE QString slotPathPhase(const QString& slotId) const;
     Q_INVOKABLE QVariantMap sessionHeaderSummary() const;
-    Q_INVOKABLE bool addManualSatellite(const QString& ip, const QString& name = QString());
+    Q_INVOKABLE bool addManualSatellite(const QString& ip, const QString& name = QString(),
+                                        int udpPort = dish::models::kDefaultUdpPort);
     Q_INVOKABLE bool addCustomConnection(const QString& transport, const QString& address,
-                                         const QString& name = QString());
+                                         const QString& name = QString(),
+                                         int udpPort = dish::models::kDefaultUdpPort);
     Q_INVOKABLE void cancelCustomConnection();
     bool customConnectionBusy() const { return customConnectionBusy_; }
 

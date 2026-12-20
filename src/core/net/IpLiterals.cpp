@@ -64,6 +64,9 @@ bool isPrivateIpv4(const std::array<int, 4>& o) {
     if (o[0] == 192 && o[1] == 168) { return true; }              // 192.168.0.0/16
     if (o[0] == 169 && o[1] == 254) { return true; }              // 169.254.0.0/16
     if (o[0] == 127) { return true; }                             // 127.0.0.0/8
+    if (o[0] == 100 && o[1] >= 64 && o[1] <= 127) {
+        return true;
+    } // 100.64.0.0/10 (RFC 6598/Tailscale)
     return false;
 }
 

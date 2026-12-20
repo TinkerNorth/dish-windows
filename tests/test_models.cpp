@@ -602,10 +602,22 @@ TEST_CASE("RememberedWifi round-trips through JSON list with machineId", "[model
     r.name = "home";
     r.ip = "1.2.3.4";
     r.machineId = "abc";
+    r.hostname = "desk-pc.ts.net";
     const auto back = rememberedListFromJson(rememberedListToJson({r}));
     REQUIRE(back.size() == 1);
     REQUIRE(back.first().id == r.id);
     REQUIRE(back.first().ip == r.ip);
     REQUIRE(back.first().machineId == "abc");
+    REQUIRE(back.first().hostname == "desk-pc.ts.net");
     REQUIRE(back.first().udpPort == kDefaultUdpPort);
+    REQUIRE(back.first().toDiscovered().hostname == "desk-pc.ts.net");
+}
+
+TEST_CASE("RememberedWifi::fromJson is backward-compatible when hostname is omitted", "[models]") {
+    const auto legacy = RememberedWifi::fromJson(parse(
+        R"({"id":"mid:abc","name":"home","ip":"192.168.1.50","udpPort":9876,"pairPort":9443,"httpPort":9443,"machineId":"abc"})"));
+    CHECK(legacy.id == "mid:abc");
+    CHECK(legacy.ip == "192.168.1.50");
+    CHECK(legacy.hostname.isEmpty());
+    CHECK(legacy.toDiscovered().hostname.isEmpty());
 }

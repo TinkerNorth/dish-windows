@@ -1714,10 +1714,6 @@
         <translation>Saisissez l’adresse IP ou le nom d’hôte de l’hôte, avec un port facultatif pour Moonlight.</translation>
     </message>
     <message>
-        <source>Enter the IP address or hostname of a PC running Dish Satellite, with an optional port.</source>
-        <translation>Saisissez l’adresse IP ou le nom d’hôte d’un PC exécutant Dish Satellite, avec un port facultatif.</translation>
-    </message>
-    <message>
         <source>192.168.1.20</source>
         <translation>192.168.1.20</translation>
     </message>
@@ -1740,6 +1736,26 @@
     <message>
         <source>Connecting…</source>
         <translation>Connexion…</translation>
+    </message>
+    <message>
+        <source>Enter a port between 1 and 65535.</source>
+        <translation>Saisissez un port entre 1 et 65535.</translation>
+    </message>
+    <message>
+        <source>Enter the IP address or hostname of a PC running Dish Satellite. Add :port to override the default HTTPS/pairing port (9443).</source>
+        <translation>Saisissez l’adresse IP ou le nom d’hôte d’un PC exécutant Dish Satellite. Ajoutez :port pour remplacer le port HTTPS/d’appairage par défaut (9443).</translation>
+    </message>
+    <message>
+        <source>Advanced</source>
+        <translation>Avancé</translation>
+    </message>
+    <message>
+        <source>UDP streaming port (optional, default 9876)</source>
+        <translation>Port UDP de diffusion (facultatif, 9876 par défaut)</translation>
+    </message>
+    <message>
+        <source>UDP streaming port (optional)</source>
+        <translation>Port UDP de diffusion (facultatif)</translation>
     </message>
 </context>
 <context>
@@ -6697,6 +6713,10 @@
     <message>
         <source>Enter a valid address or hostname, such as 192.168.1.50.</source>
         <translation>Saisissez une adresse ou un nom d&apos;hôte valide, tel que 192.168.1.50.</translation>
+    </message>
+    <message>
+        <source>Enter a valid UDP port between 1 and 65535.</source>
+        <translation>Saisissez un port UDP valide entre 1 et 65535.</translation>
     </message>
 </context>
 <context>

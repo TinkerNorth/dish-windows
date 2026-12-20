@@ -1048,6 +1048,298 @@ TEST_CASE("wifi manager: custom hostname resolution validates private IPv4 post-
     }));
 }
 
+TEST_CASE("wifi manager: custom Tailscale CGNAT addresses, MagicDNS, and custom UDP port plumbing",
+          "[manager][custom][udp][tailscale]") {
+    ManagerFixture f;
+    const QString kTailscaleIp = QStringLiteral("100.64.10.20");
+    constexpr int kCustomHttpPort = 9444;
+    constexpr int kCustomUdpPort = 9900;
+    const QString kExpectedId = QStringLiteral("wifi:100.64.10.20:9900");
+
+    // Out-of-range UDP ports fail immediately with zero DNS/HTTP traffic.
+    dish::net::WifiConnectionManager::CustomSatelliteResult badPortRes;
+    bool badPortDone = false;
+    f.manager->connectCustomAddress(
+        kTailscaleIp, QStringLiteral("Bad"),
+        [&](const dish::net::WifiConnectionManager::CustomSatelliteResult& r) {
+            badPortDone = true;
+            badPortRes = r;
+        },
+        0);
+    REQUIRE(badPortDone);
+    CHECK_FALSE(badPortRes.ok);
+    CHECK_FALSE(badPortRes.errorMessage.isEmpty());
+    CHECK(f.rest->requests().empty());
+    CHECK(f.effects.totalResolvesStarted() == 0);
+
+    // Direct 100.64.0.0/10 Tailscale IP + custom HTTPS and UDP ports.
+    f.rest->answerOnce("POST", kPairPath, CannedAnswer{401, R"({"ok":false})"});
+    dish::net::WifiConnectionManager::CustomSatelliteResult tsRes;
+    bool tsDone = false;
+    f.manager->connectCustomAddress(
+        QStringLiteral("100.64.10.20:9444"), QStringLiteral("Tailscale PC"),
+        [&](const dish::net::WifiConnectionManager::CustomSatelliteResult& r) {
+            tsDone = true;
+            tsRes = r;
+        },
+        kCustomUdpPort);
+    REQUIRE(pumpUntil([&] { return tsDone; }));
+    CHECK(tsRes.ok);
+    CHECK(tsRes.needsPairing);
+    CHECK(tsRes.serverId == kExpectedId);
+    auto* tsConn = f.manager->get(kExpectedId);
+    REQUIRE(tsConn != nullptr);
+    CHECK(tsConn->server().ip == kTailscaleIp);
+    CHECK(tsConn->server().httpPort == kCustomHttpPort);
+    CHECK(tsConn->server().udpPort == kCustomUdpPort);
+    CHECK(tsConn->server().hostname.isEmpty());
+
+    // Completing PIN pairing opens the UDP link on the custom UDP port (9900).
+    f.rest->answerOnce("POST", kPairPath, CannedAnswer{200, kPairGranted});
+    f.rest->answerOnce("PUT", kSessionsPath, CannedAnswer{200, kGrant});
+    f.manager->pairWithPin(tsConn->server(), QStringLiteral("1234"));
+    REQUIRE(pumpUntil([&] { return f.effects.linkAttempts() == 1; }));
+    CHECK(f.effects.lastLinkIp() == kTailscaleIp.toStdString());
+    CHECK(f.effects.lastLinkPort() == kCustomUdpPort);
+    REQUIRE(pumpUntil([&] { return f.rest->allAnswered(); }));
+
+    // Changing custom UDP port must NOT silently alias an existing remembered/discovered host.
+    f.store->remember(f.server); // 10.0.0.5:9443, udpPort=9876, id=mid:m1
+    f.rest->answerOnce("POST", kPairPath, CannedAnswer{401, R"({"ok":false})"});
+    dish::net::WifiConnectionManager::CustomSatelliteResult altUdpRes;
+    bool altUdpDone = false;
+    f.manager->connectCustomAddress(
+        QStringLiteral("10.0.0.5:9443"), QStringLiteral("Alt UDP"),
+        [&](const dish::net::WifiConnectionManager::CustomSatelliteResult& r) {
+            altUdpDone = true;
+            altUdpRes = r;
+        },
+        9901);
+    REQUIRE(pumpUntil([&] { return altUdpDone; }));
+    CHECK(altUdpRes.ok);
+    CHECK(altUdpRes.serverId == QStringLiteral("wifi:10.0.0.5:9901"));
+    auto* altConn = f.manager->get(QStringLiteral("wifi:10.0.0.5:9901"));
+    REQUIRE(altConn != nullptr);
+    CHECK(altConn->server().udpPort == 9901);
+
+    // MagicDNS (*.ts.net) hostname resolves to 100.64.0.0/10 and records hostname for reconnects.
+    f.rest->answerOnce("POST", kPairPath, CannedAnswer{401, R"({"ok":false})"});
+    dish::net::WifiConnectionManager::CustomSatelliteResult magicRes;
+    bool magicDone = false;
+    f.manager->connectCustomAddress(
+        QStringLiteral("gaming-pc.ts.net"), QString(),
+        [&](const dish::net::WifiConnectionManager::CustomSatelliteResult& r) {
+            magicDone = true;
+            magicRes = r;
+        },
+        9902);
+    REQUIRE(f.effects.resolvesStarted() == 1);
+    f.effects.finishResolves({QStringLiteral("fd7a:115c:a1e0::1"), QStringLiteral("100.100.5.9")});
+    REQUIRE(pumpUntil([&] { return magicDone; }));
+    CHECK(magicRes.ok);
+    CHECK(magicRes.needsPairing);
+    CHECK(magicRes.serverId == QStringLiteral("wifi:100.100.5.9:9902"));
+    auto* magicConn = f.manager->get(magicRes.serverId);
+    REQUIRE(magicConn != nullptr);
+    CHECK(magicConn->server().hostname == QStringLiteral("gaming-pc.ts.net"));
+    CHECK(magicConn->server().udpPort == 9902);
+}
+
+TEST_CASE("wifi manager: cancelling pairing drops transient custom probe without dropping "
+          "remembered or discovered hosts",
+          "[manager][custom][pairing]") {
+    ManagerFixture f;
+    const QString kTransientIp = QStringLiteral("10.0.0.99");
+    const QString kTransientId = QStringLiteral("wifi:10.0.0.99:9876");
+
+    // 1. Custom probe -> PairingRequired -> reverse pairing + "New code" -> cancelReversePairing.
+    f.rest->answerOnce("POST", kPairPath, CannedAnswer{401, R"({"ok":false})"});
+    bool done = false;
+    f.manager->connectCustomAddress(
+        kTransientIp, QStringLiteral("Transient Box"),
+        [&](const dish::net::WifiConnectionManager::CustomSatelliteResult&) { done = true; });
+    REQUIRE(pumpUntil([&] { return done; }));
+    auto* conn = f.manager->get(kTransientId);
+    REQUIRE(conn != nullptr);
+
+    f.rest->answer("POST", kPairPath, CannedAnswer{200, R"({"ok":false,"pending":true})"});
+    f.manager->requestReversePairing(conn->server());
+    REQUIRE(pumpUntil([&] { return !f.manager->isPairingInFlight(kTransientId); }));
+    // Issuing a fresh code for the SAME host must preserve transient tracking.
+    f.manager->requestReversePairing(conn->server());
+    REQUIRE(pumpUntil([&] { return !f.manager->isPairingInFlight(kTransientId); }));
+    REQUIRE(f.manager->get(kTransientId) != nullptr);
+
+    f.manager->cancelReversePairing();
+    CHECK(f.manager->get(kTransientId) == nullptr);
+
+    // 2. Custom probe -> wrong PIN -> abandonPairing removes the ghost connection.
+    f.rest->answer("POST", kPairPath, CannedAnswer{401, R"({"ok":false})"});
+    done = false;
+    f.manager->connectCustomAddress(
+        kTransientIp, QStringLiteral("Transient Box"),
+        [&](const dish::net::WifiConnectionManager::CustomSatelliteResult&) { done = true; });
+    REQUIRE(pumpUntil([&] { return done; }));
+    conn = f.manager->get(kTransientId);
+    REQUIRE(conn != nullptr);
+    f.manager->pairWithPin(conn->server(), QStringLiteral("0000"));
+    REQUIRE(pumpUntil([&] { return !f.manager->isPairingInFlight(kTransientId); }));
+    REQUIRE(f.manager->get(kTransientId) != nullptr);
+
+    f.manager->abandonPairing(kTransientId);
+    CHECK(f.manager->get(kTransientId) == nullptr);
+
+    // 3. Actually-remembered host is NOT dropped on pairing cancel.
+    f.store->remember(f.server);
+    f.store->forgetKey(f.id);
+    done = false;
+    f.manager->connectCustomAddress(
+        f.server.ip, QString(),
+        [&](const dish::net::WifiConnectionManager::CustomSatelliteResult&) { done = true; });
+    REQUIRE(pumpUntil([&] { return done; }));
+    REQUIRE(f.manager->get(f.id) != nullptr);
+    f.manager->abandonPairing(f.id);
+    f.manager->cancelReversePairing();
+    CHECK(f.manager->get(f.id) != nullptr);
+    CHECK(f.remembers(f.server));
+
+    // 4. Discovered unremembered host leaves connections_ on cancel but remains in discovered_.
+    const DiscoveredServer disc =
+        satelliteAt(QStringLiteral("10.0.0.88"), QStringLiteral("m-disc"));
+    const QString discId = disc.id();
+    f.manager->startDiscovery();
+    f.effects.finishScans({disc});
+    REQUIRE(f.manager->discoveredServers().size() == 1);
+    done = false;
+    f.manager->connectCustomAddress(
+        QStringLiteral("disc-box.local"), QStringLiteral("Disc Box"),
+        [&](const dish::net::WifiConnectionManager::CustomSatelliteResult&) { done = true; });
+    REQUIRE(f.effects.resolvesStarted() == 1);
+    f.effects.finishResolves({disc.ip});
+    REQUIRE(pumpUntil([&] { return done; }));
+    REQUIRE(f.manager->get(discId) != nullptr);
+
+    // resolveServerTarget must carry forward the manual hostname and custom name even while the
+    // host is also in discovered_.
+    const auto resolvedTarget = f.manager->resolveServerTarget(discId);
+    REQUIRE(resolvedTarget.has_value());
+    CHECK(resolvedTarget->hostname == QStringLiteral("disc-box.local"));
+    CHECK(resolvedTarget->name == QStringLiteral("Disc Box"));
+
+    f.manager->abandonPairing(discId);
+    CHECK(f.manager->get(discId) == nullptr);
+    REQUIRE(f.manager->discoveredServers().size() == 1);
+    CHECK(f.manager->discoveredServers().first().id() == discId);
+}
+
+TEST_CASE("wifi manager: remembered hostname re-resolves asynchronously on reconnect and retry "
+          "without overlapping lookups",
+          "[manager][reconnect][dns]") {
+    SECTION("stable machineId row re-resolves on autoReconnectAll and onRetryDue") {
+        ManagerFixture f;
+        DiscoveredServer ts = satelliteAt(QStringLiteral("100.64.0.10"), QStringLiteral("m-ts"));
+        ts.hostname = QStringLiteral("desk-pc.ts.net");
+        f.pair(ts);
+        f.store->remember(ts);
+        f.store->facade().pins().pin(QStringLiteral("100.64.0.10"), QStringLiteral("fp-ts"));
+        f.rest->answer("PUT", kSessionsPath, CannedAnswer{503, kShuttingDown});
+
+        // Two rapid autoReconnectAll calls must trigger only ONE DNS lookup.
+        f.manager->autoReconnectAll();
+        f.manager->autoReconnectAll();
+        REQUIRE(f.effects.resolvesStarted() == 1);
+        CHECK(f.effects.totalResolvesStarted() == 1);
+        CHECK(f.effects.lastResolvedHost() == QStringLiteral("desk-pc.ts.net"));
+
+        f.effects.finishResolves(
+            {QStringLiteral("fd7a:115c:a1e0::1"), QStringLiteral("100.64.0.22")});
+        REQUIRE(pumpUntil([&] {
+            auto* c = f.manager->get(ts.id());
+            return c != nullptr && c->state() == SessionState::Stale;
+        }));
+        CHECK(f.sessionPutsTo(QStringLiteral("100.64.0.22")) == 1);
+        CHECK(f.store->facade().pins().pinnedFingerprint(QStringLiteral("100.64.0.22")) ==
+              QStringLiteral("fp-ts"));
+        REQUIRE(f.store->remembered().size() == 1);
+        CHECK(f.store->remembered().first().ip == QStringLiteral("100.64.0.22"));
+
+        // Backoff retry also re-resolves asynchronously and picks up a subsequent IP move.
+        f.effects.advance(kPastFirstBackoffMs);
+        REQUIRE(f.effects.resolvesStarted() == 1);
+        CHECK(f.effects.totalResolvesStarted() == 2);
+        f.effects.finishResolves({QStringLiteral("100.64.0.33")});
+        REQUIRE(pumpUntil([&] { return f.sessionPutsTo(QStringLiteral("100.64.0.33")) == 1; }));
+        REQUIRE(pumpUntil([&] { return f.rest->allAnswered(); }));
+    }
+
+    SECTION("manual hostname row without machineId migrates key, pin, and id cleanly") {
+        ManagerFixture f;
+        DiscoveredServer manual = satelliteAt(QStringLiteral("10.0.0.50"), QString());
+        manual.hostname = QStringLiteral("den-pc.local");
+        const QString oldId = manual.id();
+        const QString newId = QStringLiteral("wifi:10.0.0.77:9876");
+        f.pair(manual);
+        f.store->remember(manual);
+        f.store->facade().pins().pin(QStringLiteral("10.0.0.50"), QStringLiteral("fp-den"));
+        f.rest->answer("PUT", kSessionsPath, CannedAnswer{503, kShuttingDown});
+
+        f.manager->autoReconnectAll();
+        REQUIRE(f.effects.resolvesStarted() == 1);
+        f.effects.finishResolves({QStringLiteral("10.0.0.77")});
+        REQUIRE(pumpUntil([&] { return f.sessionPutsTo(QStringLiteral("10.0.0.77")) == 1; }));
+        REQUIRE(pumpUntil([&] { return f.rest->allAnswered(); }));
+
+        CHECK(f.manager->get(oldId) == nullptr);
+        CHECK(f.manager->get(newId) != nullptr);
+        CHECK(f.store->sharedKey(newId).has_value());
+        CHECK_FALSE(f.store->sharedKey(oldId).has_value());
+        CHECK(f.store->facade().pins().pinnedFingerprint(QStringLiteral("10.0.0.77")) ==
+              QStringLiteral("fp-den"));
+        REQUIRE(f.store->remembered().size() == 1);
+        CHECK(f.store->remembered().first().id == newId);
+    }
+
+    SECTION("DNS failure or non-private result falls back cleanly to last known IP") {
+        ManagerFixture f;
+        DiscoveredServer ts = satelliteAt(QStringLiteral("100.64.0.10"), QStringLiteral("m-fb"));
+        ts.hostname = QStringLiteral("offline.ts.net");
+        f.pair(ts);
+        f.store->remember(ts);
+        f.rest->answer("PUT", kSessionsPath, CannedAnswer{503, kShuttingDown});
+
+        f.manager->autoReconnectAll();
+        REQUIRE(f.effects.resolvesStarted() == 1);
+        f.effects.finishResolves({});
+        REQUIRE(pumpUntil([&] {
+            auto* c = f.manager->get(ts.id());
+            return c != nullptr && c->state() == SessionState::Stale;
+        }));
+        CHECK(f.sessionPutsTo(QStringLiteral("100.64.0.10")) == 1);
+
+        // Retry resolving to a public IP also falls back to last known private IP.
+        f.effects.advance(kPastFirstBackoffMs);
+        REQUIRE(f.effects.resolvesStarted() == 1);
+        f.effects.finishResolves({kPublicIp});
+        REQUIRE(pumpUntil([&] { return f.sessionPutsTo(QStringLiteral("100.64.0.10")) == 2; }));
+        REQUIRE(pumpUntil([&] { return f.rest->allAnswered(); }));
+    }
+
+    SECTION("forgetting a satellite cancels its in-flight reconnect DNS lookup") {
+        ManagerFixture f;
+        DiscoveredServer ts = satelliteAt(QStringLiteral("100.64.0.10"), QStringLiteral("m-gone"));
+        ts.hostname = QStringLiteral("gone.ts.net");
+        f.pair(ts);
+        f.store->remember(ts);
+
+        f.manager->autoReconnectAll();
+        REQUIRE(f.effects.resolvesStarted() == 1);
+        f.manager->forget(ts.id());
+        f.effects.finishResolves({QStringLiteral("100.64.0.22")});
+        CHECK(f.rest->requests().empty());
+        CHECK(f.manager->get(ts.id()) == nullptr);
+    }
+}
+
 // ---- A user disconnect sticks until the user connects again ----
 
 TEST_CASE("wifi manager: the periodic reconnect leaves a satellite the user disconnected alone",

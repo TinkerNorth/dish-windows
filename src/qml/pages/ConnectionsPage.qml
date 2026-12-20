@@ -51,7 +51,8 @@ Kit.Page {
             return;
         const prefill = page.shellApi.consumeCustomPrefill();
         if (prefill)
-            customConnectionDialog.openPrefilled(prefill.transport, prefill.address, prefill.name);
+            customConnectionDialog.openPrefilled(
+                prefill.transport, prefill.address, prefill.name, Number(prefill.udpPort || 0));
     }
 
     function openForgetConfirm(pcId, pcLabel, isMoonlight) {

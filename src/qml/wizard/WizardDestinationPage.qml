@@ -43,6 +43,10 @@ ColumnLayout {
     function primaryActivated() {
         if (!page.selectedNeedsPairing)
             return true;
+        if (!page.satelliteStillListed(page.draft.hostId)) {
+            page.clearSelectionIfMissing();
+            return false;
+        }
         // Opens the pairing dialog; the wizard stays on this step.
         page.pendingHostId = page.draft.hostId;
         pairSheet.openFor(page.draft.hostId, page.draft.hostName);
@@ -131,6 +135,30 @@ ColumnLayout {
         return parts.join(" · ");
     }
 
+    function satelliteStillListed(id) {
+        if (!id || id.length === 0)
+            return false;
+        const detail = App.pcDetail(id);
+        if (detail && String(detail.id || "").length > 0)
+            return true;
+        const found = App.discoveredServers;
+        for (let i = 0; i < found.length; ++i) {
+            if (found[i] && String(found[i].id || "") === id)
+                return true;
+        }
+        return false;
+    }
+
+    function clearSelectionIfMissing() {
+        if (page.draft.hostKind !== "satellite" || page.draft.hostId.length === 0)
+            return;
+        if (page.satelliteStillListed(page.draft.hostId))
+            return;
+        page.pendingHostId = "";
+        page.selectedNeedsPairing = false;
+        page.draft.chooseDestination("", "", "satellite");
+    }
+
     function pick(id, name, needsPairing) {
         page.selectedNeedsPairing = needsPairing;
         page.draft.chooseDestination(id, name, "satellite");
@@ -159,7 +187,14 @@ ColumnLayout {
                 page.pendingHostId = id;
                 page.pick(id, name, true);
                 pairSheet.openFor(id, name);
+                return;
             }
+            if (page.visible && !pairSheet.visible)
+                page.clearSelectionIfMissing();
+        }
+        function onDiscoveredChanged() {
+            if (page.visible && !pairSheet.visible)
+                page.clearSelectionIfMissing();
         }
         function onMoonlightHostsChanged() { page.refreshMoonlight(); }
 
@@ -442,7 +477,16 @@ ColumnLayout {
     }
 
     // The one shared sheet, two callers (here and Connections).
-    Pages.PairingDialog { id: pairSheet }
+    Pages.PairingDialog {
+        id: pairSheet
+        onClosed: {
+            if (page.pendingHostId === pairSheet.serverId
+                && App.reversePairingPhase !== "approved") {
+                page.pendingHostId = "";
+            }
+            page.clearSelectionIfMissing();
+        }
+    }
     Pages.MoonlightPairDialog { id: moonlightPairDialog }
     Pages.CustomConnectionDialog {
         id: customConnectionDialog

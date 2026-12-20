@@ -1722,10 +1722,6 @@
         <translation>Unesite IP adresu ili naziv domaćina, uz opcioni port za Moonlight.</translation>
     </message>
     <message>
-        <source>Enter the IP address or hostname of a PC running Dish Satellite, with an optional port.</source>
-        <translation>Unesite IP adresu ili naziv domaćina računara sa Dish Satelliteom, uz opcioni port.</translation>
-    </message>
-    <message>
         <source>192.168.1.20</source>
         <translation>192.168.1.20</translation>
     </message>
@@ -1748,6 +1744,26 @@
     <message>
         <source>Connecting…</source>
         <translation>Povezivanje…</translation>
+    </message>
+    <message>
+        <source>Enter a port between 1 and 65535.</source>
+        <translation>Unesite port između 1 i 65535.</translation>
+    </message>
+    <message>
+        <source>Enter the IP address or hostname of a PC running Dish Satellite. Add :port to override the default HTTPS/pairing port (9443).</source>
+        <translation>Unesite IP adresu ili naziv domaćina računara sa Dish Satelliteom. Dodajte :port za zamjenu podrazumijevanog HTTPS/porta za uparivanje (9443).</translation>
+    </message>
+    <message>
+        <source>Advanced</source>
+        <translation>Napredno</translation>
+    </message>
+    <message>
+        <source>UDP streaming port (optional, default 9876)</source>
+        <translation>UDP port za prijenos (opcionalno, podrazumijevano 9876)</translation>
+    </message>
+    <message>
+        <source>UDP streaming port (optional)</source>
+        <translation>UDP port za prijenos (opcionalno)</translation>
     </message>
 </context>
 <context>
@@ -6719,6 +6735,10 @@
     <message>
         <source>Enter a valid address or hostname, such as 192.168.1.50.</source>
         <translation>Unesite ispravnu adresu ili ime hosta, kao što je 192.168.1.50.</translation>
+    </message>
+    <message>
+        <source>Enter a valid UDP port between 1 and 65535.</source>
+        <translation>Unesite ispravan UDP port između 1 i 65535.</translation>
     </message>
 </context>
 <context>

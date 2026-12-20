@@ -37,6 +37,7 @@ RememberedWifi populated() {
     r.pairPort = 41235;
     r.httpPort = 41236;
     r.machineId = QStringLiteral("4d2c0f1e");
+    r.hostname = QStringLiteral("living-room.ts.net");
     return r;
 }
 

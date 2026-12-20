@@ -9,6 +9,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <QByteArray>
 #include <QString>
 
 using dish::models::RememberedWifi;
@@ -66,4 +67,29 @@ TEST_CASE("a non-array JSON blob also falls back to empty", "[rem]") {
     store->setValue(QLatin1String(keys::kSatelliteListKey), "{\"id\":\"x\"}");
     RememberedSatelliteRepository repo(store);
     CHECK(repo.all().empty());
+}
+
+TEST_CASE("hostname round-trips through repository and legacy JSON without hostname still loads",
+          "[rem]") {
+    auto store = makeSharedSettings();
+    RememberedWifi manual = sat("wifi:100.64.0.10:9900", "Tailscale PC", "100.64.0.10");
+    manual.udpPort = 9900;
+    manual.hostname = QStringLiteral("desk-pc.ts.net");
+    RememberedSatelliteRepository(store).put(manual);
+
+    const auto reloaded = RememberedSatelliteRepository(store).get(manual.id);
+    REQUIRE(reloaded.has_value());
+    CHECK(reloaded->hostname == QStringLiteral("desk-pc.ts.net"));
+    CHECK(reloaded->udpPort == 9900);
+
+    // Pre-hostname persisted array entries still load cleanly with an empty hostname.
+    auto legacyStore = makeSharedSettings();
+    legacyStore->setValue(
+        QLatin1String(keys::kSatelliteListKey),
+        QByteArray(
+            R"([{"id":"mid:legacy","name":"Old Box","ip":"10.0.0.5","udpPort":9876,"pairPort":9443,"httpPort":9443,"machineId":"legacy"}])"));
+    const auto legacyRow = RememberedSatelliteRepository(legacyStore).get("mid:legacy");
+    REQUIRE(legacyRow.has_value());
+    CHECK(legacyRow->ip == QStringLiteral("10.0.0.5"));
+    CHECK(legacyRow->hostname.isEmpty());
 }

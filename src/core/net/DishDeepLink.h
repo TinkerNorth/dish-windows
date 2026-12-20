@@ -41,6 +41,8 @@ struct DishDeepLink {
     std::string transport;
     std::string address;
     std::string name;
+    // Optional explicit Satellite UDP streaming port (1..65535); 0 means omitted/default (9876).
+    int udpPort = 0;
 
     bool operator==(const DishDeepLink&) const = default;
 };
@@ -147,6 +149,17 @@ inline std::string percentEncode(std::string_view input) {
         }
     }
     return out;
+}
+
+inline std::optional<int> parseStrictPort(std::string_view sv) noexcept {
+    if (sv.empty() || sv.size() > 5U) { return std::nullopt; }
+    int value = 0;
+    for (const char ch : sv) {
+        if (ch < '0' || ch > '9') { return std::nullopt; }
+        value = value * 10 + static_cast<int>(ch - '0');
+    }
+    if (value < 1 || value > 65535) { return std::nullopt; }
+    return value;
 }
 
 inline bool parseQueryParams(std::string_view query,
@@ -285,10 +298,15 @@ inline std::optional<DishDeepLink> parseDishDeepLink(std::string_view raw) {
                     if (ch < '0' || ch > '9') { digits = false; }
                 }
                 if (digits) { port = v; }
+            } else if (k == "udp" || k == "udpport") {
+                if (const auto parsedUdp = detail::parseStrictPort(v)) {
+                    link.udpPort = *parsedUdp;
+                }
             } else if (k == "name" && v.size() <= kMaxDeepLinkFieldLength) {
                 link.name = v;
             }
         }
+        if (link.transport != "satellite") { link.udpPort = 0; }
         if (link.address.empty() && !host.empty()) {
             link.address = port.empty() ? host : (host + ":" + port);
             if (link.address.size() > kMaxDeepLinkFieldLength) {
@@ -336,6 +354,10 @@ inline std::string formatDishDeepLink(const DishDeepLink& link) {
         addParam("transport", link.transport);
         addParam("address", link.address);
         addParam("name", link.name);
+        if (link.udpPort >= 1 && link.udpPort <= 65535 &&
+            (link.transport.empty() || link.transport == "satellite")) {
+            addParam("udp", std::to_string(link.udpPort));
+        }
         return url;
     }
     }

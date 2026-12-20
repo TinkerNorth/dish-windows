@@ -1714,10 +1714,6 @@
         <translation>Enter the host’s IP address or hostname, with an optional port for Moonlight.</translation>
     </message>
     <message>
-        <source>Enter the IP address or hostname of a PC running Dish Satellite, with an optional port.</source>
-        <translation>Enter the IP address or hostname of a PC running Dish Satellite, with an optional port.</translation>
-    </message>
-    <message>
         <source>192.168.1.20</source>
         <translation>192.168.1.20</translation>
     </message>
@@ -1740,6 +1736,26 @@
     <message>
         <source>Connecting…</source>
         <translation>Connecting…</translation>
+    </message>
+    <message>
+        <source>Enter a port between 1 and 65535.</source>
+        <translation>Enter a port between 1 and 65535.</translation>
+    </message>
+    <message>
+        <source>Enter the IP address or hostname of a PC running Dish Satellite. Add :port to override the default HTTPS/pairing port (9443).</source>
+        <translation>Enter the IP address or hostname of a PC running Dish Satellite. Add :port to override the default HTTPS/pairing port (9443).</translation>
+    </message>
+    <message>
+        <source>Advanced</source>
+        <translation>Advanced</translation>
+    </message>
+    <message>
+        <source>UDP streaming port (optional, default 9876)</source>
+        <translation>UDP streaming port (optional, default 9876)</translation>
+    </message>
+    <message>
+        <source>UDP streaming port (optional)</source>
+        <translation>UDP streaming port (optional)</translation>
     </message>
 </context>
 <context>
@@ -6697,6 +6713,10 @@
     <message>
         <source>Enter a valid address or hostname, such as 192.168.1.50.</source>
         <translation>Enter a valid address or hostname, such as 192.168.1.50.</translation>
+    </message>
+    <message>
+        <source>Enter a valid UDP port between 1 and 65535.</source>
+        <translation>Enter a valid UDP port between 1 and 65535.</translation>
     </message>
 </context>
 <context>

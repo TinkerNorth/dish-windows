@@ -364,6 +364,7 @@ DiscoveredServer RememberedWifi::toDiscovered() const {
     s.pairPort = pairPort;
     s.httpPort = httpPort;
     s.machineId = machineId;
+    s.hostname = hostname;
     return s;
 }
 
@@ -376,6 +377,7 @@ QJsonObject RememberedWifi::toJson() const {
         {"pairPort", pairPort},
         {"httpPort", httpPort},
         {"machineId", machineId},
+        {"hostname", hostname},
     };
 }
 
@@ -388,6 +390,7 @@ RememberedWifi RememberedWifi::fromJson(const QJsonObject& obj) {
     r.pairPort = intOr(obj, "pairPort", kDefaultPairPort);
     r.httpPort = intOr(obj, "httpPort", kDefaultHttpPort);
     r.machineId = optString(obj, "machineId");
+    r.hostname = optString(obj, "hostname");
     return r;
 }
 

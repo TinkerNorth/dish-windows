@@ -195,7 +195,7 @@ void ConnectionCoordinator::reconnectConnection(const QString& connectionId) {
     wifi_->startDiscovery();
     for (const auto& r : wifi_->remembered()) {
         if (r.id == connectionId) {
-            wifi_->connectTo(r.toDiscovered());
+            wifi_->reconnectRemembered(r, net::ConnectIntent::UserInitiated);
             return;
         }
     }

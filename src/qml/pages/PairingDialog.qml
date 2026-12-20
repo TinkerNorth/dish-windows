@@ -309,7 +309,11 @@ Kit.ContentDialog {
         pinRejected = false;
         App.pairByServerId(serverId, pinInput.text);
     }
-    onRejected: App.cancelReversePairing()
+    onRejected: {
+        App.cancelReversePairing();
+        if (pairDialog.serverId.length > 0)
+            App.abandonPairing(pairDialog.serverId);
+    }
 
     Connections {
         target: App
@@ -337,8 +341,11 @@ Kit.ContentDialog {
 
     onClosed: {
         // No orphan poll outlives the sheet.
-        if (App.reversePairingPhase !== "approved")
+        if (App.reversePairingPhase !== "approved") {
             App.cancelReversePairing();
+            if (pairDialog.serverId.length > 0)
+                App.abandonPairing(pairDialog.serverId);
+        }
         pinInput.clear();
         submitting = false;
         pinRejected = false;

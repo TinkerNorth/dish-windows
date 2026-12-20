@@ -46,10 +46,13 @@ class FakeWifiEffects {
         };
         e.resolveHost = [this](const QString& host, QObject* context,
                                net::WifiManagerEffects::ResolveDone done) {
+            ++totalResolvesStarted_;
             resolves_.push_back(PendingResolve{host, QPointer<QObject>(context), std::move(done)});
         };
-        e.openLink = [this](const std::string&, int) {
+        e.openLink = [this](const std::string& ip, int port) {
             ++linkAttempts_;
+            lastLinkIp_ = ip;
+            lastLinkPort_ = port;
             return std::shared_ptr<net::SatelliteClient>();
         };
         return e;
@@ -90,6 +93,7 @@ class FakeWifiEffects {
     }
 
     long long resolvesStarted() const { return static_cast<long long>(resolves_.size()); }
+    long long totalResolvesStarted() const { return totalResolvesStarted_; }
     QString lastResolvedHost() const {
         return resolves_.empty() ? QString() : resolves_.back().host;
     }
@@ -102,6 +106,8 @@ class FakeWifiEffects {
     }
 
     long long linkAttempts() const { return linkAttempts_; }
+    const std::string& lastLinkIp() const { return lastLinkIp_; }
+    int lastLinkPort() const { return lastLinkPort_; }
 
   private:
     struct PendingCall {
@@ -138,7 +144,10 @@ class FakeWifiEffects {
     std::vector<PendingCall> pending_;
     std::vector<PendingScan> scans_;
     std::vector<PendingResolve> resolves_;
+    long long totalResolvesStarted_ = 0;
     long long linkAttempts_ = 0;
+    std::string lastLinkIp_;
+    int lastLinkPort_ = 0;
 };
 
 } // namespace dish::test

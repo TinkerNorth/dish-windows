@@ -235,3 +235,54 @@ TEST_CASE("forget of an unknown id leaves other pins alone", "[cstore]") {
     CHECK(store.pins().pinnedFingerprint("10.0.0.5") == QStringLiteral("fp-original"));
     CHECK(store.remembered().size() == 1);
 }
+
+TEST_CASE("persisted hostname survives discovery refresh and legacy machineId upgrade",
+          "[cstore]") {
+    ConnectionStore store(makeSharedSettings());
+    DiscoveredServer manual = server("", "100.64.0.10", QStringLiteral("Desk"));
+    manual.hostname = QStringLiteral("desk-pc.ts.net");
+    store.rememberSatellite(manual);
+    store.setSatelliteSharedKey(legacyId("100.64.0.10"), kKeyAA);
+
+    // Discovery later provides a machineId without a DNS hostname: keep the stored hostname.
+    store.refreshFromDiscovery({server("m1", "100.64.0.10", QStringLiteral("Desk"))});
+    const auto upgraded = store.remembered();
+    REQUIRE(upgraded.size() == 1);
+    CHECK(upgraded[0].id == midId("m1"));
+    CHECK(upgraded[0].hostname == QStringLiteral("desk-pc.ts.net"));
+    CHECK(store.satelliteSharedKey(midId("m1")) == kKeyAA);
+
+    // Subsequent beacon refresh with a new IP also preserves the hostname.
+    store.refreshFromDiscovery({server("m1", "100.64.0.22", QStringLiteral("Desk"))});
+    const auto moved = store.remembered();
+    REQUIRE(moved.size() == 1);
+    CHECK(moved[0].ip == QStringLiteral("100.64.0.22"));
+    CHECK(moved[0].hostname == QStringLiteral("desk-pc.ts.net"));
+}
+
+TEST_CASE("repointRememberedAddress migrates IP, pin, and legacy key without clobbering peers",
+          "[cstore]") {
+    ConnectionStore store(makeSharedSettings());
+    DiscoveredServer manual = server("", "100.64.0.10", QStringLiteral("Desk"), 9900);
+    manual.hostname = QStringLiteral("desk-pc.ts.net");
+    store.rememberSatellite(manual);
+    store.setSatelliteSharedKey(legacyId("100.64.0.10", 9900), kKeyAA);
+    store.pins().pin("100.64.0.10", "fp-desk");
+
+    const auto moved = store.repointRememberedAddress(legacyId("100.64.0.10", 9900), "100.64.0.22");
+    REQUIRE(moved.has_value());
+    CHECK(moved->id == legacyId("100.64.0.22", 9900));
+    CHECK(moved->ip == QStringLiteral("100.64.0.22"));
+    CHECK(moved->hostname == QStringLiteral("desk-pc.ts.net"));
+    CHECK(store.remembered().size() == 1);
+    CHECK(store.satelliteSharedKey(legacyId("100.64.0.22", 9900)) == kKeyAA);
+    CHECK_FALSE(store.satelliteSharedKey(legacyId("100.64.0.10", 9900)).has_value());
+    CHECK(store.pins().pinnedFingerprint("100.64.0.22") == QStringLiteral("fp-desk"));
+    CHECK_FALSE(store.pins().pinnedFingerprint("100.64.0.10").has_value());
+
+    // Refuse to overwrite an existing unrelated remembered host on collision.
+    store.rememberSatellite(server("", "100.64.0.30", QStringLiteral("Other"), 9900));
+    CHECK_FALSE(
+        store.repointRememberedAddress(legacyId("100.64.0.22", 9900), "100.64.0.30").has_value());
+    CHECK(store.remembered().size() == 2);
+}

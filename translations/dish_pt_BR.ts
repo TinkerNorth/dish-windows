@@ -1714,10 +1714,6 @@
         <translation>Digite o endereço IP ou nome de host, com uma porta opcional para o Moonlight.</translation>
     </message>
     <message>
-        <source>Enter the IP address or hostname of a PC running Dish Satellite, with an optional port.</source>
-        <translation>Digite o endereço IP ou nome de host de um PC executando o Dish Satellite, com uma porta opcional.</translation>
-    </message>
-    <message>
         <source>192.168.1.20</source>
         <translation>192.168.1.20</translation>
     </message>
@@ -1740,6 +1736,26 @@
     <message>
         <source>Connecting…</source>
         <translation>Conectando…</translation>
+    </message>
+    <message>
+        <source>Enter a port between 1 and 65535.</source>
+        <translation>Digite uma porta entre 1 e 65535.</translation>
+    </message>
+    <message>
+        <source>Enter the IP address or hostname of a PC running Dish Satellite. Add :port to override the default HTTPS/pairing port (9443).</source>
+        <translation>Digite o endereço IP ou nome de host de um PC executando o Dish Satellite. Adicione :porta para substituir a porta HTTPS/pareamento padrão (9443).</translation>
+    </message>
+    <message>
+        <source>Advanced</source>
+        <translation>Avançado</translation>
+    </message>
+    <message>
+        <source>UDP streaming port (optional, default 9876)</source>
+        <translation>Porta UDP de transmissão (opcional, padrão 9876)</translation>
+    </message>
+    <message>
+        <source>UDP streaming port (optional)</source>
+        <translation>Porta UDP de transmissão (opcional)</translation>
     </message>
 </context>
 <context>
@@ -6697,6 +6713,10 @@
     <message>
         <source>Enter a valid address or hostname, such as 192.168.1.50.</source>
         <translation>Digite um endereço ou nome de host válido, como 192.168.1.50.</translation>
+    </message>
+    <message>
+        <source>Enter a valid UDP port between 1 and 65535.</source>
+        <translation>Digite uma porta UDP válida entre 1 e 65535.</translation>
     </message>
 </context>
 <context>

@@ -86,6 +86,7 @@ bool ConnectionStore::refreshKnownBox(const models::DiscoveredServer& server) {
             refreshed.name = server.name;
             refreshed.pairPort = server.pairPort;
             refreshed.httpPort = server.httpPort;
+            if (!server.hostname.isEmpty()) { refreshed.hostname = server.hostname; }
             if (refreshed != row) { satellites_->put(refreshed.id, refreshed); }
             return true;
         }
@@ -93,19 +94,24 @@ bool ConnectionStore::refreshKnownBox(const models::DiscoveredServer& server) {
     return false;
 }
 
-void ConnectionStore::collapseLegacyGhosts(const models::DiscoveredServer& server,
-                                           const QString& id) {
+QString ConnectionStore::collapseLegacyGhosts(const models::DiscoveredServer& server,
+                                              const QString& id) {
     // Carry each ghost's pairing key forward to the stable id, but never over an
     // existing one — the stable row's own key wins.
+    QString inheritedHostname;
     for (const auto& row : satellites_->all()) {
         if (isBlank(row.machineId) && row.ip == server.ip && row.udpPort == server.udpPort) {
             if (!keys_->get(id).has_value()) {
                 if (const auto ghostKey = keys_->get(row.id)) { keys_->put(id, *ghostKey); }
             }
+            if (inheritedHostname.isEmpty() && !row.hostname.isEmpty()) {
+                inheritedHostname = row.hostname;
+            }
             keys_->remove(row.id);
             satellites_->remove(row.id);
         }
     }
+    return inheritedHostname;
 }
 
 void ConnectionStore::migratePinOnAddressChange(const std::optional<QString>& oldIp,
@@ -124,7 +130,8 @@ void ConnectionStore::rememberSatellite(const models::DiscoveredServer& server) 
     if (isBlank(server.machineId) && refreshKnownBox(server)) { return; }
 
     const QString id = idForServer(server);
-    if (!isBlank(server.machineId)) { collapseLegacyGhosts(server, id); }
+    QString inheritedHostname;
+    if (!isBlank(server.machineId)) { inheritedHostname = collapseLegacyGhosts(server, id); }
 
     const auto existing = satellites_->get(id);
     const std::optional<QString> oldIp =
@@ -139,6 +146,13 @@ void ConnectionStore::rememberSatellite(const models::DiscoveredServer& server) 
     row.pairPort = server.pairPort;
     row.httpPort = server.httpPort;
     row.machineId = server.machineId;
+    if (!server.hostname.isEmpty()) {
+        row.hostname = server.hostname;
+    } else if (existing.has_value() && !existing->hostname.isEmpty()) {
+        row.hostname = existing->hostname;
+    } else {
+        row.hostname = inheritedHostname;
+    }
     if (!existing.has_value() || *existing != row) { satellites_->put(id, row); }
 }
 
@@ -163,6 +177,32 @@ void ConnectionStore::refreshFromDiscovery(const QList<models::DiscoveredServer>
         }
         if (eligible) { rememberSatellite(server); }
     }
+}
+
+std::optional<models::RememberedWifi>
+ConnectionStore::repointRememberedAddress(const QString& id, const QString& newIp) {
+    const auto existing = satellites_->get(id);
+    if (!existing.has_value() || newIp.isEmpty()) { return std::nullopt; }
+    if (existing->ip == newIp) { return *existing; }
+
+    models::RememberedWifi updated = *existing;
+    updated.ip = newIp;
+    const QString newId = idForServer(updated.toDiscovered());
+    if (newId != id && satellites_->get(newId).has_value()) { return std::nullopt; }
+
+    migratePinOnAddressChange(existing->ip, newIp);
+    if (newId != id) {
+        if (!keys_->get(newId).has_value()) {
+            if (const auto key = keys_->get(id)) { keys_->put(newId, *key); }
+        }
+        keys_->remove(id);
+        updated.id = newId;
+        satellites_->put(newId, updated);
+        satellites_->remove(id);
+    } else {
+        satellites_->put(id, updated);
+    }
+    return updated;
 }
 
 void ConnectionStore::forgetSatellite(const QString& id) {

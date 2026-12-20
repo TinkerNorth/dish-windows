@@ -52,6 +52,12 @@ class ConnectionStore {
     // un-remembered satellite; a beacon without a machineId never re-points.
     void refreshFromDiscovery(const QList<models::DiscoveredServer>& discovered);
 
+    // Re-points a remembered satellite to `newIp` after asynchronous hostname
+    // re-resolution, migrating its TLS pin (and pairing key + id when the row
+    // has no machineId). Returns std::nullopt if `id` is unknown or collides.
+    std::optional<models::RememberedWifi> repointRememberedAddress(const QString& id,
+                                                                   const QString& newIp);
+
     void forgetSatellite(const QString& id);
 
     std::optional<QString> satelliteSharedKey(const QString& id) const;
@@ -65,7 +71,7 @@ class ConnectionStore {
     // Refresh an existing STABLE row at the server's address in place. Returns
     // true if it handled the server.
     bool refreshKnownBox(const models::DiscoveredServer& server);
-    void collapseLegacyGhosts(const models::DiscoveredServer& server, const QString& id);
+    QString collapseLegacyGhosts(const models::DiscoveredServer& server, const QString& id);
     // The cert pin is keyed by IP, so it has to follow the box to a new address.
     void migratePinOnAddressChange(const std::optional<QString>& oldIp, const QString& newIp);
 
