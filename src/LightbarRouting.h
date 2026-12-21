@@ -19,12 +19,18 @@ struct LightbarColor {
 };
 
 // The light bar is independent of rumble: colour arrives on its own MSG_LIGHTBAR
-// stream and is gated by its own setting. nullopt means apply nothing.
+// stream and is gated by both the global and per-controller settings. nullopt means apply nothing.
 inline std::optional<LightbarColor>
 lightbarColorFromLightbarMessage(const net::SatelliteClient::LightbarMessage& lm,
                                  bool lightbarFollowGame) {
     if (!lightbarFollowGame) { return std::nullopt; }
     return LightbarColor{lm.r, lm.g, lm.b};
+}
+
+inline std::optional<LightbarColor>
+lightbarColorFromLightbarMessage(const net::SatelliteClient::LightbarMessage& lm,
+                                 bool globalFollowGame, bool slotFollowGame) {
+    return lightbarColorFromLightbarMessage(lm, globalFollowGame && slotFollowGame);
 }
 
 } // namespace dish

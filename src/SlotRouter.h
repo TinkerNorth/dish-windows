@@ -49,6 +49,7 @@ class WifiConnectionManager;
 } // namespace net
 
 namespace source {
+class LightbarEnabledStore;
 class MotionEnabledStore;
 class RumbleEnabledStore;
 namespace audio {
@@ -83,6 +84,7 @@ class SlotRouter final : public input::GamepadInputProcessor::InputSink,
         source::RumbleEnabledStore* rumbleEnabled = nullptr;
         FeatureSettings* features = nullptr;
         source::audio::SpeakerPlayoutEngine* speaker = nullptr;
+        source::LightbarEnabledStore* lightbarEnabled = nullptr;
     };
 
     // What the pad behind a slot can do, by the path it is on.
@@ -210,6 +212,7 @@ class SlotRouter final : public input::GamepadInputProcessor::InputSink,
         // The SDL pad's mailbox, for the Standard path.
         std::optional<DeviceIndex> padIndex;
         bool rumbleOn = true;
+        bool lightbarOn = true;
         // The slot's lane counters, which outlive every table: recorded on the receive thread.
         diagnostics::PadOutputCounters* counters = nullptr;
         // The slot's ledger of the owner's state surfaces, which outlives every table too.

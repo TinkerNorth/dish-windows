@@ -685,6 +685,74 @@ void WifiConnectionManager::connectCustomAddress(const QString& address, const Q
     }
 }
 
+WifiConnectionManager::EditAddressResult
+WifiConnectionManager::editRememberedAddress(const QString& id, const QString& rawAddress,
+                                             int udpPort) {
+    std::optional<models::RememberedWifi> existing;
+    for (const auto& r : store_->remembered()) {
+        if (r.id == id) {
+            existing = r;
+            break;
+        }
+    }
+    if (!existing.has_value()) { return {false, id, QStringLiteral("notFound")}; }
+
+    const int targetUdp = udpPort > 0 ? udpPort : existing->udpPort;
+    if (targetUdp < 1 || targetUdp > 65535) { return {false, id, QStringLiteral("invalidPort")}; }
+
+    const auto parsed = parseHostPort(rawAddress.trimmed().toStdString(), existing->httpPort);
+    if (!parsed.has_value()) { return {false, id, QStringLiteral("invalidAddress")}; }
+
+    const int targetHttp = parsed->explicitPort ? parsed->port : existing->httpPort;
+    const int targetPair = parsed->explicitPort ? parsed->port : existing->pairPort;
+    const QString hostQ = QString::fromStdString(parsed->host);
+
+    QString targetIp = existing->ip;
+    QString targetHostname;
+    if (isIpLiteral(parsed->host)) {
+        switch (classifySatelliteHost(parsed->host)) {
+        case SatelliteHostVerdict::Reachable:
+            targetIp = hostQ;
+            break;
+        case SatelliteHostVerdict::NotLocal:
+            return {false, id, QStringLiteral("nonLocalAddress")};
+        case SatelliteHostVerdict::NotIpv4:
+            return {false, id, QStringLiteral("ipv6NotSupported")};
+        }
+    } else {
+        targetHostname = hostQ;
+    }
+
+    const auto repoint = store_->repointRememberedAddress(id, targetIp, targetHostname, targetHttp,
+                                                          targetPair, targetUdp);
+    switch (repoint.status) {
+    case repository::RepointStatus::NotFound:
+        return {false, id, QStringLiteral("notFound")};
+    case repository::RepointStatus::PinConflict:
+        return {false, id, QStringLiteral("pinConflict")};
+    case repository::RepointStatus::RowCollision:
+        return {false, id, QStringLiteral("rowCollision")};
+    case repository::RepointStatus::Unchanged:
+        return {true, id, {}};
+    case repository::RepointStatus::Updated:
+        break;
+    }
+
+    if (!repoint.row.has_value()) { return {false, id, QStringLiteral("notFound")}; }
+    const QString newId = repoint.row->id;
+    closeSession(id);
+    if (newId != id) {
+        retireReplacedConnectionId(id);
+    } else if (auto* conn = connections_.value(id, nullptr)) {
+        conn->updateServer(repoint.row->toDiscovered());
+    }
+    userDisconnected_.remove(newId);
+    resetRetry(newId);
+    emit poolChanged();
+    reconnectRemembered(*repoint.row, ConnectIntent::UserInitiated);
+    return {true, newId, {}};
+}
+
 bool WifiConnectionManager::pinGuardsAPairingAt(const QString& host) const {
     for (auto* conn : connections_) {
         if (conn->server().ip != host) { continue; }

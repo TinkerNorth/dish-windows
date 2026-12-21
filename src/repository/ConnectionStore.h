@@ -76,6 +76,13 @@ class ConnectionStore {
     // different fingerprint, and RowCollision when a legacy id already exists.
     RepointResult repointRememberedAddress(const QString& id, const QString& newIp);
 
+    // Re-points a remembered satellite's IP, optional hostname, and ports
+    // (0 leaves a port unchanged), preserving TLS pin safety and migrating
+    // legacy keys/ids when needed.
+    RepointResult repointRememberedAddress(const QString& id, const QString& newIp,
+                                           const QString& newHostname, int newHttpPort,
+                                           int newPairPort, int newUdpPort);
+
     void forgetSatellite(const QString& id);
 
     std::optional<QString> satelliteSharedKey(const QString& id) const;

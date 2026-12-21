@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// The four per-slot switches a binding page writes (motion, rumble, microphone,
-// speaker), as one bundle. They share a key, the slot id, so whatever moves a
-// binding from one slot id to another moves them together. Mirrors dish-android
-// source/store/SlotToggleStores.
+// The five per-slot switches a controller page writes (motion, rumble, light
+// bar, microphone, speaker), as one bundle. They share a key, the slot id, so
+// whatever moves a binding from one slot id to another moves them together.
+// Mirrors dish-android source/store/SlotToggleStores.
 
 #pragma once
 
 #include "source/store/AudioEnabledStore.h"
+#include "source/store/LightbarEnabledStore.h"
 #include "source/store/MotionEnabledStore.h"
 #include "source/store/RumbleEnabledStore.h"
 
@@ -19,6 +20,7 @@ namespace dish::source {
 struct SlotSwitchStores {
     MotionEnabledStore& motion;
     RumbleEnabledStore& rumble;
+    LightbarEnabledStore& lightbar;
     MicEnabledStore& mic;
     SpeakerEnabledStore& speaker;
 };

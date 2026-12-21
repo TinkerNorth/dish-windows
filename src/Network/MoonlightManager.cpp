@@ -376,6 +376,76 @@ bool MoonlightManager::addManualHost(const QString& ip, const QString& name) {
     return true;
 }
 
+std::optional<models::MoonlightHost> MoonlightManager::rememberedHostInfo(const QString& id) const {
+    return rememberedHost(id);
+}
+
+MoonlightManager::EditAddressResult MoonlightManager::editHostAddress(const QString& id,
+                                                                      const QString& rawAddress) {
+    const auto existing = rememberedHost(id);
+    if (!existing.has_value()) { return {false, id, QStringLiteral("notFound")}; }
+
+    const auto parsed = parseHostPort(rawAddress.trimmed().toStdString(), existing->httpPort);
+    if (!parsed.has_value()) { return {false, id, QStringLiteral("invalidAddress")}; }
+
+    models::MoonlightHost updated = *existing;
+    updated.ip = QString::fromStdString(parsed->host);
+    if (parsed->explicitPort) {
+        updated.httpPort = parsed->port;
+        updated.httpsPort =
+            (parsed->port != models::kMoonlightHttpPort && parsed->port > 5)
+                ? (parsed->port - 5)
+                : models::kMoonlightHttpsPort;
+    }
+
+    const QString newId = updated.id();
+    if (newId == id && updated.httpPort == existing->httpPort &&
+        updated.httpsPort == existing->httpsPort) {
+        return {true, id, {}};
+    }
+    if (newId != id && rememberedHost(newId).has_value()) {
+        return {false, id, QStringLiteral("rowCollision")};
+    }
+
+    const auto oldCert = repo_->serverCert(id);
+    if (newId != id && oldCert.has_value()) {
+        const auto destCert = repo_->serverCert(newId);
+        if (destCert.has_value() && *destCert != *oldCert) {
+            return {false, id, QStringLiteral("pinConflict")};
+        }
+    }
+
+    MoonlightSession* oldSession = detachSessionFromStore(id);
+    releaseRoutesAt(id);
+    retireSession(oldSession);
+    if (oldSession != nullptr) {
+        QObject::connect(oldSession, &QObject::destroyed, this, [this, id] {
+            if (!sessions_.contains(id)) { feedbackParticipants_.remove(id); }
+        });
+    } else {
+        feedbackParticipants_.remove(id);
+    }
+
+    repo_->rememberHost(updated);
+    if (newId != id) {
+        if (oldCert.has_value()) { repo_->setServerCert(newId, *oldCert); }
+        const auto allBindings = repo_->bindings();
+        for (const auto& b : allBindings) {
+            if (b.hostId != id) { continue; }
+            models::MoonlightBinding migrated = b;
+            migrated.hostId = newId;
+            repo_->rememberBinding(migrated);
+        }
+        probes_.remove(id);
+        repo_->forgetHost(id);
+    } else {
+        probes_.remove(id);
+    }
+    emit hostsChanged();
+    probeHost(newId);
+    return {true, newId, {}};
+}
+
 void MoonlightManager::cancelCustomProbe() { ++customProbeGeneration_; }
 
 void MoonlightManager::setCustomProbeEffectsForTest(HostResolveFn resolveFn,

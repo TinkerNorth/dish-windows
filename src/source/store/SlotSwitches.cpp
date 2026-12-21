@@ -29,6 +29,8 @@ void carrySlotSwitches(const SlotSwitchStores& stores, const std::string& fromSl
     carrySwitch(stores.motion, fromSlotId, toSlotId);
     carrySwitch(stores.rumble, QString::fromStdString(fromSlotId),
                 QString::fromStdString(toSlotId));
+    carrySwitch(stores.lightbar, QString::fromStdString(fromSlotId),
+                QString::fromStdString(toSlotId));
     carrySwitch(stores.mic, fromSlotId, toSlotId);
     carrySwitch(stores.speaker, fromSlotId, toSlotId);
 }

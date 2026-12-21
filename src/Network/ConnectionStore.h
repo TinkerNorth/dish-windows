@@ -35,6 +35,12 @@ class ConnectionStore {
     repository::RepointResult repointRememberedAddress(const QString& id, const QString& newIp) {
         return facade_->repointRememberedAddress(id, newIp);
     }
+    repository::RepointResult repointRememberedAddress(const QString& id, const QString& newIp,
+                                                       const QString& newHostname, int newHttpPort,
+                                                       int newPairPort, int newUdpPort) {
+        return facade_->repointRememberedAddress(id, newIp, newHostname, newHttpPort, newPairPort,
+                                                 newUdpPort);
+    }
     void forget(const QString& id) { facade_->forgetSatellite(id); }
 
     std::optional<QString> sharedKey(const QString& id) const {

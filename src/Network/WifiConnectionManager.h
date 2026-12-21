@@ -112,6 +112,17 @@ class WifiConnectionManager : public QObject {
                               int udpPort = models::kDefaultUdpPort);
     void cancelCustomConnect();
 
+    struct EditAddressResult {
+        bool ok = false;
+        QString newId;
+        QString errorToken;
+    };
+    // Updates the address / hostname / ports of a remembered satellite via
+    // ConnectionStore::repointRememberedAddress, preserving TLS pin safety
+    // and migrating legacy keys/ids when required.
+    EditAddressResult editRememberedAddress(const QString& id, const QString& rawAddress,
+                                            int udpPort = 0);
+
     void connectTo(const models::DiscoveredServer& server,
                    ConnectIntent intent = ConnectIntent::UserInitiated);
     // Reconnects a remembered satellite, asynchronously re-resolving its stored

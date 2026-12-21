@@ -433,6 +433,8 @@ set(DISH_CORE_SOURCES
     src/source/store/MotionEnabledStore.cpp
     src/source/store/RumbleEnabledStore.h
     src/source/store/RumbleEnabledStore.cpp
+    src/source/store/LightbarEnabledStore.h
+    src/source/store/LightbarEnabledStore.cpp
     src/source/store/SlotSwitches.h
     src/source/store/SlotSwitches.cpp
     src/source/store/AudioEnabledStore.h
@@ -527,6 +529,8 @@ set(DISH_CORE_SOURCES
     src/repository/MotionPreferenceRepository.cpp
     src/repository/RumblePreferenceRepository.h
     src/repository/RumblePreferenceRepository.cpp
+    src/repository/LightbarPreferenceRepository.h
+    src/repository/LightbarPreferenceRepository.cpp
     src/repository/AudioPreferenceRepository.h
     src/repository/AudioPreferenceRepository.cpp
     src/composer/ConnectionsComposer.h
@@ -910,6 +914,7 @@ qt_add_qml_module(Dish
         # module or the resolved URL maps to no registered component.
         src/qml/pages/PcDetailPage.qml
         src/qml/pages/ControllerPage.qml
+        src/qml/pages/EditBindingPage.qml
         src/qml/pages/DeadzoneSettingsPage.qml
         src/qml/pages/DonatePage.qml
         src/qml/pages/LicensesPage.qml

@@ -29,6 +29,7 @@
 #include "source/store/BackgroundPreferenceStore.h"
 #include "source/store/ControllerDbPreferenceStore.h"
 #include "source/store/CrashReportingStore.h"
+#include "source/store/LightbarEnabledStore.h"
 #include "source/store/OnboardingPreferenceStore.h"
 #include "source/store/PadTestOutcomeStore.h"
 #include "source/store/ThemePreferenceStore.h"
@@ -156,6 +157,8 @@ class AppViewModel : public QObject {
     // The pad the setup wizard adopts when nothing seeded it; empty with no pads.
     Q_PROPERTY(QString defaultPadSlotId READ defaultPadSlotId NOTIFY stateChanged)
     Q_PROPERTY(int boundSlotCount READ boundSlotCount NOTIFY stateChanged)
+    // Connected, bindable physical controllers not currently bound to any PC.
+    Q_PROPERTY(int unboundControllerCount READ unboundControllerCount NOTIFY stateChanged)
     // Bound and the link Connected, the same composer::streamingSlotCount rule
     // the wake controller inhibits the display on.
     Q_PROPERTY(int streamingSlotCount READ streamingSlotCount NOTIFY stateChanged)
@@ -309,11 +312,12 @@ class AppViewModel : public QObject {
     Q_INVOKABLE QVariantMap restoredWindowGeometry() const;
     Q_INVOKABLE void saveWindowGeometry(int x, int y, int width, int height, bool maximized);
 
-    // Pure D-49 card context-menu item derivation, mapped to lowercase tokens.
-    Q_INVOKABLE QVariantList controllerContextMenuItems(bool bound, bool bindable, bool registering,
-                                                        bool micArmed, bool micMuted,
-                                                        bool pathSupported, bool directDesired,
+    // Pure D-49 / D-88 card context-menu item derivation, mapped to lowercase tokens.
+    Q_INVOKABLE QVariantList controllerContextMenuItems(bool connected, bool bound, bool bindable,
+                                                        bool registering, bool pathSupported,
+                                                        bool directDesired,
                                                         bool claimInProgress) const;
+    Q_INVOKABLE QVariantList bindingContextMenuItems(const QString& fixToken) const;
     Q_INVOKABLE QVariantList pcContextMenuItems(bool paired, bool liveLink, bool connecting,
                                                 bool pairing, bool needsPairing, bool serverBusy,
                                                 bool isMoonlight, bool canOpenDetail) const;
@@ -337,6 +341,7 @@ class AppViewModel : public QObject {
     int slotCount() const { return slotCount_; }
     QString defaultPadSlotId() const { return defaultPadSlotId_; }
     int boundSlotCount() const { return boundSlotCount_; }
+    int unboundControllerCount() const { return unboundControllerCount_; }
     int streamingSlotCount() const { return streamingSlotCount_; }
     QString firstOnlineName() const { return firstOnlineName_; }
     int foundCount() const;
@@ -607,9 +612,14 @@ class AppViewModel : public QObject {
     Q_INVOKABLE bool hasPerPcEmulateMemory(const QString& connectionId,
                                            const QString& slotId) const;
 
-    // ── Unified Dish 1.0 PC & Controller detail + session summary surfaces ───
+    // ── Unified Dish 1.0 PC, Binding & Controller surfaces ───────────────────
     Q_INVOKABLE QVariantList unifiedPcCards() const;
+    Q_INVOKABLE QVariantList bindingCards() const;
+    Q_INVOKABLE QVariantList controllerCards() const;
     Q_INVOKABLE QVariantMap pcDetail(const QString& pcId) const;
+    Q_INVOKABLE QVariantMap pcTelemetry(const QString& pcId) const;
+    Q_INVOKABLE QVariantMap editConnectionAddress(const QString& pcId, const QString& address,
+                                                  int udpPort = 0);
     Q_INVOKABLE QVariantMap slotDetail(const QString& slotId) const;
     Q_INVOKABLE QString slotPathPhase(const QString& slotId) const;
     Q_INVOKABLE QVariantMap sessionHeaderSummary() const;
@@ -669,6 +679,8 @@ class AppViewModel : public QObject {
     Q_INVOKABLE bool motionEnabledFor(const QString& slotId) const;
     Q_INVOKABLE bool rumbleEnabledFor(const QString& slotId) const;
     Q_INVOKABLE void setRumbleEnabled(const QString& slotId, bool on);
+    Q_INVOKABLE bool lightbarEnabledFor(const QString& slotId) const;
+    Q_INVOKABLE void setLightbarEnabled(const QString& slotId, bool on);
     // Controller audio, persisted per slot like motion. Mic defaults OFF
     // (privacy: capture is opt-in per binding), speaker ON.
     Q_INVOKABLE bool micEnabledFor(const QString& slotId) const;
@@ -957,6 +969,7 @@ class AppViewModel : public QObject {
     int slotCount_ = 0;
     QString defaultPadSlotId_;
     int boundSlotCount_ = 0;
+    int unboundControllerCount_ = 0;
     int streamingSlotCount_ = 0;
     QString firstOnlineName_;
     QString keepAwakeReach_ = QStringLiteral("off");
@@ -1007,6 +1020,8 @@ class AppViewModel : public QObject {
     QString resolveLiveSlotIdInternal(const QString& slotId, bool requireBindable,
                                       bool preferDirectTwin) const;
     void syncKnownSlotIdentities();
+    int countDirectProblemsForSlot(const models::ControllerSlot& slot, const QString& hostKind,
+                                   const QString& hostId, int type) const;
     std::map<std::string, reducer::SlotIdentityEntry> lastKnownSlotIdentities_;
     std::vector<std::string> prevLiveSlotIds_;
     std::map<std::string, std::string> retiredTwinRedirect_;
@@ -1058,6 +1073,7 @@ class AppViewModel : public QObject {
     arch::Observable<source::OnboardingState>::Subscription onboardingSub_;
     arch::Observable<composer::WakeState>::Subscription keepAwakeSub_;
     arch::Observable<reducer::KeepAwakePreferences>::Subscription keepAwakePrefsSub_;
+    arch::Observable<source::LightbarEnabledMap>::Subscription lightbarSwitchSub_;
 
     // The updater's whole surface is this one cached slice, republished by the
     // coordinator; the prefs subscription only exists so an external write

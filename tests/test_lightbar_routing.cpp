@@ -4,11 +4,19 @@
 #include "LightbarRouting.h"
 
 #include "Network/SatelliteClient.h"
+#include "QSettingsFixture.h"
+#include "repository/LightbarPreferenceRepository.h"
+#include "source/store/LightbarEnabledStore.h"
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <QString>
+
 using dish::LightbarColor;
 using dish::lightbarColorFromLightbarMessage;
+using dish::repository::LightbarPreferenceRepository;
+using dish::source::LightbarEnabledStore;
+using dish::test::makeSharedSettings;
 using LightbarMessage = dish::net::SatelliteClient::LightbarMessage;
 
 namespace {
@@ -48,5 +56,43 @@ TEST_CASE("routing carries the full 0..255 channel range", "[lightbar][routing]"
         const auto c = lightbarColorFromLightbarMessage(makeLightbar(0xFF, 0xFF, 0xFF), true);
         REQUIRE(c.has_value());
         REQUIRE(*c == LightbarColor{0xFF, 0xFF, 0xFF});
+    }
+}
+
+TEST_CASE("per-controller light bar preference combines with global follow-game switch",
+          "[lightbar][routing]") {
+    const auto lm = makeLightbar(0x10, 0x20, 0x30);
+    CHECK(lightbarColorFromLightbarMessage(lm, true, true) == LightbarColor{0x10, 0x20, 0x30});
+    CHECK_FALSE(lightbarColorFromLightbarMessage(lm, false, true).has_value());
+    CHECK_FALSE(lightbarColorFromLightbarMessage(lm, true, false).has_value());
+    CHECK_FALSE(lightbarColorFromLightbarMessage(lm, false, false).has_value());
+}
+
+TEST_CASE("LightbarEnabledStore defaults to Follow game, persists per slot, and forgets cleanly",
+          "[lightbar][store]") {
+    const auto settings = makeSharedSettings();
+    const QString slotId = QStringLiteral("usb:054c:0ce6");
+    {
+        LightbarPreferenceRepository repo(settings);
+        LightbarEnabledStore store(&repo);
+        CHECK(LightbarEnabledStore::kDefaultEnabled);
+        CHECK(store.isEnabled(slotId));
+        CHECK_FALSE(repo.get(slotId).has_value());
+
+        store.setEnabled(slotId, false);
+        CHECK_FALSE(store.isEnabled(slotId));
+        REQUIRE(repo.get(slotId).has_value());
+        CHECK_FALSE(repo.get(slotId)->enabled);
+    }
+    // Survives restart over the same QSettings backend.
+    {
+        LightbarPreferenceRepository repo(settings);
+        LightbarEnabledStore store(&repo);
+        CHECK_FALSE(store.isEnabled(slotId));
+        REQUIRE(repo.get(slotId).has_value());
+
+        store.forget(slotId);
+        CHECK(store.isEnabled(slotId));
+        CHECK_FALSE(repo.get(slotId).has_value());
     }
 }

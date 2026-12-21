@@ -64,6 +64,15 @@
          dish. Default state only; the connected/off/disabled variants land if
          a surface ever needs them. -->
     <file alias="pad.svg">brand/pad.svg</file>
+    <file alias="link.svg">brand/link.svg</file>
+    <file alias="tune.svg">brand/tune.svg</file>
+    <file alias="cap-motion.svg">brand/cap-motion.svg</file>
+    <file alias="cap-touchpad.svg">brand/cap-touchpad.svg</file>
+    <file alias="cap-rumble.svg">brand/cap-rumble.svg</file>
+    <file alias="cap-trigger-effects.svg">brand/cap-trigger-effects.svg</file>
+    <file alias="cap-lightbar.svg">brand/cap-lightbar.svg</file>
+    <file alias="cap-mic.svg">brand/cap-mic.svg</file>
+    <file alias="cap-speaker.svg">brand/cap-speaker.svg</file>
     <file alias="satellite.svg">brand/satellite.svg</file>
     <file alias="satellite-broadcasting.svg">brand/satellite-broadcasting.svg</file>
     <file alias="satellite-broadcasting-animated.svg">brand/satellite-broadcasting-animated.svg</file>

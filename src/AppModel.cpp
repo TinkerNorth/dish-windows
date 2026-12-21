@@ -195,8 +195,9 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
     QObject::connect(
         &moonlight_, &net::MoonlightManager::rgbLedReceived, this,
         [this](const QString& hostId, int controllerNumber, int r, int g, int b) {
+            if (!featureSettings_->lightbarFollowGame()) { return; }
             const QString slotId = moonlight_.slotForController(hostId, controllerNumber);
-            if (slotId.isEmpty()) { return; }
+            if (slotId.isEmpty() || !lightbarEnabledStore_.isEnabled(slotId)) { return; }
             actuateLightbar(slotId, static_cast<std::uint8_t>(r), static_cast<std::uint8_t>(g),
                             static_cast<std::uint8_t>(b));
         });
@@ -342,16 +343,19 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
                                                                    &usbPathStore_, &usbObserver_);
     router_ = std::make_unique<SlotRouter>(SlotRouter::Dependencies{
         hub_, wifi_, &processor_, bridge_, usbManager_.get(), &moonlight_, &motionEnabledStore_,
-        &rumbleEnabledStore_, featureSettings_, &speakerEngine_});
+        &rumbleEnabledStore_, featureSettings_, &speakerEngine_, &lightbarEnabledStore_});
     router_->attach();
     benchClock_ = std::make_unique<composer::QtBenchClock>();
     bench_ = std::make_unique<composer::FeedbackBenchCoordinator>(router_.get(), &audioGateway_,
                                                                   &padOutcomes_, benchClock_.get());
     QObject::connect(bench_.get(), &composer::FeedbackBenchCoordinator::benchChanged, this,
                      &AppModel::reconcileHighRateSession);
-    // The rumble switch rides the published routes, so a flip republishes them.
+    // The rumble and per-controller light bar switches ride the published routes, so a flip
+    // republishes them.
     rumbleSwitchSub_ = rumbleEnabledStore_.state().subscribe(
         [this](const source::RumbleEnabledMap&) { republishRouting(); }, /*emitCurrent=*/false);
+    lightbarSwitchSub_ = lightbarEnabledStore_.state().subscribe(
+        [this](const source::LightbarEnabledMap&) { republishRouting(); }, /*emitCurrent=*/false);
     // D-4 global forwarded-feature switches republish lock-free routes and re-declare caps.
     QObject::connect(featureSettings_, &FeatureSettings::changed, this, [this] {
         republishRouting();

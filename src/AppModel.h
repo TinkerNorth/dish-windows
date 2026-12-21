@@ -31,6 +31,7 @@
 #include "composer/WakeStateController.h"
 #include "repository/AudioPreferenceRepository.h"
 #include "repository/DeadzoneRepository.h"
+#include "repository/LightbarPreferenceRepository.h"
 #include "repository/MotionPreferenceRepository.h"
 #include "repository/RumblePreferenceRepository.h"
 #include "core/input/UsbReportParsers.h"
@@ -67,6 +68,7 @@
 #include "source/store/JoystickRemapStore.h"
 #include "source/store/KeepAwakePreferenceStore.h"
 #include "source/store/AudioEnabledStore.h"
+#include "source/store/LightbarEnabledStore.h"
 #include "source/store/MicMuteStore.h"
 #include "source/store/MotionEnabledStore.h"
 #include "source/store/RumbleEnabledStore.h"
@@ -178,6 +180,7 @@ class AppModel : public QObject {
     repository::DeadzoneRepository* deadzoneRepository() { return &deadzoneRepo_; }
     source::MotionEnabledStore* motionEnabledStore() { return &motionEnabledStore_; }
     source::RumbleEnabledStore* rumbleEnabledStore() { return &rumbleEnabledStore_; }
+    source::LightbarEnabledStore* lightbarEnabledStore() { return &lightbarEnabledStore_; }
     // The controller-audio toggles, persisted per binding slot like motion.
     // Mic defaults OFF (privacy), speaker ON; the stores own those defaults.
     source::MicEnabledStore* micEnabledStore() { return &micEnabledStore_; }
@@ -704,6 +707,8 @@ class AppModel : public QObject {
     // Same repo-before-store ordering rule.
     repository::RumblePreferenceRepository rumblePrefRepo_;
     source::RumbleEnabledStore rumbleEnabledStore_{&rumblePrefRepo_};
+    repository::LightbarPreferenceRepository lightbarPrefRepo_;
+    source::LightbarEnabledStore lightbarEnabledStore_{&lightbarPrefRepo_};
     // Same repo-before-store ordering rule. One repository per direction so the
     // two toggle lists never share a settings blob.
     repository::AudioPreferenceRepository micPrefRepo_{QStringLiteral("mic_preferences")};
@@ -712,7 +717,8 @@ class AppModel : public QObject {
     source::SpeakerEnabledStore speakerEnabledStore_{&speakerPrefRepo_};
     // Both after the stores they name.
     source::SlotSwitchStores slotSwitches_{motionEnabledStore_, rumbleEnabledStore_,
-                                           micEnabledStore_, speakerEnabledStore_};
+                                           lightbarEnabledStore_, micEnabledStore_,
+                                           speakerEnabledStore_};
     composer::RumbleSwitchController rumbleSwitchController_{
         rumbleEnabledStore_.state(), [this](const QString& slotId) { stopMotors(slotId); }};
     source::MicMuteStore micMuteStore_;
@@ -747,6 +753,7 @@ class AppModel : public QObject {
     // Hands every move of the Motion switch to the Moonlight manager's routes.
     arch::Observable<source::MotionEnabledMap>::Subscription motionSwitchSub_;
     arch::Observable<source::RumbleEnabledMap>::Subscription rumbleSwitchSub_;
+    arch::Observable<source::LightbarEnabledMap>::Subscription lightbarSwitchSub_;
     arch::Observable<source::TrackpadPickMap>::Subscription trackpadPickSub_;
     // Device ids whose persisted deadzone profile was already pushed, so
     // onBridgeDevicesChanged pushes once per attach rather than per tick.

@@ -77,6 +77,18 @@ Item {
         shell.requestNavigation(function () {
             if (target === "home") {
                 shell.selectDestination(0);
+            } else if (target === "binding") {
+                shell.selectDestination(0);
+                if (entityId.length > 0) {
+                    const liveSlotId = App.resolveLiveSlotId(entityId) || entityId;
+                    const slotDetail = App.slotDetail(liveSlotId);
+                    if (slotDetail && String(slotDetail.slotId || "").length > 0
+                            && Boolean(slotDetail.bound)) {
+                        shell.openBindingEditor(liveSlotId, "");
+                    } else {
+                        shell.toast(qsTr("That binding isn’t active right now."), "warning");
+                    }
+                }
             } else if (target === "controllers") {
                 shell.selectDestination(1);
             } else if (target === "controller") {
@@ -133,7 +145,7 @@ Item {
     }
 
     function focusFirstHeaderControl() {
-        const controls = [backChevron, sessionPill, configureKeepAwakeBtn, micChip];
+        const controls = [backChevron, idlePcReadyPill, sessionPill, configureKeepAwakeBtn, micChip];
         for (let i = 0; i < controls.length; ++i) {
             if (controls[i] && controls[i].visible && controls[i].enabled) {
                 controls[i].forceActiveFocus(Qt.TabFocusReason);
@@ -145,6 +157,7 @@ Item {
 
     function hasFocusableHeaderControl() {
         return (backChevron.visible && backChevron.enabled)
+               || (idlePcReadyPill.visible && idlePcReadyPill.enabled)
                || (sessionPill.visible && sessionPill.enabled)
                || (configureKeepAwakeBtn.visible && configureKeepAwakeBtn.enabled)
                || (micChip.visible && micChip.enabled);
@@ -223,8 +236,8 @@ Item {
     }
 
     function openBindingEditor(slotId, hostId) {
-        shell.pushDetail("pages/ControllerPage.qml", qsTr("Controller"),
-                         { slotId: slotId || "", initialHostId: hostId || "" });
+        shell.pushDetail("pages/EditBindingPage.qml", qsTr("Edit binding"),
+                         { slotId: slotId || "", preselectedConnectionId: hostId || "" });
     }
 
     function openSetupWizard(slotId) {
@@ -262,6 +275,15 @@ Item {
     readonly property var sessionSummary: shell.sessionRevision >= 0 ? App.sessionHeaderSummary() : ({})
     readonly property string sessionStateToken: String(shell.sessionSummary.stateToken || "idle")
     readonly property int sessionLiveCount: Number(shell.sessionSummary.liveCount || 0)
+    readonly property int sessionPairedCount: Number(shell.sessionSummary.pairedCount || 0)
+    readonly property string sessionFirstPairedLabel: String(shell.sessionSummary.firstPairedLabel || "")
+    readonly property string idlePcPillText: {
+        if (shell.sessionStateToken !== "idle" || shell.sessionPairedCount <= 0)
+            return "";
+        if (shell.sessionPairedCount === 1 && shell.sessionFirstPairedLabel.length > 0)
+            return qsTr("Ready · %1").arg(shell.sessionFirstPairedLabel);
+        return qsTr("%n PCs ready", "", shell.sessionPairedCount);
+    }
     readonly property string headerPillText: {
         const st = shell.sessionStateToken;
         if (st === "streaming") {
@@ -294,7 +316,8 @@ Item {
     readonly property bool railFocused: railHome.activeFocus || railControllers.activeFocus
                                         || railConnections.activeFocus || railAdd.activeFocus
                                         || railSettings.activeFocus
-    readonly property bool headerFocused: backChevron.activeFocus || sessionPill.activeFocus
+    readonly property bool headerFocused: backChevron.activeFocus || idlePcReadyPill.activeFocus
+                                          || sessionPill.activeFocus
                                           || configureKeepAwakeBtn.activeFocus || micChip.activeFocus
 
     readonly property bool telemetryNeeded: shell.visible
@@ -536,7 +559,7 @@ Item {
                     focusPolicy: Qt.StrongFocus
 
                     Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("Set up")
+                    Accessible.name: qsTr("Add a controller")
 
                     onClicked: shell.requestNavigation(function () { shell.openSetupWizard(""); })
 
@@ -568,7 +591,7 @@ Item {
                         }
                         Label {
                             id: railAddLabel
-                            text: qsTr("Set up")
+                            text: qsTr("Add a controller")
                             color: Theme.contrastThemeActive ? Theme.onPrimaryFill : Theme.primary
                             font.pixelSize: Tokens.textBody
                             font.weight: Font.DemiBold
@@ -590,7 +613,7 @@ Item {
                         id: railAddTip
                         visible: (railAdd.hovered || railAdd.visualFocus) && shell.collapsed
                         delay: 500
-                        text: qsTr("Set up (Ctrl+N)")
+                        text: qsTr("Add a controller (Ctrl+N)")
                         x: railAdd.width + Tokens.s3
                         y: (railAdd.height - railAddTip.implicitHeight) / 2
                     }
@@ -705,10 +728,90 @@ Item {
                     // wrapped in Flow so narrow/scaled headers never clip or overlap.
                     Flow {
                         id: headerBadgesFlow
-                        visible: sessionPill.visible || configureKeepAwakeBtn.visible || micChip.visible
+                        visible: idlePcReadyPill.visible || sessionPill.visible
+                                 || configureKeepAwakeBtn.visible || micChip.visible
                         Layout.fillWidth: true
                         Layout.alignment: Qt.AlignVCenter
                         spacing: Tokens.s4
+
+                        // Calm N-1 idle PC readiness pill (D-88): jumps to Connections.
+                        AbstractButton {
+                            id: idlePcReadyPill
+                            visible: shell.idlePcPillText.length > 0 && shell.headerPillText.length === 0
+                            leftPadding: Tokens.s4
+                            rightPadding: Tokens.s4
+                            topPadding: Tokens.s1
+                            bottomPadding: Tokens.s1
+                            implicitWidth: Math.min(
+                                idlePcPillRow.implicitWidth + idlePcReadyPill.leftPadding
+                                + idlePcReadyPill.rightPadding,
+                                Math.max(Tokens.s24 * 2, headerBadgesFlow.width))
+                            implicitHeight: Math.max(
+                                Tokens.minTouch,
+                                idlePcPillRow.implicitHeight + idlePcReadyPill.topPadding
+                                + idlePcReadyPill.bottomPadding)
+                            hoverEnabled: true
+                            focusPolicy: Qt.StrongFocus
+
+                            Accessible.role: Accessible.Button
+                            Accessible.name: shell.idlePcPillText
+
+                            onClicked: shell.requestNavigation(function () {
+                                shell.selectDestination(2);
+                            })
+
+                            background: Item {
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: Tokens.radiusPill
+                                    color: Theme.contrastThemeActive
+                                         ? Theme.surface
+                                         : idlePcReadyPill.down ? Qt.tint(Theme.surface, Theme.pressWash)
+                                         : idlePcReadyPill.hovered ? Qt.tint(Theme.surface, Theme.hoverWash)
+                                         : Theme.surface
+                                    border.width: Theme.bandBorderWidth
+                                    border.color: Theme.contrastThemeActive ? Theme.onSurface
+                                                : idlePcReadyPill.hovered ? Theme.outlineStrong
+                                                : Theme.outline
+                                }
+                                Face.FocusFace {
+                                    anchors.fill: parent
+                                    active: idlePcReadyPill.visualFocus
+                                    cornerRadius: Tokens.radiusPill
+                                    contrastThemeActive: Theme.contrastThemeActive
+                                    ringColor: Theme.focusRing
+                                    innerColor: Theme.surface
+                                }
+                            }
+
+                            contentItem: RowLayout {
+                                id: idlePcPillRow
+                                spacing: Tokens.s2
+
+                                Kit.StatusMark {
+                                    Layout.alignment: Qt.AlignVCenter
+                                    stateToken: "ready"
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    Layout.alignment: Qt.AlignVCenter
+                                    elide: Text.ElideRight
+                                    text: shell.idlePcPillText
+                                    font.pixelSize: Tokens.textDetail
+                                    color: Theme.onSurface
+                                }
+
+                                Text {
+                                    Layout.alignment: Qt.AlignVCenter
+                                    text: "›"
+                                    font.pixelSize: Tokens.textBody
+                                    color: Theme.muted
+                                    Accessible.ignored: true
+                                }
+                            }
+                        }
 
                         AbstractButton {
                             id: sessionPill

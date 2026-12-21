@@ -17,10 +17,12 @@ Item {
     id: table
 
     // [{ feature, inOk, linkOk, typeOk, hostOk, verdict, failingLayer,
-    //    hasFailingLayer, name, why }]
+    //    hasFailingLayer, name, why, actionLabel?, actionId? }]
     property var rows: []
     property bool showHeader: true
     property bool compact: false
+
+    signal rowActionRequested(string feature, string actionId)
 
     readonly property int layerColumnWidth: Math.round(44 * Tokens.textScale)
     readonly property int verdictColumnWidth: Math.round(92 * Tokens.textScale)
@@ -154,6 +156,11 @@ Item {
                 readonly property string why: !table.compact
                                               && capRow.modelData.why !== undefined
                                             ? capRow.modelData.why : ""
+                readonly property string actionLabel: !table.compact
+                                                      && capRow.modelData.actionLabel !== undefined
+                                                    ? String(capRow.modelData.actionLabel) : ""
+                readonly property string actionId: capRow.modelData.actionId !== undefined
+                                                 ? String(capRow.modelData.actionId) : ""
                 readonly property var layerCells: [
                     { "label": qsTr("In"), "ok": capRow.modelData.inOk === true,
                       "heavy": capRow.failing === "input" },
@@ -292,6 +299,26 @@ Item {
                         wrapMode: Text.WordWrap
                         font.pixelSize: Tokens.textDetail
                         color: Theme.mutedStrong
+                    }
+
+                    Item {
+                        visible: capRow.actionLabel.length > 0 && capRow.actionId.length > 0
+                        width: parent.width
+                        height: visible ? quickFixBtn.implicitHeight + Tokens.s1 : 0
+
+                        DishButton {
+                            id: quickFixBtn
+                            anchors.left: parent.left
+                            anchors.top: parent.top
+                            anchors.topMargin: Tokens.s1
+                            text: capRow.actionLabel
+                            variant: DishButton.Outline
+                            size: DishButton.Small
+                            Accessible.description: capRow.modelData.name !== undefined
+                                                  ? String(capRow.modelData.name) : ""
+                            onClicked: table.rowActionRequested(
+                                String(capRow.modelData.feature || ""), capRow.actionId)
+                        }
                     }
                 }
 

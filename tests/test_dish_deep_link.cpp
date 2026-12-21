@@ -48,6 +48,16 @@ TEST_CASE("dish deep link: parses controller and pc detail routes with percent-d
     CHECK(ctrlPlural->target == DeepLinkTarget::ControllerDetail);
     CHECK(ctrlPlural->id == "usb:054c:0ce6");
 
+    const auto binding = parseDishDeepLink("dish://binding/usb%3A054c%3A0ce6");
+    REQUIRE(binding.has_value());
+    CHECK(binding->target == DeepLinkTarget::BindingDetail);
+    CHECK(binding->id == "usb:054c:0ce6");
+
+    const auto bindingPlural = parseDishDeepLink("dish://bindings/usb%3A054c%3A0ce6");
+    REQUIRE(bindingPlural.has_value());
+    CHECK(bindingPlural->target == DeepLinkTarget::BindingDetail);
+    CHECK(bindingPlural->id == "usb:054c:0ce6");
+
     const auto pc = parseDishDeepLink("dish://pc/living%20room-1");
     REQUIRE(pc.has_value());
     CHECK(pc->target == DeepLinkTarget::PcDetail);
@@ -176,6 +186,10 @@ TEST_CASE("dish deep link: rejects non-allowlisted, mutating, traversal, and mal
     CHECK_FALSE(parseDishDeepLink("dish://connect/pc-1").has_value());
     CHECK_FALSE(parseDishDeepLink("dish://controller/").has_value());
     CHECK_FALSE(parseDishDeepLink("dish://controller/..").has_value());
+    CHECK_FALSE(parseDishDeepLink("dish://binding/").has_value());
+    CHECK_FALSE(parseDishDeepLink("dish://binding/..").has_value());
+    CHECK_FALSE(parseDishDeepLink("dish://binding/a%2Fb").has_value());
+    CHECK_FALSE(parseDishDeepLink("dish://binding/id/extra").has_value());
     CHECK_FALSE(parseDishDeepLink("dish://pc/a%2Fb").has_value());
     CHECK_FALSE(parseDishDeepLink("dish://pc/a%00b").has_value());
     CHECK_FALSE(parseDishDeepLink("dish://pc/bad%ZZ").has_value());
@@ -197,6 +211,15 @@ TEST_CASE("dish deep link: formatDishDeepLink round-trips through parseDishDeepL
     const auto reparsed = parseDishDeepLink(formatted);
     REQUIRE(reparsed.has_value());
     CHECK(*reparsed == pcLink);
+
+    DishDeepLink bindingLink;
+    bindingLink.target = DeepLinkTarget::BindingDetail;
+    bindingLink.id = "usb:054c:0ce6";
+    const std::string bindingFormatted = formatDishDeepLink(bindingLink);
+    CHECK(bindingFormatted == "dish://binding/usb%3A054c%3A0ce6");
+    const auto bindingReparsed = parseDishDeepLink(bindingFormatted);
+    REQUIRE(bindingReparsed.has_value());
+    CHECK(*bindingReparsed == bindingLink);
 
     DishDeepLink scan;
     scan.target = DeepLinkTarget::Scan;
