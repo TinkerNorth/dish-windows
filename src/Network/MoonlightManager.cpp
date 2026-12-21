@@ -392,10 +392,11 @@ MoonlightManager::EditAddressResult MoonlightManager::editHostAddress(const QStr
     updated.ip = QString::fromStdString(parsed->host);
     if (parsed->explicitPort) {
         updated.httpPort = parsed->port;
-        updated.httpsPort =
-            (parsed->port != models::kMoonlightHttpPort && parsed->port > 5)
-                ? (parsed->port - 5)
-                : models::kMoonlightHttpsPort;
+        if (parsed->port != models::kMoonlightHttpPort && parsed->port > 5) {
+            updated.httpsPort = parsed->port - 5;
+        } else {
+            updated.httpsPort = models::kMoonlightHttpsPort;
+        }
     }
 
     const QString newId = updated.id();
@@ -436,6 +437,7 @@ MoonlightManager::EditAddressResult MoonlightManager::editHostAddress(const QStr
             migrated.hostId = newId;
             repo_->rememberBinding(migrated);
         }
+        bindings_ = repo_->bindings();
         probes_.remove(id);
         repo_->forgetHost(id);
     } else {

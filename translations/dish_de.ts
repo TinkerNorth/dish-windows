@@ -444,10 +444,6 @@
         <source>Edit ›</source>
         <translation>Bearbeiten ›</translation>
     </message>
-    <message>
-        <source>Configure binding</source>
-        <translation>Zuordnung konfigurieren</translation>
-    </message>
     <message numerus="yes">
         <source>Show %n more binding settings</source>
         <translation>
@@ -458,6 +454,10 @@
     <message>
         <source>Also in this binding</source>
         <translation>Ebenfalls in dieser Zuordnung</translation>
+    </message>
+    <message>
+        <source>Edit binding</source>
+        <translation>Zuordnung bearbeiten</translation>
     </message>
 </context>
 <context>
@@ -4784,6 +4784,14 @@
     <message>
         <source>UDP streaming port</source>
         <translation>UDP-Streaming-Port</translation>
+    </message>
+    <message>
+        <source>Copy address</source>
+        <translation>Adresse kopieren</translation>
+    </message>
+    <message>
+        <source>Copied %1.</source>
+        <translation>%1 kopiert.</translation>
     </message>
 </context>
 <context>

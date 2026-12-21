@@ -78,7 +78,8 @@ Kit.Page {
             items.push({ name: qsTr("Motion"), glyph: "cap-motion" });
         if (Boolean(page.detail.hasTouchpad))
             items.push({ name: qsTr("Touchpad"), glyph: "cap-touchpad" });
-        if (Boolean(page.detail.hasRumble) || Boolean(page.detail.hasHapticAudio))
+        if (Boolean(page.detail.hasRumble) || Boolean(page.detail.hasTriggerRumble)
+                || Boolean(page.detail.hasHapticAudio))
             items.push({ name: qsTr("Rumble"), glyph: "cap-rumble" });
         if (Boolean(page.detail.hasTriggerEffects))
             items.push({ name: qsTr("Adaptive triggers"), glyph: "cap-trigger-effects" });

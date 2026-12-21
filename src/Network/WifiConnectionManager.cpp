@@ -697,6 +697,7 @@ WifiConnectionManager::editRememberedAddress(const QString& id, const QString& r
     }
     if (!existing.has_value()) { return {false, id, QStringLiteral("notFound")}; }
 
+    if (udpPort < 0 || udpPort > 65535) { return {false, id, QStringLiteral("invalidPort")}; }
     const int targetUdp = udpPort > 0 ? udpPort : existing->udpPort;
     if (targetUdp < 1 || targetUdp > 65535) { return {false, id, QStringLiteral("invalidPort")}; }
 

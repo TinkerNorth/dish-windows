@@ -444,10 +444,6 @@
         <source>Edit ›</source>
         <translation>Edit ›</translation>
     </message>
-    <message>
-        <source>Configure binding</source>
-        <translation>Configure binding</translation>
-    </message>
     <message numerus="yes">
         <source>Show %n more binding settings</source>
         <translation>
@@ -458,6 +454,10 @@
     <message>
         <source>Also in this binding</source>
         <translation>Also in this binding</translation>
+    </message>
+    <message>
+        <source>Edit binding</source>
+        <translation>Edit binding</translation>
     </message>
 </context>
 <context>
@@ -4784,6 +4784,14 @@
     <message>
         <source>UDP streaming port</source>
         <translation>UDP streaming port</translation>
+    </message>
+    <message>
+        <source>Copy address</source>
+        <translation>Copy address</translation>
+    </message>
+    <message>
+        <source>Copied %1.</source>
+        <translation>Copied %1.</translation>
     </message>
 </context>
 <context>

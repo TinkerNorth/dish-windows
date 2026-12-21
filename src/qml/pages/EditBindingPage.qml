@@ -160,7 +160,9 @@ Kit.Page {
         speakerOn: Boolean(page.detail.speakerOn)
         touchpadMode: page.steamTrackpads !== "none"
                       ? App.trackpadPickDraftModeFor(page.effectiveSlotId)
-                      : draftHelper.touchpadModeForChoice(String(page.detail.touchpadMode || "pad"))
+                      : (page.draftHostKind === "satellite" && page.draftHostId.length > 0
+                         ? draftHelper.touchpadModeForChoice(App.touchpadModeFor(page.draftHostId))
+                         : draftHelper.touchpadModeForChoice(String(page.detail.touchpadMode || "pad")))
         padName: page.controllerName
         hostName: page.selectedHostLabel
     }
@@ -179,7 +181,8 @@ Kit.Page {
             const row = annotated[i];
             row.actionLabel = "";
             row.actionId = "";
-            if (row.verdict === "unavailable" && row.failingLayer === "link" && padClaimable) {
+            if (row.verdict === "unavailable" && row.failingLayer === "link"
+                    && padClaimable && page.draftHostKind !== "moonlight") {
                 if (page.draftPath !== "direct") {
                     row.actionLabel = qsTr("Switch to Direct");
                     row.actionId = "switchDirect";
@@ -213,12 +216,10 @@ Kit.Page {
         if (actionId === "switchDirect") {
             page.draftPath = "direct";
             page.userEditedPath = true;
-            draftHelper.choosePath("direct");
             page.revision += 1;
         } else if (actionId === "switchStandard") {
             page.draftPath = "standard";
             page.userEditedPath = true;
-            draftHelper.choosePath("standard");
             page.revision += 1;
         } else if (actionId === "enableMic") {
             App.setMicEnabled(page.effectiveSlotId, true);
@@ -340,13 +341,19 @@ Kit.Page {
             page.userEditedType = false;
             page.autoPreselected = false;
         }
+        draftHelper.appId = "";
+        draftHelper.appName = "";
         if (kind === "moonlight") {
             page.draftType = App.moonlightBindingType(page.effectiveSlotId);
+            if (hostId.length > 0) {
+                Qt.callLater(function () {
+                    if (moonlightSession.visible)
+                        moonlightSession.reload();
+                });
+            }
         } else if (hostId.length > 0) {
             App.refreshEmulateForHost(hostId);
             page.draftType = App.emulateCurrentTypeForHost(hostId, page.effectiveSlotId);
-            draftHelper.chooseDestination(hostId, page.selectedHostLabel, kind);
-            draftHelper.type = page.draftType;
         } else {
             page.draftType = -1;
         }
@@ -581,6 +588,8 @@ Kit.Page {
                 if (live.length > 0)
                     page.slotId = live;
                 page.suppressResetAfterUnbind = false;
+                page.preselectedConnectionId = "";
+                page.initialHostId = "";
                 page.userEditedPath = false;
                 page.userEditedDestination = false;
                 page.userEditedType = false;

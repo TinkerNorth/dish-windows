@@ -446,10 +446,6 @@
         <source>Edit ›</source>
         <translation>Uredi ›</translation>
     </message>
-    <message>
-        <source>Configure binding</source>
-        <translation>Podesi povezivanje</translation>
-    </message>
     <message numerus="yes">
         <source>Show %n more binding settings</source>
         <translation>
@@ -461,6 +457,10 @@
     <message>
         <source>Also in this binding</source>
         <translation>Još u ovom povezivanju</translation>
+    </message>
+    <message>
+        <source>Edit binding</source>
+        <translation>Uredi povezivanje</translation>
     </message>
 </context>
 <context>
@@ -4804,6 +4804,14 @@
     <message>
         <source>UDP streaming port</source>
         <translation>UDP port za striming</translation>
+    </message>
+    <message>
+        <source>Copy address</source>
+        <translation>Kopiraj adresu</translation>
+    </message>
+    <message>
+        <source>Copied %1.</source>
+        <translation>Kopirano: %1.</translation>
     </message>
 </context>
 <context>

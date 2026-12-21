@@ -375,7 +375,8 @@ TEST_CASE("repointRememberedAddress updates hostname and custom HTTP/pair/UDP po
     store.setSatelliteSharedKey(midId("m-edit"), kKeyBB);
     store.pins().pin("10.0.0.10", "fp-rig");
     const auto editedMid = store.repointRememberedAddress(
-        midId("m-edit"), QStringLiteral("10.0.0.11"), QStringLiteral("rig.local"), 9444, 9444, 9920);
+        midId("m-edit"), QStringLiteral("10.0.0.11"), QStringLiteral("rig.local"), 9444, 9444,
+        9920);
     REQUIRE(editedMid.ok());
     REQUIRE(editedMid.row.has_value());
     CHECK(editedMid.row->id == midId("m-edit"));

@@ -209,16 +209,22 @@ Kit.Page {
             page.shellApi.openSetupWizard("");
     }
 
-    function openEditAddressDialog() {
-        page.editAddressError = "";
+    function copyableAddress() {
         const host = String(page.detail.hostname || "").length > 0
                      ? String(page.detail.hostname)
                      : String(page.detail.ip || "");
+        if (host.length === 0)
+            return "";
         const defaultHttp = page.isMoonlight ? 47989 : 9443;
         const httpPort = Number(page.detail.httpPort || defaultHttp);
-        editAddressField.text = (httpPort > 0 && httpPort !== defaultHttp)
-                                ? qsTr("%1:%2").arg(host).arg(httpPort)
-                                : host;
+        return (httpPort > 0 && httpPort !== defaultHttp)
+               ? qsTr("%1:%2").arg(host).arg(httpPort)
+               : host;
+    }
+
+    function openEditAddressDialog() {
+        page.editAddressError = "";
+        editAddressField.text = page.copyableAddress();
         editUdpPortField.text = String(Number(page.detail.udpPort || 9876));
         editAddressDialog.open();
     }
@@ -406,6 +412,20 @@ Kit.Page {
                             text: qsTr("Edit address")
                             variant: Kit.DishButton.Outline
                             onClicked: page.openEditAddressDialog()
+                        }
+
+                        Kit.DishButton {
+                            visible: page.copyableAddress().length > 0
+                            text: qsTr("Copy address")
+                            variant: Kit.DishButton.Outline
+                            onClicked: {
+                                const addr = page.copyableAddress();
+                                if (addr.length === 0)
+                                    return;
+                                App.copyToClipboard(addr);
+                                if (page.shellApi)
+                                    page.shellApi.toast(qsTr("Copied %1.").arg(addr), "success");
+                            }
                         }
                     }
                 }

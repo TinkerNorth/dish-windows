@@ -444,10 +444,6 @@
         <source>Edit ›</source>
         <translation>Modifier ›</translation>
     </message>
-    <message>
-        <source>Configure binding</source>
-        <translation>Configurer la liaison</translation>
-    </message>
     <message numerus="yes">
         <source>Show %n more binding settings</source>
         <translation>
@@ -458,6 +454,10 @@
     <message>
         <source>Also in this binding</source>
         <translation>Également dans cette liaison</translation>
+    </message>
+    <message>
+        <source>Edit binding</source>
+        <translation>Modifier la liaison</translation>
     </message>
 </context>
 <context>
@@ -4784,6 +4784,14 @@
     <message>
         <source>UDP streaming port</source>
         <translation>Port de diffusion UDP</translation>
+    </message>
+    <message>
+        <source>Copy address</source>
+        <translation>Copier l’adresse</translation>
+    </message>
+    <message>
+        <source>Copied %1.</source>
+        <translation>%1 copié.</translation>
     </message>
 </context>
 <context>

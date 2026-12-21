@@ -372,8 +372,8 @@ Kit.Page {
                 Repeater {
                     model: controllerModel
 
-                    delegate: Kit.ControllerCard {
-                        id: cCard
+                    delegate: Item {
+                        id: cCell
                         required property string slotId
                         required property string name
                         required property bool bluetooth
@@ -403,43 +403,51 @@ Kit.Page {
                         required property string boundLabel
                         required property string bindingStateToken
 
-                        width: Math.min(Tokens.cardWidth, controllersGrid.width)
-                        name: cCard.name
-                        connectionText: page.connectionLabelFor(cCard)
-                        batteryLevel: cCard.batteryLevel
-                        batteryStatus: cCard.batteryStatus
-                        statusMarkToken: page.statusMarkFor(cCard.statusKey)
-                        statusTone: page.statusToneFor(cCard.statusKey)
-                        statusLabel: page.statusLabelFor(cCard.statusKey)
-                        fixLabel: cCard.statusFixToken === "switch" ? qsTr("Switch") : ""
-                        supportItems: page.supportsListFor(cCard)
-                        bindingPrefix: page.bindingPrefixFor(cCard.bindingStateToken)
-                        bindingDestination: cCard.bound ? cCard.boundLabel : ""
-                        bindingLive: cCard.bindingStateToken === "streaming"
-                        bindingTone: cCard.bindingStateToken === "streaming" ? "on" : "muted"
-                        actionLabel: cCard.bound
-                                     ? qsTr("Open binding")
-                                     : (cCard.bindable && !cCard.waitingForController && !cCard.registering
-                                        ? qsTr("Bind") : "")
-                        actionEmphasized: !cCard.bound && cCard.bindable && !cCard.waitingForController
-                        contextMenuItemsProvider: function () {
-                            return page.controllerContextMenu(cCard);
-                        }
+                        width: cCard.width
+                        height: cCard.height
 
-                        onOpenRequested: {
-                            if (page.shellApi)
-                                page.shellApi.openControllerDetail(cCard.slotId, cCard.name);
-                        }
-                        onFixActionRequested: {
-                            if (cCard.statusFixToken === "switch")
-                                App.setSlotPath(cCard.slotId, "direct");
-                        }
-                        onActionRequested: {
-                            if (page.shellApi)
-                                page.shellApi.openBindingEditor(cCard.slotId, "");
-                        }
-                        onContextActionTriggered: function (actionId) {
-                            page.runControllerContextAction(cCard, actionId);
+                        Kit.ControllerCard {
+                            id: cCard
+                            width: controllersGrid.width > 0
+                                   ? Math.min(Tokens.cardWidth, controllersGrid.width)
+                                   : Tokens.cardWidth
+                            name: cCell.name
+                            connectionText: page.connectionLabelFor(cCell)
+                            batteryLevel: cCell.batteryLevel
+                            batteryStatus: cCell.batteryStatus
+                            statusMarkToken: page.statusMarkFor(cCell.statusKey)
+                            statusTone: page.statusToneFor(cCell.statusKey)
+                            statusLabel: page.statusLabelFor(cCell.statusKey)
+                            fixLabel: cCell.statusFixToken === "switch" ? qsTr("Switch") : ""
+                            supportItems: page.supportsListFor(cCell)
+                            bindingPrefix: page.bindingPrefixFor(cCell.bindingStateToken)
+                            bindingDestination: cCell.bound ? cCell.boundLabel : ""
+                            bindingLive: cCell.bindingStateToken === "streaming"
+                            bindingTone: cCell.bindingStateToken === "streaming" ? "on" : "muted"
+                            actionLabel: cCell.bound
+                                         ? qsTr("Open binding")
+                                         : (cCell.bindable && !cCell.waitingForController && !cCell.registering
+                                            ? qsTr("Bind") : "")
+                            actionEmphasized: !cCell.bound && cCell.bindable && !cCell.waitingForController
+                            contextMenuItemsProvider: function () {
+                                return page.controllerContextMenu(cCell);
+                            }
+
+                            onOpenRequested: {
+                                if (page.shellApi)
+                                    page.shellApi.openControllerDetail(cCell.slotId, cCell.name);
+                            }
+                            onFixActionRequested: {
+                                if (cCell.statusFixToken === "switch")
+                                    App.setSlotPath(cCell.slotId, "direct");
+                            }
+                            onActionRequested: {
+                                if (page.shellApi)
+                                    page.shellApi.openBindingEditor(cCell.slotId, "");
+                            }
+                            onContextActionTriggered: function (actionId) {
+                                page.runControllerContextAction(cCell, actionId);
+                            }
                         }
                     }
                 }

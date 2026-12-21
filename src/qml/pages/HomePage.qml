@@ -523,8 +523,8 @@ Kit.Page {
                 Repeater {
                     model: bindingModel
 
-                    delegate: Kit.BindingCard {
-                        id: bCard
+                    delegate: Item {
+                        id: bCell
                         required property string slotId
                         required property string name
                         required property string boundConnectionId
@@ -547,42 +547,50 @@ Kit.Page {
                         required property int problemCount
                         required property int directProblemCount
 
-                        width: Math.min(Tokens.cardWidth, bindingsGrid.width)
-                        controllerName: bCard.name
-                        destinationLabel: bCard.destinationLabel
-                        batteryLevel: bCard.batteryLevel
-                        batteryStatus: bCard.batteryStatus
-                        statusMarkToken: page.statusMarkFor(bCard.statusKey)
-                        statusTone: page.statusToneFor(bCard.statusKey)
-                        statusLabel: page.statusLabelFor(bCard)
-                        fixLabel: page.fixLabelFor(bCard.fixToken)
-                        emulateText: page.emulateDisplayText(bCard)
-                        slotText: page.slotDisplayText(bCard)
-                        slotTone: page.slotToneFor(bCard)
-                        ratesText: page.ratesDisplayText(bCard)
-                        ratesMono: page.ratesIsMono(bCard)
-                        ratesTone: bCard.live ? "on" : "muted"
-                        primaryActionLabel: page.primaryLabelFor(bCard.primaryToken)
-                        primaryEmphasized: true
-                        contextMenuItemsProvider: function () {
-                            return page.bindingContextMenu(bCard);
-                        }
+                        width: bCard.width
+                        height: bCard.height
 
-                        onOpenRequested: {
-                            if (page.shellApi)
-                                page.shellApi.openBindingEditor(bCard.slotId, "");
-                        }
-                        onEditBindingRequested: {
-                            if (page.shellApi)
-                                page.shellApi.openBindingEditor(bCard.slotId, "");
-                        }
-                        onFixActionRequested: page.runFixAction(bCard, bCard.fixToken)
-                        onPrimaryActionRequested: {
-                            if (page.shellApi)
-                                page.shellApi.openBindingEditor(bCard.slotId, "");
-                        }
-                        onContextActionTriggered: function (actionId) {
-                            page.runBindingContextAction(bCard, actionId);
+                        Kit.BindingCard {
+                            id: bCard
+                            width: bindingsGrid.width > 0
+                                   ? Math.min(Tokens.cardWidth, bindingsGrid.width)
+                                   : Tokens.cardWidth
+                            controllerName: bCell.name
+                            destinationLabel: bCell.destinationLabel
+                            batteryLevel: bCell.batteryLevel
+                            batteryStatus: bCell.batteryStatus
+                            statusMarkToken: page.statusMarkFor(bCell.statusKey)
+                            statusTone: page.statusToneFor(bCell.statusKey)
+                            statusLabel: page.statusLabelFor(bCell)
+                            fixLabel: page.fixLabelFor(bCell.fixToken)
+                            emulateText: page.emulateDisplayText(bCell)
+                            slotText: page.slotDisplayText(bCell)
+                            slotTone: page.slotToneFor(bCell)
+                            ratesText: page.ratesDisplayText(bCell)
+                            ratesMono: page.ratesIsMono(bCell)
+                            ratesTone: bCell.live ? "on" : "muted"
+                            primaryActionLabel: page.primaryLabelFor(bCell.primaryToken)
+                            primaryEmphasized: true
+                            contextMenuItemsProvider: function () {
+                                return page.bindingContextMenu(bCell);
+                            }
+
+                            onOpenRequested: {
+                                if (page.shellApi)
+                                    page.shellApi.openBindingEditor(bCell.slotId, "");
+                            }
+                            onEditBindingRequested: {
+                                if (page.shellApi)
+                                    page.shellApi.openBindingEditor(bCell.slotId, "");
+                            }
+                            onFixActionRequested: page.runFixAction(bCell, bCell.fixToken)
+                            onPrimaryActionRequested: {
+                                if (page.shellApi)
+                                    page.shellApi.openBindingEditor(bCell.slotId, "");
+                            }
+                            onContextActionTriggered: function (actionId) {
+                                page.runBindingContextAction(bCell, actionId);
+                            }
                         }
                     }
                 }

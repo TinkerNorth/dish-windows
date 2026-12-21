@@ -260,7 +260,8 @@ TEST_CASE("D-83/D-88 QML pages enforce 4-object IA, CTA grammar, loaders, and bu
     const std::string home = readText(root / "src/qml/pages/HomePage.qml");
     CHECK(home.find("qsTr(\"Bindings\")") != std::string::npos);
     CHECK(home.find("qsTr(\"No active bindings\")") != std::string::npos);
-    CHECK(home.find("qsTr(\"Connect a controller to a PC to start playing.\")") != std::string::npos);
+    CHECK(home.find("qsTr(\"Connect a controller to a PC to start playing.\")") !=
+          std::string::npos);
     CHECK(home.find("qsTr(\"Add a binding\")") != std::string::npos);
     CHECK(home.find("qsTr(\"+ Add a binding\")") != std::string::npos);
     CHECK(home.find("Kit.BindingCard") != std::string::npos);
@@ -317,16 +318,22 @@ TEST_CASE("D-83/D-88 QML pages enforce 4-object IA, CTA grammar, loaders, and bu
     CHECK(ctrl.find("+ Add a PC") == std::string::npos);
     CHECK(ctrl.find("pushSubpage(\"pages/ConnectionsPage.qml\"") == std::string::npos);
 
-    // Place 3: PcDetailPage supports + Bind a controller, Edit address, and live telemetry (D-88).
+    // Place 3: PcDetailPage supports + Bind a controller, Edit/Copy address, and live telemetry.
     const std::string pcDetail = readText(root / "src/qml/pages/PcDetailPage.qml");
     CHECK(pcDetail.find("MoonlightPairDialog") != std::string::npos);
     CHECK(pcDetail.find("page.moonlightNeedsPairing") != std::string::npos);
     CHECK(pcDetail.find("qsTr(\"Pair\")") != std::string::npos);
     CHECK(pcDetail.find("qsTr(\"+ Bind a controller\")") != std::string::npos);
     CHECK(pcDetail.find("qsTr(\"Edit address\")") != std::string::npos);
+    CHECK(pcDetail.find("qsTr(\"Copy address\")") != std::string::npos);
+    CHECK(pcDetail.find("App.copyToClipboard(") != std::string::npos);
     CHECK(pcDetail.find("App.editConnectionAddress(") != std::string::npos);
     CHECK(pcDetail.find("qsTr(\"Live telemetry\")") != std::string::npos);
     CHECK(pcDetail.find("App.pcTelemetry(") != std::string::npos);
+
+    const std::string bindingStrip = readText(root / "src/qml/kit/BindingStrip.qml");
+    CHECK(bindingStrip.find("qsTr(\"Edit binding\")") != std::string::npos);
+    CHECK(bindingStrip.find("qsTr(\"Configure binding\")") == std::string::npos);
 
     // Place 4: Settings removes misplaced per-controller Dead zones shortcut (D-88).
     const std::string settings = readText(root / "src/qml/pages/SettingsPage.qml");

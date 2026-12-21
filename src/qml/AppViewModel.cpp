@@ -2769,8 +2769,8 @@ QVariantList AppViewModel::controllerCards() const {
             statusFixToken = QStringLiteral("switch");
         }
 
-        const bool supportsRumble =
-            slot.capabilities.hasRumble || hw.hasTriggerRumble || model_->slotCarriesHapticSink(slot.id);
+        const bool supportsRumble = slot.capabilities.hasRumble || hw.hasTriggerRumble ||
+                                    model_->slotCarriesHapticSink(slot.id);
         const bool supportsMic = !slot.bluetooth && model_->slotCarriesMicSource(slot.id);
         const bool supportsSpeaker = !slot.bluetooth && model_->slotCarriesSpeakerSink(slot.id);
 
@@ -2867,12 +2867,21 @@ QVariantMap AppViewModel::editConnectionAddress(const QString& pcId, const QStri
     }
     if (isMoonlightHost(pcId)) {
         const auto res = model_->moonlight()->editHostAddress(pcId, address);
+        if (res.ok) { reattachMoonlightBindings(); }
         out[QStringLiteral("ok")] = res.ok;
         out[QStringLiteral("newId")] = res.newId;
         out[QStringLiteral("errorToken")] = res.errorToken;
         return out;
     }
+    QStringList boundSlots;
+    const auto currentBindings = model_->hub()->bindings();
+    for (auto it = currentBindings.cbegin(); it != currentBindings.cend(); ++it) {
+        if (it.value() == pcId) { boundSlots.append(it.key()); }
+    }
     const auto res = model_->wifi()->editRememberedAddress(pcId, address, udpPort);
+    if (res.ok && !res.newId.isEmpty() && res.newId != pcId) {
+        for (const QString& slotId : boundSlots) { model_->hub()->bind(slotId, res.newId); }
+    }
     out[QStringLiteral("ok")] = res.ok;
     out[QStringLiteral("newId")] = res.newId;
     out[QStringLiteral("errorToken")] = res.errorToken;
@@ -3066,6 +3075,7 @@ QVariantMap AppViewModel::slotDetail(const QString& slotId) const {
     m[QStringLiteral("hasMotion")] = slot->capabilities.hasMotion;
     m[QStringLiteral("hasTouchpad")] = slot->capabilities.hasTouchpad;
     m[QStringLiteral("hasRumble")] = slot->capabilities.hasRumble;
+    m[QStringLiteral("hasTriggerRumble")] = hw.hasTriggerRumble;
     m[QStringLiteral("hasLightbar")] = slot->capabilities.hasLightbar;
     m[QStringLiteral("hasMic")] = model_->slotCarriesMicSource(slot->id);
     m[QStringLiteral("hasSpeaker")] = model_->slotCarriesSpeakerSink(slot->id);

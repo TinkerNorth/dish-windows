@@ -659,7 +659,8 @@ TEST_CASE("canonical 12-feature solver matches D-70 order and folds global switc
         CHECK(row.hostOk);
 
         in.padLightbar = false;
-        const auto noHw = rowFor(dish::reducer::solveCanonicalCapabilities(in), CapFeature::Lightbar);
+        const auto noHw =
+            rowFor(dish::reducer::solveCanonicalCapabilities(in), CapFeature::Lightbar);
         CHECK(noHw.verdict == CapVerdict::Unavailable);
         CHECK(noHw.failingLayer == CapLayer::Input);
     }
