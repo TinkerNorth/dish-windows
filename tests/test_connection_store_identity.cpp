@@ -353,9 +353,9 @@ TEST_CASE("repointRememberedAddress updates hostname and custom HTTP/pair/UDP po
     store.pins().pin("100.64.0.10", "fp-desk");
 
     // 6-arg edit: update IP, hostname, HTTP/pair ports, and custom UDP port.
-    const auto edited = store.repointRememberedAddress(
-        legacyId("100.64.0.10", 9876), QStringLiteral("100.64.0.25"),
-        QStringLiteral("new-desk.ts.net"), 9445, 9445, 9910);
+    const auto edited =
+        store.repointRememberedAddress(legacyId("100.64.0.10", 9876), QStringLiteral("100.64.0.25"),
+                                       QStringLiteral("new-desk.ts.net"), 9445, 9445, 9910);
     REQUIRE(edited.ok());
     CHECK(edited.status == RepointStatus::Updated);
     REQUIRE(edited.row.has_value());
@@ -374,9 +374,9 @@ TEST_CASE("repointRememberedAddress updates hostname and custom HTTP/pair/UDP po
     store.rememberSatellite(server("m-edit", "10.0.0.10", QStringLiteral("Rig"), 9876));
     store.setSatelliteSharedKey(midId("m-edit"), kKeyBB);
     store.pins().pin("10.0.0.10", "fp-rig");
-    const auto editedMid = store.repointRememberedAddress(
-        midId("m-edit"), QStringLiteral("10.0.0.11"), QStringLiteral("rig.local"), 9444, 9444,
-        9920);
+    const auto editedMid =
+        store.repointRememberedAddress(midId("m-edit"), QStringLiteral("10.0.0.11"),
+                                       QStringLiteral("rig.local"), 9444, 9444, 9920);
     REQUIRE(editedMid.ok());
     REQUIRE(editedMid.row.has_value());
     CHECK(editedMid.row->id == midId("m-edit"));
@@ -388,9 +388,9 @@ TEST_CASE("repointRememberedAddress updates hostname and custom HTTP/pair/UDP po
     CHECK_FALSE(store.pins().pinnedFingerprint("10.0.0.10").has_value());
 
     // Refuse moving m-edit onto 100.64.0.25 because another TLS pin owns that IP.
-    const auto conflict = store.repointRememberedAddress(
-        midId("m-edit"), QStringLiteral("100.64.0.25"), QStringLiteral("new-desk.ts.net"), 9445,
-        9445, 9920);
+    const auto conflict =
+        store.repointRememberedAddress(midId("m-edit"), QStringLiteral("100.64.0.25"),
+                                       QStringLiteral("new-desk.ts.net"), 9445, 9445, 9920);
     CHECK_FALSE(conflict.ok());
     CHECK(conflict.status == RepointStatus::PinConflict);
     CHECK(store.pins().pinnedFingerprint("10.0.0.11") == QStringLiteral("fp-rig"));

@@ -1467,8 +1467,11 @@ void WifiConnectionManager::reconcile(WifiConnection* conn,
     if (!connId.has_value()) { return; }
     auto client = conn->client();
     if (!client) { return; }
-    if (!reducer::reconcileNeeded(client->serverEpoch(), client->serverBitmap(),
-                                  conn->lastAppliedEpoch(), conn->registeredBitmap())) {
+    const auto ack = client->latestHeartbeatAck();
+    const int serverEpoch = ack.has_value() ? static_cast<int>(ack->epoch) : -1;
+    const int serverBitmap = ack.has_value() ? static_cast<int>(ack->activeBitmap) : -1;
+    if (!reducer::reconcileNeeded(serverEpoch, serverBitmap, conn->lastAppliedEpoch(),
+                                  conn->registeredBitmap())) {
         return;
     }
     if (reconcileInFlight_.contains(id)) { return; }
@@ -1588,13 +1591,19 @@ void WifiConnectionManager::rekey(WifiConnection* conn, const models::Discovered
 
 void WifiConnectionManager::probeHostAudio(const QString& id,
                                            const models::DiscoveredServer& server) {
+    const auto* conn = connections_.value(id, nullptr);
+    if (conn == nullptr || conn->state() != SessionState::Live) { return; }
+    const auto client = conn->client();
+    if (!client) { return; }
     // Unauthenticated read; a failure keeps the conservative "no audio"
     // default rather than surfacing anything, because the absence of a verdict
     // and a verdict of no are deliberately the same state.
     http_->getCapabilities(
-        server.ip, server.httpPort, [this, id](const models::CapabilitiesDto& caps) {
+        server.ip, server.httpPort, [this, id, client](const models::CapabilitiesDto& caps) {
             auto* c = connections_.value(id, nullptr);
-            if (c == nullptr || c->state() != SessionState::Live) { return; }
+            if (c == nullptr || c->state() != SessionState::Live || c->client() != client) {
+                return;
+            }
             if (!caps.reachable || caps.httpStatus < 200 || caps.httpStatus > 299) { return; }
             c->setLastCapabilities(caps);
             c->setMaxControllers(caps.maxControllers);
@@ -1623,33 +1632,36 @@ void WifiConnectionManager::syncSlot(const QString& id, const QString& slotId) {
     auto* conn = connections_.value(id, nullptr);
     if (conn == nullptr || conn->state() != SessionState::Live) { return; }
     const auto connId = conn->connectionId();
-    if (!connId.has_value()) { return; }
+    const auto client = conn->client();
+    if (!connId.has_value() || !client) { return; }
     const auto descriptor = conn->descriptorFor(slotId);
     if (!descriptor.has_value()) { return; }
     const auto creds = credentialsFor(id);
     if (!creds.has_value()) { return; }
     const models::DiscoveredServer server = conn->server();
-    http_->putController(server.ip, server.httpPort, *connId, deviceId_, creds->proof, *descriptor,
-                         [this, id, server](const models::ControllerPutResponse& resp) {
-                             auto* c = connections_.value(id, nullptr);
-                             if (c == nullptr) { return; }
-                             if (resp.unauthorized()) {
-                                 onTerminalAuthFailure(c, id, ConnectIntent::RetryAfterDeath);
-                                 return;
-                             }
-                             if (!resp.controller.has_value()) {
-                                 // 404: the session died under us, and the alive-poll
-                                 // and close-notify paths own recovery.
-                                 return;
-                             }
-                             c->adoptEpoch(resp.epoch);
-                             c->applyResults(QList<models::ControllerApplyDto>{*resp.controller});
-                             // The grant is only computed at session PUT, so a
-                             // mouse-mode toggle needs the whole session converged.
-                             if (c->wantsMouseControl() != c->mouseControlGranted()) {
-                                 reconcile(c, server);
-                             }
-                         });
+    http_->putController(
+        server.ip, server.httpPort, *connId, deviceId_, creds->proof, *descriptor,
+        [this, id, server, connId, client](const models::ControllerPutResponse& resp) {
+            auto* c = connections_.value(id, nullptr);
+            if (c == nullptr || c->state() != SessionState::Live || c->connectionId() != connId ||
+                c->client() != client) {
+                return;
+            }
+            if (resp.unauthorized()) {
+                onTerminalAuthFailure(c, id, ConnectIntent::RetryAfterDeath);
+                return;
+            }
+            if (!resp.controller.has_value()) {
+                // 404: the session died under us, and the alive-poll
+                // and close-notify paths own recovery.
+                return;
+            }
+            c->adoptEpoch(resp.epoch);
+            c->applyResults(QList<models::ControllerApplyDto>{*resp.controller});
+            // The grant is only computed at session PUT, so a
+            // mouse-mode toggle needs the whole session converged.
+            if (c->wantsMouseControl() != c->mouseControlGranted()) { reconcile(c, server); }
+        });
 }
 
 void WifiConnectionManager::deleteSlot(const QString& id, int ctrlIdx) {

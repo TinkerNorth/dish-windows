@@ -145,6 +145,50 @@ TEST_CASE("hostBackendOf classifies unknown, available, idle and unavailable",
     REQUIRE(hostBackendOf(true, 0, kNotAcked) == HostBackend::Unknown);
 }
 
+TEST_CASE("packed heartbeat ack snapshot round-trips all fields in one 64-bit word",
+          "[diagnostics][session][heartbeat]") {
+    // 0 means no enriched ack yet (or reset).
+    REQUIRE_FALSE(proto::unpackHeartbeatAck(0U).has_value());
+    // Any word without the present bit stays empty even if payload bits are set.
+    REQUIRE_FALSE(
+        proto::unpackHeartbeatAck(proto::kHeartbeatAckBackendBit | 0x0100040001ULL).has_value());
+
+    // Exact bit layout: bit 63 = present, bit 40 = backendAvailable, bits 32..39 = active count,
+    // bits 16..31 = epoch, bits 0..15 = activeBitmap.
+    const std::uint64_t activeWord = proto::packHeartbeatAck(true, 3U, 0x0102U, 0x0005U);
+    REQUIRE((activeWord & proto::kHeartbeatAckPresentBit) != 0U);
+    REQUIRE((activeWord & proto::kHeartbeatAckBackendBit) != 0U);
+    REQUIRE(((activeWord >> 32U) & 0xFFU) == 3U);
+    REQUIRE(((activeWord >> 16U) & 0xFFFFU) == 0x0102U);
+    REQUIRE((activeWord & 0xFFFFU) == 0x0005U);
+    const auto active = proto::unpackHeartbeatAck(activeWord);
+    REQUIRE(active.has_value());
+    REQUIRE(active->backendAvailable);
+    REQUIRE(active->totalActiveControllers == 3U);
+    REQUIRE(active->epoch == 0x0102U);
+    REQUIRE(active->activeBitmap == 0x0005U);
+
+    // Healthy idle ack: backendAvailable=false, totalActiveControllers=0.
+    const std::uint64_t idleWord = proto::packHeartbeatAck(false, 0U, 4U, 0x0000U);
+    REQUIRE((idleWord & proto::kHeartbeatAckPresentBit) != 0U);
+    REQUIRE((idleWord & proto::kHeartbeatAckBackendBit) == 0U);
+    const auto idle = proto::unpackHeartbeatAck(idleWord);
+    REQUIRE(idle.has_value());
+    REQUIRE_FALSE(idle->backendAvailable);
+    REQUIRE(idle->totalActiveControllers == 0U);
+    REQUIRE(idle->epoch == 4U);
+    REQUIRE(idle->activeBitmap == 0x0000U);
+
+    // Boundary maxima across every field without cross-field bleed.
+    const std::uint64_t maxWord = proto::packHeartbeatAck(true, 0xFFU, 0xFFFFU, 0xFFFFU);
+    const auto maxAck = proto::unpackHeartbeatAck(maxWord);
+    REQUIRE(maxAck.has_value());
+    REQUIRE(maxAck->backendAvailable);
+    REQUIRE(maxAck->totalActiveControllers == 0xFFU);
+    REQUIRE(maxAck->epoch == 0xFFFFU);
+    REQUIRE(maxAck->activeBitmap == 0xFFFFU);
+}
+
 TEST_CASE("an empty caps word advertises nothing", "[diagnostics][session]") {
     REQUIRE(advertisedCaps(0).empty());
 }

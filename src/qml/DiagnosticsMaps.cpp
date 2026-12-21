@@ -343,10 +343,12 @@ HostSessionFacts hostSessionFactsOf(const net::WifiConnection& conn) {
     const auto client = conn.client();
     if (!client) { return facts; }
     facts.live = true;
-    facts.hostEpoch = client->serverEpoch();
-    facts.hostBitmap = client->serverBitmap();
-    facts.backendAvailable = client->backendAvailable();
-    facts.activeControllers = client->activeControllerCount();
+    if (const auto ack = client->latestHeartbeatAck(); ack.has_value()) {
+        facts.hostEpoch = static_cast<int>(ack->epoch);
+        facts.hostBitmap = static_cast<int>(ack->activeBitmap);
+        facts.backendAvailable = ack->backendAvailable ? std::int8_t{1} : std::int8_t{0};
+        facts.activeControllers = static_cast<std::int8_t>(ack->totalActiveControllers);
+    }
     facts.missedAcks = client->missedAcks();
     facts.latency = client->latencySummary();
     return facts;
@@ -409,7 +411,8 @@ BindingWireFacts bindingWireFactsOf(const net::WifiConnection& conn, const QStri
     facts.touchpadMode = descriptor->touchpadMode;
     facts.confirmed = reducer::bitmapHasIndex(conn.registeredBitmap(), descriptor->ctrlIdx);
     const auto client = conn.client();
-    const int hostBitmap = client ? client->serverBitmap() : kNotAcked;
+    const auto ack = client ? client->latestHeartbeatAck() : std::nullopt;
+    const int hostBitmap = ack.has_value() ? static_cast<int>(ack->activeBitmap) : kNotAcked;
     facts.streaming = reducer::streamingOf(hostBitmap, descriptor->ctrlIdx);
     return facts;
 }
@@ -623,12 +626,13 @@ composer::BundleLogEvent bundleLogEventOf(const QVariantMap& eventRow) {
 }
 
 std::optional<composer::BundleAck> bundleAckOf(const net::SatelliteClient& client) {
-    if (!reducer::ackArrived(client.serverEpoch())) { return std::nullopt; }
+    const auto wire = client.latestHeartbeatAck();
+    if (!wire.has_value()) { return std::nullopt; }
     composer::BundleAck ack;
-    ack.backendAvailable = client.backendAvailable() > 0;
-    ack.activeControllers = static_cast<int>(client.activeControllerCount());
-    ack.epoch = static_cast<int>(client.serverEpoch());
-    ack.activeBitmap = static_cast<std::uint16_t>(client.serverBitmap());
+    ack.backendAvailable = wire->backendAvailable;
+    ack.activeControllers = static_cast<int>(wire->totalActiveControllers);
+    ack.epoch = static_cast<int>(wire->epoch);
+    ack.activeBitmap = wire->activeBitmap;
     return ack;
 }
 

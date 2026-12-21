@@ -50,6 +50,7 @@ void WifiConnection::updateServer(const models::DiscoveredServer& s) {
 void WifiConnection::markConnecting() {
     if (state_ == SessionState::Live) { return; }
     serverBusy_ = false;
+    applyBackendUnavailable_ = false;
     ackBackendAvailable_ = -1;
     ackActiveControllers_ = -1;
     lastCloseReason_.reset();
@@ -151,6 +152,7 @@ void WifiConnection::teardownClient() {
     otherSlots_ = 0;
     pointerRefused_ = false;
     capsBackendAvailable_.reset();
+    applyBackendUnavailable_ = false;
     ackBackendAvailable_ = -1;
     ackActiveControllers_ = -1;
     // Session-scoped, so a reconnect must not show the old figure. Every teardown
@@ -265,19 +267,22 @@ void WifiConnection::onAliveTick() {
     if (!c) { return; }
 
     publishLatency(*c);
-    const std::int32_t bitmap = c->serverBitmap();
-    const std::int8_t activeCount = c->activeControllerCount();
-    const int nextOther = (bitmap >= 0 && activeCount >= 0)
-                              ? reducer::otherSlotsCount(static_cast<int>(activeCount),
-                                                         static_cast<std::uint16_t>(bitmap))
-                              : 0;
+    const auto ack = c->latestHeartbeatAck();
+    const int nextOther =
+        ack.has_value() ? reducer::otherSlotsCount(static_cast<int>(ack->totalActiveControllers),
+                                                   ack->activeBitmap)
+                        : 0;
     const bool nextRefused = c->pointerRefused();
-    const std::int8_t nextAckBackend = c->backendAvailable();
+    const std::int8_t nextAckBackend =
+        ack.has_value() ? (ack->backendAvailable ? std::int8_t{1} : std::int8_t{0})
+                        : std::int8_t{-1};
+    const std::int8_t nextActiveCount =
+        ack.has_value() ? static_cast<std::int8_t>(ack->totalActiveControllers) : std::int8_t{-1};
     const bool prevBackendOk = backendAvailable();
     const bool ackChanged =
-        nextAckBackend != ackBackendAvailable_ || activeCount != ackActiveControllers_;
+        nextAckBackend != ackBackendAvailable_ || nextActiveCount != ackActiveControllers_;
     ackBackendAvailable_ = nextAckBackend;
-    ackActiveControllers_ = activeCount;
+    ackActiveControllers_ = nextActiveCount;
     const bool nextBackendOk = backendAvailable();
     if (nextOther != otherSlots_ || nextRefused != pointerRefused_ ||
         nextBackendOk != prevBackendOk || ackChanged) {
@@ -417,9 +422,12 @@ void WifiConnection::applyResults(const QList<models::ControllerApplyDto>& resul
         }
     }
     if (sawBackendUnavailable) {
-        capsBackendAvailable_ = false;
-    } else if (sawOk && capsBackendAvailable_.has_value() && !*capsBackendAvailable_) {
-        capsBackendAvailable_ = true;
+        applyBackendUnavailable_ = true;
+    } else if (sawOk) {
+        applyBackendUnavailable_ = false;
+        if (capsBackendAvailable_.has_value() && !*capsBackendAvailable_) {
+            capsBackendAvailable_ = true;
+        }
     }
     QList<models::ControllerApplyDto> failures;
     for (auto& [slotId, b] : slots_) {

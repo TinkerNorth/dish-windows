@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -95,6 +96,42 @@ inline constexpr std::uint16_t kMsgPointerRefused = 0x0017;
 // After the 4-byte inner type+len header: backendAvailable(1) +
 // totalActiveControllers(1) + epoch(u16 BE) + activeBitmap(u16 BE).
 inline constexpr int kHeartbeatAckPayloadBytes = 6;
+
+// Packed 64-bit atomic snapshot for the 6-byte enriched HEARTBEAT_ACK payload
+// (matching Satellite's ClientAdapter::packAck and Dish Apple's ReceiveHandlers):
+//   bit 63      = present (0 = no enriched ack yet or reset)
+//   bit 40      = backendAvailable (lazy isBusOpen() flag)
+//   bits 32..39 = totalActiveControllers
+//   bits 16..31 = epoch
+//   bits 0..15  = activeBitmap
+inline constexpr std::uint64_t kHeartbeatAckPresentBit = std::uint64_t{1} << 63U;
+inline constexpr std::uint64_t kHeartbeatAckBackendBit = std::uint64_t{1} << 40U;
+
+struct HeartbeatAckFields {
+    bool backendAvailable = false;
+    std::uint8_t totalActiveControllers = 0;
+    std::uint16_t epoch = 0;
+    std::uint16_t activeBitmap = 0;
+};
+
+inline constexpr std::uint64_t packHeartbeatAck(bool backendAvailable,
+                                                std::uint8_t totalActiveControllers,
+                                                std::uint16_t epoch, std::uint16_t activeBitmap) {
+    return kHeartbeatAckPresentBit |
+           (backendAvailable ? kHeartbeatAckBackendBit : std::uint64_t{0}) |
+           (static_cast<std::uint64_t>(totalActiveControllers) << 32U) |
+           (static_cast<std::uint64_t>(epoch) << 16U) | static_cast<std::uint64_t>(activeBitmap);
+}
+
+inline constexpr std::optional<HeartbeatAckFields> unpackHeartbeatAck(std::uint64_t packed) {
+    if ((packed & kHeartbeatAckPresentBit) == 0U) { return std::nullopt; }
+    HeartbeatAckFields ack;
+    ack.backendAvailable = (packed & kHeartbeatAckBackendBit) != 0U;
+    ack.totalActiveControllers = static_cast<std::uint8_t>((packed >> 32U) & 0xFFU);
+    ack.epoch = static_cast<std::uint16_t>((packed >> 16U) & 0xFFFFU);
+    ack.activeBitmap = static_cast<std::uint16_t>(packed & 0xFFFFU);
+    return ack;
+}
 
 // INPUT after the 1-byte ctrlIdx: the 12-byte XUSB report (wButtons u16, LT, RT,
 // LX LY RX RY i16, all LE), and on a session settled at protocol 4 the

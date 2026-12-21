@@ -434,8 +434,18 @@ TEST_CASE("WifiConnection keeps backendAvailable true on an idle bus and flags r
         CHECK(hostDiagnosticsRow(hostSessionFactsOf(conn)).value("backend").toString() ==
               QStringLiteral("unavailable"));
 
+        // A later passive capabilities probe returning available=true (e.g. HIDMaestro) must NOT
+        // clear the runtime backendUnavailable apply latch.
+        conn.setLastCapabilities(parseCapabilities(
+            R"({"backend":{"id":"hidmaestro","supported":true,"available":true}})"));
+        CHECK_FALSE(conn.backendAvailable());
+        CHECK(conn.capsBackendAvailable() == false);
+        CHECK(hostDiagnosticsRow(hostSessionFactsOf(conn)).value("backend").toString() ==
+              QStringLiteral("unavailable"));
+
         conn.applyResults({applied(0)});
         CHECK(conn.backendAvailable());
+        CHECK(conn.capsBackendAvailable() == true);
 
         conn.applyResults({fail});
         CHECK_FALSE(conn.backendAvailable());

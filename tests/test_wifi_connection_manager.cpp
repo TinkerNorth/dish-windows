@@ -1983,3 +1983,108 @@ TEST_CASE("wifi manager: a remembered paired satellite's pin still guards its IP
     REQUIRE(f.pinnedFingerprint() == QString(64, QLatin1Char('0')));
     REQUIRE(f.toldTheIdentityChanged());
 }
+
+TEST_CASE("wifi manager: stale capabilities reply from a prior session cannot poison a new live "
+          "session",
+          "[manager][capabilities][session]") {
+    ManagerFixture f;
+    f.effects.allowLinks();
+    const QString kCapsPath = QStringLiteral("/api/server/capabilities");
+    f.rest->answer("PUT", kSessionsPath, CannedAnswer{200, kGrant});
+    f.rest->answer("DELETE", kGrantedSessionPath, CannedAnswer{200, "{}"});
+    f.rest->answerOnce("GET", kCapsPath,
+                       CannedAnswer{200, R"({"backend":{"id":"vigem","supported":true,)"
+                                         R"("available":false,"errorCode":"DRIVER_MISSING"}})"});
+    f.rest->answerOnce("GET", kCapsPath,
+                       CannedAnswer{200, R"({"backend":{"id":"vigem","supported":true,)"
+                                         R"("available":true}})"});
+
+    f.rest->hold();
+    f.manager->connectTo(f.server, ConnectIntent::UserInitiated);
+    f.rest->releaseFirst("PUT", kSessionsPath);
+    REQUIRE(pumpUntil([&f] { return f.state() == SessionState::Live; }));
+    REQUIRE(f.rest->count("GET", kCapsPath) == 1);
+
+    // Tear down session 1 while its capabilities probe is still in flight, then open session 2.
+    f.manager->disconnect(f.id);
+    f.rest->releaseFirst("DELETE", kGrantedSessionPath);
+    REQUIRE(f.state() == SessionState::Idle);
+
+    f.manager->connectTo(f.server, ConnectIntent::UserInitiated);
+    f.rest->releaseFirst("PUT", kSessionsPath);
+    REQUIRE(pumpUntil([&f] { return f.state() == SessionState::Live; }));
+    REQUIRE(f.rest->count("GET", kCapsPath) == 2);
+
+    // Deliver session 1's stale broken capabilities reply: session 2 must ignore it.
+    const long long beforeStale = f.rest->delivered();
+    f.rest->releaseFirst("GET", kCapsPath);
+    REQUIRE(pumpUntil([&f, beforeStale] { return f.rest->delivered() > beforeStale; }));
+    CHECK(f.manager->get(f.id)->backendAvailable());
+    CHECK_FALSE(f.manager->get(f.id)->capsBackendAvailable().has_value());
+
+    // Deliver session 2's healthy capabilities reply.
+    f.releaseAndDeliver();
+    CHECK(f.manager->get(f.id)->backendAvailable());
+    CHECK(f.manager->get(f.id)->capsBackendAvailable() == true);
+
+    f.manager->disconnect(f.id);
+    f.releaseAndDeliver();
+}
+
+TEST_CASE("wifi manager: late putController backendUnavailable after disconnect cannot poison idle "
+          "or next session",
+          "[manager][session][sync]") {
+    ManagerFixture f;
+    f.effects.allowLinks();
+    const QString kCapsPath = QStringLiteral("/api/server/capabilities");
+    const QString kCtrl0Path = QStringLiteral("/api/connections/conn_1/controllers/0");
+    f.rest->answer("PUT", kSessionsPath, CannedAnswer{200, kGrant});
+    f.rest->answer("DELETE", kGrantedSessionPath, CannedAnswer{200, "{}"});
+    f.rest->answer("GET", kCapsPath,
+                   CannedAnswer{200, R"({"backend":{"id":"vigem","supported":true,)"
+                                     R"("available":true}})"});
+    f.rest->answer("PUT", kCtrl0Path,
+                   CannedAnswer{200, R"({"epoch":2,"controller":{"ctrlIdx":0,)"
+                                     R"("result":"backendUnavailable","appliedType":0}})"});
+
+    f.manager->connectTo(f.server, ConnectIntent::UserInitiated);
+    REQUIRE(pumpUntil([&f] { return f.state() == SessionState::Live && f.rest->allAnswered(); }));
+    auto* conn = f.manager->get(f.id);
+    REQUIRE(conn != nullptr);
+    CHECK(conn->backendAvailable());
+
+    // Trigger syncSlot while holding the PUT /controllers/0 reply, then disconnect before it lands.
+    f.rest->hold();
+    conn->attachSlot(QStringLiteral("sdl:0"), dish::proto::kControllerTypeXbox, false, false, true);
+    REQUIRE(f.rest->count("PUT", kCtrl0Path) == 1);
+
+    f.manager->disconnect(f.id);
+    REQUIRE(f.state() == SessionState::Idle);
+    f.releaseAndDeliver();
+    CHECK(conn->state() == SessionState::Idle);
+    CHECK(conn->backendAvailable());
+    CHECK_FALSE(conn->capsBackendAvailable().has_value());
+
+    // Reconnect and verify a second late putController from session 2 cannot poison session 3.
+    f.manager->connectTo(f.server, ConnectIntent::UserInitiated);
+    REQUIRE(pumpUntil([&f] { return f.state() == SessionState::Live && f.rest->allAnswered(); }));
+    f.rest->hold();
+    conn->attachSlot(QStringLiteral("sdl:0"), dish::proto::kControllerTypePlayStation, false, false,
+                     true);
+    REQUIRE(f.rest->count("PUT", kCtrl0Path) == 2);
+
+    f.manager->disconnect(f.id);
+    f.rest->releaseFirst("DELETE", kGrantedSessionPath);
+    f.manager->connectTo(f.server, ConnectIntent::UserInitiated);
+    f.rest->releaseFirst("PUT", kSessionsPath);
+    REQUIRE(pumpUntil([&f] { return f.state() == SessionState::Live; }));
+
+    // Deliver the stale PUT /controllers/0 backendUnavailable from the previous session.
+    const long long beforeLate = f.rest->delivered();
+    f.rest->releaseFirst("PUT", kCtrl0Path);
+    REQUIRE(pumpUntil([&f, beforeLate] { return f.rest->delivered() > beforeLate; }));
+    CHECK(conn->backendAvailable());
+
+    f.manager->disconnect(f.id);
+    f.releaseAndDeliver();
+}

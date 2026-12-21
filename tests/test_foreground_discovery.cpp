@@ -470,6 +470,9 @@ TEST_CASE("D-84/D-88 flows, Fluent buttons, shell readiness, and Connections IA"
     CHECK(conns.find("Nothing paired yet") == std::string::npos);
     CHECK(conns.find("Carrying") == std::string::npos);
     CHECK(conns.find("Kit.EmptyState") == std::string::npos);
+    // Offline/saved PC cards must never flip to warning on backendAvailable === false.
+    CHECK(conns.find("st === \"unstable\" || pc.backendAvailable === false") == std::string::npos);
+    CHECK(conns.find("pc.liveLink === true && pc.backendAvailable === false") != std::string::npos);
 
     const auto countOccurrences = [&](const std::string& needle) {
         std::size_t count = 0;

@@ -300,7 +300,7 @@ Kit.Page {
         }
         if (st === "connecting")
             return "connecting";
-        if (st === "unstable" || pc.backendAvailable === false)
+        if (st === "unstable" || (pc.liveLink === true && pc.backendAvailable === false))
             return "warning";
         if (st === "stale")
             return "error";

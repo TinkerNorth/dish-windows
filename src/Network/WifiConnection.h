@@ -112,10 +112,16 @@ class WifiConnection : public QObject {
     bool serverBusy() const { return serverBusy_; }
     void setServerBusy(bool busy);
     bool backendAvailable() const {
-        return reducer::isSatelliteBackendAvailable(capsBackendAvailable_, ackBackendAvailable_,
+        return reducer::isSatelliteBackendAvailable(capsBackendAvailable(), ackBackendAvailable_,
                                                     ackActiveControllers_);
     }
-    std::optional<bool> capsBackendAvailable() const { return capsBackendAvailable_; }
+    // Effective capabilities-level driver availability: a runtime
+    // `backendUnavailable` apply latch overrides any passive capabilities probe
+    // until a pad apply succeeds or the session resets.
+    std::optional<bool> capsBackendAvailable() const {
+        if (applyBackendUnavailable_) { return false; }
+        return capsBackendAvailable_;
+    }
     void setBackendAvailable(std::optional<bool> available);
     std::optional<std::uint8_t> lastCloseReason() const { return lastCloseReason_; }
     void setLastCloseReason(std::optional<std::uint8_t> reason);
@@ -320,10 +326,11 @@ class WifiConnection : public QObject {
     int otherSlots_ = 0;
     bool pointerRefused_ = false;
     bool serverBusy_ = false;
-    // Authoritative driver availability from GET /api/server/capabilities or a
-    // pad apply returning `backendUnavailable`, kept separate from the live
-    // heartbeat ack's lazy bus-open byte so an idle bus never looks broken.
+    // Authoritative driver availability from GET /api/server/capabilities,
+    // kept separate from both the runtime `kApplyBackendUnavailable` latch and
+    // the live heartbeat ack's lazy bus-open byte.
     std::optional<bool> capsBackendAvailable_;
+    bool applyBackendUnavailable_ = false;
     std::int8_t ackBackendAvailable_ = -1;
     std::int8_t ackActiveControllers_ = -1;
     std::optional<std::uint8_t> lastCloseReason_;

@@ -53,6 +53,7 @@ class FakeWifiEffects {
             ++linkAttempts_;
             lastLinkIp_ = ip;
             lastLinkPort_ = port;
+            if (openLinks_) { return std::make_shared<net::SatelliteClient>(); }
             return std::shared_ptr<net::SatelliteClient>();
         };
         return e;
@@ -105,6 +106,10 @@ class FakeWifiEffects {
         }
     }
 
+    // Lets openLink return an in-memory SatelliteClient so manager tests can
+    // reach SessionState::Live without touching a real UDP socket.
+    void allowLinks(bool allow = true) { openLinks_ = allow; }
+
     long long linkAttempts() const { return linkAttempts_; }
     const std::string& lastLinkIp() const { return lastLinkIp_; }
     int lastLinkPort() const { return lastLinkPort_; }
@@ -146,6 +151,7 @@ class FakeWifiEffects {
     std::vector<PendingResolve> resolves_;
     long long totalResolvesStarted_ = 0;
     long long linkAttempts_ = 0;
+    bool openLinks_ = false;
     std::string lastLinkIp_;
     int lastLinkPort_ = 0;
 };

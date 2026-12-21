@@ -2443,16 +2443,14 @@ int AppViewModel::countDirectProblemsForSlot(const models::ControllerSlot& slot,
         tpMode = trackpadPickDraftModeFor(slot.id);
     } else {
         const QString modeStr = touchpadModeFor(hostId);
-        tpMode = modeStr == QLatin1String("off")     ? 0
-                 : modeStr == QLatin1String("mouse") ? 2
-                                                     : 1;
+        tpMode = modeStr == QLatin1String("off") ? 0 : modeStr == QLatin1String("mouse") ? 2 : 1;
     }
-    const QVariantList stdRows = canonicalCapabilityForCandidate(
-        slot.id, type, hostKind, hostId, QStringLiteral("standard"), motionOn, rumbleOn, tpMode,
-        micOn, speakerOn);
-    const QVariantList directRows = canonicalCapabilityForCandidate(
-        slot.id, type, hostKind, hostId, QStringLiteral("direct"), motionOn, rumbleOn, tpMode,
-        micOn, speakerOn);
+    const QVariantList stdRows =
+        canonicalCapabilityForCandidate(slot.id, type, hostKind, hostId, QStringLiteral("standard"),
+                                        motionOn, rumbleOn, tpMode, micOn, speakerOn);
+    const QVariantList directRows =
+        canonicalCapabilityForCandidate(slot.id, type, hostKind, hostId, QStringLiteral("direct"),
+                                        motionOn, rumbleOn, tpMode, micOn, speakerOn);
     int count = 0;
     const qsizetype n = std::min(stdRows.size(), directRows.size());
     for (qsizetype i = 0; i < n; ++i) {
@@ -2491,8 +2489,8 @@ QVariantList AppViewModel::bindingCards() const {
         QString emulateName = slot.emulateName;
         QString emulateToken;
         int slotNumber = 0;
-        int maxSlots = isMoon ? reducer::kMoonlightMaxControllers
-                              : reducer::kDefaultSatelliteMaxControllers;
+        int maxSlots =
+            isMoon ? reducer::kMoonlightMaxControllers : reducer::kDefaultSatelliteMaxControllers;
         bool slotFull = false;
         bool live = false;
         QString latencyText;
@@ -2568,9 +2566,9 @@ QVariantList AppViewModel::bindingCards() const {
                     break;
                 }
             }
-            destLabel = satRow != nullptr ? QString::fromStdString(satRow->label)
-                                          : (slot.boundStatus.has_value() ? slot.boundStatus->label
-                                                                          : boundId);
+            destLabel = satRow != nullptr
+                            ? QString::fromStdString(satRow->label)
+                            : (slot.boundStatus.has_value() ? slot.boundStatus->label : boundId);
             if (satRow != nullptr) {
                 maxSlots = satRow->maxControllers;
                 if (satRow->latencySamples > 0) {
@@ -2587,8 +2585,8 @@ QVariantList AppViewModel::bindingCards() const {
             }
             if (emulateName.isEmpty()) {
                 const int resolvedType = model_->currentTypeFor(slot.id);
-                emulateName = catalogTypeName(model_->pickableTypesForConnection(boundId),
-                                              resolvedType);
+                emulateName =
+                    catalogTypeName(model_->pickableTypesForConnection(boundId), resolvedType);
             }
             const bool satConnected =
                 (satRow != nullptr && satRow->live == reducer::UiLinkState::Connected) ||
@@ -2603,15 +2601,13 @@ QVariantList AppViewModel::bindingCards() const {
             live = satConnected && !checking && !satBackendDown && !slotFull;
 
             const int boundType = model_->currentTypeFor(slot.id);
-            directProblemCount =
-                live ? countDirectProblemsForSlot(slot, QStringLiteral("satellite"), boundId,
-                                                  boundType)
-                     : 0;
+            directProblemCount = live ? countDirectProblemsForSlot(
+                                            slot, QStringLiteral("satellite"), boundId, boundType)
+                                      : 0;
             const bool mouseOffProblem =
                 live && satRow != nullptr &&
                 satRow->mouseControlStatus == reducer::MouseControlStatus::DisabledByHost &&
-                touchpadModeFor(boundId) == QLatin1String("mouse") &&
-                slot.capabilities.hasTouchpad;
+                touchpadModeFor(boundId) == QLatin1String("mouse") && slot.capabilities.hasTouchpad;
             problemCount = (directProblemCount > 0 ? 1 : 0) + (mouseOffProblem ? 1 : 0);
 
             if (slot.directFailure.has_value()) {
@@ -2732,10 +2728,10 @@ QVariantList AppViewModel::controllerCards() const {
                         break;
                     }
                 }
-                boundLabel = satRow != nullptr
-                                 ? QString::fromStdString(satRow->label)
-                                 : (slot.boundStatus.has_value() ? slot.boundStatus->label
-                                                                 : boundId);
+                boundLabel =
+                    satRow != nullptr
+                        ? QString::fromStdString(satRow->label)
+                        : (slot.boundStatus.has_value() ? slot.boundStatus->label : boundId);
                 const bool satLive =
                     (satRow != nullptr && satRow->live == reducer::UiLinkState::Connected) ||
                     (slot.boundStatus.has_value() &&
@@ -2785,9 +2781,9 @@ QVariantList AppViewModel::controllerCards() const {
                                                  ? QStringLiteral("direct")
                                                  : QStringLiteral("standard");
         row[QStringLiteral("claimInProgress")] = claimInProgress;
-        row[QStringLiteral("directFailure")] =
-            slot.directFailure.has_value() ? tokens::directFailureToken(*slot.directFailure)
-                                           : QString();
+        row[QStringLiteral("directFailure")] = slot.directFailure.has_value()
+                                                   ? tokens::directFailureToken(*slot.directFailure)
+                                                   : QString();
         row[QStringLiteral("waitingForController")] = slot.waitingForController;
         row[QStringLiteral("bindable")] = slot.bindable;
         row[QStringLiteral("registering")] = slot.registering;
