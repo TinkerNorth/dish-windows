@@ -50,6 +50,8 @@ void WifiConnection::updateServer(const models::DiscoveredServer& s) {
 void WifiConnection::markConnecting() {
     if (state_ == SessionState::Live) { return; }
     serverBusy_ = false;
+    ackBackendAvailable_ = -1;
+    ackActiveControllers_ = -1;
     lastCloseReason_.reset();
     state_ = SessionState::Linking;
     emit changed();
@@ -75,10 +77,19 @@ void WifiConnection::setServerBusy(bool busy) {
     emit changed();
 }
 
-void WifiConnection::setBackendAvailable(bool available) {
-    if (backendAvailable_ == available) { return; }
-    backendAvailable_ = available;
+void WifiConnection::setBackendAvailable(std::optional<bool> available) {
+    if (capsBackendAvailable_ == available) { return; }
+    capsBackendAvailable_ = available;
     emit changed();
+}
+
+void WifiConnection::setLastCapabilities(const models::CapabilitiesDto& caps) {
+    lastCapabilities_ = caps;
+    if (caps.capabilitiesBackendAvailable.has_value()) {
+        setBackendAvailable(caps.capabilitiesBackendAvailable);
+    } else if (!caps.backendId.isEmpty()) {
+        setBackendAvailable(caps.backendAvailable);
+    }
 }
 
 void WifiConnection::setLastCloseReason(std::optional<std::uint8_t> reason) {
@@ -139,6 +150,9 @@ void WifiConnection::teardownClient() {
     mouseControlReason_.clear();
     otherSlots_ = 0;
     pointerRefused_ = false;
+    capsBackendAvailable_.reset();
+    ackBackendAvailable_ = -1;
+    ackActiveControllers_ = -1;
     // Session-scoped, so a reconnect must not show the old figure. Every teardown
     // path emits changed() right after, so no telemetryChanged is needed.
     latencyOneWayMs_ = 0.0;
@@ -162,6 +176,8 @@ void WifiConnection::markConnected(const std::shared_ptr<SatelliteClient>& clien
     lastAppliedEpoch_ = epoch;
     mouseControlGranted_ = mouseControlGranted;
     serverBusy_ = false;
+    ackBackendAvailable_ = -1;
+    ackActiveControllers_ = -1;
     lastCloseReason_.reset();
     state_ = SessionState::Live;
     onDead_ = std::move(onDead);
@@ -256,13 +272,17 @@ void WifiConnection::onAliveTick() {
                                                          static_cast<std::uint16_t>(bitmap))
                               : 0;
     const bool nextRefused = c->pointerRefused();
-    const std::int8_t nextBackend = c->backendAvailable();
-    const bool nextBackendOk = nextBackend < 0 ? backendAvailable_ : (nextBackend != 0);
+    const std::int8_t nextAckBackend = c->backendAvailable();
+    const bool prevBackendOk = backendAvailable();
+    const bool ackChanged =
+        nextAckBackend != ackBackendAvailable_ || activeCount != ackActiveControllers_;
+    ackBackendAvailable_ = nextAckBackend;
+    ackActiveControllers_ = activeCount;
+    const bool nextBackendOk = backendAvailable();
     if (nextOther != otherSlots_ || nextRefused != pointerRefused_ ||
-        nextBackendOk != backendAvailable_) {
+        nextBackendOk != prevBackendOk || ackChanged) {
         otherSlots_ = nextOther;
         pointerRefused_ = nextRefused;
-        backendAvailable_ = nextBackendOk;
         emit telemetryChanged();
     }
     if (reportedGone(*c)) { return; }
@@ -386,7 +406,21 @@ bool WifiConnection::wantsMouseControl() const {
 void WifiConnection::applyResults(const QList<models::ControllerApplyDto>& results) {
     if (results.isEmpty()) { return; }
     std::map<int, const models::ControllerApplyDto*> byIdx;
-    for (const auto& r : results) { byIdx[r.ctrlIdx] = &r; }
+    bool sawBackendUnavailable = false;
+    bool sawOk = false;
+    for (const auto& r : results) {
+        byIdx[r.ctrlIdx] = &r;
+        if (r.resultCode == proto::kApplyBackendUnavailable) {
+            sawBackendUnavailable = true;
+        } else if (r.ok()) {
+            sawOk = true;
+        }
+    }
+    if (sawBackendUnavailable) {
+        capsBackendAvailable_ = false;
+    } else if (sawOk && capsBackendAvailable_.has_value() && !*capsBackendAvailable_) {
+        capsBackendAvailable_ = true;
+    }
     QList<models::ControllerApplyDto> failures;
     for (auto& [slotId, b] : slots_) {
         const auto it = byIdx.find(b.controllerIndex);

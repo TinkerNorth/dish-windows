@@ -2315,6 +2315,10 @@
         <source>Report a problem writes a file of what this page shows and what each Satellite says about its side, and opens your own mail app addressed to support@tinkernorth.com with the file attached. Nothing is sent until you click Send.</source>
         <translation>Ein Problem melden schreibt eine Datei mit dem, was diese Seite zeigt und was jeder Satellit über seine Seite sagt, und öffnet deine eigene Mail-App an support@tinkernorth.com, mit der Datei im Anhang. Nichts wird gesendet, bis du auf Senden klickst.</translation>
     </message>
+    <message>
+        <source>idle</source>
+        <translation>inaktiv</translation>
+    </message>
 </context>
 <context>
     <name>DirectOfferCard</name>

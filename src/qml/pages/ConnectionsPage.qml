@@ -293,8 +293,11 @@ Kit.Page {
         }
         if (pc.serverBusy)
             return "warning";
-        if (st === "connected")
+        if (st === "connected") {
+            if (pc.backendAvailable === false)
+                return "warning";
             return Number(pc.ownSlots || 0) > 0 ? "streaming" : "live";
+        }
         if (st === "connecting")
             return "connecting";
         if (st === "unstable" || pc.backendAvailable === false)

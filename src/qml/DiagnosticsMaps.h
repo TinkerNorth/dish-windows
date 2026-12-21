@@ -38,8 +38,9 @@
 #include <vector>
 
 namespace dish::net {
+class SatelliteClient;
 class WifiConnection;
-}
+} // namespace dish::net
 
 namespace dish::qml {
 
@@ -56,6 +57,10 @@ struct HostSessionFacts {
     int hostEpoch = -1;
     int hostBitmap = -1;
     std::uint16_t confirmedBitmap = 0;
+    // Authoritative driver availability from GET /api/server/capabilities (or a
+    // backendUnavailable apply result); empty before a probe or on a legacy
+    // Satellite that omits `backend.id`.
+    std::optional<bool> capsBackendAvailable;
     // Kept in the client's own units: small signed counts, -1 before the ack.
     std::int8_t backendAvailable = -1;
     std::int8_t activeControllers = -1;
@@ -172,5 +177,10 @@ QVariantMap controllerRecordRow(const RecordCardInputs& inputs);
 
 // A diagnosticsLog() row as the bundle's log takes it.
 composer::BundleLogEvent bundleLogEventOf(const QVariantMap& eventRow);
+
+// The raw wire heartbeat-ack snapshot for the diagnostics bundle (nullopt
+// before the first enriched ack). Preserves the wire `backendAvailable` byte
+// verbatim rather than folding in capabilities availability.
+std::optional<composer::BundleAck> bundleAckOf(const net::SatelliteClient& client);
 
 } // namespace dish::qml

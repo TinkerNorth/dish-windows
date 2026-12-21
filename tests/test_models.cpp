@@ -300,6 +300,7 @@ TEST_CASE("CapabilitiesDto parses the contract's capabilities example", "[models
     REQUIRE(c.backendId == "vigem");
     REQUIRE(c.backendSupported);
     REQUIRE(c.backendAvailable);
+    REQUIRE(c.capabilitiesBackendAvailable == true);
     REQUIRE_FALSE(c.backendErrorCode.has_value()); // null → unset
     REQUIRE(c.motionAvailable);
     REQUIRE(c.hasHostBlock);
@@ -326,8 +327,30 @@ TEST_CASE("CapabilitiesDto surfaces a backend errorCode", "[models][catalog]") {
         parse(R"({"backend":{"id":"vigem","supported":true,"available":false,
                   "errorCode":"DRIVER_MISSING"},"motion":{"available":false}})"));
     REQUIRE_FALSE(c.backendAvailable);
+    REQUIRE(c.capabilitiesBackendAvailable == false);
     REQUIRE(c.backendErrorCode.has_value());
     REQUIRE(*c.backendErrorCode == "DRIVER_MISSING");
+}
+
+TEST_CASE("CapabilitiesDto separates unentitled stub 'none' from legacy missing backend",
+          "[models][catalog]") {
+    // Unentitled macOS stub: backend.id is non-empty ("none") with available=false.
+    const auto stub = CapabilitiesDto::fromJson(
+        parse(R"({"backend":{"id":"none","supported":false,"available":false}})"));
+    REQUIRE(stub.backendId == "none");
+    REQUIRE_FALSE(stub.backendAvailable);
+    REQUIRE(stub.capabilitiesBackendAvailable == false);
+
+    // Legacy Satellite omitting the backend block: capabilitiesBackendAvailable stays nullopt.
+    const auto legacyOmitted = CapabilitiesDto::fromJson(parse(R"({"protocolVersion":1})"));
+    REQUIRE(legacyOmitted.backendId.isEmpty());
+    REQUIRE_FALSE(legacyOmitted.capabilitiesBackendAvailable.has_value());
+
+    // Legacy Satellite with an empty backend.id: also nullopt.
+    const auto legacyEmptyId = CapabilitiesDto::fromJson(
+        parse(R"({"backend":{"id":"","supported":false,"available":false}})"));
+    REQUIRE(legacyEmptyId.backendId.isEmpty());
+    REQUIRE_FALSE(legacyEmptyId.capabilitiesBackendAvailable.has_value());
 }
 
 TEST_CASE("CatalogDto parses controllerTypes + hostFeatures from the contract example",

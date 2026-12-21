@@ -7,6 +7,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 using dish::reducer::ackArrived;
@@ -19,6 +20,7 @@ using dish::reducer::epochAgreement;
 using dish::reducer::HostBackend;
 using dish::reducer::hostBackendOf;
 using dish::reducer::hostControllerIndices;
+using dish::reducer::isSatelliteBackendAvailable;
 using dish::reducer::kControllerBitmapWidth;
 using dish::reducer::Streaming;
 using dish::reducer::streamingOf;
@@ -100,11 +102,47 @@ TEST_CASE("streaming follows the controller's bit in the host's bitmap", "[diagn
     REQUIRE(streamingOf(0, 0) == Streaming::No);
 }
 
-TEST_CASE("the host backend reads unknown, available or unavailable off the ack byte",
+TEST_CASE("satellite backend availability distinguishes an idle bus from a broken driver",
           "[diagnostics][session]") {
-    REQUIRE(hostBackendOf(kNotAcked) == HostBackend::Unknown);
-    REQUIRE(hostBackendOf(1) == HostBackend::Available);
-    REQUIRE(hostBackendOf(0) == HostBackend::Unavailable);
+    // Healthy idle: driver is available, lazy bus closed with zero controllers.
+    REQUIRE(isSatelliteBackendAvailable(true, 0, 0));
+    // Healthy active: bus open with active controllers.
+    REQUIRE(isSatelliteBackendAvailable(true, 1, 1));
+    // Missing driver or unentitled macOS stub ("none" with available=false).
+    REQUIRE_FALSE(isSatelliteBackendAvailable(false, 0, 0));
+    REQUIRE_FALSE(isSatelliteBackendAvailable(false, 1, 1));
+    // Live bus crash: capabilities said ok, but bus closed while a pad is active.
+    REQUIRE_FALSE(isSatelliteBackendAvailable(true, 0, 1));
+    // Legacy Satellite (empty backend.id -> nullopt): idle is healthy, active crash is not.
+    REQUIRE(isSatelliteBackendAvailable(std::nullopt, 0, 0));
+    REQUIRE_FALSE(isSatelliteBackendAvailable(std::nullopt, 0, 1));
+    // Pre-ack: broken capabilities already flags unavailable; healthy/unknown stay available.
+    REQUIRE_FALSE(isSatelliteBackendAvailable(false, kNotAcked, kNotAcked));
+    REQUIRE(isSatelliteBackendAvailable(true, kNotAcked, kNotAcked));
+    REQUIRE(isSatelliteBackendAvailable(std::nullopt, kNotAcked, kNotAcked));
+}
+
+TEST_CASE("hostBackendOf classifies unknown, available, idle and unavailable",
+          "[diagnostics][session]") {
+    // Healthy idle (`caps=true, ack=0, active=0`).
+    REQUIRE(hostBackendOf(true, 0, 0) == HostBackend::Idle);
+    // Healthy active (`caps=true, ack=1, active=1`).
+    REQUIRE(hostBackendOf(true, 1, 1) == HostBackend::Available);
+    // Missing driver / unentitled macOS stub (`caps=false`).
+    REQUIRE(hostBackendOf(false, 0, 0) == HostBackend::Unavailable);
+    REQUIRE(hostBackendOf(false, 1, 1) == HostBackend::Unavailable);
+    // Live bus crash (`caps=true, ack=0, active=1`).
+    REQUIRE(hostBackendOf(true, 0, 1) == HostBackend::Unavailable);
+    // Legacy Satellite (`caps=nullopt`).
+    REQUIRE(hostBackendOf(std::nullopt, 0, 0) == HostBackend::Idle);
+    REQUIRE(hostBackendOf(std::nullopt, 1, 1) == HostBackend::Available);
+    REQUIRE(hostBackendOf(std::nullopt, 0, 1) == HostBackend::Unavailable);
+    // Pre-ack (`ack=-1`).
+    REQUIRE(hostBackendOf(false, kNotAcked, kNotAcked) == HostBackend::Unavailable);
+    REQUIRE(hostBackendOf(true, kNotAcked, kNotAcked) == HostBackend::Unknown);
+    REQUIRE(hostBackendOf(std::nullopt, kNotAcked, kNotAcked) == HostBackend::Unknown);
+    // Ack zero without an active count stays Unknown rather than falsely reporting Unavailable.
+    REQUIRE(hostBackendOf(true, 0, kNotAcked) == HostBackend::Unknown);
 }
 
 TEST_CASE("an empty caps word advertises nothing", "[diagnostics][session]") {

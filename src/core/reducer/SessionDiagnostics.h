@@ -13,6 +13,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace dish::reducer {
@@ -72,12 +73,35 @@ inline Streaming streamingOf(int hostBitmap, int controllerIndex) {
     return active ? Streaming::Yes : Streaming::No;
 }
 
-// The ack's backend byte: whether the host can create virtual controllers.
-enum class HostBackend : std::uint8_t { Unknown, Available, Unavailable };
+// Whether the host's virtual-controller driver is usable.
+//
+// Byte 0 of HEARTBEAT_ACK (`ackBackendAvailable`) carries the lazy virtual-pad
+// bus state (`isBusOpen()`), which closes whenever `ackActiveControllers == 0`.
+// A zero byte while idle is healthy; it signals a live failure only while
+// active controllers exist. Authoritative driver availability comes from
+// GET /api/server/capabilities (`capsBackendAvailable`) and from a pad apply
+// returning `backendUnavailable`.
+inline bool isSatelliteBackendAvailable(std::optional<bool> capsBackendAvailable,
+                                        int ackBackendAvailable, int ackActiveControllers) {
+    if (capsBackendAvailable.has_value() && !*capsBackendAvailable) { return false; }
+    if (ackBackendAvailable == 0 && ackActiveControllers > 0) { return false; }
+    return true;
+}
 
-inline HostBackend hostBackendOf(int backendAvailable) {
-    if (!ackArrived(backendAvailable)) { return HostBackend::Unknown; }
-    return backendAvailable != 0 ? HostBackend::Available : HostBackend::Unavailable;
+// The host's virtual-controller backend verdict, combining authoritative
+// capabilities driver availability with the live heartbeat ack's lazy bus-open
+// byte and active-controller count.
+enum class HostBackend : std::uint8_t { Unknown, Available, Idle, Unavailable };
+
+inline HostBackend hostBackendOf(std::optional<bool> capsBackendAvailable, int ackBackendAvailable,
+                                 int activeControllers) {
+    if (capsBackendAvailable.has_value() && !*capsBackendAvailable) {
+        return HostBackend::Unavailable;
+    }
+    if (ackBackendAvailable > 0) { return HostBackend::Available; }
+    if (ackBackendAvailable == 0 && activeControllers > 0) { return HostBackend::Unavailable; }
+    if (ackBackendAvailable == 0 && activeControllers == 0) { return HostBackend::Idle; }
+    return HostBackend::Unknown;
 }
 
 // A capability a descriptor's caps word can advertise, in wire-bit order.

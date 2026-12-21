@@ -205,6 +205,8 @@ void readActiveBackend(const QJsonObject& obj, CapabilitiesDto& c) {
     c.backendId = optString(backend, "id");
     c.backendSupported = boolOr(backend, "supported", false);
     c.backendAvailable = boolOr(backend, "available", false);
+    c.capabilitiesBackendAvailable =
+        c.backendId.isEmpty() ? std::nullopt : std::optional<bool>(c.backendAvailable);
     if (auto ec = optString(backend, "errorCode"); !ec.isEmpty()) { c.backendErrorCode = ec; }
 }
 

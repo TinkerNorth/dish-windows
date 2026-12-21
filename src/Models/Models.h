@@ -261,6 +261,10 @@ struct CapabilitiesDto {
     QString backendId;
     bool backendSupported = false;
     bool backendAvailable = false;
+    // Presence-aware driver availability from `backend`: nullopt when
+    // `backend.id` is empty (a legacy Satellite), otherwise `backend.available`
+    // (including false for an unentitled macOS stub `"none"`).
+    std::optional<bool> capabilitiesBackendAvailable;
     std::optional<QString> backendErrorCode;
     bool motionAvailable = false;
     // An older satellite omits the `host` block entirely, so the client must

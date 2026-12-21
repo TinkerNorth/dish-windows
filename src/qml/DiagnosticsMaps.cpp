@@ -3,6 +3,7 @@
 
 #include "qml/DiagnosticsMaps.h"
 
+#include "Network/SatelliteClient.h"
 #include "Network/WifiConnection.h"
 #include "core/input/InputReadout.h"
 #include "core/controllerdb/Vocabulary.h"
@@ -53,6 +54,8 @@ QString hostBackendToken(reducer::HostBackend backend) {
         return QStringLiteral("unknown");
     case reducer::HostBackend::Available:
         return QStringLiteral("available");
+    case reducer::HostBackend::Idle:
+        return QStringLiteral("idle");
     case reducer::HostBackend::Unavailable:
         return QStringLiteral("unavailable");
     }
@@ -333,6 +336,7 @@ HostSessionFacts hostSessionFactsOf(const net::WifiConnection& conn) {
     facts.compat = conn.protocolCompat();
     facts.appliedEpoch = conn.lastAppliedEpoch();
     facts.confirmedBitmap = conn.registeredBitmap();
+    facts.capsBackendAvailable = conn.capsBackendAvailable();
     facts.mouseControlGranted = conn.mouseControlGranted();
     facts.audio = {conn.hostMicAvailable(), conn.hostSpeakerAvailable(),
                    conn.hostHapticAudioAvailable()};
@@ -365,8 +369,10 @@ QVariantMap hostDiagnosticsRow(const HostSessionFacts& facts) {
         indexList(reducer::hostControllerIndices(facts.hostBitmap));
     row[QStringLiteral("controllers")] =
         agreementToken(reducer::bitmapAgreement(facts.hostBitmap, facts.confirmedBitmap));
-    row[QStringLiteral("backend")] =
-        hostBackendToken(reducer::hostBackendOf(facts.backendAvailable));
+    const int ackBackend = facts.backendAvailable;
+    const int active = facts.activeControllers;
+    const auto verdict = reducer::hostBackendOf(facts.capsBackendAvailable, ackBackend, active);
+    row[QStringLiteral("backend")] = hostBackendToken(verdict);
     row[QStringLiteral("activeControllers")] = static_cast<int>(facts.activeControllers);
     row[QStringLiteral("missedAcks")] = facts.missedAcks;
     row[QStringLiteral("rttSamples")] = facts.latency.samples;
@@ -614,6 +620,16 @@ composer::BundleLogEvent bundleLogEventOf(const QVariantMap& eventRow) {
         event.host = eventRow.value(QStringLiteral("host")).toString().toStdString();
     }
     return event;
+}
+
+std::optional<composer::BundleAck> bundleAckOf(const net::SatelliteClient& client) {
+    if (!reducer::ackArrived(client.serverEpoch())) { return std::nullopt; }
+    composer::BundleAck ack;
+    ack.backendAvailable = client.backendAvailable() > 0;
+    ack.activeControllers = static_cast<int>(client.activeControllerCount());
+    ack.epoch = static_cast<int>(client.serverEpoch());
+    ack.activeBitmap = static_cast<std::uint16_t>(client.serverBitmap());
+    return ack;
 }
 
 } // namespace dish::qml

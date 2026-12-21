@@ -1598,7 +1598,6 @@ void WifiConnectionManager::probeHostAudio(const QString& id,
             if (!caps.reachable || caps.httpStatus < 200 || caps.httpStatus > 299) { return; }
             c->setLastCapabilities(caps);
             c->setMaxControllers(caps.maxControllers);
-            c->setBackendAvailable(caps.backendAvailable);
             const auto verdict = reducer::resolveHostControllerAudio(caps);
             c->setHostControllerAudio(verdict.mic, verdict.speaker, verdict.hapticAudio);
         });

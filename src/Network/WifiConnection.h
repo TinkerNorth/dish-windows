@@ -6,6 +6,7 @@
 #include "Models/Models.h"
 #include "SatelliteClient.h"
 #include "core/reducer/ProtocolNegotiation.h"
+#include "core/reducer/SessionDiagnostics.h"
 #include "core/reducer/SlotOccupancy.h"
 #include "core/thread/TrackedMutex.h"
 
@@ -110,8 +111,12 @@ class WifiConnection : public QObject {
     bool pointerRefused() const { return pointerRefused_; }
     bool serverBusy() const { return serverBusy_; }
     void setServerBusy(bool busy);
-    bool backendAvailable() const { return backendAvailable_; }
-    void setBackendAvailable(bool available);
+    bool backendAvailable() const {
+        return reducer::isSatelliteBackendAvailable(capsBackendAvailable_, ackBackendAvailable_,
+                                                    ackActiveControllers_);
+    }
+    std::optional<bool> capsBackendAvailable() const { return capsBackendAvailable_; }
+    void setBackendAvailable(std::optional<bool> available);
     std::optional<std::uint8_t> lastCloseReason() const { return lastCloseReason_; }
     void setLastCloseReason(std::optional<std::uint8_t> reason);
 
@@ -181,7 +186,7 @@ class WifiConnection : public QObject {
     const std::optional<models::CapabilitiesDto>& lastCapabilities() const {
         return lastCapabilities_;
     }
-    void setLastCapabilities(const models::CapabilitiesDto& caps) { lastCapabilities_ = caps; }
+    void setLastCapabilities(const models::CapabilitiesDto& caps);
 
     // ── Protocol version, per satellite ─────────────────────────────────────
     //
@@ -315,7 +320,12 @@ class WifiConnection : public QObject {
     int otherSlots_ = 0;
     bool pointerRefused_ = false;
     bool serverBusy_ = false;
-    bool backendAvailable_ = true;
+    // Authoritative driver availability from GET /api/server/capabilities or a
+    // pad apply returning `backendUnavailable`, kept separate from the live
+    // heartbeat ack's lazy bus-open byte so an idle bus never looks broken.
+    std::optional<bool> capsBackendAvailable_;
+    std::int8_t ackBackendAvailable_ = -1;
+    std::int8_t ackActiveControllers_ = -1;
     std::optional<std::uint8_t> lastCloseReason_;
     // Main-thread only.
     double latencyOneWayMs_ = 0.0;

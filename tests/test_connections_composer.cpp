@@ -314,3 +314,22 @@ TEST_CASE("composer transform: compat is part of row identity", "[composer][tran
     c.tier = LinkTier::Fast;
     CHECK(a != c);
 }
+
+TEST_CASE("composer transform: backendAvailable propagates from session and keys row equality",
+          "[composer][transform][backend]") {
+    auto healthyIdle = session("mid:a", SessionPresence::Live, "10.0.0.1", 9876, "Pc");
+    healthyIdle.backendAvailable = true;
+    const auto okRows = buildConnectionSummaries({healthyIdle}, {}, {}, {}, {});
+    REQUIRE(okRows.size() == 1);
+    CHECK(okRows[0].live == UiLinkState::Connected);
+    CHECK(okRows[0].chip == dish::reducer::StatusChipKey::Online);
+    CHECK(okRows[0].dotColor == dish::reducer::DotColor::Success);
+    CHECK(okRows[0].backendAvailable);
+
+    auto broken = healthyIdle;
+    broken.backendAvailable = false;
+    const auto downRows = buildConnectionSummaries({broken}, {}, {}, {}, {});
+    REQUIRE(downRows.size() == 1);
+    CHECK_FALSE(downRows[0].backendAvailable);
+    CHECK(okRows[0] != downRows[0]);
+}

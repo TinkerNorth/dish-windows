@@ -72,7 +72,9 @@ Kit.Page {
             return qsTr("%1 · %2 · %3").arg(kindWord).arg(ip).arg(lat);
         return ip.length > 0 ? qsTr("%1 · %2").arg(kindWord).arg(ip) : kindWord;
     }
-    readonly property string headerDot: page.isLive ? "success"
+    readonly property string headerDot: (page.isLive && !page.isMoonlight
+                                         && page.detail.backendAvailable === false) ? "warning"
+                                      : page.isLive ? "success"
                                       : String(page.detail.linkState) === "stale" ? "error"
                                       : "muted"
 
@@ -316,7 +318,9 @@ Kit.Page {
                         spacing: Tokens.s3
 
                         Kit.StatusMark {
-                            stateToken: page.isLive ? "live"
+                            stateToken: (page.isLive && !page.isMoonlight
+                                         && page.detail.backendAvailable === false) ? "warning"
+                                      : page.isLive ? "live"
                                       : page.detail.serverBusy === true ? "warning"
                                       : page.isPairing ? "connecting"
                                       : page.moonlightNeedsPairing ? "warning"
