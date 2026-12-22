@@ -352,6 +352,10 @@ Item {
         function onStateChanged() { shell.sessionRevision += 1; }
         function onMoonlightHostsChanged() { shell.sessionRevision += 1; }
     }
+    Connections {
+        target: App.connectionModel
+        function onNonLatencyChanged() { shell.sessionRevision += 1; }
+    }
 
     // ── Dish 1.0 desktop keyboard shortcuts (D-63, D-65) ────────────────────
     Shortcut {

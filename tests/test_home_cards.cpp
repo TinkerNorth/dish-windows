@@ -69,6 +69,9 @@ TEST_CASE("Compact session controls keep disclosure and microphone without a rea
     CHECK(shell.contains(QStringLiteral("shell.sessionCompact")));
     CHECK(shell.contains(QStringLiteral("shell.hasSessions")));
     CHECK(shell.contains(QStringLiteral("micChip")));
+    CHECK(shell.contains(QStringLiteral("onNonLatencyChanged()")));
+    const auto flyout = qmlSource(QStringLiteral("kit/SessionPopover.qml"));
+    CHECK(flyout.count(QStringLiteral("Accessible.description: rowItem.label")) == 2);
 }
 
 namespace {
