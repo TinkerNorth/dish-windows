@@ -94,6 +94,10 @@ satellite, and a Moonlight host for the Session items.
       the editor stays open and Home and Controllers show no streaming
       status for the refused binding. Free a slot or restore the driver,
       then apply the same draft again. Confirm streaming starts on acceptance.
+- [ ] With no other controllers on the PC, check PC details, the session
+      menu and both binding screens. A pending or refused first binding
+      leaves all slots free. Acceptance takes one slot. A failed type
+      change that keeps the old controller running still uses one slot.
 - [ ] Change the light bar setting on one controller. It applies immediately
       and another controller keeps its own preference.
 - [ ] Open a PC with a working driver and no active pads. Check for Idle in

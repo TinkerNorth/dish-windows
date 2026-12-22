@@ -2355,11 +2355,9 @@ QVariantList AppViewModel::canonicalCapabilityForCandidate(
 int AppViewModel::hostBoundSlotCount(const QString& connectionId) const {
     if (connectionId.isEmpty()) { return 0; }
     if (isMoonlightHost(connectionId)) { return model_->moonlight()->boundSlotCount(connectionId); }
-    int count = 0;
-    for (const auto& s : model_->state().slotList) {
-        if (s.boundConnectionId.has_value() && *s.boundConnectionId == connectionId) { ++count; }
-    }
-    return count;
+    // A refused binding stays editable. Only the pads the PC kept occupy slots.
+    if (const auto* conn = model_->wifi()->get(connectionId)) { return conn->ownSlots(); }
+    return 0;
 }
 
 int AppViewModel::hostSlotCapacity() const { return reducer::kDefaultSatelliteMaxControllers; }
@@ -2932,8 +2930,7 @@ QVariantMap AppViewModel::pcDetail(const QString& pcId) const {
     for (const auto& r : satRows) {
         if (QString::fromStdString(r.id) != pcId) { continue; }
         const auto* conn = model_->wifi()->get(pcId);
-        const int localBound = hostBoundSlotCount(pcId);
-        const int ownSlots = r.ownSlots > 0 ? r.ownSlots : localBound;
+        const int ownSlots = hostBoundSlotCount(pcId);
         QVariantList boundList;
         for (const auto& s : model_->state().slotList) {
             if (s.boundConnectionId.has_value() && *s.boundConnectionId == pcId) {
@@ -3246,7 +3243,7 @@ QVariantList AppViewModel::destinationCandidatesForSlot(const QString& slotId) c
             const QString resolvedBound = resolveLiveSlotId(bId);
             boundElsewhere = bId != target && bId != slotId && resolvedBound != target;
         }
-        const int ownSlots = r.ownSlots > 0 ? r.ownSlots : hostBoundSlotCount(id);
+        const int ownSlots = hostBoundSlotCount(id);
         const bool liveLink = reducer::isLiveLink(r.live);
         const bool atCapacity = (ownSlots + r.otherSlots) >= r.maxControllers;
         const bool ready = !boundElsewhere && liveLink && (!atCapacity || isOwnBinding);

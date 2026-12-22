@@ -378,3 +378,23 @@ TEST_CASE("session: the result belongs to the current request, type and connecti
     conn.markDisconnected();
     CHECK_FALSE(conn.controllerResult(slot).has_value());
 }
+
+TEST_CASE("session: a pending or refused binding occupies no slot until accepted",
+          "[session][binding]") {
+    auto conn = makeConn();
+    const QString slot = QStringLiteral("slot-A");
+    conn.markConnecting();
+    conn.attachSlot(slot, proto::kControllerTypeXbox, false, false, false);
+    CHECK(conn.ownSlots() == 0);
+    conn.applyResults({apply(0, proto::kApplyNoSlots)});
+    CHECK(conn.ownSlots() == 0);
+    REQUIRE(conn.descriptorFor(slot).has_value());
+    conn.attachSlot(slot, proto::kControllerTypeXbox, false, false, false);
+    conn.applyResults({apply(0, proto::kApplyOk)});
+    CHECK(conn.ownSlots() == 1);
+    conn.attachSlot(slot, proto::kControllerTypeDualSense, false, false, false);
+    conn.applyResults({apply(0, proto::kApplyReplugFailed)});
+    CHECK(conn.ownSlots() == 1);
+    conn.markDisconnected();
+    CHECK(conn.ownSlots() == 0);
+}

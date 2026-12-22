@@ -424,7 +424,7 @@ vends a sentence; QML localizes.
 
 | Method | Returns |
 |---|---|
-| `hostBoundSlotCount(connectionId)` | Pads already bound to that host. |
+| `hostBoundSlotCount(connectionId)` | Registered local controllers on Satellite, or routed controllers on Moonlight. Satellite PC details, session entries and destination candidates use this value for `ownSlots`. Pending or refused bindings remain editable in `boundControllers`. If a failed type change leaves the original controller registered, it still occupies one slot. |
 | `hostSlotCapacityFor(connectionId)` | Per-host dynamic capacity (up to `16` on Satellite from `maxControllers`, `4` on Moonlight). Compose "\<n\> slots free" in QML, and **never assert a slot number before `applyBinding` allocates one**. |
 | `hostOtherSlotCount(connectionId)` | Slots held on that PC by other devices (`max(0, totalActive - popcount(activeBitmap))`), shown only as aggregate `"elsewhere"` counts. |
 | `displacedSlotName(connectionId)` | The pad a bind would push off a full host; `""` when there is room. |

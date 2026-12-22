@@ -25,6 +25,9 @@ share a version number.
 
 ### Fixed
 
+- PC details, the session menu and binding screens now count a Satellite
+  slot only when the PC has registered a controller. A refused binding
+  remains available to edit.
 - Home and Controllers wait for the PC to accept the requested controller
   before showing it as streaming. You can retry a refused binding without
   editing it. Switching destinations releases the previous virtual pad.

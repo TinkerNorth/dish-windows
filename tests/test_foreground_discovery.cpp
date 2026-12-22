@@ -508,3 +508,16 @@ TEST_CASE("binding editor retries refused controllers and keeps Xbox type zero",
     CHECK(bind.find("forgetBinding(applySlotId_)") < bind.find("bindSlot(applySlotId_,"));
     CHECK(bind.find("unbindSlot(applySlotId_)") < bind.find("bindSlot(applySlotId_,"));
 }
+
+TEST_CASE("PC details, session popover and binding pickers count registered satellite slots",
+          "[qml][binding][d88]") {
+    const auto vm = readText(repoRoot() / "src/qml/AppViewModel.cpp");
+    const auto begin = vm.find("int AppViewModel::hostBoundSlotCount(");
+    const auto end = vm.find("int AppViewModel::hostSlotCapacity(", begin);
+    REQUIRE(begin < end);
+    const auto count = vm.substr(begin, end - begin);
+    CHECK(count.find("->ownSlots()") != std::string::npos);
+    CHECK(count.find("->boundSlotCount(connectionId)") != std::string::npos);
+    CHECK(vm.find("const int ownSlots = hostBoundSlotCount(pcId);") != std::string::npos);
+    CHECK(vm.find("const int ownSlots = hostBoundSlotCount(id);") != std::string::npos);
+}
