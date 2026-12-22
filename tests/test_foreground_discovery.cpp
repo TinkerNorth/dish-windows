@@ -252,36 +252,93 @@ TEST_CASE(
     CHECK(moonCpp.find("QtConcurrent::run") != std::string::npos);
 }
 
-TEST_CASE("D-83 QML pages enforce three-way CTA grammar, loaders, and bug fixes",
-          "[qml][d83][cta]") {
+TEST_CASE("D-83/D-88 QML pages enforce 4-object IA, CTA grammar, loaders, and bug fixes",
+          "[qml][d83][d88][cta]") {
     const fs::path root = repoRoot();
 
+    // Place 1: Home is pure Bindings ONLY (D-88).
     const std::string home = readText(root / "src/qml/pages/HomePage.qml");
-    CHECK(home.find("qsTr(\"Manage connections\")") != std::string::npos);
-    CHECK(home.find("qsTr(\"Add a connection\")") != std::string::npos);
-    CHECK(home.find("qsTr(\"Custom connection\")") != std::string::npos);
-    CHECK(home.find("qsTr(\"Set up\")") != std::string::npos);
-    CHECK(home.find("qsTr(\"Set up…\")") == std::string::npos);
-    CHECK(home.find("qsTr(\"No PCs yet\")") != std::string::npos);
-    CHECK(home.find("qsTr(\"Install Satellite on a PC, or add a Moonlight host.\")") !=
+    CHECK(home.find("qsTr(\"Bindings\")") != std::string::npos);
+    CHECK(home.find("qsTr(\"No active bindings\")") != std::string::npos);
+    CHECK(home.find("qsTr(\"Connect a controller to a PC to start playing.\")") !=
           std::string::npos);
-    CHECK(home.find("qsTr(\"Looking for PCs on your network…\")") != std::string::npos);
-    CHECK(home.find("App.discoveryActive") != std::string::npos);
-    CHECK(home.find("discoveredSatelliteModel") != std::string::npos);
-    CHECK(home.find("discoveredMoonlightModel") != std::string::npos);
-    CHECK(home.find("homePairDialog.openFor(satCell.connectionId, satCell.label)") !=
-          std::string::npos);
-    CHECK(home.find("moonlightPairDialog.openFor(moonCell.pcId, moonCell.label)") !=
-          std::string::npos);
-    CHECK(home.find("qsTr(\"Found\")") != std::string::npos);
-    CHECK(home.find("qsTr(\"Pair\")") != std::string::npos);
+    CHECK(home.find("qsTr(\"Add a binding\")") != std::string::npos);
+    CHECK(home.find("qsTr(\"+ Add a binding\")") != std::string::npos);
+    CHECK(home.find("Kit.BindingCard") != std::string::npos);
+    CHECK(home.find("cardHeight: Tokens.bindingCardHeight") != std::string::npos);
+    CHECK(home.find("App.unboundControllerCount") != std::string::npos);
+    CHECK(home.find("qsTr(\"%n controller ready to bind\"") != std::string::npos);
+    CHECK(home.find("Kit.ControllerCard") == std::string::npos);
+    CHECK(home.find("Kit.PcCard") == std::string::npos);
+    CHECK(home.find("discoveredSatelliteModel") == std::string::npos);
+    CHECK(home.find("discoveredMoonlightModel") == std::string::npos);
     CHECK(home.find("Manage PCs") == std::string::npos);
     CHECK(home.find("Add a PC") == std::string::npos);
 
+    // Dedicated EditBindingPage owns Draft + Apply + N-14 leave guard (D-88).
+    const std::string editBinding = readText(root / "src/qml/pages/EditBindingPage.qml");
+    CHECK(editBinding.find("qsTr(\"Edit binding\")") != std::string::npos);
+    CHECK(editBinding.find("qsTr(\"New binding\")") != std::string::npos);
+    CHECK(editBinding.find("qsTr(\"Destination\")") != std::string::npos);
+    CHECK(editBinding.find("qsTr(\"Emulate as\")") != std::string::npos);
+    CHECK(editBinding.find("qsTr(\"What reaches your game\")") != std::string::npos);
+    CHECK(editBinding.find("qsTr(\"Manage connections\")") != std::string::npos);
+    CHECK(editBinding.find("qsTr(\"Custom connection\")") != std::string::npos);
+    CHECK(editBinding.find("qsTr(\"Controller settings ›\")") != std::string::npos);
+    CHECK(editBinding.find("shellApi.selectDestination(2)") != std::string::npos);
+    CHECK(editBinding.find("readonly property bool blocksLeave:") != std::string::npos);
+    CHECK(editBinding.find("function requestLeave(") != std::string::npos);
+    CHECK(editBinding.find("if (reasonToken === \"cancelled\")") != std::string::npos);
+    CHECK(editBinding.find("import \"../shared\"") == std::string::npos);
+    CHECK(editBinding.find("import \"../wizard\"") == std::string::npos);
+
+    // Place 2: Controllers + ControllerPage are 100% hardware & immediate-apply (D-88).
+    const std::string ctrls = readText(root / "src/qml/pages/ControllersPage.qml");
+    CHECK(ctrls.find("qsTr(\"Add a controller\")") != std::string::npos);
+    CHECK(ctrls.find("qsTr(\"No controllers yet\")") != std::string::npos);
+    CHECK(ctrls.find("qsTr(\"Wired or Bluetooth.\")") != std::string::npos);
+    CHECK(ctrls.find("Kit.ControllerCard") != std::string::npos);
+    CHECK(ctrls.find("cardHeight: Tokens.controllerCardHeight") != std::string::npos);
+    CHECK(ctrls.find("openSetupWizard") != std::string::npos);
+    CHECK(ctrls.find("Open Connections") == std::string::npos);
+
+    const std::string ctrl = readText(root / "src/qml/pages/ControllerPage.qml");
+    CHECK(ctrl.find("qsTr(\"Open binding ›\")") != std::string::npos);
+    CHECK(ctrl.find("qsTr(\"Input path\")") != std::string::npos);
+    CHECK(ctrl.find("qsTr(\"Light bar\")") != std::string::npos);
+    CHECK(ctrl.find("App.setLightbarEnabled(") != std::string::npos);
+    CHECK(ctrl.find("qsTr(\"Dead zones\")") != std::string::npos);
+    CHECK(ctrl.find("qsTr(\"Check buttons\")") != std::string::npos);
+    CHECK(ctrl.find("qsTr(\"Input inspector & hardware bench\")") != std::string::npos);
+    CHECK(ctrl.find("blocksLeave") == std::string::npos);
+    CHECK(ctrl.find("requestLeave") == std::string::npos);
+    CHECK(ctrl.find("ApplyOverlay") == std::string::npos);
+    CHECK(ctrl.find("import \"../shared\"") == std::string::npos);
+    CHECK(ctrl.find("import \"../wizard\"") == std::string::npos);
+    CHECK(ctrl.find("+ Add a PC") == std::string::npos);
+    CHECK(ctrl.find("pushSubpage(\"pages/ConnectionsPage.qml\"") == std::string::npos);
+
+    // Place 3: PcDetailPage supports + Bind a controller, Edit/Copy address, and live telemetry.
     const std::string pcDetail = readText(root / "src/qml/pages/PcDetailPage.qml");
     CHECK(pcDetail.find("MoonlightPairDialog") != std::string::npos);
     CHECK(pcDetail.find("page.moonlightNeedsPairing") != std::string::npos);
     CHECK(pcDetail.find("qsTr(\"Pair\")") != std::string::npos);
+    CHECK(pcDetail.find("qsTr(\"+ Bind a controller\")") != std::string::npos);
+    CHECK(pcDetail.find("qsTr(\"Edit address\")") != std::string::npos);
+    CHECK(pcDetail.find("qsTr(\"Copy address\")") != std::string::npos);
+    CHECK(pcDetail.find("App.copyToClipboard(") != std::string::npos);
+    CHECK(pcDetail.find("App.editConnectionAddress(") != std::string::npos);
+    CHECK(pcDetail.find("qsTr(\"Live telemetry\")") != std::string::npos);
+    CHECK(pcDetail.find("App.pcTelemetry(") != std::string::npos);
+
+    const std::string bindingStrip = readText(root / "src/qml/kit/BindingStrip.qml");
+    CHECK(bindingStrip.find("qsTr(\"Edit binding\")") != std::string::npos);
+    CHECK(bindingStrip.find("qsTr(\"Configure binding\")") == std::string::npos);
+
+    // Place 4: Settings removes misplaced per-controller Dead zones shortcut (D-88).
+    const std::string settings = readText(root / "src/qml/pages/SettingsPage.qml");
+    CHECK(settings.find("Dead zones & motion") == std::string::npos);
+    CHECK(settings.find("DeadzoneSettingsPage.qml") == std::string::npos);
 
     const std::string conns = readText(root / "src/qml/pages/ConnectionsPage.qml");
     CHECK(conns.find("qsTr(\"Found on network\")") != std::string::npos);
@@ -299,20 +356,7 @@ TEST_CASE("D-83 QML pages enforce three-way CTA grammar, loaders, and bug fixes"
     CHECK_FALSE(fs::exists(root / "src/qml/pages/MoonlightHostsPage.qml"));
     const std::string cmakeLists = readText(root / "CMakeLists.txt");
     CHECK(cmakeLists.find("MoonlightHostsPage.qml") == std::string::npos);
-
-    const std::string ctrl = readText(root / "src/qml/pages/ControllerPage.qml");
-    CHECK(ctrl.find("qsTr(\"Manage connections\")") != std::string::npos);
-    CHECK(ctrl.find("shellApi.selectDestination(2)") != std::string::npos);
-    CHECK(ctrl.find("qsTr(\"Custom connection\")") != std::string::npos);
-    CHECK(ctrl.find("+ Add a PC") == std::string::npos);
-    CHECK(ctrl.find("pushSubpage(\"pages/ConnectionsPage.qml\"") == std::string::npos);
-    CHECK(ctrl.find("actionText:") == std::string::npos);
-    CHECK(ctrl.find("onActionRequested:") == std::string::npos);
-
-    const std::string ctrls = readText(root / "src/qml/pages/ControllersPage.qml");
-    CHECK(ctrls.find("qsTr(\"Add a controller\")") != std::string::npos);
-    CHECK(ctrls.find("openSetupWizard") != std::string::npos);
-    CHECK(ctrls.find("Open Connections") == std::string::npos);
+    CHECK(cmakeLists.find("src/qml/pages/EditBindingPage.qml") != std::string::npos);
 
     const std::string wiz = readText(root / "src/qml/wizard/WizardDestinationPage.qml");
     CHECK(wiz.find("qsTr(\"Custom connection\")") != std::string::npos);
@@ -348,8 +392,8 @@ TEST_CASE("D-83 QML pages enforce three-way CTA grammar, loaders, and bug fixes"
     CHECK(appVmCpp.find("Open Connections to add one") == std::string::npos);
 }
 
-TEST_CASE("D-84 flows, Fluent buttons, Home zero-duplication, and Connections IA",
-          "[qml][cpp][d84]") {
+TEST_CASE("D-84/D-88 flows, Fluent buttons, shell readiness, and Connections IA",
+          "[qml][cpp][d84][d88]") {
     const fs::path root = repoRoot();
 
     const std::string mainQml = readText(root / "src/qml/Main.qml");
@@ -385,31 +429,16 @@ TEST_CASE("D-84 flows, Fluent buttons, Home zero-duplication, and Connections IA
     const std::string appShell = readText(root / "src/qml/AppShell.qml");
     CHECK(appShell.find("onOnlineCountChanged") == std::string::npos);
     CHECK(appShell.find("onStreamingSlotCountChanged") == std::string::npos);
+    CHECK(appShell.find("qsTr(\"Add a controller\")") != std::string::npos);
+    CHECK(appShell.find("pages/EditBindingPage.qml") != std::string::npos);
+    CHECK(appShell.find("target === \"binding\"") != std::string::npos);
+    CHECK(appShell.find("idlePcReadyPill") != std::string::npos);
 
     const std::string wifiMgrCpp = readText(root / "src/Network/WifiConnectionManager.cpp");
     CHECK(wifiMgrCpp.find("hasKey(") == std::string::npos);
 
     const std::string moonlightMgr = readText(root / "src/Network/MoonlightManager.cpp");
     CHECK(moonlightMgr.find("cancelPairing(id)") != std::string::npos);
-
-    const std::string ctrlPage = readText(root / "src/qml/pages/ControllerPage.qml");
-    CHECK(ctrlPage.find("if (reasonToken === \"cancelled\")") != std::string::npos);
-
-    const std::string home = readText(root / "src/qml/pages/HomePage.qml");
-    CHECK(home.find("visible: App.slotCount > 0") != std::string::npos);
-    CHECK(home.find("visible: page.totalPcCount > 0") != std::string::npos);
-    CHECK(home.find("qsTr(\"No controllers yet\")") != std::string::npos);
-    CHECK(home.find("qsTr(\"Wired or Bluetooth.\")") != std::string::npos);
-    CHECK(home.find("qsTr(\"Add a controller\")") != std::string::npos);
-    CHECK(home.find("cardHeight: Tokens.controllerCardHeight") != std::string::npos);
-    CHECK(home.find("return qsTr(\"Cancel\");") != std::string::npos);
-    CHECK(home.find("mSt === \"joining\" || mSt === \"appsLoading\" || mSt === \"pairingPin\"") !=
-          std::string::npos);
-    CHECK(home.find("foundMoonCell.pairing ? qsTr(\"Cancel\") : qsTr(\"Pair\")") !=
-          std::string::npos);
-    CHECK(home.find("App.cancelMoonlightPairing(foundMoonCell.pcId)") != std::string::npos);
-    CHECK(home.find("App.disconnectConnection(satCell.connectionId)") != std::string::npos);
-    CHECK(home.find("App.disconnectMoonlightHost(moonCell.pcId)") != std::string::npos);
 
     const std::string pcDetail = readText(root / "src/qml/pages/PcDetailPage.qml");
     CHECK(pcDetail.find("page.isConnecting ? qsTr(\"Cancel\")") != std::string::npos);
@@ -441,6 +470,9 @@ TEST_CASE("D-84 flows, Fluent buttons, Home zero-duplication, and Connections IA
     CHECK(conns.find("Nothing paired yet") == std::string::npos);
     CHECK(conns.find("Carrying") == std::string::npos);
     CHECK(conns.find("Kit.EmptyState") == std::string::npos);
+    // Offline/saved PC cards must never flip to warning on backendAvailable === false.
+    CHECK(conns.find("st === \"unstable\" || pc.backendAvailable === false") == std::string::npos);
+    CHECK(conns.find("pc.liveLink === true && pc.backendAvailable === false") != std::string::npos);
 
     const auto countOccurrences = [&](const std::string& needle) {
         std::size_t count = 0;
@@ -457,9 +489,35 @@ TEST_CASE("D-84 flows, Fluent buttons, Home zero-duplication, and Connections IA
     // Regression pins for qmlcachegen / qmllint / clang-tidy CI gates.
     CHECK(mainQml.find("Component.onCompleted: App.setWindowVisible") == std::string::npos);
     CHECK(mainQml.find("App.setWindowVisible(root.foregroundVisible);") != std::string::npos);
-    CHECK(ctrlPage.find("import \"../shared\"") == std::string::npos);
-    CHECK(ctrlPage.find("import \"../wizard\"") == std::string::npos);
     const std::string kitPage = readText(root / "src/qml/kit/Page.qml");
     CHECK(kitPage.find("next.wrapMode") == std::string::npos);
     CHECK(kitPage.find("const wm = \"wrapMode\";") != std::string::npos);
+}
+
+TEST_CASE("binding editor retries refused controllers and keeps Xbox type zero",
+          "[qml][binding][d88]") {
+    const fs::path root = repoRoot();
+    const auto editor = readText(root / "src/qml/pages/EditBindingPage.qml");
+    CHECK(editor.find("page.detail.canRetryBinding") != std::string::npos);
+    const auto vm = readText(root / "src/qml/AppViewModel.cpp");
+    const auto begin = vm.find("void AppViewModel::beginApplyBind()");
+    const auto end = vm.find("void AppViewModel::rollbackHalfAppliedBinding", begin);
+    REQUIRE(begin < end);
+    const auto bind = vm.substr(begin, end - begin);
+    CHECK(bind.find("applyType_ > 0") == std::string::npos);
+    CHECK(bind.find("forgetBinding(applySlotId_)") < bind.find("bindSlot(applySlotId_,"));
+    CHECK(bind.find("unbindSlot(applySlotId_)") < bind.find("bindSlot(applySlotId_,"));
+}
+
+TEST_CASE("PC details, session popover and binding pickers count registered satellite slots",
+          "[qml][binding][d88]") {
+    const auto vm = readText(repoRoot() / "src/qml/AppViewModel.cpp");
+    const auto begin = vm.find("int AppViewModel::hostBoundSlotCount(");
+    const auto end = vm.find("int AppViewModel::hostSlotCapacity(", begin);
+    REQUIRE(begin < end);
+    const auto count = vm.substr(begin, end - begin);
+    CHECK(count.find("->ownSlots()") != std::string::npos);
+    CHECK(count.find("->boundSlotCount(connectionId)") != std::string::npos);
+    CHECK(vm.find("const int ownSlots = hostBoundSlotCount(pcId);") != std::string::npos);
+    CHECK(vm.find("const int ownSlots = hostBoundSlotCount(id);") != std::string::npos);
 }

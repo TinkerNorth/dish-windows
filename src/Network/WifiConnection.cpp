@@ -49,10 +49,26 @@ void WifiConnection::updateServer(const models::DiscoveredServer& s) {
 
 void WifiConnection::markConnecting() {
     if (state_ == SessionState::Live) { return; }
+    ++sessionRevision_;
     serverBusy_ = false;
+    applyBackendUnavailable_ = false;
+    ackBackendAvailable_ = -1;
+    ackActiveControllers_ = -1;
     lastCloseReason_.reset();
     state_ = SessionState::Linking;
     emit changed();
+}
+
+void WifiConnection::adoptRenewal(int epoch) {
+    ++sessionRevision_;
+    lastAppliedEpoch_ = epoch;
+    // setConnectionParams cleared the client's old heartbeat. Retire the
+    // corresponding poll cache before publishing the new apply results.
+    ackBackendAvailable_ = -1;
+    ackActiveControllers_ = -1;
+    otherSlots_ = 0;
+    pointerRefused_ = false;
+    emit telemetryChanged();
 }
 
 void WifiConnection::setMouseControlGrant(bool granted, const QString& reason) {
@@ -75,10 +91,19 @@ void WifiConnection::setServerBusy(bool busy) {
     emit changed();
 }
 
-void WifiConnection::setBackendAvailable(bool available) {
-    if (backendAvailable_ == available) { return; }
-    backendAvailable_ = available;
+void WifiConnection::setBackendAvailable(std::optional<bool> available) {
+    if (capsBackendAvailable_ == available) { return; }
+    capsBackendAvailable_ = available;
     emit changed();
+}
+
+void WifiConnection::setLastCapabilities(const models::CapabilitiesDto& caps) {
+    lastCapabilities_ = caps;
+    if (caps.capabilitiesBackendAvailable.has_value()) {
+        setBackendAvailable(caps.capabilitiesBackendAvailable);
+    } else if (!caps.backendId.isEmpty()) {
+        setBackendAvailable(caps.backendAvailable);
+    }
 }
 
 void WifiConnection::setLastCloseReason(std::optional<std::uint8_t> reason) {
@@ -139,6 +164,10 @@ void WifiConnection::teardownClient() {
     mouseControlReason_.clear();
     otherSlots_ = 0;
     pointerRefused_ = false;
+    capsBackendAvailable_.reset();
+    applyBackendUnavailable_ = false;
+    ackBackendAvailable_ = -1;
+    ackActiveControllers_ = -1;
     // Session-scoped, so a reconnect must not show the old figure. Every teardown
     // path emits changed() right after, so no telemetryChanged is needed.
     latencyOneWayMs_ = 0.0;
@@ -147,7 +176,10 @@ void WifiConnection::teardownClient() {
     resetHostControllerAudio();
     // A dropped session leaves no virtual pads applied, so streams must gate off
     // until the next PUT re-applies them.
-    for (auto& [slotId, b] : slots_) { b.registered = false; }
+    for (auto& [slotId, b] : slots_) {
+        b.registered = false;
+        b.reply.reset();
+    }
 }
 
 void WifiConnection::markConnected(const std::shared_ptr<SatelliteClient>& client,
@@ -162,6 +194,8 @@ void WifiConnection::markConnected(const std::shared_ptr<SatelliteClient>& clien
     lastAppliedEpoch_ = epoch;
     mouseControlGranted_ = mouseControlGranted;
     serverBusy_ = false;
+    ackBackendAvailable_ = -1;
+    ackActiveControllers_ = -1;
     lastCloseReason_.reset();
     state_ = SessionState::Live;
     onDead_ = std::move(onDead);
@@ -249,20 +283,27 @@ void WifiConnection::onAliveTick() {
     if (!c) { return; }
 
     publishLatency(*c);
-    const std::int32_t bitmap = c->serverBitmap();
-    const std::int8_t activeCount = c->activeControllerCount();
-    const int nextOther = (bitmap >= 0 && activeCount >= 0)
-                              ? reducer::otherSlotsCount(static_cast<int>(activeCount),
-                                                         static_cast<std::uint16_t>(bitmap))
-                              : 0;
+    const auto ack = c->latestHeartbeatAck();
+    const int nextOther =
+        ack.has_value() ? reducer::otherSlotsCount(static_cast<int>(ack->totalActiveControllers),
+                                                   ack->activeBitmap)
+                        : 0;
     const bool nextRefused = c->pointerRefused();
-    const std::int8_t nextBackend = c->backendAvailable();
-    const bool nextBackendOk = nextBackend < 0 ? backendAvailable_ : (nextBackend != 0);
+    const std::int8_t nextAckBackend =
+        ack.has_value() ? (ack->backendAvailable ? std::int8_t{1} : std::int8_t{0})
+                        : std::int8_t{-1};
+    const std::int8_t nextActiveCount =
+        ack.has_value() ? static_cast<std::int8_t>(ack->totalActiveControllers) : std::int8_t{-1};
+    const bool prevBackendOk = backendAvailable();
+    const bool ackChanged =
+        nextAckBackend != ackBackendAvailable_ || nextActiveCount != ackActiveControllers_;
+    ackBackendAvailable_ = nextAckBackend;
+    ackActiveControllers_ = nextActiveCount;
+    const bool nextBackendOk = backendAvailable();
     if (nextOther != otherSlots_ || nextRefused != pointerRefused_ ||
-        nextBackendOk != backendAvailable_) {
+        nextBackendOk != prevBackendOk || ackChanged) {
         otherSlots_ = nextOther;
         pointerRefused_ = nextRefused;
-        backendAvailable_ = nextBackendOk;
         emit telemetryChanged();
     }
     if (reportedGone(*c)) { return; }
@@ -297,6 +338,7 @@ void WifiConnection::attachSlot(const QString& slotId, int controllerType, bool 
     auto it = slots_.find(slotId);
     if (it == slots_.end()) {
         SlotBinding b;
+        b.revision = ++slotRevision_;
         b.controllerIndex = lowestFreeIndex();
         b.controllerType = controllerType;
         b.hasLightbar = hasLightbar;
@@ -333,7 +375,14 @@ void WifiConnection::attachSlot(const QString& slotId, int controllerType, bool 
         it->second.hasHapticAudio = hasHapticAudio;
         it->second.hasExtendedButtons = hasExtendedButtons;
         it->second.touchpadMode = touchpadMode;
-        if (changed && state_ == SessionState::Live) { emit slotChanged(slotId); }
+        const auto& reply = it->second.reply;
+        const bool refused =
+            reply.has_value() && (!reply->ok() || reply->appliedType != controllerType);
+        if (changed || refused) {
+            it->second.revision = ++slotRevision_;
+            it->second.reply.reset();
+            if (state_ == SessionState::Live) { emit slotChanged(slotId); }
+        }
     }
     emit changed();
 }
@@ -348,6 +397,7 @@ void WifiConnection::detachSlot(const QString& slotId) {
     if (it == slots_.end()) { return; }
     const SlotBinding removed = it->second;
     slots_.erase(it);
+    ++slotRevision_;
     if (boundSlotId_.has_value() && *boundSlotId_ == slotId) { boundSlotId_.reset(); }
     // The session itself lives on; a zero-controller session is valid.
     if (state_ == SessionState::Live && removed.registered) {
@@ -376,6 +426,13 @@ QString WifiConnection::slotIdForIndex(int ctrlIdx) const {
     return {};
 }
 
+bool WifiConnection::slotUnchangedSince(int ctrlIdx, std::uint64_t revision) const {
+    for (const auto& [slotId, binding] : slots_) {
+        if (binding.controllerIndex == ctrlIdx) { return binding.revision <= revision; }
+    }
+    return false;
+}
+
 bool WifiConnection::wantsMouseControl() const {
     for (const auto& [slotId, b] : slots_) {
         if (b.touchpadMode == proto::kTouchpadModeMouse) { return true; }
@@ -386,7 +443,24 @@ bool WifiConnection::wantsMouseControl() const {
 void WifiConnection::applyResults(const QList<models::ControllerApplyDto>& results) {
     if (results.isEmpty()) { return; }
     std::map<int, const models::ControllerApplyDto*> byIdx;
-    for (const auto& r : results) { byIdx[r.ctrlIdx] = &r; }
+    bool sawBackendUnavailable = false;
+    bool sawOk = false;
+    for (const auto& r : results) {
+        byIdx[r.ctrlIdx] = &r;
+        if (r.resultCode == proto::kApplyBackendUnavailable) {
+            sawBackendUnavailable = true;
+        } else if (r.ok()) {
+            sawOk = true;
+        }
+    }
+    if (sawBackendUnavailable) {
+        applyBackendUnavailable_ = true;
+    } else if (sawOk) {
+        applyBackendUnavailable_ = false;
+        if (capsBackendAvailable_.has_value() && !*capsBackendAvailable_) {
+            capsBackendAvailable_ = true;
+        }
+    }
     QList<models::ControllerApplyDto> failures;
     for (auto& [slotId, b] : slots_) {
         const auto it = byIdx.find(b.controllerIndex);
@@ -396,8 +470,7 @@ void WifiConnection::applyResults(const QList<models::ControllerApplyDto>& resul
         // rather than killing a working pad over a type the driver could not
         // switch to.
         b.registered = r.slotIsLive();
-        b.appliedType = r.appliedType;
-        b.applyResult = r.result;
+        b.reply = r;
         if (!r.ok()) { failures.append(r); }
     }
     emit changed();
@@ -410,10 +483,24 @@ std::vector<WifiConnection::SlotReport> WifiConnection::slotReports() const {
     std::vector<SlotReport> reports;
     reports.reserve(slots_.size());
     for (const auto& [slotId, b] : slots_) {
-        reports.push_back(SlotReport{slotId, b.controllerIndex, b.controllerType, b.appliedType,
-                                     b.applyResult, b.touchpadMode});
+        const auto appliedType = b.reply ? std::optional<int>(b.reply->appliedType) : std::nullopt;
+        const QString result = b.reply ? b.reply->result : QString();
+        reports.push_back(SlotReport{slotId, b.controllerIndex, b.controllerType, appliedType,
+                                     result, b.touchpadMode});
     }
     return reports;
+}
+
+std::optional<std::uint8_t> WifiConnection::controllerResult(const QString& slotId) const {
+    const auto it = slots_.find(slotId);
+    if (it == slots_.end()) { return std::nullopt; }
+    const auto& slot = it->second;
+    const auto& reply = slot.reply;
+    if (!reply.has_value()) { return std::nullopt; }
+    if (reply->ok() && reply->appliedType != slot.controllerType) {
+        return proto::kApplyInvalidType;
+    }
+    return reply->resultCode;
 }
 
 std::uint16_t WifiConnection::registeredBitmap() const {

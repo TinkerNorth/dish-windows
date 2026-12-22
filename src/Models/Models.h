@@ -9,6 +9,7 @@
 #pragma once
 
 #include "core/model/Protocol.h"
+#include "core/reducer/ApplyBindingMachine.h"
 #include "core/reducer/DirectClaimFailure.h"
 #include "core/reducer/PathChoice.h"
 #include "core/reducer/RestOutcome.h"
@@ -261,6 +262,10 @@ struct CapabilitiesDto {
     QString backendId;
     bool backendSupported = false;
     bool backendAvailable = false;
+    // Presence-aware driver availability from `backend`: nullopt when
+    // `backend.id` is empty (a legacy Satellite), otherwise `backend.available`
+    // (including false for an unentitled macOS stub `"none"`).
+    std::optional<bool> capabilitiesBackendAvailable;
     std::optional<QString> backendErrorCode;
     bool motionAvailable = false;
     // An older satellite omits the `host` block entirely, so the client must
@@ -460,6 +465,11 @@ struct ControllerSlot {
     QString padIdentity;
     std::optional<QString> boundConnectionId;
     std::optional<ConnectionSummary> boundStatus;
+    std::optional<std::uint8_t> controllerResult;
+    reducer::BindingStatus bindingStatus() const {
+        const bool connected = boundStatus.has_value() && boundStatus->live == LinkState::Connected;
+        return reducer::bindingStatus(connected, controllerResult);
+    }
     // The resolved type's localized short name for the "· as <type>" suffix.
     // Empty when unbound or the catalog offers no name, and the row then omits
     // the suffix rather than guessing.

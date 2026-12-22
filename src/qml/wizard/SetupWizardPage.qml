@@ -297,6 +297,8 @@ Kit.Page {
                      .arg(wizard.draft.hostName);
         if (reasonToken === "bindRejected")
             return qsTr("%1 refused the binding. Try again.").arg(wizard.draft.hostName);
+        if (reasonToken === "hostFull" && wizard.draft.hostKind === "satellite")
+            return qsTranslate("EditBindingPage", "No free controller slots on %1").arg(wizard.draft.hostName);
         if (reasonToken === "hostFull")
             return qsTr("%1 already carries four controllers, which is the most a session takes. Unbind one to make room.")
                      .arg(wizard.draft.hostName);

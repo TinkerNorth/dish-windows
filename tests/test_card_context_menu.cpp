@@ -9,11 +9,17 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <utility>
 
+using dish::reducer::BindingContextAction;
+using dish::reducer::BindingMenuFix;
+using dish::reducer::BindingMenuItem;
+using dish::reducer::BindingMenuState;
 using dish::reducer::CardMenuGroup;
 using dish::reducer::ControllerContextAction;
 using dish::reducer::ControllerMenuItem;
 using dish::reducer::ControllerMenuState;
+using dish::reducer::deriveBindingContextMenu;
 using dish::reducer::deriveControllerContextMenu;
 using dish::reducer::derivePcContextMenu;
 using dish::reducer::kMaxCardContextMenuItems;
@@ -41,6 +47,7 @@ template <typename Item> void checkD49Invariants(const std::vector<Item>& items)
 
 TEST_CASE("controller context menu: unbound bindable pad offers Open and Bind", "[contextmenu]") {
     ControllerMenuState st;
+    st.connected = true;
     st.bound = false;
     st.bindable = true;
 
@@ -52,13 +59,13 @@ TEST_CASE("controller context menu: unbound bindable pad offers Open and Bind", 
     CHECK(items[1].group == CardMenuGroup::Action);
 }
 
-TEST_CASE("controller context menu: bound pad with mic and USB Direct stays <= 5 items in 3 groups",
+TEST_CASE("controller context menu: D-88 hardware card offers Switch to Direct, Open binding, and "
+          "Unbind in 3 groups",
           "[contextmenu]") {
     ControllerMenuState st;
+    st.connected = true;
     st.bound = true;
     st.bindable = true;
-    st.micArmed = true;
-    st.micMuted = false;
     st.pathSupported = true;
     st.directDesired = false;
 
@@ -66,43 +73,72 @@ TEST_CASE("controller context menu: bound pad with mic and USB Direct stays <= 5
     checkD49Invariants(items);
     const std::vector<ControllerMenuItem> expected{
         {ControllerContextAction::Open, CardMenuGroup::Primary, false},
-        {ControllerContextAction::Configure, CardMenuGroup::Action, false},
-        {ControllerContextAction::MuteMic, CardMenuGroup::Action, false},
         {ControllerContextAction::SwitchToDirect, CardMenuGroup::Action, false},
+        {ControllerContextAction::OpenBinding, CardMenuGroup::Action, false},
         {ControllerContextAction::Unbind, CardMenuGroup::Destructive, true},
     };
     CHECK(items == expected);
 }
 
-TEST_CASE("controller context menu: muted mic and Direct active flip verbs; claim hides path",
+TEST_CASE("controller context menu: Direct active, claim in progress, or offline hides unavailable "
+          "actions",
           "[contextmenu]") {
     ControllerMenuState st;
+    st.connected = true;
     st.bound = true;
-    st.micArmed = true;
-    st.micMuted = true;
     st.pathSupported = true;
     st.directDesired = true;
     st.claimInProgress = false;
 
-    const auto idleItems = deriveControllerContextMenu(st);
-    checkD49Invariants(idleItems);
-    REQUIRE(idleItems.size() == 5U);
-    CHECK(idleItems[2].action == ControllerContextAction::UnmuteMic);
-    CHECK(idleItems[3].action == ControllerContextAction::SwitchToStandard);
+    // Already Direct: SwitchToDirect omitted, Open / OpenBinding / Unbind remain.
+    const auto directItems = deriveControllerContextMenu(st);
+    checkD49Invariants(directItems);
+    const std::vector<ControllerMenuItem> expectedDirect{
+        {ControllerContextAction::Open, CardMenuGroup::Primary, false},
+        {ControllerContextAction::OpenBinding, CardMenuGroup::Action, false},
+        {ControllerContextAction::Unbind, CardMenuGroup::Destructive, true},
+    };
+    CHECK(directItems == expectedDirect);
 
-    // While a Direct claim is running, the path switch is omitted (never dimmed).
+    // While a Direct claim is running, SwitchToDirect is omitted (never dimmed).
+    st.directDesired = false;
     st.claimInProgress = true;
     const auto claimingItems = deriveControllerContextMenu(st);
     checkD49Invariants(claimingItems);
-    REQUIRE(claimingItems.size() == 4U);
-    CHECK(claimingItems[3].action == ControllerContextAction::Unbind);
+    CHECK(claimingItems == expectedDirect);
+
+    // Unbound pad eligible for USB Direct (C10): Open, SwitchToDirect, Bind.
+    ControllerMenuState offer;
+    offer.connected = true;
+    offer.bound = false;
+    offer.bindable = true;
+    offer.pathSupported = true;
+    offer.directDesired = false;
+    const auto offerItems = deriveControllerContextMenu(offer);
+    checkD49Invariants(offerItems);
+    const std::vector<ControllerMenuItem> expectedOffer{
+        {ControllerContextAction::Open, CardMenuGroup::Primary, false},
+        {ControllerContextAction::SwitchToDirect, CardMenuGroup::Action, false},
+        {ControllerContextAction::Bind, CardMenuGroup::Action, false},
+    };
+    CHECK(offerItems == expectedOffer);
+
+    // Offline remembered pad (C15): Open only.
+    ControllerMenuState offline;
+    offline.connected = false;
+    offline.bound = true;
+    offline.pathSupported = true;
+    const auto offlineItems = deriveControllerContextMenu(offline);
+    checkD49Invariants(offlineItems);
+    REQUIRE(offlineItems.size() == 1U);
+    CHECK(offlineItems[0].action == ControllerContextAction::Open);
 }
 
 TEST_CASE("controller context menu: registering or unbindable receiver omits unavailable actions",
           "[contextmenu]") {
     ControllerMenuState reg;
+    reg.connected = true;
     reg.bound = true;
-    reg.micArmed = true;
     reg.pathSupported = true;
     reg.registering = true;
     const auto regItems = deriveControllerContextMenu(reg);
@@ -111,12 +147,47 @@ TEST_CASE("controller context menu: registering or unbindable receiver omits una
     CHECK(regItems[0].action == ControllerContextAction::Open);
 
     ControllerMenuState receiver;
+    receiver.connected = true;
     receiver.bound = false;
     receiver.bindable = false;
     const auto recvItems = deriveControllerContextMenu(receiver);
     checkD49Invariants(recvItems);
     REQUIRE(recvItems.size() == 1U);
     CHECK(recvItems[0].action == ControllerContextAction::Open);
+}
+
+TEST_CASE("binding context menu: healthy and every fix/recovery arm obey D-49 and D-88",
+          "[contextmenu]") {
+    const auto healthy = deriveBindingContextMenu(BindingMenuState{BindingMenuFix::None});
+    checkD49Invariants(healthy);
+    const std::vector<BindingMenuItem> expectedHealthy{
+        {BindingContextAction::Open, CardMenuGroup::Primary, false},
+        {BindingContextAction::EditBinding, CardMenuGroup::Action, false},
+        {BindingContextAction::Unbind, CardMenuGroup::Destructive, true},
+    };
+    CHECK(healthy == expectedHealthy);
+
+    const std::vector<std::pair<BindingMenuFix, BindingContextAction>> cases{
+        {BindingMenuFix::Pair, BindingContextAction::Pair},
+        {BindingMenuFix::Reconnect, BindingContextAction::Reconnect},
+        {BindingMenuFix::SwitchToDirect, BindingContextAction::SwitchToDirect},
+        {BindingMenuFix::Allow, BindingContextAction::Allow},
+        {BindingMenuFix::SeeWhy, BindingContextAction::SeeWhy},
+        {BindingMenuFix::SeeAll, BindingContextAction::SeeAll},
+        {BindingMenuFix::BindElsewhere, BindingContextAction::BindElsewhere},
+        {BindingMenuFix::TryAgain, BindingContextAction::TryAgain},
+    };
+    for (const auto& [fix, expectedAction] : cases) {
+        const auto items = deriveBindingContextMenu(BindingMenuState{fix});
+        checkD49Invariants(items);
+        const std::vector<BindingMenuItem> expected{
+            {BindingContextAction::Open, CardMenuGroup::Primary, false},
+            {expectedAction, CardMenuGroup::Action, false},
+            {BindingContextAction::EditBinding, CardMenuGroup::Action, false},
+            {BindingContextAction::Unbind, CardMenuGroup::Destructive, true},
+        };
+        CHECK(items == expected);
+    }
 }
 
 TEST_CASE("pc context menu: paired live Satellite offers Open, Disconnect, Pair again, and Forget",

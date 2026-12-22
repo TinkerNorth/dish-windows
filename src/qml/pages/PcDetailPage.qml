@@ -18,12 +18,21 @@ import "../kit" as Kit
 Kit.Page {
     id: page
     title: page.pcLabel
+    readonly property bool needsLiveTelemetry: true
 
     property string pcId: ""
     property int revision: 0
     property int latencyRevision: 0
+    property int telemetryRevision: 0
+    property string editAddressError: ""
 
     readonly property var detail: page.revision >= 0 ? App.pcDetail(page.pcId) : ({})
+    readonly property var telemetry: {
+        void page.revision;
+        void page.latencyRevision;
+        void page.telemetryRevision;
+        return page.isLive ? App.pcTelemetry(page.pcId) : ({});
+    }
     readonly property string liveLatencyText: {
         void page.latencyRevision;
         if (page.isMoonlight)
@@ -63,7 +72,9 @@ Kit.Page {
             return qsTr("%1 · %2 · %3").arg(kindWord).arg(ip).arg(lat);
         return ip.length > 0 ? qsTr("%1 · %2").arg(kindWord).arg(ip) : kindWord;
     }
-    readonly property string headerDot: page.isLive ? "success"
+    readonly property string headerDot: (page.isLive && !page.isMoonlight
+                                         && page.detail.backendAvailable === false) ? "warning"
+                                      : page.isLive ? "success"
                                       : String(page.detail.linkState) === "stale" ? "error"
                                       : "muted"
 
@@ -140,6 +151,7 @@ Kit.Page {
             if (id === page.pcId)
                 page.moonlightAppsList = App.moonlightApps();
         }
+        function onTelemetryChanged() { page.telemetryRevision += 1; }
     }
 
     Connections {
@@ -175,6 +187,115 @@ Kit.Page {
             .arg(page.pcLabel).arg(names.join(", "));
     }
 
+    function openBindControllerForPc() {
+        if (!page.shellApi)
+            return;
+        if (App.slotCount === 0) {
+            page.shellApi.openSetupWizard("");
+            return;
+        }
+        const cards = App.controllerCards();
+        let targetSlot = "";
+        for (let i = 0; i < cards.length; ++i) {
+            if (Boolean(cards[i].bindable) && !Boolean(cards[i].waitingForController)
+                    && !Boolean(cards[i].bound)) {
+                targetSlot = String(cards[i].slotId || "");
+                break;
+            }
+        }
+        if (targetSlot.length === 0)
+            targetSlot = String(App.defaultPadSlotId || "");
+        if (targetSlot.length > 0)
+            page.shellApi.openBindingEditor(targetSlot, page.pcId);
+        else
+            page.shellApi.openSetupWizard("");
+    }
+
+    function copyableAddress() {
+        const host = String(page.detail.hostname || "").length > 0
+                     ? String(page.detail.hostname)
+                     : String(page.detail.ip || "");
+        if (host.length === 0)
+            return "";
+        const defaultHttp = page.isMoonlight ? 47989 : 9443;
+        const httpPort = Number(page.detail.httpPort || defaultHttp);
+        return (httpPort > 0 && httpPort !== defaultHttp)
+               ? qsTr("%1:%2").arg(host).arg(httpPort)
+               : host;
+    }
+
+    function openEditAddressDialog() {
+        page.editAddressError = "";
+        editAddressField.text = page.copyableAddress();
+        editUdpPortField.text = String(Number(page.detail.udpPort || 9876));
+        editAddressDialog.open();
+    }
+
+    function editAddressErrorText(token) {
+        if (token === "invalidAddress")
+            return qsTr("Enter a valid IPv4 address or hostname, such as 192.168.1.50.");
+        if (token === "invalidPort")
+            return qsTr("Enter a valid UDP port between 1 and 65535.");
+        if (token === "nonLocalAddress")
+            return qsTr("Refusing to use a non-local address. Use a private LAN or VPN IPv4 address.");
+        if (token === "ipv6NotSupported")
+            return qsTr("Satellite can only be reached over IPv4.");
+        if (token === "pinConflict")
+            return qsTr("Another PC is already trusted at that address. Forget the other PC first to preserve TLS pin safety.");
+        if (token === "rowCollision")
+            return qsTr("Another remembered PC already uses that address and port.");
+        return qsTr("Could not update this PC’s address.");
+    }
+
+    function submitEditAddress() {
+        const rawAddr = editAddressField.text.trim();
+        let udpPort = 0;
+        if (!page.isMoonlight) {
+            const rawUdp = editUdpPortField.text.trim();
+            if (rawUdp.length > 0) {
+                if (!/^\d+$/.test(rawUdp)) {
+                    page.editAddressError = page.editAddressErrorText("invalidPort");
+                    return;
+                }
+                udpPort = Number(rawUdp);
+            }
+        }
+        const res = App.editConnectionAddress(page.pcId, rawAddr, udpPort);
+        if (!res || !Boolean(res.ok)) {
+            page.editAddressError = page.editAddressErrorText(String(res ? res.errorToken : ""));
+            return;
+        }
+        const nextId = String(res.newId || "");
+        if (nextId.length > 0 && nextId !== page.pcId)
+            page.pcId = nextId;
+        page.editAddressError = "";
+        editAddressDialog.close();
+        page.revision += 1;
+        if (page.shellApi)
+            page.shellApi.toast(qsTr("Updated address for %1.").arg(page.pcLabel), "success");
+    }
+
+    function rttSummaryText() {
+        const samples = Number(page.telemetry.rttSamples || 0);
+        if (samples > 0) {
+            const p50 = Number(page.telemetry.rttP50Ms || 0).toFixed(1);
+            const p99 = Number(page.telemetry.rttP99Ms || 0).toFixed(1);
+            return qsTr("%1 ms median · %2 ms p99").arg(p50).arg(p99);
+        }
+        if (page.liveLatencyText.length > 0)
+            return page.liveLatencyText;
+        return qsTr("Measuring…");
+    }
+
+    function epochSummaryText() {
+        const tok = String(page.telemetry.epoch || "unknown");
+        if (tok === "inStep")
+            return qsTr("In step");
+        if (tok === "diverged")
+            return qsTr("Out of step");
+        return qsTr("Waiting for ack");
+    }
+
     ColumnLayout {
         id: bodyColumn
         width: Math.min(Tokens.contentMaxReading, parent ? parent.width : Tokens.contentMaxReading)
@@ -197,7 +318,9 @@ Kit.Page {
                         spacing: Tokens.s3
 
                         Kit.StatusMark {
-                            stateToken: page.isLive ? "live"
+                            stateToken: (page.isLive && !page.isMoonlight
+                                         && page.detail.backendAvailable === false) ? "warning"
+                                      : page.isLive ? "live"
                                       : page.detail.serverBusy === true ? "warning"
                                       : page.isPairing ? "connecting"
                                       : page.moonlightNeedsPairing ? "warning"
@@ -287,6 +410,27 @@ Kit.Page {
                             variant: Kit.DishButton.Outline
                             onClicked: pairDialog.openFor(page.pcId, page.pcLabel)
                         }
+
+                        Kit.DishButton {
+                            visible: Boolean(page.detail.remembered)
+                            text: qsTr("Edit address")
+                            variant: Kit.DishButton.Outline
+                            onClicked: page.openEditAddressDialog()
+                        }
+
+                        Kit.DishButton {
+                            visible: page.copyableAddress().length > 0
+                            text: qsTr("Copy address")
+                            variant: Kit.DishButton.Outline
+                            onClicked: {
+                                const addr = page.copyableAddress();
+                                if (addr.length === 0)
+                                    return;
+                                App.copyToClipboard(addr);
+                                if (page.shellApi)
+                                    page.shellApi.toast(qsTr("Copied %1.").arg(addr), "success");
+                            }
+                        }
                     }
                 }
 
@@ -318,9 +462,23 @@ Kit.Page {
             Layout.fillWidth: true
             spacing: Tokens.s4
 
-            Kit.SectionHeader {
-                glyph: "pad"
-                label: qsTr("Controller slots")
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Tokens.s4
+
+                Kit.SectionHeader {
+                    glyph: "pad"
+                    label: qsTr("Controller slots")
+                }
+
+                Item { Layout.fillWidth: true }
+
+                Kit.DishButton {
+                    text: qsTr("+ Bind a controller")
+                    variant: Kit.DishButton.Outline
+                    size: Kit.DishButton.Small
+                    onClicked: page.openBindControllerForPc()
+                }
             }
 
             Kit.Card {
@@ -357,7 +515,7 @@ Kit.Page {
                                       : qsTr("Bound to this PC")
                             onClicked: {
                                 if (page.shellApi) {
-                                    page.shellApi.openControllerDetail(boundRow.slotId, boundRow.name);
+                                    page.shellApi.openBindingEditor(boundRow.slotId, page.pcId);
                                 }
                             }
                         }
@@ -484,13 +642,14 @@ Kit.Page {
                     Repeater {
                         model: page.moonlightAppsList
                         delegate: Kit.RowButton {
+                            id: appOpt
                             required property var modelData
                             Layout.fillWidth: true
-                            title: String(modelData.title || "")
-                            subtitle: String(modelData.title || "") === String(page.detail.moonlightAppName || "")
+                            title: String(appOpt.modelData.title || "")
+                            subtitle: String(appOpt.modelData.title || "") === String(page.detail.moonlightAppName || "")
                                       ? qsTr("Selected") : qsTr("Use for new sessions")
-                            onClicked: App.setMoonlightApp(page.pcId, String(modelData.id || ""),
-                                                           String(modelData.title || ""))
+                            onClicked: App.setMoonlightApp(page.pcId, String(appOpt.modelData.id || ""),
+                                                           String(appOpt.modelData.title || ""))
                         }
                     }
 
@@ -501,6 +660,156 @@ Kit.Page {
                         color: Theme.muted
                         wrapMode: Text.WordWrap
                         Layout.fillWidth: true
+                    }
+                }
+            }
+        }
+
+        // ── Live connection telemetry (visible when live) ───────────────────
+        ColumnLayout {
+            visible: page.isLive
+            Layout.fillWidth: true
+            spacing: Tokens.s4
+
+            Kit.SectionHeader {
+                label: qsTr("Live telemetry")
+            }
+
+            Kit.Card {
+                Layout.fillWidth: true
+                contentItem: GridLayout {
+                    columns: bodyColumn.width < Math.round(520 * Tokens.textScale) ? 1 : 2
+                    columnSpacing: Tokens.s6
+                    rowSpacing: Tokens.s4
+
+                    ColumnLayout {
+                        visible: !page.isMoonlight
+                        spacing: Tokens.s1
+                        Layout.fillWidth: true
+
+                        Label {
+                            text: qsTr("Round-trip latency")
+                            font.pixelSize: Tokens.textDetail
+                            color: Theme.muted
+                        }
+                        Label {
+                            text: page.rttSummaryText()
+                            font.family: Tokens.monoFamily
+                            font.pixelSize: Tokens.textMonoDetail
+                            color: Theme.onSurface
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                    }
+
+                    ColumnLayout {
+                        visible: !page.isMoonlight
+                        spacing: Tokens.s1
+                        Layout.fillWidth: true
+
+                        Label {
+                            text: qsTr("Protocol & driver")
+                            font.pixelSize: Tokens.textDetail
+                            color: Theme.muted
+                        }
+                        Label {
+                            text: qsTr("v%1 · %2")
+                                  .arg(Number(page.telemetry.settledProtocol || page.detail.settledProtocol || 0))
+                                  .arg(String(page.telemetry.backendName || page.detail.backendName || qsTr("virtual driver")))
+                            font.family: Tokens.monoFamily
+                            font.pixelSize: Tokens.textMonoDetail
+                            color: Theme.onSurface
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                    }
+
+                    ColumnLayout {
+                        visible: !page.isMoonlight
+                        spacing: Tokens.s1
+                        Layout.fillWidth: true
+
+                        Label {
+                            text: qsTr("Heartbeat & sync")
+                            font.pixelSize: Tokens.textDetail
+                            color: Theme.muted
+                        }
+                        Label {
+                            text: qsTr("%1 · %2 missed acks")
+                                  .arg(page.epochSummaryText())
+                                  .arg(Number(page.telemetry.missedAcks || 0))
+                            font.family: Tokens.monoFamily
+                            font.pixelSize: Tokens.textMonoDetail
+                            color: Theme.onSurface
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                    }
+
+                    ColumnLayout {
+                        visible: !page.isMoonlight
+                        spacing: Tokens.s1
+                        Layout.fillWidth: true
+
+                        Label {
+                            text: qsTr("Packets")
+                            font.pixelSize: Tokens.textDetail
+                            color: Theme.muted
+                        }
+                        Label {
+                            text: qsTr("%1 sent · %2 received")
+                                  .arg(Number(page.telemetry.wireSent || 0))
+                                  .arg(Number(page.telemetry.wireRecv || 0))
+                            font.family: Tokens.monoFamily
+                            font.pixelSize: Tokens.textMonoDetail
+                            color: Theme.onSurface
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                    }
+
+                    ColumnLayout {
+                        visible: page.isMoonlight
+                        spacing: Tokens.s1
+                        Layout.fillWidth: true
+
+                        Label {
+                            text: qsTr("Session")
+                            font.pixelSize: Tokens.textDetail
+                            color: Theme.muted
+                        }
+                        Label {
+                            text: String(page.telemetry.appVersion || "").length > 0
+                                  ? qsTr("Moonlight · Host %1").arg(String(page.telemetry.appVersion))
+                                  : qsTr("Moonlight · Streaming")
+                            font.family: Tokens.monoFamily
+                            font.pixelSize: Tokens.textMonoDetail
+                            color: Theme.onSurface
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                    }
+
+                    ColumnLayout {
+                        visible: page.isMoonlight
+                        spacing: Tokens.s1
+                        Layout.fillWidth: true
+
+                        Label {
+                            text: qsTr("Active pads")
+                            font.pixelSize: Tokens.textDetail
+                            color: Theme.muted
+                        }
+                        Label {
+                            text: qsTr("%1 of %2")
+                                  .arg(Number(page.telemetry.boundSlots || page.detail.ownSlots || 0))
+                                  .arg(Number(page.telemetry.maxControllers || 4))
+                            font.family: Tokens.monoFamily
+                            font.pixelSize: Tokens.textMonoDetail
+                            color: Theme.onSurface
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
                     }
                 }
             }
@@ -520,6 +829,67 @@ Kit.Page {
 
     PairingDialog { id: pairDialog }
     MoonlightPairDialog { id: moonlightPairDialog }
+
+    Kit.ContentDialog {
+        id: editAddressDialog
+        eyebrow: qsTr("Edit address")
+        heading: qsTr("Update address for %1").arg(page.pcLabel)
+        acceptText: qsTr("Save")
+        rejectText: qsTr("Cancel")
+        acceptEnabled: editAddressField.text.trim().length > 0
+        onAccepted: page.submitEditAddress()
+        onRejected: editAddressDialog.close()
+
+        body: [
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: Tokens.s2
+
+                Label {
+                    text: qsTr("Address or hostname")
+                    font.pixelSize: Tokens.textDetail
+                    color: Theme.mutedStrong
+                    Layout.fillWidth: true
+                }
+
+                Kit.KitTextField {
+                    id: editAddressField
+                    Layout.fillWidth: true
+                    placeholderText: page.isMoonlight ? "192.168.1.20" : "192.168.1.50"
+                    onTextChanged: page.editAddressError = ""
+                    onAccepted: page.submitEditAddress()
+                }
+            },
+            ColumnLayout {
+                visible: !page.isMoonlight
+                Layout.fillWidth: true
+                spacing: Tokens.s2
+
+                Label {
+                    text: qsTr("UDP streaming port")
+                    font.pixelSize: Tokens.textDetail
+                    color: Theme.mutedStrong
+                    Layout.fillWidth: true
+                }
+
+                Kit.KitTextField {
+                    id: editUdpPortField
+                    Layout.fillWidth: true
+                    placeholderText: "9876"
+                    onTextChanged: page.editAddressError = ""
+                    onAccepted: page.submitEditAddress()
+                }
+            },
+            Label {
+                visible: page.editAddressError.length > 0
+                text: page.editAddressError
+                font.pixelSize: Tokens.textDetail
+                color: Theme.error
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+        ]
+    }
 
     Kit.ConfirmDialog {
         id: forgetConfirm

@@ -57,10 +57,10 @@ destination; for a satellite the wizard steps over it in both directions and
 the stage-3 pips count three, not four. Needs a real pad and a reachable
 satellite, and a Moonlight host for the Session items.
 
-- [ ] **Entry points.** The rail's `Set up` action, Home's `+ Add` card, and an
-      unbound pad's `Bind…` all open the wizard, and all of them land on
+- [ ] **Entry points.** The rail's `Set up` action, Home's `Add a binding` action, and an
+      unbound pad's `Bind` all open the wizard, and all of them land on
       Home's stack so cancelling returns to Home.
-- [ ] **Seeded pad.** Opening from an unbound pad's `Bind…` pre-answers page 1
+- [ ] **Seeded pad.** Opening from an unbound pad's `Bind` pre-answers page 1
       and starts on page 2. Back to page 1 still works.
 - [ ] **Banner fills in.** The pad, wire and host slots of the banner fill as
       answers land, and the stage markers advance.
@@ -84,11 +84,33 @@ satellite, and a Moonlight host for the Session items.
       stays put, the draft survives, the reason arrives as a toast, and the
       primary button is live again.
 
+## Binding, controller and PC details
+
+- [ ] Change a destination in Edit binding. Leaving asks about unsaved changes.
+      Discard keeps the old destination and Apply updates Home.
+- [ ] Move a pad from Moonlight to Satellite, then to a second PC. Only the
+      selected destination should receive input after each change.
+- [ ] Have a connected PC refuse a controller or a switch to Xbox. Verify
+      the editor stays open and Home and Controllers show no streaming
+      status for the refused binding. Free a slot or restore the driver,
+      then apply the same draft again. Confirm streaming starts on acceptance.
+- [ ] With no other controllers on the PC, check PC details, the session
+      menu and both binding screens. A pending or refused first binding
+      leaves all slots free. Acceptance takes one slot. A failed type
+      change that keeps the old controller running still uses one slot.
+- [ ] Change the light bar setting on one controller. It applies immediately
+      and another controller keeps its own preference.
+- [ ] Open a PC with a working driver and no active pads. Check for Idle in
+      Diagnostics. Bind a controller, then unbind it. The PC returns to Idle
+      without a missing-driver warning.
+- [ ] Edit a saved address. Check that the binding follows the PC and that
+      diagnostics clears the old session before displaying new readings.
+
 ## Live input
 
 Needs a pad and a satellite. Nothing here can be faked in CI.
 
-- [ ] **Telemetry ticks.** On Controllers, the per-slot Hz and the footer
+- [ ] **Telemetry ticks.** On Home, the per-binding Hz and the footer
       events/s and sends/s move while you move the sticks, and settle when you
       stop.
 - [ ] **Latency.** A connected row shows a latency figure with its sample

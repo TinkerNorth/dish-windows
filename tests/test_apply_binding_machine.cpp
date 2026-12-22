@@ -305,3 +305,36 @@ TEST_CASE("apply machine: shouldRevertDirectOnCancel tracks whether this apply s
     REQUIRE_FALSE(shouldRevertDirectOnCancel(binding()));
     REQUIRE_FALSE(shouldRevertDirectOnCancel(ApplyState{}));
 }
+
+TEST_CASE("controller binding waits for its own reply and ignores an offline PC's last result",
+          "[apply][binding]") {
+    using dish::reducer::bindingStatus;
+    using dish::reducer::BindingStatus;
+    CHECK(bindingStatus(false, dish::proto::kApplyOk) == BindingStatus::Offline);
+    CHECK(bindingStatus(true, std::nullopt) == BindingStatus::Pending);
+    CHECK(bindingStatus(true, dish::proto::kApplyOk) == BindingStatus::Confirmed);
+    CHECK(bindingStatus(true, dish::proto::kApplyNoSlots) == BindingStatus::Full);
+    CHECK(bindingStatus(true, dish::proto::kApplyPluginFailed) == BindingStatus::Refused);
+    CHECK(bindingStatus(true, dish::proto::kApplyReplugFailed) == BindingStatus::Refused);
+    CHECK(bindingStatus(true, dish::proto::kApplyBackendUnavailable) == BindingStatus::Refused);
+    CHECK(bindingStatus(true, dish::proto::kApplyInvalidType) == BindingStatus::Refused);
+    CHECK(bindingStatus(true, dish::proto::kApplyInvalidIndex) == BindingStatus::Refused);
+    CHECK(bindingStatus(true, dish::proto::kApplyUnknown) == BindingStatus::Refused);
+}
+
+TEST_CASE("apply machine: the current controller reply settles the destination",
+          "[apply][binding]") {
+    using dish::reducer::BindingStatus;
+    using dish::reducer::controllerReply;
+    CHECK_FALSE(controllerReply(BindingStatus::Offline).has_value());
+    CHECK_FALSE(controllerReply(BindingStatus::Pending).has_value());
+    const auto accepted = controllerReply(BindingStatus::Confirmed);
+    REQUIRE(accepted.has_value());
+    CHECK(reduceApply(binding(), *accepted).phase == ApplyPhase::Succeeded);
+    const auto full = controllerReply(BindingStatus::Full);
+    REQUIRE(full.has_value());
+    CHECK(reduceApply(binding(), *full).failure == ApplyFailure::HostFull);
+    const auto refused = controllerReply(BindingStatus::Refused);
+    REQUIRE(refused.has_value());
+    CHECK(reduceApply(binding(), *refused).failure == ApplyFailure::BindRejected);
+}

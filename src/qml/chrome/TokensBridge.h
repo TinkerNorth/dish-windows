@@ -50,6 +50,7 @@ class TokensBridge : public QObject {
     Q_PROPERTY(int desktopCardWidth READ desktopCardWidth CONSTANT)
     Q_PROPERTY(int cardWidth READ cardWidth NOTIFY textScaleChanged)
     Q_PROPERTY(int controllerCardHeight READ controllerCardHeight NOTIFY textScaleChanged)
+    Q_PROPERTY(int bindingCardHeight READ bindingCardHeight NOTIFY textScaleChanged)
     Q_PROPERTY(int pcCardHeight READ pcCardHeight NOTIFY textScaleChanged)
 
     // ── Spacing scale (px, backed by DishTokens::Space) ──────────────────────
@@ -154,7 +155,8 @@ class TokensBridge : public QObject {
     explicit TokensBridge(QObject* parent = nullptr);
 
     static constexpr int kMinTextPx = 12;
-    static constexpr int kBaseControllerCardHeight = 242;
+    static constexpr int kBaseControllerCardHeight = 218;
+    static constexpr int kBaseBindingCardHeight = 242;
     static constexpr int kBasePcCardHeight = 174;
     static constexpr qreal kMinTextScale = 1.0;
     static constexpr qreal kMaxTextScale = 2.25;
@@ -206,6 +208,9 @@ class TokensBridge : public QObject {
     int cardWidth() const { return cardWidthForScale(textScale()); }
     int controllerCardHeight() const {
         return static_cast<int>(std::ceil(kBaseControllerCardHeight * textScale()));
+    }
+    int bindingCardHeight() const {
+        return static_cast<int>(std::ceil(kBaseBindingCardHeight * textScale()));
     }
     int pcCardHeight() const {
         return static_cast<int>(std::ceil(kBasePcCardHeight * textScale()));

@@ -6,12 +6,14 @@
 // no socket (FakeWifiEffects.h). Every REST call it makes is seen, and nothing
 // leaves the process.
 
+#include "Network/ConnectionHub.h"
 #include "Network/ConnectionStore.h"
 #include "Network/HTTPClient.h"
 #include "Network/WifiConnection.h"
 #include "Network/WifiConnectionManager.h"
 #include "core/model/Protocol.h"
 #include "core/net/Tofu.h"
+#include "core/reducer/Reconcile.h"
 #include "core/reducer/RestOutcome.h"
 #include "core/wire/SessionCrypto.h"
 
@@ -21,6 +23,8 @@
 #include "InstalledCatalog.h"
 #include "LogCapture.h"
 #include "QSettingsFixture.h"
+#include "satellite_client_test_access.h"
+#include "wifi_connection_test_access.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -1982,4 +1986,373 @@ TEST_CASE("wifi manager: a remembered paired satellite's pin still guards its IP
     REQUIRE(f.listener.requests().empty());
     REQUIRE(f.pinnedFingerprint() == QString(64, QLatin1Char('0')));
     REQUIRE(f.toldTheIdentityChanged());
+}
+
+TEST_CASE("wifi manager: stale capabilities reply from a prior session cannot poison a new live "
+          "session",
+          "[manager][capabilities][session]") {
+    ManagerFixture f;
+    f.effects.allowLinks();
+    const QString kCapsPath = QStringLiteral("/api/server/capabilities");
+    f.rest->answer("PUT", kSessionsPath, CannedAnswer{200, kGrant});
+    f.rest->answer("DELETE", kGrantedSessionPath, CannedAnswer{200, "{}"});
+    f.rest->answerOnce("GET", kCapsPath,
+                       CannedAnswer{200, R"({"backend":{"id":"vigem","supported":true,)"
+                                         R"("available":false,"errorCode":"DRIVER_MISSING"}})"});
+    f.rest->answerOnce("GET", kCapsPath,
+                       CannedAnswer{200, R"({"backend":{"id":"vigem","supported":true,)"
+                                         R"("available":true}})"});
+
+    f.rest->hold();
+    f.manager->connectTo(f.server, ConnectIntent::UserInitiated);
+    f.rest->releaseFirst("PUT", kSessionsPath);
+    REQUIRE(pumpUntil([&f] { return f.state() == SessionState::Live; }));
+    REQUIRE(f.rest->count("GET", kCapsPath) == 1);
+
+    // Tear down session 1 while its capabilities probe is still in flight, then open session 2.
+    f.manager->disconnect(f.id);
+    f.rest->releaseFirst("DELETE", kGrantedSessionPath);
+    REQUIRE(f.state() == SessionState::Idle);
+
+    f.manager->connectTo(f.server, ConnectIntent::UserInitiated);
+    f.rest->releaseFirst("PUT", kSessionsPath);
+    REQUIRE(pumpUntil([&f] { return f.state() == SessionState::Live; }));
+    REQUIRE(f.rest->count("GET", kCapsPath) == 2);
+
+    // Deliver session 1's stale broken capabilities reply: session 2 must ignore it.
+    const long long beforeStale = f.rest->delivered();
+    f.rest->releaseFirst("GET", kCapsPath);
+    REQUIRE(pumpUntil([&f, beforeStale] { return f.rest->delivered() > beforeStale; }));
+    CHECK(f.manager->get(f.id)->backendAvailable());
+    CHECK_FALSE(f.manager->get(f.id)->capsBackendAvailable().has_value());
+
+    // Deliver session 2's healthy capabilities reply.
+    f.releaseAndDeliver();
+    CHECK(f.manager->get(f.id)->backendAvailable());
+    CHECK(f.manager->get(f.id)->capsBackendAvailable() == true);
+
+    f.manager->disconnect(f.id);
+    f.releaseAndDeliver();
+}
+
+TEST_CASE("wifi manager: late putController backendUnavailable after disconnect cannot poison idle "
+          "or next session",
+          "[manager][session][sync]") {
+    ManagerFixture f;
+    f.effects.allowLinks();
+    const QString kCapsPath = QStringLiteral("/api/server/capabilities");
+    const QString kCtrl0Path = QStringLiteral("/api/connections/conn_1/controllers/0");
+    f.rest->answer("PUT", kSessionsPath, CannedAnswer{200, kGrant});
+    f.rest->answer("DELETE", kGrantedSessionPath, CannedAnswer{200, "{}"});
+    f.rest->answer("GET", kCapsPath,
+                   CannedAnswer{200, R"({"backend":{"id":"vigem","supported":true,)"
+                                     R"("available":true}})"});
+    f.rest->answer("PUT", kCtrl0Path,
+                   CannedAnswer{200, R"({"epoch":2,"controller":{"ctrlIdx":0,)"
+                                     R"("result":"backendUnavailable","appliedType":0}})"});
+
+    f.manager->connectTo(f.server, ConnectIntent::UserInitiated);
+    REQUIRE(pumpUntil([&f] { return f.state() == SessionState::Live && f.rest->allAnswered(); }));
+    auto* conn = f.manager->get(f.id);
+    REQUIRE(conn != nullptr);
+    CHECK(conn->backendAvailable());
+
+    // Trigger syncSlot while holding the PUT /controllers/0 reply, then disconnect before it lands.
+    f.rest->hold();
+    conn->attachSlot(QStringLiteral("sdl:0"), dish::proto::kControllerTypeXbox, false, false, true);
+    REQUIRE(f.rest->count("PUT", kCtrl0Path) == 1);
+
+    f.manager->disconnect(f.id);
+    REQUIRE(f.state() == SessionState::Idle);
+    f.releaseAndDeliver();
+    CHECK(conn->state() == SessionState::Idle);
+    CHECK(conn->backendAvailable());
+    CHECK_FALSE(conn->capsBackendAvailable().has_value());
+
+    // Reconnect and verify a second late putController from session 2 cannot poison session 3.
+    f.manager->connectTo(f.server, ConnectIntent::UserInitiated);
+    REQUIRE(pumpUntil([&f] { return f.state() == SessionState::Live && f.rest->allAnswered(); }));
+    f.rest->hold();
+    conn->attachSlot(QStringLiteral("sdl:0"), dish::proto::kControllerTypePlayStation, false, false,
+                     true);
+    REQUIRE(f.rest->count("PUT", kCtrl0Path) == 2);
+
+    f.manager->disconnect(f.id);
+    f.rest->releaseFirst("DELETE", kGrantedSessionPath);
+    f.manager->connectTo(f.server, ConnectIntent::UserInitiated);
+    f.rest->releaseFirst("PUT", kSessionsPath);
+    REQUIRE(pumpUntil([&f] { return f.state() == SessionState::Live; }));
+
+    // Deliver the stale PUT /controllers/0 backendUnavailable from the previous session.
+    const long long beforeLate = f.rest->delivered();
+    f.rest->releaseFirst("PUT", kCtrl0Path);
+    REQUIRE(pumpUntil([&f, beforeLate] { return f.rest->delivered() > beforeLate; }));
+    CHECK(conn->backendAvailable());
+
+    f.manager->disconnect(f.id);
+    f.releaseAndDeliver();
+}
+
+namespace {
+
+const QString kDriverProbe = QStringLiteral("/api/server/capabilities");
+const QString kPadPath = QStringLiteral("/api/connections/conn_1/controllers/0");
+const QByteArray kPlugged = R"({"ctrlIdx":0,"result":"ok","appliedType":0})";
+const QByteArray kNoBackend = R"({"ctrlIdx":0,"result":"backendUnavailable","appliedType":0})";
+const CannedAnswer kDriverReady{200, R"({"backend":{"id":"vigem","available":true}})"};
+const CannedAnswer kDriverMissing{200, R"({"backend":{"id":"vigem","available":false}})"};
+constexpr int kRenewedEpoch = 3;
+
+CannedAnswer renewalWith(const QByteArray& result) {
+    const QByteArray grant = R"({"connectionId":"conn_1","token":"00000002",)"
+                             R"("sessionSalt":"1112131415161718","epoch":)" +
+                             QByteArray::number(kRenewedEpoch) + R"(,"controllers":[)" + result +
+                             "]}";
+    return {200, grant};
+}
+
+void deliverOne(ManagerFixture& f, const QByteArray& verb, const QString& path) {
+    const auto before = f.rest->delivered();
+    f.rest->releaseFirst(verb, path);
+    REQUIRE(pumpUntil([&f, before] { return f.rest->delivered() > before; }));
+}
+
+// Leave the probe on hold so a test can deliver it on either side of the renewal.
+void openForRenewal(ManagerFixture& f) {
+    f.effects.allowLinks();
+    f.rest->answer("PUT", kSessionsPath, CannedAnswer{200, kGrant});
+    f.rest->answer("GET", kDriverProbe, kDriverReady);
+    f.rest->hold();
+    f.manager->connectTo(f.server, ConnectIntent::UserInitiated);
+    deliverOne(f, "PUT", kSessionsPath);
+    REQUIRE(f.state() == SessionState::Live);
+    REQUIRE(f.rest->count("GET", kDriverProbe) == 1);
+}
+
+void attachForRenewal(ManagerFixture& f, const QByteArray& result) {
+    const QByteArray response = R"({"epoch":2,"controller":)" + result + "}";
+    f.rest->answerOnce("PUT", kPadPath, CannedAnswer{200, response});
+    auto* const conn = f.manager->get(f.id);
+    conn->attachSlot(QStringLiteral("sdl:0"), dish::proto::kControllerTypeXbox, false, false, true);
+    REQUIRE(f.rest->count("PUT", kPadPath) == 1);
+}
+
+void requestRenewal(ManagerFixture& f, const CannedAnswer& answer) {
+    auto* const conn = f.manager->get(f.id);
+    const auto client = conn->client();
+    REQUIRE(client);
+    f.rest->answerOnce("PUT", kSessionsPath, answer);
+    dish::net::SatelliteClientTestAccess::seedSendCounter(*client,
+                                                          dish::reducer::kCounterRepushThreshold);
+    dish::net::WifiConnectionTestAccess::tick(*conn);
+    REQUIRE(f.rest->count("PUT", kSessionsPath) == 2);
+}
+
+} // namespace
+
+TEST_CASE("wifi manager: renewal applies both driver failures and successful recovery",
+          "[manager][rekey][backend]") {
+    ManagerFixture f;
+    openForRenewal(f);
+    deliverOne(f, "GET", kDriverProbe);
+    const auto* const conn = f.manager->get(f.id);
+    const auto client = conn->client();
+
+    SECTION("the renewed session loses the driver despite a healthy probe") {
+        attachForRenewal(f, kPlugged);
+        deliverOne(f, "PUT", kPadPath);
+        REQUIRE(conn->registeredBitmap() == 1);
+        requestRenewal(f, renewalWith(kNoBackend));
+        f.releaseAndDeliver();
+        CHECK_FALSE(conn->backendAvailable());
+        CHECK(conn->registeredBitmap() == 0);
+    }
+
+    SECTION("a successful renewal clears the previous driver failure") {
+        attachForRenewal(f, kNoBackend);
+        deliverOne(f, "PUT", kPadPath);
+        REQUIRE_FALSE(conn->backendAvailable());
+        requestRenewal(f, renewalWith(kPlugged));
+        f.releaseAndDeliver();
+        CHECK(conn->backendAvailable());
+        CHECK(conn->registeredBitmap() == 1);
+    }
+
+    CHECK(conn->client() == client);
+    CHECK(conn->lastAppliedEpoch() == kRenewedEpoch);
+    CHECK(f.rest->count("GET", kDriverProbe) == 2);
+}
+
+TEST_CASE("wifi manager: a controller reply from before renewal cannot replace the renewed result",
+          "[manager][rekey][backend]") {
+    ManagerFixture f;
+    openForRenewal(f);
+    deliverOne(f, "GET", kDriverProbe);
+    const auto* const conn = f.manager->get(f.id);
+
+    SECTION("an older failure arrives after a successful renewal") {
+        attachForRenewal(f, kNoBackend);
+        requestRenewal(f, renewalWith(kPlugged));
+        deliverOne(f, "PUT", kSessionsPath);
+        f.releaseAndDeliver();
+        CHECK(conn->backendAvailable());
+        CHECK(conn->registeredBitmap() == 1);
+    }
+
+    SECTION("an older success arrives after renewal reports a driver failure") {
+        attachForRenewal(f, kPlugged);
+        requestRenewal(f, renewalWith(kNoBackend));
+        deliverOne(f, "PUT", kSessionsPath);
+        f.releaseAndDeliver();
+        CHECK_FALSE(conn->backendAvailable());
+        CHECK(conn->registeredBitmap() == 0);
+    }
+
+    CHECK(conn->lastAppliedEpoch() == kRenewedEpoch);
+}
+
+TEST_CASE("wifi manager: only the renewed session's capabilities probe sets driver availability",
+          "[manager][rekey][backend]") {
+    ManagerFixture f;
+    f.rest->answerOnce("GET", kDriverProbe, kDriverMissing);
+    openForRenewal(f);
+    const auto* const conn = f.manager->get(f.id);
+    const auto client = conn->client();
+    requestRenewal(f, renewalWith({}));
+    deliverOne(f, "PUT", kSessionsPath);
+    REQUIRE(conn->client() == client);
+    REQUIRE(conn->lastAppliedEpoch() == kRenewedEpoch);
+    REQUIRE(f.rest->count("GET", kDriverProbe) == 2);
+    deliverOne(f, "GET", kDriverProbe);
+    CHECK_FALSE(conn->capsBackendAvailable().has_value());
+    CHECK(conn->backendAvailable());
+    f.releaseAndDeliver();
+    CHECK(conn->capsBackendAvailable() == true);
+}
+
+TEST_CASE("wifi manager: replacing a pad at the same index cannot inherit a driver refusal",
+          "[manager][rekey][backend]") {
+    ManagerFixture f;
+    openForRenewal(f);
+    deliverOne(f, "GET", kDriverProbe);
+    auto* const conn = f.manager->get(f.id);
+    const bool duringRenewal = GENERATE(false, true);
+    attachForRenewal(f, kNoBackend);
+    if (duringRenewal) { requestRenewal(f, renewalWith(kNoBackend)); }
+
+    conn->detachSlot(QStringLiteral("sdl:0"));
+    const QByteArray response = R"({"epoch":4,"controller":)" + kPlugged + "}";
+    f.rest->answer("PUT", kPadPath, CannedAnswer{200, response});
+    conn->attachSlot(QStringLiteral("sdl:1"), dish::proto::kControllerTypeXbox, false, false, true);
+    REQUIRE(conn->slotIdForIndex(0) == QStringLiteral("sdl:1"));
+    deliverOne(f, "PUT", duringRenewal ? kSessionsPath : kPadPath);
+    CHECK(conn->backendAvailable());
+    CHECK(conn->registeredBitmap() == 0);
+
+    // The pre-renewal PUT cannot confirm this pad under the new grant.
+    const int expectedPuts = duringRenewal ? 3 : 2;
+    CHECK(f.rest->count("PUT", kPadPath) == expectedPuts);
+    f.releaseAndDeliver();
+    CHECK(conn->backendAvailable());
+    CHECK(conn->registeredBitmap() == 1);
+    CHECK(conn->lastAppliedEpoch() == 4);
+}
+
+TEST_CASE("wifi manager: renewal authorization failures apply only to the requesting session",
+          "[manager][rekey][auth]") {
+    ManagerFixture f;
+    openForRenewal(f);
+    deliverOne(f, "GET", kDriverProbe);
+    requestRenewal(f, CannedAnswer{401, R"({"code":"NOT_PAIRED"})"});
+
+    SECTION("a current refusal stops the link and drops the pairing") {
+        f.releaseAndDeliver();
+        CHECK(f.state() == SessionState::Stale);
+        CHECK_FALSE(f.store->sharedKey(f.id).has_value());
+    }
+
+    SECTION("a refusal after disconnect cannot revoke the next connection") {
+        f.manager->disconnect(f.id);
+        f.manager->connectTo(f.server, ConnectIntent::UserInitiated);
+        REQUIRE(f.state() == SessionState::Linking);
+        deliverOne(f, "PUT", kSessionsPath);
+        CHECK(f.state() == SessionState::Linking);
+        CHECK(f.store->sharedKey(f.id).has_value());
+        f.releaseAndDeliver();
+        CHECK(f.state() == SessionState::Live);
+    }
+}
+
+TEST_CASE("wifi manager: retrying a refused controller resends its unchanged descriptor",
+          "[manager][binding]") {
+    ManagerFixture f;
+    openForRenewal(f);
+    deliverOne(f, "GET", kDriverProbe);
+    attachForRenewal(f, kNoBackend);
+    deliverOne(f, "PUT", kPadPath);
+    auto* const conn = f.manager->get(f.id);
+    REQUIRE_FALSE(conn->sendTarget());
+    REQUIRE_FALSE(conn->backendAvailable());
+
+    const QByteArray response = R"({"epoch":3,"controller":)" + kPlugged + "}";
+    f.rest->answer("PUT", kPadPath, CannedAnswer{200, response});
+    const QString slot = QStringLiteral("sdl:0");
+    conn->attachSlot(slot, dish::proto::kControllerTypeXbox, false, false, true);
+    REQUIRE(f.rest->count("PUT", kPadPath) == 2);
+    CHECK(conn->slotReports().at(0).applyResult.isEmpty());
+    CHECK_FALSE(conn->sendTarget());
+    f.releaseAndDeliver();
+    CHECK(conn->sendTarget().has_value());
+    CHECK(conn->backendAvailable());
+    conn->attachSlot(slot, dish::proto::kControllerTypeXbox, false, false, true);
+    CHECK(f.rest->count("PUT", kPadPath) == 2);
+}
+
+TEST_CASE("wifi manager: a type edit does not inherit confirmation from the old controller",
+          "[manager][binding]") {
+    ManagerFixture f;
+    openForRenewal(f);
+    deliverOne(f, "GET", kDriverProbe);
+    attachForRenewal(f, kPlugged);
+    deliverOne(f, "PUT", kPadPath);
+    auto* const conn = f.manager->get(f.id);
+    REQUIRE(conn->sendTarget().has_value());
+    const QByteArray refusal = R"({"epoch":3,"controller":{"ctrlIdx":0,)"
+                               R"("result":"replugFailed","appliedType":0}})";
+    f.rest->answer("PUT", kPadPath, CannedAnswer{200, refusal});
+    const QString slot = QStringLiteral("sdl:0");
+    conn->attachSlot(slot, dish::proto::kControllerTypeDualSense, false, false, true);
+    REQUIRE(f.rest->count("PUT", kPadPath) == 2);
+    CHECK(conn->slotReports().at(0).applyResult.isEmpty());
+    f.releaseAndDeliver();
+
+    const auto report = conn->slotReports().at(0);
+    CHECK(report.applyResult == QStringLiteral("replugFailed"));
+    CHECK(report.requestedType == dish::proto::kControllerTypeDualSense);
+    CHECK(report.appliedType == dish::proto::kControllerTypeXbox);
+    CHECK(conn->sendTarget().has_value());
+    conn->attachSlot(slot, dish::proto::kControllerTypeDualSense, false, false, true);
+    CHECK(f.rest->count("PUT", kPadPath) == 3);
+}
+
+TEST_CASE("binding a controller to another PC releases its old virtual pad", "[manager][binding]") {
+    ManagerFixture f;
+    openForRenewal(f);
+    deliverOne(f, "GET", kDriverProbe);
+    dish::net::ConnectionHub hub(f.manager.get(), f.store.get());
+    const QString slot = QStringLiteral("sdl:0");
+    const QByteArray response = R"({"epoch":2,"controller":)" + kPlugged + "}";
+    f.rest->answer("PUT", kPadPath, CannedAnswer{200, response});
+    hub.bind(slot, f.id);
+    deliverOne(f, "PUT", kPadPath);
+    const auto* const first = f.manager->get(f.id);
+    REQUIRE(first->sendTarget().has_value());
+    f.manager->connectTo(f.other, ConnectIntent::UserInitiated);
+    deliverOne(f, "PUT", kSessionsPath);
+    hub.bind(slot, f.other.id());
+    CHECK_FALSE(first->descriptorFor(slot).has_value());
+    CHECK_FALSE(first->sendTarget().has_value());
+    CHECK(f.rest->count("DELETE", kPadPath) == 1);
+    f.releaseAndDeliver();
+    CHECK(f.manager->get(f.other.id())->sendTarget().has_value());
 }

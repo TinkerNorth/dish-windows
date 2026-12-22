@@ -25,12 +25,9 @@ enum class CardMenuGroup : std::uint8_t {
 
 enum class ControllerContextAction : std::uint8_t {
     Open,
-    Bind,
-    Configure,
-    MuteMic,
-    UnmuteMic,
     SwitchToDirect,
-    SwitchToStandard,
+    Bind,
+    OpenBinding,
     Unbind,
 };
 
@@ -43,20 +40,20 @@ struct ControllerMenuItem {
 };
 
 struct ControllerMenuState {
+    bool connected = true;
     bool bound = false;
     bool bindable = true;
     bool registering = false;
-    bool micArmed = false;
-    bool micMuted = false;
     bool pathSupported = false;
     bool directDesired = false;
     bool claimInProgress = false;
 };
 
-// Derives the ordered D-49 context menu for a controller card:
+// Derives the ordered D-49 / D-88 context menu for a hardware Controller card:
 //   Group 1: Open
-//   Group 2: Bind / Configure, Mute/Unmute mic (only when armed),
-//            Switch to Direct/Standard (only when supported and idle)
+//   Group 2: Switch (to Direct, only when connected, USB Direct is supported,
+//            not already Direct, and no claim is in flight),
+//            plus Bind (connected & bindable & unbound) OR Open binding (bound)
 //   Group 3: Unbind (only when bound, destructive)
 // Unavailable actions are omitted rather than dimmed, and the total never
 // exceeds kMaxCardContextMenuItems (5).
@@ -68,7 +65,7 @@ deriveControllerContextMenu(const ControllerMenuState& state) {
     items.push_back(ControllerMenuItem{ControllerContextAction::Open, CardMenuGroup::Primary,
                                        /*destructive=*/false});
 
-    if (state.registering) { return items; }
+    if (!state.connected || state.registering) { return items; }
 
     const bool hasDestructive = state.bound;
     const std::size_t maxBeforeDestructive =
@@ -80,20 +77,14 @@ deriveControllerContextMenu(const ControllerMenuState& state) {
         }
     };
 
-    if (state.bindable && !state.bound) {
+    if (state.pathSupported && !state.directDesired && !state.claimInProgress) {
+        appendAction(ControllerContextAction::SwitchToDirect);
+    }
+
+    if (state.bound) {
+        appendAction(ControllerContextAction::OpenBinding);
+    } else if (state.bindable) {
         appendAction(ControllerContextAction::Bind);
-    } else if (state.bound) {
-        appendAction(ControllerContextAction::Configure);
-    }
-
-    if (state.micArmed) {
-        appendAction(state.micMuted ? ControllerContextAction::UnmuteMic
-                                    : ControllerContextAction::MuteMic);
-    }
-
-    if (state.pathSupported && !state.claimInProgress) {
-        appendAction(state.directDesired ? ControllerContextAction::SwitchToStandard
-                                         : ControllerContextAction::SwitchToDirect);
     }
 
     if (hasDestructive) {
@@ -101,6 +92,98 @@ deriveControllerContextMenu(const ControllerMenuState& state) {
                                            CardMenuGroup::Destructive, /*destructive=*/true});
     }
 
+    return items;
+}
+
+enum class BindingContextAction : std::uint8_t {
+    Open,
+    Pair,
+    Reconnect,
+    SwitchToDirect,
+    Allow,
+    SeeWhy,
+    SeeAll,
+    BindElsewhere,
+    TryAgain,
+    EditBinding,
+    Unbind,
+};
+
+enum class BindingMenuFix : std::uint8_t {
+    None,
+    Pair,
+    Reconnect,
+    SwitchToDirect,
+    Allow,
+    SeeWhy,
+    SeeAll,
+    BindElsewhere,
+    TryAgain,
+};
+
+struct BindingMenuItem {
+    BindingContextAction action = BindingContextAction::Open;
+    CardMenuGroup group = CardMenuGroup::Primary;
+    bool destructive = false;
+
+    bool operator==(const BindingMenuItem&) const = default;
+};
+
+struct BindingMenuState {
+    BindingMenuFix fix = BindingMenuFix::None;
+};
+
+// Derives the ordered D-49 / D-88 context menu for a Binding card on Home:
+//   Group 1: Open
+//   Group 2: [Fix or Primary recovery action, when present], Edit binding
+//   Group 3: Unbind (destructive)
+// Total never exceeds kMaxCardContextMenuItems (5).
+inline std::vector<BindingMenuItem> deriveBindingContextMenu(const BindingMenuState& state) {
+    std::vector<BindingMenuItem> items;
+    items.reserve(kMaxCardContextMenuItems);
+
+    items.push_back(
+        BindingMenuItem{BindingContextAction::Open, CardMenuGroup::Primary, /*destructive=*/false});
+
+    switch (state.fix) {
+    case BindingMenuFix::None:
+        break;
+    case BindingMenuFix::Pair:
+        items.push_back(BindingMenuItem{BindingContextAction::Pair, CardMenuGroup::Action, false});
+        break;
+    case BindingMenuFix::Reconnect:
+        items.push_back(
+            BindingMenuItem{BindingContextAction::Reconnect, CardMenuGroup::Action, false});
+        break;
+    case BindingMenuFix::SwitchToDirect:
+        items.push_back(
+            BindingMenuItem{BindingContextAction::SwitchToDirect, CardMenuGroup::Action, false});
+        break;
+    case BindingMenuFix::Allow:
+        items.push_back(BindingMenuItem{BindingContextAction::Allow, CardMenuGroup::Action, false});
+        break;
+    case BindingMenuFix::SeeWhy:
+        items.push_back(
+            BindingMenuItem{BindingContextAction::SeeWhy, CardMenuGroup::Action, false});
+        break;
+    case BindingMenuFix::SeeAll:
+        items.push_back(
+            BindingMenuItem{BindingContextAction::SeeAll, CardMenuGroup::Action, false});
+        break;
+    case BindingMenuFix::BindElsewhere:
+        items.push_back(
+            BindingMenuItem{BindingContextAction::BindElsewhere, CardMenuGroup::Action, false});
+        break;
+    case BindingMenuFix::TryAgain:
+        items.push_back(
+            BindingMenuItem{BindingContextAction::TryAgain, CardMenuGroup::Action, false});
+        break;
+    }
+
+    items.push_back(
+        BindingMenuItem{BindingContextAction::EditBinding, CardMenuGroup::Action, false});
+    items.push_back(BindingMenuItem{BindingContextAction::Unbind, CardMenuGroup::Destructive,
+                                    /*destructive=*/true});
     return items;
 }
 

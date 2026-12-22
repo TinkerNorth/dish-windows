@@ -645,4 +645,23 @@ TEST_CASE("canonical 12-feature solver matches D-70 order and folds global switc
         CHECK(row.verdict == CapVerdict::Unavailable);
         CHECK(row.failingLayer == CapLayer::Link);
     }
+
+    SECTION("Per-controller light bar switch off reads Off without masking hardware absence") {
+        in.globalLightbarOn = true;
+        in.userLightbarOn = false;
+        const auto gated = dish::reducer::solveCanonicalCapabilities(in);
+        const auto row = rowFor(gated, CapFeature::Lightbar);
+        CHECK(row.verdict == CapVerdict::Off);
+        CHECK_FALSE(row.hasFailingLayer);
+        CHECK(row.inOk);
+        CHECK(row.linkOk);
+        CHECK(row.typeOk);
+        CHECK(row.hostOk);
+
+        in.padLightbar = false;
+        const auto noHw =
+            rowFor(dish::reducer::solveCanonicalCapabilities(in), CapFeature::Lightbar);
+        CHECK(noHw.verdict == CapVerdict::Unavailable);
+        CHECK(noHw.failingLayer == CapLayer::Input);
+    }
 }

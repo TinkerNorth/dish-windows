@@ -8,6 +8,7 @@
 #include "core/reducer/BindingPresence.h"
 #include "core/reducer/SlotPathFields.h"
 #include "repository/AudioPreferenceRepository.h"
+#include "repository/LightbarPreferenceRepository.h"
 #include "repository/MotionPreferenceRepository.h"
 #include "repository/RumblePreferenceRepository.h"
 #include "source/store/SlotSwitches.h"
@@ -29,9 +30,11 @@ using dish::reducer::PresentSlot;
 using dish::reducer::resolveBindingPresence;
 using dish::reducer::slotPathVpKey;
 using dish::repository::AudioPreferenceRepository;
+using dish::repository::LightbarPreferenceRepository;
 using dish::repository::MotionPreferenceRepository;
 using dish::repository::RumblePreferenceRepository;
 using dish::source::carrySlotSwitches;
+using dish::source::LightbarEnabledStore;
 using dish::source::MicEnabledStore;
 using dish::source::MotionEnabledStore;
 using dish::source::RumbleEnabledStore;
@@ -47,15 +50,15 @@ const std::string kSdlSlot = "sdl:3";
 const std::string kDirectSlot = std::to_string(slotPathVpKey(kSony, kDualSense));
 const std::string kSatellite = "wifi:a";
 
-// The four stores as AppModel owns them, over one settings file so a second
+// The five stores as AppModel owns them, over one settings file so a second
 // instance over the same file is a restart.
 struct Switches {
     explicit Switches(const std::shared_ptr<QSettings>& settings)
         : motionRepo(settings), rumbleRepo(settings),
           micRepo(QStringLiteral("mic_preferences"), settings),
-          speakerRepo(QStringLiteral("speaker_preferences"), settings) {}
+          speakerRepo(QStringLiteral("speaker_preferences"), settings), lightbarRepo(settings) {}
 
-    SlotSwitchStores stores() { return {motion, rumble, mic, speaker}; }
+    SlotSwitchStores stores() { return {motion, rumble, lightbar, mic, speaker}; }
     bool rumbleOn(const std::string& slotId) const {
         return rumble.isEnabled(QString::fromStdString(slotId));
     }
@@ -64,10 +67,12 @@ struct Switches {
     RumblePreferenceRepository rumbleRepo;
     AudioPreferenceRepository micRepo;
     AudioPreferenceRepository speakerRepo;
+    LightbarPreferenceRepository lightbarRepo;
     MotionEnabledStore motion{&motionRepo};
     RumbleEnabledStore rumble{&rumbleRepo};
     MicEnabledStore mic{&micRepo};
     SpeakerEnabledStore speaker{&speakerRepo};
+    LightbarEnabledStore lightbar{&lightbarRepo};
 };
 
 BindingPresenceAction onlyMigration(const std::string& present, const std::string& bound) {
@@ -94,6 +99,7 @@ TEST_CASE("a Direct claim carries every switch the pad had to its new slot id", 
     s.rumble.setEnabled(QString::fromStdString(kSdlSlot), false);
     s.mic.setEnabled(kSdlSlot, true);
     s.speaker.setEnabled(kSdlSlot, false);
+    s.lightbar.setEnabled(QString::fromStdString(kSdlSlot), false);
 
     carry(s, claim());
 
@@ -101,20 +107,24 @@ TEST_CASE("a Direct claim carries every switch the pad had to its new slot id", 
     CHECK_FALSE(s.rumbleOn(kDirectSlot));
     CHECK(s.mic.isEnabled(kDirectSlot));
     CHECK_FALSE(s.speaker.isEnabled(kDirectSlot));
+    CHECK_FALSE(s.lightbar.isEnabled(QString::fromStdString(kDirectSlot)));
 }
 
 TEST_CASE("a release carries what changed while Direct back to the pad's SDL slot",
           "[slot-switches]") {
     Switches s(makeSharedSettings());
     s.rumble.setEnabled(QString::fromStdString(kSdlSlot), false);
+    s.lightbar.setEnabled(QString::fromStdString(kSdlSlot), false);
     carry(s, claim());
     s.rumble.setEnabled(QString::fromStdString(kDirectSlot), true);
     s.mic.setEnabled(kDirectSlot, true);
+    s.lightbar.setEnabled(QString::fromStdString(kDirectSlot), true);
 
     carry(s, release());
 
     CHECK(s.rumbleOn(kSdlSlot));
     CHECK(s.mic.isEnabled(kSdlSlot));
+    CHECK(s.lightbar.isEnabled(QString::fromStdString(kSdlSlot)));
 }
 
 TEST_CASE("a switch never touched before a claim leaves the Direct slot at its default",
@@ -124,6 +134,7 @@ TEST_CASE("a switch never touched before a claim leaves the Direct slot at its d
     s.rumble.setEnabled(QString::fromStdString(kDirectSlot), false);
     s.mic.setEnabled(kDirectSlot, true);
     s.speaker.setEnabled(kDirectSlot, false);
+    s.lightbar.setEnabled(QString::fromStdString(kDirectSlot), false);
 
     carry(s, claim());
 
@@ -131,6 +142,7 @@ TEST_CASE("a switch never touched before a claim leaves the Direct slot at its d
     CHECK(s.rumbleOn(kDirectSlot));
     CHECK_FALSE(s.mic.isEnabled(kDirectSlot));
     CHECK(s.speaker.isEnabled(kDirectSlot));
+    CHECK(s.lightbar.isEnabled(QString::fromStdString(kDirectSlot)));
 }
 
 TEST_CASE("the switches a claim carried are still there after a restart", "[slot-switches]") {
@@ -139,9 +151,11 @@ TEST_CASE("the switches a claim carried are still there after a restart", "[slot
         Switches s(settings);
         s.motion.setEnabled(kSdlSlot, false);
         s.rumble.setEnabled(QString::fromStdString(kSdlSlot), false);
+        s.lightbar.setEnabled(QString::fromStdString(kSdlSlot), false);
         carry(s, claim());
     }
     const Switches restarted(settings);
     CHECK_FALSE(restarted.motion.isEnabled(kDirectSlot));
     CHECK_FALSE(restarted.rumbleOn(kDirectSlot));
+    CHECK_FALSE(restarted.lightbar.isEnabled(QString::fromStdString(kDirectSlot)));
 }

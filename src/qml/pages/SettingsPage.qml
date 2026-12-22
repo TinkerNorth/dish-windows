@@ -511,14 +511,6 @@ Kit.Page {
                     }
                 }
 
-                Kit.RowButton {
-                    Layout.fillWidth: true
-                    title: qsTr("Dead zones & motion…")
-                    subtitle: qsTr("Per-device stick / trigger flats and gyro forwarding.")
-                    onClicked: settingsPage.pushDetail("DeadzoneSettingsPage.qml",
-                                                       qsTr("Dead zones & motion"))
-                }
-
                 Kit.Card {
                     Layout.fillWidth: true
                     contentItem: GridLayout {

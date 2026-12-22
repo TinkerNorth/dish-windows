@@ -197,16 +197,32 @@ RepointResult ConnectionStore::repointRememberedAddress(const QString& id, const
     if (!existing.has_value() || newIp.isEmpty()) {
         return {RepointStatus::NotFound, std::nullopt};
     }
-    if (existing->ip == newIp) { return {RepointStatus::Unchanged, *existing}; }
+    return repointRememberedAddress(id, newIp, existing->hostname, 0, 0, 0);
+}
+
+RepointResult ConnectionStore::repointRememberedAddress(const QString& id, const QString& newIp,
+                                                        const QString& newHostname, int newHttpPort,
+                                                        int newPairPort, int newUdpPort) {
+    const auto existing = satellites_->get(id);
+    if (!existing.has_value() || newIp.isEmpty()) {
+        return {RepointStatus::NotFound, std::nullopt};
+    }
 
     models::RememberedWifi updated = *existing;
     updated.ip = newIp;
+    updated.hostname = newHostname;
+    if (newHttpPort > 0) { updated.httpPort = newHttpPort; }
+    if (newPairPort > 0) { updated.pairPort = newPairPort; }
+    if (newUdpPort > 0) { updated.udpPort = newUdpPort; }
+
+    if (updated == *existing) { return {RepointStatus::Unchanged, *existing}; }
+
     const QString newId = idForServer(updated.toDiscovered());
     if (newId != id && satellites_->get(newId).has_value()) {
         return {RepointStatus::RowCollision, std::nullopt};
     }
 
-    if (!migratePinOnAddressChange(existing->ip, newIp, id)) {
+    if (updated.ip != existing->ip && !migratePinOnAddressChange(existing->ip, newIp, id)) {
         return {RepointStatus::PinConflict, std::nullopt};
     }
     if (newId != id) {

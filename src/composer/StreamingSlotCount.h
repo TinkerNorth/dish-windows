@@ -9,21 +9,14 @@
 
 #include "Models/Models.h"
 
-#include <QHash>
-#include <QString>
+#include <QList>
 
 namespace dish::composer {
 
-// Connected is the only state actually exchanging packets; every other state is
-// paired or pending, so it must not keep the display awake.
-inline int streamingSlotCount(const QHash<QString, QString>& bindings,
-                              const QHash<QString, models::LinkState>& connectionStates) {
+inline int streamingSlotCount(const QList<models::ControllerSlot>& controllers) {
     int count = 0;
-    for (auto it = bindings.begin(); it != bindings.end(); ++it) {
-        if (connectionStates.value(it.value(), models::LinkState::Saved) ==
-            models::LinkState::Connected) {
-            ++count;
-        }
+    for (const auto& controller : controllers) {
+        if (controller.bindingStatus() == reducer::BindingStatus::Confirmed) { ++count; }
     }
     return count;
 }

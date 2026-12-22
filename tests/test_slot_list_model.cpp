@@ -69,6 +69,7 @@ m::ControllerSlot richSlot() {
     cs.label = QStringLiteral("Living Room");
     cs.live = m::LinkState::Connected;
     s.boundStatus = cs;
+    s.controllerResult = dish::proto::kApplyOk;
     s.capabilities.hasMotion = true;
     s.capabilities.hasLightbar = true;
     s.capabilities.batteryLevel = 80;
@@ -255,6 +256,20 @@ TEST_CASE("SlotListModel: a bound-but-not-connected slot shows the warning dot",
     model.setState({s});
     REQUIRE_FALSE(roleOf(model, 0, SlotListModel::LiveRole).toBool());
     REQUIRE(roleOf(model, 0, SlotListModel::DotColorRole).toString() == "warning");
+}
+
+TEST_CASE("SlotListModel: a connected PC alone cannot confirm its controller",
+          "[slotmodel][binding]") {
+    SlotListModel model;
+    auto slot = plainSlot();
+    slot.boundConnectionId = QStringLiteral("pc");
+    m::ConnectionSummary pc;
+    pc.id = *slot.boundConnectionId;
+    pc.live = m::LinkState::Connected;
+    slot.boundStatus = pc;
+    model.setState({slot});
+    CHECK_FALSE(roleOf(model, 0, SlotListModel::LiveRole).toBool());
+    CHECK(roleOf(model, 0, SlotListModel::DotColorRole).toString() != "success");
 }
 
 TEST_CASE("SlotListModel: a non-direct pad reports its gamepad rate as a hidden-unless-peak chip",

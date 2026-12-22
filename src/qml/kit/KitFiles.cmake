@@ -66,6 +66,7 @@ set(DISH_KIT_QML_FILES
     src/qml/kit/StatusMark.qml
     src/qml/kit/BatteryIndicator.qml
     src/qml/kit/SlotMeter.qml
+    src/qml/kit/BindingCard.qml
     src/qml/kit/ControllerCard.qml
     src/qml/kit/PcCard.qml
     src/qml/kit/EmptyCard.qml

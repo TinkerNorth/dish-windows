@@ -15,7 +15,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include <QHash>
+#include <QList>
 #include <QString>
 
 using dish::arch::Observable;
@@ -55,42 +55,42 @@ class FakeInhibitor : public WakeInhibitor {
     QString lastReason_;
 };
 
+dish::models::ControllerSlot boundPad(const QString& id, const LinkState link) {
+    dish::models::ControllerSlot pad;
+    pad.id = id;
+    pad.boundConnectionId = id;
+    dish::models::ConnectionSummary pc;
+    pc.id = id;
+    pc.live = link;
+    pad.boundStatus = pc;
+    pad.controllerResult = dish::proto::kApplyOk;
+    return pad;
+}
+
 } // namespace
 
 TEST_CASE("streamingSlotCount: zero when nothing is bound", "[wake]") {
-    QHash<QString, QString> bindings;
-    QHash<QString, LinkState> states;
-    states.insert("c1", LinkState::Connected);
-    REQUIRE(streamingSlotCount(bindings, states) == 0);
+    REQUIRE(streamingSlotCount({}) == 0);
 }
 
 TEST_CASE("streamingSlotCount: ignores bindings to non-live LinkStates", "[wake]") {
     // Only Connected counts as streaming; every other state is a paired or
     // pending row whose session is not exchanging packets.
-    QHash<QString, QString> bindings{
-        {"slot-a", "conn-1"}, {"slot-b", "conn-2"}, {"slot-c", "conn-3"}};
-    QHash<QString, LinkState> states{
-        {"conn-1", LinkState::Saved},
-        {"conn-2", LinkState::Connecting},
-        {"conn-3", LinkState::Connected},
-    };
-    REQUIRE(streamingSlotCount(bindings, states) == 1);
+    const QList pads{boundPad("a", LinkState::Saved), boundPad("b", LinkState::Connecting),
+                     boundPad("c", LinkState::Connected)};
+    REQUIRE(streamingSlotCount(pads) == 1);
 }
 
 TEST_CASE("streamingSlotCount: counts multiple connected slots", "[wake]") {
-    QHash<QString, QString> bindings{{"a", "c1"}, {"b", "c2"}, {"c", "c3"}};
-    QHash<QString, LinkState> states{
-        {"c1", LinkState::Connected},
-        {"c2", LinkState::Connected},
-        {"c3", LinkState::Saved},
-    };
-    REQUIRE(streamingSlotCount(bindings, states) == 2);
+    const QList pads{boundPad("a", LinkState::Connected), boundPad("b", LinkState::Connected),
+                     boundPad("c", LinkState::Saved)};
+    REQUIRE(streamingSlotCount(pads) == 2);
 }
 
 TEST_CASE("streamingSlotCount: unknown connection counts as not-streaming", "[wake]") {
-    QHash<QString, QString> bindings{{"a", "missing"}};
-    QHash<QString, LinkState> states;
-    REQUIRE(streamingSlotCount(bindings, states) == 0);
+    dish::models::ControllerSlot pad;
+    pad.boundConnectionId = QStringLiteral("missing");
+    REQUIRE(streamingSlotCount({pad}) == 0);
 }
 
 namespace {
@@ -233,4 +233,21 @@ TEST_CASE("wake: tolerates a null inhibitor", "[wake]") {
     count.set(0);
     controller.stop();
     REQUIRE_FALSE(controller.isInhibiting());
+}
+
+TEST_CASE("streamingSlotCount: a connected PC with pending or refused pads stays idle",
+          "[wake][binding]") {
+    dish::models::ControllerSlot pad;
+    pad.boundConnectionId = QStringLiteral("pc");
+    dish::models::ConnectionSummary pc;
+    pc.id = *pad.boundConnectionId;
+    pc.live = LinkState::Connected;
+    pad.boundStatus = pc;
+    CHECK(streamingSlotCount({pad}) == 0);
+    pad.controllerResult = dish::proto::kApplyBackendUnavailable;
+    CHECK(streamingSlotCount({pad}) == 0);
+    pad.controllerResult = dish::proto::kApplyOk;
+    CHECK(streamingSlotCount({pad}) == 1);
+    pad.boundStatus->live = LinkState::Saved;
+    CHECK(streamingSlotCount({pad}) == 0);
 }

@@ -342,3 +342,57 @@ TEST_CASE("shared-IP sibling pin survives repoint and forget of one sibling",
     store.forgetSatellite(midId("m3"));
     CHECK_FALSE(store.pins().pinnedFingerprint("10.0.0.5").has_value());
 }
+
+TEST_CASE("repointRememberedAddress updates hostname and custom HTTP/pair/UDP ports safely",
+          "[cstore][security]") {
+    ConnectionStore store(makeSharedSettings());
+    DiscoveredServer manual = server("", "100.64.0.10", QStringLiteral("Desk"), 9876);
+    manual.hostname = QStringLiteral("old-desk.ts.net");
+    store.rememberSatellite(manual);
+    store.setSatelliteSharedKey(legacyId("100.64.0.10", 9876), kKeyAA);
+    store.pins().pin("100.64.0.10", "fp-desk");
+
+    // 6-arg edit: update IP, hostname, HTTP/pair ports, and custom UDP port.
+    const auto edited =
+        store.repointRememberedAddress(legacyId("100.64.0.10", 9876), QStringLiteral("100.64.0.25"),
+                                       QStringLiteral("new-desk.ts.net"), 9445, 9445, 9910);
+    REQUIRE(edited.ok());
+    CHECK(edited.status == RepointStatus::Updated);
+    REQUIRE(edited.row.has_value());
+    CHECK(edited.row->id == legacyId("100.64.0.25", 9910));
+    CHECK(edited.row->ip == QStringLiteral("100.64.0.25"));
+    CHECK(edited.row->hostname == QStringLiteral("new-desk.ts.net"));
+    CHECK(edited.row->httpPort == 9445);
+    CHECK(edited.row->pairPort == 9445);
+    CHECK(edited.row->udpPort == 9910);
+    CHECK(store.satelliteSharedKey(legacyId("100.64.0.25", 9910)) == kKeyAA);
+    CHECK_FALSE(store.satelliteSharedKey(legacyId("100.64.0.10", 9876)).has_value());
+    CHECK(store.pins().pinnedFingerprint("100.64.0.25") == QStringLiteral("fp-desk"));
+    CHECK_FALSE(store.pins().pinnedFingerprint("100.64.0.10").has_value());
+
+    // Machine-id row keeps its stable id when editing IP/hostname/ports.
+    store.rememberSatellite(server("m-edit", "10.0.0.10", QStringLiteral("Rig"), 9876));
+    store.setSatelliteSharedKey(midId("m-edit"), kKeyBB);
+    store.pins().pin("10.0.0.10", "fp-rig");
+    const auto editedMid =
+        store.repointRememberedAddress(midId("m-edit"), QStringLiteral("10.0.0.11"),
+                                       QStringLiteral("rig.local"), 9444, 9444, 9920);
+    REQUIRE(editedMid.ok());
+    REQUIRE(editedMid.row.has_value());
+    CHECK(editedMid.row->id == midId("m-edit"));
+    CHECK(editedMid.row->ip == QStringLiteral("10.0.0.11"));
+    CHECK(editedMid.row->hostname == QStringLiteral("rig.local"));
+    CHECK(editedMid.row->httpPort == 9444);
+    CHECK(editedMid.row->udpPort == 9920);
+    CHECK(store.pins().pinnedFingerprint("10.0.0.11") == QStringLiteral("fp-rig"));
+    CHECK_FALSE(store.pins().pinnedFingerprint("10.0.0.10").has_value());
+
+    // Refuse moving m-edit onto 100.64.0.25 because another TLS pin owns that IP.
+    const auto conflict =
+        store.repointRememberedAddress(midId("m-edit"), QStringLiteral("100.64.0.25"),
+                                       QStringLiteral("new-desk.ts.net"), 9445, 9445, 9920);
+    CHECK_FALSE(conflict.ok());
+    CHECK(conflict.status == RepointStatus::PinConflict);
+    CHECK(store.pins().pinnedFingerprint("10.0.0.11") == QStringLiteral("fp-rig"));
+    CHECK(store.pins().pinnedFingerprint("100.64.0.25") == QStringLiteral("fp-desk"));
+}

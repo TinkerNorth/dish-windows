@@ -3,6 +3,7 @@
 
 #include "qml/DiagnosticsMaps.h"
 
+#include "Network/SatelliteClient.h"
 #include "Network/WifiConnection.h"
 #include "core/input/InputReadout.h"
 #include "core/controllerdb/Vocabulary.h"
@@ -53,6 +54,8 @@ QString hostBackendToken(reducer::HostBackend backend) {
         return QStringLiteral("unknown");
     case reducer::HostBackend::Available:
         return QStringLiteral("available");
+    case reducer::HostBackend::Idle:
+        return QStringLiteral("idle");
     case reducer::HostBackend::Unavailable:
         return QStringLiteral("unavailable");
     }
@@ -333,16 +336,19 @@ HostSessionFacts hostSessionFactsOf(const net::WifiConnection& conn) {
     facts.compat = conn.protocolCompat();
     facts.appliedEpoch = conn.lastAppliedEpoch();
     facts.confirmedBitmap = conn.registeredBitmap();
+    facts.capsBackendAvailable = conn.capsBackendAvailable();
     facts.mouseControlGranted = conn.mouseControlGranted();
     facts.audio = {conn.hostMicAvailable(), conn.hostSpeakerAvailable(),
                    conn.hostHapticAudioAvailable()};
     const auto client = conn.client();
     if (!client) { return facts; }
     facts.live = true;
-    facts.hostEpoch = client->serverEpoch();
-    facts.hostBitmap = client->serverBitmap();
-    facts.backendAvailable = client->backendAvailable();
-    facts.activeControllers = client->activeControllerCount();
+    if (const auto ack = client->latestHeartbeatAck(); ack.has_value()) {
+        facts.hostEpoch = static_cast<int>(ack->epoch);
+        facts.hostBitmap = static_cast<int>(ack->activeBitmap);
+        facts.backendAvailable = ack->backendAvailable ? 1 : 0;
+        facts.activeControllers = static_cast<int>(ack->totalActiveControllers);
+    }
     facts.missedAcks = client->missedAcks();
     facts.latency = client->latencySummary();
     return facts;
@@ -365,9 +371,10 @@ QVariantMap hostDiagnosticsRow(const HostSessionFacts& facts) {
         indexList(reducer::hostControllerIndices(facts.hostBitmap));
     row[QStringLiteral("controllers")] =
         agreementToken(reducer::bitmapAgreement(facts.hostBitmap, facts.confirmedBitmap));
-    row[QStringLiteral("backend")] =
-        hostBackendToken(reducer::hostBackendOf(facts.backendAvailable));
-    row[QStringLiteral("activeControllers")] = static_cast<int>(facts.activeControllers);
+    const auto verdict = reducer::hostBackendOf(facts.capsBackendAvailable, facts.backendAvailable,
+                                                facts.activeControllers);
+    row[QStringLiteral("backend")] = hostBackendToken(verdict);
+    row[QStringLiteral("activeControllers")] = facts.activeControllers;
     row[QStringLiteral("missedAcks")] = facts.missedAcks;
     row[QStringLiteral("rttSamples")] = facts.latency.samples;
     row[QStringLiteral("rttCapacity")] = reducer::kLatencyWindowCapacity;
@@ -403,7 +410,8 @@ BindingWireFacts bindingWireFactsOf(const net::WifiConnection& conn, const QStri
     facts.touchpadMode = descriptor->touchpadMode;
     facts.confirmed = reducer::bitmapHasIndex(conn.registeredBitmap(), descriptor->ctrlIdx);
     const auto client = conn.client();
-    const int hostBitmap = client ? client->serverBitmap() : kNotAcked;
+    const auto ack = client ? client->latestHeartbeatAck() : std::nullopt;
+    const int hostBitmap = ack.has_value() ? static_cast<int>(ack->activeBitmap) : kNotAcked;
     facts.streaming = reducer::streamingOf(hostBitmap, descriptor->ctrlIdx);
     return facts;
 }
@@ -614,6 +622,17 @@ composer::BundleLogEvent bundleLogEventOf(const QVariantMap& eventRow) {
         event.host = eventRow.value(QStringLiteral("host")).toString().toStdString();
     }
     return event;
+}
+
+std::optional<composer::BundleAck> bundleAckOf(const net::SatelliteClient& client) {
+    const auto wire = client.latestHeartbeatAck();
+    if (!wire.has_value()) { return std::nullopt; }
+    composer::BundleAck ack;
+    ack.backendAvailable = wire->backendAvailable;
+    ack.activeControllers = static_cast<int>(wire->totalActiveControllers);
+    ack.epoch = static_cast<int>(wire->epoch);
+    ack.activeBitmap = wire->activeBitmap;
+    return ack;
 }
 
 } // namespace dish::qml

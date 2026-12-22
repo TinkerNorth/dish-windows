@@ -9,6 +9,8 @@
 // its own component scope, so `"qrc:/brand/" + glyph` would concatenate the
 // Image OBJECT and every glyph in the app would silently render nothing.
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Window
 import Dish.Chrome
@@ -19,6 +21,9 @@ Image {
     // Bare brand asset name, e.g. "satellite-connected" (no dir, no ".svg").
     property string glyph: "satellite"
     property bool tinted: true
+    // Optional explicit tint (e.g. Theme.muted for capability glyphs or Theme.onSurface for buttons).
+    property bool useCustomTint: false
+    property color tintColor: Theme.glyph
     // Empty leaves the glyph decorative and ignored by accessibility.
     property string accessibleName: ""
 
@@ -29,8 +34,9 @@ Image {
                                     ? root.glyph.substring(0, root.glyph.indexOf("-"))
                                     : root.glyph
 
-    readonly property bool recolour: root.tinted && Theme.glyphTinted
-    readonly property string tintToken: String(Theme.glyph).replace("#", "")
+    readonly property bool recolour: root.tinted && (root.useCustomTint || Theme.glyphTinted)
+    readonly property color resolvedTint: root.useCustomTint ? root.tintColor : Theme.glyph
+    readonly property string tintToken: String(root.resolvedTint).replace("#", "")
 
     // An empty glyph must not attempt a load — "qrc:/brand/.svg" warns on
     // every create.

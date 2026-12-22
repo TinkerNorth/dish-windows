@@ -355,3 +355,46 @@ TEST_CASE("session: a destroyed connection announces nothing", "[session][teardo
     live.markDisconnected();
     CHECK(liveChanges == afterConnect + 1);
 }
+
+TEST_CASE("session: the result belongs to the current request, type and connection",
+          "[session][binding]") {
+    auto conn = makeConn();
+    const QString slot = QStringLiteral("slot-A");
+    REQUIRE_FALSE(conn.controllerResult(slot).has_value());
+    conn.markConnecting();
+    conn.attachSlot(slot, proto::kControllerTypeXbox, false, false, false);
+    CHECK_FALSE(conn.controllerResult(slot).has_value());
+    conn.applyResults({apply(0, proto::kApplyOk)});
+    CHECK(conn.controllerResult(slot) == proto::kApplyOk);
+
+    conn.attachSlot(slot, proto::kControllerTypeDualSense, false, false, false);
+    CHECK_FALSE(conn.controllerResult(slot).has_value());
+    conn.applyResults({apply(0, proto::kApplyOk, proto::kControllerTypeXbox)});
+    CHECK(conn.controllerResult(slot) == proto::kApplyInvalidType);
+    conn.applyResults({apply(0, proto::kApplyReplugFailed)});
+    CHECK(conn.controllerResult(slot) == proto::kApplyReplugFailed);
+    CHECK(conn.registeredBitmap() == 1);
+
+    conn.markDisconnected();
+    CHECK_FALSE(conn.controllerResult(slot).has_value());
+}
+
+TEST_CASE("session: a pending or refused binding occupies no slot until accepted",
+          "[session][binding]") {
+    auto conn = makeConn();
+    const QString slot = QStringLiteral("slot-A");
+    conn.markConnecting();
+    conn.attachSlot(slot, proto::kControllerTypeXbox, false, false, false);
+    CHECK(conn.ownSlots() == 0);
+    conn.applyResults({apply(0, proto::kApplyNoSlots)});
+    CHECK(conn.ownSlots() == 0);
+    REQUIRE(conn.descriptorFor(slot).has_value());
+    conn.attachSlot(slot, proto::kControllerTypeXbox, false, false, false);
+    conn.applyResults({apply(0, proto::kApplyOk)});
+    CHECK(conn.ownSlots() == 1);
+    conn.attachSlot(slot, proto::kControllerTypeDualSense, false, false, false);
+    conn.applyResults({apply(0, proto::kApplyReplugFailed)});
+    CHECK(conn.ownSlots() == 1);
+    conn.markDisconnected();
+    CHECK(conn.ownSlots() == 0);
+}

@@ -25,6 +25,7 @@ inline constexpr std::size_t kMaxDeepLinkFieldLength = 256;
 
 enum class DeepLinkTarget : std::uint8_t {
     Home,
+    BindingDetail,
     Controllers,
     ControllerDetail,
     Connections,
@@ -274,6 +275,15 @@ inline std::optional<DishDeepLink> parseDishDeepLink(std::string_view raw) {
     }
     if (route == "scan" && segments.size() == 1U) { return simpleTarget(DeepLinkTarget::Scan); }
 
+    if ((route == "binding" || route == "bindings") && segments.size() == 2U) {
+        const auto decoded = detail::percentDecode(segments[1], /*plusAsSpace=*/false);
+        if (!decoded.has_value() || !detail::isSafeEntityId(*decoded)) { return std::nullopt; }
+        DishDeepLink link;
+        link.target = DeepLinkTarget::BindingDetail;
+        link.id = *decoded;
+        return link;
+    }
+
     if ((route == "controller" || route == "controllers") && segments.size() == 2U) {
         const auto decoded = detail::percentDecode(segments[1], /*plusAsSpace=*/false);
         if (!decoded.has_value() || !detail::isSafeEntityId(*decoded)) { return std::nullopt; }
@@ -343,6 +353,8 @@ inline std::string formatDishDeepLink(const DishDeepLink& link) {
     switch (link.target) {
     case DeepLinkTarget::Home:
         return "dish://home";
+    case DeepLinkTarget::BindingDetail:
+        return "dish://binding/" + detail::percentEncode(link.id);
     case DeepLinkTarget::Controllers:
         return "dish://controllers";
     case DeepLinkTarget::ControllerDetail:

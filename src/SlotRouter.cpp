@@ -18,6 +18,7 @@
 #include "core/reducer/SlotPathFields.h"
 #include "core/reducer/TouchpadRouting.h"
 #include "source/audio/SpeakerPlayoutEngine.h"
+#include "source/store/LightbarEnabledStore.h"
 #include "source/store/MotionEnabledStore.h"
 #include "source/store/RumbleEnabledStore.h"
 
@@ -249,6 +250,10 @@ SlotRouter::FeedbackRoute SlotRouter::liveRoute(const QString& slotId) const {
     const bool globalRumble =
         deps_.features == nullptr || deps_.features->rumbleForwardingEnabled();
     route.rumbleOn = globalRumble && deps_.rumbleEnabled->isEnabled(slotId);
+    const bool globalLightbar = deps_.features == nullptr || deps_.features->lightbarFollowGame();
+    const bool slotLightbar =
+        deps_.lightbarEnabled == nullptr || deps_.lightbarEnabled->isEnabled(slotId);
+    route.lightbarOn = globalLightbar && slotLightbar;
     route.counters = countersFor(slotId);
     route.ledger = ledgerFor(slotId);
     return route;
@@ -517,7 +522,7 @@ void SlotRouter::deliverMoonlightLightbarFromRx(const std::string& hostId, int c
     const RouteTable* table = table_.load(std::memory_order_acquire);
     if (table == nullptr) { return; }
     const FeedbackRoute* route = table->moonlightFeedbackFor(hostId, controllerNumber);
-    if (route == nullptr) { return; }
+    if (route == nullptr || !route->lightbarOn) { return; }
     routeLightbar(*route, r, g, b);
 }
 
@@ -557,11 +562,14 @@ void SlotRouter::installFeedbackHandlers(net::WifiConnection& conn, const QStrin
     });
     conn.setLightbarHandler(
         [this, participant, connectionId](const net::SatelliteClient::LightbarMessage& lm) {
-            // Gated by the light-bar setting: "Off" suppresses the colour entirely.
-            const auto color =
-                lightbarColorFromLightbarMessage(lm, deps_.features->lightbarFollowGame());
-            if (!color) { return; }
+            // Gated by both the global and per-controller light-bar settings: "Off" suppresses
+            // the colour entirely, lock-free via the published FeedbackRoute.
+            const bool globalLightbar =
+                deps_.features == nullptr || deps_.features->lightbarFollowGame();
             withFeedbackRoute(participant, connectionId, [&](const FeedbackRoute& route) {
+                const auto color =
+                    lightbarColorFromLightbarMessage(lm, globalLightbar, route.lightbarOn);
+                if (!color) { return; }
                 routeLightbar(route, color->r, color->g, color->b);
             });
         });

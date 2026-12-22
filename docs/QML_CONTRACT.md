@@ -64,6 +64,7 @@ It adds no behaviour of its own.
 | `onlineCount` | `int` | `stateChanged` | Connections whose link is `Connected`. |
 | `connectionCount` | `int` | `stateChanged` | Total remembered plus live connections. |
 | `slotCount` | `int` | `stateChanged` | Rows in `slotModel`, mirrored so a binding never pokes the model for a count. |
+| `unboundControllerCount` | `int` | `stateChanged` | Connected, bindable, unbound physical controllers. Home hides the shortcut at zero. |
 | `boundSlotCount` | `int` | `stateChanged` | Slots currently bound to a connection. |
 | `streamingSlotCount` | `int` | `stateChanged` | Slots bound **and** whose link is `Connected`. The same pure `composer::streamingSlotCount` rule the wake controller keys its hold on, so the header, the streaming pill and the quit confirm cannot disagree. |
 | `firstOnlineName` | `string` | `stateChanged` | Label of the first `Connected` connection; empty when none. |
@@ -258,6 +259,23 @@ Republished at the inspector's 33 ms poll while an inspection is armed (see
 
 ## `App` methods
 
+### Cards and details
+
+Home reads bindings, Controllers reads hardware, and Connections reads PCs.
+Only the binding editor holds a draft. A controller preference applies on
+change. A successful address edit returns the identity to use from then on.
+
+| Method | Returns or effect |
+|---|---|
+| `bindingCards()` | One row per binding keyed by `slotId`. Includes the destination identity, label, controller name and battery, emulation, slot number and capacity, rates and latency, `statusKey`, `fixToken` and `primaryToken`. Refresh on state and telemetry changes. |
+| `slotDetail(slotId)` | For a satellite, `boundLive` requires a connected PC and confirmation of the current controller. A refusal sets `canRetryBinding` so the editor can resubmit an unchanged draft. |
+| `controllerCards()` | Hardware rows keyed by `slotId`, with connection path, battery, hardware status, supported features and a binding summary. The summary links to the editor. |
+| `bindingContextMenuItems(fixToken)` | Ordered `{ id, group, destructive }` entries for the binding and its recovery action. |
+| `controllerContextMenuItems(connected, bound, bindable, registering, pathSupported, directDesired, claimInProgress)` | The same entry shape for hardware actions and navigation. |
+| `lightbarEnabledFor(slotId)`, `setLightbarEnabled(slotId, on)` | Read or immediately change the per-controller light bar preference, resolving the current slot after a path change. |
+| `pcTelemetry(pcId)` | Satellite diagnostics plus `kind`, `backendName`, `serverVersion`, `wireSent` and `wireRecv`. Moonlight returns `id`, `kind`, `live`, `phase`, `boundSlots`, `maxControllers` and `appVersion`. Unknown IDs return an empty map. |
+| `editConnectionAddress(pcId, address, udpPort = 0)` | Returns `{ ok, newId, errorToken }`. A successful move carries the bindings to the new address. |
+
 ### Slots and bindings
 
 | Method | Args | Effect |
@@ -406,7 +424,7 @@ vends a sentence; QML localizes.
 
 | Method | Returns |
 |---|---|
-| `hostBoundSlotCount(connectionId)` | Pads already bound to that host. |
+| `hostBoundSlotCount(connectionId)` | Registered local controllers on Satellite, or routed controllers on Moonlight. Satellite PC details, session entries and destination candidates use this value for `ownSlots`. Pending or refused bindings remain editable in `boundControllers`. If a failed type change leaves the original controller registered, it still occupies one slot. |
 | `hostSlotCapacityFor(connectionId)` | Per-host dynamic capacity (up to `16` on Satellite from `maxControllers`, `4` on Moonlight). Compose "\<n\> slots free" in QML, and **never assert a slot number before `applyBinding` allocates one**. |
 | `hostOtherSlotCount(connectionId)` | Slots held on that PC by other devices (`max(0, totalActive - popcount(activeBitmap))`), shown only as aggregate `"elsewhere"` counts. |
 | `displacedSlotName(connectionId)` | The pad a bind would push off a full host; `""` when there is room. |
@@ -450,6 +468,11 @@ draft and travels with this one call. It:
    (`BindingDraft.touchpadKeep`) leaves it alone, for a binding that carries
    neither the touchpad nor the mouse;
 4. emits `applyChanged()` on every move and `applyFinished(...)` exactly once.
+
+For Satellite, the Destination step waits for the controller reply for the
+current descriptor. An accepted controller must match the requested type,
+including Xbox (`0`). No free slots yields `hostFull`. Other refusals yield
+`bindRejected`, even if the PC kept the old controller running.
 
 `cancelApply()` is accepted only while `applyCancellable`. Aborting a claim
 drops back to Standard, which is safe. The REST round trip cannot be
@@ -535,11 +558,11 @@ Read by the Diagnostics page (Settings, then Diagnostics) and its input
 inspector. Every row is tokens and numbers, shaped in
 [`DiagnosticsMaps.h`](../src/qml/DiagnosticsMaps.h); the page localizes. The
 ack-fed numbers read `-1` until a session's first enriched heartbeat ack, and
-every ack answer reads `unknown` until then.
+the backend can already report a failure from a driver probe or slot apply.
 
 | Method | Returns / effect |
 |---|---|
-| `diagnosticsHosts()` | One card per remembered or live satellite, in Connections order: `{ id, label, ip, udpPort, chip, dotColor, live, offeredProtocol, settledProtocol, compat, appliedEpoch, hostEpoch, epoch, confirmedControllers, hostControllers, controllers, backend, activeControllers, missedAcks, rttSamples, rttCapacity, rttP50Ms, rttP99Ms, oneWayMs, mouseControl, hostMic, hostSpeaker, hostHaptics }`. `chip`, `dotColor` and `compat` are the Connections row's tokens. `epoch` compares the host's epoch with the one this client applied and `controllers` the host's active controller indices with the ones it confirmed, each `unknown` / `inStep` / `diverged`. `backend` is `unknown` / `available` / `unavailable`. The round trips are the session's 64-ping window; `oneWayMs` is half the median. Re-pull on `telemetryChanged`. |
+| `diagnosticsHosts()` | One card per remembered or live satellite, in Connections order: `{ id, label, ip, udpPort, chip, dotColor, live, offeredProtocol, settledProtocol, compat, appliedEpoch, hostEpoch, epoch, confirmedControllers, hostControllers, controllers, backend, activeControllers, missedAcks, rttSamples, rttCapacity, rttP50Ms, rttP99Ms, oneWayMs, mouseControl, hostMic, hostSpeaker, hostHaptics }`. `chip`, `dotColor` and `compat` are the Connections row's tokens. `epoch` compares the host's epoch with the one this client applied and `controllers` the host's active controller indices with the ones it confirmed, each `unknown` / `inStep` / `diverged`. `backend` is `unknown` / `available` / `idle` / `unavailable`. A closed bus with zero active controllers is idle unless a driver probe or slot apply reports a failure. The round trips are the session's 64-ping window; `oneWayMs` is half the median. Re-pull on `telemetryChanged`. |
 | `bindingDiagnostics(slotId)` | `{ bound: false }` for an unbound slot, `{}` for an unknown one, else `{ bound, hostKind, hostId, hostLabel, declared, controllerIndex, type, advertised, touchpadMode, confirmed, streaming, touchpadPick, capabilities, solvedType, typeName }`. `hostKind` is `satellite` or `moonlight`. The wire side (`declared` and the fields after it) is a satellite descriptor's: `advertised` is its caps as `capabilityForCandidate` feature tokens plus `hapticAudio` and `extendedButtons`, `touchpadMode` the declared mode (`off` / `ds4` / `mouse`), `confirmed` whether the host applied it, `streaming` `unknown` / `yes` / `no` off the host's bitmap; a Moonlight binding reports nothing back, so it reads undeclared. `capabilities` is `capabilityForCandidate` solved for the binding's own stored type (`solvedType`), path, toggles and touchpad pick (`touchpadPick`, `0` off / `1` pad / `2` mouse). `typeName` is a satellite type's catalog short name, which a type-layer reason names; a Moonlight type is named from `solvedType` by the Moonlight type table. |
 | `diagnosticsLog()` | The flight recorder, oldest first, at most 200 events for this run: `{ atMs, kind, subject, from, to, path, failure, host }`. `kind` is `linkAppeared` / `linkChanged` / `linkRemoved` / `padAttached` / `padDetached` / `padNeedsReplug` / `padRestoreStuck` / `padDirectFailed` / `padBound` / `padUnbound`; `subject` is the host's label or the pad's name. `from` and `to` are chip tokens (a link that appeared has only `to`), `path` is `usbStandard` / `usbDirect` / `bluetooth`, `failure` a `directFailure` token, `host` the label a pad was bound to or left. `atMs` is wall-clock milliseconds. |
 | `copyToClipboard(text)` | Put the text on the clipboard. |

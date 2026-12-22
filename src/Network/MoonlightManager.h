@@ -163,6 +163,17 @@ class MoonlightManager : public QObject {
     // Add a host the user typed by hand (discovery fallback). Supports host[:port].
     bool addManualHost(const QString& ip, const QString& name);
 
+    struct EditAddressResult {
+        bool ok = false;
+        QString newId;
+        QString errorToken;
+    };
+    // Updates the IP / HTTP port of a remembered Moonlight host, safely migrating
+    // its pinned server certificate and standing bindings without overwriting a
+    // conflicting pin or colliding with another remembered host.
+    EditAddressResult editHostAddress(const QString& id, const QString& rawAddress);
+    std::optional<models::MoonlightHost> rememberedHostInfo(const QString& id) const;
+
     struct CustomMoonlightResult {
         bool ok = false;
         bool needsPairing = false;

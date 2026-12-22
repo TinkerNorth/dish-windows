@@ -324,6 +324,22 @@ TEST_CASE("diagnostics bundle: before the first ack and the first round trip, nu
     CHECK(slot[QStringLiteral("appliedType")].isNull());
 }
 
+TEST_CASE("diagnostics bundle: BundleAck preserves raw wire backendAvailable=false when idle",
+          "[diagnostics][bundle]") {
+    BundleFixture fixture;
+    fixture.facts.hosts[0].capabilities = cachedCapabilities();
+    dish::composer::BundleSession session;
+    session.ack = dish::composer::BundleAck{false, 0, 7, 0x0000};
+    fixture.facts.hosts[0].session = session;
+    const QJsonObject host = fixture.parsed()[QStringLiteral("hosts")].toArray()[0].toObject();
+    const QJsonObject sess = host[QStringLiteral("session")].toObject();
+    const QJsonObject ack = sess[QStringLiteral("ack")].toObject();
+    CHECK_FALSE(ack[QStringLiteral("backendAvailable")].toBool());
+    CHECK(ack[QStringLiteral("activeControllers")].toInt() == 0);
+    CHECK(ack[QStringLiteral("epoch")].toInt() == 7);
+    CHECK(ack[QStringLiteral("activeBitmap")].toString() == QStringLiteral("0000"));
+}
+
 TEST_CASE("diagnostics bundle: a Satellite's own snapshot is embedded, scrubbed of its name",
           "[diagnostics][bundle]") {
     BundleFixture fixture;

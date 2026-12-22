@@ -11,6 +11,15 @@ disagree, the contract wins; `scripts/check-versions.ps1` fails a change that
 moves the protocol number here, in `CONTRIBUTING.md` or in the code without the
 others.
 
+## Reading the heartbeat
+
+`SatelliteClient` publishes a single snapshot of the enriched heartbeat.
+Byte zero reports the virtual controller bus. A closed bus with no active
+controllers is idle. With active controllers it signals a live failure.
+`WifiConnection` also tracks the driver probe and explicit controller
+apply failures. A successful apply can clear a previous failure. Diagnostics
+uses the combined verdict and preserves the raw heartbeat in reports.
+
 ## Where the contract lands
 
 The pure protocol layer lives under `src/core/` (no Qt networking, no sockets,

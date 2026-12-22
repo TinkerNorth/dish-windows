@@ -94,8 +94,8 @@ QString directFailureToken(const std::optional<reducer::DirectClaimFailure>& fai
 
 QString dotColorToken(const models::ControllerSlot& s) {
     if (!s.boundStatus.has_value()) { return QStringLiteral("muted"); }
-    return s.boundStatus->live == models::LinkState::Connected ? QStringLiteral("success")
-                                                               : QStringLiteral("warning");
+    return s.bindingStatus() == reducer::BindingStatus::Confirmed ? QStringLiteral("success")
+                                                                  : QStringLiteral("warning");
 }
 
 } // namespace
@@ -189,7 +189,7 @@ std::optional<QVariant> SlotListModel::identityFieldFor(const models::Controller
     case BoundLabelRole:
         return s.boundStatus.has_value() ? s.boundStatus->label : QString();
     case LiveRole:
-        return s.boundStatus.has_value() && s.boundStatus->live == models::LinkState::Connected;
+        return s.bindingStatus() == reducer::BindingStatus::Confirmed;
     case DotColorRole:
         return dotColorToken(s);
     case UsbDirectRole:

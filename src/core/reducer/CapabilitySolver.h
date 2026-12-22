@@ -96,7 +96,7 @@ struct CapabilityInputs {
     bool globalLightbarOn = true;
 
     // User gates drive Off, never Unavailable.
-    bool userMotionOn = true, userRumbleOn = true;
+    bool userMotionOn = true, userRumbleOn = true, userLightbarOn = true;
     bool userMicOn = false, userSpeakerOn = true;
     int userTouchpadMode = 0; // 0=off 1=pad 2=mouse
 };
@@ -247,7 +247,7 @@ inline bool userEnabled(const CapabilityInputs& in, CapFeature f) {
     case CapFeature::Mouse:
         return in.globalTouchpadOn && in.userTouchpadMode == 2;
     case CapFeature::Lightbar:
-        return in.globalLightbarOn;
+        return in.globalLightbarOn && in.userLightbarOn;
     case CapFeature::Mic:
     case CapFeature::MicLed:
         return in.userMicOn;
