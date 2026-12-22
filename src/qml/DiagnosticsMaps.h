@@ -61,9 +61,9 @@ struct HostSessionFacts {
     // backendUnavailable apply result); empty before a probe or on a legacy
     // Satellite that omits `backend.id`.
     std::optional<bool> capsBackendAvailable;
-    // Kept in the client's own units: small signed counts, -1 before the ack.
-    std::int8_t backendAvailable = -1;
-    std::int8_t activeControllers = -1;
+    // The reducer uses -1 before the first ack and the full byte range after it.
+    int backendAvailable = -1;
+    int activeControllers = -1;
     int missedAcks = 0;
     bool mouseControlGranted = false;
     reducer::HostAudioVerdict audio;

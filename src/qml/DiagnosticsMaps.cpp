@@ -346,8 +346,8 @@ HostSessionFacts hostSessionFactsOf(const net::WifiConnection& conn) {
     if (const auto ack = client->latestHeartbeatAck(); ack.has_value()) {
         facts.hostEpoch = static_cast<int>(ack->epoch);
         facts.hostBitmap = static_cast<int>(ack->activeBitmap);
-        facts.backendAvailable = ack->backendAvailable ? std::int8_t{1} : std::int8_t{0};
-        facts.activeControllers = static_cast<std::int8_t>(ack->totalActiveControllers);
+        facts.backendAvailable = ack->backendAvailable ? 1 : 0;
+        facts.activeControllers = static_cast<int>(ack->totalActiveControllers);
     }
     facts.missedAcks = client->missedAcks();
     facts.latency = client->latencySummary();
@@ -371,11 +371,10 @@ QVariantMap hostDiagnosticsRow(const HostSessionFacts& facts) {
         indexList(reducer::hostControllerIndices(facts.hostBitmap));
     row[QStringLiteral("controllers")] =
         agreementToken(reducer::bitmapAgreement(facts.hostBitmap, facts.confirmedBitmap));
-    const int ackBackend = facts.backendAvailable;
-    const int active = facts.activeControllers;
-    const auto verdict = reducer::hostBackendOf(facts.capsBackendAvailable, ackBackend, active);
+    const auto verdict = reducer::hostBackendOf(facts.capsBackendAvailable, facts.backendAvailable,
+                                                facts.activeControllers);
     row[QStringLiteral("backend")] = hostBackendToken(verdict);
-    row[QStringLiteral("activeControllers")] = static_cast<int>(facts.activeControllers);
+    row[QStringLiteral("activeControllers")] = facts.activeControllers;
     row[QStringLiteral("missedAcks")] = facts.missedAcks;
     row[QStringLiteral("rttSamples")] = facts.latency.samples;
     row[QStringLiteral("rttCapacity")] = reducer::kLatencyWindowCapacity;

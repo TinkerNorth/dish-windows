@@ -493,12 +493,14 @@ std::vector<WifiConnection::SlotReport> WifiConnection::slotReports() const {
 
 std::optional<std::uint8_t> WifiConnection::controllerResult(const QString& slotId) const {
     const auto it = slots_.find(slotId);
-    if (it == slots_.end() || !it->second.reply) { return std::nullopt; }
-    const auto& reply = *it->second.reply;
-    if (reply.ok() && reply.appliedType != it->second.controllerType) {
+    if (it == slots_.end()) { return std::nullopt; }
+    const auto& slot = it->second;
+    const auto& reply = slot.reply;
+    if (!reply.has_value()) { return std::nullopt; }
+    if (reply->ok() && reply->appliedType != slot.controllerType) {
         return proto::kApplyInvalidType;
     }
-    return reply.resultCode;
+    return reply->resultCode;
 }
 
 std::uint16_t WifiConnection::registeredBitmap() const {
