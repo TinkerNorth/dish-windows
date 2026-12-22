@@ -2281,3 +2281,55 @@ TEST_CASE("wifi manager: renewal authorization failures apply only to the reques
         CHECK(f.state() == SessionState::Live);
     }
 }
+
+TEST_CASE("wifi manager: retrying a refused controller resends its unchanged descriptor",
+          "[manager][binding]") {
+    ManagerFixture f;
+    openForRenewal(f);
+    deliverOne(f, "GET", kDriverProbe);
+    attachForRenewal(f, kNoBackend);
+    deliverOne(f, "PUT", kPadPath);
+    auto* const conn = f.manager->get(f.id);
+    REQUIRE_FALSE(conn->sendTarget());
+    REQUIRE_FALSE(conn->backendAvailable());
+
+    const QByteArray response = R"({"epoch":3,"controller":)" + kPlugged + "}";
+    f.rest->answer("PUT", kPadPath, CannedAnswer{200, response});
+    const QString slot = QStringLiteral("sdl:0");
+    conn->attachSlot(slot, dish::proto::kControllerTypeXbox, false, false, true);
+    REQUIRE(f.rest->count("PUT", kPadPath) == 2);
+    CHECK(conn->slotReports().at(0).applyResult.isEmpty());
+    CHECK_FALSE(conn->sendTarget());
+    f.releaseAndDeliver();
+    CHECK(conn->sendTarget().has_value());
+    CHECK(conn->backendAvailable());
+    conn->attachSlot(slot, dish::proto::kControllerTypeXbox, false, false, true);
+    CHECK(f.rest->count("PUT", kPadPath) == 2);
+}
+
+TEST_CASE("wifi manager: a type edit does not inherit confirmation from the old controller",
+          "[manager][binding]") {
+    ManagerFixture f;
+    openForRenewal(f);
+    deliverOne(f, "GET", kDriverProbe);
+    attachForRenewal(f, kPlugged);
+    deliverOne(f, "PUT", kPadPath);
+    auto* const conn = f.manager->get(f.id);
+    REQUIRE(conn->sendTarget().has_value());
+    const QByteArray refusal = R"({"epoch":3,"controller":{"ctrlIdx":0,)"
+                               R"("result":"replugFailed","appliedType":0}})";
+    f.rest->answer("PUT", kPadPath, CannedAnswer{200, refusal});
+    const QString slot = QStringLiteral("sdl:0");
+    conn->attachSlot(slot, dish::proto::kControllerTypeDualSense, false, false, true);
+    REQUIRE(f.rest->count("PUT", kPadPath) == 2);
+    CHECK(conn->slotReports().at(0).applyResult.isEmpty());
+    f.releaseAndDeliver();
+
+    const auto report = conn->slotReports().at(0);
+    CHECK(report.applyResult == QStringLiteral("replugFailed"));
+    CHECK(report.requestedType == dish::proto::kControllerTypeDualSense);
+    CHECK(report.appliedType == dish::proto::kControllerTypeXbox);
+    CHECK(conn->sendTarget().has_value());
+    conn->attachSlot(slot, dish::proto::kControllerTypeDualSense, false, false, true);
+    CHECK(f.rest->count("PUT", kPadPath) == 3);
+}
