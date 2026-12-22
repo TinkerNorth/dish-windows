@@ -684,6 +684,109 @@ Item {
                 }
 
                 Specimen {
+                    width: Tokens.cardWidth
+                    Eyebrow { text: qsTranslate("HomePage", "Bindings") }
+                    EmptyCard {
+                        width: Tokens.cardWidth
+                        cardHeight: Tokens.bindingCardHeight
+                        glyph: "link"
+                        title: qsTranslate("HomePage", "No active bindings")
+                        body: qsTranslate("HomePage", "Connect a controller to a PC to start playing.")
+                        actionLabel: qsTranslate("HomePage", "Add a binding")
+                    }
+                    Repeater {
+                        model: [
+                            { status: qsTranslate("HomePage", "Streaming"), mark: "streaming", tone: "on" },
+                            { status: qsTranslate("HomePage", "Checking…"), mark: "connecting", tone: "muted" },
+                            { status: qsTranslate("HomePage", "Waiting for PC"), mark: "muted", tone: "muted" },
+                            { status: qsTranslate("HomePage", "Waiting for controller"), mark: "muted", tone: "muted" },
+                            { status: qsTranslate("HomePage", "Needs pairing"), mark: "warning", tone: "warning",
+                              fix: qsTranslate("HomePage", "Pair") },
+                            { status: qsTranslate("HomePage", "Stopped responding"), mark: "error", tone: "error",
+                              fix: qsTranslate("HomePage", "Reconnect") },
+                            { status: qsTranslate("HomePage", "Couldn’t apply"), mark: "error", tone: "error",
+                              action: qsTranslate("HomePage", "Try again") },
+                            { status: qsTranslate("HomePage", "No free slot"), mark: "warning", tone: "warning",
+                              full: true, action: qsTranslate("HomePage", "Bind elsewhere") },
+                            { status: qsTranslate("HomePage", "Layout guessed"), mark: "warning", tone: "warning" },
+                            { status: qsTranslate("HomePage", "Can’t be read"), mark: "error", tone: "error",
+                              fix: qsTranslate("HomePage", "Allow") },
+                            { status: qsTranslate("HomePage", "%n features need Direct", "", 2), mark: "warning",
+                              tone: "warning", fix: qsTranslate("HomePage", "Switch") },
+                            { status: qsTranslate("HomePage", "Mouse control is off"), mark: "warning",
+                              tone: "warning", fix: qsTranslate("HomePage", "See why") },
+                            { status: qsTranslate("HomePage", "%n problems", "", 3), mark: "warning",
+                              tone: "warning", fix: qsTranslate("HomePage", "See all") }
+                        ]
+                        delegate: BindingCard {
+                            required property var modelData
+                            readonly property bool playing: statusMarkToken === "streaming"
+                            controllerName: "DualSense"
+                            destinationLabel: "ORION-PC"
+                            batteryLevel: playing ? 85 : 255
+                            statusLabel: modelData.status
+                            statusMarkToken: modelData.mark
+                            statusTone: modelData.tone
+                            fixLabel: modelData.fix || ""
+                            primaryActionLabel: modelData.action || ""
+                            emulateText: qsTranslate("HomePage", "Xbox")
+                            slotText: modelData.full ? qsTranslate("HomePage", "PC full · %1 of %2").arg(16).arg(16)
+                                    : playing ? qsTranslate("HomePage", "%1 of %2").arg(1).arg(16)
+                                              : qsTranslate("HomePage", "Waiting")
+                            slotTone: modelData.full ? "warning" : playing ? "on" : "muted"
+                            ratesText: playing ? qsTr("1000 Hz · ~3.4 ms") : qsTranslate("HomePage", "Paused")
+                            ratesMono: playing
+                            ratesTone: playing ? "on" : "muted"
+                        }
+                    }
+                }
+
+                Specimen {
+                    width: Tokens.cardWidth
+                    Eyebrow { text: qsTr("Controllers") }
+                    Repeater {
+                        model: [
+                            { status: qsTranslate("ControllersPage", "Connected"), mark: "ready", tone: "on",
+                              binding: qsTranslate("ControllersPage", "Streaming"), live: true },
+                            { status: qsTranslate("ControllersPage", "Connected"), mark: "ready", tone: "on" },
+                            { status: qsTranslate("ControllersPage", "Direct available"), mark: "ready",
+                              tone: "on", switchable: true },
+                            { status: qsTranslate("ControllersPage", "Needs Direct"), mark: "warning",
+                              tone: "warning", switchable: true, binding: qsTranslate("ControllersPage", "Waiting") },
+                            { status: qsTranslate("ControllersPage", "Layout guessed"), mark: "warning",
+                              tone: "warning", binding: qsTranslate("ControllersPage", "Checking…") },
+                            { status: qsTranslate("ControllersPage", "Can’t be read"), mark: "error",
+                              tone: "error", disabled: true },
+                            { status: qsTranslate("ControllersPage", "Not connected"), mark: "muted",
+                              tone: "muted", disabled: true }
+                        ]
+                        delegate: ControllerCard {
+                            required property var modelData
+                            name: "DualSense"
+                            connectionText: bindingLive ? qsTranslate("ControllersPage", "USB · Direct")
+                                                        : qsTranslate("ControllersPage", "USB · Standard")
+                            batteryLevel: bindingLive ? 85 : 255
+                            statusLabel: modelData.status
+                            statusMarkToken: modelData.mark
+                            statusTone: modelData.tone
+                            fixLabel: modelData.switchable ? qsTranslate("ControllersPage", "Switch") : ""
+                            supportItems: bindingLive ? [
+                                { key: "motion", name: qsTranslate("ControllersPage", "Motion"), glyph: "cap-motion" },
+                                { key: "touchpad", name: qsTranslate("ControllersPage", "Touchpad"), glyph: "cap-touchpad" },
+                                { key: "rumble", name: qsTranslate("ControllersPage", "Rumble"), glyph: "cap-rumble" }
+                            ] : []
+                            bindingPrefix: modelData.binding || qsTranslate("ControllersPage", "Not bound")
+                            bindingDestination: modelData.binding ? "ORION-PC" : ""
+                            bindingLive: Boolean(modelData.live)
+                            bindingTone: bindingLive ? "on" : "muted"
+                            actionLabel: modelData.binding ? qsTranslate("ControllersPage", "Open binding")
+                                       : modelData.disabled ? "" : qsTranslate("ControllersPage", "Bind")
+                            actionEmphasized: !modelData.binding && !modelData.disabled
+                        }
+                    }
+                }
+
+                Specimen {
                     width: gallery.bodyWidth
                     Eyebrow { text: qsTr("BindingStrip") }
                     BindingStrip {

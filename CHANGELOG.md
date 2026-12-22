@@ -23,7 +23,16 @@ share a version number.
 
 ## [Unreleased]
 
+### Fixed
+
+- A PC with a working driver no longer shows a missing-driver warning when the
+  last controller disconnects. Diagnostics shows the idle bus separately.
+
 ### Changed
+
+- Home shows bindings and their live rates. Open a binding to change where
+  it sends input, or use Controllers for hardware settings such as the light
+  bar. Connections now shows PC details and lets you edit a saved address.
 
 - **The README's table of apps says where Dish for iOS is.** Its first
   release is an unsigned IPA on GitHub and is not on the App Store yet; the

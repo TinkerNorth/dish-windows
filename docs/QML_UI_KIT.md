@@ -127,13 +127,15 @@ meaning anything.
 
 | Component | Base | Draws |
 |---|---|---|
-| `WireLine` | `Item` | The pad-to-host wire. `live` solid, idle dashed, `transmitting` dashes crawling toward the host during an apply. Home and `WizardBanner` both compose it. |
+| `WireLine` | `Item` | The pad-to-host wire. `live` solid, idle dashed, `transmitting` dashes crawling toward the host during an apply. `WizardBanner` composes it. |
+| `BindingCard` | `Face.ControlFace` | The controller and destination, binding status, emulated type, slot and rates. The action opens the binding editor or starts recovery. Width 340 and height 242 at the default scale. |
+| `ControllerCard` | `Face.ControlFace` | Hardware status, transport, supported features and binding summary. Bind or open the binding. Width 340 and height 218 at the default scale. |
 | `BindingStrip` | `Item` | The binding chip flow plus Edit. Overflows into a real focusable `+N` chip that opens a popup listing the remainder **with their reasons**, never a bare count. |
 | `StickPlot` | `Item` | One stick on its gate for the controller inspector: `stickX`, `stickY` as fractions from -1 to 1 with +y up, `reporting`, `accessibleName`. A pad that is not reporting draws no dot, because a centred one would read as a stick at rest. |
 | `CapabilityTable` | `Item` | The four-layer matrix. `rows` come from the caller, per C3. Check for available, cross for unavailable, em dash in `Theme.mutedStrong` for pending. Every layer chip shows its true state and the first failing one is heavier. |
 | `WizardBanner` | `Item` | The pad slot, wire and host slot, plus the stage markers and the stage-3 sub-step dots. `compact` for a short window. |
 | `StepList` | `Column` | The apply overlay's steps: done, active with a rotating ring, pending hollow, failed. |
-| `ApplyOverlay` | `ContentDialog` | `steps`, `cancellable`, `slowHint`, `cancelRequested()`. Two callers: the wizard's Review page and Configure binding. |
+| `ApplyOverlay` | `ContentDialog` | `steps`, `cancellable`, `slowHint`, `cancelRequested()`. Two callers: the wizard's Review page and Edit binding. |
 | `ContentDialog` | `Popup` | The dialog shell. See below. |
 | `ConfirmDialog` | `ContentDialog` | Plus `bodyText` and `bulletLines`. **Reject has default focus.** The discard confirm, Forget host, Forget controller, and the keep-awake quit confirm. |
 | `BlockerDialog` | `ContentDialog` | The two **terminal** blockers only: `ConnectionLost` and `ControllerUnplugged`. An unsteady link is an inline `ErrorBanner`, not a modal. |
@@ -213,7 +215,7 @@ The tree:
 | Kind | Files |
 |---|---|
 | Destinations | `pages/HomePage.qml` · `ControllersPage.qml` · `ConnectionsPage.qml` · `DonatePage.qml` · `SettingsPage.qml` |
-| Pushed details | `pages/ConfigureBindingPage.qml` · `ControlsRemapPage.qml` · `DeadzoneSettingsPage.qml` · `DiagnosticsPage.qml` · `InputInspectorPage.qml` · `LicensesPage.qml` |
+| Pushed details | `pages/EditBindingPage.qml` · `ControllerPage.qml` · `PcDetailPage.qml` · `ControlsRemapPage.qml` · `DeadzoneSettingsPage.qml` · `DiagnosticsPage.qml` · `InputInspectorPage.qml` · `LicensesPage.qml` |
 | Shared dialog | `pages/PairingDialog.qml` |
 | Setup wizard | `wizard/SetupWizardPage.qml` plus `WizardInputPage` · `WizardDestinationPage` · `WizardTypePage` · `WizardFeelPage` · `WizardReviewPage` |
 | Binding draft | `shared/BindingDraft.qml`, the one draft type; both binding editors instantiate it |
