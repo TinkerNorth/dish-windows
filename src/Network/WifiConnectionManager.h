@@ -261,6 +261,19 @@ class WifiConnectionManager : public QObject {
     };
     std::optional<Credentials> credentialsFor(const QString& id) const;
 
+    // A remembered connection can reconnect on the same QObject, and an
+    // in-place renewal can reuse both its client and its server-assigned id.
+    struct SessionRequest {
+        explicit SessionRequest(WifiConnection* conn)
+            : id(conn->id()), connection(conn), session(conn->sessionRevision()),
+              bindings(conn->slotRevision()) {}
+        QString id;
+        QPointer<WifiConnection> connection;
+        std::uint64_t session;
+        std::uint64_t bindings;
+    };
+    WifiConnection* sessionTarget(const SessionRequest& request) const;
+
     // One PUT /api/connections carrying identity, the key proof and the FULL
     // topology, which is what drives the session live.
     void openSession(WifiConnection* conn, const models::DiscoveredServer& server,
@@ -279,9 +292,8 @@ class WifiConnectionManager : public QObject {
     // The connect PUT's reply, in steps: a refusal settles itself, a grant this end cannot carry is
     // handed back, and a usable one starts the session and then converges the slot changes that
     // raced the round trip. `sent` is what the PUT was sent with.
-    void onSessionReply(const QString& id, const QPointer<WifiConnection>& sentOn,
-                        const models::DiscoveredServer& server, ConnectIntent intent, int offered,
-                        const Credentials& sent,
+    void onSessionReply(const SessionRequest& request, const models::DiscoveredServer& server,
+                        ConnectIntent intent, int offered, const Credentials& sent,
                         const std::vector<reducer::DesiredSlot>& sentDescriptors,
                         const models::SessionResponse& resp, bool pinMismatch);
     // The attempt a PUT answers already ended here, by a user's Disconnect or a sleep. A session
@@ -296,9 +308,13 @@ class WifiConnectionManager : public QObject {
     void startSession(WifiConnection* conn, const models::DiscoveredServer& server,
                       const std::shared_ptr<SatelliteClient>& client, const QString& connectionId,
                       const models::SessionResponse& resp, const SessionMaterial& material);
-    void convergeLateSlots(WifiConnection* conn, const std::vector<reducer::DesiredSlot>& sent);
+    void applySessionControllers(WifiConnection* conn, const SessionRequest& request,
+                                 const std::vector<reducer::DesiredSlot>& sent,
+                                 const QList<models::ControllerApplyDto>& results);
     // GET-then-maybe-rePUT, fired when the enriched ack drifts.
     void reconcile(WifiConnection* conn, const models::DiscoveredServer& server);
+    void onReconcileReply(const SessionRequest& request, const models::DiscoveredServer& server,
+                          const models::SessionViewDto& view);
     // Re-PUT for a fresh token/salt/key on the SAME socket, so there is no state
     // blip visible to the UI.
     void rekey(WifiConnection* conn, const models::DiscoveredServer& server);
@@ -316,11 +332,11 @@ class WifiConnectionManager : public QObject {
 
     // The rekey PUT's reply, in three steps: is this still the session that asked, does the reply
     // carry material, and adopt it.
-    void onRekeyReply(const QString& id, const std::shared_ptr<SatelliteClient>& client,
+    void onRekeyReply(const SessionRequest& request,
+                      const std::vector<reducer::DesiredSlot>& sentDescriptors,
                       const std::array<std::uint8_t, 32>& pairingKey,
                       const models::SessionResponse& resp, bool pinMismatch);
-    void adoptRekey(WifiConnection* c, const QString& id,
-                    const std::shared_ptr<SatelliteClient>& client,
+    void adoptRekey(WifiConnection* c, const std::shared_ptr<SatelliteClient>& client,
                     const models::SessionResponse& resp, const SessionMaterial& material);
     // Reads GET /api/server/capabilities for the host's controller-audio
     // verdict and folds it into the connection (reducer/HostAudioVerdict.h).
@@ -331,8 +347,12 @@ class WifiConnectionManager : public QObject {
     // streams with the verdict stuck at the conservative default until the user
     // happens to open that screen.
     void probeHostAudio(const QString& id, const models::DiscoveredServer& server);
+    void onCapabilitiesReply(const SessionRequest& request, const models::CapabilitiesDto& caps);
     void syncSlot(const QString& id, const QString& slotId);
+    void onSlotReply(const SessionRequest& request, int ctrlIdx,
+                     const models::ControllerPutResponse& resp);
     void deleteSlot(const QString& id, int ctrlIdx);
+    void onDeleteReply(const SessionRequest& request, const models::ControllerPutResponse& resp);
     void handleServerClose(WifiConnection* conn, const models::DiscoveredServer& server,
                            std::uint8_t reason);
     // Never runs for UserInitiated; a user tap resets the curve.

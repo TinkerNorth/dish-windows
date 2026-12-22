@@ -49,6 +49,7 @@ void WifiConnection::updateServer(const models::DiscoveredServer& s) {
 
 void WifiConnection::markConnecting() {
     if (state_ == SessionState::Live) { return; }
+    ++sessionRevision_;
     serverBusy_ = false;
     applyBackendUnavailable_ = false;
     ackBackendAvailable_ = -1;
@@ -56,6 +57,18 @@ void WifiConnection::markConnecting() {
     lastCloseReason_.reset();
     state_ = SessionState::Linking;
     emit changed();
+}
+
+void WifiConnection::adoptRenewal(int epoch) {
+    ++sessionRevision_;
+    lastAppliedEpoch_ = epoch;
+    // setConnectionParams cleared the client's old heartbeat. Retire the
+    // corresponding poll cache before publishing the new apply results.
+    ackBackendAvailable_ = -1;
+    ackActiveControllers_ = -1;
+    otherSlots_ = 0;
+    pointerRefused_ = false;
+    emit telemetryChanged();
 }
 
 void WifiConnection::setMouseControlGrant(bool granted, const QString& reason) {
@@ -322,6 +335,7 @@ void WifiConnection::attachSlot(const QString& slotId, int controllerType, bool 
     auto it = slots_.find(slotId);
     if (it == slots_.end()) {
         SlotBinding b;
+        b.revision = ++slotRevision_;
         b.controllerIndex = lowestFreeIndex();
         b.controllerType = controllerType;
         b.hasLightbar = hasLightbar;
@@ -358,6 +372,7 @@ void WifiConnection::attachSlot(const QString& slotId, int controllerType, bool 
         it->second.hasHapticAudio = hasHapticAudio;
         it->second.hasExtendedButtons = hasExtendedButtons;
         it->second.touchpadMode = touchpadMode;
+        if (changed) { it->second.revision = ++slotRevision_; }
         if (changed && state_ == SessionState::Live) { emit slotChanged(slotId); }
     }
     emit changed();
@@ -373,6 +388,7 @@ void WifiConnection::detachSlot(const QString& slotId) {
     if (it == slots_.end()) { return; }
     const SlotBinding removed = it->second;
     slots_.erase(it);
+    ++slotRevision_;
     if (boundSlotId_.has_value() && *boundSlotId_ == slotId) { boundSlotId_.reset(); }
     // The session itself lives on; a zero-controller session is valid.
     if (state_ == SessionState::Live && removed.registered) {
@@ -399,6 +415,13 @@ QString WifiConnection::slotIdForIndex(int ctrlIdx) const {
         if (b.controllerIndex == ctrlIdx) { return slotId; }
     }
     return {};
+}
+
+bool WifiConnection::slotUnchangedSince(int ctrlIdx, std::uint64_t revision) const {
+    for (const auto& [slotId, binding] : slots_) {
+        if (binding.controllerIndex == ctrlIdx) { return binding.revision <= revision; }
+    }
+    return false;
 }
 
 bool WifiConnection::wantsMouseControl() const {

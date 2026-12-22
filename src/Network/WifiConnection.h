@@ -93,6 +93,10 @@ class WifiConnection : public QObject {
     // What the heartbeat-ack epoch is compared against. -1 until the first PUT.
     int lastAppliedEpoch() const { return lastAppliedEpoch_; }
     void adoptEpoch(int epoch) { lastAppliedEpoch_ = epoch; }
+    // Local request identity. The server's epoch and connection id can both stay
+    // the same across a renewal, and renewal also reuses the UDP client.
+    std::uint64_t sessionRevision() const { return sessionRevision_; }
+    void adoptRenewal(int epoch);
     // The server computes this grant only at session PUT, never per controller.
     bool mouseControlGranted() const { return mouseControlGranted_; }
     QString mouseControlReason() const { return mouseControlReason_; }
@@ -143,6 +147,7 @@ class WifiConnection : public QObject {
     // `registered` means the satellite confirmed the virtual pad exists. Every
     // stream is gated on it.
     struct SlotBinding {
+        std::uint64_t revision = 0;
         int controllerIndex = 0;
         int controllerType = proto::kControllerTypeXbox;
         std::uint8_t touchpadMode = proto::kTouchpadModeOff;
@@ -243,6 +248,8 @@ class WifiConnection : public QObject {
     // The controllers[] for a session PUT.
     QList<models::ControllerDescriptor> desiredDescriptors() const;
     QString slotIdForIndex(int ctrlIdx) const;
+    std::uint64_t slotRevision() const { return slotRevision_; }
+    bool slotUnchangedSince(int ctrlIdx, std::uint64_t revision) const;
     // Drives hostFeatures on the session PUT.
     bool wantsMouseControl() const;
 
@@ -320,6 +327,8 @@ class WifiConnection : public QObject {
     std::optional<QString> connectionId_;
     std::optional<QString> boundSlotId_;
     int lastAppliedEpoch_ = -1;
+    std::uint64_t sessionRevision_ = 0;
+    std::uint64_t slotRevision_ = 0;
     bool mouseControlGranted_ = false;
     QString mouseControlReason_;
     int maxControllers_ = reducer::kDefaultSatelliteMaxControllers;

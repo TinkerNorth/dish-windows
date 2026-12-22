@@ -2229,6 +2229,34 @@ TEST_CASE("wifi manager: only the renewed session's capabilities probe sets driv
     CHECK(conn->capsBackendAvailable() == true);
 }
 
+TEST_CASE("wifi manager: replacing a pad at the same index cannot inherit a driver refusal",
+          "[manager][rekey][backend]") {
+    ManagerFixture f;
+    openForRenewal(f);
+    deliverOne(f, "GET", kDriverProbe);
+    auto* const conn = f.manager->get(f.id);
+    const bool duringRenewal = GENERATE(false, true);
+    attachForRenewal(f, kNoBackend);
+    if (duringRenewal) { requestRenewal(f, renewalWith(kNoBackend)); }
+
+    conn->detachSlot(QStringLiteral("sdl:0"));
+    const QByteArray response = R"({"epoch":4,"controller":)" + kPlugged + "}";
+    f.rest->answer("PUT", kPadPath, CannedAnswer{200, response});
+    conn->attachSlot(QStringLiteral("sdl:1"), dish::proto::kControllerTypeXbox, false, false, true);
+    REQUIRE(conn->slotIdForIndex(0) == QStringLiteral("sdl:1"));
+    deliverOne(f, "PUT", duringRenewal ? kSessionsPath : kPadPath);
+    CHECK(conn->backendAvailable());
+    CHECK(conn->registeredBitmap() == 0);
+
+    // The pre-renewal PUT cannot confirm this pad under the new grant.
+    const int expectedPuts = duringRenewal ? 3 : 2;
+    CHECK(f.rest->count("PUT", kPadPath) == expectedPuts);
+    f.releaseAndDeliver();
+    CHECK(conn->backendAvailable());
+    CHECK(conn->registeredBitmap() == 1);
+    CHECK(conn->lastAppliedEpoch() == 4);
+}
+
 TEST_CASE("wifi manager: renewal authorization failures apply only to the requesting session",
           "[manager][rekey][auth]") {
     ManagerFixture f;
