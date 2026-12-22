@@ -128,7 +128,7 @@ meaning anything.
 | Component | Base | Draws |
 |---|---|---|
 | `WireLine` | `Item` | The pad-to-host wire. `live` solid, idle dashed, `transmitting` dashes crawling toward the host during an apply. `WizardBanner` composes it. |
-| `BindingCard` | `Face.ControlFace` | The 340 × 266 box at default scale shows a route, battery, status and four rows. Pair the slot with Emulate as, then show To PC, From PC and Rates. Edit binding and the card surface open the same editor. Recovery commands live in the context menu. |
+| `BindingCard` | `Face.ControlFace` | The 340 × 266 box at default scale shows a route, battery, status and four rows. Pair the slot with Emulate as, then show To PC, From PC and Rates. Give the values their full width. When the detailed rate caption cannot fit, use Rates and keep the full labels and readings in the tooltip and spoken description. Edit binding and the card surface open the same editor. Recovery commands live in the context menu. |
 | `BindingDirection` | `RowLayout` | One line of active feature glyphs. Overflow replaces whole glyphs with an ellipsis. The tooltip and accessible description include every localized feature. |
 | `SessionDisclosure` | `DishButton` | A labelled chevron with expanded state and a spoken summary. The shell owns compact mode and the session controls. |
 | `ControllerCard` | `Face.ControlFace` | Hardware status, transport, supported features and binding summary. Bind or open the binding. Width 340 and height 218 at the default scale. |

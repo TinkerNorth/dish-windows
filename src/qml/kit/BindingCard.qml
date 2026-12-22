@@ -307,16 +307,32 @@ Face.ControlFace {
 
             RowLayout {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 Layout.preferredHeight: card.factRowHeight
                 spacing: Tokens.s6
 
-                Text {
+                TextMetrics {
+                    id: rateLabelMetrics
+                    font: rateTitle.font
                     text: card.rateLabel
+                }
+                Text {
+                    id: rateTitle
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: Layout.preferredWidth
+                    Layout.minimumWidth: 0
+                    text: rateTitle.width >= rateLabelMetrics.advanceWidth
+                          ? card.rateLabel : qsTr("Rates")
                     font.pixelSize: Tokens.textDetail
                     color: Theme.muted
                     elide: Text.ElideRight
-                    Layout.preferredWidth: Math.max(card.labelColumnWidth, implicitWidth)
+                    Layout.preferredWidth: Math.max(card.labelColumnWidth, Math.ceil(rateLabelMetrics.advanceWidth))
                     Layout.alignment: Qt.AlignVCenter
+                    HoverHandler { id: rateHover }
+                    DishToolTip {
+                        visible: rateHover.hovered && rateTitle.text !== card.rateLabel
+                        text: card.rateLabel + " " + card.ratesText
+                    }
                 }
 
                 Text {
@@ -327,9 +343,8 @@ Face.ControlFace {
                     color: Theme.contrastThemeActive ? Theme.onSurface
                          : card.ratesTone === "muted" ? Theme.muted
                          : Theme.onSurface
-                    elide: Text.ElideRight
                     Layout.fillWidth: true
-                    Layout.minimumWidth: 0
+                    Layout.minimumWidth: implicitWidth
                     Layout.alignment: Qt.AlignVCenter
                 }
             }
