@@ -25,6 +25,9 @@ share a version number.
 
 ### Fixed
 
+- Home and Controllers wait for the PC to accept the requested controller
+  before showing it as streaming. You can retry a refused binding without
+  editing it. Switching destinations releases the previous virtual pad.
 - A PC with a working driver no longer shows a missing-driver warning when the
   last controller disconnects. Diagnostics shows the idle bus separately.
 

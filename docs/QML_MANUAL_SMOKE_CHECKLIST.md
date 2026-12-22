@@ -88,6 +88,12 @@ satellite, and a Moonlight host for the Session items.
 
 - [ ] Change a destination in Edit binding. Leaving asks about unsaved changes.
       Discard keeps the old destination and Apply updates Home.
+- [ ] Move a pad from Moonlight to Satellite, then to a second PC. Only the
+      selected destination should receive input after each change.
+- [ ] Have a connected PC refuse a controller or a switch to Xbox. Verify
+      the editor stays open and Home and Controllers show no streaming
+      status for the refused binding. Free a slot or restore the driver,
+      then apply the same draft again. Confirm streaming starts on acceptance.
 - [ ] Change the light bar setting on one controller. It applies immediately
       and another controller keeps its own preference.
 - [ ] Open a PC with a working driver and no active pads. Check for Idle in

@@ -9,6 +9,7 @@
 #pragma once
 
 #include "core/model/Protocol.h"
+#include "core/reducer/ApplyBindingMachine.h"
 #include "core/reducer/DirectClaimFailure.h"
 #include "core/reducer/PathChoice.h"
 #include "core/reducer/RestOutcome.h"
@@ -464,6 +465,11 @@ struct ControllerSlot {
     QString padIdentity;
     std::optional<QString> boundConnectionId;
     std::optional<ConnectionSummary> boundStatus;
+    std::optional<std::uint8_t> controllerResult;
+    reducer::BindingStatus bindingStatus() const {
+        const bool connected = boundStatus.has_value() && boundStatus->live == LinkState::Connected;
+        return reducer::bindingStatus(connected, controllerResult);
+    }
     // The resolved type's localized short name for the "· as <type>" suffix.
     // Empty when unbound or the catalog offers no name, and the row then omits
     // the suffix rather than guessing.

@@ -277,6 +277,8 @@ QString applyFailureToken(reducer::ApplyFailure f) {
         return QStringLiteral("hostUnreachable");
     case reducer::ApplyFailure::BindRejected:
         return QStringLiteral("bindRejected");
+    case reducer::ApplyFailure::HostFull:
+        return QStringLiteral("hostFull");
     case reducer::ApplyFailure::Cancelled:
         return QStringLiteral("cancelled");
     }
@@ -578,17 +580,6 @@ AppViewModel::AppViewModel(dish::AppModel* model, QObject* parent)
                          emit pairingFailed(connectionId, reason);
                      });
 
-    // The satellite refusing a controller descriptor is the authoritative
-    // negative edge for the apply sequencer's Destination step.
-    QObject::connect(model_->wifi(), &net::WifiConnectionManager::slotRegistrationFailed, this,
-                     [this](const QString& slotId) {
-                         if (apply_.phase != reducer::ApplyPhase::Binding ||
-                             slotId != applySlotId_) {
-                             return;
-                         }
-                         dispatchApply(reducer::apply_event::BindRejected{/*unreachable=*/false});
-                     });
-
     // Only System follows the OS scheme; an explicit Light/Dark pick ignores it.
     if (auto* hints = QGuiApplication::styleHints()) {
         QObject::connect(hints, &QStyleHints::colorSchemeChanged, this, [this](Qt::ColorScheme) {
@@ -701,18 +692,6 @@ QString AppViewModel::summaryTextFor(const ConnectionTally& tally) const {
     return tr("%1 of %n online", "", tally.total).arg(tally.live);
 }
 
-// The same pure composer::streamingSlotCount the wake controller keys the display on, fed from
-// this slice's bindings against its links.
-int AppViewModel::streamingSlotCountFor(const MainUiState& st) {
-    QHash<QString, QString> bindings;
-    for (const auto& s : st.slotList) {
-        if (s.boundConnectionId.has_value()) { bindings.insert(s.id, *s.boundConnectionId); }
-    }
-    QHash<QString, models::LinkState> links;
-    for (const auto& c : st.connections) { links.insert(c.id, c.live); }
-    return composer::streamingSlotCount(bindings, links);
-}
-
 namespace {
 
 // Over the slots that can carry a binding: a receiver's card is never the pad to set up.
@@ -746,7 +725,7 @@ void AppViewModel::publishSlotCounts(const MainUiState& st) {
     }
     boundSlotCount_ = bound;
     unboundControllerCount_ = unboundReady;
-    streamingSlotCount_ = streamingSlotCountFor(st);
+    streamingSlotCount_ = composer::streamingSlotCount(st.slotList);
 }
 
 void AppViewModel::publishPairingTarget(const MainUiState& st) {
@@ -2588,17 +2567,17 @@ QVariantList AppViewModel::bindingCards() const {
                 emulateName =
                     catalogTypeName(model_->pickableTypesForConnection(boundId), resolvedType);
             }
-            const bool satConnected =
-                (satRow != nullptr && satRow->live == reducer::UiLinkState::Connected) ||
-                (slot.boundStatus.has_value() &&
-                 slot.boundStatus->live == models::LinkState::Connected);
+            const auto registration = slot.bindingStatus();
             const bool satUnstable =
                 satRow != nullptr && satRow->live == reducer::UiLinkState::Unstable;
             const bool satStale = satRow != nullptr && satRow->live == reducer::UiLinkState::Stale;
             const bool satBackendDown = satRow != nullptr && !satRow->backendAvailable;
-            slotFull = satRow != nullptr && satRow->serverBusy;
-            const bool checking = slot.registering || claimInProgress;
-            live = satConnected && !checking && !satBackendDown && !slotFull;
+            slotFull = registration == reducer::BindingStatus::Full ||
+                       (satRow != nullptr && satRow->serverBusy);
+            const bool checking = slot.registering || claimInProgress ||
+                                  registration == reducer::BindingStatus::Pending;
+            live = registration == reducer::BindingStatus::Confirmed && !checking &&
+                   !satBackendDown && !slotFull;
 
             const int boundType = model_->currentTypeFor(slot.id);
             directProblemCount = live ? countDirectProblemsForSlot(
@@ -2612,7 +2591,8 @@ QVariantList AppViewModel::bindingCards() const {
 
             if (slot.directFailure.has_value()) {
                 statusKey = QStringLiteral("cantRead");
-            } else if (satBackendDown) {
+            } else if (registration == reducer::BindingStatus::Refused ||
+                       (satBackendDown && !checking)) {
                 statusKey = QStringLiteral("failed");
                 primaryToken = QStringLiteral("tryAgain");
             } else if (satStale) {
@@ -2732,11 +2712,11 @@ QVariantList AppViewModel::controllerCards() const {
                     satRow != nullptr
                         ? QString::fromStdString(satRow->label)
                         : (slot.boundStatus.has_value() ? slot.boundStatus->label : boundId);
-                const bool satLive =
-                    (satRow != nullptr && satRow->live == reducer::UiLinkState::Connected) ||
-                    (slot.boundStatus.has_value() &&
-                     slot.boundStatus->live == models::LinkState::Connected);
-                if (slot.registering || claimInProgress) {
+                const auto registration = slot.bindingStatus();
+                const bool satLive = registration == reducer::BindingStatus::Confirmed &&
+                                     (satRow == nullptr || satRow->backendAvailable);
+                if (slot.registering || claimInProgress ||
+                    registration == reducer::BindingStatus::Pending) {
                     bindingStateToken = QStringLiteral("checking");
                 } else if (satLive) {
                     bindingStateToken = QStringLiteral("streaming");
@@ -3040,7 +3020,7 @@ QVariantMap AppViewModel::slotDetail(const QString& slotId) const {
         live = moonlightSessionState(moonHost, slot->id) == QLatin1String("live");
     } else if (slot->boundStatus.has_value()) {
         boundLabel = slot->boundStatus->label;
-        live = slot->boundStatus->live == models::LinkState::Connected;
+        live = slot->bindingStatus() == reducer::BindingStatus::Confirmed;
     }
     const auto hw = model_->slotHardware(slot->id);
     m[QStringLiteral("slotId")] = slot->id;
@@ -3065,6 +3045,10 @@ QVariantMap AppViewModel::slotDetail(const QString& slotId) const {
                : (!boundId.isEmpty() ? QStringLiteral("satellite") : QString());
     m[QStringLiteral("boundLabel")] = boundLabel;
     m[QStringLiteral("boundLive")] = live;
+    const auto registration = slot->bindingStatus();
+    m[QStringLiteral("canRetryBinding")] =
+        !isMoon && (registration == reducer::BindingStatus::Full ||
+                    registration == reducer::BindingStatus::Refused);
     m[QStringLiteral("emulateName")] = slot->emulateName;
     m[QStringLiteral("batteryLevel")] = slot->capabilities.batteryLevel;
     m[QStringLiteral("batteryStatus")] = slot->capabilities.batteryStatus;
@@ -3612,6 +3596,7 @@ void AppViewModel::applyBinding(const QString& slotId, const QString& connection
 
     applyRollback_ = ApplyRollback{};
     applyRollback_.priorSlotId = resolved;
+    applyRollback_.priorMoonlight = model_->moonlight()->binding(resolved);
     const auto priorBindings = model_->hub()->bindings();
     applyRollback_.priorBoundConnectionId = priorBindings.value(resolved);
     if (!connectionId.isEmpty()) {
@@ -3658,7 +3643,7 @@ void AppViewModel::beginApplyBind() {
     // would re-attach the slot once per setting. The type goes straight into the
     // store because AppModel::setSlotControllerType needs an existing binding
     // and would bind a second time.
-    if (applyType_ > 0) {
+    if (applyType_ >= 0) {
         model_->typeStore()->setType(applyConnectionId_.toStdString(), applySlotId_.toStdString(),
                                      applyType_);
     }
@@ -3669,6 +3654,14 @@ void AppViewModel::beginApplyBind() {
     setRumbleEnabled(applySlotId_, applyRumbleOn_);
     setMicEnabled(applySlotId_, applyMicOn_);
     setSpeakerEnabled(applySlotId_, applySpeakerOn_);
+    // Forget first: a route change can re-enter the standing-binding reconciler.
+    auto* const moon = model_->moonlight();
+    moon->forgetBinding(applySlotId_);
+    moon->unbindSlot(applySlotId_);
+    if (applySlotId_ != applyRollback_.priorSlotId) {
+        moon->forgetBinding(applyRollback_.priorSlotId);
+        moon->unbindSlot(applyRollback_.priorSlotId);
+    }
     bindSlot(applySlotId_, applyConnectionId_);
     applyBindTimer_->start();
 }
@@ -3731,6 +3724,9 @@ void AppViewModel::rollbackHalfAppliedBinding(const ApplyRollback& rollback,
         restoreSwitches(restoreTarget);
         if (!rollback.priorBoundConnectionId.isEmpty() && slotById(restoreTarget) != nullptr) {
             model_->hub()->bind(restoreTarget, rollback.priorBoundConnectionId);
+        } else if (rollback.priorMoonlight.has_value()) {
+            model_->moonlight()->rememberBinding(*rollback.priorMoonlight);
+            reattachMoonlightBindings();
         }
         if (!rollback.displacedSlotId.isEmpty() && rollback.displacedSlotId != restoreTarget &&
             !attemptedConnId.isEmpty()) {
@@ -3842,10 +3838,8 @@ void AppViewModel::onApplyTick() {
         return;
     }
 
-    // The hub binds locally and the satellite answers asynchronously, so the
-    // outcome must never be read on the tick that ENTERED this step: the local
-    // bind is synchronous and a same-tick read reports success before the
-    // satellite has had a chance to refuse.
+    // Local binding is synchronous. Only a reply for the current descriptor
+    // settles this step, even when the previous pad still has a working route.
     if (slot == nullptr || apply_.elapsedMsOnStep <= 0) { return; }
     const bool stillBound =
         slot->boundConnectionId.has_value() && *slot->boundConnectionId == applyConnectionId_;
@@ -3853,9 +3847,8 @@ void AppViewModel::onApplyTick() {
         dispatchApply(reducer::apply_event::BindRejected{/*unreachable=*/false});
         return;
     }
-    if (slot->boundStatus.has_value() && slot->boundStatus->live == models::LinkState::Connected) {
-        dispatchApply(reducer::apply_event::BindAccepted{});
-    }
+    const auto reply = reducer::controllerReply(slot->bindingStatus());
+    if (reply.has_value()) { dispatchApply(*reply); }
 }
 
 // ── Licenses ────────────────────────────────────────────────────────────────

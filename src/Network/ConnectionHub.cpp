@@ -135,6 +135,10 @@ std::optional<models::ConnectionSummary> ConnectionHub::summary(const QString& i
 
 void ConnectionHub::bind(const QString& slotId, const QString& connectionId) {
     QHash<QString, QString> current = bindings_;
+    const QString previous = current.value(slotId);
+    if (!previous.isEmpty() && previous != connectionId) {
+        if (auto* const old = wifi_->get(previous)) { old->detachSlot(slotId); }
+    }
     QString priorSlot;
     for (auto it = current.begin(); it != current.end(); ++it) {
         if (it.value() == connectionId && it.key() != slotId) {

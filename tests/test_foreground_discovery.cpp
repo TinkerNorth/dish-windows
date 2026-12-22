@@ -493,3 +493,18 @@ TEST_CASE("D-84/D-88 flows, Fluent buttons, shell readiness, and Connections IA"
     CHECK(kitPage.find("next.wrapMode") == std::string::npos);
     CHECK(kitPage.find("const wm = \"wrapMode\";") != std::string::npos);
 }
+
+TEST_CASE("binding editor retries refused controllers and keeps Xbox type zero",
+          "[qml][binding][d88]") {
+    const fs::path root = repoRoot();
+    const auto editor = readText(root / "src/qml/pages/EditBindingPage.qml");
+    CHECK(editor.find("page.detail.canRetryBinding") != std::string::npos);
+    const auto vm = readText(root / "src/qml/AppViewModel.cpp");
+    const auto begin = vm.find("void AppViewModel::beginApplyBind()");
+    const auto end = vm.find("void AppViewModel::rollbackHalfAppliedBinding", begin);
+    REQUIRE(begin < end);
+    const auto bind = vm.substr(begin, end - begin);
+    CHECK(bind.find("applyType_ > 0") == std::string::npos);
+    CHECK(bind.find("forgetBinding(applySlotId_)") < bind.find("bindSlot(applySlotId_,"));
+    CHECK(bind.find("unbindSlot(applySlotId_)") < bind.find("bindSlot(applySlotId_,"));
+}

@@ -1253,6 +1253,9 @@ void AppModel::crossReferenceBindings(QList<models::ControllerSlot>& next) {
         if (!cid.isEmpty()) {
             s.boundConnectionId = cid;
             s.boundStatus = hub_->summary(cid);
+            if (const auto* const conn = wifi_->get(cid)) {
+                s.controllerResult = conn->controllerResult(s.id);
+            }
             // Server-localized catalog text; left empty, and the suffix
             // omitted, when no catalog row matches.
             const int type = resolveControllerType(s.id);
@@ -1282,15 +1285,11 @@ void AppModel::republishRouting() {
     router_->republish(slotIds);
 }
 
-void AppModel::republishStreamingCount(const QHash<QString, QString>& bindings) {
+void AppModel::republishStreamingCount() {
     // The composer's distinct-until-changed plus the inhibitor's idempotent
     // acquire/release keep a noisy hub feed that doesn't move the count from
     // ever touching the OS power portal.
-    QHash<QString, models::LinkState> connectionStates;
-    for (const auto& summary : state_.connections) {
-        connectionStates.insert(summary.id, summary.live);
-    }
-    const int nextStreaming = composer::streamingSlotCount(bindings, connectionStates);
+    const int nextStreaming = composer::streamingSlotCount(state_.slotList);
     // A session opening is activity: the pad the user is about to pick up has
     // not reported yet, so the idle window must not already be running down.
     if (nextStreaming > streamingSlotCount_.value()) {
@@ -1342,7 +1341,7 @@ void AppModel::rebuild() {
     }
 
     republishRouting();
-    republishStreamingCount(hub_->bindings());
+    republishStreamingCount();
     reconcileHighRateSession();
     republishTrayContext();
     republishTaskbar();

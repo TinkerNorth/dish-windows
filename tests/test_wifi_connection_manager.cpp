@@ -6,6 +6,7 @@
 // no socket (FakeWifiEffects.h). Every REST call it makes is seen, and nothing
 // leaves the process.
 
+#include "Network/ConnectionHub.h"
 #include "Network/ConnectionStore.h"
 #include "Network/HTTPClient.h"
 #include "Network/WifiConnection.h"
@@ -2332,4 +2333,26 @@ TEST_CASE("wifi manager: a type edit does not inherit confirmation from the old 
     CHECK(conn->sendTarget().has_value());
     conn->attachSlot(slot, dish::proto::kControllerTypeDualSense, false, false, true);
     CHECK(f.rest->count("PUT", kPadPath) == 3);
+}
+
+TEST_CASE("binding a controller to another PC releases its old virtual pad", "[manager][binding]") {
+    ManagerFixture f;
+    openForRenewal(f);
+    deliverOne(f, "GET", kDriverProbe);
+    dish::net::ConnectionHub hub(f.manager.get(), f.store.get());
+    const QString slot = QStringLiteral("sdl:0");
+    const QByteArray response = R"({"epoch":2,"controller":)" + kPlugged + "}";
+    f.rest->answer("PUT", kPadPath, CannedAnswer{200, response});
+    hub.bind(slot, f.id);
+    deliverOne(f, "PUT", kPadPath);
+    const auto* const first = f.manager->get(f.id);
+    REQUIRE(first->sendTarget().has_value());
+    f.manager->connectTo(f.other, ConnectIntent::UserInitiated);
+    deliverOne(f, "PUT", kSessionsPath);
+    hub.bind(slot, f.other.id());
+    CHECK_FALSE(first->descriptorFor(slot).has_value());
+    CHECK_FALSE(first->sendTarget().has_value());
+    CHECK(f.rest->count("DELETE", kPadPath) == 1);
+    f.releaseAndDeliver();
+    CHECK(f.manager->get(f.other.id())->sendTarget().has_value());
 }

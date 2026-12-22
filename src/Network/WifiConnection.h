@@ -173,10 +173,8 @@ class WifiConnection : public QObject {
         // Protocol 4: the pad sources the extended-buttons word.
         bool hasExtendedButtons = false;
         bool registered = false;
-        // What the host's last apply said for this slot's index: the type it materialised and its
-        // result word. Empty before any apply named the index.
-        std::optional<int> appliedType;
-        QString applyResult;
+        // The old route can still be registered while a new descriptor waits for its reply.
+        std::optional<models::ControllerApplyDto> reply;
     };
 
     // One slot of the session as the support report reads it: what this client asked for and
@@ -190,6 +188,7 @@ class WifiConnection : public QObject {
         std::uint8_t touchpadMode = proto::kTouchpadModeOff;
     };
     std::vector<SlotReport> slotReports() const;
+    std::optional<std::uint8_t> controllerResult(const QString& slotId) const;
 
     // What GET /api/server/capabilities last answered for this host, kept past the session so the
     // support report can describe a host that has no diagnostics route of its own. Empty before

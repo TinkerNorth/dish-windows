@@ -17,12 +17,26 @@
 
 #pragma once
 
+#include "core/model/Protocol.h"
+
 #include <cstdint>
 #include <optional>
 #include <type_traits>
 #include <variant>
 
 namespace dish::reducer {
+
+// The PC can be connected before it has tried the controller. A failed
+// replug leaves the old pad running, but refuses the requested change.
+enum class BindingStatus : std::uint8_t { Offline, Pending, Confirmed, Full, Refused };
+
+inline BindingStatus bindingStatus(const bool connected, const std::optional<std::uint8_t> result) {
+    if (!connected) { return BindingStatus::Offline; }
+    if (!result.has_value()) { return BindingStatus::Pending; }
+    if (*result == proto::kApplyOk) { return BindingStatus::Confirmed; }
+    if (*result == proto::kApplyNoSlots) { return BindingStatus::Full; }
+    return BindingStatus::Refused;
+}
 
 enum class ApplyStep : std::uint8_t { Connection, Destination };
 enum class ApplyStepState : std::uint8_t { Pending, Active, Done, Failed, Skipped };
@@ -31,6 +45,7 @@ enum class ApplyFailure : std::uint8_t {
     SlotGone,
     PathClaimTimeout,
     HostUnreachable,
+    HostFull,
     BindRejected,
     Cancelled
 };
@@ -59,6 +74,7 @@ struct PathTimedOut {}; // 20 s
 struct BindAccepted {};
 struct BindRejected {
     bool unreachable = false;
+    bool hostFull = false;
 };
 struct BindTimedOut {}; // 8 s
 struct SlotVanished {};
@@ -72,6 +88,21 @@ using ApplyEvent =
     std::variant<apply_event::Start, apply_event::PathSettled, apply_event::PathTimedOut,
                  apply_event::BindAccepted, apply_event::BindRejected, apply_event::BindTimedOut,
                  apply_event::SlotVanished, apply_event::Cancel, apply_event::Tick>;
+
+inline std::optional<ApplyEvent> controllerReply(const BindingStatus status) {
+    switch (status) {
+    case BindingStatus::Offline:
+    case BindingStatus::Pending:
+        return std::nullopt;
+    case BindingStatus::Confirmed:
+        return apply_event::BindAccepted{};
+    case BindingStatus::Full:
+        return apply_event::BindRejected{.hostFull = true};
+    case BindingStatus::Refused:
+        return apply_event::BindRejected{};
+    }
+    return std::nullopt;
+}
 
 // True while the run is still moving (and therefore still cancel-/tick-able).
 inline bool applyInFlight(const ApplyState& s) {
@@ -193,6 +224,7 @@ inline ApplyState reduceApply(const ApplyState& s, const ApplyEvent& e) {
             } else if constexpr (std::is_same_v<E, apply_event::BindAccepted>) {
                 return onBindAccepted(s);
             } else if constexpr (std::is_same_v<E, apply_event::BindRejected>) {
+                if (ev.hostFull) { return onBindFailed(s, ApplyFailure::HostFull); }
                 return onBindFailed(s, ev.unreachable ? ApplyFailure::HostUnreachable
                                                       : ApplyFailure::BindRejected);
             } else if constexpr (std::is_same_v<E, apply_event::BindTimedOut>) {

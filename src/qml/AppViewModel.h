@@ -9,6 +9,7 @@
 #pragma once
 
 #include "Models/Models.h"
+#include "Network/MoonlightHost.h"
 #include "architecture/Observable.h"
 #include "composer/WakeStateComposer.h"
 #include "core/reducer/ApplyBindingMachine.h"
@@ -938,7 +939,6 @@ class AppViewModel : public QObject {
     static ConnectionTally tallyConnections(const QList<models::ConnectionSummary>& conns);
     QString statusTextFor(const ConnectionTally& tally) const;
     QString summaryTextFor(const ConnectionTally& tally) const;
-    static int streamingSlotCountFor(const dish::MainUiState& st);
     void publishSlotCounts(const dish::MainUiState& st);
     void publishPairingTarget(const dish::MainUiState& st);
     void onConnectionsChanged();
@@ -1032,6 +1032,7 @@ class AppViewModel : public QObject {
     struct ApplyRollback {
         QString priorSlotId;
         QString priorBoundConnectionId;
+        std::optional<models::MoonlightBinding> priorMoonlight;
         QString displacedSlotId;
         std::optional<int> priorTypeOnInitialSlot;
         std::optional<int> priorTypeOnLiveSlot;

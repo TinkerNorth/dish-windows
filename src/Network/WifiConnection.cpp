@@ -176,7 +176,10 @@ void WifiConnection::teardownClient() {
     resetHostControllerAudio();
     // A dropped session leaves no virtual pads applied, so streams must gate off
     // until the next PUT re-applies them.
-    for (auto& [slotId, b] : slots_) { b.registered = false; }
+    for (auto& [slotId, b] : slots_) {
+        b.registered = false;
+        b.reply.reset();
+    }
 }
 
 void WifiConnection::markConnected(const std::shared_ptr<SatelliteClient>& client,
@@ -372,8 +375,14 @@ void WifiConnection::attachSlot(const QString& slotId, int controllerType, bool 
         it->second.hasHapticAudio = hasHapticAudio;
         it->second.hasExtendedButtons = hasExtendedButtons;
         it->second.touchpadMode = touchpadMode;
-        if (changed) { it->second.revision = ++slotRevision_; }
-        if (changed && state_ == SessionState::Live) { emit slotChanged(slotId); }
+        const auto& reply = it->second.reply;
+        const bool refused =
+            reply.has_value() && (!reply->ok() || reply->appliedType != controllerType);
+        if (changed || refused) {
+            it->second.revision = ++slotRevision_;
+            it->second.reply.reset();
+            if (state_ == SessionState::Live) { emit slotChanged(slotId); }
+        }
     }
     emit changed();
 }
@@ -461,8 +470,7 @@ void WifiConnection::applyResults(const QList<models::ControllerApplyDto>& resul
         // rather than killing a working pad over a type the driver could not
         // switch to.
         b.registered = r.slotIsLive();
-        b.appliedType = r.appliedType;
-        b.applyResult = r.result;
+        b.reply = r;
         if (!r.ok()) { failures.append(r); }
     }
     emit changed();
@@ -475,10 +483,22 @@ std::vector<WifiConnection::SlotReport> WifiConnection::slotReports() const {
     std::vector<SlotReport> reports;
     reports.reserve(slots_.size());
     for (const auto& [slotId, b] : slots_) {
-        reports.push_back(SlotReport{slotId, b.controllerIndex, b.controllerType, b.appliedType,
-                                     b.applyResult, b.touchpadMode});
+        const auto appliedType = b.reply ? std::optional<int>(b.reply->appliedType) : std::nullopt;
+        const QString result = b.reply ? b.reply->result : QString();
+        reports.push_back(SlotReport{slotId, b.controllerIndex, b.controllerType, appliedType,
+                                     result, b.touchpadMode});
     }
     return reports;
+}
+
+std::optional<std::uint8_t> WifiConnection::controllerResult(const QString& slotId) const {
+    const auto it = slots_.find(slotId);
+    if (it == slots_.end() || !it->second.reply) { return std::nullopt; }
+    const auto& reply = *it->second.reply;
+    if (reply.ok() && reply.appliedType != it->second.controllerType) {
+        return proto::kApplyInvalidType;
+    }
+    return reply.resultCode;
 }
 
 std::uint16_t WifiConnection::registeredBitmap() const {

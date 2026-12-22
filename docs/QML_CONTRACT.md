@@ -268,6 +268,7 @@ change. A successful address edit returns the identity to use from then on.
 | Method | Returns or effect |
 |---|---|
 | `bindingCards()` | One row per binding keyed by `slotId`. Includes the destination identity, label, controller name and battery, emulation, slot number and capacity, rates and latency, `statusKey`, `fixToken` and `primaryToken`. Refresh on state and telemetry changes. |
+| `slotDetail(slotId)` | For a satellite, `boundLive` requires a connected PC and confirmation of the current controller. A refusal sets `canRetryBinding` so the editor can resubmit an unchanged draft. |
 | `controllerCards()` | Hardware rows keyed by `slotId`, with connection path, battery, hardware status, supported features and a binding summary. The summary links to the editor. |
 | `bindingContextMenuItems(fixToken)` | Ordered `{ id, group, destructive }` entries for the binding and its recovery action. |
 | `controllerContextMenuItems(connected, bound, bindable, registering, pathSupported, directDesired, claimInProgress)` | The same entry shape for hardware actions and navigation. |
@@ -467,6 +468,11 @@ draft and travels with this one call. It:
    (`BindingDraft.touchpadKeep`) leaves it alone, for a binding that carries
    neither the touchpad nor the mouse;
 4. emits `applyChanged()` on every move and `applyFinished(...)` exactly once.
+
+For Satellite, the Destination step waits for the controller reply for the
+current descriptor. An accepted controller must match the requested type,
+including Xbox (`0`). No free slots yields `hostFull`. Other refusals yield
+`bindRejected`, even if the PC kept the old controller running.
 
 `cancelApply()` is accepted only while `applyCancellable`. Aborting a claim
 drops back to Standard, which is safe. The REST round trip cannot be

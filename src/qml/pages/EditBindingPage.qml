@@ -125,7 +125,8 @@ Kit.Page {
                                          || (page.draftHostKind === "moonlight" && page.draftType !== -1))
                                      && !page.selectedMoonlightFull
                                      && !App.applyInFlight
-                                     && (!page.isBound || page.dirty)
+                                     && (!page.isBound || page.dirty || Boolean(page.detail.canRetryBinding)
+                                         || page.applyErrorTitle.length > 0)
 
     readonly property string headerTitle: page.isBound ? qsTr("Edit binding") : qsTr("New binding")
     readonly property string headerSub: page.isGone
