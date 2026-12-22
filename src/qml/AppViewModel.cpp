@@ -3,6 +3,8 @@
 
 #include "qml/AppViewModel.h"
 
+#include "qml/HomeCards.h"
+
 #include "AppModel.h"
 #include "FeatureSettings.h"
 #include "Input/GamepadInputProcessor.h"
@@ -769,6 +771,7 @@ void AppViewModel::onSlotRatesChanged() {
     // 1 Hz live-rate patch only: updates SlotListModel roles in-place with zero
     // coarse stateChanged() or deadzonesChanged() fan-out.
     slotModel_.setState(model_->state().slotList);
+    emit slotRatesChanged();
 }
 
 void AppViewModel::emitDeadzonesIfChanged() {
@@ -2442,6 +2445,16 @@ int AppViewModel::countDirectProblemsForSlot(const models::ControllerSlot& slot,
     return count;
 }
 
+QVariantMap AppViewModel::bindingRates(const QString& slotId) const {
+    const auto* slot = slotById(slotId);
+    if (slot == nullptr) { return {}; }
+    const auto input = ui::gamepadRateChip(slot->liveRates, slot->usbDirect);
+    const auto motion = ui::motionRateChip(slot->liveRates);
+    return {{QStringLiteral("gamepadHz"), input.hz},
+            {QStringLiteral("gamepadHzLive"), input.kind == ui::RateChipKind::Live},
+            {QStringLiteral("motionHz"), slot->capabilities.hasMotion ? motion.hz : 0}};
+}
+
 QVariantList AppViewModel::bindingCards() const {
     QVariantList out;
     const auto satRows = model_->connections()->connections().value();
@@ -2623,11 +2636,7 @@ QVariantList AppViewModel::bindingCards() const {
             }
         }
 
-        const auto rateChip = ui::gamepadRateChip(slot.liveRates, slot.usbDirect);
-        const int hz = rateChip.kind != ui::RateChipKind::Hidden ? rateChip.hz : 0;
-        const bool hzLive = rateChip.kind == ui::RateChipKind::Live;
-
-        QVariantMap row;
+        QVariantMap row = bindingRates(slot.id);
         row[QStringLiteral("slotId")] = slot.id;
         row[QStringLiteral("name")] = slot.name;
         row[QStringLiteral("boundConnectionId")] = boundId;
@@ -2642,8 +2651,6 @@ QVariantList AppViewModel::bindingCards() const {
         row[QStringLiteral("maxSlots")] = maxSlots;
         row[QStringLiteral("slotFull")] = slotFull;
         row[QStringLiteral("live")] = live;
-        row[QStringLiteral("gamepadHz")] = hz;
-        row[QStringLiteral("gamepadHzLive")] = hzLive;
         row[QStringLiteral("latencyText")] = latencyText;
         row[QStringLiteral("statusKey")] = statusKey;
         row[QStringLiteral("fixToken")] = fixToken;
@@ -3118,13 +3125,17 @@ QVariantMap AppViewModel::sessionHeaderSummary() const {
         } else if (state == QLatin1String("connecting")) {
             ++connectingCount;
             liveEntries.append(pc);
-        } else if (state == QLatin1String("stale") || busy) {
+        } else if ((state == QLatin1String("stale") || busy ||
+                    pc.value(QStringLiteral("moonlightSessionState")) ==
+                        QStringLiteral("dropped")) &&
+                   !pc.value(QStringLiteral("boundControllers")).toList().isEmpty()) {
+            liveEntries.append(pc);
             ++errorCount;
         }
     }
 
     QString stateToken = QStringLiteral("idle");
-    if (errorCount > 0 && liveCount == 0) {
+    if (errorCount > 0) {
         stateToken = QStringLiteral("error");
     } else if (liveCount > 0 && warningCount > 0) {
         stateToken = QStringLiteral("warning");
@@ -3150,7 +3161,7 @@ QVariantMap AppViewModel::sessionHeaderSummary() const {
     out[QStringLiteral("hasWarning")] = warningCount > 0;
     out[QStringLiteral("hasError")] = errorCount > 0;
     out[QStringLiteral("keepAwakeReach")] = keepAwakeReach_;
-    out[QStringLiteral("entries")] = liveEntries.isEmpty() ? pcs : liveEntries;
+    out[QStringLiteral("entries")] = liveEntries;
     return out;
 }
 
@@ -3415,6 +3426,77 @@ void AppViewModel::setTouchpadMode(const QString& connectionId, const QString& m
     const auto pick = touchpadPickForChoice(mode);
     if (!pick.has_value()) { return; } // unrecognised mode, forward-compat no-op
     model_->touchpadModeStore()->setMode(connectionId.toStdString(), *pick);
+}
+
+QVariantMap AppViewModel::bindingFeatures(const QString& slotId) const {
+    const auto* slot = slotById(slotId);
+    if (slot == nullptr) { return {}; }
+    const QString moon = model_->moonlight()->boundHostFor(slotId);
+    const bool isMoon = !moon.isEmpty();
+    const QString hostId = isMoon ? moon : slot->boundConnectionId.value_or(QString());
+    if (hostId.isEmpty()) { return {}; }
+    const QString kind = isMoon ? QStringLiteral("moonlight") : QStringLiteral("satellite");
+    const int type = isMoon ? moonlightBindingType(slotId) : model_->currentTypeFor(slotId);
+    const QString path = slot->usbDirect ? QStringLiteral("direct") : QStringLiteral("standard");
+    const int touchpad = touchpadRoutingFor(slotId) == QLatin1String("pad") ? 1 : 0;
+    const bool micLive = slot->micArmed && !slot->micMuted;
+    const auto rows = canonicalCapabilityForCandidate(
+        slotId, type, kind, hostId, path, motionEnabledFor(slotId), rumbleEnabledFor(slotId),
+        touchpad, micEnabledFor(slotId), speakerEnabledFor(slotId));
+    return activeDirections(rows, micLive);
+}
+
+QVariantList AppViewModel::savedConnectionCards(const bool availableOnly) const {
+    QList<ConnectionCard> cards;
+    const auto names = connectionModel_.roleNames();
+    for (int i = 0; i < connectionModel_.count(); ++i) {
+        const auto index = connectionModel_.index(i);
+        QVariantMap row;
+        for (auto role = names.cbegin(); role != names.cend(); ++role) {
+            row.insert(QString::fromLatin1(role.value()), connectionModel_.data(index, role.key()));
+        }
+        const auto link = row.value(QStringLiteral("linkState")).toString();
+        if (link == QLatin1String("found")) { continue; }
+        const auto id = row.value(QStringLiteral("connectionId")).toString();
+        row[QStringLiteral("pcKey")] = QStringLiteral("satellite:") + id;
+        row[QStringLiteral("kind")] = QStringLiteral("satellite");
+        const bool live = row.value(QStringLiteral("liveLink")).toBool();
+        const bool ready = link == QLatin1String("ready");
+        const int active = row.value(QStringLiteral("ownSlots")).toInt();
+        const int other = row.value(QStringLiteral("otherSlots")).toInt();
+        const int capacity = row.value(QStringLiteral("maxControllers")).toInt();
+        const bool busy = row.value(QStringLiteral("serverBusy")).toBool();
+        cards.append({row, live, ready, active, other, capacity, busy});
+    }
+    const auto bindings = model_->moonlight()->activeBindings();
+    for (const auto& host : model_->moonlight()->hostRows()) {
+        if (!host.paired) { continue; }
+        const auto state = moonlightSessionState(host.id, QString());
+        const bool live = isMoonlightRowLive(state, host);
+        const bool ready = host.discovered && state != QLatin1String("dropped");
+        const bool busy = state == QLatin1String("busyOther") || state == QLatin1String("hostFull");
+        const auto hostId = host.id.toStdString();
+        const auto active =
+            std::count_if(bindings.begin(), bindings.end(),
+                          [&hostId](const auto& binding) { return binding.hostId == hostId; });
+        QVariantMap row;
+        row[QStringLiteral("connectionId")] = host.id;
+        row[QStringLiteral("pcKey")] = QStringLiteral("moonlight:") + host.id;
+        row[QStringLiteral("kind")] = QStringLiteral("moonlight");
+        row[QStringLiteral("label")] = host.name.isEmpty() ? host.ip : host.name;
+        row[QStringLiteral("ip")] = host.ip;
+        row[QStringLiteral("liveLink")] = live;
+        row[QStringLiteral("linkState")] = normalizedMoonlightLinkState(live, host);
+        row[QStringLiteral("moonlightSessionState")] = state;
+        row[QStringLiteral("ownSlots")] = model_->moonlight()->boundSlotCount(host.id);
+        row[QStringLiteral("otherSlots")] = 0;
+        row[QStringLiteral("maxControllers")] = reducer::kMoonlightMaxControllers;
+        row[QStringLiteral("mouseControlStatus")] = QStringLiteral("notSupported");
+        row[QStringLiteral("serverBusy")] = busy;
+        cards.append({row, live, ready, static_cast<int>(active), 0,
+                      reducer::kMoonlightMaxControllers, busy});
+    }
+    return connectionCards(std::move(cards), availableOnly);
 }
 
 QString AppViewModel::touchpadRoutingFor(const QString& slotId) const {

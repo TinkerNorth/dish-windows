@@ -36,9 +36,12 @@ share a version number.
 
 ### Changed
 
-- Home shows bindings and their live rates. Open a binding to change where
-  it sends input, or use Controllers for hardware settings such as the light
-  bar. Connections now shows PC details and lets you edit a saved address.
+- Home keeps paused bindings visible and shows unbound controllers and
+  saved PCs with space for another binding. Each binding shows what travels
+  in both directions, the slot, input and motion rates, and latency. Open
+  a binding to edit it. Collapse session controls to save header space.
+- Controller settings, including the light bar, take effect immediately.
+  Connections shows each PC's active slots, live statistics and saved address.
 
 - **The README's table of apps says where Dish for iOS is.** Its first
   release is an unsigned IPA on GitHub and is not on the App Store yet; the

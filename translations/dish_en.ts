@@ -151,17 +151,6 @@
         <translation>Edit binding</translation>
     </message>
     <message>
-        <source>Ready · %1</source>
-        <translation>Ready · %1</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n PCs ready</source>
-        <translation>
-            <numerusform>%n PC ready</numerusform>
-            <numerusform>%n PCs ready</numerusform>
-        </translation>
-    </message>
-    <message>
         <source>Add a controller</source>
         <translation>Add a controller</translation>
     </message>
@@ -227,8 +216,16 @@
         <translation>%1 to %2, %3</translation>
     </message>
     <message>
-        <source>Emulate as %1. Slot %2. Rates %3.</source>
-        <translation>Emulate as %1. Slot %2. Rates %3.</translation>
+        <source>Emulate as %1. Slot %2.</source>
+        <translation>Emulate as %1. Slot %2.</translation>
+    </message>
+    <message>
+        <source>To PC</source>
+        <translation>To PC</translation>
+    </message>
+    <message>
+        <source>From PC</source>
+        <translation>From PC</translation>
     </message>
     <message>
         <source>→ %1</source>
@@ -239,12 +236,15 @@
         <translation>Emulate as</translation>
     </message>
     <message>
-        <source>Slot</source>
-        <translation>Slot</translation>
-    </message>
-    <message>
         <source>Rates</source>
         <translation>Rates</translation>
+    </message>
+</context>
+<context>
+    <name>BindingDirection</name>
+    <message>
+        <source>No feedback</source>
+        <translation>No feedback</translation>
     </message>
 </context>
 <context>
@@ -2948,6 +2948,18 @@
         <translation>Undo</translation>
     </message>
     <message>
+        <source>Motion</source>
+        <translation>Motion</translation>
+    </message>
+    <message>
+        <source>Available controllers</source>
+        <translation>Available controllers</translation>
+    </message>
+    <message>
+        <source>Available connections</source>
+        <translation>Available connections</translation>
+    </message>
+    <message>
         <source>Unbind %1 while streaming?</source>
         <translation>Unbind %1 while streaming?</translation>
     </message>
@@ -2973,6 +2985,10 @@
     <message>
         <source>Couldn’t apply</source>
         <translation>Couldn’t apply</translation>
+    </message>
+    <message>
+        <source>Active bindings</source>
+        <translation>Active bindings</translation>
     </message>
     <message>
         <source>Stopped responding</source>
@@ -3003,6 +3019,10 @@
             <numerusform>%n problem</numerusform>
             <numerusform>%n problems</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>Input / Motion</source>
+        <translation>Input / Motion</translation>
     </message>
     <message>
         <source>Checking…</source>
@@ -3077,10 +3097,6 @@
         <translation>Paused</translation>
     </message>
     <message>
-        <source>%1 · %2</source>
-        <translation>%1 · %2</translation>
-    </message>
-    <message>
         <source>Live</source>
         <translation>Live</translation>
     </message>
@@ -3091,17 +3107,6 @@
     <message>
         <source>Edit binding</source>
         <translation>Edit binding</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n controller ready to bind</source>
-        <translation>
-            <numerusform>%n controller ready to bind</numerusform>
-            <numerusform>%n controllers ready to bind</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>Bindings</source>
-        <translation>Bindings</translation>
     </message>
     <message>
         <source>+ Add a binding</source>
@@ -4939,6 +4944,17 @@
     <message>
         <source>Preview file</source>
         <translation>Preview file</translation>
+    </message>
+</context>
+<context>
+    <name>SessionDisclosure</name>
+    <message>
+        <source>Expand session controls</source>
+        <translation>Expand session controls</translation>
+    </message>
+    <message>
+        <source>Collapse session controls</source>
+        <translation>Collapse session controls</translation>
     </message>
 </context>
 <context>

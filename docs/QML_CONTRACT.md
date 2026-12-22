@@ -64,7 +64,7 @@ It adds no behaviour of its own.
 | `onlineCount` | `int` | `stateChanged` | Connections whose link is `Connected`. |
 | `connectionCount` | `int` | `stateChanged` | Total remembered plus live connections. |
 | `slotCount` | `int` | `stateChanged` | Rows in `slotModel`, mirrored so a binding never pokes the model for a count. |
-| `unboundControllerCount` | `int` | `stateChanged` | Connected, bindable, unbound physical controllers. Home hides the shortcut at zero. |
+| `unboundControllerCount` | `int` | `stateChanged` | Connected, bindable, unbound physical controllers. Home hides Available controllers at zero. |
 | `boundSlotCount` | `int` | `stateChanged` | Slots currently bound to a connection. |
 | `streamingSlotCount` | `int` | `stateChanged` | Slots bound **and** whose link is `Connected`. The same pure `composer::streamingSlotCount` rule the wake controller keys its hold on, so the header, the streaming pill and the quit confirm cannot disagree. |
 | `firstOnlineName` | `string` | `stateChanged` | Label of the first `Connected` connection; empty when none. |
@@ -217,6 +217,7 @@ Republished at the inspector's 33 ms poll while an inspection is armed (see
 | Signal | Args | Meaning |
 |---|---|---|
 | `stateChanged` | | Header, slot, connection or pairing state moved. |
+| `slotRatesChanged` | | Only the measured rates changed. Update the retained binding rows. |
 | `telemetryChanged` | | Telemetry numbers moved (about 1 Hz). |
 | `errorMessage` | `string message` | Transient one-shot failure. The shell's toast host listens; pages do not need to. |
 | `discoveredChanged` | | The FOUND list moved: a scan landed, or the connection-row id set changed so the one-spot exclusion has to be re-read. |
@@ -259,6 +260,25 @@ Republished at the inspector's 33 ms poll while an inspection is armed (see
 
 ## `App` methods
 
+### Home and session controls
+
+`savedConnectionCards(availableOnly)` returns saved Satellite and paired
+Moonlight rows keyed by `pcKey` (transport and connection ID). Pass false to
+keep inventory order. Home passes true to omit full live PCs and order the
+rest by confirmed local binding count, then ready and disconnected PCs.
+Move retained rows in place. `connectionModel.nonLatencyChanged` updates the
+inventory. `connectionModel.latencyChanged` only patches a Satellite's
+`latencyText` via `latencyTextFor(connectionId)`.
+
+For a live binding, `bindingFeatures(slotId)` returns `toPc` and `fromPc`
+feature keys using the current route and binding settings. The mic requires
+an armed, unmuted input. A waiting card keeps the reason and hides live values.
+
+`bindingRates(slotId)` returns `gamepadHz`, `gamepadHzLive` and `motionHz`
+for the one-second rate patch. `sessionHeaderSummary()` supplies only live,
+connecting or recovering destinations. The shell hides both modes when its
+entries are empty.
+
 ### Cards and details
 
 Home reads bindings, Controllers reads hardware, and Connections reads PCs.
@@ -267,7 +287,7 @@ change. A successful address edit returns the identity to use from then on.
 
 | Method | Returns or effect |
 |---|---|
-| `bindingCards()` | One row per binding keyed by `slotId`. Includes the destination identity, label, controller name and battery, emulation, slot number and capacity, rates and latency, `statusKey`, `fixToken` and `primaryToken`. Refresh on state and telemetry changes. |
+| `bindingCards()` | One row per binding keyed by `slotId`. Includes the destination identity, label, controller name and battery, emulation, slot number and capacity, rates and latency, `statusKey`, `fixToken` and `primaryToken`. Refresh on structural changes and patch latency and rates separately. |
 | `slotDetail(slotId)` | For a satellite, `boundLive` requires a connected PC and confirmation of the current controller. A refusal sets `canRetryBinding` so the editor can resubmit an unchanged draft. |
 | `controllerCards()` | Hardware rows keyed by `slotId`, with connection path, battery, hardware status, supported features and a binding summary. The summary links to the editor. |
 | `bindingContextMenuItems(fixToken)` | Ordered `{ id, group, destructive }` entries for the binding and its recovery action. |

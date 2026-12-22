@@ -156,7 +156,7 @@ class TokensBridge : public QObject {
 
     static constexpr int kMinTextPx = 12;
     static constexpr int kBaseControllerCardHeight = 218;
-    static constexpr int kBaseBindingCardHeight = 242;
+    static constexpr int kBaseBindingCardHeight = 266;
     static constexpr int kBasePcCardHeight = 174;
     static constexpr qreal kMinTextScale = 1.0;
     static constexpr qreal kMaxTextScale = 2.25;

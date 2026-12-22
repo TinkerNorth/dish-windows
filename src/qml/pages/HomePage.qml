@@ -1,9 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
-//
-// Home — Dish 1.0 D-88 pure Bindings view: calm N-1 readiness pill when
-// unbound physical controllers are connected, and a responsive CardGrid of
-// fixed-box BindingCards (340 x 242 at 1.0x) or the B0 EmptyCard when none.
 
 pragma ComponentBehavior: Bound
 
@@ -11,7 +7,6 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Dish.Chrome
-import Dish.Kit.Face as Face
 import "../kit" as Kit
 
 Kit.Page {
@@ -39,6 +34,7 @@ Kit.Page {
     ListModel { id: bindingModel }
 
     function syncBindingCards() {
+        ++page.featureRevision;
         const raw = App.bindingCards();
         const nextIds = {};
         for (let i = 0; i < raw.length; ++i)
@@ -67,6 +63,7 @@ Kit.Page {
                 live: Boolean(d.live),
                 gamepadHz: Number(d.gamepadHz || 0),
                 gamepadHzLive: Boolean(d.gamepadHzLive),
+                motionHz: Number(d.motionHz || 0),
                 latencyText: String(d.latencyText || ""),
                 statusKey: String(d.statusKey || "waitingPc"),
                 fixToken: String(d.fixToken || ""),
@@ -121,18 +118,29 @@ Kit.Page {
         function onMoonlightHostsChanged() { page.syncBindingCards(); }
         function onForwardedFeaturesChanged() { page.syncBindingCards(); }
         function onLightbarChanged() { page.syncBindingCards(); }
-        function onTelemetryChanged() { page.syncBindingCards(); }
+        function onEmulateStateChanged() { ++page.featureRevision; }
+        function onSlotRatesChanged() {
+            for (let i = 0; i < bindingModel.count; ++i) {
+                const row = bindingModel.get(i);
+                const rates = App.bindingRates(row.slotId);
+                if (rates.gamepadHz !== undefined)
+                    bindingModel.set(i, rates);
+            }
+        }
     }
 
     Connections {
         target: App.connectionModel
         function onNonLatencyChanged() { page.syncBindingCards(); }
-        function onLatencyChanged() { page.syncBindingCards(); }
-    }
-
-    Connections {
-        target: App.slotModel
-        function onDataChanged() { page.syncBindingCards(); }
+        function onLatencyChanged() {
+            for (let i = 0; i < bindingModel.count; ++i) {
+                const row = bindingModel.get(i);
+                if (row.hostKind === "satellite") {
+                    const latency = App.connectionModel.latencyTextFor(row.boundConnectionId);
+                    bindingModel.setProperty(i, "latencyText", latency);
+                }
+            }
+        }
     }
 
     function statusMarkFor(key) {
@@ -192,30 +200,6 @@ Kit.Page {
         return qsTr("Streaming");
     }
 
-    function fixLabelFor(fixToken) {
-        if (fixToken === "pair")
-            return qsTr("Pair");
-        if (fixToken === "reconnect")
-            return qsTr("Reconnect");
-        if (fixToken === "switch")
-            return qsTr("Switch");
-        if (fixToken === "allow")
-            return qsTr("Allow");
-        if (fixToken === "seeWhy")
-            return qsTr("See why");
-        if (fixToken === "seeAll")
-            return qsTr("See all");
-        return "";
-    }
-
-    function primaryLabelFor(primaryToken) {
-        if (primaryToken === "bindElsewhere")
-            return qsTr("Bind elsewhere");
-        if (primaryToken === "tryAgain")
-            return qsTr("Try again");
-        return "";
-    }
-
     function emulateDisplayText(row) {
         const openName = String(row.emulateName || "");
         if (openName.length > 0)
@@ -258,18 +242,14 @@ Kit.Page {
         const hzPart = hz > 0
             ? (Boolean(row.gamepadHzLive) ? qsTr("%1 Hz").arg(hz) : qsTr("~%1 Hz").arg(hz))
             : "";
-        if (hzPart.length > 0 && lat.length > 0)
-            return qsTr("%1 · %2").arg(hzPart).arg(lat);
+        const parts = [];
         if (hzPart.length > 0)
-            return hzPart;
+            parts.push(hzPart);
+        if (row.motionHz > 0 && row.directions.toPc && row.directions.toPc.includes("motion"))
+            parts.push(qsTr("%1 Hz").arg(row.motionHz));
         if (lat.length > 0)
-            return lat;
-        return qsTr("Live");
-    }
-
-    function ratesIsMono(row) {
-        return Boolean(row.live)
-               && (Number(row.gamepadHz || 0) > 0 || String(row.latencyText || "").length > 0);
+            parts.push(lat);
+        return parts.length > 0 ? parts.join(" · ") : qsTr("Live");
     }
 
     function menuFixTokenFor(row) {
@@ -378,146 +358,57 @@ Kit.Page {
         }
     }
 
+    readonly property bool hasBindings: bindingModel.count > 0
+    readonly property bool hasControllers: App.unboundControllerCount > 0
+    readonly property bool emptyHome: !page.hasBindings && !page.hasControllers && savedGrid.count === 0
+    property int featureRevision: 0
+
+    header: Item {
+        visible: !page.emptyHome
+        implicitHeight: visible ? addBinding.implicitHeight + Tokens.s4 : 0
+        Kit.OutlineButton {
+            id: addBinding
+            anchors.top: parent.top
+            anchors.topMargin: Tokens.s4
+            anchors.right: parent.right
+            anchors.rightMargin: Tokens.pagePadding
+            size: Kit.DishButton.Small
+            text: qsTr("+ Add a binding")
+            onClicked: if (page.shellApi) page.shellApi.openSetupWizard("")
+        }
+    }
+
     ColumnLayout {
         id: bodyColumn
         width: Math.min(Tokens.contentMaxGrid, parent ? parent.width : Tokens.contentMaxGrid)
-        spacing: Tokens.s8
+        spacing: Tokens.sectionGap
 
-        // Calm N-1 readiness pill when 1+ connected unbound physical controllers exist
-        RowLayout {
-            visible: App.unboundControllerCount > 0
+        Kit.EmptyCard {
+            visible: page.emptyHome
+            glyph: "link"
+            title: qsTr("No active bindings")
+            body: qsTr("Connect a controller to a PC to start playing.")
+            actionLabel: qsTr("Add a binding")
+            cardHeight: Tokens.bindingCardHeight
             Layout.fillWidth: true
-            spacing: Tokens.s4
-
-            AbstractButton {
-                id: readyControllersPill
-                leftPadding: Tokens.s5
-                rightPadding: Tokens.s5
-                topPadding: Tokens.s2
-                bottomPadding: Tokens.s2
-                implicitWidth: readyControllersRow.implicitWidth
-                               + readyControllersPill.leftPadding + readyControllersPill.rightPadding
-                implicitHeight: Math.max(Tokens.minTouch,
-                                         readyControllersRow.implicitHeight
-                                         + readyControllersPill.topPadding
-                                         + readyControllersPill.bottomPadding)
-                hoverEnabled: true
-                focusPolicy: Qt.StrongFocus
-
-                readonly property string pillLabel:
-                    qsTr("%n controller ready to bind", "", App.unboundControllerCount)
-
-                Accessible.role: Accessible.Button
-                Accessible.name: readyControllersPill.pillLabel
-
-                onClicked: {
-                    if (page.shellApi)
-                        page.shellApi.selectDestination(1);
-                }
-
-                background: Item {
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: Tokens.radiusPill
-                        color: Theme.contrastThemeActive
-                             ? Theme.surface
-                             : readyControllersPill.down ? Qt.tint(Theme.surface, Theme.pressWash)
-                             : readyControllersPill.hovered ? Qt.tint(Theme.surface, Theme.hoverWash)
-                             : Theme.surface
-                        border.width: Theme.bandBorderWidth
-                        border.color: Theme.contrastThemeActive ? Theme.onSurface
-                                    : readyControllersPill.hovered ? Theme.outlineStrong
-                                    : Theme.outline
-                    }
-                    Face.FocusFace {
-                        anchors.fill: parent
-                        active: readyControllersPill.visualFocus
-                        cornerRadius: Tokens.radiusPill
-                        contrastThemeActive: Theme.contrastThemeActive
-                        ringColor: Theme.focusRing
-                        innerColor: Theme.surface
-                    }
-                }
-
-                contentItem: RowLayout {
-                    id: readyControllersRow
-                    spacing: Tokens.s3
-
-                    Kit.BrandGlyph {
-                        glyph: "pad"
-                        Layout.preferredWidth: Tokens.glyphSm
-                        Layout.preferredHeight: Tokens.glyphSm
-                        Layout.alignment: Qt.AlignVCenter
-                        useCustomTint: true
-                        tintColor: Theme.primary
-                    }
-
-                    Text {
-                        text: readyControllersPill.pillLabel
-                        font.pixelSize: Tokens.textDetail
-                        color: Theme.onSurface
-                        Layout.alignment: Qt.AlignVCenter
-                    }
-
-                    Text {
-                        text: "›"
-                        font.pixelSize: Tokens.textBody
-                        color: Theme.muted
-                        Layout.alignment: Qt.AlignVCenter
-                        Accessible.ignored: true
-                    }
-                }
+            Layout.maximumWidth: Math.min(Tokens.cardWidth, bodyColumn.width)
+            onActionRequested: {
+                if (page.shellApi)
+                    page.shellApi.openSetupWizard("");
             }
-
-            Item { Layout.fillWidth: true }
         }
 
-        // Bindings section (pure Bindings ONLY — zero Controllers grid, zero PCs grid)
         ColumnLayout {
+            visible: page.hasBindings
             Layout.fillWidth: true
             spacing: Tokens.s4
-
-            RowLayout {
+            Kit.SectionHeader {
+                label: qsTr("Active bindings")
                 Layout.fillWidth: true
-                spacing: Tokens.s4
-
-                Kit.SectionHeader {
-                    label: qsTr("Bindings")
-                }
-
-                Item { Layout.fillWidth: true }
-
-                Kit.OutlineButton {
-                    visible: bindingModel.count > 0
-                    size: Kit.DishButton.Small
-                    text: qsTr("+ Add a binding")
-                    onClicked: {
-                        if (page.shellApi)
-                            page.shellApi.openSetupWizard("");
-                    }
-                }
             }
 
-            // B0 empty state when 0 bindings
-            Kit.EmptyCard {
-                visible: bindingModel.count === 0
-                glyph: "link"
-                title: qsTr("No active bindings")
-                body: qsTr("Connect a controller to a PC to start playing.")
-                actionLabel: qsTr("Add a binding")
-                cardHeight: Tokens.bindingCardHeight
-                Layout.fillWidth: true
-                Layout.maximumWidth: Math.min(Tokens.cardWidth, bodyColumn.width)
-                onActionRequested: {
-                    if (page.shellApi)
-                        page.shellApi.openSetupWizard("");
-                }
-            }
-
-            // Responsive grid of fixed 340 x 242 px BindingCards
             Kit.CardGrid {
                 id: bindingsGrid
-                visible: bindingModel.count > 0
                 Layout.fillWidth: true
 
                 Repeater {
@@ -525,6 +416,8 @@ Kit.Page {
 
                     delegate: Item {
                         id: bCell
+                        readonly property var directions: bCell.live && page.featureRevision >= 0
+                                                         ? App.bindingFeatures(bCell.slotId) : ({})
                         required property string slotId
                         required property string name
                         required property string boundConnectionId
@@ -540,6 +433,7 @@ Kit.Page {
                         required property bool live
                         required property int gamepadHz
                         required property bool gamepadHzLive
+                        required property int motionHz
                         required property string latencyText
                         required property string statusKey
                         required property string fixToken
@@ -562,15 +456,17 @@ Kit.Page {
                             statusMarkToken: page.statusMarkFor(bCell.statusKey)
                             statusTone: page.statusToneFor(bCell.statusKey)
                             statusLabel: page.statusLabelFor(bCell)
-                            fixLabel: page.fixLabelFor(bCell.fixToken)
                             emulateText: page.emulateDisplayText(bCell)
                             slotText: page.slotDisplayText(bCell)
                             slotTone: page.slotToneFor(bCell)
+                            rateLabel: bCell.live && bCell.motionHz > 0 && bCell.directions.toPc
+                                       && bCell.directions.toPc.includes("motion")
+                                       ? (bCell.gamepadHz > 0 ? qsTr("Input / Motion") : qsTr("Motion"))
+                                       : qsTranslate("BindingCard", "Rates")
+                            directions: bCell.directions
                             ratesText: page.ratesDisplayText(bCell)
-                            ratesMono: page.ratesIsMono(bCell)
+                            ratesMono: bCell.live && bCard.ratesText !== qsTr("Live")
                             ratesTone: bCell.live ? "on" : "muted"
-                            primaryActionLabel: page.primaryLabelFor(bCell.primaryToken)
-                            primaryEmphasized: true
                             contextMenuItemsProvider: function () {
                                 return page.bindingContextMenu(bCell);
                             }
@@ -583,17 +479,45 @@ Kit.Page {
                                 if (page.shellApi)
                                     page.shellApi.openBindingEditor(bCell.slotId, "");
                             }
-                            onFixActionRequested: page.runFixAction(bCell, bCell.fixToken)
-                            onPrimaryActionRequested: {
-                                if (page.shellApi)
-                                    page.shellApi.openBindingEditor(bCell.slotId, "");
-                            }
                             onContextActionTriggered: function (actionId) {
                                 page.runBindingContextAction(bCell, actionId);
                             }
                         }
                     }
                 }
+            }
+        }
+
+        ColumnLayout {
+            visible: page.hasControllers
+            Layout.fillWidth: true
+            spacing: Tokens.s4
+            Kit.SectionHeader {
+                label: qsTr("Available controllers")
+                Layout.fillWidth: true
+            }
+            ControllerGrid {
+                Layout.fillWidth: true
+                shellApi: page.shellApi
+                availableOnly: true
+            }
+        }
+
+        ColumnLayout {
+            visible: savedGrid.count > 0
+            Layout.fillWidth: true
+            spacing: Tokens.s4
+            Kit.SectionHeader {
+                label: qsTr("Available connections")
+                Layout.fillWidth: true
+            }
+            SavedConnectionGrid {
+                id: savedGrid
+                Layout.fillWidth: true
+                shellApi: page.shellApi
+                satellitePairing: homePairDialog
+                moonlightPairing: moonlightPairDialog
+                availableOnly: true
             }
         }
     }
