@@ -22,6 +22,7 @@ Kit.Page {
     readonly property int foundCount: discoveredSatelliteModel.count + discoveredMoonlightModel.count
     readonly property int totalPcCount: page.pairedCount + page.foundCount
 
+    readonly property bool emptyEverywhere: page.totalPcCount === 0
     readonly property string headerTitle: qsTr("Connections")
     readonly property string headerProgress: page.discoveryLive
         ? (page.totalPcCount === 0 ? qsTr("Looking for PCs on your network…") : qsTr("Searching…"))
@@ -209,7 +210,7 @@ Kit.Page {
 
         // ── Unboxed zero-state discovery canvas (0 paired & 0 found) ─────────
         ColumnLayout {
-            visible: page.pairedCount === 0 && page.foundCount === 0
+            visible: page.emptyEverywhere
             Layout.alignment: Qt.AlignHCenter
             Layout.topMargin: Tokens.s10
             Layout.bottomMargin: Tokens.s10
@@ -284,11 +285,12 @@ Kit.Page {
 
         // ── Found on network (unified unpaired Satellite + Moonlight) ────────
         ColumnLayout {
-            visible: page.pairedCount > 0 || page.foundCount > 0
+            visible: !page.emptyEverywhere && (page.foundCount > 0 || !page.discoveryLive)
             Layout.fillWidth: true
             spacing: Tokens.s4
 
             RowLayout {
+                visible: page.foundCount > 0
                 Layout.fillWidth: true
                 spacing: Tokens.s3
 
@@ -303,7 +305,7 @@ Kit.Page {
             }
 
             RowLayout {
-                visible: page.foundCount === 0 && !page.discoveryLive && page.pairedCount > 0
+                visible: page.foundCount === 0 && !page.discoveryLive
                 Layout.fillWidth: true
                 spacing: Tokens.s3
 
