@@ -256,9 +256,9 @@ TEST_CASE("D-83/D-88 QML pages enforce 4-object IA, CTA grammar, loaders, and bu
           "[qml][d83][d88][cta]") {
     const fs::path root = repoRoot();
 
-    // Place 1: Home is pure Bindings ONLY (D-88).
+    // D-89 keeps setup outside the inventory sections.
     const std::string home = readText(root / "src/qml/pages/HomePage.qml");
-    CHECK(home.find("qsTr(\"Bindings\")") != std::string::npos);
+    CHECK(home.find("qsTr(\"Active bindings\")") != std::string::npos);
     CHECK(home.find("qsTr(\"No active bindings\")") != std::string::npos);
     CHECK(home.find("qsTr(\"Connect a controller to a PC to start playing.\")") !=
           std::string::npos);
@@ -267,9 +267,9 @@ TEST_CASE("D-83/D-88 QML pages enforce 4-object IA, CTA grammar, loaders, and bu
     CHECK(home.find("Kit.BindingCard") != std::string::npos);
     CHECK(home.find("cardHeight: Tokens.bindingCardHeight") != std::string::npos);
     CHECK(home.find("App.unboundControllerCount") != std::string::npos);
-    CHECK(home.find("qsTr(\"%n controller ready to bind\"") != std::string::npos);
-    CHECK(home.find("Kit.ControllerCard") == std::string::npos);
-    CHECK(home.find("Kit.PcCard") == std::string::npos);
+    CHECK(home.find("qsTr(\"%n controller ready to bind\"") == std::string::npos);
+    CHECK(home.find("ControllerGrid {") != std::string::npos);
+    CHECK(home.find("SavedConnectionGrid {") != std::string::npos);
     CHECK(home.find("discoveredSatelliteModel") == std::string::npos);
     CHECK(home.find("discoveredMoonlightModel") == std::string::npos);
     CHECK(home.find("Manage PCs") == std::string::npos);
@@ -297,7 +297,8 @@ TEST_CASE("D-83/D-88 QML pages enforce 4-object IA, CTA grammar, loaders, and bu
     CHECK(ctrls.find("qsTr(\"Add a controller\")") != std::string::npos);
     CHECK(ctrls.find("qsTr(\"No controllers yet\")") != std::string::npos);
     CHECK(ctrls.find("qsTr(\"Wired or Bluetooth.\")") != std::string::npos);
-    CHECK(ctrls.find("Kit.ControllerCard") != std::string::npos);
+    const auto hardware = readText(root / "src/qml/pages/ControllerGrid.qml");
+    CHECK(hardware.find("Kit.ControllerCard") != std::string::npos);
     CHECK(ctrls.find("cardHeight: Tokens.controllerCardHeight") != std::string::npos);
     CHECK(ctrls.find("openSetupWizard") != std::string::npos);
     CHECK(ctrls.find("Open Connections") == std::string::npos);
@@ -392,7 +393,7 @@ TEST_CASE("D-83/D-88 QML pages enforce 4-object IA, CTA grammar, loaders, and bu
     CHECK(appVmCpp.find("Open Connections to add one") == std::string::npos);
 }
 
-TEST_CASE("D-84/D-88 flows, Fluent buttons, shell readiness, and Connections IA",
+TEST_CASE("D-84/D-88 flows, Fluent buttons, session controls, and Connections IA",
           "[qml][cpp][d84][d88]") {
     const fs::path root = repoRoot();
 
@@ -432,7 +433,7 @@ TEST_CASE("D-84/D-88 flows, Fluent buttons, shell readiness, and Connections IA"
     CHECK(appShell.find("qsTr(\"Add a controller\")") != std::string::npos);
     CHECK(appShell.find("pages/EditBindingPage.qml") != std::string::npos);
     CHECK(appShell.find("target === \"binding\"") != std::string::npos);
-    CHECK(appShell.find("idlePcReadyPill") != std::string::npos);
+    CHECK(appShell.find("idlePcReadyPill") == std::string::npos);
 
     const std::string wifiMgrCpp = readText(root / "src/Network/WifiConnectionManager.cpp");
     CHECK(wifiMgrCpp.find("hasKey(") == std::string::npos);
@@ -456,13 +457,13 @@ TEST_CASE("D-84/D-88 flows, Fluent buttons, shell readiness, and Connections IA"
     CHECK(conns.find("qsTr(\"No new PCs found\")") != std::string::npos);
     CHECK(conns.find("qsTr(\"No PCs found yet\")") != std::string::npos);
     CHECK(conns.find("qsTr(\"Looking for PCs on your network…\")") != std::string::npos);
-    CHECK(conns.find("qsTr(\"Cancel\")") != std::string::npos);
-    CHECK(conns.find("mSt === \"joining\" || mSt === \"appsLoading\" || mSt === \"pairingPin\"") !=
+    const auto saved = readText(root / "src/qml/pages/SavedConnectionGrid.qml");
+    CHECK(saved.find("qsTranslate(\"ConnectionsPage\", \"Cancel\")") != std::string::npos);
+    CHECK(saved.find("mSt === \"joining\" || mSt === \"appsLoading\" || mSt === \"pairingPin\"") !=
           std::string::npos);
-    CHECK(conns.find("Layout.maximumWidth: Math.min(Tokens.cardWidth, bodyColumn.width)") !=
-          std::string::npos);
+    CHECK(appShell.find("Layout.maximumWidth: Tokens.cardWidth") != std::string::npos);
     CHECK(conns.find("// Connections —") == std::string::npos);
-    CHECK(conns.find("pairedMoonlightModel") != std::string::npos);
+    CHECK(conns.find("SavedConnectionGrid") != std::string::npos);
     CHECK(conns.find("discoveredSatelliteModel") != std::string::npos);
     CHECK(conns.find("discoveredMoonlightModel") != std::string::npos);
     CHECK(conns.find("CapabilityChip") == std::string::npos);
@@ -471,8 +472,8 @@ TEST_CASE("D-84/D-88 flows, Fluent buttons, shell readiness, and Connections IA"
     CHECK(conns.find("Carrying") == std::string::npos);
     CHECK(conns.find("Kit.EmptyState") == std::string::npos);
     // Offline/saved PC cards must never flip to warning on backendAvailable === false.
-    CHECK(conns.find("st === \"unstable\" || pc.backendAvailable === false") == std::string::npos);
-    CHECK(conns.find("pc.liveLink === true && pc.backendAvailable === false") != std::string::npos);
+    CHECK(saved.find("st === \"unstable\" || pc.backendAvailable === false") == std::string::npos);
+    CHECK(saved.find("pc.liveLink === true && pc.backendAvailable === false") != std::string::npos);
 
     const auto countOccurrences = [&](const std::string& needle) {
         std::size_t count = 0;

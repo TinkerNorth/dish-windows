@@ -145,7 +145,8 @@ Item {
     }
 
     function focusFirstHeaderControl() {
-        const controls = [backChevron, idlePcReadyPill, sessionPill, configureKeepAwakeBtn, micChip];
+        const controls = [backChevron, addBinding, sessionDisclosure, sessionPill,
+                          configureKeepAwakeBtn, micChip];
         for (let i = 0; i < controls.length; ++i) {
             if (controls[i] && controls[i].visible && controls[i].enabled) {
                 controls[i].forceActiveFocus(Qt.TabFocusReason);
@@ -157,7 +158,8 @@ Item {
 
     function hasFocusableHeaderControl() {
         return (backChevron.visible && backChevron.enabled)
-               || (idlePcReadyPill.visible && idlePcReadyPill.enabled)
+               || (addBinding.visible && addBinding.enabled)
+               || (sessionDisclosure.visible && sessionDisclosure.enabled)
                || (sessionPill.visible && sessionPill.enabled)
                || (configureKeepAwakeBtn.visible && configureKeepAwakeBtn.enabled)
                || (micChip.visible && micChip.enabled);
@@ -268,6 +270,8 @@ Item {
     readonly property string headerTitle: _cur && _cur.headerTitle !== undefined
                                           ? _cur.headerTitle : currentTitle
     readonly property string headerSub: _cur && _cur.headerSub !== undefined ? _cur.headerSub : ""
+    readonly property string headerProgress: _cur && _cur.headerProgress !== undefined
+                                             ? _cur.headerProgress : ""
     readonly property string headerDot: _cur && _cur.headerDot !== undefined ? _cur.headerDot : ""
 
     // Re-evaluated whenever state, connections, or Moonlight hosts change.
@@ -275,15 +279,9 @@ Item {
     readonly property var sessionSummary: shell.sessionRevision >= 0 ? App.sessionHeaderSummary() : ({})
     readonly property string sessionStateToken: String(shell.sessionSummary.stateToken || "idle")
     readonly property int sessionLiveCount: Number(shell.sessionSummary.liveCount || 0)
-    readonly property int sessionPairedCount: Number(shell.sessionSummary.pairedCount || 0)
-    readonly property string sessionFirstPairedLabel: String(shell.sessionSummary.firstPairedLabel || "")
-    readonly property string idlePcPillText: {
-        if (shell.sessionStateToken !== "idle" || shell.sessionPairedCount <= 0)
-            return "";
-        if (shell.sessionPairedCount === 1 && shell.sessionFirstPairedLabel.length > 0)
-            return qsTr("Ready · %1").arg(shell.sessionFirstPairedLabel);
-        return qsTr("%n PCs ready", "", shell.sessionPairedCount);
-    }
+    readonly property bool hasSessions: shell.sessionSummary.entries?.length > 0
+    property bool sessionCompact: false
+    onHasSessionsChanged: if (!shell.hasSessions) shell.sessionCompact = false
     readonly property string headerPillText: {
         const st = shell.sessionStateToken;
         if (st === "streaming") {
@@ -316,7 +314,8 @@ Item {
     readonly property bool railFocused: railHome.activeFocus || railControllers.activeFocus
                                         || railConnections.activeFocus || railAdd.activeFocus
                                         || railSettings.activeFocus
-    readonly property bool headerFocused: backChevron.activeFocus || idlePcReadyPill.activeFocus
+    readonly property bool headerFocused: backChevron.activeFocus || addBinding.activeFocus
+                                          || sessionDisclosure.activeFocus
                                           || sessionPill.activeFocus
                                           || configureKeepAwakeBtn.activeFocus || micChip.activeFocus
 
@@ -357,6 +356,10 @@ Item {
         target: App
         function onStateChanged() { shell.sessionRevision += 1; }
         function onMoonlightHostsChanged() { shell.sessionRevision += 1; }
+    }
+    Connections {
+        target: App.connectionModel
+        function onNonLatencyChanged() { shell.sessionRevision += 1; }
     }
 
     // ── Dish 1.0 desktop keyboard shortcuts (D-63, D-65) ────────────────────
@@ -669,13 +672,15 @@ Item {
                     headerColumn.width < Math.round(620 * Tokens.textScale)
 
                 GridLayout {
+                    id: titleRow
                     Layout.fillWidth: true
-                    columns: headerColumn.stackedHeader ? 1 : 2
+                    readonly property bool stacked: headerColumn.stackedHeader
+                    columns: (titleRow.stacked ? 1 : 2) + (addBinding.visible ? 1 : 0)
                     columnSpacing: Tokens.s6
                     rowSpacing: Tokens.s3
 
                     RowLayout {
-                        Layout.fillWidth: headerColumn.stackedHeader
+                        Layout.fillWidth: headerColumn.stackedHeader || !headerBadgesFlow.visible
                         Layout.maximumWidth: headerColumn.width
                         Layout.alignment: Qt.AlignVCenter
                         spacing: Tokens.s4
@@ -714,13 +719,42 @@ Item {
                         }
 
                         Label {
+                            id: titleLabel
                             text: shell.headerTitle
                             color: Theme.onSurface
                             font.pixelSize: Tokens.textTitle
                             font.bold: true
                             elide: Text.ElideRight
                             Layout.fillWidth: true
-                            Layout.minimumWidth: 0
+                            Layout.minimumWidth: addBinding.visible ? implicitWidth : 0
+                        }
+                    }
+
+                    // Keep the Home action in the title row when sessions wrap below it.
+                    Kit.OutlineButton {
+                        id: addBinding
+                        readonly property string label: shell._cur && shell._cur.headerAddBinding !== undefined
+                                                        ? shell._cur.headerAddBinding : ""
+                        readonly property bool plusOnly: titleRow.width < titleLabel.implicitWidth
+                            + titleRow.columnSpacing + labelMetrics.advanceWidth + leftPadding + rightPadding
+                        visible: label.length > 0
+                        Layout.row: 0
+                        Layout.column: titleRow.stacked || !shell.hasSessions ? 1 : 2
+                        Layout.minimumWidth: Math.max(Tokens.minTouch, implicitWidth)
+                        Layout.minimumHeight: Tokens.minTouch
+                        size: Kit.DishButton.Small
+                        text: addBinding.plusOnly ? "+" : addBinding.label
+                        Accessible.name: addBinding.label
+                        onClicked: shell.openSetupWizard("")
+
+                        TextMetrics {
+                            id: labelMetrics
+                            font: addBinding.font
+                            text: addBinding.label
+                        }
+                        Kit.DishToolTip {
+                            visible: addBinding.plusOnly && (addBinding.hovered || addBinding.visualFocus)
+                            text: addBinding.label
                         }
                     }
 
@@ -728,94 +762,28 @@ Item {
                     // wrapped in Flow so narrow/scaled headers never clip or overlap.
                     Flow {
                         id: headerBadgesFlow
-                        visible: idlePcReadyPill.visible || sessionPill.visible
-                                 || configureKeepAwakeBtn.visible || micChip.visible
+                        Layout.row: titleRow.stacked ? 1 : 0
+                        Layout.column: titleRow.stacked ? 0 : 1
+                        Layout.columnSpan: titleRow.stacked && addBinding.visible ? 2 : 1
+                        visible: shell.hasSessions
                         Layout.fillWidth: true
                         Layout.alignment: Qt.AlignVCenter
                         spacing: Tokens.s4
 
-                        // Calm N-1 idle PC readiness pill (D-88): jumps to Connections.
-                        AbstractButton {
-                            id: idlePcReadyPill
-                            visible: shell.idlePcPillText.length > 0 && shell.headerPillText.length === 0
-                            leftPadding: Tokens.s4
-                            rightPadding: Tokens.s4
-                            topPadding: Tokens.s1
-                            bottomPadding: Tokens.s1
-                            implicitWidth: Math.min(
-                                idlePcPillRow.implicitWidth + idlePcReadyPill.leftPadding
-                                + idlePcReadyPill.rightPadding,
-                                Math.max(Tokens.s24 * 2, headerBadgesFlow.width))
-                            implicitHeight: Math.max(
-                                Tokens.minTouch,
-                                idlePcPillRow.implicitHeight + idlePcReadyPill.topPadding
-                                + idlePcReadyPill.bottomPadding)
-                            hoverEnabled: true
-                            focusPolicy: Qt.StrongFocus
-
-                            Accessible.role: Accessible.Button
-                            Accessible.name: shell.idlePcPillText
-
-                            onClicked: shell.requestNavigation(function () {
-                                shell.selectDestination(2);
-                            })
-
-                            background: Item {
-                                Rectangle {
-                                    anchors.fill: parent
-                                    radius: Tokens.radiusPill
-                                    color: Theme.contrastThemeActive
-                                         ? Theme.surface
-                                         : idlePcReadyPill.down ? Qt.tint(Theme.surface, Theme.pressWash)
-                                         : idlePcReadyPill.hovered ? Qt.tint(Theme.surface, Theme.hoverWash)
-                                         : Theme.surface
-                                    border.width: Theme.bandBorderWidth
-                                    border.color: Theme.contrastThemeActive ? Theme.onSurface
-                                                : idlePcReadyPill.hovered ? Theme.outlineStrong
-                                                : Theme.outline
-                                }
-                                Face.FocusFace {
-                                    anchors.fill: parent
-                                    active: idlePcReadyPill.visualFocus
-                                    cornerRadius: Tokens.radiusPill
-                                    contrastThemeActive: Theme.contrastThemeActive
-                                    ringColor: Theme.focusRing
-                                    innerColor: Theme.surface
-                                }
-                            }
-
-                            contentItem: RowLayout {
-                                id: idlePcPillRow
-                                spacing: Tokens.s2
-
-                                Kit.StatusMark {
-                                    Layout.alignment: Qt.AlignVCenter
-                                    stateToken: "ready"
-                                }
-
-                                Text {
-                                    Layout.fillWidth: true
-                                    Layout.minimumWidth: 0
-                                    Layout.alignment: Qt.AlignVCenter
-                                    elide: Text.ElideRight
-                                    text: shell.idlePcPillText
-                                    font.pixelSize: Tokens.textDetail
-                                    color: Theme.onSurface
-                                }
-
-                                Text {
-                                    Layout.alignment: Qt.AlignVCenter
-                                    text: "›"
-                                    font.pixelSize: Tokens.textBody
-                                    color: Theme.muted
-                                    Accessible.ignored: true
-                                }
+                        Kit.SessionDisclosure {
+                            id: sessionDisclosure
+                            visible: shell.hasSessions
+                            compactMode: shell.sessionCompact
+                            summary: shell.headerPillText
+                            onClicked: {
+                                sessionPopover.close();
+                                shell.sessionCompact = !shell.sessionCompact;
                             }
                         }
 
                         AbstractButton {
                             id: sessionPill
-                            visible: shell.headerPillText.length > 0
+                            visible: shell.hasSessions && !shell.sessionCompact
                             leftPadding: Tokens.s4
                             rightPadding: Tokens.s4
                             topPadding: Tokens.s1
@@ -832,6 +800,7 @@ Item {
                             Accessible.role: Accessible.Button
                             Accessible.name: shell.headerPillText
 
+                            onVisibleChanged: if (!sessionPill.visible) sessionPopover.close()
                             onClicked: sessionPopover.opened ? sessionPopover.close() : sessionPopover.open()
 
                             background: Item {
@@ -912,7 +881,7 @@ Item {
 
                         Kit.OutlineButton {
                             id: configureKeepAwakeBtn
-                            visible: App.streamingSlotCount > 0
+                            visible: shell.hasSessions && !shell.sessionCompact && App.streamingSlotCount > 0
                             size: Kit.DishButton.Small
                             text: qsTr("Configure")
                             Accessible.name: qsTr("Configure keep-awake")
@@ -925,8 +894,8 @@ Item {
                         AbstractButton {
                             id: micChip
                             readonly property bool live: App.micIndicator === "live"
-                            visible: App.micIndicator !== "hidden"
-                            implicitWidth: Math.min(micChipText.implicitWidth + Tokens.s8,
+                            visible: shell.hasSessions && App.micIndicator !== "hidden"
+                            implicitWidth: shell.sessionCompact ? Tokens.minTouch : Math.min(micChipText.implicitWidth + Tokens.s8,
                                                     Math.max(Tokens.s24 * 2, headerBadgesFlow.width))
                             implicitHeight: Math.max(Tokens.minTouch, micChipText.implicitHeight + Tokens.s3)
                             hoverEnabled: true
@@ -959,32 +928,73 @@ Item {
                                     innerColor: Theme.surface
                                 }
                             }
-                            contentItem: Text {
-                                id: micChipText
-                                text: micChip.live ? qsTr("Mic live") : qsTr("Mic muted")
-                                font.family: Tokens.monoFamily
-                                font.pixelSize: Tokens.textCaption
-                                font.letterSpacing: Tokens.sectionLetterSpacing
-                                font.capitalization: Font.AllUppercase
-                                elide: Text.ElideRight
-                                color: Theme.contrastThemeActive ? Theme.onSurface
-                                     : (micChip.live ? Theme.micChipLive : Theme.mutedStrong)
-                                horizontalAlignment: Text.AlignHCenter
-                                verticalAlignment: Text.AlignVCenter
+                            Accessible.checked: micChip.live
+                            contentItem: Item {
+                                Text {
+                                    anchors.fill: parent
+                                    visible: !shell.sessionCompact
+                                    id: micChipText
+                                    text: micChip.live ? qsTr("Mic live") : qsTr("Mic muted")
+                                    font.family: Tokens.monoFamily
+                                    font.pixelSize: Tokens.textCaption
+                                    font.letterSpacing: Tokens.sectionLetterSpacing
+                                    font.capitalization: Font.AllUppercase
+                                    elide: Text.ElideRight
+                                    color: Theme.contrastThemeActive ? Theme.onSurface
+                                         : (micChip.live ? Theme.micChipLive : Theme.mutedStrong)
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                }
+                                Kit.BrandGlyph {
+                                    visible: shell.sessionCompact
+                                    anchors.centerIn: parent
+                                    width: Tokens.glyphSm
+                                    height: Tokens.glyphSm
+                                    glyph: "cap-mic"
+                                    useCustomTint: true
+                                    tintColor: micChip.live ? Theme.micChipLive : Theme.mutedStrong
+                                }
+                                Kit.DishToolTip {
+                                    visible: shell.sessionCompact && (micChip.hovered || micChip.visualFocus)
+                                    text: micChip.Accessible.name
+                                }
                             }
                         }
                     }
                 }
 
                 RowLayout {
-                    visible: shell.headerSub.length > 0
+                    Layout.fillWidth: true
+                    visible: shell.headerSub.length > 0 || shell.headerProgress.length > 0
                     spacing: Tokens.s4
+
+                    // Page-wide discovery stays here as the inventory scrolls.
+                    Label {
+                        id: progressLabel
+                        visible: shell.headerProgress.length > 0
+                        text: shell.headerProgress
+                        Accessible.ignored: true
+                        color: Theme.muted
+                        font.pixelSize: Tokens.textDetail
+                        wrapMode: Text.WordWrap
+                        Layout.maximumWidth: Math.max(0, titleRow.width - Tokens.glyphXl - Tokens.s4)
+                    }
+                    Kit.DishProgressBar {
+                        visible: progressLabel.visible
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: Tokens.glyphXl
+                        Layout.maximumWidth: Tokens.cardWidth
+                        Accessible.role: Accessible.ProgressBar
+                        Accessible.name: shell.headerProgress
+                    }
 
                     Kit.StatusDot {
                         token: shell.headerDot
-                        visible: shell.headerDot.length > 0
+                        visible: shell.headerDot.length > 0 && shell.headerSub.length > 0
                     }
                     Label {
+                        visible: shell.headerSub.length > 0
+                        Layout.minimumWidth: 0
                         text: shell.headerSub
                         color: Theme.muted
                         font.pixelSize: Tokens.textDetail

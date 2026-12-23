@@ -685,7 +685,12 @@ Item {
 
                 Specimen {
                     width: Tokens.cardWidth
-                    Eyebrow { text: qsTranslate("HomePage", "Bindings") }
+                    Eyebrow { text: qsTranslate("HomePage", "Active bindings") }
+                    Row {
+                        spacing: Tokens.s3
+                        SessionDisclosure { compactMode: false; summary: qsTranslate("HomePage", "Streaming") }
+                        SessionDisclosure { compactMode: true; summary: qsTranslate("HomePage", "Streaming") }
+                    }
                     EmptyCard {
                         width: Tokens.cardWidth
                         cardHeight: Tokens.bindingCardHeight
@@ -727,14 +732,18 @@ Item {
                             statusLabel: modelData.status
                             statusMarkToken: modelData.mark
                             statusTone: modelData.tone
-                            fixLabel: modelData.fix || ""
-                            primaryActionLabel: modelData.action || ""
                             emulateText: qsTranslate("HomePage", "Xbox")
                             slotText: modelData.full ? qsTranslate("HomePage", "PC full · %1 of %2").arg(16).arg(16)
                                     : playing ? qsTranslate("HomePage", "%1 of %2").arg(1).arg(16)
                                               : qsTranslate("HomePage", "Waiting")
                             slotTone: modelData.full ? "warning" : playing ? "on" : "muted"
-                            ratesText: playing ? qsTr("1000 Hz · ~3.4 ms") : qsTranslate("HomePage", "Paused")
+                            directions: playing ? ({
+                                    toPc: ["gamepad", "motion", "touchpad", "extendedButtons", "mic"],
+                                    fromPc: ["rumble", "triggerEffects", "lightbar", "speaker", "hapticAudio"]
+                                }) : ({})
+                                rateLabel: playing ? qsTranslate("HomePage", "Input / Motion")
+                                                  : qsTranslate("BindingCard", "Rates")
+                                ratesText: playing ? "1000 Hz · 250 Hz · ~3.4 ms" : qsTranslate("HomePage", "Paused")
                             ratesMono: playing
                             ratesTone: playing ? "on" : "muted"
                         }

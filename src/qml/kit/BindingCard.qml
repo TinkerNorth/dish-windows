@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// BindingCard — Dish 1.0 D-88 desktop binding card (340 x 242 at 1.0x, scaled
+// BindingCard — Dish 1.0 D-89 desktop binding card (340 x 266 at 1.0x, scaled
 // via Tokens.cardWidth / Tokens.bindingCardHeight). Pure kit component:
 // consumes immutable props and emits explicit intents only (zero App.* refs).
 
@@ -20,36 +20,25 @@ Face.ControlFace {
     property int batteryLevel: 255
     property int batteryStatus: 0
 
-    // Worst-first status band: mark token ("streaming" | "warning" | "error" |
-    // "connecting" | "ready" | "muted"), tone ("on" | "warning" | "error" | "muted"),
-    // finite label, and optional inline fix label ("Pair", "Reconnect", "Switch",
-    // "Allow", "See why", "See all").
     property string statusMarkToken: "streaming"
     property string statusTone: "on"
     property string statusLabel: ""
-    property string fixLabel: ""
 
-    // 3 live facts (80 px label column at 1.0x): Emulate as, Slot, Rates.
     property string emulateText: ""
     property string slotText: ""
     property string slotTone: "on"       // "on" | "warning" | "muted"
+    property var directions: ({})
+    property string rateLabel: qsTr("Rates")
     property string ratesText: ""
     property bool ratesMono: false
     property string ratesTone: "on"      // "on" | "muted"
 
-    // Action bar: optional leading recovery action ("Bind elsewhere" / "Try again")
-    // beside the 32 px Edit binding icon button, OR full-width standard Edit binding
-    // button (glyph + words on Windows FluentWinUI3 face).
-    property string primaryActionLabel: ""
-    property bool primaryEmphasized: true
     property string editBindingLabel: qsTr("Edit binding")
 
     property var contextMenuItems: []
     property var contextMenuItemsProvider: null
 
     signal openRequested()
-    signal fixActionRequested()
-    signal primaryActionRequested()
     signal editBindingRequested()
     signal contextActionTriggered(string actionId)
 
@@ -65,8 +54,7 @@ Face.ControlFace {
     readonly property int batteryColumnWidth: Math.round(64 * Tokens.textScale)
 
     implicitWidth: Tokens.cardWidth
-    implicitHeight: Math.max(Tokens.bindingCardHeight,
-                             card.implicitContentHeight + card.topPadding + card.bottomPadding)
+    implicitHeight: Tokens.bindingCardHeight
 
     cornerRadius: Tokens.radiusCard
     fillColor: leftTap.pressed ? Qt.tint(Theme.surface, Theme.pressWash)
@@ -87,15 +75,15 @@ Face.ControlFace {
     leftPadding: Tokens.cardInset
     rightPadding: Tokens.cardInset
 
+    readonly property bool paused: card.ratesTone === "muted"
     Accessible.role: Accessible.ListItem
     Accessible.name: qsTr("%1 to %2, %3")
                      .arg(card.controllerName)
                      .arg(card.destinationLabel)
                      .arg(card.statusLabel)
-    Accessible.description: qsTr("Emulate as %1. Slot %2. Rates %3.")
-                            .arg(card.emulateText)
-                            .arg(card.slotText)
-                            .arg(card.ratesText)
+    Accessible.description: qsTr("Emulate as %1. Slot %2.").arg(card.emulateText).arg(card.slotText)
+                            + " " + sent.description + ". " + received.description
+                            + ". " + card.rateLabel + " " + card.ratesText
 
     Keys.onReturnPressed: card.openRequested()
     Keys.onEnterPressed: card.openRequested()
@@ -162,7 +150,7 @@ Face.ControlFace {
                     text: card.controllerName
                     font.pixelSize: Tokens.textHeading
                     font.weight: Font.DemiBold
-                    color: Theme.onSurface
+                    color: card.paused ? Theme.muted : Theme.onSurface
                     elide: Text.ElideRight
                     Layout.fillWidth: true
                 }
@@ -209,7 +197,7 @@ Face.ControlFace {
 
         Item { Layout.preferredHeight: Tokens.s4 }
 
-        // Worst-first 40 px status band with -8 px horizontal bleed and inline fix button
+        // Worst-first 40 px status band with -8 px horizontal bleed
         Item {
             Layout.fillWidth: true
             Layout.preferredHeight: card.bandHeight
@@ -253,23 +241,12 @@ Face.ControlFace {
                         Layout.alignment: Qt.AlignVCenter
                     }
 
-                    DishButton {
-                        visible: card.fixLabel.length > 0
-                        text: card.fixLabel
-                        variant: DishButton.Outline
-                        size: DishButton.Small
-                        minButtonHeight: card.controlHeight
-                        outlineColor: card.bandTinted ? Theme.mutedStrong : Theme.outline
-                        Accessible.description: card.statusLabel
-                        onClicked: card.fixActionRequested()
-                    }
                 }
             }
         }
 
         Item { Layout.preferredHeight: Tokens.s2 }
 
-        // 3 live facts: Emulate as, Slot, Rates (80 px scaled label column)
         ColumnLayout {
             Layout.fillWidth: true
             spacing: Tokens.s0
@@ -291,66 +268,83 @@ Face.ControlFace {
                 Text {
                     text: card.emulateText
                     font.pixelSize: Tokens.textBody
-                    color: Theme.onSurface
+                    color: card.paused ? Theme.muted : Theme.onSurface
                     elide: Text.ElideRight
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     Layout.alignment: Qt.AlignVCenter
                 }
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.preferredHeight: card.factRowHeight
-                spacing: Tokens.s6
-
-                Text {
-                    text: qsTr("Slot")
-                    font.pixelSize: Tokens.textDetail
-                    color: Theme.muted
-                    elide: Text.ElideRight
-                    Layout.preferredWidth: card.labelColumnWidth
-                    Layout.alignment: Qt.AlignVCenter
-                }
-
                 Text {
                     text: card.slotText
-                    font.pixelSize: Tokens.textBody
+                    font.pixelSize: Tokens.textDetail
                     color: Theme.contrastThemeActive ? Theme.onSurface
                          : card.slotTone === "warning" ? Theme.warning
                          : card.slotTone === "muted" ? Theme.muted
                          : Theme.onSurface
                     elide: Text.ElideRight
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
+                    Layout.minimumWidth: implicitWidth
                     Layout.alignment: Qt.AlignVCenter
                 }
             }
 
+            BindingDirection {
+                id: sent
+                labelWidth: card.labelColumnWidth
+                rowHeight: card.factRowHeight
+                caption: qsTr("To PC")
+                paused: card.paused
+                features: card.directions.toPc || []
+            }
+
+            BindingDirection {
+                id: received
+                labelWidth: card.labelColumnWidth
+                rowHeight: card.factRowHeight
+                caption: qsTr("From PC")
+                paused: card.paused
+                features: card.directions.fromPc || []
+            }
+
             RowLayout {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 Layout.preferredHeight: card.factRowHeight
                 spacing: Tokens.s6
 
+                TextMetrics {
+                    id: rateLabelMetrics
+                    font: rateTitle.font
+                    text: card.rateLabel
+                }
                 Text {
-                    text: qsTr("Rates")
+                    id: rateTitle
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: Layout.preferredWidth
+                    Layout.minimumWidth: 0
+                    text: rateTitle.width >= rateLabelMetrics.advanceWidth
+                          ? card.rateLabel : qsTr("Rates")
                     font.pixelSize: Tokens.textDetail
                     color: Theme.muted
                     elide: Text.ElideRight
-                    Layout.preferredWidth: card.labelColumnWidth
+                    Layout.preferredWidth: Math.max(card.labelColumnWidth, Math.ceil(rateLabelMetrics.advanceWidth))
                     Layout.alignment: Qt.AlignVCenter
+                    HoverHandler { id: rateHover }
+                    DishToolTip {
+                        visible: rateHover.hovered && rateTitle.text !== card.rateLabel
+                        text: card.rateLabel + " " + card.ratesText
+                    }
                 }
 
                 Text {
                     text: card.ratesText
-                    font.family: card.ratesMono ? Tokens.monoFamily : Tokens.sansFamily
+                    font.family: Tokens.sansFamily
+                    font.features: ({ "tnum": 1 })
                     font.pixelSize: card.ratesMono ? Tokens.textDetail : Tokens.textBody
                     color: Theme.contrastThemeActive ? Theme.onSurface
                          : card.ratesTone === "muted" ? Theme.muted
                          : Theme.onSurface
-                    elide: Text.ElideRight
                     Layout.fillWidth: true
-                    Layout.minimumWidth: 0
+                    Layout.minimumWidth: implicitWidth
                     Layout.alignment: Qt.AlignVCenter
                 }
             }
@@ -358,62 +352,13 @@ Face.ControlFace {
 
         Item { Layout.fillHeight: true; Layout.minimumHeight: Tokens.s6 }
 
-        // Action bar: leading recovery button + 32 px Edit icon, OR full-width Edit binding (glyph + words)
         RowLayout {
             Layout.fillWidth: true
             Layout.preferredHeight: card.controlHeight
             spacing: Tokens.s4
 
             DishButton {
-                visible: card.primaryActionLabel.length > 0
-                Layout.fillWidth: true
-                text: card.primaryActionLabel
-                variant: card.primaryEmphasized ? DishButton.Primary : DishButton.Outline
-                size: DishButton.Small
-                minButtonHeight: card.controlHeight
-                Accessible.description: card.controllerName
-                onClicked: card.primaryActionRequested()
-            }
-
-            DishButton {
-                id: editIconBtn
-                visible: card.primaryActionLabel.length > 0
-                Layout.preferredWidth: card.controlHeight
-                Layout.preferredHeight: card.controlHeight
-                leftPadding: Tokens.s0
-                rightPadding: Tokens.s0
-                topPadding: Tokens.s0
-                bottomPadding: Tokens.s0
-                variant: DishButton.Outline
-                size: DishButton.Small
-                minButtonHeight: card.controlHeight
-                Accessible.name: card.editBindingLabel
-                Accessible.description: card.controllerName
-                onClicked: card.editBindingRequested()
-
-                contentItem: Item {
-                    implicitWidth: Tokens.glyphSm
-                    implicitHeight: Tokens.glyphSm
-
-                    BrandGlyph {
-                        anchors.centerIn: parent
-                        glyph: "tune"
-                        width: Tokens.glyphSm
-                        height: Tokens.glyphSm
-                        useCustomTint: true
-                        tintColor: editIconBtn.resolvedForeground
-                    }
-                }
-
-                DishToolTip {
-                    visible: editIconBtn.hovered || editIconBtn.visualFocus
-                    text: card.editBindingLabel
-                }
-            }
-
-            DishButton {
                 id: editFullBtn
-                visible: card.primaryActionLabel.length === 0
                 Layout.fillWidth: true
                 variant: DishButton.Outline
                 size: DishButton.Small

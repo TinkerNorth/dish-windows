@@ -152,18 +152,6 @@
         <translation>Uredi povezivanje</translation>
     </message>
     <message>
-        <source>Ready · %1</source>
-        <translation>Spreman · %1</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n PCs ready</source>
-        <translation>
-            <numerusform>%n računar spreman</numerusform>
-            <numerusform>%n računara spremna</numerusform>
-            <numerusform>%n računara spremno</numerusform>
-        </translation>
-    </message>
-    <message>
         <source>Add a controller</source>
         <translation>Dodaj kontroler</translation>
     </message>
@@ -229,8 +217,16 @@
         <translation>%1 na %2, %3</translation>
     </message>
     <message>
-        <source>Emulate as %1. Slot %2. Rates %3.</source>
-        <translation>Emuliraj kao %1. Mjesto %2. Brzina %3.</translation>
+        <source>Emulate as %1. Slot %2.</source>
+        <translation>Emuliraj kao %1. Mjesto %2.</translation>
+    </message>
+    <message>
+        <source>To PC</source>
+        <translation>Na PC</translation>
+    </message>
+    <message>
+        <source>From PC</source>
+        <translation>Sa PC-a</translation>
     </message>
     <message>
         <source>→ %1</source>
@@ -241,12 +237,15 @@
         <translation>Emuliraj kao</translation>
     </message>
     <message>
-        <source>Slot</source>
-        <translation>Mjesto</translation>
-    </message>
-    <message>
         <source>Rates</source>
         <translation>Brzina</translation>
+    </message>
+</context>
+<context>
+    <name>BindingDirection</name>
+    <message>
+        <source>No feedback</source>
+        <translation>Nema povratnih informacija</translation>
     </message>
 </context>
 <context>
@@ -2960,6 +2959,18 @@
         <translation>Poništi</translation>
     </message>
     <message>
+        <source>Motion</source>
+        <translation>Pokret</translation>
+    </message>
+    <message>
+        <source>Available controllers</source>
+        <translation>Dostupni kontroleri</translation>
+    </message>
+    <message>
+        <source>Available connections</source>
+        <translation>Dostupne veze</translation>
+    </message>
+    <message>
         <source>Unbind %1 while streaming?</source>
         <translation>Prekinuti povezivanje %1 tokom striminga?</translation>
     </message>
@@ -2986,6 +2997,10 @@
     <message>
         <source>Couldn’t apply</source>
         <translation>Nije primijenjeno</translation>
+    </message>
+    <message>
+        <source>Active bindings</source>
+        <translation>Aktivna povezivanja</translation>
     </message>
     <message>
         <source>Stopped responding</source>
@@ -3018,6 +3033,10 @@
             <numerusform>%n problema</numerusform>
             <numerusform>%n problema</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>Input / Motion</source>
+        <translation>Unos / Pokret</translation>
     </message>
     <message>
         <source>Checking…</source>
@@ -3092,10 +3111,6 @@
         <translation>Pauzirano</translation>
     </message>
     <message>
-        <source>%1 · %2</source>
-        <translation>%1 · %2</translation>
-    </message>
-    <message>
         <source>Live</source>
         <translation>Aktivno</translation>
     </message>
@@ -3106,18 +3121,6 @@
     <message>
         <source>Edit binding</source>
         <translation>Uredi povezivanje</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n controller ready to bind</source>
-        <translation>
-            <numerusform>%n kontroler spreman za povezivanje</numerusform>
-            <numerusform>%n kontrolera spremna za povezivanje</numerusform>
-            <numerusform>%n kontrolera spremno za povezivanje</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>Bindings</source>
-        <translation>Povezivanja</translation>
     </message>
     <message>
         <source>+ Add a binding</source>
@@ -4959,6 +4962,17 @@
     <message>
         <source>Preview file</source>
         <translation>Pregled datoteke</translation>
+    </message>
+</context>
+<context>
+    <name>SessionDisclosure</name>
+    <message>
+        <source>Expand session controls</source>
+        <translation>Proširi kontrole sesije</translation>
+    </message>
+    <message>
+        <source>Collapse session controls</source>
+        <translation>Skupi kontrole sesije</translation>
     </message>
 </context>
 <context>

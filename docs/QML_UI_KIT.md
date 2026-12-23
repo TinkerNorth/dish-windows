@@ -128,7 +128,9 @@ meaning anything.
 | Component | Base | Draws |
 |---|---|---|
 | `WireLine` | `Item` | The pad-to-host wire. `live` solid, idle dashed, `transmitting` dashes crawling toward the host during an apply. `WizardBanner` composes it. |
-| `BindingCard` | `Face.ControlFace` | The controller and destination, binding status, emulated type, slot and rates. The action opens the binding editor or starts recovery. Width 340 and height 242 at the default scale. |
+| `BindingCard` | `Face.ControlFace` | The 340 × 266 box at default scale shows a route, battery, status and four rows. Pair the slot with Emulate as, then show To PC, From PC and Rates. Give the values their full width. When the detailed rate caption cannot fit, use Rates and keep the full labels and readings in the tooltip and spoken description. Edit binding and the card surface open the same editor. Recovery commands live in the context menu. |
+| `BindingDirection` | `RowLayout` | One line of active feature glyphs. Overflow replaces whole glyphs with an ellipsis. The tooltip and accessible description include every localized feature. |
+| `SessionDisclosure` | `DishButton` | A labelled chevron with expanded state and a spoken summary. The shell owns compact mode and the session controls. |
 | `ControllerCard` | `Face.ControlFace` | Hardware status, transport, supported features and binding summary. Bind or open the binding. Width 340 and height 218 at the default scale. |
 | `BindingStrip` | `Item` | The binding chip flow plus Edit. Overflows into a real focusable `+N` chip that opens a popup listing the remainder **with their reasons**, never a bare count. |
 | `StickPlot` | `Item` | One stick on its gate for the controller inspector: `stickX`, `stickY` as fractions from -1 to 1 with +y up, `reporting`, `accessibleName`. A pad that is not reporting draws no dot, because a centred one would read as a stick at rest. |
@@ -233,6 +235,16 @@ Every new `.qml` must be listed in `qt_add_qml_module(... QML_FILES ...)` in
 per-page header over a `StackView`. Collapsed, the rail is a 48 px icon strip
 continuing the title bar's hamburger cell; expanded it is a 236 px labelled
 pane, and the state persists through `App.railCollapsed`.
+
+Home supplies `headerAddBinding` only when it has inventory. The title row
+keeps this action at its trailing edge as sessions wrap, with an accessible
+plus when the localized label would crowd the title. F6 reaches the action.
+
+Connections and the Destination step of Setup supply a localized
+`headerProgress` while searching. The shell shows one labelled
+`DishProgressBar` in the fixed header above the scrolling results. Keep
+pairing, address probes, update checks, control capture and other local
+waits next to the action or field they describe.
 
 Overlays are in-scene: dialogs are `Kit.ContentDialog` popups over a scrim, and
 transient errors land in the one `NotificationToastHost` the shell drops. No

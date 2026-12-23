@@ -19,6 +19,7 @@ endif()
 include(Catch)
 
 set(DISH_TEST_SOURCES
+    test_home_cards.cpp
     # Routes debug-CRT assertions to stderr+abort. Without it a failed assert
     # pops a modal dialog and hangs ctest on a headless runner.
     CrtAssertToStderr.cpp

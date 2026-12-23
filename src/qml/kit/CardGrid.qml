@@ -46,11 +46,12 @@ Flow {
         return result;
     }
 
-    function _syncTabStops() {
+    function _syncTabStops(preserveFocus) {
         const cards = grid._cards();
         if (cards.length === 0)
             return;
-        const clamped = Math.max(0, Math.min(grid.activeIndex, cards.length - 1));
+        const focused = preserveFocus ? cards.findIndex(card => card.activeFocus) : -1;
+        const clamped = focused >= 0 ? focused : Math.max(0, Math.min(grid.activeIndex, cards.length - 1));
         if (clamped !== grid.activeIndex)
             grid.activeIndex = clamped;
         for (let i = 0; i < cards.length; ++i)
@@ -108,7 +109,8 @@ Flow {
         return true;
     }
 
-    onChildrenChanged: Qt.callLater(grid._syncTabStops)
+    onChildrenChanged: Qt.callLater(grid._syncTabStops, true)
+    onVisibleChildrenChanged: Qt.callLater(grid._syncTabStops, true)
     onActiveIndexChanged: grid._syncTabStops()
     Component.onCompleted: Qt.callLater(grid._syncTabStops)
 

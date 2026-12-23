@@ -234,6 +234,7 @@ Popup {
                                 spacing: Tokens.s2
 
                                 DishButton {
+                                    Accessible.description: rowItem.label
                                     text: rowItem.isLive ? qsTr("Disconnect")
                                         : rowItem.isConnecting ? qsTr("Cancel")
                                         : qsTr("Connect")
@@ -249,6 +250,7 @@ Popup {
                                 }
 
                                 DishButton {
+                                    Accessible.description: rowItem.label
                                     text: qsTr("Open")
                                     variant: DishButton.Outline
                                     size: DishButton.Small

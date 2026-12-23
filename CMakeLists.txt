@@ -907,6 +907,8 @@ qt_add_qml_module(Dish
         src/qml/shared/ControllerDbVocabulary.qml
         src/qml/shared/MoonlightVocabulary.qml
         src/qml/pages/HomePage.qml
+        src/qml/pages/ControllerGrid.qml
+        src/qml/pages/SavedConnectionGrid.qml
         src/qml/pages/ControllersPage.qml
         src/qml/pages/ConnectionsPage.qml
         src/qml/pages/SettingsPage.qml
