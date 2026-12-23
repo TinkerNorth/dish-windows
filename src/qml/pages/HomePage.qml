@@ -15,6 +15,7 @@ Kit.Page {
     readonly property bool needsLiveTelemetry: true
 
     readonly property string headerTitle: qsTr("Home")
+    readonly property string headerAddBinding: page.emptyHome ? "" : qsTr("+ Add a binding")
     readonly property string headerSub: App.streamingSlotCount > 0
         ? qsTr("%n controller streaming", "", App.streamingSlotCount)
         : (bindingModel.count > 0
@@ -362,21 +363,6 @@ Kit.Page {
     readonly property bool hasControllers: App.unboundControllerCount > 0
     readonly property bool emptyHome: !page.hasBindings && !page.hasControllers && savedGrid.count === 0
     property int featureRevision: 0
-
-    header: Item {
-        visible: !page.emptyHome
-        implicitHeight: visible ? addBinding.implicitHeight + Tokens.s4 : 0
-        Kit.OutlineButton {
-            id: addBinding
-            anchors.top: parent.top
-            anchors.topMargin: Tokens.s4
-            anchors.right: parent.right
-            anchors.rightMargin: Tokens.pagePadding
-            size: Kit.DishButton.Small
-            text: qsTr("+ Add a binding")
-            onClicked: if (page.shellApi) page.shellApi.openSetupWizard("")
-        }
-    }
 
     ColumnLayout {
         id: bodyColumn

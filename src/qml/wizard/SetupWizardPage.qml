@@ -38,9 +38,13 @@ Kit.Page {
                                         || wizard.draft.desiredPath === "direct"
 
     readonly property string headerTitle: qsTr("Set up Dish")
+    readonly property string headerProgress: wizard.step === 1 && destinationPage.discoveryLive
+        ? (destinationPage.hostCount > 0 ? qsTr("Searching…") : destinationPage.discoveryLabel)
+        : ""
     // "changed", not "written": page 3 really does talk to the host (it reads
     // its type catalog). The wire is what has not been sent.
-    readonly property string headerSub: qsTr("Nothing is changed until the last step")
+    readonly property string headerSub: wizard.headerProgress.length > 0
+        ? "" : qsTr("Nothing is changed until the last step")
     // A dot that is primary on every frame is decoration, and trains the user to
     // ignore the header.
     readonly property string headerDot: wizard.applied ? "success"
@@ -217,7 +221,7 @@ Kit.Page {
             // Seeking is not a problem: amber is reserved for "wrong".
             ? ({ "title": qsTr("%n found", "", destinationPage.hostCount),
                  "sub": qsTr("pick one"), "empty": true, "hot": true, "tone": "accent" })
-            : ({ "title": qsTr("Searching…"), "sub": qsTr("%n found", "", 0),
+            : ({ "title": qsTr("No destination"), "sub": qsTr("%n found", "", 0),
                  "empty": true, "hot": true, "tone": "accent" })
 
     readonly property string wireLabel: {

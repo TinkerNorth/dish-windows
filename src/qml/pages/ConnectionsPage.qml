@@ -23,10 +23,11 @@ Kit.Page {
     readonly property int totalPcCount: page.pairedCount + page.foundCount
 
     readonly property string headerTitle: qsTr("Connections")
+    readonly property string headerProgress: page.discoveryLive
+        ? (page.totalPcCount === 0 ? qsTr("Looking for PCs on your network…") : qsTr("Searching…"))
+        : ""
     readonly property string headerSub: page.pairedCount === 0
-        ? (page.discoveryLive
-           ? qsTr("Searching…")
-           : qsTr("%n found", "", page.foundCount))
+        ? (page.discoveryLive ? "" : qsTr("%n found", "", page.foundCount))
         : qsTr("%n online", "", App.onlineCount) + " · "
           + qsTr("%n paired", "", page.pairedCount)
     readonly property string headerDot: page.pairedCount === 0 ? "muted"
@@ -222,17 +223,9 @@ Kit.Page {
                 Layout.alignment: Qt.AlignHCenter
             }
 
-            Kit.DishProgressBar {
-                visible: page.discoveryLive
-                indeterminate: true
-                Layout.preferredWidth: Math.min(Tokens.cardWidth, bodyColumn.width)
-                Layout.alignment: Qt.AlignHCenter
-            }
-
             Label {
-                text: page.discoveryLive
-                      ? qsTr("Looking for PCs on your network…")
-                      : qsTr("No PCs found yet")
+                visible: !page.discoveryLive
+                text: qsTr("No PCs found yet")
                 color: Theme.onSurface
                 font.pixelSize: Tokens.textTitle
                 font.weight: Font.DemiBold
@@ -305,19 +298,8 @@ Kit.Page {
                 }
                 Item { Layout.fillWidth: true }
                 Kit.LiveStat {
-                    visible: page.discoveryLive || page.foundCount > 0
-                    live: page.discoveryLive
-                    text: page.discoveryLive
-                          ? qsTr("Searching…")
-                          : qsTr("%n found", "", page.foundCount)
+                    text: qsTr("%n found", "", page.foundCount)
                 }
-            }
-
-            Kit.DishProgressBar {
-                visible: page.discoveryLive
-                indeterminate: true
-                Layout.fillWidth: true
-                Layout.maximumWidth: Math.min(Tokens.cardWidth, bodyColumn.width)
             }
 
             RowLayout {

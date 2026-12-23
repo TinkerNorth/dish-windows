@@ -461,8 +461,7 @@ TEST_CASE("D-84/D-88 flows, Fluent buttons, session controls, and Connections IA
     CHECK(saved.find("qsTranslate(\"ConnectionsPage\", \"Cancel\")") != std::string::npos);
     CHECK(saved.find("mSt === \"joining\" || mSt === \"appsLoading\" || mSt === \"pairingPin\"") !=
           std::string::npos);
-    CHECK(conns.find("Layout.maximumWidth: Math.min(Tokens.cardWidth, bodyColumn.width)") !=
-          std::string::npos);
+    CHECK(appShell.find("Layout.maximumWidth: Tokens.cardWidth") != std::string::npos);
     CHECK(conns.find("// Connections —") == std::string::npos);
     CHECK(conns.find("SavedConnectionGrid") != std::string::npos);
     CHECK(conns.find("discoveredSatelliteModel") != std::string::npos);
