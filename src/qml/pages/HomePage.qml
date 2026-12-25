@@ -33,6 +33,11 @@ Kit.Page {
     property string pendingUnbindHostLabel: ""
 
     ListModel { id: bindingModel }
+    property var playCardsList: []
+
+    function syncPlayCards() {
+        page.playCardsList = App.playCards();
+    }
 
     function syncBindingCards() {
         ++page.featureRevision;
@@ -100,11 +105,21 @@ Kit.Page {
         }
     }
 
-    Component.onCompleted: page.syncBindingCards()
+    Component.onCompleted: {
+        page.syncPlayCards();
+        page.syncBindingCards();
+    }
+    onVisibleChanged: {
+        if (!page.visible)
+            App.cancelPendingScreenPlay("");
+    }
+    StackView.onDeactivating: App.cancelPendingScreenPlay("")
 
     Connections {
         target: App
+        function onScreenStateChanged() { page.syncPlayCards(); }
         function onStateChanged() {
+            page.syncPlayCards();
             page.syncBindingCards();
             const isActive = page.StackView.view
                              ? page.StackView.status === StackView.Active
@@ -132,7 +147,10 @@ Kit.Page {
 
     Connections {
         target: App.connectionModel
-        function onNonLatencyChanged() { page.syncBindingCards(); }
+        function onNonLatencyChanged() {
+            page.syncPlayCards();
+            page.syncBindingCards();
+        }
         function onLatencyChanged() {
             for (let i = 0; i < bindingModel.count; ++i) {
                 const row = bindingModel.get(i);
@@ -359,15 +377,200 @@ Kit.Page {
         }
     }
 
+    function playStatusText(card) {
+        const st = String(card.status || "ready");
+        if (st === "stoppedResponding") return qsTr("Stopped responding");
+        if (st === "notConnected") return qsTr("Not connected");
+        if (st === "connecting") return qsTr("Connecting…");
+        if (st === "pcBusy") return qsTr("PC is busy");
+        if (st === "connectionLost") return qsTr("Connection lost");
+        if (st === "offline") return qsTr("Offline");
+        if (st === "needsPairing") return qsTr("Needs pairing");
+        if (st === "identityChanged") return qsTr("Security identity changed");
+        if (st === "updateSatellite") return qsTr("Update needed");
+        if (st === "updateDish") return qsTr("Update needed");
+        if (st === "screenOffOnPc") return qsTr("Screen off on the PC");
+        if (st === "screenNotSupported") return qsTr("Screen not supported");
+        if (st === "screenNotAvailable") return qsTr("Screen not available");
+        if (st === "needsSatelliteForScreen") return qsTr("Needs Satellite %1 or later").arg("2.6");
+        if (st === "starting") return qsTr("Starting…");
+        if (st === "showingHere") return qsTr("Showing here");
+        if (st === "onCastTarget") {
+            const tv = String(card.castTargetName || "");
+            return tv.length > 0 ? qsTr("On %1").arg(tv) : qsTr("On another device");
+        }
+        if (st === "onAnotherDevice") return qsTr("On another device");
+        if (st === "couldNotStart") return qsTr("Couldn't start");
+        if (st === "couldNotShowScreen") return qsTr("Couldn't show the screen");
+        if (st === "streamConnectionLost") return qsTr("Connection lost");
+        if (st === "stopped") return qsTr("Stopped");
+        if (st === "appClosed") return qsTr("App closed");
+        return qsTr("Ready");
+    }
+
+    function playFixLabel(fix) {
+        const f = String(fix || "");
+        if (f === "tryAgain") return qsTr("Try again");
+        if (f === "reconnectNow") return qsTr("Reconnect now");
+        if (f === "pairAgain" || f === "pairAgainTonal") return qsTr("Pair again");
+        if (f === "howToUpdate") return qsTr("How to update");
+        if (f === "updateDish") return qsTr("Update Dish");
+        return "";
+    }
+
+    function playContextMenu(card) {
+        const raw = card.contextMenuItems || [];
+        const out = [];
+        for (let i = 0; i < raw.length; ++i) {
+            const id = String(raw[i].id || "");
+            let label = "";
+            if (id === "open") label = qsTr("Open");
+            else if (id === "showHere") label = qsTr("Show here");
+            else if (id === "soundHere") label = qsTr("Sound here");
+            else if (id === "soundWithScreen") label = qsTr("Sound with the screen");
+            else if (id === "stop") label = qsTr("Stop");
+            else if (id === "reconnectNow") label = qsTr("Reconnect now");
+            else if (id === "pairAgain") label = qsTr("Pair again");
+            else if (id === "tryAgain") label = qsTr("Try again");
+            else if (id === "howToUpdate") label = qsTr("How to update");
+            else if (id === "updateDish") label = qsTr("Update Dish");
+            if (label.length > 0) {
+                out.push({ id: id, label: label, group: Number(raw[i].group || 0),
+                           destructive: Boolean(raw[i].destructive) });
+            }
+        }
+        return out;
+    }
+
+    function runPlayFix(card, fixToken) {
+        const pcId = String(card.id || "");
+        const pcLabel = String(card.label || "");
+        const f = String(fixToken || card.fix || "");
+        if (f === "reconnectNow" || f === "tryAgain") {
+            App.reconnectConnection(pcId);
+        } else if (f === "pairAgain" || f === "pairAgainTonal") {
+            homePairDialog.openFor(pcId, pcLabel);
+        } else if (f === "updateDish") {
+            App.checkForUpdatesNow();
+            if (page.shellApi)
+                page.shellApi.selectDestination(3);
+        } else if (f === "howToUpdate") {
+            if (page.shellApi)
+                page.shellApi.openPcDetail(pcId, pcLabel, true);
+        }
+    }
+
+    function runPlayContextAction(card, actionId) {
+        const pcId = String(card.id || "");
+        const pcLabel = String(card.label || "");
+        if (actionId === "open") {
+            if (page.shellApi)
+                page.shellApi.openPcDetail(pcId, pcLabel, true);
+        } else if (actionId === "showHere") {
+            App.showScreenHere(pcId);
+        } else if (actionId === "soundHere") {
+            App.setScreenSoundHere(pcId, !Boolean(card.soundHereOn));
+        } else if (actionId === "soundWithScreen") {
+            App.setScreenSoundWithScreen(pcId);
+        } else if (actionId === "stop") {
+            App.stopScreenPicture(pcId);
+        } else {
+            page.runPlayFix(card, actionId);
+        }
+    }
+
+    readonly property bool hasPlayCards: page.playCardsList.length > 0
     readonly property bool hasBindings: bindingModel.count > 0
     readonly property bool hasControllers: App.unboundControllerCount > 0
-    readonly property bool emptyHome: !page.hasBindings && !page.hasControllers && savedGrid.count === 0
+    readonly property bool emptyHome: !page.hasPlayCards && !page.hasBindings && !page.hasControllers && savedGrid.count === 0
     property int featureRevision: 0
 
     ColumnLayout {
         id: bodyColumn
         width: Math.min(Tokens.contentMaxGrid, parent ? parent.width : Tokens.contentMaxGrid)
         spacing: Tokens.sectionGap
+
+        // ── Play section (D-91, first on Home; omitted when no PC grants screen) ──
+        ColumnLayout {
+            visible: page.hasPlayCards
+            Layout.fillWidth: true
+            spacing: Tokens.s4
+
+            Kit.SectionHeader {
+                label: qsTr("Play")
+                Layout.fillWidth: true
+            }
+
+            Kit.CardGrid {
+                id: playGrid
+                Layout.fillWidth: true
+
+                Repeater {
+                    model: page.playCardsList
+
+                    delegate: Item {
+                        id: pCell
+                        required property var modelData
+                        width: pCard.width
+                        height: pCard.height
+
+                        Kit.PlayCard {
+                            id: pCard
+                            width: playGrid.width > 0
+                                   ? Math.min(Tokens.cardWidth, playGrid.width)
+                                   : Tokens.cardWidth
+                            label: String(pCell.modelData.label || "")
+                            kindBadge: qsTr("Satellite")
+                            addressText: String(pCell.modelData.ip || "")
+                            statusMark: String(pCell.modelData.mark || "ring")
+                            statusTone: String(pCell.modelData.tone || "primary")
+                            statusText: page.playStatusText(pCell.modelData)
+                            fixLabel: page.playFixLabel(pCell.modelData.fix)
+                            fixPrimary: String(pCell.modelData.fix || "") === "pairAgain"
+                                        || String(pCell.modelData.fix || "") === "updateDish"
+                            showSoundHere: Boolean(pCell.modelData.showSoundHere)
+                            soundHereOn: Boolean(pCell.modelData.soundHereOn)
+                            soundHereEnabled: Boolean(pCell.modelData.soundHereEnabled)
+                            soundNotSupported: Boolean(pCell.modelData.soundNotSupported)
+                            soundOff: Boolean(pCell.modelData.soundOff)
+                            showStop: Boolean(pCell.modelData.showStop)
+                            stopEnabled: Boolean(pCell.modelData.stopEnabled)
+                            tilesEnabled: Boolean(pCell.modelData.tilesEnabled)
+                            placeKind: String(pCell.modelData.videoOn || "none")
+                            castTargetName: String(pCell.modelData.castTargetName || "")
+                            apps: pCell.modelData.apps || []
+                            contextMenuItemsProvider: function () {
+                                return page.playContextMenu(pCell.modelData);
+                            }
+
+                            onOpenRequested: {
+                                if (page.shellApi) {
+                                    page.shellApi.openPcDetail(String(pCell.modelData.id || ""),
+                                                               String(pCell.modelData.label || ""),
+                                                               true);
+                                }
+                            }
+                            onAppClicked: function (appId) {
+                                App.playScreenApp(String(pCell.modelData.id || ""), appId);
+                            }
+                            onSoundHereToggled: {
+                                App.setScreenSoundHere(String(pCell.modelData.id || ""),
+                                                       !Boolean(pCell.modelData.soundHereOn));
+                            }
+                            onStopClicked: {
+                                App.stopScreenPicture(String(pCell.modelData.id || ""));
+                            }
+                            onFixClicked: {
+                                page.runPlayFix(pCell.modelData, String(pCell.modelData.fix || ""));
+                            }
+                            onContextActionTriggered: function (actionId) {
+                                page.runPlayContextAction(pCell.modelData, actionId);
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         Kit.EmptyCard {
             visible: page.emptyHome

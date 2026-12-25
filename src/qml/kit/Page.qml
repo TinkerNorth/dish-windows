@@ -20,6 +20,16 @@ Page {
     // wizard: banner and footer outside a scrolling body).
     property bool scrollable: true
 
+    function scrollToItem(item) {
+        if (!page.scrollable || !item)
+            return;
+        const pt = item.mapToItem(body, 0, 0);
+        const maxY = Math.max(0, flick.contentHeight - flick.height);
+        scrollAnim.stop();
+        flick.cancelFlick();
+        flick.contentY = Math.max(0, Math.min(maxY, pt.y));
+    }
+
     background: null
 
     padding: Chrome.Tokens.pagePadding

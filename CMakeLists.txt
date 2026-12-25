@@ -958,7 +958,9 @@ qt_add_qml_module(Dish
         src/qml/Main.qml
         src/qml/WindowTitleBar.qml
         src/qml/AppShell.qml
+        src/qml/PlayPill.qml
         src/qml/ScreenPlaySurface.qml
+        src/qml/ScreenPlayWindow.qml
         src/qml/UpdatePill.qml
         src/qml/UpdatePopover.qml
         ${DISH_KIT_QML_FILES}

@@ -229,8 +229,9 @@ Item {
         contentStack.push(Qt.resolvedUrl(url), props || {});
     }
 
-    function openPcDetail(pcId, title) {
-        shell.pushDetail("pages/PcDetailPage.qml", title || qsTr("PC"), { pcId: pcId || "" });
+    function openPcDetail(pcId, title, scrollToScreen) {
+        shell.pushDetail("pages/PcDetailPage.qml", title || qsTr("PC"),
+                         { pcId: pcId || "", scrollToScreen: Boolean(scrollToScreen) });
     }
 
     function openControllerDetail(slotId, title) {

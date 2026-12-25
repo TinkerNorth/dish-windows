@@ -160,6 +160,17 @@
     </message>
 </context>
 <context>
+    <name>AppTile</name>
+    <message>
+        <source>Closing…</source>
+        <translation>Closing…</translation>
+    </message>
+    <message>
+        <source>Running</source>
+        <translation>Running</translation>
+    </message>
+</context>
+<context>
     <name>ApplyOverlay</name>
     <message>
         <source>Applying</source>
@@ -3124,6 +3135,126 @@
         <source>Add a binding</source>
         <translation>Add a binding</translation>
     </message>
+    <message>
+        <source>Not connected</source>
+        <translation>Not connected</translation>
+    </message>
+    <message>
+        <source>Connecting…</source>
+        <translation>Connecting…</translation>
+    </message>
+    <message>
+        <source>PC is busy</source>
+        <translation>PC is busy</translation>
+    </message>
+    <message>
+        <source>Connection lost</source>
+        <translation>Connection lost</translation>
+    </message>
+    <message>
+        <source>Offline</source>
+        <translation>Offline</translation>
+    </message>
+    <message>
+        <source>Security identity changed</source>
+        <translation>Security identity changed</translation>
+    </message>
+    <message>
+        <source>Update needed</source>
+        <translation>Update needed</translation>
+    </message>
+    <message>
+        <source>Screen off on the PC</source>
+        <translation>Screen off on the PC</translation>
+    </message>
+    <message>
+        <source>Screen not supported</source>
+        <translation>Screen not supported</translation>
+    </message>
+    <message>
+        <source>Screen not available</source>
+        <translation>Screen not available</translation>
+    </message>
+    <message>
+        <source>Needs Satellite %1 or later</source>
+        <translation>Needs Satellite %1 or later</translation>
+    </message>
+    <message>
+        <source>Starting…</source>
+        <translation>Starting…</translation>
+    </message>
+    <message>
+        <source>Showing here</source>
+        <translation>Showing here</translation>
+    </message>
+    <message>
+        <source>On %1</source>
+        <translation>On %1</translation>
+    </message>
+    <message>
+        <source>On another device</source>
+        <translation>On another device</translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t start</source>
+        <translation>Couldn&apos;t start</translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t show the screen</source>
+        <translation>Couldn&apos;t show the screen</translation>
+    </message>
+    <message>
+        <source>Stopped</source>
+        <translation>Stopped</translation>
+    </message>
+    <message>
+        <source>App closed</source>
+        <translation>App closed</translation>
+    </message>
+    <message>
+        <source>Ready</source>
+        <translation>Ready</translation>
+    </message>
+    <message>
+        <source>Reconnect now</source>
+        <translation>Reconnect now</translation>
+    </message>
+    <message>
+        <source>Pair again</source>
+        <translation>Pair again</translation>
+    </message>
+    <message>
+        <source>How to update</source>
+        <translation>How to update</translation>
+    </message>
+    <message>
+        <source>Update Dish</source>
+        <translation>Update Dish</translation>
+    </message>
+    <message>
+        <source>Show here</source>
+        <translation>Show here</translation>
+    </message>
+    <message>
+        <source>Sound here</source>
+        <translation>Sound here</translation>
+    </message>
+    <message>
+        <source>Sound with the screen</source>
+        <translation>Sound with the screen</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>Stop</translation>
+    </message>
+    <message>
+        <source>Play</source>
+        <translation>Play</translation>
+    </message>
+    <message>
+        <source>Satellite</source>
+        <translation>Satellite</translation>
+    </message>
 </context>
 <context>
     <name>InputInspectorPage</name>
@@ -4138,6 +4269,34 @@
         <source>Not reporting</source>
         <translation>Not reporting</translation>
     </message>
+    <message>
+        <source>AppTile · PlayCard (A1, A5, A6, A15, A22, A29, A32, A34)</source>
+        <translation>AppTile · PlayCard (A1, A5, A6, A15, A22, A29, A32, A34)</translation>
+    </message>
+    <message>
+        <source>Ready</source>
+        <translation>Ready</translation>
+    </message>
+    <message>
+        <source>Desktop</source>
+        <translation>Desktop</translation>
+    </message>
+    <message>
+        <source>Showing here</source>
+        <translation>Showing here</translation>
+    </message>
+    <message>
+        <source>On another device</source>
+        <translation>On another device</translation>
+    </message>
+    <message>
+        <source>On %1</source>
+        <translation>On %1</translation>
+    </message>
+    <message>
+        <source>Screen off on the PC</source>
+        <translation>Screen off on the PC</translation>
+    </message>
 </context>
 <context>
     <name>LicensesPage</name>
@@ -4802,6 +4961,292 @@
         <source>Copied %1.</source>
         <translation>Copied %1.</translation>
     </message>
+    <message>
+        <source>Also stops the screen on %1.</source>
+        <translation>Also stops the screen on %1.</translation>
+    </message>
+    <message>
+        <source>Allowed</source>
+        <translation>Allowed</translation>
+    </message>
+    <message>
+        <source>Screen off on the PC</source>
+        <translation>Screen off on the PC</translation>
+    </message>
+    <message>
+        <source>Screen not supported</source>
+        <translation>Screen not supported</translation>
+    </message>
+    <message>
+        <source>Screen not available</source>
+        <translation>Screen not available</translation>
+    </message>
+    <message>
+        <source>Needs Satellite %1 or later</source>
+        <translation>Needs Satellite %1 or later</translation>
+    </message>
+    <message>
+        <source>Starting…</source>
+        <translation>Starting…</translation>
+    </message>
+    <message>
+        <source>Not available</source>
+        <translation>Not available</translation>
+    </message>
+    <message>
+        <source>Turn on &quot;Allow screen and sound&quot; in Satellite on the PC.</source>
+        <translation>Turn on &quot;Allow screen and sound&quot; in Satellite on the PC.</translation>
+    </message>
+    <message>
+        <source>Open Settings in Satellite on the PC to see why.</source>
+        <translation>Open Settings in Satellite on the PC to see why.</translation>
+    </message>
+    <message>
+        <source>Showing here</source>
+        <translation>Showing here</translation>
+    </message>
+    <message>
+        <source>On %1</source>
+        <translation>On %1</translation>
+    </message>
+    <message>
+        <source>On another device</source>
+        <translation>On another device</translation>
+    </message>
+    <message>
+        <source>Stopped responding</source>
+        <translation>Stopped responding</translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t start</source>
+        <translation>Couldn&apos;t start</translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t show the screen</source>
+        <translation>Couldn&apos;t show the screen</translation>
+    </message>
+    <message>
+        <source>Connection lost</source>
+        <translation>Connection lost</translation>
+    </message>
+    <message>
+        <source>Stopped</source>
+        <translation>Stopped</translation>
+    </message>
+    <message>
+        <source>App closed</source>
+        <translation>App closed</translation>
+    </message>
+    <message>
+        <source>Ready</source>
+        <translation>Ready</translation>
+    </message>
+    <message>
+        <source>This PC</source>
+        <translation>This PC</translation>
+    </message>
+    <message>
+        <source>Off</source>
+        <translation>Off</translation>
+    </message>
+    <message>
+        <source>Desktop</source>
+        <translation>Desktop</translation>
+    </message>
+    <message>
+        <source>The screen stays on %1.</source>
+        <translation>The screen stays on %1.</translation>
+    </message>
+    <message>
+        <source>Screen and sound</source>
+        <translation>Screen and sound</translation>
+    </message>
+    <message>
+        <source>Screen</source>
+        <translation>Screen</translation>
+    </message>
+    <message>
+        <source>Apps</source>
+        <translation>Apps</translation>
+    </message>
+    <message>
+        <source>Closing…</source>
+        <translation>Closing…</translation>
+    </message>
+    <message>
+        <source>Running</source>
+        <translation>Running</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Close</translation>
+    </message>
+    <message>
+        <source>Play</source>
+        <translation>Play</translation>
+    </message>
+    <message>
+        <source>Show on</source>
+        <translation>Show on</translation>
+    </message>
+    <message>
+        <source>Looking for TVs…</source>
+        <translation>Looking for TVs…</translation>
+    </message>
+    <message>
+        <source>No TVs found</source>
+        <translation>No TVs found</translation>
+    </message>
+    <message>
+        <source>Sound</source>
+        <translation>Sound</translation>
+    </message>
+    <message>
+        <source>Sound not supported</source>
+        <translation>Sound not supported</translation>
+    </message>
+    <message>
+        <source>With the screen</source>
+        <translation>With the screen</translation>
+    </message>
+    <message>
+        <source>Picture</source>
+        <translation>Picture</translation>
+    </message>
+    <message>
+        <source>Close app</source>
+        <translation>Close app</translation>
+    </message>
+    <message>
+        <source>Close %1?</source>
+        <translation>Close %1?</translation>
+    </message>
+    <message>
+        <source>The PC asks the app to close. Anything not saved in the app may be lost.</source>
+        <translation>The PC asks the app to close. Anything not saved in the app may be lost.</translation>
+    </message>
+    <message>
+        <source>The picture stops on every device when it has closed.</source>
+        <translation>The picture stops on every device when it has closed.</translation>
+    </message>
+</context>
+<context>
+    <name>PlayCard</name>
+    <message>
+        <source>Satellite</source>
+        <translation>Satellite</translation>
+    </message>
+    <message>
+        <source>Sound not supported</source>
+        <translation>Sound not supported</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>Sound here</source>
+        <translation>Sound here</translation>
+    </message>
+    <message>
+        <source>Sound off</source>
+        <translation>Sound off</translation>
+    </message>
+    <message>
+        <source>Desktop</source>
+        <translation>Desktop</translation>
+    </message>
+    <message>
+        <source>All apps</source>
+        <translation>All apps</translation>
+    </message>
+    <message>
+        <source>Play %1 on %2, shown on %3</source>
+        <translation>Play %1 on %2, shown on %3</translation>
+    </message>
+    <message>
+        <source>Play %1 on %2, shown on another device</source>
+        <translation>Play %1 on %2, shown on another device</translation>
+    </message>
+    <message>
+        <source>Play %1 on %2</source>
+        <translation>Play %1 on %2</translation>
+    </message>
+    <message>
+        <source>Play, %1, %2, %3</source>
+        <translation>Play, %1, %2, %3</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>Stop</translation>
+    </message>
+</context>
+<context>
+    <name>PlayPill</name>
+    <message>
+        <source>Starting…</source>
+        <translation>Starting…</translation>
+    </message>
+    <message>
+        <source>Stopped responding</source>
+        <translation>Stopped responding</translation>
+    </message>
+    <message>
+        <source>Screen not available</source>
+        <translation>Screen not available</translation>
+    </message>
+    <message>
+        <source>Closing…</source>
+        <translation>Closing…</translation>
+    </message>
+    <message>
+        <source>Still running</source>
+        <translation>Still running</translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t play the sound</source>
+        <translation>Couldn&apos;t play the sound</translation>
+    </message>
+    <message>
+        <source>Sound off</source>
+        <translation>Sound off</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>Sound with the screen</source>
+        <translation>Sound with the screen</translation>
+    </message>
+    <message>
+        <source>Sound here</source>
+        <translation>Sound here</translation>
+    </message>
+    <message>
+        <source>Sound not supported</source>
+        <translation>Sound not supported</translation>
+    </message>
+    <message>
+        <source>Picture</source>
+        <translation>Picture</translation>
+    </message>
+    <message>
+        <source>Exit full screen</source>
+        <translation>Exit full screen</translation>
+    </message>
+    <message>
+        <source>Full screen</source>
+        <translation>Full screen</translation>
+    </message>
+    <message>
+        <source>Close app</source>
+        <translation>Close app</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>Stop</translation>
+    </message>
 </context>
 <context>
     <name>ReportProblemPage</name>
@@ -4944,6 +5389,41 @@
     <message>
         <source>Preview file</source>
         <translation>Preview file</translation>
+    </message>
+</context>
+<context>
+    <name>ScreenPlayWindow</name>
+    <message>
+        <source>PC</source>
+        <translation>PC</translation>
+    </message>
+    <message>
+        <source>Desktop</source>
+        <translation>Desktop</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>Close app</source>
+        <translation>Close app</translation>
+    </message>
+    <message>
+        <source>Close %1?</source>
+        <translation>Close %1?</translation>
+    </message>
+    <message>
+        <source>The PC asks the app to close. Anything not saved in the app may be lost.</source>
+        <translation>The PC asks the app to close. Anything not saved in the app may be lost.</translation>
+    </message>
+    <message>
+        <source>The picture stops on every device when it has closed.</source>
+        <translation>The picture stops on every device when it has closed.</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancel</translation>
     </message>
 </context>
 <context>
@@ -6933,6 +7413,41 @@
         <source>Add a connection</source>
         <translation>Add a connection</translation>
     </message>
+    <message>
+        <source>PC sound</source>
+        <translation>PC sound</translation>
+    </message>
+    <message>
+        <source>%1 bound to %2</source>
+        <translation>%1 bound to %2</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n controllers bound to %1</source>
+        <translation>
+            <numerusform>%n controller bound to %1</numerusform>
+            <numerusform>%n controllers bound to %1</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Undo</source>
+        <translation>Undo</translation>
+    </message>
+    <message>
+        <source>Another device took the sound</source>
+        <translation>Another device took the sound</translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t play the sound</source>
+        <translation>Couldn&apos;t play the sound</translation>
+    </message>
+    <message>
+        <source>Sound connection lost</source>
+        <translation>Sound connection lost</translation>
+    </message>
+    <message>
+        <source>Sound stopped</source>
+        <translation>Sound stopped</translation>
+    </message>
 </context>
 <context>
     <name>dish::source::ThemePreferenceStore</name>
@@ -7044,6 +7559,14 @@
     <message>
         <source>Settings</source>
         <translation>Settings</translation>
+    </message>
+    <message>
+        <source>Sound on %1</source>
+        <translation>Sound on %1</translation>
+    </message>
+    <message>
+        <source>Stop playing the sound</source>
+        <translation>Stop playing the sound</translation>
     </message>
 </context>
 </TS>

@@ -101,6 +101,15 @@ Kit.CardGrid {
             page.pendingForgetBody = qsTranslate("ConnectionsPage", "Remove %1 from Dish? This will unbind: %2.")
                 .arg(pcLabel).arg(names.join(", "));
         }
+        if (!isMoonlight) {
+            const scr = App.pcScreenDetail(pcId);
+            if (scr && String(scr.videoOn || "") === "cast"
+                    && String(scr.castSentBy || "") === "self"
+                    && String(scr.castTargetName || "").length > 0) {
+                page.pendingForgetBody += "\n\n" + qsTranslate("PcDetailPage", "Also stops the screen on %1.")
+                    .arg(String(scr.castTargetName));
+            }
+        }
         forgetConfirm.open();
     }
 

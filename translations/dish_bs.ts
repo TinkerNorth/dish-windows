@@ -161,6 +161,17 @@
     </message>
 </context>
 <context>
+    <name>AppTile</name>
+    <message>
+        <source>Closing…</source>
+        <translation>Zatvaranje…</translation>
+    </message>
+    <message>
+        <source>Running</source>
+        <translation>Pokrenuto</translation>
+    </message>
+</context>
+<context>
     <name>ApplyOverlay</name>
     <message>
         <source>Applying</source>
@@ -3138,6 +3149,126 @@
         <source>Add a binding</source>
         <translation>Dodaj povezivanje</translation>
     </message>
+    <message>
+        <source>Not connected</source>
+        <translation>Nije povezan</translation>
+    </message>
+    <message>
+        <source>Connecting…</source>
+        <translation>Povezivanje…</translation>
+    </message>
+    <message>
+        <source>PC is busy</source>
+        <translation>Računar je zauzet</translation>
+    </message>
+    <message>
+        <source>Connection lost</source>
+        <translation>Veza prekinuta</translation>
+    </message>
+    <message>
+        <source>Offline</source>
+        <translation>Van veze</translation>
+    </message>
+    <message>
+        <source>Security identity changed</source>
+        <translation>Sigurnosni identitet promijenjen</translation>
+    </message>
+    <message>
+        <source>Update needed</source>
+        <translation>Potrebno ažuriranje</translation>
+    </message>
+    <message>
+        <source>Screen off on the PC</source>
+        <translation>Ekran je isključen na računaru</translation>
+    </message>
+    <message>
+        <source>Screen not supported</source>
+        <translation>Ekran nije podržan</translation>
+    </message>
+    <message>
+        <source>Screen not available</source>
+        <translation>Ekran nije dostupan</translation>
+    </message>
+    <message>
+        <source>Needs Satellite %1 or later</source>
+        <translation>Potreban je Satellite %1 ili noviji</translation>
+    </message>
+    <message>
+        <source>Starting…</source>
+        <translation>Pokretanje…</translation>
+    </message>
+    <message>
+        <source>Showing here</source>
+        <translation>Prikazuje se ovdje</translation>
+    </message>
+    <message>
+        <source>On %1</source>
+        <translation>Na %1</translation>
+    </message>
+    <message>
+        <source>On another device</source>
+        <translation>Na drugom uređaju</translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t start</source>
+        <translation>Pokretanje nije uspjelo</translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t show the screen</source>
+        <translation>Nije moguće prikazati ekran</translation>
+    </message>
+    <message>
+        <source>Stopped</source>
+        <translation>Zaustavljeno</translation>
+    </message>
+    <message>
+        <source>App closed</source>
+        <translation>Aplikacija zatvorena</translation>
+    </message>
+    <message>
+        <source>Ready</source>
+        <translation>Spreman</translation>
+    </message>
+    <message>
+        <source>Reconnect now</source>
+        <translation>Poveži odmah</translation>
+    </message>
+    <message>
+        <source>Pair again</source>
+        <translation>Upari ponovo</translation>
+    </message>
+    <message>
+        <source>How to update</source>
+        <translation>Kako ažurirati</translation>
+    </message>
+    <message>
+        <source>Update Dish</source>
+        <translation>Ažuriraj Dish</translation>
+    </message>
+    <message>
+        <source>Show here</source>
+        <translation>Prikaži ovdje</translation>
+    </message>
+    <message>
+        <source>Sound here</source>
+        <translation>Zvuk ovdje</translation>
+    </message>
+    <message>
+        <source>Sound with the screen</source>
+        <translation>Zvuk uz ekran</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>Zaustavi</translation>
+    </message>
+    <message>
+        <source>Play</source>
+        <translation>Igraj</translation>
+    </message>
+    <message>
+        <source>Satellite</source>
+        <translation>Satelit</translation>
+    </message>
 </context>
 <context>
     <name>InputInspectorPage</name>
@@ -4152,6 +4283,34 @@
         <source>Not reporting</source>
         <translation>Ne javlja se</translation>
     </message>
+    <message>
+        <source>AppTile · PlayCard (A1, A5, A6, A15, A22, A29, A32, A34)</source>
+        <translation>AppTile · PlayCard (A1, A5, A6, A15, A22, A29, A32, A34)</translation>
+    </message>
+    <message>
+        <source>Ready</source>
+        <translation>Spreman</translation>
+    </message>
+    <message>
+        <source>Desktop</source>
+        <translation>Radna površina</translation>
+    </message>
+    <message>
+        <source>Showing here</source>
+        <translation>Prikazuje se ovdje</translation>
+    </message>
+    <message>
+        <source>On another device</source>
+        <translation>Na drugom uređaju</translation>
+    </message>
+    <message>
+        <source>On %1</source>
+        <translation>Na %1</translation>
+    </message>
+    <message>
+        <source>Screen off on the PC</source>
+        <translation>Ekran je isključen na računaru</translation>
+    </message>
 </context>
 <context>
     <name>LicensesPage</name>
@@ -4820,6 +4979,292 @@
         <source>Copied %1.</source>
         <translation>Kopirano: %1.</translation>
     </message>
+    <message>
+        <source>Also stops the screen on %1.</source>
+        <translation>Također zaustavlja ekran na %1.</translation>
+    </message>
+    <message>
+        <source>Allowed</source>
+        <translation>Dozvoljeno</translation>
+    </message>
+    <message>
+        <source>Screen off on the PC</source>
+        <translation>Ekran je isključen na računaru</translation>
+    </message>
+    <message>
+        <source>Screen not supported</source>
+        <translation>Ekran nije podržan</translation>
+    </message>
+    <message>
+        <source>Screen not available</source>
+        <translation>Ekran nije dostupan</translation>
+    </message>
+    <message>
+        <source>Needs Satellite %1 or later</source>
+        <translation>Potreban je Satellite %1 ili noviji</translation>
+    </message>
+    <message>
+        <source>Starting…</source>
+        <translation>Pokretanje…</translation>
+    </message>
+    <message>
+        <source>Not available</source>
+        <translation>Nije dostupno</translation>
+    </message>
+    <message>
+        <source>Turn on &quot;Allow screen and sound&quot; in Satellite on the PC.</source>
+        <translation>Uključite „Dozvoli ekran i zvuk“ u Satelliteu na računaru.</translation>
+    </message>
+    <message>
+        <source>Open Settings in Satellite on the PC to see why.</source>
+        <translation>Otvorite Podešavanja u Satelliteu na računaru da vidite zašto.</translation>
+    </message>
+    <message>
+        <source>Showing here</source>
+        <translation>Prikazuje se ovdje</translation>
+    </message>
+    <message>
+        <source>On %1</source>
+        <translation>Na %1</translation>
+    </message>
+    <message>
+        <source>On another device</source>
+        <translation>Na drugom uređaju</translation>
+    </message>
+    <message>
+        <source>Stopped responding</source>
+        <translation>Prestao odgovarati</translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t start</source>
+        <translation>Pokretanje nije uspjelo</translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t show the screen</source>
+        <translation>Nije moguće prikazati ekran</translation>
+    </message>
+    <message>
+        <source>Connection lost</source>
+        <translation>Veza prekinuta</translation>
+    </message>
+    <message>
+        <source>Stopped</source>
+        <translation>Zaustavljeno</translation>
+    </message>
+    <message>
+        <source>App closed</source>
+        <translation>Aplikacija zatvorena</translation>
+    </message>
+    <message>
+        <source>Ready</source>
+        <translation>Spreman</translation>
+    </message>
+    <message>
+        <source>This PC</source>
+        <translation>Ovaj računar</translation>
+    </message>
+    <message>
+        <source>Off</source>
+        <translation>Isključeno</translation>
+    </message>
+    <message>
+        <source>Desktop</source>
+        <translation>Radna površina</translation>
+    </message>
+    <message>
+        <source>The screen stays on %1.</source>
+        <translation>Ekran ostaje na %1.</translation>
+    </message>
+    <message>
+        <source>Screen and sound</source>
+        <translation>Ekran i zvuk</translation>
+    </message>
+    <message>
+        <source>Screen</source>
+        <translation>Ekran</translation>
+    </message>
+    <message>
+        <source>Apps</source>
+        <translation>Aplikacije</translation>
+    </message>
+    <message>
+        <source>Closing…</source>
+        <translation>Zatvaranje…</translation>
+    </message>
+    <message>
+        <source>Running</source>
+        <translation>Pokrenuto</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Zatvori</translation>
+    </message>
+    <message>
+        <source>Play</source>
+        <translation>Igraj</translation>
+    </message>
+    <message>
+        <source>Show on</source>
+        <translation>Prikaži na</translation>
+    </message>
+    <message>
+        <source>Looking for TVs…</source>
+        <translation>Traženje TV uređaja…</translation>
+    </message>
+    <message>
+        <source>No TVs found</source>
+        <translation>Nije pronađen nijedan TV</translation>
+    </message>
+    <message>
+        <source>Sound</source>
+        <translation>Zvuk</translation>
+    </message>
+    <message>
+        <source>Sound not supported</source>
+        <translation>Zvuk nije podržan</translation>
+    </message>
+    <message>
+        <source>With the screen</source>
+        <translation>Uz ekran</translation>
+    </message>
+    <message>
+        <source>Picture</source>
+        <translation>Slika</translation>
+    </message>
+    <message>
+        <source>Close app</source>
+        <translation>Zatvori aplikaciju</translation>
+    </message>
+    <message>
+        <source>Close %1?</source>
+        <translation>Zatvoriti %1?</translation>
+    </message>
+    <message>
+        <source>The PC asks the app to close. Anything not saved in the app may be lost.</source>
+        <translation>Računar traži od aplikacije da se zatvori. Sve što nije sačuvano u aplikaciji može biti izgubljeno.</translation>
+    </message>
+    <message>
+        <source>The picture stops on every device when it has closed.</source>
+        <translation>Slika se zaustavlja na svakom uređaju kada se zatvori.</translation>
+    </message>
+</context>
+<context>
+    <name>PlayCard</name>
+    <message>
+        <source>Satellite</source>
+        <translation>Satelit</translation>
+    </message>
+    <message>
+        <source>Sound not supported</source>
+        <translation>Zvuk nije podržan</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>Sound here</source>
+        <translation>Zvuk ovdje</translation>
+    </message>
+    <message>
+        <source>Sound off</source>
+        <translation>Zvuk isključen</translation>
+    </message>
+    <message>
+        <source>Desktop</source>
+        <translation>Radna površina</translation>
+    </message>
+    <message>
+        <source>All apps</source>
+        <translation>Sve aplikacije</translation>
+    </message>
+    <message>
+        <source>Play %1 on %2, shown on %3</source>
+        <translation>Igraj %1 na %2, prikazano na %3</translation>
+    </message>
+    <message>
+        <source>Play %1 on %2, shown on another device</source>
+        <translation>Igraj %1 na %2, prikazano na drugom uređaju</translation>
+    </message>
+    <message>
+        <source>Play %1 on %2</source>
+        <translation>Igraj %1 na %2</translation>
+    </message>
+    <message>
+        <source>Play, %1, %2, %3</source>
+        <translation>Igraj, %1, %2, %3</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>Zaustavi</translation>
+    </message>
+</context>
+<context>
+    <name>PlayPill</name>
+    <message>
+        <source>Starting…</source>
+        <translation>Pokretanje…</translation>
+    </message>
+    <message>
+        <source>Stopped responding</source>
+        <translation>Prestao odgovarati</translation>
+    </message>
+    <message>
+        <source>Screen not available</source>
+        <translation>Ekran nije dostupan</translation>
+    </message>
+    <message>
+        <source>Closing…</source>
+        <translation>Zatvaranje…</translation>
+    </message>
+    <message>
+        <source>Still running</source>
+        <translation>Još uvijek radi</translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t play the sound</source>
+        <translation>Nije moguće pustiti zvuk</translation>
+    </message>
+    <message>
+        <source>Sound off</source>
+        <translation>Zvuk isključen</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>Sound with the screen</source>
+        <translation>Zvuk uz ekran</translation>
+    </message>
+    <message>
+        <source>Sound here</source>
+        <translation>Zvuk ovdje</translation>
+    </message>
+    <message>
+        <source>Sound not supported</source>
+        <translation>Zvuk nije podržan</translation>
+    </message>
+    <message>
+        <source>Picture</source>
+        <translation>Slika</translation>
+    </message>
+    <message>
+        <source>Exit full screen</source>
+        <translation>Izađi iz cijelog ekrana</translation>
+    </message>
+    <message>
+        <source>Full screen</source>
+        <translation>Cijeli ekran</translation>
+    </message>
+    <message>
+        <source>Close app</source>
+        <translation>Zatvori aplikaciju</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>Zaustavi</translation>
+    </message>
 </context>
 <context>
     <name>ReportProblemPage</name>
@@ -4962,6 +5407,41 @@
     <message>
         <source>Preview file</source>
         <translation>Pregled datoteke</translation>
+    </message>
+</context>
+<context>
+    <name>ScreenPlayWindow</name>
+    <message>
+        <source>PC</source>
+        <translation>Računar</translation>
+    </message>
+    <message>
+        <source>Desktop</source>
+        <translation>Radna površina</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>Close app</source>
+        <translation>Zatvori aplikaciju</translation>
+    </message>
+    <message>
+        <source>Close %1?</source>
+        <translation>Zatvoriti %1?</translation>
+    </message>
+    <message>
+        <source>The PC asks the app to close. Anything not saved in the app may be lost.</source>
+        <translation>Računar traži od aplikacije da se zatvori. Sve što nije sačuvano u aplikaciji može biti izgubljeno.</translation>
+    </message>
+    <message>
+        <source>The picture stops on every device when it has closed.</source>
+        <translation>Slika se zaustavlja na svakom uređaju kada se zatvori.</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Otkaži</translation>
     </message>
 </context>
 <context>
@@ -6959,6 +7439,42 @@
         <source>Add a connection</source>
         <translation>Dodaj vezu</translation>
     </message>
+    <message>
+        <source>PC sound</source>
+        <translation>Zvuk računara</translation>
+    </message>
+    <message>
+        <source>%1 bound to %2</source>
+        <translation>%1 povezan s %2</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n controllers bound to %1</source>
+        <translation>
+            <numerusform>%n kontroler povezan s %1</numerusform>
+            <numerusform>%n kontrolera povezana s %1</numerusform>
+            <numerusform>%n kontrolera povezano s %1</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Undo</source>
+        <translation>Poništi</translation>
+    </message>
+    <message>
+        <source>Another device took the sound</source>
+        <translation>Drugi uređaj je preuzeo zvuk</translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t play the sound</source>
+        <translation>Nije moguće pustiti zvuk</translation>
+    </message>
+    <message>
+        <source>Sound connection lost</source>
+        <translation>Veza za zvuk prekinuta</translation>
+    </message>
+    <message>
+        <source>Sound stopped</source>
+        <translation>Zvuk zaustavljen</translation>
+    </message>
 </context>
 <context>
     <name>dish::source::ThemePreferenceStore</name>
@@ -7074,6 +7590,14 @@
     <message>
         <source>Settings</source>
         <translation>Podešavanja</translation>
+    </message>
+    <message>
+        <source>Sound on %1</source>
+        <translation>Zvuk na %1</translation>
+    </message>
+    <message>
+        <source>Stop playing the sound</source>
+        <translation>Zaustavi reprodukciju zvuka</translation>
     </message>
 </context>
 </TS>

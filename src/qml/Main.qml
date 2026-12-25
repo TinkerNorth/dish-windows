@@ -108,6 +108,7 @@ ApplicationWindow {
     function approveClose() {
         geometrySaveTimer.stop();
         root.persistWindowGeometry();
+        App.prepareQuitStopScreen();
         root.closeApproved = true;
         // Qt.quit(), not close(): quitOnLastWindowClosed is false so the process
         // outlives its window, and closing one would only hide it.
@@ -263,6 +264,19 @@ ApplicationWindow {
         }
 
         initialItem: AppShell { id: shell }
+    }
+
+    Loader {
+        id: playWindowLoader
+        active: App.playWindowOpen
+        sourceComponent: Component {
+            ScreenPlayWindow {
+                hostWindowX: Math.round(root.x)
+                hostWindowY: Math.round(root.y)
+                hostWindowWidth: Math.round(root.width)
+                hostWindowHeight: Math.round(root.height)
+            }
+        }
     }
 
     Kit.ConfirmDialog {
