@@ -272,4 +272,104 @@ inline std::vector<PcMenuItem> derivePcContextMenu(const PcMenuState& state) {
     return items;
 }
 
+enum class PlayContextAction : std::uint8_t {
+    Open,
+    TryAgain,
+    ReconnectNow,
+    PairAgain,
+    HowToUpdate,
+    UpdateDish,
+    ShowHere,
+    SoundHere,
+    SoundWithScreen,
+    Stop,
+};
+
+enum class PlayMenuFix : std::uint8_t {
+    None,
+    TryAgain,
+    ReconnectNow,
+    PairAgain,
+    HowToUpdate,
+    UpdateDish,
+};
+
+struct PlayMenuItem {
+    PlayContextAction action = PlayContextAction::Open;
+    CardMenuGroup group = CardMenuGroup::Primary;
+    bool destructive = false;
+
+    bool operator==(const PlayMenuItem&) const = default;
+};
+
+struct PlayMenuState {
+    bool pictureElsewhere = false;
+    bool faltering = false;
+    bool showSoundHere = false;
+    bool soundHereEnabled = false;
+    bool soundOff = false;
+    bool hostSoundSupported = true;
+    bool showStop = false;
+    bool stopEnabled = false;
+    PlayMenuFix fix = PlayMenuFix::None;
+};
+
+// Derives the ordered D-49 / D-91 / D-94 context menu for a Play card on Home:
+//   Group 1: Open
+//   Group 2: the connection fix (when unreachable), OR the enabled screen/sound
+//            actions in order (Show here, Sound here, Sound with the screen, Stop).
+// Disabled actions are omitted rather than dimmed, and the total never exceeds 5.
+inline std::vector<PlayMenuItem> derivePlayContextMenu(const PlayMenuState& state) {
+    std::vector<PlayMenuItem> items;
+    items.reserve(kMaxCardContextMenuItems);
+
+    items.push_back(
+        PlayMenuItem{PlayContextAction::Open, CardMenuGroup::Primary, /*destructive=*/false});
+
+    if (state.fix != PlayMenuFix::None) {
+        switch (state.fix) {
+        case PlayMenuFix::TryAgain:
+            items.push_back(
+                PlayMenuItem{PlayContextAction::TryAgain, CardMenuGroup::Action, false});
+            break;
+        case PlayMenuFix::ReconnectNow:
+            items.push_back(
+                PlayMenuItem{PlayContextAction::ReconnectNow, CardMenuGroup::Action, false});
+            break;
+        case PlayMenuFix::PairAgain:
+            items.push_back(
+                PlayMenuItem{PlayContextAction::PairAgain, CardMenuGroup::Action, false});
+            break;
+        case PlayMenuFix::HowToUpdate:
+            items.push_back(
+                PlayMenuItem{PlayContextAction::HowToUpdate, CardMenuGroup::Action, false});
+            break;
+        case PlayMenuFix::UpdateDish:
+            items.push_back(
+                PlayMenuItem{PlayContextAction::UpdateDish, CardMenuGroup::Action, false});
+            break;
+        case PlayMenuFix::None:
+            break;
+        }
+        return items;
+    }
+
+    if (state.faltering) { return items; }
+
+    if (state.pictureElsewhere) {
+        items.push_back(PlayMenuItem{PlayContextAction::ShowHere, CardMenuGroup::Action, false});
+    }
+    if (state.showSoundHere && state.soundHereEnabled) {
+        items.push_back(PlayMenuItem{PlayContextAction::SoundHere, CardMenuGroup::Action, false});
+    }
+    if (state.soundOff && state.pictureElsewhere && state.hostSoundSupported) {
+        items.push_back(
+            PlayMenuItem{PlayContextAction::SoundWithScreen, CardMenuGroup::Action, false});
+    }
+    if (state.showStop && state.stopEnabled) {
+        items.push_back(PlayMenuItem{PlayContextAction::Stop, CardMenuGroup::Action, false});
+    }
+    return items;
+}
+
 } // namespace dish::reducer

@@ -9,6 +9,7 @@
 
 #include "core/screen/FrameStore.h"
 #include "core/screen/ScreenWire.h"
+#include "core/screen/StreamClock.h"
 #include "core/thread/SpscRing.h"
 
 #include <array>
@@ -47,15 +48,17 @@ struct SoundLink {
 };
 
 struct ViewerCounters {
-    std::atomic<std::uint64_t> heardUs{0};
-    std::atomic<std::uint64_t> roundTripUs{0};
-    std::atomic<std::uint64_t> latencyUs{0};
+    std::atomic<std::uint64_t> heardUs{kUnknownUs};
+    std::atomic<std::uint64_t> roundTripUs{kUnknownUs};
+    std::atomic<std::uint64_t> latencyUs{kUnknownUs};
     std::atomic<std::uint64_t> bitsPerSecond{0};
     std::atomic<std::uint64_t> shownPerSecond{0};
     std::atomic<std::uint64_t> framesShown{0};
     std::atomic<std::uint64_t> framesLost{0};
     std::atomic<std::uint64_t> framesRepaired{0};
     std::atomic<std::uint16_t> decode10us{0};
+    std::atomic<bool> decoderRunning{false};
+    std::atomic<bool> decoderSpent{false};
     std::atomic<bool> behind{false};
     std::atomic<bool> pathLate{false};
     std::atomic<bool> cannotCapture{false};

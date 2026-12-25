@@ -9,11 +9,14 @@
 #pragma once
 
 #include "core/screen/ScreenWire.h"
+#include "core/screen/StreamClock.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace dish::screen {
 
@@ -77,7 +80,7 @@ struct ScreenStateInput {
     std::optional<EndReason> localPictureEnding;
 };
 
-// ── Derived play card view (A1..A33) ────────────────────────────────────────
+// ── Derived play card view (A1..A34) ────────────────────────────────────────
 
 enum class CardStatus : std::uint8_t {
     StoppedResponding,
@@ -95,6 +98,7 @@ enum class CardStatus : std::uint8_t {
     ScreenNotAvailable,
     NeedsSatelliteForScreen,
     Starting,
+    ShowingHere,
     OnCastTarget,
     OnAnotherDevice,
     CouldNotStart,
@@ -207,5 +211,114 @@ constexpr bool shouldHoldDisplayAwakeForScreen(bool showingPicture, std::uint64_
     if (nowUs <= lastFrameShownUs) { return true; }
     return (nowUs - lastFrameShownUs) < kStillPictureWakeTimeoutUs;
 }
+
+// ── D-94 Desktop Play pill status, auto-hide, and menu ──────────────────────
+
+inline constexpr std::int64_t kPlayPillAutoHideMs = 3'000;
+inline constexpr std::int64_t kPlayPillTransientMs = 3'000;
+inline constexpr std::int64_t kCloseAppStillRunningTimeoutMs = 10'000;
+
+enum class PlayPillStatus : std::uint8_t {
+    Idle,
+    Starting,
+    StoppedResponding,
+    ScreenNotAvailable,
+    Closing,
+    StillRunning,
+    CouldNotPlaySound,
+    SoundOff,
+};
+
+struct PlayPillInput {
+    bool appStarting = false;
+    bool hasFirstFrame = false;
+    bool viewerStalled = false;
+    bool cannotCapture = false;
+    bool closingApp = false;
+    bool stillRunningTransient = false;
+    bool soundFailedTransient = false;
+    bool soundOffTransient = false;
+    bool menuOpen = false;
+    bool hovered = false;
+    bool focused = false;
+    bool screenReaderActive = false;
+    std::int64_t lastActivityMs = 0;
+    std::int64_t nowMs = 0;
+    std::int64_t autoHideMs = kPlayPillAutoHideMs;
+};
+
+struct PlayPillDecision {
+    PlayPillStatus status = PlayPillStatus::Idle;
+    CardMark mark = CardMark::Dot;
+    CardTone tone = CardTone::Muted;
+    bool visible = true;
+    bool hideCursorInFullscreen = false;
+};
+
+PlayPillDecision derivePlayPill(const PlayPillInput& input) noexcept;
+
+enum class PillSoundAction : std::uint8_t {
+    None,
+    SoundWithScreen,
+    SoundHere,
+    SoundNotSupported,
+};
+
+struct PlayPillMenuDecision {
+    PillSoundAction soundAction = PillSoundAction::None;
+    bool showPictureFigures = true;
+    bool isFullScreen = false;
+    bool showCloseApp = false;
+    bool showStop = true;
+};
+
+PlayPillMenuDecision derivePlayPillMenu(AudioRoute audioRoute, PlaceKind audioOn,
+                                        bool hostSoundSupported, bool isFullScreen,
+                                        std::string_view currentAppId,
+                                        std::string_view currentAppKind) noexcept;
+
+// ── PC Detail Screen and sound section derivation (D-91) ────────────────────
+
+enum class ScreenSectionState : std::uint8_t {
+    Allowed,
+    ScreenOffOnPc,
+    ScreenNotSupported,
+    ScreenNotAvailable,
+    NeedsSatelliteForScreen,
+    NotAvailable,
+};
+
+struct ScreenSectionDecision {
+    ScreenSectionState state = ScreenSectionState::NotAvailable;
+    bool showFullControls = false;
+    bool showRememberedApps = false;
+    bool showPendingStart = false;
+    bool showStatusUnderAllowed = false;
+};
+
+ScreenSectionDecision deriveScreenSection(PcLinkStatus link, const ScreenGrantInput& grant,
+                                          bool hasRememberedApps, bool pendingTilePress,
+                                          CardStatus cardStatus) noexcept;
+
+// ── D-91 Auto-bind connected unbound physical controllers on play ───────────
+
+struct AutoBindCandidate {
+    std::string slotId;
+    bool connected = false;
+    bool bindable = false;
+    bool bound = false;
+    bool waitingForController = false;
+};
+
+std::vector<std::string> selectAutoBindSlots(const std::vector<AutoBindCandidate>& candidates);
+
+constexpr bool shouldShowAutoBindToast(bool pictureOpensHere,
+                                       std::size_t newlyBoundCount) noexcept {
+    return !pictureOpensHere && newlyBoundCount > 0U;
+}
+
+// ── Tabular Picture figures formatting ("1920 × 1080 · 60 fps · 14 ms") ────
+
+std::string formatPictureFigures(int width, int height, int fps, std::uint64_t latencyUs);
 
 } // namespace dish::screen

@@ -199,6 +199,7 @@ set(DISH_CORE_SOURCES
     src/core/moonlight/MoonlightSessionMachine.h
     # Protocol 6 screen & sound pure Qt-free media core.
     src/core/screen/AspectFit.h
+    src/core/screen/PlayLayout.h
     src/core/screen/Secret.h
     src/core/screen/Gf256.h
     src/core/screen/Gf256.cpp

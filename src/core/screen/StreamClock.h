@@ -11,8 +11,11 @@
 
 #include <chrono>
 #include <cstdint>
+#include <limits>
 
 namespace dish::screen {
+
+inline constexpr std::uint64_t kUnknownUs = std::numeric_limits<std::uint64_t>::max();
 
 class StreamClock {
   public:
