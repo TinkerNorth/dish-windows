@@ -26,10 +26,12 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <QCoreApplication>
+#include <QElapsedTimer>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSettings>
 #include <QTemporaryFile>
+#include <QThread>
 
 #include <cstdint>
 #include <memory>
@@ -59,10 +61,11 @@ std::shared_ptr<QSettings> makeTempSettings(QTemporaryFile& tmp) {
 }
 
 bool spinUntil(const std::function<bool()>& done, int limitMs = 2000) {
-    const int stepMs = 5;
-    for (int elapsed = 0; elapsed < limitMs; elapsed += stepMs) {
-        if (done()) { return true; }
-        QCoreApplication::processEvents(QEventLoop::AllEvents, stepMs);
+    QElapsedTimer timer;
+    timer.start();
+    while (!done() && timer.elapsed() < limitMs) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 5);
+        if (!done()) { QThread::msleep(5); }
     }
     return done();
 }
