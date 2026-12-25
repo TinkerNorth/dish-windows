@@ -73,6 +73,7 @@ FrameStore::Slot* FrameStore::takeSlot(std::uint32_t frame) noexcept {
     }
     if (oldest->state == State::Complete) { ++wholeGivenUp_; }
     settled_ = oldest->frame;
+    if (!isNewer32(lateThrough_, settled_)) { lateThrough_ = settled_; }
     return oldest;
 }
 
@@ -256,6 +257,7 @@ void FrameStore::handOver(Slot& slot) noexcept {
     newestDecoded_ = slot.frame;
     holdsReference_ = true;
     settled_ = slot.frame;
+    if (!isNewer32(lateThrough_, settled_)) { lateThrough_ = settled_; }
     givenUp_ = 0U;
     slot.state = State::WithDecoder;
 }
@@ -295,9 +297,11 @@ bool FrameStore::advanceLate(std::uint64_t nowUs) noexcept {
     while (due < raiseCount_ && raises_[due].atUs + kLateAfterUs <= nowUs) { ++due; }
     if (due == 0U) { return false; }
     const std::uint32_t from = isNewer32(lateThrough_, settled_) ? lateThrough_ : settled_;
-    lateThrough_ = raises_[due - 1U].through;
+    const std::uint32_t target = raises_[due - 1U].through;
     for (std::size_t i = due; i < raiseCount_; ++i) { raises_[i - due] = raises_[i]; }
     raiseCount_ -= due;
+    if (!isNewer32(target, from)) { return false; }
+    lateThrough_ = target;
     std::uint32_t frame = 0U;
     return firstGapIn(from + 1U, lateThrough_, frame);
 }
@@ -342,6 +346,7 @@ bool FrameStore::oldestGap(Gap& out) const noexcept {
         out.frame = givenUp_;
         return true;
     }
+    if (!isNewer32(lateThrough_, settled_)) { return false; }
     if (!firstGapIn(settled_ + 1U, lateThrough_, out.frame)) { return false; }
     const Slot* slot = slotOf(out.frame);
     if (slot == nullptr) { return true; }

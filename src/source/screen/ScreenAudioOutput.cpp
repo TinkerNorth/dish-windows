@@ -3,19 +3,16 @@
 
 #include "source/screen/ScreenAudioOutput.h"
 
+#include "core/screen/AudioRenderFeeder.h"
 #include "core/screen/ScreenWire.h"
 #include "core/thread/TrackedMutex.h"
 #include "source/system/ThreadPriority.h"
 
-#include <algorithm>
 #include <array>
-#include <cmath>
-#include <cstring>
 #include <mutex>
 #include <new>
 #include <string>
 #include <utility>
-#include <vector>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -44,33 +41,20 @@ constexpr GUID kSubformatPcm = {
 
 constexpr REFERENCE_TIME kFallbackBufferDuration100ns = 100'000LL; // 10 ms
 constexpr DWORD kAudioWaitTimeoutMs = 50UL;
-constexpr std::uint32_t kScratchFrames = 2048U;
-constexpr float kInt16Scale = 1.0F / 32768.0F;
+constexpr int kMaxOpenAttempts = 3;
 
-enum class MixSampleFormat : std::uint8_t {
-    Float32,
-    Int16,
-    Unsupported,
-};
-
-struct MixFormatInfo {
-    MixSampleFormat sampleFormat = MixSampleFormat::Unsupported;
-    std::uint32_t sampleRate = 0U;
-    std::uint32_t channels = 0U;
-};
-
-MixFormatInfo inspectMixFormat(const WAVEFORMATEX* fmt) noexcept {
-    MixFormatInfo info{};
+dish::screen::MixFormatInfo inspectMixFormat(const WAVEFORMATEX* fmt) noexcept {
+    dish::screen::MixFormatInfo info{};
     if (fmt == nullptr || fmt->nChannels == 0U || fmt->nSamplesPerSec == 0U) { return info; }
     info.sampleRate = fmt->nSamplesPerSec;
     info.channels = fmt->nChannels;
 
     if (fmt->wFormatTag == WAVE_FORMAT_IEEE_FLOAT && fmt->wBitsPerSample == 32U) {
-        info.sampleFormat = MixSampleFormat::Float32;
+        info.sampleFormat = dish::screen::MixSampleFormat::Float32;
         return info;
     }
     if (fmt->wFormatTag == WAVE_FORMAT_PCM && fmt->wBitsPerSample == 16U) {
-        info.sampleFormat = MixSampleFormat::Int16;
+        info.sampleFormat = dish::screen::MixSampleFormat::Int16;
         return info;
     }
     if (fmt->wFormatTag == WAVE_FORMAT_EXTENSIBLE &&
@@ -78,21 +62,51 @@ MixFormatInfo inspectMixFormat(const WAVEFORMATEX* fmt) noexcept {
         const auto* ext = reinterpret_cast<const WAVEFORMATEXTENSIBLE*>(fmt);
         if (::IsEqualGUID(ext->SubFormat, kSubformatIeeeFloat) != FALSE &&
             fmt->wBitsPerSample == 32U) {
-            info.sampleFormat = MixSampleFormat::Float32;
+            info.sampleFormat = dish::screen::MixSampleFormat::Float32;
         } else if (::IsEqualGUID(ext->SubFormat, kSubformatPcm) != FALSE &&
                    fmt->wBitsPerSample == 16U) {
-            info.sampleFormat = MixSampleFormat::Int16;
+            info.sampleFormat = dish::screen::MixSampleFormat::Int16;
         }
     }
     return info;
 }
 
+// Shared guard between ScreenAudioOutput and IMMNotificationClient callbacks so
+// an in-flight MMDevice RPC notification during teardown cannot use-after-free
+// Impl or signal a closed Win32 HANDLE.
+struct WatcherState {
+    std::atomic<bool> endpointLost{false};
+    std::mutex wakeMtx;
+    bool detached = false;
+    HANDLE wakeEvent = nullptr;
+
+    void signalEndpointLost() noexcept {
+        endpointLost.store(true, std::memory_order_release);
+        try {
+            const std::lock_guard<std::mutex> lock(wakeMtx);
+            if (!detached && wakeEvent != nullptr) { ::SetEvent(wakeEvent); }
+        } catch (...) {
+            // Notification must never throw across COM RPC boundaries.
+            endpointLost.store(true, std::memory_order_release);
+        }
+    }
+
+    void detach() noexcept {
+        try {
+            const std::lock_guard<std::mutex> lock(wakeMtx);
+            detached = true;
+            wakeEvent = nullptr;
+        } catch (...) {
+            detached = true;
+            wakeEvent = nullptr;
+        }
+    }
+};
+
 class EndpointWatcher final : public IMMNotificationClient {
   public:
-    using InvalidateFn = std::function<void()>;
-
-    explicit EndpointWatcher(InvalidateFn onInvalidated)
-        : onInvalidated_(std::move(onInvalidated)) {}
+    explicit EndpointWatcher(std::shared_ptr<WatcherState> state) noexcept
+        : state_(std::move(state)) {}
 
     void setActiveEndpointId(const wchar_t* id) {
         const std::lock_guard<std::mutex> lock(mtx_);
@@ -166,139 +180,14 @@ class EndpointWatcher final : public IMMNotificationClient {
         return !activeId_.empty() && activeId_ == deviceId;
     }
 
-    void triggerInvalidated() {
-        if (onInvalidated_) { onInvalidated_(); }
+    void triggerInvalidated() noexcept {
+        if (state_ != nullptr) { state_->signalEndpointLost(); }
     }
 
     std::atomic<ULONG> refCount_{1UL};
     mutable std::mutex mtx_;
     std::wstring activeId_;
-    InvalidateFn onInvalidated_;
-};
-
-// Zero-allocation converter/resampler from 48 kHz stereo int16 PCM into the
-// WASAPI shared-mode render buffer.
-class RenderFeeder {
-  public:
-    void configure(const MixFormatInfo& info) noexcept {
-        info_ = info;
-        phase_ = 0.0;
-        prevL_ = 0.0F;
-        prevR_ = 0.0F;
-        havePrev_ = false;
-    }
-
-    void reset() noexcept {
-        phase_ = 0.0;
-        prevL_ = 0.0F;
-        prevR_ = 0.0F;
-        havePrev_ = false;
-    }
-
-    void fill(dish::screen::PlaybackBuffer& buffer, BYTE* dst, std::uint32_t outFrames) noexcept {
-        if (dst == nullptr || outFrames == 0U || info_.channels == 0U) { return; }
-
-        if (info_.sampleRate == dish::screen::kSoundRateHz) {
-            fillDirect(buffer, dst, outFrames);
-            return;
-        }
-        fillResampled(buffer, dst, outFrames);
-    }
-
-  private:
-    void writeSample(BYTE* dst, std::uint32_t frameIdx, float left, float right) const noexcept {
-        const std::uint32_t ch = info_.channels;
-        if (info_.sampleFormat == MixSampleFormat::Float32) {
-            auto* out = reinterpret_cast<float*>(dst) + (static_cast<std::size_t>(frameIdx) * ch);
-            if (ch == 1U) {
-                out[0] = 0.5F * (left + right);
-            } else {
-                out[0] = left;
-                out[1] = right;
-                for (std::uint32_t c = 2U; c < ch; ++c) { out[c] = 0.0F; }
-            }
-            return;
-        }
-        if (info_.sampleFormat == MixSampleFormat::Int16) {
-            auto* out =
-                reinterpret_cast<std::int16_t*>(dst) + (static_cast<std::size_t>(frameIdx) * ch);
-            const auto toI16 = [](float v) noexcept -> std::int16_t {
-                const float clamped = std::clamp(v * 32767.0F, -32768.0F, 32767.0F);
-                return static_cast<std::int16_t>(clamped);
-            };
-            if (ch == 1U) {
-                out[0] = toI16(0.5F * (left + right));
-            } else {
-                out[0] = toI16(left);
-                out[1] = toI16(right);
-                for (std::uint32_t c = 2U; c < ch; ++c) { out[c] = 0; }
-            }
-        }
-    }
-
-    void fillDirect(dish::screen::PlaybackBuffer& buffer, BYTE* dst,
-                    std::uint32_t outFrames) noexcept {
-        std::uint32_t offset = 0U;
-        while (offset < outFrames) {
-            const std::uint32_t chunk = std::min(outFrames - offset, kScratchFrames);
-            const std::uint32_t got = buffer.take(scratch_.data(), chunk);
-            for (std::uint32_t i = 0U; i < got; ++i) {
-                const float l =
-                    static_cast<float>(scratch_[static_cast<std::size_t>(i) * 2U]) * kInt16Scale;
-                const float r =
-                    static_cast<float>(scratch_[(static_cast<std::size_t>(i) * 2U) + 1U]) *
-                    kInt16Scale;
-                writeSample(dst, offset + i, l, r);
-            }
-            for (std::uint32_t i = got; i < chunk; ++i) {
-                writeSample(dst, offset + i, 0.0F, 0.0F);
-            }
-            offset += chunk;
-        }
-    }
-
-    void fillResampled(dish::screen::PlaybackBuffer& buffer, BYTE* dst,
-                       std::uint32_t outFrames) noexcept {
-        const double step =
-            static_cast<double>(dish::screen::kSoundRateHz) / static_cast<double>(info_.sampleRate);
-        for (std::uint32_t i = 0U; i < outFrames; ++i) {
-            while (!havePrev_ || phase_ >= 1.0) {
-                std::array<std::int16_t, 2> one{};
-                const std::uint32_t got = buffer.take(one.data(), 1U);
-                const float nextL = got == 1U ? (static_cast<float>(one[0]) * kInt16Scale) : 0.0F;
-                const float nextR = got == 1U ? (static_cast<float>(one[1]) * kInt16Scale) : 0.0F;
-                if (!havePrev_) {
-                    prevL_ = nextL;
-                    prevR_ = nextR;
-                    currL_ = nextL;
-                    currR_ = nextR;
-                    havePrev_ = true;
-                } else {
-                    prevL_ = currL_;
-                    prevR_ = currR_;
-                    currL_ = nextL;
-                    currR_ = nextR;
-                    phase_ -= 1.0;
-                }
-            }
-            const auto frac = static_cast<float>(phase_);
-            const float l = prevL_ + ((currL_ - prevL_) * frac);
-            const float r = prevR_ + ((currR_ - prevR_) * frac);
-            writeSample(dst, i, l, r);
-            phase_ += step;
-        }
-    }
-
-    MixFormatInfo info_{};
-    std::array<std::int16_t,
-               static_cast<std::size_t>(kScratchFrames) * dish::screen::kSoundChannels>
-        scratch_{};
-    double phase_ = 0.0;
-    float prevL_ = 0.0F;
-    float prevR_ = 0.0F;
-    float currL_ = 0.0F;
-    float currR_ = 0.0F;
-    bool havePrev_ = false;
+    std::shared_ptr<WatcherState> state_;
 };
 #endif
 
@@ -308,9 +197,13 @@ struct ScreenAudioOutput::Impl {
 #ifdef _WIN32
     HANDLE wakeEvent = nullptr;
     HANDLE audioEvent = nullptr;
-    std::atomic<bool> endpointLost{false};
+    std::shared_ptr<WatcherState> watcherState;
 
     ~Impl() {
+        if (watcherState != nullptr) {
+            watcherState->detach();
+            watcherState.reset();
+        }
         if (audioEvent != nullptr) {
             ::CloseHandle(audioEvent);
             audioEvent = nullptr;
@@ -333,12 +226,17 @@ ScreenAudioOutput::~ScreenAudioOutput() { stop(); }
 bool ScreenAudioOutput::start() {
 #ifdef _WIN32
     if (thread_.joinable()) { return true; }
-    impl_->wakeEvent = ::CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    impl_->audioEvent = ::CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (impl_->wakeEvent == nullptr) {
+        impl_->wakeEvent = ::CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    }
+    if (impl_->audioEvent == nullptr) {
+        impl_->audioEvent = ::CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    }
     if (impl_->wakeEvent == nullptr || impl_->audioEvent == nullptr) { return false; }
+    impl_->watcherState = std::make_shared<WatcherState>();
+    impl_->watcherState->wakeEvent = impl_->wakeEvent;
     stopping_.store(false, std::memory_order_release);
     systemStopFired_.store(false, std::memory_order_release);
-    impl_->endpointLost.store(false, std::memory_order_release);
     thread_ = std::thread([this] { run(); });
     return true;
 #else
@@ -352,6 +250,9 @@ void ScreenAudioOutput::stop() {
     if (impl_ && impl_->wakeEvent != nullptr) { ::SetEvent(impl_->wakeEvent); }
 #endif
     if (thread_.joinable()) { thread_.join(); }
+#ifdef _WIN32
+    if (impl_ && impl_->watcherState != nullptr) { impl_->watcherState->detach(); }
+#endif
     playing_.store(false, std::memory_order_release);
 }
 
@@ -362,12 +263,12 @@ void ScreenAudioOutput::setPlaying(bool playing) noexcept {
 #endif
 }
 
-void ScreenAudioOutput::notifySystemStopped() noexcept {
+void ScreenAudioOutput::notifySystemStopped(StopCause cause) noexcept {
     if (systemStopFired_.exchange(true, std::memory_order_acq_rel)) { return; }
     playing_.store(false, std::memory_order_release);
     if (onSystemStopped_) {
         try {
-            onSystemStopped_();
+            onSystemStopped_(cause);
         } catch (...) {
             // System-stopped callback must not escape the audio thread.
             enginePeriodFrames_.store(0U, std::memory_order_relaxed);
@@ -391,17 +292,15 @@ void ScreenAudioOutput::runLoop() {
     if (FAILED(coHr) && coHr != RPC_E_CHANGED_MODE) { return; }
 
     Microsoft::WRL::ComPtr<IMMDeviceEnumerator> enumerator;
-    HRESULT hr = ::CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
-                                    IID_PPV_ARGS(&enumerator));
+    const HRESULT hr = ::CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+                                          IID_PPV_ARGS(&enumerator));
     if (FAILED(hr) || enumerator == nullptr) {
         if (comOwned) { ::CoUninitialize(); }
         return;
     }
 
-    auto* rawWatcher = new (std::nothrow) EndpointWatcher([this] {
-        impl_->endpointLost.store(true, std::memory_order_release);
-        if (impl_->wakeEvent != nullptr) { ::SetEvent(impl_->wakeEvent); }
-    });
+    const std::shared_ptr<WatcherState> watcherState = impl_->watcherState;
+    auto* rawWatcher = new (std::nothrow) EndpointWatcher(watcherState);
     if (rawWatcher == nullptr) {
         if (comOwned) { ::CoUninitialize(); }
         return;
@@ -411,11 +310,12 @@ void ScreenAudioOutput::runLoop() {
     const bool watcherRegistered =
         SUCCEEDED(enumerator->RegisterEndpointNotificationCallback(watcher.Get()));
 
-    RenderFeeder feeder;
+    dish::screen::AudioRenderFeeder feeder;
     Microsoft::WRL::ComPtr<IAudioClient> client;
     Microsoft::WRL::ComPtr<IAudioRenderClient> renderClient;
     UINT32 bufferFrameCount = 0U;
     bool streamStarted = false;
+    int openFailures = 0;
 
     const auto teardownStream = [&] {
         if (client != nullptr && streamStarted) { client->Stop(); }
@@ -431,7 +331,7 @@ void ScreenAudioOutput::runLoop() {
 
     const auto openStream = [&]() -> bool {
         teardownStream();
-        impl_->endpointLost.store(false, std::memory_order_release);
+        watcherState->endpointLost.store(false, std::memory_order_release);
 
         Microsoft::WRL::ComPtr<IMMDevice> device;
         if (FAILED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device)) ||
@@ -458,8 +358,8 @@ void ScreenAudioOutput::runLoop() {
             return false;
         }
 
-        const MixFormatInfo fmtInfo = inspectMixFormat(mixFormat);
-        if (fmtInfo.sampleFormat == MixSampleFormat::Unsupported) {
+        const dish::screen::MixFormatInfo fmtInfo = inspectMixFormat(mixFormat);
+        if (fmtInfo.sampleFormat == dish::screen::MixSampleFormat::Unsupported) {
             ::CoTaskMemFree(mixFormat);
             teardownStream();
             return false;
@@ -530,28 +430,39 @@ void ScreenAudioOutput::runLoop() {
     while (!stopping_.load(std::memory_order_seq_cst)) {
         const bool wantPlay = playing_.load(std::memory_order_acquire);
 
-        if (impl_->endpointLost.exchange(false, std::memory_order_acq_rel)) {
+        if (watcherState->endpointLost.exchange(false, std::memory_order_acq_rel)) {
             const bool wasActive = streamStarted;
             teardownStream();
-            if (wasActive || wantPlay) { notifySystemStopped(); }
+            buffer_.reprimeConsumer();
+            openFailures = 0;
+            if (wasActive || wantPlay) { notifySystemStopped(StopCause::EndpointLost); }
             continue;
         }
 
         if (!wantPlay) {
+            openFailures = 0;
             if (streamStarted) {
                 teardownStream();
-                buffer_.reset();
+                buffer_.reprimeConsumer();
             }
             ::WaitForSingleObject(impl_->wakeEvent, kAudioWaitTimeoutMs);
             continue;
         }
 
         if (!streamStarted) {
-            systemStopFired_.store(false, std::memory_order_release);
+            if (openFailures == 0) { systemStopFired_.store(false, std::memory_order_release); }
             if (!openStream()) {
-                ::WaitForSingleObject(impl_->wakeEvent, kAudioWaitTimeoutMs);
+                ++openFailures;
+                if (openFailures >= kMaxOpenAttempts) {
+                    openFailures = 0;
+                    buffer_.reprimeConsumer();
+                    notifySystemStopped(StopCause::OpenFailed);
+                } else {
+                    ::WaitForSingleObject(impl_->wakeEvent, kAudioWaitTimeoutMs);
+                }
                 continue;
             }
+            openFailures = 0;
         }
 
         const DWORD waitRc = ::WaitForMultipleObjects(
@@ -564,7 +475,8 @@ void ScreenAudioOutput::runLoop() {
         const HRESULT padHr = client->GetCurrentPadding(&padding);
         if (padHr == AUDCLNT_E_DEVICE_INVALIDATED) {
             teardownStream();
-            notifySystemStopped();
+            buffer_.reprimeConsumer();
+            notifySystemStopped(StopCause::EndpointLost);
             continue;
         }
         if (FAILED(padHr) || padding >= bufferFrameCount) { continue; }
@@ -574,24 +486,29 @@ void ScreenAudioOutput::runLoop() {
         const HRESULT bufHr = renderClient->GetBuffer(available, &dst);
         if (bufHr == AUDCLNT_E_DEVICE_INVALIDATED) {
             teardownStream();
-            notifySystemStopped();
+            buffer_.reprimeConsumer();
+            notifySystemStopped(StopCause::EndpointLost);
             continue;
         }
         if (FAILED(bufHr) || dst == nullptr) { continue; }
 
-        feeder.fill(buffer_, dst, available);
+        feeder.fill(buffer_, reinterpret_cast<std::uint8_t*>(dst), available);
         const HRESULT relHr = renderClient->ReleaseBuffer(available, 0UL);
         if (relHr == AUDCLNT_E_DEVICE_INVALIDATED) {
             teardownStream();
-            notifySystemStopped();
+            buffer_.reprimeConsumer();
+            notifySystemStopped(StopCause::EndpointLost);
         }
     }
 
     teardownStream();
     if (watcherRegistered) { enumerator->UnregisterEndpointNotificationCallback(watcher.Get()); }
+    watcherState->detach();
     watcher.Reset();
     enumerator.Reset();
     if (comOwned) { ::CoUninitialize(); }
+#else
+    static_cast<void>(buffer_);
 #endif
 }
 

@@ -69,6 +69,7 @@ class ScreenVideoItem : public QQuickItem {
     int videoWidth_ = 0;
     int videoHeight_ = 0;
     bool zeroCopyActive_ = false;
+    bool sinkChanged_ = false;
     std::uint64_t lastSerial_ = 0U;
 };
 

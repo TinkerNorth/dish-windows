@@ -692,6 +692,7 @@ TEST_CASE("wifi manager: a PIN pair with a satellite whose certificate changed s
     REQUIRE(pumpUntil([&f] { return !f.manager->isPairingInFlight(f.id); }));
 
     REQUIRE(f.state() == SessionState::Idle);
+    CHECK(f.manager->get(f.id)->identityChanged());
     // Every reason the sheet can mark its field with would blame the PIN or the network.
     REQUIRE(f.pairingFailures.empty());
     requireOneError(f, kIdentityChangedMsg);
@@ -736,6 +737,7 @@ TEST_CASE("wifi manager: a user connect to a satellite whose certificate changed
 
     REQUIRE(f.settles());
     REQUIRE(f.state() == SessionState::Idle);
+    CHECK(f.manager->get(f.id)->identityChanged());
     requireOneError(f, kIdentityChangedMsg);
     requireNoRetry(f);
 }

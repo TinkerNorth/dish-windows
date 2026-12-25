@@ -970,6 +970,7 @@ class AppViewModel : public QObject {
     void controllerCaptureChanged();
     void screenStateChanged();
     void raisePlayWindowRequested();
+    void quitScreenStopFinished();
 
   private:
     void onStateChanged();

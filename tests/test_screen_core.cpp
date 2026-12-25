@@ -8,6 +8,7 @@
 // and ScreenDecisions (every row of play-states.md).
 
 #include "core/screen/AspectFit.h"
+#include "core/screen/AudioRenderFeeder.h"
 #include "core/screen/DecoderLoad.h"
 #include "core/screen/FrameStore.h"
 #include "core/screen/LaneReceiver.h"
@@ -21,6 +22,7 @@
 #include "core/screen/ViewerIdentity.h"
 #include "core/screen/WindowedMinimum.h"
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <opus.h>
 
@@ -28,6 +30,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <vector>
 
 namespace scr = dish::screen;
@@ -98,6 +101,74 @@ TEST_CASE("ReplayWindow accepts reordered packets in 16384 window and tracks lon
     w.accept(20'000ULL);
     CHECK_FALSE(w.mayAccept(20'000ULL - scr::ReplayWindow::kWindow));
     CHECK(w.mayAccept(20'000ULL - scr::ReplayWindow::kWindow + 1ULL));
+}
+
+TEST_CASE("ReplayWindow::longestGapSince terminates cleanly at UINT64_MAX boundary",
+          "[screen][replay]") {
+    constexpr std::uint64_t kMax = std::numeric_limits<std::uint64_t>::max();
+    scr::ReplayWindow w;
+
+    w.accept(kMax - 5ULL);
+    w.accept(kMax);
+    CHECK(w.highest() == kMax);
+    // Packets kMax-4, kMax-3, kMax-2, kMax-1 are missing -> gap of 4.
+    CHECK(w.longestGapSince(kMax - 5ULL) == 4U);
+    CHECK(w.longestGapSince(kMax) == 0U);
+
+    // Fill kMax-3 -> splits gap into 1 (kMax-4) and 2 (kMax-2, kMax-1).
+    REQUIRE(w.mayAccept(kMax - 3ULL));
+    w.accept(kMax - 3ULL);
+    CHECK(w.longestGapSince(kMax - 5ULL) == 2U);
+
+    // Accepting UINT64_MAX as the very first packet must also terminate.
+    scr::ReplayWindow firstAtMax;
+    firstAtMax.accept(kMax);
+    CHECK(firstAtMax.longestGapSince(kMax - 10ULL) == 9U);
+    CHECK(firstAtMax.longestGapSince(kMax) == 0U);
+}
+
+TEST_CASE("FrameStore::oldestGap ignores stale lateThrough after a >= 2^31 sequence jump",
+          "[screen][framestore]") {
+    scr::FrameStore store(4096U);
+    const std::array<std::uint8_t, 64> payload{};
+
+    auto placeSingle = [&](std::uint32_t frame, bool keyframe, std::uint64_t nowUs) {
+        scr::VideoHeader hdr{};
+        hdr.keyframe = keyframe;
+        hdr.frame = frame;
+        hdr.refFrame = keyframe ? 0U : (frame - 1U);
+        hdr.frameBytes = static_cast<std::uint32_t>(payload.size());
+        hdr.dataShards = 1U;
+        hdr.parityShards = 0U;
+        hdr.shard = 0U;
+        hdr.sendTimeUs = static_cast<std::uint32_t>(nowUs);
+        hdr.captureAgeUs = 0U;
+        return store.place(hdr, payload.data(), payload.size(), nowUs);
+    };
+
+    // Establish reference at frame 10 and advance lateThrough_ to 10.
+    REQUIRE(placeSingle(10U, true, 0ULL) == scr::Placed::Completed);
+    scr::ReadyFrame rf{};
+    REQUIRE(store.nextReady(rf));
+    store.giveBack(rf.slot);
+    store.sawIdle(10U, 0ULL);
+    static_cast<void>(store.advanceLate(scr::FrameStore::kLateAfterUs + 1ULL));
+
+    // Jump settled_ forward by > 2^31 in two legal steps (each < 2^31) within kLateAfterUs
+    // so settled_ overtakes lateThrough_ past the half-space boundary while lateThrough_
+    // remains at 10.
+    const std::uint32_t mid = 10U + 0x50000000U;
+    const std::uint32_t far = mid + 0x50000000U;
+    REQUIRE(placeSingle(mid, true, 100ULL) == scr::Placed::Completed);
+    REQUIRE(store.nextReady(rf));
+    store.giveBack(rf.slot);
+    REQUIRE(placeSingle(far, true, 200ULL) == scr::Placed::Completed);
+    REQUIRE(store.nextReady(rf));
+    store.giveBack(rf.slot);
+
+    // lateThrough_ (10) is behind settled_ (far); oldestGap must NOT wrap and report a bogus gap.
+    scr::Gap gap{};
+    CHECK_FALSE(store.oldestGap(gap));
 }
 
 TEST_CASE("WindowedMinimum tracks 10 s sliding minimum and evicts expired buckets",
@@ -434,6 +505,110 @@ TEST_CASE(
     opus_encoder_destroy(enc);
 }
 
+TEST_CASE("PlaybackBuffer SPSC flush generation discards only pre-flush PCM and keeps wantedFrames",
+          "[screen][sound][spsc]") {
+    scr::PlaybackBuffer buffer;
+    buffer.want(960U);
+
+    // Producer writes 960 frames of value 1000.
+    std::vector<std::int16_t> oldPcm(std::size_t{960U} * scr::kSoundChannels, 1000);
+    REQUIRE(buffer.add(oldPcm.data(), 960U) == 960U);
+
+    // Consumer reads 240 frames (primes and starts consuming).
+    std::vector<std::int16_t> out(std::size_t{240U} * scr::kSoundChannels, 0);
+    REQUIRE(buffer.take(out.data(), 240U) == 240U);
+    CHECK(out[0] == 1000);
+
+    // Producer requests flush (sound toggled off), then toggles back on and writes
+    // 960 new frames of value 2000 BEFORE consumer runs again.
+    buffer.requestFlush();
+    CHECK(buffer.waitingFrames() == 0U);
+    CHECK(buffer.wantedFrames() == 960U);
+
+    std::vector<std::int16_t> newPcm(std::size_t{960U} * scr::kSoundChannels, 2000);
+    REQUIRE(buffer.add(newPcm.data(), 960U) == 960U);
+    CHECK(buffer.waitingFrames() == 960U);
+    CHECK(buffer.wantedFrames() == 960U);
+
+    // Consumer's next take applies the flush (discarding the remaining 720 old frames)
+    // and immediately reads the new post-flush frames because 960 >= wantedFrames.
+    REQUIRE(buffer.take(out.data(), 240U) == 240U);
+    CHECK(out[0] == 2000);
+    CHECK(out[1] == 2000);
+    CHECK(buffer.wantedFrames() == 960U);
+
+    // Consumer stop/reprime preserves wantedFrames_ and discards nothing written post-flush.
+    buffer.reprimeConsumer();
+    CHECK(buffer.wantedFrames() == 960U);
+    // Only 720 frames left (< 960 wanted), so next take outputs priming silence.
+    CHECK(buffer.take(out.data(), 240U) == 0U);
+    CHECK(out[0] == 0);
+}
+
+TEST_CASE("AudioRenderFeeder::fillResampled pulls whole input blocks per callback",
+          "[screen][sound][resample]") {
+    for (const std::uint32_t sampleRate : {44100U, 96000U, 192000U}) {
+        scr::PlaybackBuffer buffer;
+        buffer.want(scr::PlaybackBuffer::kMinDepthFrames);
+
+        // Fill buffer with 2400 frames (~50 ms) of a linear ramp so interpolation is verifiable.
+        constexpr std::uint32_t kSeedFrames = 2400U;
+        std::vector<std::int16_t> pcm(static_cast<std::size_t>(kSeedFrames) * scr::kSoundChannels);
+        for (std::uint32_t i = 0U; i < kSeedFrames; ++i) {
+            const auto v = static_cast<std::int16_t>(1000 + static_cast<std::int32_t>(i * 5U));
+            pcm[static_cast<std::size_t>(i) * 2U] = v;
+            pcm[(static_cast<std::size_t>(i) * 2U) + 1U] = static_cast<std::int16_t>(-v);
+        }
+        REQUIRE(buffer.add(pcm.data(), kSeedFrames) == kSeedFrames);
+
+        scr::AudioRenderFeeder feeder;
+        feeder.configure(scr::MixFormatInfo{scr::MixSampleFormat::Float32, sampleRate, 2U});
+
+        // 10 ms render quantum at target sample rate.
+        const std::uint32_t outFrames = sampleRate / 100U;
+        std::vector<float> out(static_cast<std::size_t>(outFrames) * 2U, 0.0F);
+        feeder.fill(buffer, reinterpret_cast<std::uint8_t*>(out.data()), outFrames);
+
+        // mostAskedFrames must reflect the real ~480-frame 10 ms burst, NEVER 1!
+        CHECK(buffer.mostAskedFrames() >= 470U);
+        CHECK(buffer.mostAskedFrames() <= 490U);
+        CHECK(buffer.timesDry() == 0U);
+
+        // Output must be monotonically increasing on L and mirrored on R.
+        CHECK(out.front() > 0.0F);
+        CHECK(out.back() < 0.0F);
+        CHECK(out[(static_cast<std::size_t>(outFrames - 1U) * 2U)] > out[0]);
+        CHECK(out[1] == Catch::Approx(-out[0]).margin(1e-5F));
+
+        // Second consecutive 10 ms callback continues smoothly without phase discontinuity.
+        const float prevLastL = out[static_cast<std::size_t>(outFrames - 1U) * 2U];
+        feeder.fill(buffer, reinterpret_cast<std::uint8_t*>(out.data()), outFrames);
+        CHECK(out[0] >= prevLastL);
+        CHECK(buffer.timesDry() == 0U);
+    }
+
+    // Underrun during a 10 ms resampled callback increments timesDry() ONCE, not per sample.
+    {
+        scr::PlaybackBuffer dryBuf;
+        dryBuf.want(scr::PlaybackBuffer::kMinDepthFrames);
+        // Prime with 1200 frames, run one normal 10 ms callback (960 frames at 96 kHz -> consumes
+        // ~480 frames, leaving ~720), then ask for 20 ms (1920 frames -> needs ~960 > 720 -> dry!).
+        std::vector<std::int16_t> pcm(std::size_t{1200U} * scr::kSoundChannels, 4096);
+        REQUIRE(dryBuf.add(pcm.data(), 1200U) == 1200U);
+
+        scr::AudioRenderFeeder feeder;
+        feeder.configure(scr::MixFormatInfo{scr::MixSampleFormat::Int16, 96000U, 2U});
+        std::vector<std::int16_t> primeOut(std::size_t{960U} * 2U, 0);
+        feeder.fill(dryBuf, reinterpret_cast<std::uint8_t*>(primeOut.data()), 960U);
+        CHECK(dryBuf.timesDry() == 0U);
+
+        std::vector<std::int16_t> out(std::size_t{1920U} * 2U, 0);
+        feeder.fill(dryBuf, reinterpret_cast<std::uint8_t*>(out.data()), 1920U);
+        CHECK(dryBuf.timesDry() == 1U);
+        CHECK(dryBuf.mostAskedFrames() >= 955U);
+    }
+}
+
 TEST_CASE(
     "ScreenDecisions matches play-states.md status priority, actions, writes, and wake policy",
     "[screen][decisions]") {
@@ -635,6 +810,51 @@ TEST_CASE(
         const auto cleanup = scr::writeForUserAct(scr::UserAct::ReconcileOrphanedSelf, orphan);
         CHECK(cleanup.video == "none");
         CHECK_FALSE(cleanup.audio.has_value());
+
+        // AnotherPcTookMedia (switch PC or quit):
+        // 1. Picture shown here with sound following picture -> video="none" ONLY.
+        scr::ScreenWriteContext picWithSound{};
+        picWithSound.videoOn = scr::PlaceKind::Self;
+        picWithSound.audioOn = scr::PlaceKind::Self;
+        picWithSound.audioRoute = scr::AudioRoute::Picture;
+        const auto stopPicOnly =
+            scr::writeForUserAct(scr::UserAct::AnotherPcTookMedia, picWithSound);
+        CHECK(stopPicOnly.video == "none");
+        CHECK_FALSE(stopPicOnly.audio.has_value());
+
+        // 2. Picture shown here + sound held on device -> both video="none" and audio="none".
+        scr::ScreenWriteContext picAndDeviceSound{};
+        picAndDeviceSound.videoOn = scr::PlaceKind::Self;
+        picAndDeviceSound.audioOn = scr::PlaceKind::Self;
+        picAndDeviceSound.audioRoute = scr::AudioRoute::Device;
+        const auto stopBoth =
+            scr::writeForUserAct(scr::UserAct::AnotherPcTookMedia, picAndDeviceSound);
+        CHECK(stopBoth.video == "none");
+        CHECK(stopBoth.audio == "none");
+
+        // 3. Standalone sound held here -> audio="none" ONLY.
+        scr::ScreenWriteContext soundAlone{};
+        soundAlone.videoOn = scr::PlaceKind::None;
+        soundAlone.audioOn = scr::PlaceKind::Self;
+        soundAlone.audioRoute = scr::AudioRoute::Device;
+        const auto stopSoundOnly =
+            scr::writeForUserAct(scr::UserAct::AnotherPcTookMedia, soundAlone);
+        CHECK_FALSE(stopSoundOnly.video.has_value());
+        CHECK(stopSoundOnly.audio == "none");
+
+        // 4. Nothing held here -> empty write.
+        scr::ScreenWriteContext nothingHeld{};
+        CHECK(scr::writeForUserAct(scr::UserAct::AnotherPcTookMedia, nothingHeld).empty());
+    }
+
+    // A9: IdentityChanged maps to error cross + tonal Pair again with tiles disabled.
+    {
+        const auto a9 = scr::derivePlayCard(scr::PcLinkStatus::IdentityChanged, granted, {}, false);
+        CHECK(a9.status == scr::CardStatus::IdentityChanged);
+        CHECK(a9.mark == scr::CardMark::Cross);
+        CHECK(a9.tone == scr::CardTone::Error);
+        CHECK(a9.fix == scr::CardFix::PairAgainTonal);
+        CHECK_FALSE(a9.tilesEnabled);
     }
 
     // Unknown enum values degrade cleanly.

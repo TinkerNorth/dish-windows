@@ -243,6 +243,7 @@ ApplicationWindow {
             anchors.fill: parent
             hideCursor: playWindow.isFullScreen && !pill.pillVisible && !closeAppConfirm.visible
             onPointerActivity: pill.reveal()
+            onPointerPressed: rootItem.forceActiveFocus(Qt.MouseFocusReason)
             onToggleFullscreenRequested: playWindow.toggleFullscreen()
         }
 

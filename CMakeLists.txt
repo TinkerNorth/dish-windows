@@ -217,6 +217,7 @@ set(DISH_CORE_SOURCES
     src/core/screen/LaneReceiver.h
     src/core/screen/LaneReceiver.cpp
     src/core/screen/PlaybackBuffer.h
+    src/core/screen/AudioRenderFeeder.h
     src/core/screen/SoundDecoder.h
     src/core/screen/SoundDecoder.cpp
     src/core/screen/ScreenDecisions.h
@@ -369,6 +370,7 @@ set(DISH_CORE_SOURCES
     src/source/screen/ScreenMediaSocket.h
     src/source/screen/ScreenMediaSocket.cpp
     src/source/screen/ScreenVideoFrame.h
+    src/source/screen/ScreenVideoPresenter.h
     src/source/screen/ScreenVideoDecoder.h
     src/source/screen/ScreenVideoDecoder.cpp
     src/source/screen/ScreenAudioOutput.h

@@ -471,7 +471,7 @@ AppViewModel::AppViewModel(dish::AppModel* model, QObject* parent)
                         ? tr("%1 bound to %2").arg(slotNames.first(), pcLabel)
                         : tr("%n controllers bound to %1", "", static_cast<int>(slotIds.size()))
                               .arg(pcLabel);
-                postActionToast(msg, QStringLiteral("info"), tr("Undo"), [this, slotIds] {
+                postActionToast(msg, QStringLiteral("success"), tr("Undo"), [this, slotIds] {
                     for (const QString& id : slotIds) { unbindSlot(id); }
                 });
             });
@@ -480,7 +480,7 @@ AppViewModel::AppViewModel(dish::AppModel* model, QObject* parent)
                              const auto notice =
                                  static_cast<dish::screen::SoundEndingNotice>(noticeKind);
                              QString msg;
-                             QString severity = QStringLiteral("info");
+                             QString severity = QStringLiteral("warning");
                              switch (notice) {
                              case dish::screen::SoundEndingNotice::AnotherDeviceTookSound:
                                  msg = tr("Another device took the sound");
@@ -491,7 +491,6 @@ AppViewModel::AppViewModel(dish::AppModel* model, QObject* parent)
                                  break;
                              case dish::screen::SoundEndingNotice::SoundConnectionLost:
                                  msg = tr("Sound connection lost");
-                                 severity = QStringLiteral("warning");
                                  break;
                              case dish::screen::SoundEndingNotice::SoundStopped:
                                  msg = tr("Sound stopped");
@@ -2024,6 +2023,7 @@ dish::screen::PcLinkStatus pcLinkStatusFor(const composer::ConnectionRow& row) {
     if (row.compat == reducer::ProtocolCompat::DishUpdateRequired) {
         return dish::screen::PcLinkStatus::UpdateDish;
     }
+    if (row.identityChanged) { return dish::screen::PcLinkStatus::IdentityChanged; }
     if (row.serverBusy) { return dish::screen::PcLinkStatus::PcBusy; }
     switch (row.live) {
     case reducer::UiLinkState::Connected:
@@ -2430,9 +2430,15 @@ void AppViewModel::setPlayWindowState(bool visible, bool minimized) {
 }
 
 void AppViewModel::prepareQuitStopScreen() {
-    if (auto* screen = model_->screenCoordinator(); screen != nullptr) {
-        screen->shutdownForQuit();
+    auto* screen = model_->screenCoordinator();
+    if (screen == nullptr) {
+        emit quitScreenStopFinished();
+        return;
     }
+    QPointer<AppViewModel> self(this);
+    screen->shutdownForQuit([self] {
+        if (self != nullptr) { emit self->quitScreenStopFinished(); }
+    });
 }
 
 QVariantList AppViewModel::controllerContextMenuItems(bool connected, bool bound, bool bindable,

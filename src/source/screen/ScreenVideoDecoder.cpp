@@ -47,7 +47,9 @@ namespace dish::source::screen {
 
 namespace {
 
+#ifdef _WIN32
 Q_LOGGING_CATEGORY(lcScreenDecoder, "dish.screen.decoder")
+#endif
 
 constexpr std::uint64_t kUsPerMs = 1000ULL;
 constexpr std::uint64_t kFirstPauseUs = 50'000ULL;
@@ -869,19 +871,20 @@ class AsyncEventCallback final : public IMFAsyncCallback {
     Microsoft::WRL::ComPtr<IMFMediaEventGenerator> eventGen_;
 };
 
+void closeWin32Handle(void* handle) noexcept {
+    if (handle != nullptr) { ::CloseHandle(static_cast<HANDLE>(handle)); }
+}
+
 struct SharedRingSlot {
     Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
     Microsoft::WRL::ComPtr<IDXGIKeyedMutex> keyedMutex;
-    HANDLE sharedNtHandle = nullptr;
+    std::shared_ptr<const SharedHandleOwner> sharedHandle;
     std::uint64_t surfaceId = 0U;
 
     ~SharedRingSlot() { reset(); }
 
     void reset() noexcept {
-        if (sharedNtHandle != nullptr) {
-            ::CloseHandle(sharedNtHandle);
-            sharedNtHandle = nullptr;
-        }
+        sharedHandle.reset();
         keyedMutex.Reset();
         texture.Reset();
         surfaceId = 0U;
@@ -1231,9 +1234,18 @@ struct ScreenVideoDecoder::CodecSession {
                 for (auto& s : sharedRing) { s.reset(); }
                 return false;
             }
+            HANDLE rawHandle = nullptr;
             hr = dxgiRes->CreateSharedHandle(nullptr, static_cast<DWORD>(DXGI_SHARED_RESOURCE_READ),
-                                             nullptr, &slot.sharedNtHandle);
-            if (FAILED(hr) || slot.sharedNtHandle == nullptr) {
+                                             nullptr, &rawHandle);
+            if (FAILED(hr) || rawHandle == nullptr) {
+                for (auto& s : sharedRing) { s.reset(); }
+                return false;
+            }
+            try {
+                slot.sharedHandle =
+                    std::make_shared<SharedHandleOwner>(rawHandle, &closeWin32Handle);
+            } catch (...) {
+                ::CloseHandle(rawHandle);
                 for (auto& s : sharedRing) { s.reset(); }
                 return false;
             }
@@ -1398,7 +1410,8 @@ struct ScreenVideoDecoder::CodecSession {
         if (visW < 2U || visH < 2U) { return false; }
 
         std::size_t slotIdx = 0U;
-        if (ensureSharedRing(visW, visH, srcDesc.Format) && tryAcquireRingSlot(slotIdx)) {
+        if (sink.sharedD3D11Allowed() && ensureSharedRing(visW, visH, srcDesc.Format) &&
+            tryAcquireRingSlot(slotIdx)) {
             SharedRingSlot& slot = sharedRing[slotIdx];
             D3D11_BOX srcBox{};
             srcBox.left = cropX;
@@ -1421,7 +1434,7 @@ struct ScreenVideoDecoder::CodecSession {
                 presented.kind = PresentedVideoFrame::Kind::SharedD3D11;
                 presented.frameNumber = frameNumber;
                 presented.presentedUs = nowUs;
-                presented.gpu.sharedNtHandle = slot.sharedNtHandle;
+                presented.gpu.sharedHandle = slot.sharedHandle;
                 presented.gpu.surfaceId = slot.surfaceId;
                 presented.gpu.generation = ringGeneration;
                 presented.gpu.width = visW;
@@ -1900,7 +1913,8 @@ void ScreenVideoDecoder::stepDown() noexcept {
 
 void ScreenVideoDecoder::scheduleRestartPause() noexcept {
     startAtUs_ = clock_.nowUs() + pauseUs_;
-    pauseUs_ = pauseUs_ == 0U ? kFirstPauseUs : std::min(pauseUs_ * 2ULL, kLongestPauseUs);
+    pauseUs_ =
+        pauseUs_ == 0U ? kFirstPauseUs : std::min(pauseUs_ * std::uint64_t{2}, kLongestPauseUs);
 }
 
 void ScreenVideoDecoder::raiseLife() noexcept {

@@ -117,7 +117,7 @@ class ScreenMediaSocket {
     static MediaEndpoint parseIpv4(const char* ipLiteral, std::uint16_t portHostOrder) noexcept;
 
   private:
-    void initWakeSocket() noexcept;
+    bool initWakeSocket() noexcept;
     void closeWakeSocket() noexcept;
     void drainWakeSocket() noexcept;
 

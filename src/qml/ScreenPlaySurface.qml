@@ -23,6 +23,7 @@ Rectangle {
     readonly property bool zeroCopyActive: video.zeroCopyActive
 
     signal pointerActivity()
+    signal pointerPressed()
     signal toggleFullscreenRequested()
 
     Component.onCompleted: ChromeBridge.attachScreenVideoItem(video)
@@ -39,7 +40,10 @@ Rectangle {
         acceptedButtons: Qt.LeftButton
         cursorShape: surface.hideCursor ? Qt.BlankCursor : Qt.ArrowCursor
         onPositionChanged: surface.pointerActivity()
-        onPressed: surface.pointerActivity()
+        onPressed: {
+            surface.pointerPressed();
+            surface.pointerActivity();
+        }
         onDoubleClicked: surface.toggleFullscreenRequested()
     }
 }

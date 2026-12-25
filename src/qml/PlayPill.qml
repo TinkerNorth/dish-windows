@@ -159,7 +159,7 @@ Item {
                                  pillButton.implicitContentHeight
                                  + pillButton.topPadding + pillButton.bottomPadding)
         hoverEnabled: true
-        focusPolicy: Qt.StrongFocus
+        focusPolicy: Qt.TabFocus
 
         Accessible.role: Accessible.Button
         Accessible.name: pill.hasStatus

@@ -15,6 +15,7 @@
 #include "source/screen/ScreenMediaSocket.h"
 #include "source/screen/ScreenVideoDecoder.h"
 #include "source/screen/ScreenVideoFrame.h"
+#include "source/screen/ScreenVideoPresenter.h"
 #include "source/screen/ScreenViewer.h"
 
 #include <catch2/catch_approx.hpp>
@@ -26,6 +27,7 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <set>
 #include <thread>
 #include <vector>
 
@@ -132,6 +134,241 @@ TEST_CASE("ScreenVideoSink keeps only the newest frame and notifies on publish a
     CHECK(sink.lastFrameUs() == 0ULL);
     REQUIRE(sink.takePending(taken, serial));
     CHECK(taken.kind == scr::PresentedVideoFrame::Kind::Empty);
+
+    // sharedD3D11Allowed defaults true, flips atomically to false, and persists across clear().
+    CHECK(sink.sharedD3D11Allowed());
+    sink.setSharedD3D11Allowed(false);
+    CHECK_FALSE(sink.sharedD3D11Allowed());
+    sink.clear();
+    CHECK_FALSE(sink.sharedD3D11Allowed());
+}
+
+TEST_CASE("SharedHandleOwner keeps OS handles alive until both slot and in-flight frame release",
+          "[screen][windows][sink]") {
+    static int closeCalls = 0;
+    static void* lastClosed = nullptr;
+    closeCalls = 0;
+    lastClosed = nullptr;
+
+    int dummy = 42;
+    void* fakeHandle = &dummy;
+    auto owner = std::make_shared<scr::SharedHandleOwner>(fakeHandle, [](void* h) noexcept {
+        ++closeCalls;
+        lastClosed = h;
+    });
+
+    scr::PresentedVideoFrame frame{};
+    frame.kind = scr::PresentedVideoFrame::Kind::SharedD3D11;
+    frame.gpu.sharedHandle = owner;
+    frame.gpu.surfaceId = 1U;
+
+    // Decoder drops its ring slot owner while frame is still in flight.
+    owner.reset();
+    CHECK(closeCalls == 0);
+    CHECK(frame.gpu.sharedNtHandle() == fakeHandle);
+
+    // Renderer finishes with frame -> handle closes exactly once.
+    frame = scr::PresentedVideoFrame{};
+    CHECK(closeCalls == 1);
+    CHECK(lastClosed == fakeHandle);
+}
+
+TEST_CASE("ScreenVideoPresenter preserves live textures on rebuild failure, retains keyed mutex "
+          "across repaints, and clears on detach",
+          "[screen][windows][presenter]") {
+    struct FakeTexture {
+        std::set<const FakeTexture*>* liveSet = nullptr;
+        int id = 0;
+        FakeTexture(std::set<const FakeTexture*>* set, int texId) : liveSet(set), id(texId) {
+            liveSet->insert(this);
+        }
+        ~FakeTexture() { liveSet->erase(this); }
+    };
+
+    struct FakeMutex {
+        std::uint64_t surfaceId = 0U;
+        bool held = false;
+        int acquires = 0;
+        int releases = 0;
+    };
+
+    struct FakeBackend {
+        using TexturePtr = std::unique_ptr<FakeTexture>;
+        using TextureRaw = FakeTexture*;
+        using KeyedMutexHandle = std::shared_ptr<FakeMutex>;
+        struct SharedSlot {
+            std::uint64_t surfaceId = 0U;
+            KeyedMutexHandle keyedMutex;
+            TexturePtr yTex;
+            TexturePtr uvTex;
+        };
+
+        std::set<const FakeTexture*> liveTextures;
+        std::vector<std::shared_ptr<FakeMutex>> allMutexes;
+        TextureRaw boundY = nullptr;
+        TextureRaw boundUv = nullptr;
+        bool attached = false;
+        int nextTexId = 1;
+        bool d3d11Supported = true;
+        bool failNextOpen = false;
+        bool failNextAcquire = false;
+        bool failNextCpuCreate = false;
+        int unsupportedCount = 0;
+        int dirtyCount = 0;
+
+        bool boundPointersAreLive() const {
+            if (!attached) { return boundY == nullptr && boundUv == nullptr; }
+            return boundY != nullptr && boundUv != nullptr && liveTextures.count(boundY) == 1U &&
+                   liveTextures.count(boundUv) == 1U;
+        }
+
+        bool isSharedD3D11Supported() const noexcept { return d3d11Supported; }
+
+        bool openSharedSlot(const scr::SharedVideoSurface& surface, SharedSlot& slotOut) {
+            if (failNextOpen) {
+                failNextOpen = false;
+                return false;
+            }
+            slotOut.surfaceId = surface.surfaceId;
+            auto mtx = std::make_shared<FakeMutex>();
+            mtx->surfaceId = surface.surfaceId;
+            allMutexes.push_back(mtx);
+            slotOut.keyedMutex = std::move(mtx);
+            slotOut.yTex = std::make_unique<FakeTexture>(&liveTextures, nextTexId++);
+            slotOut.uvTex = std::make_unique<FakeTexture>(&liveTextures, nextTexId++);
+            return true;
+        }
+
+        bool acquireKeyedMutex(KeyedMutexHandle& mutex) {
+            if (failNextAcquire || !mutex) {
+                failNextAcquire = false;
+                return false;
+            }
+            CHECK_FALSE(mutex->held);
+            mutex->held = true;
+            ++mutex->acquires;
+            return true;
+        }
+
+        void releaseKeyedMutex(KeyedMutexHandle& mutex) {
+            if (!mutex) { return; }
+            CHECK(mutex->held);
+            mutex->held = false;
+            ++mutex->releases;
+        }
+
+        bool hasKeyedMutex(const KeyedMutexHandle& mutex) const noexcept {
+            return mutex != nullptr;
+        }
+
+        void resetKeyedMutex(KeyedMutexHandle& mutex) const noexcept { mutex.reset(); }
+
+        bool createCpuTextures(std::uint32_t, std::uint32_t, bool, TexturePtr& yOut,
+                               TexturePtr& uvOut) {
+            if (failNextCpuCreate) {
+                failNextCpuCreate = false;
+                return false;
+            }
+            yOut = std::make_unique<FakeTexture>(&liveTextures, nextTexId++);
+            uvOut = std::make_unique<FakeTexture>(&liveTextures, nextTexId++);
+            return true;
+        }
+
+        void bindMaterial(TextureRaw yTex, TextureRaw uvTex, bool,
+                          const std::shared_ptr<const scr::CpuVideoFrame>&) {
+            boundY = yTex;
+            boundUv = uvTex;
+        }
+
+        void setVideoAttached(bool a) { attached = a; }
+        void markMaterialDirty() { ++dirtyCount; }
+        void onSharedD3D11Unsupported() { ++unsupportedCount; }
+    };
+
+    int handleAnchor = 1;
+    auto makeSharedFrame = [&](std::uint64_t surfaceId, std::uint64_t gen, std::uint32_t w,
+                               std::uint32_t h) {
+        scr::PresentedVideoFrame f{};
+        f.kind = scr::PresentedVideoFrame::Kind::SharedD3D11;
+        f.gpu.sharedHandle = std::make_shared<scr::SharedHandleOwner>(&handleAnchor, nullptr);
+        f.gpu.surfaceId = surfaceId;
+        f.gpu.generation = gen;
+        f.gpu.width = w;
+        f.gpu.height = h;
+        return f;
+    };
+
+    auto makeCpuFrame = [](std::uint32_t w, std::uint32_t h) {
+        scr::PresentedVideoFrame f{};
+        f.kind = scr::PresentedVideoFrame::Kind::CpuNv12;
+        auto cpu = std::make_shared<scr::CpuVideoFrame>();
+        cpu->width = w;
+        cpu->height = h;
+        f.cpu = std::move(cpu);
+        return f;
+    };
+
+    FakeBackend backend;
+    {
+        scr::ScreenVideoPresenter<FakeBackend> presenter(backend);
+
+        // 1. Present shared slot 1 (gen 1): key 1 stays held across repaints!
+        REQUIRE(presenter.applyFrame(makeSharedFrame(1U, 1U, 1920U, 1080U)));
+        CHECK(backend.boundPointersAreLive());
+        REQUIRE(backend.allMutexes.size() == 1U);
+        CHECK(backend.allMutexes[0]->held);
+        CHECK(backend.allMutexes[0]->acquires == 1);
+        CHECK(backend.allMutexes[0]->releases == 0);
+
+        // 2. Generation 2 rebuild fails on OpenSharedResource1: old bound textures MUST stay live,
+        //    slot 1 mutex MUST stay held, and unsupported fallback is signalled!
+        backend.failNextOpen = true;
+        CHECK_FALSE(presenter.applyFrame(makeSharedFrame(2U, 2U, 2560U, 1440U)));
+        CHECK(backend.boundPointersAreLive());
+        CHECK(backend.allMutexes[0]->held);
+        CHECK(backend.unsupportedCount == 1);
+
+        // 3. Generation 2 rebuild fails on AcquireSync: old bound textures still live, no UAF,
+        //    and transient acquire miss does NOT mark D3D11 unsupported!
+        backend.failNextAcquire = true;
+        CHECK_FALSE(presenter.applyFrame(makeSharedFrame(3U, 2U, 2560U, 1440U)));
+        CHECK(backend.boundPointersAreLive());
+        CHECK(backend.allMutexes[0]->held);
+        CHECK(backend.unsupportedCount == 1);
+
+        // 4. Present shared slot 4 (gen 1, same ring): acquires slot 4 THEN releases slot 1!
+        REQUIRE(presenter.applyFrame(makeSharedFrame(4U, 1U, 1920U, 1080U)));
+        CHECK(backend.boundPointersAreLive());
+        CHECK_FALSE(backend.allMutexes[0]->held);
+        CHECK(backend.allMutexes[0]->releases == 1);
+        CHECK(backend.allMutexes.back()->held);
+
+        // 5. Switch to CPU frame: releases active keyed mutex & clears GPU cache cleanly.
+        REQUIRE(presenter.applyFrame(makeCpuFrame(1280U, 720U)));
+        CHECK(backend.boundPointersAreLive());
+        CHECK_FALSE(presenter.zeroCopy());
+        CHECK(presenter.cachedSharedCount() == 0U);
+        for (const auto& m : backend.allMutexes) { CHECK_FALSE(m->held); }
+
+        // 6. CPU resolution change fails texture allocation: previous CPU textures stay live!
+        backend.failNextCpuCreate = true;
+        CHECK_FALSE(presenter.applyFrame(makeCpuFrame(1920U, 1080U)));
+        CHECK(backend.boundPointersAreLive());
+
+        // 7. Non-D3D11 backend notifies unsupported without corrupting current frame.
+        backend.d3d11Supported = false;
+        CHECK_FALSE(presenter.applyFrame(makeSharedFrame(5U, 3U, 1920U, 1080U)));
+        CHECK(backend.boundPointersAreLive());
+        CHECK(backend.unsupportedCount == 2);
+
+        // 8. setSink(nullptr) / clear() detaches node, nulls material, and frees all textures.
+        presenter.clear();
+        CHECK_FALSE(presenter.hasResourcesOrPicture());
+        CHECK_FALSE(backend.attached);
+        CHECK(backend.boundY == nullptr);
+        CHECK(backend.boundUv == nullptr);
+        CHECK(backend.liveTextures.empty());
+    }
 }
 
 TEST_CASE("probeViewerVideoCapabilities opens native Media Foundation decoders accurately",
@@ -221,6 +458,55 @@ TEST_CASE("ScreenVideoDecoder decodes an H.264 Annex-B IDR frame via Media Found
 
     decoder.stop();
     CHECK_FALSE(sink.hasFrame());
+}
+
+TEST_CASE("ScreenVideoDecoder falls back to CPU NV12 when sink disables SharedD3D11",
+          "[screen][windows][decoder]") {
+    dish::screen::DecoderLink link;
+    dish::screen::ViewerCounters counters;
+    const dish::screen::StreamClock clock;
+    scr::ScreenVideoSink sink;
+    sink.setSharedD3D11Allowed(false);
+    scr::VideoDecoderLadder ladder;
+
+    scr::ScreenVideoDecoder decoder("h264", link, counters, clock, sink, ladder);
+    decoder.start(nullptr, nullptr);
+
+    const auto openDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!counters.decoderRunning.load(std::memory_order_acquire) &&
+           !counters.decoderSpent.load(std::memory_order_acquire) &&
+           std::chrono::steady_clock::now() < openDeadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    REQUIRE(counters.decoderRunning.load(std::memory_order_acquire));
+
+    const std::uint32_t life = link.life.load(std::memory_order_acquire);
+    for (std::uint32_t frameNum = 1U; frameNum <= 2U; ++frameNum) {
+        dish::screen::ReadyFrame ready{};
+        ready.slot = static_cast<std::uint8_t>(frameNum - 1U);
+        ready.life = life;
+        ready.frame = frameNum;
+        ready.bytes = kH264Idr64x64.data();
+        ready.len = static_cast<std::uint32_t>(kH264Idr64x64.size());
+        REQUIRE(link.ready.tryPush(ready));
+        decoder.wake();
+    }
+
+    const auto decodeDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!sink.hasFrame() && std::chrono::steady_clock::now() < decodeDeadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    REQUIRE(sink.hasFrame());
+
+    scr::PresentedVideoFrame presented{};
+    std::uint64_t serial = 0U;
+    REQUIRE(sink.takePending(presented, serial));
+    CHECK(presented.kind == scr::PresentedVideoFrame::Kind::CpuNv12);
+    REQUIRE(presented.cpu != nullptr);
+    CHECK(presented.cpu->width == 64U);
+    CHECK(presented.cpu->height == 64U);
+
+    decoder.stop();
 }
 
 TEST_CASE("ScreenVideoDecoder exhausts its ladder cleanly on an unsupported codec",

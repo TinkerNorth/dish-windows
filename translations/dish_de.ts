@@ -4443,6 +4443,18 @@
             <numerusform>Das Streaming an %n PCs wird beendet.</numerusform>
         </translation>
     </message>
+    <message>
+        <source>The screen stream will stop, and the display will no longer be kept awake.</source>
+        <translation>Der Bildschirm-Stream wird beendet, und die Anzeige wird nicht mehr wach gehalten.</translation>
+    </message>
+    <message>
+        <source>The screen stream will stop.</source>
+        <translation>Der Bildschirm-Stream wird beendet.</translation>
+    </message>
+    <message>
+        <source>PC sound playback will stop.</source>
+        <translation>Die Wiedergabe des PC-Tons wird beendet.</translation>
+    </message>
 </context>
 <context>
     <name>MoonlightPairDialog</name>

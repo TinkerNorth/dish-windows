@@ -132,7 +132,8 @@ class SoundDecodeLoop {
     }
 
     void setOn(bool on) noexcept {
-        on_.store(on, std::memory_order_release);
+        const bool prev = on_.exchange(on, std::memory_order_acq_rel);
+        if (prev && !on) { offGen_.fetch_add(1ULL, std::memory_order_release); }
         output_.setPlaying(on);
         wake_.notify();
     }
@@ -141,22 +142,25 @@ class SoundDecodeLoop {
 
   private:
     void run() noexcept {
-        bool wasOn = false;
+        std::uint64_t seenOffGen = 0ULL;
         while (!stopping_.load(std::memory_order_seq_cst)) {
-            const bool isOn = on_.load(std::memory_order_acquire);
-            if (wasOn && !isOn) {
+            const std::uint64_t offGen = offGen_.load(std::memory_order_acquire);
+            if (offGen != seenOffGen) {
+                seenOffGen = offGen;
                 decoder_.forget();
-                playbackBuffer_.reset();
+                playbackBuffer_.requestFlush();
             }
-            wasOn = isOn;
+            const bool isOn = on_.load(std::memory_order_acquire);
 
             dish::screen::SoundPacket pkt;
             while (packets_.packets.tryPop(pkt)) {
                 if (isOn) { decoder_.take(pkt); }
             }
             wake_.sleepUnlessFor(
-                [this] {
-                    return stopping_.load(std::memory_order_seq_cst) || !packets_.packets.empty();
+                [this, seenOffGen] {
+                    return stopping_.load(std::memory_order_seq_cst) ||
+                           offGen_.load(std::memory_order_acquire) != seenOffGen ||
+                           !packets_.packets.empty();
                 },
                 kSoundIdleSleepMs);
         }
@@ -168,6 +172,7 @@ class SoundDecodeLoop {
     ScreenAudioOutput output_;
     dish::thread::WorkerWake wake_;
     std::atomic<bool> on_{false};
+    std::atomic<std::uint64_t> offGen_{0ULL};
     std::atomic<bool> stopping_{false};
     std::thread thread_;
 };
@@ -277,11 +282,15 @@ ScreenViewer::makeStream(const dish::screen::StreamOffer& offer,
                             [](void* rx) { static_cast<MediaReceiveLoop*>(rx)->wake(); });
     }
 
-    if (wantSound) {
+    // Always construct a paused SoundDecodeLoop when opening a picture or sound
+    // stream so a video-only stream can gain sound mid-stream on the same
+    // stream.id without recreating the receiver or racing wakeSound.
+    // WASAPI is not opened until setOn(true) is called.
+    if (wantSound || wantPicture) {
         raw->sound =
             std::make_unique<SoundDecodeLoop>(raw->packets, std::move(onAudioSystemStopped));
         if (!raw->sound->start(false)) { raw->sound.reset(); }
-        if (!wantPicture && !raw->sound) { return nullptr; }
+        if (wantSound && !wantPicture && !raw->sound) { return nullptr; }
     }
 
     if (!raw->receiver->start()) { return nullptr; }

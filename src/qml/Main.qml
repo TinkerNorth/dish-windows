@@ -45,6 +45,7 @@ ApplicationWindow {
     // Set once both guards have cleared, so the re-entrant close() the guard
     // callback issues passes straight through.
     property bool closeApproved: false
+    property bool quitFinalized: false
     property bool geometryReady: false
     property var queuedDeepLink: null
     property int normalX: 0
@@ -105,22 +106,44 @@ ApplicationWindow {
         root.requestActivate();
     }
 
-    function approveClose() {
-        geometrySaveTimer.stop();
-        root.persistWindowGeometry();
-        App.prepareQuitStopScreen();
-        root.closeApproved = true;
+    Timer {
+        id: quitFlushFallbackTimer
+        interval: 500
+        repeat: false
+        onTriggered: root.finishApproveClose()
+    }
+
+    function finishApproveClose() {
+        if (root.quitFinalized)
+            return;
+        root.quitFinalized = true;
         // Qt.quit(), not close(): quitOnLastWindowClosed is false so the process
         // outlives its window, and closing one would only hide it.
         Qt.callLater(function () { Qt.quit(); });
     }
 
+    function approveClose() {
+        if (root.closeApproved)
+            return;
+        geometrySaveTimer.stop();
+        root.persistWindowGeometry();
+        root.closeApproved = true;
+        if (App.hasActiveScreenOrSound) {
+            quitFlushFallbackTimer.start();
+            App.prepareQuitStopScreen();
+        } else {
+            App.prepareQuitStopScreen();
+            root.finishApproveClose();
+        }
+    }
+
     function requestQuit() {
-        const needsPrompt = shell.hasActiveStream || shell.hasPendingDraft;
+        const hasActiveMedia = shell.hasActiveStream || App.hasActiveScreenOrSound;
+        const needsPrompt = hasActiveMedia || shell.hasPendingDraft;
         if (needsPrompt)
             root.restoreAndActivate();
         shell.requestNavigation(function () {
-            if (shell.hasActiveStream) {
+            if (shell.hasActiveStream || App.hasActiveScreenOrSound) {
                 root.restoreAndActivate();
                 quitConfirm.open();
             } else {
@@ -177,6 +200,13 @@ ApplicationWindow {
 
         function onQuitRequested() {
             root.requestQuit();
+        }
+
+        function onQuitScreenStopFinished() {
+            if (root.closeApproved) {
+                quitFlushFallbackTimer.stop();
+                root.finishApproveClose();
+            }
         }
     }
 
@@ -284,6 +314,14 @@ ApplicationWindow {
         eyebrow: qsTr("Streaming")
         heading: qsTr("Stop streaming and quit?")
         bodyText: {
+            if (!shell.hasActiveStream && App.hasActiveScreenOrSound) {
+                if (App.playWindowOpen) {
+                    if (App.keepAwakeReach === "display")
+                        return qsTr("The screen stream will stop, and the display will no longer be kept awake.");
+                    return qsTr("The screen stream will stop.");
+                }
+                return qsTr("PC sound playback will stop.");
+            }
             if (shell.sessionLiveCount === 1 && shell.activeLivePcName.length > 0) {
                 if (App.keepAwakeReach === "display")
                     return qsTr("Streaming to %1 will stop, and the display will no longer be kept awake.")

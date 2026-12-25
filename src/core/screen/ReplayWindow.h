@@ -51,10 +51,12 @@ class ReplayWindow {
     std::uint32_t longestGapSince(std::uint64_t since) const noexcept {
         if (!any_ || highest_ <= since) { return 0U; }
         const std::uint64_t floor = highest_ >= kWindow ? (highest_ - kWindow + 1ULL) : 0ULL;
-        const std::uint64_t start = std::max(since + 1ULL, floor);
+        const std::uint64_t start = std::max(since + std::uint64_t{1}, floor);
         std::uint32_t best = 0U;
         std::uint32_t run = 0U;
-        for (std::uint64_t p = start; p <= highest_; ++p) {
+        // highest_ is always marked accepted (bitAt(highest_) == true), so iterating
+        // strictly below highest_ gives the exact same max gap and cannot wrap at UINT64_MAX.
+        for (std::uint64_t p = start; p < highest_; ++p) {
             if (bitAt(p)) {
                 run = 0U;
             } else {

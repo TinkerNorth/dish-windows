@@ -144,8 +144,10 @@ class ScreenSessionCoordinator : public QObject {
     // Enables 2 s Cast-target polling ONLY while the Show on picker is open.
     void setTargetPickerOpen(const QString& pcId, bool open);
 
-    // Best-effort graceful stop of picture & sound on application quit.
-    void shutdownForQuit();
+    // Best-effort graceful stop of picture & sound on application quit. When
+    // `onDone` is supplied, invokes it once the stop POST finishes or a bounded
+    // quit-flush timeout elapses.
+    void shutdownForQuit(std::function<void()> onDone = {});
 
   signals:
     void changed();
@@ -157,6 +159,8 @@ class ScreenSessionCoordinator : public QObject {
     void soundEndingNotice(const QString& pcId, const QString& pcLabel, int noticeKind);
 
   private:
+    friend class ScreenSessionCoordinatorTestAccess;
+
     struct PcEntry {
         bool visibleInSession = false;
         std::uint64_t lastSessionRevision = 0U;
@@ -171,7 +175,7 @@ class ScreenSessionCoordinator : public QObject {
         std::int64_t closingStartedMs = 0;
         bool fetchInFlight = false;
         bool fetchQueued = false;
-        bool writeInFlight = false;
+        int writesInFlight = 0;
         bool orphanCleanupSent = false;
         QList<models::CastTargetDto> castTargets;
         bool castTargetsSearching = false;
@@ -188,6 +192,7 @@ class ScreenSessionCoordinator : public QObject {
         SwitchAway,
     };
 
+    std::int64_t nowMs() const;
     static std::int64_t steadyNowMs() noexcept;
     static std::uint64_t steadyNowUs() noexcept;
     static QString acceptLanguageHeader();
@@ -215,7 +220,8 @@ class ScreenSessionCoordinator : public QObject {
     void executePendingPlayIfReady(const QString& pcId);
     void triggerAutoBind(const QString& pcId, bool pictureOpensHere);
 
-    void onAudioSystemStopped(const QString& pcId, std::uint32_t streamId);
+    void onAudioSystemStopped(const QString& pcId, std::uint32_t streamId,
+                              ScreenAudioOutput::StopCause cause);
     void onSmtcPlayPressed();
     void onSmtcPausePressed();
     void onViewerPollTick();
@@ -225,9 +231,13 @@ class ScreenSessionCoordinator : public QObject {
     void updateSmtcState();
     void updateDisplayAwake(std::uint64_t nowUs);
     void updateSoundAloneState();
-    void armTransient(std::int64_t& slotUntilMs, std::int64_t nowMs);
+    void armTransient(std::int64_t& slotUntilMs, std::int64_t curMs);
+    void setLocalPictureEnding(PcEntry& entry, dish::screen::EndReason reason, std::int64_t curMs);
+    void scheduleNextTransient(std::int64_t curMs);
+    void clearAwaitingRestart();
+    void handleRestartRetryTimeout(std::int64_t curMs);
     void emitOrDeferSoundNotice(const QString& pcId, dish::screen::SoundEndingNotice notice);
-    void expireLocalEndings(std::int64_t nowMs);
+    bool expireLocalEndings(std::int64_t curMs);
     void clearPcLiveState(const QString& pcId, bool clearPending);
 
     net::WifiConnectionManager* wifi_ = nullptr;
@@ -270,6 +280,13 @@ class ScreenSessionCoordinator : public QObject {
     std::int64_t stillRunningUntilMs_ = 0;
     std::int64_t soundFailedUntilMs_ = 0;
     std::int64_t soundOffUntilMs_ = 0;
+
+    QString awaitingRestartPcId_;
+    std::uint32_t awaitingRestartOldStreamId_ = 0U;
+    int restartRetryCount_ = 0;
+    std::int64_t nextRestartRetryMs_ = 0;
+
+    std::function<std::int64_t()> clockMsOverride_;
 
     struct DeferredSoundNotice {
         QString pcId;

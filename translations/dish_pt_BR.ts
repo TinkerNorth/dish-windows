@@ -4443,6 +4443,18 @@
             <numerusform>A transmissão para %n PCs será interrompida.</numerusform>
         </translation>
     </message>
+    <message>
+        <source>The screen stream will stop, and the display will no longer be kept awake.</source>
+        <translation>A transmissão da tela será interrompida e a tela não será mais mantida ativa.</translation>
+    </message>
+    <message>
+        <source>The screen stream will stop.</source>
+        <translation>A transmissão da tela será interrompida.</translation>
+    </message>
+    <message>
+        <source>PC sound playback will stop.</source>
+        <translation>A reprodução do som do PC será interrompida.</translation>
+    </message>
 </context>
 <context>
     <name>MoonlightPairDialog</name>

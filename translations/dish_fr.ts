@@ -4443,6 +4443,18 @@
             <numerusform>La diffusion vers %n PC s’arrêtera.</numerusform>
         </translation>
     </message>
+    <message>
+        <source>The screen stream will stop, and the display will no longer be kept awake.</source>
+        <translation>La diffusion de l’écran s’arrêtera et l’écran ne sera plus maintenu allumé.</translation>
+    </message>
+    <message>
+        <source>The screen stream will stop.</source>
+        <translation>La diffusion de l’écran s’arrêtera.</translation>
+    </message>
+    <message>
+        <source>PC sound playback will stop.</source>
+        <translation>La lecture du son du PC s’arrêtera.</translation>
+    </message>
 </context>
 <context>
     <name>MoonlightPairDialog</name>

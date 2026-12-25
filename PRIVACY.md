@@ -61,8 +61,9 @@ registry hive. The cross-client settings schema lands under
 `HKEY_CURRENT_USER\Software\Dish\Dish`. Preferences that only exist on the
 Windows desktop are written through the app's default organisation name and
 land under `HKEY_CURRENT_USER\Software\TinkerNorth\Dish` instead: the
-window-chrome preference `ui_rail_collapsed` and the update settings listed
-after the table.
+window-chrome preferences `ui_rail_collapsed`, `ui_play_window_x`,
+`ui_play_window_y`, `ui_play_window_width`, and `ui_play_window_height`, and
+the update settings listed after the table.
 
 | Registry value | Holds | Used for |
 |---|---|---|

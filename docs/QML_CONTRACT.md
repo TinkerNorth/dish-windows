@@ -240,7 +240,8 @@ Republished at the inspector's 33 ms poll while an inspection is armed (see
 | `runInBackgroundChanged` | | `runInBackground` moved. |
 | `trayAvailableChanged` | | `trayAvailable` moved. |
 | `showWindowRequested` | | The tray item asked for the window: `show()`, `raise()`, `requestActivate()`. |
-| `quitRequested` | | The tray item's Quit: run `approveClose()`, the one real quit path. |
+| `quitRequested` | | The tray item's Quit: run `requestQuit()`, the one real quit path. |
+| `quitScreenStopFinished` | | Fired after `prepareQuitStopScreen()` finishes sending its stop request or its bounded quit-flush timeout elapses, allowing `Main.qml` to call `Qt.quit()`. |
 | `onboardingNeededChanged` | | `onboardingNeeded` flipped. |
 | `railCollapsedChanged` | | `railCollapsed` flipped. |
 | `lightbarChanged` | | `lightbarFollowGame` flipped. |
@@ -631,15 +632,15 @@ the backend can already report a failure from a driver probe or slot apply.
 | `stopScreenPicture(pcId)` | `string` | Sends `video: "none"` for `pcId` (leaving standalone sound unaffected unless sound was with the screen). |
 | `closePlayWindow()` | | Called when the user closes `ScreenPlayWindow` (`Alt+F4` or title-bar close); sends `video: "none"` for the active Play PC. |
 | `setScreenSoundHere(pcId, on)` | `string, bool` | Toggles PC sound on this PC (`audio: "self"` / `"none"`), switching sound off on any other PC first. |
-| `setScreenSoundWithScreen(pcId)` | `string` | Routes sound back to the screen (`audio: "withVideo"`). |
+| `setScreenSoundWithScreen(pcId)` | `string` | Routes sound back to follow the picture: sends `audio: "self"` when the picture is showing on this PC, or `audio: "picture"` when the picture is elsewhere. |
 | `setScreenSoundOff(pcId)` | `string` | Silences PC sound (`audio: "none"`). |
-| `closeScreenApp(pcId, appId)` | `string, string` | Sends `POST /api/screen/app/close` for `appId` and tracks the 10 s `Closing…` / `Still running` window. |
+| `closeScreenApp(pcId, appId)` | `string, string` | Sends `DELETE /api/screen/apps/{id}` for `appId` and tracks the 10 s `Closing…` / `Still running` window. |
 | `cancelPendingScreenPlay(pcId)` | `string = ""` | Drops any buffered tile press (all PCs when `pcId` is empty), called when leaving Home. |
 | `setScreenTargetPickerOpen(pcId, open)` | `string, bool` | Starts/stops 2 s Cast target polling (`GET /api/screen/targets`) exclusively while the PC Detail `Show on` picker is open. |
 | `setPlayWindowState(visible, minimized)` | `bool, bool` | Reports `ScreenPlayWindow`'s visibility and minimized state so the 10-minute still-picture display-wake hold stays active only while the Play window is visible and not minimized. |
 | `restoredPlayWindowGeometry(hostX, hostY, hostW, hostH)` | `int×4 → map` | Returns clamped `{ x, y, width, height }` for `ScreenPlayWindow` (always windowed, defaulting to `1280 × 720`, minimum `480 × 270`, centered over the main window on first launch). |
 | `savePlayWindowGeometry(x, y, width, height)` | `int×4` | Persists `ScreenPlayWindow`'s normal (non-fullscreen) frame across sessions. |
-| `prepareQuitStopScreen()` | | Synchronously stops active picture (`video: "none"`) and standalone sound (`audio: "none"`) when Dish is quitting. |
+| `prepareQuitStopScreen()` | | Closes the local media viewer, sends the stop write (`video: "none"` for an active picture, `audio: "none"` for standalone sound), and emits `quitScreenStopFinished` once the request completes or a bounded 400 ms flush timeout elapses before `Qt.quit()`. |
 | `invokeToastAction(actionToken)` / `dismissToastAction(actionToken)` | `string` | Invokes or cleans up the C++ callback attached to an `actionToast` (such as D-91's auto-bind `Undo`). |
 
 ### `ChromeBridge` screen helpers

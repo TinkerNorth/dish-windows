@@ -19,11 +19,11 @@ namespace dish::source::screen {
 
 namespace {
 
+#ifdef _WIN32
 Q_LOGGING_CATEGORY(lcScreenSocket, "dish.screen.socket")
 
 constexpr std::uint64_t kUsPerMs = 1000ULL;
 
-#ifdef _WIN32
 #ifndef SIO_UDP_CONNRESET
 constexpr DWORD kSioUdpConnReset = _WSAIOW(IOC_VENDOR, 12);
 #else
@@ -132,9 +132,15 @@ bool ScreenMediaSocket::open() {
         return false;
     }
 
+    if (!initWakeSocket()) {
+        qCWarning(lcScreenSocket) << "media wake socket init failed, WSA error"
+                                  << ::WSAGetLastError();
+        ::closesocket(s);
+        return false;
+    }
+
     sock_ = s;
     localPort_ = ntohs(bound.sin_port);
-    initWakeSocket();
     return true;
 #else
     return false;
@@ -301,6 +307,10 @@ bool ScreenMediaSocket::wait(std::uint64_t waitUs) noexcept {
             std::min<std::uint64_t>(roundedMs, static_cast<std::uint64_t>(INT_MAX));
         timeoutMs = static_cast<int>(capped);
     }
+    constexpr int kFallbackPollCapMs = 50;
+    if (wakeSock_ == INVALID_SOCKET && (timeoutMs < 0 || timeoutMs > kFallbackPollCapMs)) {
+        timeoutMs = kFallbackPollCapMs;
+    }
 
     const int rc = ::WSAPoll(fds.data(), nfds, timeoutMs);
     if (rc <= 0) { return false; }
@@ -342,10 +352,10 @@ MediaEndpoint ScreenMediaSocket::parseIpv4(const char* ipLiteral,
 #endif
 }
 
-void ScreenMediaSocket::initWakeSocket() noexcept {
+bool ScreenMediaSocket::initWakeSocket() noexcept {
 #ifdef _WIN32
     const SOCKET s = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-    if (s == INVALID_SOCKET) { return; }
+    if (s == INVALID_SOCKET) { return false; }
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
     ::inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
@@ -356,9 +366,12 @@ void ScreenMediaSocket::initWakeSocket() noexcept {
         ::connect(s, reinterpret_cast<const sockaddr*>(&addr), len) != 0 ||
         ::ioctlsocket(s, FIONBIO, &nonBlocking) != 0) {
         ::closesocket(s);
-        return;
+        return false;
     }
     wakeSock_ = s;
+    return true;
+#else
+    return false;
 #endif
 }
 

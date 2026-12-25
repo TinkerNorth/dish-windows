@@ -92,9 +92,10 @@ void ConnectionCoordinator::refreshSessions() {
         s.mouseControlStatus = conn->mouseControlStatus();
         s.pointerRefused = conn->pointerRefused();
         s.serverBusy = conn->serverBusy();
+        s.identityChanged = conn->identityChanged();
         s.backendAvailable = conn->backendAvailable();
-        s.lastCloseReason =
-            conn->lastCloseReason().has_value() ? static_cast<int>(*conn->lastCloseReason()) : -1;
+        const auto closeReason = conn->lastCloseReason();
+        s.lastCloseReason = closeReason.has_value() ? static_cast<int>(*closeReason) : -1;
         if (const auto& caps = conn->lastCapabilities(); caps.has_value()) {
             s.serverVersion = caps->serverVersion.toStdString();
             s.backendName = caps->backendId.toStdString();

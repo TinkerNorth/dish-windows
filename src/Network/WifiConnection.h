@@ -127,6 +127,8 @@ class WifiConnection : public QObject {
     bool pointerRefused() const { return pointerRefused_; }
     bool serverBusy() const { return serverBusy_; }
     void setServerBusy(bool busy);
+    bool identityChanged() const { return identityChanged_; }
+    void setIdentityChanged(bool identityChanged);
     bool backendAvailable() const {
         return reducer::isSatelliteBackendAvailable(capsBackendAvailable(), ackBackendAvailable_,
                                                     ackActiveControllers_);
@@ -357,6 +359,7 @@ class WifiConnection : public QObject {
     int otherSlots_ = 0;
     bool pointerRefused_ = false;
     bool serverBusy_ = false;
+    bool identityChanged_ = false;
     // Authoritative driver availability from GET /api/server/capabilities,
     // kept separate from both the runtime `kApplyBackendUnavailable` latch and
     // the live heartbeat ack's lazy bus-open byte.

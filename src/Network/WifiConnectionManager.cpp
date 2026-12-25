@@ -812,7 +812,10 @@ void WifiConnectionManager::connectTo(const models::DiscoveredServer& server,
     const QString id = WifiConnection::idFor(server);
     if (hasConflictingPinForRememberedRow(id, server.ip)) {
         resetRetry(id);
-        if (auto* existing = connections_.value(id, nullptr)) { existing->markDisconnected(); }
+        if (auto* existing = connections_.value(id, nullptr)) {
+            existing->markDisconnected();
+            existing->setIdentityChanged(true);
+        }
         emitErrorIfUserInitiated(intent, identityChangedMsg(), id);
         return;
     }
@@ -892,6 +895,7 @@ void WifiConnectionManager::onPinPairReply(const QString& id,
                 // blame the PIN or the network. The error channel already
                 // clears its submitting state, and it carries the real cue.
                 conn->markDisconnected();
+                conn->setIdentityChanged(true);
                 emit connectionEvent(makeError(identityChangedMsg()));
             } else if constexpr (std::is_same_v<T, PairingOutcome::VersionMismatch>) {
                 // Refused before the satellite reads the PIN, so the same PIN is still good.
@@ -1247,6 +1251,7 @@ void WifiConnectionManager::onConnectPairReply(const QString& id,
                 }
             } else if constexpr (std::is_same_v<T, PairingOutcome::IdentityChanged>) {
                 conn->markDisconnected();
+                conn->setIdentityChanged(true);
                 emitErrorIfUserInitiated(intent, identityChangedMsg(), id);
             } else {
                 if (intent == ConnectIntent::UserInitiated) {
@@ -1387,6 +1392,7 @@ void WifiConnectionManager::onSessionRefused(WifiConnection* conn,
         // takes a Forget to drop it. Falling through would park this on the
         // backoff curve as if the box were merely offline.
         conn->markDisconnected();
+        conn->setIdentityChanged(true);
         resetRetry(conn->id());
         emitErrorIfUserInitiated(intent, identityChangedMsg(), conn->id());
         return;
@@ -2082,7 +2088,10 @@ void WifiConnectionManager::reconnectRemembered(const models::RememberedWifi& ro
                 if (repoint.status == repository::RepointStatus::PinConflict ||
                     repoint.status == repository::RepointStatus::RowCollision) {
                     resetRetry(targetId);
-                    if (existing != nullptr) { existing->markDisconnected(); }
+                    if (existing != nullptr) {
+                        existing->markDisconnected();
+                        existing->setIdentityChanged(true);
+                    }
                     emitErrorIfUserInitiated(effectiveIntent, identityChangedMsg(), targetId);
                     return;
                 }

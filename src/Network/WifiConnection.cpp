@@ -51,6 +51,7 @@ void WifiConnection::markConnecting() {
     if (state_ == SessionState::Live) { return; }
     ++sessionRevision_;
     serverBusy_ = false;
+    identityChanged_ = false;
     applyBackendUnavailable_ = false;
     ackBackendAvailable_ = -1;
     ackActiveControllers_ = -1;
@@ -109,6 +110,12 @@ void WifiConnection::setMaxControllers(int maxControllers) {
 void WifiConnection::setServerBusy(bool busy) {
     if (serverBusy_ == busy) { return; }
     serverBusy_ = busy;
+    emit changed();
+}
+
+void WifiConnection::setIdentityChanged(bool identityChanged) {
+    if (identityChanged_ == identityChanged) { return; }
+    identityChanged_ = identityChanged;
     emit changed();
 }
 
@@ -224,6 +231,7 @@ void WifiConnection::markConnected(const std::shared_ptr<SatelliteClient>& clien
     lastAppliedEpoch_ = epoch;
     mouseControlGranted_ = mouseControlGranted;
     serverBusy_ = false;
+    identityChanged_ = false;
     ackBackendAvailable_ = -1;
     ackActiveControllers_ = -1;
     lastCloseReason_.reset();

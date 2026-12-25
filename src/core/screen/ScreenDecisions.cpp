@@ -383,8 +383,14 @@ ScreenDeltaWrite writeForUserAct(UserAct act, const ScreenWriteContext& ctx,
 
     case UserAct::SoundOff:
     case UserAct::SystemStoppedSound:
-    case UserAct::AnotherPcTookMedia:
         out.audio = "none";
+        return out;
+
+    case UserAct::AnotherPcTookMedia:
+        if (ctx.videoOn == PlaceKind::Self) { out.video = "none"; }
+        if (ctx.audioOn == PlaceKind::Self && ctx.audioRoute == AudioRoute::Device) {
+            out.audio = "none";
+        }
         return out;
 
     case UserAct::ReconcileOrphanedSelf:

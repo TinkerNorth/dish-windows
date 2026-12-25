@@ -23,10 +23,16 @@ namespace dish::source::screen {
 
 class ScreenAudioOutput {
   public:
-    // Invoked when the active render endpoint is removed, disabled, or the
-    // default render device changes (e.g. headphones unplugged). The caller
-    // must post {"audio":"none"} rather than returning sound to another device.
-    using SystemStoppedCallback = std::function<void()>;
+    enum class StopCause : std::uint8_t {
+        EndpointLost,
+        OpenFailed,
+    };
+
+    // Invoked when the active render endpoint is removed, disabled, the default
+    // render device changes (e.g. headphones unplugged), or no render stream
+    // can be opened. The caller must post {"audio":"none"} rather than
+    // returning sound to another device.
+    using SystemStoppedCallback = std::function<void(StopCause)>;
 
     ScreenAudioOutput(dish::screen::PlaybackBuffer& buffer, SystemStoppedCallback onSystemStopped);
     ~ScreenAudioOutput();
@@ -55,7 +61,7 @@ class ScreenAudioOutput {
 
     void run() noexcept;
     void runLoop();
-    void notifySystemStopped() noexcept;
+    void notifySystemStopped(StopCause cause) noexcept;
 
     dish::screen::PlaybackBuffer& buffer_;
     SystemStoppedCallback onSystemStopped_;

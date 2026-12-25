@@ -29,11 +29,36 @@ class PlaybackBuffer {
     PlaybackBuffer(const PlaybackBuffer&) = delete;
     PlaybackBuffer& operator=(const PlaybackBuffer&) = delete;
 
-    void reset() noexcept {
+    // Producer-side flush request: records the current write position so the
+    // consumer discards everything queued up to this point and re-primes on its
+    // next take() or applyPendingFlush(), without violating SPSC ownership of
+    // tail_/priming_ or clobbering SoundDecoder's wantedFrames_.
+    void requestFlush() noexcept {
+        const std::uint64_t h = head_.value.load(std::memory_order_relaxed);
+        flushTarget_.store(h, std::memory_order_release);
+        flushGen_.fetch_add(1ULL, std::memory_order_release);
+    }
+
+    // Consumer-side flush application: advances tail_ to any pending flush
+    // target and re-primes without discarding frames added after the flush.
+    void applyPendingFlush() noexcept {
+        const std::uint64_t gen = flushGen_.load(std::memory_order_acquire);
+        if (gen == seenFlushGen_) { return; }
+        const std::uint64_t target = flushTarget_.load(std::memory_order_acquire);
         const std::uint64_t h = head_.value.load(std::memory_order_acquire);
-        tail_.value.store(h, std::memory_order_release);
-        priming_.store(true, std::memory_order_release);
-        wantedFrames_.store(kMinDepthFrames, std::memory_order_relaxed);
+        const std::uint64_t t = tail_.value.load(std::memory_order_relaxed);
+        const std::uint64_t clampedTarget = std::min(target, h);
+        if (clampedTarget > t) { tail_.value.store(clampedTarget, std::memory_order_release); }
+        priming_.store(true, std::memory_order_relaxed);
+        seenFlushGen_ = gen;
+    }
+
+    // Consumer-side stream stop: applies any pending producer flush and puts
+    // the consumer back into priming state without clobbering wantedFrames_ or
+    // discarding newer post-flush frames.
+    void reprimeConsumer() noexcept {
+        applyPendingFlush();
+        priming_.store(true, std::memory_order_relaxed);
     }
 
     void want(std::uint32_t frames) noexcept {
@@ -48,7 +73,8 @@ class PlaybackBuffer {
 
     std::uint32_t waitingFrames() const noexcept {
         const std::uint64_t h = head_.value.load(std::memory_order_acquire);
-        const std::uint64_t t = tail_.value.load(std::memory_order_acquire);
+        const std::uint64_t t = std::max(tail_.value.load(std::memory_order_acquire),
+                                         flushTarget_.load(std::memory_order_acquire));
         return h >= t ? static_cast<std::uint32_t>(std::min<std::uint64_t>(h - t, kCapacityFrames))
                       : 0U;
     }
@@ -90,6 +116,7 @@ class PlaybackBuffer {
     std::uint32_t take(std::int16_t* dst, std::uint32_t frames) noexcept {
         if (dst == nullptr || frames == 0U) { return 0U; }
         recordAsked(frames);
+        applyPendingFlush();
 
         const std::uint64_t h = head_.value.load(std::memory_order_acquire);
         const std::uint64_t t = tail_.value.load(std::memory_order_relaxed);
@@ -152,6 +179,9 @@ class PlaybackBuffer {
     std::array<std::int16_t, static_cast<std::size_t>(kCapacityFrames) * kSoundChannels> samples_{};
     Position head_{};
     Position tail_{};
+    std::atomic<std::uint64_t> flushTarget_{0ULL};
+    std::atomic<std::uint64_t> flushGen_{0ULL};
+    std::uint64_t seenFlushGen_ = 0ULL;
     std::atomic<std::uint32_t> wantedFrames_{kMinDepthFrames};
     std::atomic<std::uint32_t> timesDry_{0U};
     std::atomic<std::uint32_t> mostAskedFrames_{0U};

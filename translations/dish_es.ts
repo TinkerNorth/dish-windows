@@ -4443,6 +4443,18 @@
             <numerusform>La transmisión a %n PC se detendrá.</numerusform>
         </translation>
     </message>
+    <message>
+        <source>The screen stream will stop, and the display will no longer be kept awake.</source>
+        <translation>La transmisión de la pantalla se detendrá y la pantalla dejará de mantenerse activa.</translation>
+    </message>
+    <message>
+        <source>The screen stream will stop.</source>
+        <translation>La transmisión de la pantalla se detendrá.</translation>
+    </message>
+    <message>
+        <source>PC sound playback will stop.</source>
+        <translation>La reproducción del sonido del PC se detendrá.</translation>
+    </message>
 </context>
 <context>
     <name>MoonlightPairDialog</name>

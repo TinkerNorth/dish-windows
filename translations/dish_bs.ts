@@ -4460,6 +4460,18 @@
             <numerusform>Striming na %n računara će stati.</numerusform>
         </translation>
     </message>
+    <message>
+        <source>The screen stream will stop, and the display will no longer be kept awake.</source>
+        <translation>Strim ekrana će stati, a ekran se više neće držati budnim.</translation>
+    </message>
+    <message>
+        <source>The screen stream will stop.</source>
+        <translation>Strim ekrana će stati.</translation>
+    </message>
+    <message>
+        <source>PC sound playback will stop.</source>
+        <translation>Reprodukcija zvuka računara će stati.</translation>
+    </message>
 </context>
 <context>
     <name>MoonlightPairDialog</name>
