@@ -18,6 +18,8 @@ BackgroundCoordinator::BackgroundCoordinator(source::BackgroundPreferenceStore* 
                      &BackgroundCoordinator::showWindowRequested);
     QObject::connect(tray_, &source::TrayIcon::stopStreamingRequested, this,
                      &BackgroundCoordinator::stopStreamingRequested);
+    QObject::connect(tray_, &source::TrayIcon::stopSoundRequested, this,
+                     &BackgroundCoordinator::stopSoundRequested);
     QObject::connect(tray_, &source::TrayIcon::toggleMicMuteRequested, this,
                      &BackgroundCoordinator::toggleMicMuteRequested);
     QObject::connect(tray_, &source::TrayIcon::scanForPcsRequested, this,

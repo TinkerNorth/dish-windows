@@ -34,12 +34,16 @@ enum class ViewerPhase : std::uint8_t { Opening, Streaming, Stalled, Silent, End
 
 struct ViewerReading {
     ViewerPhase phase = ViewerPhase::Opening;
+    std::uint32_t activeStreamId = 0U;
     std::uint32_t endReason = 0U;
     bool cannotCapture = false;
     bool decoderRunning = false;
     bool decoderSpent = false;
+    bool soundReady = false;
     bool behind = false;
     VideoDecoderBackend activeBackend = VideoDecoderBackend::Software;
+    std::uint32_t videoWidth = 0U;
+    std::uint32_t videoHeight = 0U;
     std::uint64_t framesShown = 0U;
     std::uint64_t framesLost = 0U;
     std::uint64_t framesRepaired = 0U;
@@ -61,17 +65,25 @@ class ScreenViewer {
     std::uint16_t port() const noexcept { return socket_.localPort(); }
     const dish::screen::ViewerSalt& salt() const noexcept { return identity_.salt(); }
     dish::screen::ViewerTag tag() const noexcept { return identity_.tag(); }
+    std::string saltHex() const { return identity_.saltHex(); }
+    std::string tagHex() const { return identity_.tagHex(); }
     ScreenVideoSink& videoSink() noexcept { return videoSink_; }
 
     // Replaces any existing stream on this socket and opens the offered one.
     // Returns false (leaving any earlier stream untouched) if the viewer is
     // closed or the offer does not match this viewer's ViewerIdentity.
-    bool open(const dish::screen::StreamOffer& offer, MediaEndpoint host,
-              const std::string& videoCodec, bool wantPicture, bool wantSound,
+    bool open(const dish::screen::StreamOffer& offer,
+              const std::array<std::uint8_t, dish::screen::kMediaKeyBytes>& pairingKey,
+              const dish::screen::StreamSalt& streamSalt, const dish::screen::ViewerTag& offeredTag,
+              MediaEndpoint host, const std::string& videoCodec, bool wantPicture, bool wantSound,
+              bool initialSoundOn = false,
               ScreenAudioOutput::SystemStoppedCallback onAudioSystemStopped = {});
 
     void setSound(bool on);
     ViewerReading read();
+    // Stops the active stream while keeping the UDP socket and ViewerIdentity
+    // alive for subsequent streams in this session.
+    void stopStream();
     void close();
 
   private:

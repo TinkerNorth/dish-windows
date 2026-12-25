@@ -231,6 +231,8 @@ void ScreenMediaControls::setState(bool soundAloneActive, bool playing, const st
         if (SUCCEEDED(updater->get_MusicProperties(&music)) && music != nullptr) {
             const ScopedHString titleStr(title.empty() ? L"PC sound" : title.c_str());
             if (titleStr.get() != nullptr) { music->put_Title(titleStr.get()); }
+            const ScopedHString artistStr(L"Dish");
+            if (artistStr.get() != nullptr) { music->put_Artist(artistStr.get()); }
         }
         updater->Update();
     }

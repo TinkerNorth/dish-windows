@@ -762,17 +762,17 @@ void ScreenVideoDecoder::feedReadyFrames() noexcept {
             continue;
         }
         const std::size_t needed =
-            ready.length + static_cast<std::size_t>(AV_INPUT_BUFFER_PADDING_SIZE);
+            ready.len + static_cast<std::size_t>(AV_INPUT_BUFFER_PADDING_SIZE);
         bool sentOk = false;
         try {
             if (session_->packetBuf.size() < needed) { session_->packetBuf.resize(needed); }
-            std::memcpy(session_->packetBuf.data(), ready.bytes, ready.length);
-            std::memset(session_->packetBuf.data() + ready.length, 0,
+            std::memcpy(session_->packetBuf.data(), ready.bytes, ready.len);
+            std::memset(session_->packetBuf.data() + ready.len, 0,
                         static_cast<std::size_t>(AV_INPUT_BUFFER_PADDING_SIZE));
 
             av_packet_unref(session_->packet);
             session_->packet->data = session_->packetBuf.data();
-            session_->packet->size = static_cast<int>(ready.length);
+            session_->packet->size = static_cast<int>(ready.len);
             session_->packet->pts = static_cast<std::int64_t>(ready.frame);
             session_->packet->dts = static_cast<std::int64_t>(ready.frame);
 
@@ -815,8 +815,8 @@ void ScreenVideoDecoder::drainDecodedFrames() noexcept {
         if (hasLatest) {
             // An even newer picture already emerged from the decoder; retire
             // the earlier one unshown so latency never queues up.
-            session_->load.left(latestFrameNum, latestNowUs);
-            link_.decoded.tryPush(dish::screen::DecodedFrame{latestFrameNum, false, latestNowUs});
+            session_->load.left(latestFrameNum);
+            link_.decoded.tryPush(dish::screen::DecodedFrame{latestFrameNum, latestNowUs, false});
         }
         std::swap(session_->frameCurrent, session_->framePrevious);
         hasLatest = true;
@@ -828,10 +828,10 @@ void ScreenVideoDecoder::drainDecodedFrames() noexcept {
         session_->publishDecodedFrame(session_->framePrevious, latestFrameNum, latestNowUs, sink_);
         av_frame_unref(session_->framePrevious);
 
-        session_->load.left(latestFrameNum, latestNowUs);
+        session_->load.left(latestFrameNum);
         session_->load.judge(link_.ready.depth(), latestNowUs);
         notifyLane = publishLoadState() || session_->load.isBehind();
-        link_.decoded.tryPush(dish::screen::DecodedFrame{latestFrameNum, true, latestNowUs});
+        link_.decoded.tryPush(dish::screen::DecodedFrame{latestFrameNum, latestNowUs, true});
     }
 
     if (notifyLane && laneHasNews_ != nullptr) { laneHasNews_(laneContext_); }
@@ -885,7 +885,7 @@ void ScreenVideoDecoder::publishKeyframeReadiness() noexcept {
 
 bool ScreenVideoDecoder::publishLoadState() noexcept {
     const bool behind = session_->load.isBehind();
-    const std::uint16_t decode10us = session_->load.decode10us();
+    const std::uint16_t decode10us = session_->load.decode10us(clock_.nowUs());
     link_.decode10us.store(decode10us, std::memory_order_relaxed);
     if (behind == link_.behind.load(std::memory_order_relaxed)) { return false; }
     link_.behind.store(behind, std::memory_order_release);

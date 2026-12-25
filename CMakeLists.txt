@@ -379,6 +379,8 @@ set(DISH_CORE_SOURCES
     src/source/screen/ScreenMediaControls.cpp
     src/source/screen/ScreenViewer.h
     src/source/screen/ScreenViewer.cpp
+    src/source/screen/ScreenSessionCoordinator.h
+    src/source/screen/ScreenSessionCoordinator.cpp
     src/core/reducer/ApplyBindingMachine.h
     src/core/reducer/UpdateMachine.h
     src/core/reducer/UpdateMachine.cpp

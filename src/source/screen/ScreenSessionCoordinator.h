@@ -1,0 +1,288 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+//
+// Runtime Protocol 6 screen, sound, and app session coordinator.
+// Owns per-PC screen state, remembered grant visibility, 2 s Cast-target
+// polling (active only while the Show on picker is open), the single lazy
+// ScreenViewer (UDP media lane + D3D11/FFmpeg decoder + WASAPI audio output),
+// 10-minute still-picture display-wake lapse, Windows SMTC for standalone
+// sound, headphone-unplug audio stop, D-94 Play window state, and auto-bind
+// orchestration on play. Main-thread QObject inside dish_core.
+
+#pragma once
+
+#include "Models/Models.h"
+#include "core/screen/ScreenDecisions.h"
+#include "source/screen/ScreenMediaControls.h"
+#include "source/screen/ScreenViewer.h"
+
+#include <QHash>
+#include <QList>
+#include <QObject>
+#include <QString>
+#include <QStringList>
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <vector>
+
+class QTimer;
+
+namespace dish::net {
+class ConnectionStore;
+class WifiConnection;
+class WifiConnectionManager;
+} // namespace dish::net
+
+namespace dish::source::screen {
+
+struct PcScreenSnapshot {
+    QString pcId;
+    bool visibleInSession = false;
+    bool hasLiveState = false;
+    models::ScreenStateDto liveState;
+    QList<models::ScreenAppDto> rememberedApps;
+    std::optional<QString> pendingAppId;
+    std::optional<dish::screen::EndReason> localPictureEnding;
+    bool closingApp = false;
+    QString closingAppId;
+    bool holdsViewer = false;
+    QList<models::CastTargetDto> castTargets;
+    bool castTargetsSearching = false;
+};
+
+struct PlayWindowSnapshot {
+    bool open = false;
+    QString pcId;
+    QString appId;
+    QString appKind;
+    QString appName;
+    bool appStarting = false;
+    bool hasFirstFrame = false;
+    bool viewerStalled = false;
+    bool cannotCapture = false;
+    bool closingApp = false;
+    bool stillRunningTransient = false;
+    bool soundFailedTransient = false;
+    bool soundOffTransient = false;
+    dish::screen::PlaceKind audioOn = dish::screen::PlaceKind::None;
+    dish::screen::AudioRoute audioRoute = dish::screen::AudioRoute::None;
+    bool hostSoundSupported = true;
+    int videoWidth = 0;
+    int videoHeight = 0;
+    int videoFps = 0;
+    std::uint64_t latencyUs = dish::screen::kUnknownUs;
+};
+
+struct AutoBindResult {
+    QStringList slotIds;
+    QStringList slotNames;
+};
+
+class ScreenSessionCoordinator : public QObject {
+    Q_OBJECT
+  public:
+    using DisplayAwakeCallback = std::function<void(bool awake)>;
+    using AutoBindCallback = std::function<AutoBindResult(const QString& pcId)>;
+
+    ScreenSessionCoordinator(net::WifiConnectionManager* wifi, net::ConnectionStore* store,
+                             QObject* parent = nullptr);
+    ~ScreenSessionCoordinator() override;
+
+    ScreenSessionCoordinator(const ScreenSessionCoordinator&) = delete;
+    ScreenSessionCoordinator& operator=(const ScreenSessionCoordinator&) = delete;
+
+    void setDisplayAwakeCallback(DisplayAwakeCallback cb) { displayAwakeCb_ = std::move(cb); }
+    void setAutoBindCallback(AutoBindCallback cb) { autoBindCb_ = std::move(cb); }
+
+    // Binds Windows SMTC to the application's top-level HWND. Passing nullptr
+    // detaches cleanly.
+    void attachSmtcWindow(void* hwnd);
+    void setSmtcTitle(const QString& title);
+
+    // Exposes the lazy ScreenViewer's ScreenVideoSink to the exe's
+    // ScreenVideoItem via ChromeBridge. Null until the first stream is opened.
+    ScreenVideoSink* videoSink() const noexcept;
+
+    // ── Read snapshots ───────────────────────────────────────────────────────
+    bool isVisibleInSession(const QString& pcId) const;
+    PcScreenSnapshot snapshotFor(const QString& pcId) const;
+    PlayWindowSnapshot playWindowSnapshot() const;
+
+    bool playWindowOpen() const noexcept { return playWindowOpen_; }
+    bool hasActiveScreenOrSound() const noexcept {
+        return playWindowOpen_ || activeHasPicture_ || activeHasSound_;
+    }
+    // Non-empty ONLY when holding standalone sound without showing the picture
+    // here (drives Win32TrayIcon's "Sound on <PC>" + "Stop playing the sound").
+    QString soundAlonePcName() const;
+    QString soundAlonePcId() const;
+
+    // ── User actions (D-91 & D-94) ───────────────────────────────────────────
+    void playApp(const QString& pcId, const QString& appId);
+    void showHere(const QString& pcId);
+    void showOnCast(const QString& pcId, const QString& targetId);
+    void stopPicture(const QString& pcId);
+    void closePlayWindow();
+    void setSoundHere(const QString& pcId, bool on);
+    void setSoundWithScreen(const QString& pcId);
+    void setSoundOff(const QString& pcId);
+    void stopBackgroundSound();
+    void closeApp(const QString& pcId, const QString& appId);
+    // Clears buffered tile press(es); empty `pcId` cancels all pending presses
+    // (called when leaving Home).
+    void cancelPendingPlay(const QString& pcId = QString());
+
+    // Tracks Play window visibility & minimization (suspends display-wake hold
+    // while minimized/hidden while keeping picture streaming live).
+    void setPlayWindowState(bool visible, bool minimized);
+    // Tracks main window visibility (delivers deferred background sound-ended
+    // notices within 10 minutes when the main window returns).
+    void setMainWindowVisible(bool visible);
+    // Enables 2 s Cast-target polling ONLY while the Show on picker is open.
+    void setTargetPickerOpen(const QString& pcId, bool open);
+
+    // Best-effort graceful stop of picture & sound on application quit.
+    void shutdownForQuit();
+
+  signals:
+    void changed();
+    void videoSinkChanged();
+    void soundAloneChanged();
+    void raisePlayWindowRequested();
+    void autoBindCompleted(const QString& pcId, const QString& pcLabel, const QStringList& slotIds,
+                           const QStringList& slotNames, bool pictureOpensHere);
+    void soundEndingNotice(const QString& pcId, const QString& pcLabel, int noticeKind);
+
+  private:
+    struct PcEntry {
+        bool visibleInSession = false;
+        std::uint64_t lastSessionRevision = 0U;
+        std::optional<models::ScreenStateDto> liveState;
+        QList<models::ScreenAppDto> rememberedApps;
+        std::optional<QString> pendingAppId;
+        std::optional<dish::screen::EndReason> localPictureEnding;
+        std::int64_t localEndingSetMs = 0;
+        std::uint32_t lastSeenSoundEndedEpoch = 0U;
+        bool closingApp = false;
+        QString closingAppId;
+        std::int64_t closingStartedMs = 0;
+        bool fetchInFlight = false;
+        bool fetchQueued = false;
+        bool writeInFlight = false;
+        bool orphanCleanupSent = false;
+        QList<models::CastTargetDto> castTargets;
+        bool castTargetsSearching = false;
+    };
+
+    enum class WritePurpose : std::uint8_t {
+        Generic,
+        PlayApp,
+        ShowHere,
+        ShowOnCast,
+        StopPicture,
+        SoundToggle,
+        ReconcileOrphan,
+        SwitchAway,
+    };
+
+    static std::int64_t steadyNowMs() noexcept;
+    static std::uint64_t steadyNowUs() noexcept;
+    static QString acceptLanguageHeader();
+    QString pcLabelFor(const QString& pcId) const;
+    bool pcIsLiveAndGranted(const QString& pcId) const;
+    bool holdsViewerFor(const QString& pcId) const;
+    dish::screen::ScreenWriteContext writeContextFor(const QString& pcId) const;
+
+    bool ensureViewer();
+    std::optional<models::ViewerDto> buildViewerDto();
+    void seedRememberedGrants();
+    void syncConnectionsFromPool();
+    void onScreenGrantChanged(const QString& pcId);
+    void onScreenStateEpochChanged(const QString& pcId, std::uint32_t epoch);
+    void requestScreenState(const QString& pcId);
+    void applyScreenStateReply(const QString& pcId, const models::ScreenStateDto& state,
+                               WritePurpose purpose, const QString& requestedTarget);
+    void handleScreenErrorReply(const QString& pcId, const models::ScreenStateDto& state,
+                                WritePurpose purpose, const QString& requestedTarget);
+    void reconcileViewerForState(const QString& pcId, const models::ScreenStateDto& state);
+    void stopActiveViewer(bool closePlayWin);
+    void stopOtherPcMediaBeforeTaking(const QString& nextPcId);
+    bool sendDeltaWrite(const QString& pcId, const dish::screen::ScreenDeltaWrite& delta,
+                        WritePurpose purpose, const QString& requestedTarget = QString());
+    void executePendingPlayIfReady(const QString& pcId);
+    void triggerAutoBind(const QString& pcId, bool pictureOpensHere);
+
+    void onAudioSystemStopped(const QString& pcId, std::uint32_t streamId);
+    void onSmtcPlayPressed();
+    void onSmtcPausePressed();
+    void onViewerPollTick();
+    void onCastPollTick();
+    void onTransientTimerTimeout();
+
+    void updateSmtcState();
+    void updateDisplayAwake(std::uint64_t nowUs);
+    void updateSoundAloneState();
+    void armTransient(std::int64_t& slotUntilMs, std::int64_t nowMs);
+    void emitOrDeferSoundNotice(const QString& pcId, dish::screen::SoundEndingNotice notice);
+    void expireLocalEndings(std::int64_t nowMs);
+    void clearPcLiveState(const QString& pcId, bool clearPending);
+
+    net::WifiConnectionManager* wifi_ = nullptr;
+    net::ConnectionStore* store_ = nullptr;
+    DisplayAwakeCallback displayAwakeCb_;
+    AutoBindCallback autoBindCb_;
+
+    QHash<QString, PcEntry> entries_;
+    std::unique_ptr<ScreenViewer> viewer_;
+    std::vector<models::ViewerVideoDto> probedVideoCaps_;
+    bool videoCapsProbed_ = false;
+    ScreenMediaControls smtc_;
+    QString smtcTitle_ = QStringLiteral("PC sound");
+    QString smtcPausedPcId_;
+
+    QString activeViewerPcId_;
+    std::uint32_t activeStreamId_ = 0U;
+    bool activeHasPicture_ = false;
+    bool activeHasSound_ = false;
+    bool playWindowOpen_ = false;
+    QString playWindowPcId_;
+    bool playWindowVisible_ = false;
+    bool playWindowMinimized_ = false;
+    bool mainWindowVisible_ = true;
+    bool displayAwakeHeld_ = false;
+    QString lastSoundAlonePcId_;
+    QString lastSoundAlonePcName_;
+
+    bool hasFirstFrame_ = false;
+    int videoWidth_ = 0;
+    int videoHeight_ = 0;
+    int videoFps_ = 0;
+    std::uint64_t latencyUs_ = dish::screen::kUnknownUs;
+    bool viewerStalled_ = false;
+    bool cannotCapture_ = false;
+    std::uint64_t lastSinkFrameUs_ = 0ULL;
+    std::uint64_t lastFrameShownUs_ = 0ULL;
+    std::int64_t lastSilentRegetMs_ = 0;
+
+    std::int64_t stillRunningUntilMs_ = 0;
+    std::int64_t soundFailedUntilMs_ = 0;
+    std::int64_t soundOffUntilMs_ = 0;
+
+    struct DeferredSoundNotice {
+        QString pcId;
+        dish::screen::SoundEndingNotice notice = dish::screen::SoundEndingNotice::None;
+        std::int64_t setAtMs = 0;
+    };
+    std::optional<DeferredSoundNotice> deferredSoundNotice_;
+
+    QString targetPickerPcId_;
+    QTimer* viewerPollTimer_ = nullptr;
+    QTimer* castPollTimer_ = nullptr;
+    QTimer* transientTimer_ = nullptr;
+    bool shuttingDown_ = false;
+};
+
+} // namespace dish::source::screen

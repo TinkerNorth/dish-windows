@@ -152,7 +152,8 @@ TEST_CASE("ScreenViewer binds a socket, exposes non-zero port and ViewerTag, and
     auto viewer = scr::ScreenViewer::bind();
     REQUIRE(viewer != nullptr);
     CHECK(viewer->port() != 0U);
-    CHECK(viewer->tag().size() == dish::screen::kViewerTagHexBytes);
+    CHECK(viewer->tag().size() == dish::screen::kViewerTagBytes);
+    CHECK(viewer->tagHex().size() == dish::screen::kViewerTagBytes * 2U);
 
     const scr::ViewerReading idle = viewer->read();
     CHECK(idle.phase == scr::ViewerPhase::Opening);

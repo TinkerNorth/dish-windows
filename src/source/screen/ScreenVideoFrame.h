@@ -88,6 +88,15 @@ class ScreenVideoSink {
         bool replaced = false;
         const std::uint64_t stampUs = frame.presentedUs;
         const bool hasPic = frame.kind != PresentedVideoFrame::Kind::Empty;
+        std::uint32_t w = 0U;
+        std::uint32_t h = 0U;
+        if (frame.kind == PresentedVideoFrame::Kind::SharedD3D11) {
+            w = frame.gpu.width;
+            h = frame.gpu.height;
+        } else if (frame.kind == PresentedVideoFrame::Kind::CpuNv12 && frame.cpu != nullptr) {
+            w = frame.cpu->width;
+            h = frame.cpu->height;
+        }
         {
             const std::lock_guard<std::mutex> lock(frameMtx_);
             replaced = pending_;
@@ -98,6 +107,8 @@ class ScreenVideoSink {
         if (hasPic) {
             hasFrame_.store(true, std::memory_order_release);
             lastFrameUs_.store(stampUs, std::memory_order_release);
+            width_.store(w, std::memory_order_release);
+            height_.store(h, std::memory_order_release);
         }
         notifyFrameReady();
         return replaced;
@@ -125,6 +136,8 @@ class ScreenVideoSink {
         }
         hasFrame_.store(false, std::memory_order_release);
         lastFrameUs_.store(0U, std::memory_order_release);
+        width_.store(0U, std::memory_order_release);
+        height_.store(0U, std::memory_order_release);
         notifyFrameReady();
     }
 
@@ -132,6 +145,8 @@ class ScreenVideoSink {
     std::uint64_t lastFrameUs() const noexcept {
         return lastFrameUs_.load(std::memory_order_acquire);
     }
+    std::uint32_t videoWidth() const noexcept { return width_.load(std::memory_order_acquire); }
+    std::uint32_t videoHeight() const noexcept { return height_.load(std::memory_order_acquire); }
 
   private:
     void notifyFrameReady() {
@@ -153,6 +168,8 @@ class ScreenVideoSink {
 
     std::atomic<bool> hasFrame_{false};
     std::atomic<std::uint64_t> lastFrameUs_{0U};
+    std::atomic<std::uint32_t> width_{0U};
+    std::atomic<std::uint32_t> height_{0U};
 };
 
 } // namespace dish::source::screen

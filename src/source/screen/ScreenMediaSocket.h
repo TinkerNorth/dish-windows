@@ -51,8 +51,8 @@ class DatagramBatch {
   public:
     static constexpr std::size_t kCapacity = 32U;
     // One byte beyond the wire ceiling so oversized datagrams read as
-    // kMaxDatagramBytes + 1 and LaneReceiver rejects them cleanly.
-    static constexpr std::size_t kSlotBytes = dish::screen::kMaxDatagramBytes + 1U;
+    // kMediaDatagramMaxBytes + 1 and LaneReceiver rejects them cleanly.
+    static constexpr std::size_t kSlotBytes = dish::screen::kMediaDatagramMaxBytes + 1U;
 
     DatagramBatch() noexcept = default;
     DatagramBatch(const DatagramBatch&) = delete;

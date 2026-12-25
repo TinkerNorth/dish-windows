@@ -9,6 +9,7 @@
 
 #include "UI/AdaptiveLayout.h"
 #include "UI/DishTokens.h"
+#include "core/screen/PlayLayout.h"
 
 #include <QObject>
 #include <QString>
@@ -52,6 +53,13 @@ class TokensBridge : public QObject {
     Q_PROPERTY(int controllerCardHeight READ controllerCardHeight NOTIFY textScaleChanged)
     Q_PROPERTY(int bindingCardHeight READ bindingCardHeight NOTIFY textScaleChanged)
     Q_PROPERTY(int pcCardHeight READ pcCardHeight NOTIFY textScaleChanged)
+    Q_PROPERTY(int playCardHeight READ playCardHeight NOTIFY textScaleChanged)
+    Q_PROPERTY(int playAppRowHeight READ playAppRowHeight NOTIFY textScaleChanged)
+    Q_PROPERTY(int playTileSidePadding READ playTileSidePadding NOTIFY textScaleChanged)
+    Q_PROPERTY(int playWindowDefaultWidth READ playWindowDefaultWidth CONSTANT)
+    Q_PROPERTY(int playWindowDefaultHeight READ playWindowDefaultHeight CONSTANT)
+    Q_PROPERTY(int playWindowMinWidth READ playWindowMinWidth CONSTANT)
+    Q_PROPERTY(int playWindowMinHeight READ playWindowMinHeight CONSTANT)
 
     // ── Spacing scale (px, backed by DishTokens::Space) ──────────────────────
     Q_PROPERTY(int s0 READ s0 CONSTANT)
@@ -215,6 +223,19 @@ class TokensBridge : public QObject {
     int pcCardHeight() const {
         return static_cast<int>(std::ceil(kBasePcCardHeight * textScale()));
     }
+    int playCardHeight() const {
+        return dish::screen::playCardHeightForScale(static_cast<double>(textScale()));
+    }
+    int playAppRowHeight() const {
+        return dish::screen::playAppRowHeightForScale(static_cast<double>(textScale()));
+    }
+    int playTileSidePadding() const {
+        return dish::screen::playTileSidePaddingForScale(static_cast<double>(textScale()));
+    }
+    int playWindowDefaultWidth() const { return dish::screen::kPlayWindowDefaultWidth; }
+    int playWindowDefaultHeight() const { return dish::screen::kPlayWindowDefaultHeight; }
+    int playWindowMinWidth() const { return dish::screen::kPlayWindowMinWidth; }
+    int playWindowMinHeight() const { return dish::screen::kPlayWindowMinHeight; }
 
     int s0() const { return DishTokens::Space::s0; }
     int s1() const { return DishTokens::Space::s1; }

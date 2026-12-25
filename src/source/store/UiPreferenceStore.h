@@ -35,10 +35,12 @@ struct UiPreferences {
     double uiScale = 1.0;
     QString deviceName;
     WindowGeometry windowGeometry;
+    WindowGeometry playWindowGeometry;
 
     bool operator==(const UiPreferences& o) const {
         return railCollapsed == o.railCollapsed && std::abs(uiScale - o.uiScale) < 0.001 &&
-               deviceName == o.deviceName && windowGeometry == o.windowGeometry;
+               deviceName == o.deviceName && windowGeometry == o.windowGeometry &&
+               playWindowGeometry == o.playWindowGeometry;
     }
     bool operator!=(const UiPreferences& o) const { return !(*this == o); }
 };
@@ -53,6 +55,10 @@ class UiPreferenceStore : public arch::StateSource<UiPreferences> {
     static constexpr const char* kKeyWindowWidth = "ui_window_width";
     static constexpr const char* kKeyWindowHeight = "ui_window_height";
     static constexpr const char* kKeyWindowMaximized = "ui_window_maximized";
+    static constexpr const char* kKeyPlayWindowX = "ui_play_window_x";
+    static constexpr const char* kKeyPlayWindowY = "ui_play_window_y";
+    static constexpr const char* kKeyPlayWindowWidth = "ui_play_window_width";
+    static constexpr const char* kKeyPlayWindowHeight = "ui_play_window_height";
     static constexpr double kMinUiScale = 1.0;
     static constexpr double kMaxUiScale = 1.5;
 
@@ -66,6 +72,7 @@ class UiPreferenceStore : public arch::StateSource<UiPreferences> {
     double uiScale() const { return state().value().uiScale; }
     QString deviceName() const { return state().value().deviceName; }
     WindowGeometry windowGeometry() const { return state().value().windowGeometry; }
+    WindowGeometry playWindowGeometry() const { return state().value().playWindowGeometry; }
 
     void setRailCollapsed(bool collapsed) {
         UiPreferences next = state().value();
@@ -110,6 +117,21 @@ class UiPreferenceStore : public arch::StateSource<UiPreferences> {
         setState(next);
     }
 
+    void setPlayWindowGeometry(const WindowGeometry& geometry) {
+        if (!geometry.valid || geometry.width <= 0 || geometry.height <= 0) { return; }
+        WindowGeometry normalized = geometry;
+        normalized.maximized = false;
+        UiPreferences next = state().value();
+        if (next.playWindowGeometry == normalized) { return; }
+        next.playWindowGeometry = normalized;
+        settings_->setValue(QLatin1String(kKeyPlayWindowX), normalized.x);
+        settings_->setValue(QLatin1String(kKeyPlayWindowY), normalized.y);
+        settings_->setValue(QLatin1String(kKeyPlayWindowWidth), normalized.width);
+        settings_->setValue(QLatin1String(kKeyPlayWindowHeight), normalized.height);
+        settings_->sync();
+        setState(next);
+    }
+
   private:
     static UiPreferences readInitial(QSettings& settings) {
         UiPreferences initial;
@@ -130,6 +152,22 @@ class UiPreferenceStore : public arch::StateSource<UiPreferences> {
                 initial.windowGeometry.height = h;
                 initial.windowGeometry.maximized =
                     settings.value(QLatin1String(kKeyWindowMaximized), false).toBool();
+            }
+        }
+        const QVariant rawPlayW = settings.value(QLatin1String(kKeyPlayWindowWidth));
+        const QVariant rawPlayH = settings.value(QLatin1String(kKeyPlayWindowHeight));
+        if (rawPlayW.isValid() && rawPlayH.isValid()) {
+            const int w = rawPlayW.toInt();
+            const int h = rawPlayH.toInt();
+            if (w > 0 && h > 0) {
+                initial.playWindowGeometry.valid = true;
+                initial.playWindowGeometry.x =
+                    settings.value(QLatin1String(kKeyPlayWindowX), 0).toInt();
+                initial.playWindowGeometry.y =
+                    settings.value(QLatin1String(kKeyPlayWindowY), 0).toInt();
+                initial.playWindowGeometry.width = w;
+                initial.playWindowGeometry.height = h;
+                initial.playWindowGeometry.maximized = false;
             }
         }
         return initial;

@@ -230,6 +230,9 @@ void Win32TrayIcon::runCommand(MenuCommand command) {
     case CommandStopStreaming:
         emit stopStreamingRequested();
         break;
+    case CommandStopSound:
+        emit stopSoundRequested();
+        break;
     case CommandToggleMicMute:
         emit toggleMicMuteRequested();
         break;
@@ -281,6 +284,14 @@ Win32TrayIcon::menuEntriesFor(const reducer::TrayPresentation& presentation) {
     if (presentation.activity == reducer::TrayActivity::Streaming) {
         entries.push_back(
             MenuEntry{CommandStopStreaming, tr("Stop streaming"), false, true, false});
+    }
+    if (!presentation.soundAlonePcName.empty()) {
+        entries.push_back(
+            MenuEntry{CommandNone,
+                      tr("Sound on %1").arg(QString::fromStdString(presentation.soundAlonePcName)),
+                      false, false, false});
+        entries.push_back(
+            MenuEntry{CommandStopSound, tr("Stop playing the sound"), false, true, false});
     }
     if (presentation.micArmed) {
         const QString micLabel =

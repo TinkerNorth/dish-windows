@@ -262,7 +262,7 @@ bool ScreenMediaSocket::sendTo(MediaEndpoint dest, const std::uint8_t* data,
                                std::size_t len) noexcept {
 #ifdef _WIN32
     if (sock_ == INVALID_SOCKET || !dest.valid() || data == nullptr || len == 0U ||
-        len > dish::screen::kMaxDatagramBytes) {
+        len > dish::screen::kMediaDatagramMaxBytes) {
         return false;
     }
     const sockaddr_in addr = toSockAddr(dest);

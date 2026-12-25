@@ -620,21 +620,22 @@ TEST_CASE("lock law 8: ScreenMediaSocket and LaneReceiver take zero TrackedMutex
 
     dish::screen::ViewerIdentity identity;
     dish::screen::StreamOffer offer{};
-    offer.id = 0x51525354U;
-    offer.viewerTag = identity.tag();
+    offer.streamId = 0x51525354U;
     offer.cipher = dish::screen::MediaCipher::ChaCha20Poly1305;
     offer.maxFrameBytes = 128U * 1024U;
+    offer.reportEveryFrames = 1U;
     offer.fps = 60U;
-    offer.pairingKey.fill(0x2AU);
-    std::array<std::uint8_t, dish::screen::kMediaSaltBytes> streamSaltBytes{};
-    streamSaltBytes.fill(0x7CU);
-    offer.streamSalt.copyFrom(streamSaltBytes.data());
+    std::array<std::uint8_t, dish::screen::kMediaKeyBytes> pairingKey{};
+    pairingKey.fill(0x2AU);
+    dish::screen::StreamSalt streamSalt{};
+    streamSalt.fill(0x7CU);
 
     dish::screen::StreamKeys keys;
-    REQUIRE(identity.deriveOnce(offer, keys));
+    REQUIRE(
+        identity.deriveOnce(offer.streamId, pairingKey.data(), streamSalt, identity.tag(), keys));
 
     dish::screen::MediaSeal hostDownSeal;
-    REQUIRE(hostDownSeal.arm(offer.cipher, keys.down, offer.id));
+    REQUIRE(hostDownSeal.arm(offer.cipher, keys.down, offer.streamId));
 
     dish::screen::DecoderLink decoderLink;
     dish::screen::SoundLink soundLink;
@@ -676,44 +677,46 @@ TEST_CASE("lock law 8: ScreenMediaSocket and LaneReceiver take zero TrackedMutex
                 if (batch.sender(i) != senderAddr) { continue; }
                 lane.onDatagram(batch.bytes(i), batch.length(i), nowUs);
             }
-            static_cast<void>(lane.tick(clock.nowUs()));
+            lane.settle(clock.nowUs());
             // Return any completed slots immediately so the store never stalls.
             dish::screen::ReadyFrame ready;
             while (decoderLink.ready.tryPop(ready)) {
                 decoderLink.givenBack.tryPush(ready.slot);
                 decoderLink.decoded.tryPush(
-                    dish::screen::DecodedFrame{ready.frame, true, clock.nowUs()});
+                    dish::screen::DecodedFrame{ready.frame, clock.nowUs(), true});
             }
             receiverSock.wait(2'000ULL);
         }
     });
 
     // Send a PROBE followed by 30 single-shard video frames over real loopback UDP.
-    std::array<std::uint8_t, dish::screen::kMaxDatagramBytes> wire{};
-    std::array<std::uint8_t, dish::screen::kProbeBytes> probe{};
-    dish::screen::writeProbe(probe.data(), 1U, 10'000U);
-    std::size_t wireLen = 0U;
-    REQUIRE(hostDownSeal.seal(probe.data(), probe.size(), wire.data(), wireLen));
+    std::array<std::uint8_t, dish::screen::kMediaDatagramMaxBytes> wire{};
+    std::array<std::uint8_t, dish::screen::kProbeMinBytes> probe{};
+    probe[0] = dish::screen::kKindProbe;
+    dish::bits::storeBe16(probe.data() + 2, 1U);
+    std::fill(probe.begin() + 4, probe.end(), static_cast<std::uint8_t>(0xA5U));
+    std::uint64_t hostPktNum = 1U;
+    std::size_t wireLen = hostDownSeal.seal(hostPktNum++, probe.data(), probe.size(), wire.data());
+    REQUIRE(wireLen > 0U);
     REQUIRE(senderSock.sendTo(receiverAddr, wire.data(), wireLen));
 
     std::array<std::uint8_t, 128> inner{};
     for (std::uint32_t frame = 1U; frame <= 30U; ++frame) {
         dish::screen::VideoHeader hdr{};
+        hdr.keyframe = (frame == 1U);
         hdr.frame = frame;
-        hdr.flags = frame == 1U ? dish::screen::kVideoFlagKeyframe : 0U;
-        hdr.block = 0U;
-        hdr.blocks = 1U;
-        hdr.shard = 0U;
-        hdr.dataCount = 1U;
-        hdr.parityCount = 0U;
+        hdr.refFrame = frame == 1U ? 0U : (frame - 1U);
         hdr.frameBytes = 32U;
+        hdr.dataShards = 1U;
+        hdr.parityShards = 0U;
+        hdr.shard = 0U;
         hdr.sendTimeUs = frame * 16'666U;
-        dish::screen::writeVideoHeader(inner.data(), hdr);
+        dish::screen::encodeVideoHeader(inner.data(), hdr);
         std::fill_n(inner.data() + dish::screen::kVideoHeaderBytes, 32U,
                     static_cast<std::uint8_t>(frame));
-        wireLen = 0U;
-        REQUIRE(hostDownSeal.seal(inner.data(), dish::screen::kVideoHeaderBytes + 32U, wire.data(),
-                                  wireLen));
+        wireLen = hostDownSeal.seal(hostPktNum++, inner.data(),
+                                    dish::screen::kVideoHeaderBytes + 32U, wire.data());
+        REQUIRE(wireLen > 0U);
         REQUIRE(senderSock.sendTo(receiverAddr, wire.data(), wireLen));
         std::this_thread::sleep_for(1ms);
     }

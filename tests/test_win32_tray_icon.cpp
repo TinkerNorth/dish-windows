@@ -40,6 +40,7 @@ namespace {
 struct CommandSpy {
     int shows = 0;
     int stops = 0;
+    int stopSounds = 0;
     int micToggles = 0;
     int scans = 0;
     int diagnostics = 0;
@@ -48,6 +49,7 @@ struct CommandSpy {
     explicit CommandSpy(Win32TrayIcon* tray) {
         QObject::connect(tray, &Win32TrayIcon::showWindowRequested, [this]() { ++shows; });
         QObject::connect(tray, &Win32TrayIcon::stopStreamingRequested, [this]() { ++stops; });
+        QObject::connect(tray, &Win32TrayIcon::stopSoundRequested, [this]() { ++stopSounds; });
         QObject::connect(tray, &Win32TrayIcon::toggleMicMuteRequested, [this]() { ++micToggles; });
         QObject::connect(tray, &Win32TrayIcon::scanForPcsRequested, [this]() { ++scans; });
         QObject::connect(tray, &Win32TrayIcon::openDiagnosticsRequested,
@@ -374,11 +376,13 @@ TEST_CASE("tray commands: every rich menu command emits its matching signal", "[
     RecordedTray fixture;
     CommandSpy spy(&fixture.tray);
     fixture.tray.runCommand(Win32TrayIcon::CommandStopStreaming);
+    fixture.tray.runCommand(Win32TrayIcon::CommandStopSound);
     fixture.tray.runCommand(Win32TrayIcon::CommandToggleMicMute);
     fixture.tray.runCommand(Win32TrayIcon::CommandScanForPcs);
     fixture.tray.runCommand(Win32TrayIcon::CommandOpenDiagnostics);
     fixture.tray.runCommand(Win32TrayIcon::CommandOpenSettings);
     CHECK(spy.stops == 1);
+    CHECK(spy.stopSounds == 1);
     CHECK(spy.micToggles == 1);
     CHECK(spy.scans == 1);
     CHECK(spy.diagnostics == 1);
@@ -418,6 +422,20 @@ TEST_CASE("tray menu: hides Stop streaming and mic toggle when unavailable and m
         dish::reducer::deriveTrayPresentation(false, 2, 1, true, false, false));
     CHECK(hasCommand(liveEntries, Win32TrayIcon::CommandStopStreaming));
     CHECK(hasCommand(liveEntries, Win32TrayIcon::CommandToggleMicMute));
+    CHECK_FALSE(hasCommand(liveEntries, Win32TrayIcon::CommandStopSound));
+
+    dish::reducer::TrayContext soundCtx;
+    soundCtx.onlinePcs = 1;
+    soundCtx.soundAlonePcName = "Den PC";
+    const auto soundEntries = Win32TrayIcon::menuEntriesFor(
+        dish::reducer::deriveTrayPresentationWithContext(false, 0, soundCtx));
+    CHECK(hasCommand(soundEntries, Win32TrayIcon::CommandStopSound));
+    const bool hasStatusLabel = std::any_of(
+        soundEntries.begin(), soundEntries.end(), [](const Win32TrayIcon::MenuEntry& e) {
+            return e.command == Win32TrayIcon::CommandNone && !e.enabled &&
+                   e.label == QStringLiteral("Sound on Den PC");
+        });
+    CHECK(hasStatusLabel);
 }
 
 TEST_CASE("tray balloon: uses NIIF_USER | NIIF_LARGE_ICON | NIIF_RESPECT_QUIET_TIME",

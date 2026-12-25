@@ -81,7 +81,8 @@ class MediaReceiveLoop {
                 if (batch_.sender(i) != host_) { continue; }
                 lane_->onDatagram(batch_.bytes(i), batch_.length(i), nowUs);
             }
-            const std::uint64_t nextUs = lane_->tick(clock_.nowUs());
+            lane_->settle(clock_.nowUs());
+            const std::uint64_t nextUs = lane_->deadlineUs();
             if (stopping_.load(std::memory_order_seq_cst)) { break; }
             const std::uint64_t afterUs = clock_.nowUs();
             const std::uint64_t waitUs =
@@ -144,7 +145,7 @@ class SoundDecodeLoop {
         while (!stopping_.load(std::memory_order_seq_cst)) {
             const bool isOn = on_.load(std::memory_order_acquire);
             if (wasOn && !isOn) {
-                decoder_.reset();
+                decoder_.forget();
                 playbackBuffer_.reset();
             }
             wasOn = isOn;
@@ -179,6 +180,7 @@ struct ScreenViewer::Stream {
     Stream(const Stream&) = delete;
     Stream& operator=(const Stream&) = delete;
 
+    std::uint32_t streamId = 0U;
     dish::screen::StreamClock clock;
     dish::screen::DecoderLink frames;
     dish::screen::SoundLink packets;
@@ -219,15 +221,23 @@ void ScreenViewer::replaceWith(std::shared_ptr<Stream> next) {
     if (next) { next->halt(); }
 }
 
-bool ScreenViewer::open(const dish::screen::StreamOffer& offer, MediaEndpoint host,
+bool ScreenViewer::open(const dish::screen::StreamOffer& offer,
+                        const std::array<std::uint8_t, dish::screen::kMediaKeyBytes>& pairingKey,
+                        const dish::screen::StreamSalt& streamSalt,
+                        const dish::screen::ViewerTag& offeredTag, MediaEndpoint host,
                         const std::string& videoCodec, bool wantPicture, bool wantSound,
+                        bool initialSoundOn,
                         ScreenAudioOutput::SystemStoppedCallback onAudioSystemStopped) {
     const Lock turn(turn_);
     dish::screen::StreamKeys keys;
-    if (closed_ || !host.valid() || !identity_.deriveOnce(offer, keys)) { return false; }
+    if (closed_ || !host.valid() ||
+        !identity_.deriveOnce(offer.streamId, pairingKey.data(), streamSalt, offeredTag, keys)) {
+        return false;
+    }
 
     replaceWith(nullptr);
     videoSink_.clear();
+    setSound(initialSoundOn);
     try {
         std::shared_ptr<Stream> next = makeStream(offer, keys, host, videoCodec, wantPicture,
                                                   wantSound, std::move(onAudioSystemStopped));
@@ -244,6 +254,7 @@ ScreenViewer::makeStream(const dish::screen::StreamOffer& offer,
                          ScreenAudioOutput::SystemStoppedCallback onAudioSystemStopped) {
     auto stream = std::make_shared<Stream>();
     Stream* const raw = stream.get();
+    raw->streamId = offer.streamId;
 
     const auto wakeFrame = [](void* self) noexcept {
         const auto* st = static_cast<const Stream*>(self);
@@ -270,6 +281,7 @@ ScreenViewer::makeStream(const dish::screen::StreamOffer& offer,
         raw->sound =
             std::make_unique<SoundDecodeLoop>(raw->packets, std::move(onAudioSystemStopped));
         if (!raw->sound->start(false)) { raw->sound.reset(); }
+        if (!wantPicture && !raw->sound) { return nullptr; }
     }
 
     if (!raw->receiver->start()) { return nullptr; }
@@ -280,6 +292,12 @@ void ScreenViewer::setSound(bool on) {
     const Lock lock(guard_);
     soundOn_ = on;
     if (stream_ && stream_->sound) { stream_->sound->setOn(on); }
+}
+
+void ScreenViewer::stopStream() {
+    const Lock turn(turn_);
+    replaceWith(nullptr);
+    videoSink_.clear();
 }
 
 void ScreenViewer::close() {
@@ -305,15 +323,19 @@ ViewerReading ScreenViewer::read() {
     const std::shared_ptr<Stream> stream = current();
     ViewerReading reading;
     reading.lastFrameUs = videoSink_.lastFrameUs();
+    reading.videoWidth = videoSink_.videoWidth();
+    reading.videoHeight = videoSink_.videoHeight();
     if (!stream) { return reading; }
 
     constexpr auto kRelaxed = std::memory_order_relaxed;
     const dish::screen::ViewerCounters& c = stream->counters;
     reading.phase = phaseOf(*stream);
+    reading.activeStreamId = stream->streamId;
     reading.endReason = c.endReason.load(kRelaxed);
     reading.cannotCapture = c.cannotCapture.load(kRelaxed);
     reading.decoderRunning = c.decoderRunning.load(kRelaxed);
     reading.decoderSpent = c.decoderSpent.load(std::memory_order_acquire);
+    reading.soundReady = stream->sound != nullptr;
     reading.behind = c.behind.load(kRelaxed);
     if (stream->decoder) { reading.activeBackend = stream->decoder->activeBackend(); }
     reading.framesShown = c.framesShown.load(kRelaxed);
