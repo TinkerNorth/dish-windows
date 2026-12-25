@@ -185,7 +185,7 @@ TEST_CASE("ScreenVideoDecoder decodes an H.264 Annex-B IDR frame via Media Found
         ready.life = life;
         ready.frame = frameNum;
         ready.bytes = kH264Idr64x64.data();
-        ready.len = kH264Idr64x64.size();
+        ready.len = static_cast<std::uint32_t>(kH264Idr64x64.size());
         REQUIRE(link.ready.tryPush(ready));
         decoder.wake();
     }
