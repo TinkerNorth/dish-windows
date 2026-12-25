@@ -2228,15 +2228,15 @@ QVariantList AppViewModel::playCards() const {
         menuState.fix = playMenuFixOf(decision.fix);
         const bool picElsewhere = stIn.videoOn == dish::screen::PlaceKind::Cast ||
                                   stIn.videoOn == dish::screen::PlaceKind::Other;
-        menuState.canShowHere = decision.fix == dish::screen::CardFix::None && picElsewhere &&
-                                linkStatus == dish::screen::PcLinkStatus::Connected &&
-                                grant.granted;
-        menuState.canSoundHere = decision.showSoundHere && decision.soundHereEnabled;
-        menuState.canSoundWithScreen = decision.fix == dish::screen::CardFix::None &&
-                                       decision.soundOff && grant.hostSoundSupported &&
-                                       linkStatus == dish::screen::PcLinkStatus::Connected &&
-                                       grant.granted;
-        menuState.canStop = decision.showStop && decision.stopEnabled;
+        menuState.pictureElsewhere =
+            picElsewhere && linkStatus == dish::screen::PcLinkStatus::Connected && grant.granted;
+        menuState.faltering = linkStatus == dish::screen::PcLinkStatus::Faltering;
+        menuState.showSoundHere = decision.showSoundHere;
+        menuState.soundHereEnabled = decision.soundHereEnabled;
+        menuState.soundOff = decision.soundOff;
+        menuState.hostSoundSupported = grant.hostSoundSupported;
+        menuState.showStop = decision.showStop;
+        menuState.stopEnabled = decision.stopEnabled;
 
         QVariantList menuItems;
         for (const auto& mi : reducer::derivePlayContextMenu(menuState)) {
