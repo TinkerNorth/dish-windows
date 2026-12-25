@@ -25,14 +25,13 @@ std::string toLowerHex(const std::uint8_t* bytes, std::size_t len) {
 
 } // namespace
 
-ViewerIdentity::ViewerIdentity() noexcept {
+ViewerIdentity::ViewerIdentity() {
     initMediaCrypto();
     randombytes_buf(salt_.data(), salt_.size());
     tag_ = viewerTagOf(salt_);
 }
 
-ViewerIdentity::ViewerIdentity(
-    const std::array<std::uint8_t, kMediaSaltBytes>& fixedSalt) noexcept {
+ViewerIdentity::ViewerIdentity(const std::array<std::uint8_t, kMediaSaltBytes>& fixedSalt) {
     initMediaCrypto();
     salt_.copyFrom(fixedSalt.data());
     tag_ = viewerTagOf(salt_);

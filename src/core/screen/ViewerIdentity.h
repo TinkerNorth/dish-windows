@@ -16,8 +16,8 @@ namespace dish::screen {
 
 class ViewerIdentity {
   public:
-    ViewerIdentity() noexcept;
-    explicit ViewerIdentity(const std::array<std::uint8_t, kMediaSaltBytes>& fixedSalt) noexcept;
+    ViewerIdentity();
+    explicit ViewerIdentity(const std::array<std::uint8_t, kMediaSaltBytes>& fixedSalt);
 
     ViewerIdentity(const ViewerIdentity&) = delete;
     ViewerIdentity& operator=(const ViewerIdentity&) = delete;

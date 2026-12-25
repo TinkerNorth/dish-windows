@@ -54,6 +54,7 @@ class ScreenAudioOutput {
     struct Impl;
 
     void run() noexcept;
+    void runLoop();
     void notifySystemStopped() noexcept;
 
     dish::screen::PlaybackBuffer& buffer_;

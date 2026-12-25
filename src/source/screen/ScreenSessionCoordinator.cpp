@@ -125,12 +125,15 @@ dish::screen::ScreenWriteContext
 ScreenSessionCoordinator::writeContextFor(const QString& pcId) const {
     dish::screen::ScreenWriteContext ctx;
     const auto it = entries_.constFind(pcId);
-    if (it != entries_.constEnd() && it->liveState.has_value()) {
-        const models::ScreenStateDto& st = *it->liveState;
-        ctx.hasCurrentApp = st.app.has_value() && !st.app->id.isEmpty();
-        ctx.videoOn = dish::screen::parsePlaceKind(st.video.on.toStdString());
-        ctx.audioOn = dish::screen::parsePlaceKind(st.audio.on.toStdString());
-        ctx.audioRoute = dish::screen::parseAudioRoute(st.audio.route.toStdString());
+    if (it != entries_.constEnd()) {
+        const auto& liveState = it->liveState;
+        if (liveState.has_value()) {
+            const models::ScreenStateDto& st = *liveState;
+            ctx.hasCurrentApp = st.app.has_value() && !st.app->id.isEmpty();
+            ctx.videoOn = dish::screen::parsePlaceKind(st.video.on.toStdString());
+            ctx.audioOn = dish::screen::parsePlaceKind(st.audio.on.toStdString());
+            ctx.audioRoute = dish::screen::parseAudioRoute(st.audio.route.toStdString());
+        }
     }
     ctx.holdsViewer = holdsViewerFor(pcId);
     if (ctx.holdsViewer) { ctx.activeStreamId = activeStreamId_; }
@@ -306,7 +309,7 @@ void ScreenSessionCoordinator::syncConnectionsFromPool() {
     }
 
     for (auto it = wifi_->connections().cbegin(); it != wifi_->connections().cend(); ++it) {
-        const QString pcId = it.key();
+        const QString& pcId = it.key();
         const net::WifiConnection* conn = it.value();
         if (conn == nullptr) { continue; }
         const bool isLive = conn->state() == net::SessionState::Live;
@@ -943,9 +946,11 @@ void ScreenSessionCoordinator::playApp(const QString& pcId, const QString& appId
 
 void ScreenSessionCoordinator::executePendingPlayIfReady(const QString& pcId) {
     auto it = entries_.find(pcId);
-    if (it == entries_.end() || !it->pendingAppId.has_value()) { return; }
-    const QString appId = *it->pendingAppId;
-    it->pendingAppId.reset();
+    if (it == entries_.end()) { return; }
+    auto& pendingAppId = it->pendingAppId;
+    if (!pendingAppId.has_value()) { return; }
+    const QString appId = *pendingAppId;
+    pendingAppId.reset();
     if (!pcIsLiveAndGranted(pcId)) { return; }
     playApp(pcId, appId);
 }
@@ -1137,9 +1142,9 @@ void ScreenSessionCoordinator::closeApp(const QString& pcId, const QString& appI
 void ScreenSessionCoordinator::cancelPendingPlay(const QString& pcId) {
     bool moved = false;
     if (pcId.isEmpty()) {
-        for (auto it = entries_.begin(); it != entries_.end(); ++it) {
-            if (it->pendingAppId.has_value()) {
-                it->pendingAppId.reset();
+        for (auto& entry : entries_) {
+            if (entry.pendingAppId.has_value()) {
+                entry.pendingAppId.reset();
                 moved = true;
             }
         }
@@ -1478,11 +1483,11 @@ void ScreenSessionCoordinator::emitOrDeferSoundNotice(const QString& pcId,
 }
 
 void ScreenSessionCoordinator::expireLocalEndings(std::int64_t nowMs) {
-    for (auto it = entries_.begin(); it != entries_.end(); ++it) {
-        if (it->localPictureEnding.has_value() &&
-            (nowMs - it->localEndingSetMs) >= kEndingExpiryMs) {
-            it->localPictureEnding.reset();
-            it->localEndingSetMs = 0;
+    for (auto& entry : entries_) {
+        if (entry.localPictureEnding.has_value() &&
+            (nowMs - entry.localEndingSetMs) >= kEndingExpiryMs) {
+            entry.localPictureEnding.reset();
+            entry.localEndingSetMs = 0;
         }
     }
 }

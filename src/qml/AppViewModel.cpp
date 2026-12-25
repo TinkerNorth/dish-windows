@@ -1908,7 +1908,7 @@ QString cardToneToken(dish::screen::CardTone t) {
 QString cardFixToken(dish::screen::CardFix f) {
     switch (f) {
     case dish::screen::CardFix::None:
-        return QString();
+        return {};
     case dish::screen::CardFix::TryAgain:
         return QStringLiteral("tryAgain");
     case dish::screen::CardFix::ReconnectNow:
@@ -1922,7 +1922,7 @@ QString cardFixToken(dish::screen::CardFix f) {
     case dish::screen::CardFix::UpdateDish:
         return QStringLiteral("updateDish");
     }
-    return QString();
+    return {};
 }
 
 reducer::PlayMenuFix playMenuFixOf(dish::screen::CardFix f) {
@@ -1967,7 +1967,7 @@ QString playContextActionToken(reducer::PlayContextAction a) {
     case reducer::PlayContextAction::UpdateDish:
         return QStringLiteral("updateDish");
     }
-    return QString();
+    return {};
 }
 
 QString screenSectionStateToken(dish::screen::ScreenSectionState s) {

@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstring>
 #include <mutex>
+#include <new>
 #include <string>
 #include <utility>
 #include <vector>
@@ -375,6 +376,12 @@ void ScreenAudioOutput::notifySystemStopped() noexcept {
 }
 
 void ScreenAudioOutput::run() noexcept {
+    try {
+        runLoop();
+    } catch (...) { enginePeriodFrames_.store(0U, std::memory_order_relaxed); }
+}
+
+void ScreenAudioOutput::runLoop() {
     const thread::ScopedThreadRole role(thread::ThreadRole::MediaAudio);
     const ScopedThreadPriority priority(thread::ThreadRole::MediaAudio);
 
@@ -391,11 +398,16 @@ void ScreenAudioOutput::run() noexcept {
         return;
     }
 
-    Microsoft::WRL::ComPtr<EndpointWatcher> watcher;
-    watcher.Attach(new EndpointWatcher([this] {
+    auto* rawWatcher = new (std::nothrow) EndpointWatcher([this] {
         impl_->endpointLost.store(true, std::memory_order_release);
         if (impl_->wakeEvent != nullptr) { ::SetEvent(impl_->wakeEvent); }
-    }));
+    });
+    if (rawWatcher == nullptr) {
+        if (comOwned) { ::CoUninitialize(); }
+        return;
+    }
+    Microsoft::WRL::ComPtr<EndpointWatcher> watcher;
+    watcher.Attach(rawWatcher);
     const bool watcherRegistered =
         SUCCEEDED(enumerator->RegisterEndpointNotificationCallback(watcher.Get()));
 

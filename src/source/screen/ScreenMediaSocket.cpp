@@ -51,8 +51,10 @@ using QosCloseHandleFn = BOOL(WINAPI*)(HANDLE qosHandle);
 template <typename Fn> Fn loadProc(HMODULE module, const char* symbol) noexcept {
     const FARPROC raw = ::GetProcAddress(module, symbol);
     if (raw == nullptr) { return nullptr; }
+    static_assert(sizeof(Fn) == sizeof(FARPROC),
+                  "qWave function pointer and FARPROC must be the same width to copy between them");
     Fn fn = nullptr;
-    std::memcpy(&fn, &raw, sizeof(fn));
+    std::memcpy(static_cast<void*>(&fn), static_cast<const void*>(&raw), sizeof(fn));
     return fn;
 }
 
