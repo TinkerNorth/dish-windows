@@ -7,6 +7,7 @@
 // RememberedScreenGrantRepository persistence.
 
 #include "FakeSatelliteRest.h"
+#include "InstalledCatalog.h"
 #include "Models/Models.h"
 #include "Network/HTTPClient.h"
 #include "Network/SatelliteClient.h"
@@ -106,7 +107,7 @@ TEST_CASE("Protocol 6 DTOs parse host.screen, host.sound, hostFeatures.screen, a
     CHECK(view.screenGrantPresent);
     CHECK(view.screen.granted);
 
-    // 2915131307 == 0xADC0FFEB exceeds INT32_MAX; u32 parsing must preserve it verbatim.
+    // 2915131307 == 0xADC15FAB exceeds INT32_MAX; u32 parsing must preserve it verbatim.
     const QJsonObject stateObj = QJsonDocument::fromJson(R"({
         "epoch": 41,
         "apps": [
@@ -137,7 +138,7 @@ TEST_CASE("Protocol 6 DTOs parse host.screen, host.sound, hostFeatures.screen, a
     REQUIRE(state.app.has_value());
     CHECK(state.app->id == QStringLiteral("steamBigPicture"));
     REQUIRE(state.stream.has_value());
-    CHECK(state.stream->id == 0xADC0FFEBU);
+    CHECK(state.stream->id == 0xADC15FABU);
     CHECK(state.stream->port == 9880);
     CHECK(state.stream->reportEveryFrames == 4);
     REQUIRE(state.stream->video.has_value());
@@ -210,6 +211,7 @@ TEST_CASE("RememberedScreenGrantRepository persists grants and follows Connectio
 
 TEST_CASE("HTTPClient routes PUT hostFeatures.screen and /api/screen* endpoints",
           "[protocol][v6][http]") {
+    dish::test::ensureApp();
     auto* fake = new FakeSatelliteRest;
     HTTPClient http(fake, nullptr);
 
