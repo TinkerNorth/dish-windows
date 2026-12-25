@@ -42,6 +42,7 @@ std::string set(int priority) { return "set " + std::to_string(priority); }
 class FakeScheduler final : public SchedulerGateway {
   public:
     void* gamesTask = nullptr;
+    void* proAudioTask = nullptr;
     std::optional<int> priority = THREAD_PRIORITY_NORMAL;
     bool prioritySettable = true;
     bool timerAccepts = true;
@@ -52,6 +53,10 @@ class FakeScheduler final : public SchedulerGateway {
     void* joinGamesTask() override {
         calls.emplace_back("join");
         return gamesTask;
+    }
+    void* joinProAudioTask() override {
+        calls.emplace_back("join-pro-audio");
+        return proAudioTask;
     }
     void leaveGamesTask(void* task) override {
         calls.emplace_back("leave");
@@ -91,6 +96,9 @@ TEST_CASE("Only the SDL input, USB reader, Satellite receive and Moonlight recei
             {ThreadRole::Playout, PriorityRequest::None},
             {ThreadRole::AudioCapture, PriorityRequest::None},
             {ThreadRole::MoonlightRx, PriorityRequest::Games},
+            {ThreadRole::MediaReceive, PriorityRequest::Games},
+            {ThreadRole::MediaDecode, PriorityRequest::Games},
+            {ThreadRole::MediaAudio, PriorityRequest::ProAudio},
             {ThreadRole::Update, PriorityRequest::None},
             {ThreadRole::Other, PriorityRequest::None},
         }};
@@ -113,6 +121,20 @@ TEST_CASE("A guard that joins the Games task leaves it with the handle it got",
         REQUIRE(fake.calls == Calls{"join"});
     }
     REQUIRE(fake.calls == Calls{"join", "leave"});
+    REQUIRE(fake.leftTask == &task);
+}
+
+TEST_CASE("A MediaAudio guard joins the Pro Audio task and leaves it on exit",
+          "[thread-priority]") {
+    FakeScheduler fake;
+    int task = 0;
+    fake.proAudioTask = &task;
+    {
+        const ThreadPriorityGuard guard(ThreadRole::MediaAudio, fake);
+        REQUIRE(guard.raised() == RaisedPriority::ProAudioTask);
+        REQUIRE(fake.calls == Calls{"join-pro-audio"});
+    }
+    REQUIRE(fake.calls == Calls{"join-pro-audio", "leave"});
     REQUIRE(fake.leftTask == &task);
 }
 

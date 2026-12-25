@@ -142,7 +142,7 @@ if (Test-Path (Join-Path $qtPrefix 'bin\Qt6Core.dll')) {
     & $py -3 -m pip install --user $aqt
     if ($LASTEXITCODE -ne 0) { Write-Error 'pip install aqtinstall failed' }
     Write-Output "[INFO] Downloading Qt $DishQtVersion $DishQtArch to $qtRoot (~3 GB)"
-    & $py -3 -m aqt install-qt windows desktop $DishQtVersion $DishQtArch --outputdir $qtRoot
+    & $py -3 -m aqt install-qt windows desktop $DishQtVersion $DishQtArch -m qtshadertools --outputdir $qtRoot
     if ($LASTEXITCODE -ne 0) { Write-Error 'aqt install-qt failed' }
 }
 

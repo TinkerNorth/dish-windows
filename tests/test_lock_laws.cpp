@@ -14,7 +14,14 @@
 #include "Network/WinsockInit.h"
 #include "core/model/Protocol.h"
 #include "core/moonlight/MoonlightControl.h"
+#include "core/screen/LaneReceiver.h"
+#include "core/screen/MediaCrypto.h"
+#include "core/screen/ScreenWire.h"
+#include "core/screen/StreamClock.h"
+#include "core/screen/ViewerIdentity.h"
+#include "core/screen/ViewerLink.h"
 #include "core/thread/TrackedMutex.h"
+#include "source/screen/ScreenMediaSocket.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -73,6 +80,8 @@ constexpr std::array<LockName, 0> kReceiveMayAcquire{};
 constexpr std::array<LockName, 0> kAudioCaptureMayAcquire{};
 
 constexpr std::array<LockName, 0> kMoonlightRxMayAcquire{};
+
+constexpr std::array<LockName, 0> kMediaReceiveMayAcquire{};
 
 constexpr std::array<LockPair, 0> kBlockingMayHold{};
 
@@ -590,4 +599,140 @@ TEST_CASE("lock law 7: Moonlight hot path takes zero TrackedMutexes on SdlInput,
                       kMoonlightRxMayAcquire);
         expectExactly("Moonlight blocking law", pairsOf(snap.blocking), kBlockingMayHold);
     }
+}
+
+TEST_CASE("lock law 8: ScreenMediaSocket and LaneReceiver take zero TrackedMutexes on MediaReceive",
+          "[lockstats][laws][screen]") {
+    const dish::net::WinsockInit winsock;
+    const dt::ScopedThreadRole gui(dt::ThreadRole::Gui);
+
+    dish::source::screen::ScreenMediaSocket receiverSock;
+    dish::source::screen::ScreenMediaSocket senderSock;
+    REQUIRE(receiverSock.open());
+    REQUIRE(senderSock.open());
+
+    const auto receiverAddr =
+        dish::source::screen::ScreenMediaSocket::parseIpv4("127.0.0.1", receiverSock.localPort());
+    const auto senderAddr =
+        dish::source::screen::ScreenMediaSocket::parseIpv4("127.0.0.1", senderSock.localPort());
+    REQUIRE(receiverAddr.valid());
+    REQUIRE(senderAddr.valid());
+
+    dish::screen::ViewerIdentity identity;
+    dish::screen::StreamOffer offer{};
+    offer.id = 0x51525354U;
+    offer.viewerTag = identity.tag();
+    offer.cipher = dish::screen::MediaCipher::ChaCha20Poly1305;
+    offer.maxFrameBytes = 128U * 1024U;
+    offer.fps = 60U;
+    offer.pairingKey.fill(0x2AU);
+    std::array<std::uint8_t, dish::screen::kMediaSaltBytes> streamSaltBytes{};
+    streamSaltBytes.fill(0x7CU);
+    offer.streamSalt.copyFrom(streamSaltBytes.data());
+
+    dish::screen::StreamKeys keys;
+    REQUIRE(identity.deriveOnce(offer, keys));
+
+    dish::screen::MediaSeal hostDownSeal;
+    REQUIRE(hostDownSeal.arm(offer.cipher, keys.down, offer.id));
+
+    dish::screen::DecoderLink decoderLink;
+    dish::screen::SoundLink soundLink;
+    dish::screen::ViewerCounters counters;
+    dish::screen::StreamClock clock;
+
+    struct Sink {
+        dish::source::screen::ScreenMediaSocket* sock = nullptr;
+        dish::source::screen::MediaEndpoint host{};
+        std::atomic<std::uint64_t> sentUp{0U};
+        std::atomic<std::uint64_t> frameWakes{0U};
+    } sink{&receiverSock, senderAddr};
+
+    dish::screen::LanePort port{};
+    port.context = &sink;
+    port.send = [](void* ctx, const std::uint8_t* datagram, std::size_t len) noexcept {
+        auto* s = static_cast<Sink*>(ctx);
+        if (s->sock->sendTo(s->host, datagram, len)) {
+            s->sentUp.fetch_add(1U, std::memory_order_relaxed);
+        }
+    };
+    port.frameReady = [](void* ctx) noexcept {
+        static_cast<Sink*>(ctx)->frameWakes.fetch_add(1U, std::memory_order_relaxed);
+    };
+    port.soundReady = [](void*) noexcept {};
+
+    dish::screen::LaneReceiver lane(offer, keys, decoderLink, soundLink, counters, port);
+    REQUIRE(lane.isArmed());
+
+    lockstats::reset();
+    std::atomic<bool> stopRx{false};
+    std::thread rxThread([&] {
+        const dt::ScopedThreadRole role(dt::ThreadRole::MediaReceive);
+        dish::source::screen::DatagramBatch batch;
+        while (!stopRx.load(std::memory_order_acquire)) {
+            const std::size_t n = receiverSock.receiveBatch(batch);
+            const std::uint64_t nowUs = clock.nowUs();
+            for (std::size_t i = 0U; i < n; ++i) {
+                if (batch.sender(i) != senderAddr) { continue; }
+                lane.onDatagram(batch.bytes(i), batch.length(i), nowUs);
+            }
+            static_cast<void>(lane.tick(clock.nowUs()));
+            // Return any completed slots immediately so the store never stalls.
+            dish::screen::ReadyFrame ready;
+            while (decoderLink.ready.tryPop(ready)) {
+                decoderLink.givenBack.tryPush(ready.slot);
+                decoderLink.decoded.tryPush(
+                    dish::screen::DecodedFrame{ready.frame, true, clock.nowUs()});
+            }
+            receiverSock.wait(2'000ULL);
+        }
+    });
+
+    // Send a PROBE followed by 30 single-shard video frames over real loopback UDP.
+    std::array<std::uint8_t, dish::screen::kMaxDatagramBytes> wire{};
+    std::array<std::uint8_t, dish::screen::kProbeBytes> probe{};
+    dish::screen::writeProbe(probe.data(), 1U, 10'000U);
+    std::size_t wireLen = 0U;
+    REQUIRE(hostDownSeal.seal(probe.data(), probe.size(), wire.data(), wireLen));
+    REQUIRE(senderSock.sendTo(receiverAddr, wire.data(), wireLen));
+
+    std::array<std::uint8_t, 128> inner{};
+    for (std::uint32_t frame = 1U; frame <= 30U; ++frame) {
+        dish::screen::VideoHeader hdr{};
+        hdr.frame = frame;
+        hdr.flags = frame == 1U ? dish::screen::kVideoFlagKeyframe : 0U;
+        hdr.block = 0U;
+        hdr.blocks = 1U;
+        hdr.shard = 0U;
+        hdr.dataCount = 1U;
+        hdr.parityCount = 0U;
+        hdr.frameBytes = 32U;
+        hdr.sendTimeUs = frame * 16'666U;
+        dish::screen::writeVideoHeader(inner.data(), hdr);
+        std::fill_n(inner.data() + dish::screen::kVideoHeaderBytes, 32U,
+                    static_cast<std::uint8_t>(frame));
+        wireLen = 0U;
+        REQUIRE(hostDownSeal.seal(inner.data(), dish::screen::kVideoHeaderBytes + 32U, wire.data(),
+                                  wireLen));
+        REQUIRE(senderSock.sendTo(receiverAddr, wire.data(), wireLen));
+        std::this_thread::sleep_for(1ms);
+    }
+
+    const auto deadline = hp::Clock::now() + 3s;
+    while (hp::Clock::now() < deadline && (sink.frameWakes.load(std::memory_order_relaxed) < 10U ||
+                                           sink.sentUp.load(std::memory_order_relaxed) == 0U)) {
+        std::this_thread::sleep_for(5ms);
+    }
+    stopRx.store(true, std::memory_order_release);
+    receiverSock.wake();
+    rxThread.join();
+
+    CHECK(sink.frameWakes.load(std::memory_order_relaxed) >= 10U);
+    CHECK(sink.sentUp.load(std::memory_order_relaxed) >= 1U);
+
+    const lockstats::Snapshot snap = lockstats::snapshot();
+    REQUIRE(snap.overflows == 0U);
+    expectExactly("Screen MediaReceive law", acquiredBy(snap, dt::ThreadRole::MediaReceive),
+                  kMediaReceiveMayAcquire);
+    expectExactly("Screen blocking law", pairsOf(snap.blocking), kBlockingMayHold);
 }

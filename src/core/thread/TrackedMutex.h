@@ -29,6 +29,9 @@ enum class ThreadRole : std::uint8_t {
     Playout,
     AudioCapture,
     MoonlightRx,
+    MediaReceive,
+    MediaDecode,
+    MediaAudio,
     Update,
     Other,
 };
@@ -53,6 +56,12 @@ constexpr const char* threadRoleName(ThreadRole role) {
         return "AudioCapture";
     case ThreadRole::MoonlightRx:
         return "MoonlightRx";
+    case ThreadRole::MediaReceive:
+        return "MediaReceive";
+    case ThreadRole::MediaDecode:
+        return "MediaDecode";
+    case ThreadRole::MediaAudio:
+        return "MediaAudio";
     case ThreadRole::Update:
         return "Update";
     case ThreadRole::Other:

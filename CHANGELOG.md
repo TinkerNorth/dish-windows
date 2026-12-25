@@ -23,6 +23,18 @@ share a version number.
 
 ## [Unreleased]
 
+### Added
+
+- **[wire-coordinated] Protocol 6 screen & sound streaming engine.** Negotiates
+  `hostFeatures.screen` over protocol 6 (`screenEpoch` heartbeats, `0x0018
+  SCREEN_STATE`, `/api/screen*` REST routes, remembered grants), implements the
+  pure C++20 encrypted media/FEC/rate-feedback core verified against
+  `screen-v1.json`, adds an all-GPU LGPL FFmpeg (`avcodec` + `avutil`) video
+  decoder (`D3D11VA` -> `D3D12VA` -> `DXVA2` -> CPU fallback), zero-copy D3D11
+  Qt 6.12 QRhi NV12/P010 renderer (`ScreenVideoItem` / `ScreenPlaySurface`),
+  Winsock2/qWave media UDP socket, native WASAPI `IAudioClient3` low-latency
+  audio with unplug detection, and Windows SMTC for standalone PC sound.
+
 ### Fixed
 
 - PC details, the session menu and binding screens now count a Satellite

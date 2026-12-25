@@ -6,6 +6,7 @@
 #include "AppModel.h"
 #include "qml/AppViewModel.h"
 #include "qml/ConnectionListModel.h"
+#include "qml/ScreenVideoItem.h"
 #include "qml/SlotListModel.h"
 #include "qml/chrome/ChromeBridge.h"
 #include "qml/chrome/ForeignTypes.h"
@@ -228,6 +229,7 @@ void registerListModelTypes() {
     qmlRegisterUncreatableType<dish::qml::ConnectionListModel>(
         "Dish.Chrome", 1, 0, "ConnectionListModel",
         QStringLiteral("ConnectionListModel is owned by AppViewModel"));
+    qmlRegisterType<dish::qml::ScreenVideoItem>("Dish.Chrome", 1, 0, "ScreenVideoItem");
 }
 
 void resolveStartupAppearance(dish::AppModel& model) {

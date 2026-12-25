@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+//
+// Zero-copy D3D11 / QRhi Qt Quick video renderer for Protocol 6 screen
+// streaming. Renders decoded NV12/P010 frames through a BT.709 limited-range
+// QSGMaterialShader (precompiled via qsb) with aspect-fit letterboxing onto
+// DishTokens::pictureGround (#000000).
+//
+// Zero-copy VRAM path: opens shared DXGI NT-handle + IDXGIKeyedMutex NV12/P010
+// textures directly on Qt's D3D11 RHI device and wraps Y (R8/R16) + UV
+// (RG8/RG16) planes via QRhiTexture::createFrom + createTextureFromRhiTexture.
+// Automatic fallback: uploads packed NV12/P010 CPU planes via
+// QRhiResourceUpdateBatch when running on software decode, WARP, or non-D3D11
+// RHI backends.
+
+#pragma once
+
+#include "source/screen/ScreenVideoFrame.h"
+
+#include <QQuickItem>
+#include <QRectF>
+#include <QSizeF>
+#include <QString>
+#include <QtQml/qqmlregistration.h>
+
+#include <cstdint>
+
+namespace dish::qml {
+
+class ScreenVideoItem : public QQuickItem {
+    Q_OBJECT
+    QML_NAMED_ELEMENT(ScreenVideoItem)
+
+    Q_PROPERTY(bool hasFrame READ hasFrame NOTIFY frameMetadataChanged)
+    Q_PROPERTY(int videoWidth READ videoWidth NOTIFY frameMetadataChanged)
+    Q_PROPERTY(int videoHeight READ videoHeight NOTIFY frameMetadataChanged)
+    Q_PROPERTY(bool zeroCopyActive READ zeroCopyActive NOTIFY frameMetadataChanged)
+
+  public:
+    explicit ScreenVideoItem(QQuickItem* parent = nullptr);
+    ~ScreenVideoItem() override;
+
+    // Binds this item to a ScreenVideoSink (owned by ScreenViewer). Passing
+    // nullptr detaches the item and clears the displayed picture.
+    void setSink(source::screen::ScreenVideoSink* sink);
+    source::screen::ScreenVideoSink* sink() const noexcept { return sink_; }
+
+    bool hasFrame() const noexcept { return hasFrame_; }
+    int videoWidth() const noexcept { return videoWidth_; }
+    int videoHeight() const noexcept { return videoHeight_; }
+    bool zeroCopyActive() const noexcept { return zeroCopyActive_; }
+
+    // Pure aspect-fit letterboxing geometry helper (centered within `bounds`).
+    static QRectF computeAspectFitRect(const QSizeF& bounds, int videoWidth, int videoHeight);
+
+  signals:
+    void frameMetadataChanged();
+
+  protected:
+    QSGNode* updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData* data) override;
+    void releaseResources() override;
+
+  private:
+    void requestFrameRepaint();
+    void updateMetadata(bool hasFrame, int width, int height, bool zeroCopy);
+
+    source::screen::ScreenVideoSink* sink_ = nullptr;
+    bool hasFrame_ = false;
+    int videoWidth_ = 0;
+    int videoHeight_ = 0;
+    bool zeroCopyActive_ = false;
+    std::uint64_t lastSerial_ = 0U;
+};
+
+} // namespace dish::qml

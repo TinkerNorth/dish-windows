@@ -155,6 +155,7 @@ class AppModel : public QObject {
     // The derived wake intent, where `reach` is how far the hold reaches.
     // Read-only; the header's streaming pill subscribes to it.
     const arch::Observable<composer::WakeState>& wakeState() const { return wakeComposer_.state(); }
+    void setScreenPictureAwake(bool awake) { screenPictureAwake_.set(awake); }
     FeatureSettings* featureSettings() { return featureSettings_; }
 
     source::OnboardingPreferenceStore* onboardingStore() { return &onboardingStore_; }
@@ -650,6 +651,7 @@ class AppModel : public QObject {
     // Controller captures the Composer's state, so both must precede it. The
     // activity source borrows processor_, which is declared above.
     arch::Observable<int> streamingSlotCount_{0};
+    arch::Observable<bool> screenPictureAwake_{false};
     source::KeepAwakePreferenceStore keepAwakeStore_;
     source::ControllerActivitySource controllerActivity_;
     composer::WakeStateComposer wakeComposer_;

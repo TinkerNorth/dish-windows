@@ -128,6 +128,7 @@ foreach ($workflow in Get-ChildItem .github/workflows -Filter *.yml) {
 
 # Port name in vcpkg.json -> (THIRD_PARTY.md summary row, licenses.json artifact).
 $ports = [ordered]@{
+    'ffmpeg'        = @('FFmpeg', 'ffmpeg')
     'libsodium'     = @('libsodium', 'libsodium')
     'openssl'       = @('OpenSSL', 'openssl')
     'opus'          = @('Opus', 'opus')

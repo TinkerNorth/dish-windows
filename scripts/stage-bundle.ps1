@@ -97,6 +97,14 @@ foreach ($dll in 'libsodium.dll', 'SDL2.dll', 'opus.dll', 'libcrypto-3-x64.dll',
     Copy-Item $src $OutDir/
 }
 
+foreach ($pattern in 'avcodec-*.dll', 'avutil-*.dll') {
+    $matches = @(Get-ChildItem -Path $BuildDir -Filter $pattern -File)
+    if ($matches.Count -ne 1) {
+        throw "Expected exactly one $pattern in $BuildDir, found $($matches.Count) (vcpkg applocal should have staged FFmpeg LGPL DLLs beside dish.exe)"
+    }
+    Copy-Item $matches[0].FullName $OutDir/
+}
+
 & (Join-Path $QtBin 'windeployqt.exe') --release --no-translations --no-compiler-runtime --qmldir src/qml (Join-Path $OutDir 'dish.exe')
 if ($LASTEXITCODE -ne 0) { throw 'windeployqt failed' }
 

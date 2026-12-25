@@ -1,0 +1,329 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+#include "source/screen/ScreenViewer.h"
+
+#include "core/screen/SoundDecoder.h"
+#include "core/thread/WorkerWake.h"
+#include "source/system/ThreadPriority.h"
+
+#include <atomic>
+#include <exception>
+#include <mutex>
+#include <thread>
+#include <utility>
+
+namespace dish::source::screen {
+
+namespace {
+
+using Lock = std::lock_guard<dish::thread::TrackedMutex>;
+
+constexpr std::uint32_t kSoundIdleSleepMs = 50U;
+
+class MediaReceiveLoop {
+  public:
+    MediaReceiveLoop(ScreenMediaSocket& socket, MediaEndpoint host,
+                     const dish::screen::StreamOffer& offer, const dish::screen::StreamKeys& keys,
+                     const dish::screen::StreamClock& clock, dish::screen::DecoderLink& frames,
+                     dish::screen::SoundLink& packets, dish::screen::ViewerCounters& counters,
+                     void* wakeContext, void (*frameReady)(void*) noexcept,
+                     void (*soundReady)(void*) noexcept)
+        : socket_(socket), host_(host), clock_(clock), wakeContext_(wakeContext),
+          frameReady_(frameReady), soundReady_(soundReady) {
+        dish::screen::LanePort port{};
+        port.context = this;
+        port.send = [](void* self, const std::uint8_t* datagram, std::size_t len) noexcept {
+            auto* loop = static_cast<MediaReceiveLoop*>(self);
+            loop->socket_.sendTo(loop->host_, datagram, len);
+        };
+        port.frameReady = [](void* self) noexcept {
+            const auto* loop = static_cast<const MediaReceiveLoop*>(self);
+            if (loop->frameReady_ != nullptr) { loop->frameReady_(loop->wakeContext_); }
+        };
+        port.soundReady = [](void* self) noexcept {
+            const auto* loop = static_cast<const MediaReceiveLoop*>(self);
+            if (loop->soundReady_ != nullptr) { loop->soundReady_(loop->wakeContext_); }
+        };
+        lane_ = std::make_unique<dish::screen::LaneReceiver>(offer, keys, frames, packets, counters,
+                                                             port);
+    }
+
+    ~MediaReceiveLoop() { stop(); }
+    MediaReceiveLoop(const MediaReceiveLoop&) = delete;
+    MediaReceiveLoop& operator=(const MediaReceiveLoop&) = delete;
+
+    bool start() {
+        if (!lane_ || !lane_->isArmed()) { return false; }
+        socket_.attachHostQos(host_);
+        stopping_.store(false, std::memory_order_release);
+        thread_ = std::thread([this] { run(); });
+        return true;
+    }
+
+    void stop() noexcept {
+        stopping_.store(true, std::memory_order_seq_cst);
+        socket_.wake();
+        if (thread_.joinable()) { thread_.join(); }
+        socket_.detachHostQos();
+    }
+
+    void wake() noexcept { socket_.wake(); }
+
+  private:
+    void run() noexcept {
+        const thread::ScopedThreadRole role(thread::ThreadRole::MediaReceive);
+        const ScopedThreadPriority priority(thread::ThreadRole::MediaReceive);
+        while (!stopping_.load(std::memory_order_seq_cst)) {
+            const std::size_t n = socket_.receiveBatch(batch_);
+            const std::uint64_t nowUs = clock_.nowUs();
+            for (std::size_t i = 0U; i < n; ++i) {
+                if (batch_.sender(i) != host_) { continue; }
+                lane_->onDatagram(batch_.bytes(i), batch_.length(i), nowUs);
+            }
+            const std::uint64_t nextUs = lane_->tick(clock_.nowUs());
+            if (stopping_.load(std::memory_order_seq_cst)) { break; }
+            const std::uint64_t afterUs = clock_.nowUs();
+            const std::uint64_t waitUs =
+                nextUs == UINT64_MAX ? UINT64_MAX : (nextUs > afterUs ? (nextUs - afterUs) : 0ULL);
+            socket_.wait(waitUs);
+        }
+    }
+
+    ScreenMediaSocket& socket_;
+    MediaEndpoint host_{};
+    const dish::screen::StreamClock& clock_;
+    void* wakeContext_ = nullptr;
+    void (*frameReady_)(void*) noexcept = nullptr;
+    void (*soundReady_)(void*) noexcept = nullptr;
+    std::unique_ptr<dish::screen::LaneReceiver> lane_;
+    DatagramBatch batch_;
+    std::atomic<bool> stopping_{false};
+    std::thread thread_;
+};
+
+class SoundDecodeLoop {
+  public:
+    SoundDecodeLoop(dish::screen::SoundLink& packets,
+                    ScreenAudioOutput::SystemStoppedCallback onSystemStopped)
+        : packets_(packets), decoder_(playbackBuffer_),
+          output_(playbackBuffer_, std::move(onSystemStopped)) {}
+
+    ~SoundDecodeLoop() { stop(); }
+    SoundDecodeLoop(const SoundDecodeLoop&) = delete;
+    SoundDecodeLoop& operator=(const SoundDecodeLoop&) = delete;
+
+    bool start(bool initialOn) {
+        if (!decoder_.isReady()) { return false; }
+        on_.store(initialOn, std::memory_order_release);
+        stopping_.store(false, std::memory_order_release);
+        if (!output_.start()) { return false; }
+        output_.setPlaying(initialOn);
+        thread_ = std::thread([this] { run(); });
+        return true;
+    }
+
+    void stop() noexcept {
+        stopping_.store(true, std::memory_order_seq_cst);
+        wake_.notify();
+        if (thread_.joinable()) { thread_.join(); }
+        output_.stop();
+    }
+
+    void setOn(bool on) noexcept {
+        on_.store(on, std::memory_order_release);
+        output_.setPlaying(on);
+        wake_.notify();
+    }
+
+    void wake() noexcept { wake_.notify(); }
+
+  private:
+    void run() noexcept {
+        bool wasOn = false;
+        while (!stopping_.load(std::memory_order_seq_cst)) {
+            const bool isOn = on_.load(std::memory_order_acquire);
+            if (wasOn && !isOn) {
+                decoder_.reset();
+                playbackBuffer_.reset();
+            }
+            wasOn = isOn;
+
+            dish::screen::SoundPacket pkt;
+            while (packets_.packets.tryPop(pkt)) {
+                if (isOn) { decoder_.take(pkt); }
+            }
+            wake_.sleepUnlessFor(
+                [this] {
+                    return stopping_.load(std::memory_order_seq_cst) || !packets_.packets.empty();
+                },
+                kSoundIdleSleepMs);
+        }
+    }
+
+    dish::screen::SoundLink& packets_;
+    dish::screen::PlaybackBuffer playbackBuffer_;
+    dish::screen::SoundDecoder decoder_;
+    ScreenAudioOutput output_;
+    dish::thread::WorkerWake wake_;
+    std::atomic<bool> on_{false};
+    std::atomic<bool> stopping_{false};
+    std::thread thread_;
+};
+
+} // namespace
+
+struct ScreenViewer::Stream {
+    Stream() = default;
+    ~Stream() { halt(); }
+    Stream(const Stream&) = delete;
+    Stream& operator=(const Stream&) = delete;
+
+    dish::screen::StreamClock clock;
+    dish::screen::DecoderLink frames;
+    dish::screen::SoundLink packets;
+    dish::screen::ViewerCounters counters;
+    std::unique_ptr<ScreenVideoDecoder> decoder;
+    std::unique_ptr<SoundDecodeLoop> sound;
+    std::unique_ptr<MediaReceiveLoop> receiver;
+
+    void halt() noexcept {
+        if (receiver) { receiver->stop(); }
+        if (decoder) { decoder->stop(); }
+        if (sound) { sound->stop(); }
+    }
+};
+
+std::unique_ptr<ScreenViewer> ScreenViewer::bind() {
+    auto viewer = std::unique_ptr<ScreenViewer>(new ScreenViewer());
+    if (!viewer->socket_.open()) { return nullptr; }
+    return viewer;
+}
+
+ScreenViewer::~ScreenViewer() {
+    close();
+    socket_.close();
+}
+
+std::shared_ptr<ScreenViewer::Stream> ScreenViewer::current() {
+    const Lock lock(guard_);
+    return stream_;
+}
+
+void ScreenViewer::replaceWith(std::shared_ptr<Stream> next) {
+    {
+        const Lock lock(guard_);
+        if (next && next->sound) { next->sound->setOn(soundOn_); }
+        std::swap(stream_, next);
+    }
+    if (next) { next->halt(); }
+}
+
+bool ScreenViewer::open(const dish::screen::StreamOffer& offer, MediaEndpoint host,
+                        const std::string& videoCodec, bool wantPicture, bool wantSound,
+                        ScreenAudioOutput::SystemStoppedCallback onAudioSystemStopped) {
+    const Lock turn(turn_);
+    dish::screen::StreamKeys keys;
+    if (closed_ || !host.valid() || !identity_.deriveOnce(offer, keys)) { return false; }
+
+    replaceWith(nullptr);
+    videoSink_.clear();
+    try {
+        std::shared_ptr<Stream> next = makeStream(offer, keys, host, videoCodec, wantPicture,
+                                                  wantSound, std::move(onAudioSystemStopped));
+        if (!next) { return false; }
+        replaceWith(std::move(next));
+        return true;
+    } catch (const std::exception&) { return false; }
+}
+
+std::shared_ptr<ScreenViewer::Stream>
+ScreenViewer::makeStream(const dish::screen::StreamOffer& offer,
+                         const dish::screen::StreamKeys& keys, MediaEndpoint host,
+                         const std::string& videoCodec, bool wantPicture, bool wantSound,
+                         ScreenAudioOutput::SystemStoppedCallback onAudioSystemStopped) {
+    auto stream = std::make_shared<Stream>();
+    Stream* const raw = stream.get();
+
+    const auto wakeFrame = [](void* self) noexcept {
+        const auto* st = static_cast<const Stream*>(self);
+        if (st->decoder) { st->decoder->wake(); }
+    };
+    const auto wakeSound = [](void* self) noexcept {
+        const auto* st = static_cast<const Stream*>(self);
+        if (st->sound) { st->sound->wake(); }
+    };
+
+    raw->receiver =
+        std::make_unique<MediaReceiveLoop>(socket_, host, offer, keys, raw->clock, raw->frames,
+                                           raw->packets, raw->counters, raw, wakeFrame, wakeSound);
+
+    if (wantPicture && !videoCodec.empty()) {
+        VideoDecoderLadder& ladder = ladders_[videoCodec];
+        raw->decoder = std::make_unique<ScreenVideoDecoder>(videoCodec, raw->frames, raw->counters,
+                                                            raw->clock, videoSink_, ladder);
+        raw->decoder->start(raw->receiver.get(),
+                            [](void* rx) { static_cast<MediaReceiveLoop*>(rx)->wake(); });
+    }
+
+    if (wantSound) {
+        raw->sound =
+            std::make_unique<SoundDecodeLoop>(raw->packets, std::move(onAudioSystemStopped));
+        if (!raw->sound->start(false)) { raw->sound.reset(); }
+    }
+
+    if (!raw->receiver->start()) { return nullptr; }
+    return stream;
+}
+
+void ScreenViewer::setSound(bool on) {
+    const Lock lock(guard_);
+    soundOn_ = on;
+    if (stream_ && stream_->sound) { stream_->sound->setOn(on); }
+}
+
+void ScreenViewer::close() {
+    const Lock turn(turn_);
+    closed_ = true;
+    replaceWith(nullptr);
+    videoSink_.clear();
+}
+
+ViewerPhase ScreenViewer::phaseOf(const Stream& stream) noexcept {
+    if (stream.counters.ended.load(std::memory_order_acquire)) { return ViewerPhase::Ended; }
+    const std::uint64_t heard = stream.counters.heardUs.load(std::memory_order_relaxed);
+    const std::uint64_t now = stream.clock.nowUs();
+    const bool opened = heard != dish::screen::kUnknownUs;
+    const std::uint64_t since = opened ? heard : 0ULL;
+    const std::uint64_t quiet = now > since ? (now - since) : 0ULL;
+    if (quiet >= kSilentAfterUs) { return ViewerPhase::Silent; }
+    if (!opened) { return ViewerPhase::Opening; }
+    return quiet >= kStalledAfterUs ? ViewerPhase::Stalled : ViewerPhase::Streaming;
+}
+
+ViewerReading ScreenViewer::read() {
+    const std::shared_ptr<Stream> stream = current();
+    ViewerReading reading;
+    reading.lastFrameUs = videoSink_.lastFrameUs();
+    if (!stream) { return reading; }
+
+    constexpr auto kRelaxed = std::memory_order_relaxed;
+    const dish::screen::ViewerCounters& c = stream->counters;
+    reading.phase = phaseOf(*stream);
+    reading.endReason = c.endReason.load(kRelaxed);
+    reading.cannotCapture = c.cannotCapture.load(kRelaxed);
+    reading.decoderRunning = c.decoderRunning.load(kRelaxed);
+    reading.decoderSpent = c.decoderSpent.load(std::memory_order_acquire);
+    reading.behind = c.behind.load(kRelaxed);
+    if (stream->decoder) { reading.activeBackend = stream->decoder->activeBackend(); }
+    reading.framesShown = c.framesShown.load(kRelaxed);
+    reading.framesLost = c.framesLost.load(kRelaxed);
+    reading.framesRepaired = c.framesRepaired.load(kRelaxed);
+    reading.roundTripUs = c.roundTripUs.load(kRelaxed);
+    reading.latencyUs = c.latencyUs.load(kRelaxed);
+    reading.bitsPerSecond = c.bitsPerSecond.load(kRelaxed);
+    reading.shownPerSecond = c.shownPerSecond.load(kRelaxed);
+    return reading;
+}
+
+} // namespace dish::source::screen

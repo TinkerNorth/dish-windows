@@ -88,7 +88,7 @@ find_package(Threads REQUIRED)
 # No TLS package is needed: Qt 6.2+ on Windows ships the Schannel backend, so
 # the HTTPS clients get QSsl* with no OpenSSL DLLs to deploy. A Qt built with
 # no TLS backend fails at runtime with "TLS initialization failed".
-find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Network Svg Quick Qml QuickControls2)
+find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui GuiPrivate Network Svg Quick Qml QuickControls2 ShaderTools)
 qt_standard_project_setup(REQUIRES 6.7)
 # Optional: without qttools the .ts → .qm step is skipped and every tr() falls
 # back to its English source string, which still builds a working app.
@@ -102,6 +102,9 @@ find_package(SDL2 CONFIG REQUIRED)
 # CMake config, so no `unofficial-` prefix: the port installs lib/cmake/Opus
 # exporting Opus::opus.
 find_package(Opus CONFIG REQUIRED)
+# Protocol 6 screen video decoding (D3D11VA / D3D12VA / DXVA2 / LGPL SW).
+# Built strictly LGPL-2.1-or-later via vcpkg (avcodec + avutil only, zero GPL).
+find_package(FFMPEG REQUIRED)
 # OpenSSL backs the Moonlight (GameStream) path only: it needs AES-128-ECB,
 # AES-128-GCM, RSA-2048 sign/verify and X.509 generation, none of which libsodium
 # offers. The Satellite protocol-1 crypto (core/wire/SessionCrypto) stays on
@@ -195,6 +198,7 @@ set(DISH_CORE_SOURCES
     src/core/moonlight/MoonlightPadSlots.h
     src/core/moonlight/MoonlightSessionMachine.h
     # Protocol 6 screen & sound pure Qt-free media core.
+    src/core/screen/AspectFit.h
     src/core/screen/Secret.h
     src/core/screen/Gf256.h
     src/core/screen/Gf256.cpp
@@ -360,6 +364,20 @@ set(DISH_CORE_SOURCES
     src/source/audio/MicCaptureEngine.cpp
     src/source/audio/SpeakerPlayoutEngine.h
     src/source/audio/SpeakerPlayoutEngine.cpp
+    # Protocol 6 screen & sound native Windows adapters: Winsock2/qWave media
+    # socket, all-GPU LGPL FFmpeg video decoder (D3D11VA/D3D12VA/DXVA2/SW),
+    # WASAPI IAudioClient3 low-latency audio output, Windows SMTC, and viewer.
+    src/source/screen/ScreenMediaSocket.h
+    src/source/screen/ScreenMediaSocket.cpp
+    src/source/screen/ScreenVideoFrame.h
+    src/source/screen/ScreenVideoDecoder.h
+    src/source/screen/ScreenVideoDecoder.cpp
+    src/source/screen/ScreenAudioOutput.h
+    src/source/screen/ScreenAudioOutput.cpp
+    src/source/screen/ScreenMediaControls.h
+    src/source/screen/ScreenMediaControls.cpp
+    src/source/screen/ScreenViewer.h
+    src/source/screen/ScreenViewer.cpp
     src/core/reducer/ApplyBindingMachine.h
     src/core/reducer/UpdateMachine.h
     src/core/reducer/UpdateMachine.cpp
@@ -728,7 +746,8 @@ add_library(dish_core STATIC ${DISH_CORE_SOURCES})
 target_include_directories(dish_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 # The cgutman ENet CMake adds its include dir only to its own target, so
 # consumers name it explicitly. SYSTEM keeps /W4 /WX off its C headers.
-target_include_directories(dish_core SYSTEM PUBLIC ${enet_SOURCE_DIR}/include)
+target_include_directories(dish_core SYSTEM PUBLIC ${enet_SOURCE_DIR}/include ${FFMPEG_INCLUDE_DIRS})
+target_link_directories(dish_core PUBLIC ${FFMPEG_LIBRARY_DIRS})
 # From the project VERSION so the About screen can't drift from dish.rc.
 target_compile_definitions(dish_core PUBLIC DISH_VERSION="${PROJECT_VERSION}")
 # PUBLIC: TrackedMutex changes layout with it, so every consumer must agree.
@@ -753,6 +772,14 @@ target_link_libraries(dish_core
         unofficial-sodium::sodium
         # Controller audio (see the find_package comment above).
         Opus::opus
+        # Protocol 6 screen video decoding (strictly LGPL avcodec + avutil).
+        ${FFMPEG_LIBRARIES}
+        # Direct3D 11 / DXGI zero-copy video decoding, WASAPI audio, and WinRT SMTC.
+        d3d11
+        dxgi
+        mmdevapi
+        ksuser
+        runtimeobject
         # Moonlight path only; see the find_package comment above. Just libcrypto:
         # the Moonlight crypto uses EVP / RSA / X.509 (all in libcrypto), and TLS
         # rides Qt's Schannel backend, so libssl is never linked or shipped.
@@ -878,6 +905,8 @@ target_link_libraries(Dish PRIVATE dbghelp shell32 ole32)
 target_sources(Dish PRIVATE
     src/qml/QmlEntryPoint.h
     src/qml/QmlEntryPoint.cpp
+    src/qml/ScreenVideoItem.h
+    src/qml/ScreenVideoItem.cpp
     src/qml/chrome/FramelessWindowChrome.h
     src/qml/chrome/FramelessWindowChrome.cpp
     src/qml/chrome/ChromeBridge.h
@@ -926,6 +955,7 @@ qt_add_qml_module(Dish
         src/qml/Main.qml
         src/qml/WindowTitleBar.qml
         src/qml/AppShell.qml
+        src/qml/ScreenPlaySurface.qml
         src/qml/UpdatePill.qml
         src/qml/UpdatePopover.qml
         ${DISH_KIT_QML_FILES}
@@ -965,9 +995,19 @@ qt_add_qml_module(Dish
         src/qml/wizard/WizardFeelPage.qml
         src/qml/wizard/WizardReviewPage.qml)
 
+# Precompiled BT.709 limited-range NV12/P010 shaders for ScreenVideoItem.
+qt_add_shaders(Dish "dish_screen_shaders"
+    PREFIX "/shaders"
+    BASE "src/qml/shaders"
+    FILES
+        src/qml/shaders/screen_nv12.vert
+        src/qml/shaders/screen_nv12.frag)
+
 # qmltyperegistrar's generated .cpp #includes the bridge headers by BASENAME,
-# so their directory has to be on the include path for it to compile.
-target_include_directories(Dish PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/chrome)
+# so their directories have to be on the include path for it to compile.
+target_include_directories(Dish PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/qml
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/chrome)
 
 # The AOT-compiled QML (qmlcachegen's *_qml.cpp, attached to Dish by
 # qt_add_qml_module above) instantiates Qt's own QJSEngine / QVariant templates,
@@ -985,7 +1025,9 @@ endif()
 
 target_link_libraries(Dish PRIVATE
     dish_kit_face dish_kit_faceplugin
-    Qt6::Quick Qt6::Qml Qt6::QuickControls2
+    Qt6::GuiPrivate Qt6::Quick Qt6::Qml Qt6::QuickControls2
+    # Zero-copy D3D11 shared-handle QRhi video presentation.
+    d3d11 dxgi
     # Mica/dark mode + the shadow and resize frame.
     dwmapi)
 

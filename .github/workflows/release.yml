@@ -162,7 +162,7 @@ jobs:
           host: windows
           target: desktop
           arch: ${{ env.QT_ARCH }}
-          modules: ""
+          modules: "qtshadertools"
           aqtsource: ${{ env.AQT_SOURCE }}
           cache: true
 

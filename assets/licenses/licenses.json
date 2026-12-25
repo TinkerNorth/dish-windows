@@ -67,6 +67,19 @@
       ]
     },
     {
+      "group": "org.ffmpeg",
+      "artifact": "ffmpeg",
+      "version": "9.1",
+      "name": "FFmpeg (libavcodec, libavutil)",
+      "url": "https://ffmpeg.org/",
+      "licenses": [
+        {
+          "name": "GNU Lesser General Public License v2.1 or later",
+          "url": "https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html"
+        }
+      ]
+    },
+    {
       "group": "com.github.cgutman",
       "artifact": "enet",
       "version": "44c85e1",

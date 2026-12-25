@@ -7,6 +7,7 @@
 // PlaybackBuffer (real Opus 5 ms encode/decode + REDUNDANT loss recovery),
 // and ScreenDecisions (every row of play-states.md).
 
+#include "core/screen/AspectFit.h"
 #include "core/screen/DecoderLoad.h"
 #include "core/screen/FrameStore.h"
 #include "core/screen/LaneReceiver.h"
@@ -647,4 +648,22 @@ TEST_CASE(
     CHECK_FALSE(scr::shouldHoldDisplayAwakeForScreen(
         true, 1'000'000ULL, 1'000'000ULL + scr::kStillPictureWakeTimeoutUs));
     CHECK_FALSE(scr::shouldHoldDisplayAwakeForScreen(false, 1'000'000ULL, 1'000'001ULL));
+}
+
+TEST_CASE("computeAspectFit letterboxes and pillarboxes accurately", "[screen][aspect]") {
+    const auto letter = scr::computeAspectFit(1920.0, 1200.0, 1920, 1080);
+    CHECK(letter.x == 0.0);
+    CHECK(letter.y == 60.0);
+    CHECK(letter.width == 1920.0);
+    CHECK(letter.height == 1080.0);
+
+    const auto pillar = scr::computeAspectFit(1920.0, 1080.0, 1440, 1080);
+    CHECK(pillar.x == 240.0);
+    CHECK(pillar.y == 0.0);
+    CHECK(pillar.width == 1440.0);
+    CHECK(pillar.height == 1080.0);
+
+    const auto empty = scr::computeAspectFit(1920.0, 1080.0, 0, 1080);
+    CHECK(empty.width == 0.0);
+    CHECK(empty.height == 0.0);
 }

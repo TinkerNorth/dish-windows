@@ -13,11 +13,13 @@ namespace dish::source {
 enum class PriorityRequest : std::uint8_t {
     None,
     Games,
+    ProAudio,
 };
 
 enum class RaisedPriority : std::uint8_t {
     None,
     GamesTask,
+    ProAudioTask,
     TimeCritical,
 };
 
@@ -27,7 +29,11 @@ constexpr PriorityRequest priorityRequestFor(thread::ThreadRole role) {
     case thread::ThreadRole::UsbReader:
     case thread::ThreadRole::Receive:
     case thread::ThreadRole::MoonlightRx:
+    case thread::ThreadRole::MediaReceive:
+    case thread::ThreadRole::MediaDecode:
         return PriorityRequest::Games;
+    case thread::ThreadRole::MediaAudio:
+        return PriorityRequest::ProAudio;
     case thread::ThreadRole::Gui:
     case thread::ThreadRole::Heartbeat:
     case thread::ThreadRole::Playout:
@@ -44,6 +50,7 @@ class SchedulerGateway {
     virtual ~SchedulerGateway() = default;
 
     virtual void* joinGamesTask() = 0;
+    virtual void* joinProAudioTask() { return nullptr; }
     virtual void leaveGamesTask(void* task) = 0;
     virtual std::optional<int> threadPriority() = 0;
     virtual bool setThreadPriority(int priority) = 0;
@@ -54,6 +61,7 @@ class SchedulerGateway {
 class WindowsSchedulerGateway final : public SchedulerGateway {
   public:
     void* joinGamesTask() override;
+    void* joinProAudioTask() override;
     void leaveGamesTask(void* task) override;
     std::optional<int> threadPriority() override;
     bool setThreadPriority(int priority) override;

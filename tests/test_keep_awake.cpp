@@ -134,3 +134,14 @@ TEST_CASE("deriveKeepAwakeReach: the display opt-in widens a hold it never creat
     REQUIRE(deriveKeepAwakeReach(prefs(KeepAwakeMode::WhileConnected, true), 0, true) ==
             KeepAwakeReach::None);
 }
+
+TEST_CASE("deriveKeepAwakeReach: live screen picture holds system and display even when pad "
+          "keep-awake is off",
+          "[keepawake][screen]") {
+    REQUIRE(deriveKeepAwakeReach(prefs(KeepAwakeMode::Off, false), 0, false, true) ==
+            KeepAwakeReach::SystemAndDisplay);
+    REQUIRE(deriveKeepAwakeReach(prefs(KeepAwakeMode::Off, false), 0, false, false) ==
+            KeepAwakeReach::None);
+    REQUIRE(deriveKeepAwakeReach(prefs(KeepAwakeMode::WhileConnected, false), 1, false, false) ==
+            KeepAwakeReach::System);
+}
