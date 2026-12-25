@@ -10,9 +10,8 @@
 #include <QObject>
 #include <QPointer>
 #include <QRect>
+#include <QWindow>
 #include <QtQml/qqmlregistration.h>
-
-class QWindow;
 
 namespace dish::source::screen {
 class ScreenSessionCoordinator;

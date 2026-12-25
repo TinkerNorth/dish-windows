@@ -52,10 +52,7 @@ constexpr int kIsP010Offset = 68;
 constexpr int kPadOffset = 72;
 constexpr std::size_t kMaxCachedSharedSlots = 4U;
 
-QColor pictureGroundColor() {
-    const auto rgb = dish::tokens::dark().pictureGround;
-    return QColor::fromRgb(static_cast<QRgb>(rgb));
-}
+QColor pictureGroundColor() { return QColor::fromRgb(DishTokens::kDark.pictureGround); }
 
 class Nv12Material final : public QSGMaterial {
   public:
