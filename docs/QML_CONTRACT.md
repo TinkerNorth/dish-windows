@@ -220,6 +220,7 @@ Republished at the inspector's 33 ms poll while an inspection is armed (see
 | `slotRatesChanged` | | Only the measured rates changed. Update the retained binding rows. |
 | `telemetryChanged` | | Telemetry numbers moved (about 1 Hz). |
 | `errorMessage` | `string message` | Transient one-shot failure. The shell's toast host listens; pages do not need to. |
+| `actionToast` | `string message, string severity, string actionLabel, string actionToken` | Transient toast carrying a single action button (such as Undo for D-91 bindings made by playing). The shell's toast host calls `App.invokeToastAction(actionToken)` on click and `App.dismissToastAction(actionToken)` when dismissed without invoking. |
 | `discoveredChanged` | | The FOUND list moved: a scan landed, or the connection-row id set changed so the one-spot exclusion has to be re-read. |
 | `scanningChanged` | | The `scanning` flag flipped. |
 | `reversePairingChanged` | | A reverse-pairing transition. NOTIFY for all three `reversePairing*` properties. |

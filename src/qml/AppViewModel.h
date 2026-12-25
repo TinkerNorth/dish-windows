@@ -47,6 +47,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -829,11 +830,19 @@ class AppViewModel : public QObject {
     Q_INVOKABLE bool captureController(const QString& slotId);
     QVariantMap controllerCapture() const;
 
+    // ── Per-toast action channel (e.g. D-91 Undo for bindings made by playing) ─
+    QString postActionToast(const QString& message, const QString& severity,
+                            const QString& actionLabel, std::function<void()> onAction);
+    Q_INVOKABLE void invokeToastAction(const QString& actionToken);
+    Q_INVOKABLE void dismissToastAction(const QString& actionToken);
+
   signals:
     // Folds AppModel's stateChanged and the coordinator's connectionsChanged.
     void stateChanged();
     void telemetryChanged();
     void errorMessage(const QString& message);
+    void actionToast(const QString& message, const QString& severity, const QString& actionLabel,
+                     const QString& actionToken);
 
     void themeModeChanged();
     void crashReportingChanged();
@@ -1164,6 +1173,12 @@ class AppViewModel : public QObject {
     arch::Observable<source::controllerdb::ControllerDbStatus>::Subscription controllerDbSub_;
     arch::Observable<source::ControllerDbPreferences>::Subscription controllerDbPrefsSub_;
     arch::Observable<source::PadTestOutcomeMap>::Subscription outcomesSub_;
+
+    // Bounded one-shot toast action registry (D-91 Undo channel).
+    static constexpr std::size_t kMaxPendingToastActions = 16;
+    std::uint64_t nextToastActionId_ = 1;
+    std::map<QString, std::function<void()>> toastActions_;
+    std::deque<QString> toastActionOrder_;
 };
 
 } // namespace dish::qml

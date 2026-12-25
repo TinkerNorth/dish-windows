@@ -58,6 +58,7 @@ class ThemeBridge : public QObject {
     Q_PROPERTY(QColor dimBackground READ dimBackground NOTIFY paletteChanged)
     Q_PROPERTY(QColor dimText READ dimText NOTIFY paletteChanged)
     Q_PROPERTY(QColor dimCard READ dimCard NOTIFY paletteChanged)
+    Q_PROPERTY(QColor pictureGround READ pictureGround NOTIFY paletteChanged)
     Q_PROPERTY(QColor sessionPillFill READ sessionPillFill NOTIFY paletteChanged)
     Q_PROPERTY(QColor sessionPillText READ sessionPillText NOTIFY paletteChanged)
     Q_PROPERTY(QColor micChipLive READ micChipLive NOTIFY paletteChanged)
@@ -118,6 +119,7 @@ class ThemeBridge : public QObject {
     QColor dimBackground() const;
     QColor dimText() const;
     QColor dimCard() const;
+    QColor pictureGround() const;
     QColor sessionPillFill() const;
     QColor sessionPillText() const;
     QColor micChipLive() const;

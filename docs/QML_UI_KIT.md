@@ -118,7 +118,7 @@ meaning anything.
 | `Callout` | `Control` | `tone ∈ Info \| Warning \| Error`, `text`, optional leading `glyph`, trailing action slot. |
 | `EmptyState` | `ColumnLayout` | `title`, `body`, `glyph`, `showAction`, `actionText`, `actionRequested()`. Every list has one. |
 | `ErrorBanner` | `Rectangle` | `text`, `detail`, `tone ∈ Error \| Warning`, `showRetry`, `retryText`, `retryRequested()`. An error is a diagnosis **and** a next step, which is what `detail` is for. |
-| `NotificationToastHost` | `Item` | `show(message, severity)`, tones `error \| warning \| success` only. A stray `"info"` maps to `success` and warns. The only elevated surface in the app. |
+| `NotificationToastHost` | `Item` | `show(message, severity, actionLabel, onAction, onDismissed)`, tones `error \| warning \| success` only. A stray `"info"` maps to `success` and warns. The only elevated surface in the app. |
 | `DishToolTip` | `ToolTip` | The only tooltip. **Declare it, never attach it**: the attached `ToolTip.text` property resolves its delegate through `QtQuick.Controls`, the style-selecting module, which the pages do not import, so it logs `Component is not ready` and no tip appears. A bare `ToolTip` would paint Basic's `palette.toolTipBase`, an unthemed white slab in both appearances. |
 | `SelectRow` | `AbstractButton` | `selected`, `title`, `subtitle`, `glyph`, `dotToken`, `chipText`, `chipTone`, `picked()`. The one selectable radio row: pad picker, host picker, type card, bind destination. Selected is a 1 px `Theme.primary` border plus `Theme.primaryFill`. |
 | `OptionCard` | `AbstractButton` | `selected`, `title`, `body`, `badgeText`, `badgeTone`. The two-up choice card (Standard against Direct). |
@@ -351,7 +351,7 @@ binding.
 
 | Group | Roles |
 |---|---|
-| Surfaces | `background` · `surface` · `surfaceDim` · `outline` · `outlineSubtle` · `scrim` |
+| Surfaces | `background` · `surface` · `surfaceDim` · `pictureGround` (`#000000`) · `outline` · `outlineSubtle` · `scrim` |
 | Content | `onSurface` · `muted` · `mutedStrong` · `disabledFg` · `glyph` |
 | Accent | `primary` · `primaryDark` · `onPrimary` · `primaryHover` (12 %) · `primaryPress` (18 %) · `accentWash24` (24 %) · `primaryFill` · `focusRing` |
 | Status | `success` · `successFill` · `warning` · `warningFill` · `error` · `errorFill` |

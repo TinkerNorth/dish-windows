@@ -302,6 +302,9 @@ set(DISH_TEST_SOURCES
     test_foreground_discovery.cpp
     test_dish_tokens_parity.cpp
     test_protocol_v5.cpp
+    test_screen_vectors.cpp
+    test_screen_core.cpp
+    test_screen_control_plane.cpp
     test_performance_invariants.cpp
     test_architecture_purity.cpp)
 

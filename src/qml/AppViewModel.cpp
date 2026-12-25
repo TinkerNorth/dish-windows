@@ -86,6 +86,7 @@
 #include <QWindow>
 #include <QtConcurrent/QtConcurrent>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <map>
@@ -4798,6 +4799,42 @@ bool AppViewModel::sendReport(const QString& category, const QString& categoryWo
         diagnostics::reportMailBody(text.toStdString(), summary.toStdString()));
     mail.attachmentPath = path;
     return model_->diagnosticsHandoff()->send(mail);
+}
+
+QString AppViewModel::postActionToast(const QString& message, const QString& severity,
+                                      const QString& actionLabel, std::function<void()> onAction) {
+    if (message.isEmpty()) { return {}; }
+    if (!onAction || actionLabel.isEmpty()) {
+        emit actionToast(message, severity, QString(), QString());
+        return {};
+    }
+    const QString token = QStringLiteral("toast-action:%1").arg(nextToastActionId_++);
+    while (toastActionOrder_.size() >= kMaxPendingToastActions) {
+        toastActions_.erase(toastActionOrder_.front());
+        toastActionOrder_.pop_front();
+    }
+    toastActions_[token] = std::move(onAction);
+    toastActionOrder_.push_back(token);
+    emit actionToast(message, severity, actionLabel, token);
+    return token;
+}
+
+void AppViewModel::invokeToastAction(const QString& actionToken) {
+    const auto it = toastActions_.find(actionToken);
+    if (it == toastActions_.end()) { return; }
+    auto action = std::move(it->second);
+    toastActions_.erase(it);
+    toastActionOrder_.erase(
+        std::remove(toastActionOrder_.begin(), toastActionOrder_.end(), actionToken),
+        toastActionOrder_.end());
+    if (action) { action(); }
+}
+
+void AppViewModel::dismissToastAction(const QString& actionToken) {
+    if (toastActions_.erase(actionToken) == 0U) { return; }
+    toastActionOrder_.erase(
+        std::remove(toastActionOrder_.begin(), toastActionOrder_.end(), actionToken),
+        toastActionOrder_.end());
 }
 
 } // namespace dish::qml

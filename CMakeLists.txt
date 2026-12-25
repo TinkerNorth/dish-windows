@@ -194,6 +194,31 @@ set(DISH_CORE_SOURCES
     src/core/moonlight/MoonlightRtsp.cpp
     src/core/moonlight/MoonlightPadSlots.h
     src/core/moonlight/MoonlightSessionMachine.h
+    # Protocol 6 screen & sound pure Qt-free media core.
+    src/core/screen/Secret.h
+    src/core/screen/Gf256.h
+    src/core/screen/Gf256.cpp
+    src/core/screen/ScreenWire.h
+    src/core/screen/ShardRebuild.h
+    src/core/screen/ShardRebuild.cpp
+    src/core/screen/ReplayWindow.h
+    src/core/screen/MediaCrypto.h
+    src/core/screen/MediaCrypto.cpp
+    src/core/screen/ViewerIdentity.h
+    src/core/screen/ViewerIdentity.cpp
+    src/core/screen/StreamClock.h
+    src/core/screen/WindowedMinimum.h
+    src/core/screen/DecoderLoad.h
+    src/core/screen/FrameStore.h
+    src/core/screen/FrameStore.cpp
+    src/core/screen/ViewerLink.h
+    src/core/screen/LaneReceiver.h
+    src/core/screen/LaneReceiver.cpp
+    src/core/screen/PlaybackBuffer.h
+    src/core/screen/SoundDecoder.h
+    src/core/screen/SoundDecoder.cpp
+    src/core/screen/ScreenDecisions.h
+    src/core/screen/ScreenDecisions.cpp
     src/core/model/Protocol.h
     src/core/model/IdentityKey.h
     src/core/net/Tofu.h
@@ -521,6 +546,8 @@ set(DISH_CORE_SOURCES
     src/source/system/DpapiSecretCipher.cpp
     src/repository/RememberedSatelliteRepository.h
     src/repository/RememberedSatelliteRepository.cpp
+    src/repository/RememberedScreenGrantRepository.h
+    src/repository/RememberedScreenGrantRepository.cpp
     src/repository/ConnectionStore.h
     src/repository/ConnectionStore.cpp
     src/repository/DeadzoneRepository.h

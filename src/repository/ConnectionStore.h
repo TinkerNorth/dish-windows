@@ -17,6 +17,7 @@
 
 #include "Models/Models.h"
 #include "repository/RememberedSatelliteRepository.h"
+#include "repository/RememberedScreenGrantRepository.h"
 #include "repository/SatellitePinRepository.h"
 #include "repository/SatelliteSharedKeyRepository.h"
 
@@ -59,6 +60,7 @@ class ConnectionStore {
     SatellitePinRepository& pins() { return *pins_; }
     SatelliteSharedKeyRepository& sharedKeys() { return *keys_; }
     RememberedSatelliteRepository& satellites() { return *satellites_; }
+    RememberedScreenGrantRepository& screenGrants() { return *screenGrants_; }
 
     QList<models::RememberedWifi> remembered() const;
 
@@ -106,6 +108,7 @@ class ConnectionStore {
 
     std::shared_ptr<QSettings> settings_;
     std::unique_ptr<RememberedSatelliteRepository> satellites_;
+    std::unique_ptr<RememberedScreenGrantRepository> screenGrants_;
     std::unique_ptr<SatelliteSharedKeyRepository> keys_;
     std::unique_ptr<SatellitePinRepository> pins_;
 };

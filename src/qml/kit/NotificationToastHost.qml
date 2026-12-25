@@ -34,6 +34,7 @@ Item {
 
     property int _nextId: 1
     property var _actions: ({})
+    property var _dismissCallbacks: ({})
     property var _pendingQueue: []
 
     onDeferredChanged: {
@@ -46,7 +47,8 @@ Item {
     ListModel { id: toastModel }
 
     // `severity` defaults to "error" (the App.errorMessage channel).
-    function show(message, severity, actionLabel, onAction) {
+    // `onDismissed` fires if the toast expires or is closed without invoking `onAction`.
+    function show(message, severity, actionLabel, onAction, onDismissed) {
         if (!message || message.length === 0)
             return;
         let sev = severity;
@@ -60,23 +62,35 @@ Item {
             sev = "error";
         const label = actionLabel ? String(actionLabel) : "";
         const callback = (typeof onAction === "function" && label.length > 0) ? onAction : null;
+        const dismissCb = (typeof onDismissed === "function") ? onDismissed : null;
         if (host.deferred) {
             const nextQueue = host._pendingQueue.slice();
-            while (nextQueue.length >= host.maxVisible)
-                nextQueue.shift();
-            nextQueue.push({ message: message, severity: sev, actionLabel: label, onAction: callback });
+            while (nextQueue.length >= host.maxVisible) {
+                const dropped = nextQueue.shift();
+                if (dropped && typeof dropped.onDismissed === "function")
+                    dropped.onDismissed();
+            }
+            nextQueue.push({
+                message: message,
+                severity: sev,
+                actionLabel: label,
+                onAction: callback,
+                onDismissed: dismissCb
+            });
             host._pendingQueue = nextQueue;
             return;
         }
-        host._enqueueVisible(message, sev, label, callback);
+        host._enqueueVisible(message, sev, label, callback, dismissCb);
     }
 
-    function _enqueueVisible(message, severity, actionLabel, callback) {
+    function _enqueueVisible(message, severity, actionLabel, callback, dismissCb) {
         while (toastModel.count >= host.maxVisible)
             host._dismiss(toastModel.get(0).toastId);
         const id = host._nextId++;
         if (callback !== null)
             host._actions[id] = callback;
+        if (dismissCb !== null)
+            host._dismissCallbacks[id] = dismissCb;
         toastModel.append({ toastId: id, message: message, severity: severity, actionLabel: actionLabel });
     }
 
@@ -87,23 +101,31 @@ Item {
         host._pendingQueue = [];
         for (let i = 0; i < batch.length; ++i) {
             const entry = batch[i];
-            host._enqueueVisible(entry.message, entry.severity, entry.actionLabel, entry.onAction);
+            host._enqueueVisible(entry.message, entry.severity, entry.actionLabel,
+                                 entry.onAction, entry.onDismissed);
         }
     }
 
     // By id, not index: the index shifts as earlier toasts dismiss.
     function _dismiss(toastId) {
+        const dismissCb = host._dismissCallbacks[toastId];
         delete host._actions[toastId];
+        delete host._dismissCallbacks[toastId];
         for (let i = 0; i < toastModel.count; ++i) {
             if (toastModel.get(i).toastId === toastId) {
                 toastModel.remove(i);
+                if (typeof dismissCb === "function")
+                    dismissCb();
                 return;
             }
         }
+        if (typeof dismissCb === "function")
+            dismissCb();
     }
 
     function _triggerAction(toastId) {
         const fn = host._actions[toastId];
+        delete host._dismissCallbacks[toastId];
         host._dismiss(toastId);
         if (typeof fn === "function")
             fn();

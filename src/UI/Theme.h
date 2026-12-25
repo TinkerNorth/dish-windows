@@ -61,6 +61,7 @@ struct ThemePalette {
     QRgb dimBackground;
     QRgb dimText;
     QRgb dimCard;
+    QRgb pictureGround;
     QRgb sessionPillFill;
     QRgb sessionPillText;
     QRgb micChipLive;
@@ -117,6 +118,7 @@ struct Theme {
     static QRgb dimBackground;
     static QRgb dimText;
     static QRgb dimCard;
+    static QRgb pictureGround;
     static QRgb sessionPillFill;
     static QRgb sessionPillText;
     static QRgb micChipLive;

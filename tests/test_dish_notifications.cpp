@@ -249,3 +249,64 @@ TEST_CASE("EventChannel: zero capacity is clamped to one", "[notify]") {
     ch.subscribe([&](const int& v) { seen.push_back(v); });
     REQUIRE(seen == std::vector<int>{2});
 }
+
+TEST_CASE("DishNotifications: postWithAction invokes once and dismisses the toast", "[notify]") {
+    DishNotifications dn;
+    std::vector<DishNotification> posted;
+    std::vector<int> dismissed;
+    dn.posts().subscribe([&](const DishNotification& n) { posted.push_back(n); });
+    dn.dismissals().subscribe([&](const int& id) { dismissed.push_back(id); });
+
+    int undoCalls = 0;
+    DishNotification n = make(DishNotification::Severity::Success, QStringLiteral("auto-bind"));
+    n.actionLabel = QStringLiteral("Undo");
+    const int id = dn.postWithAction(n, [&] { ++undoCalls; });
+
+    REQUIRE(posted.size() == 1);
+    REQUIRE(posted[0].id == id);
+    REQUIRE(posted[0].actionLabel == QStringLiteral("Undo"));
+    REQUIRE_FALSE(posted[0].actionToken.isEmpty());
+
+    REQUIRE(dn.invokeAction(posted[0].actionToken));
+    REQUIRE(undoCalls == 1);
+    REQUIRE(dismissed == std::vector<int>{id});
+    // Consumed once: a second invoke is a no-op.
+    REQUIRE_FALSE(dn.invokeAction(posted[0].actionToken));
+    REQUIRE(undoCalls == 1);
+}
+
+TEST_CASE("DishNotifications: dismissing a toast invalidates its pending action", "[notify]") {
+    DishNotifications dn;
+    std::vector<DishNotification> posted;
+    dn.posts().subscribe([&](const DishNotification& n) { posted.push_back(n); });
+
+    int undoCalls = 0;
+    DishNotification n = make(DishNotification::Severity::Success, QStringLiteral("auto-bind"));
+    n.actionLabel = QStringLiteral("Undo");
+    const int id = dn.postWithAction(n, [&] { ++undoCalls; });
+    REQUIRE(posted.size() == 1);
+
+    dn.dismiss(id);
+    REQUIRE_FALSE(dn.invokeAction(posted[0].actionToken));
+    REQUIRE(undoCalls == 0);
+}
+
+TEST_CASE("DishNotifications: action registry bounds overflow by dropping oldest", "[notify]") {
+    DishNotifications dn;
+    std::vector<QString> tokens;
+    dn.posts().subscribe([&](const DishNotification& n) { tokens.push_back(n.actionToken); });
+
+    int fired = 0;
+    const int total = DishNotifications::kChannelCapacity + 2;
+    for (int i = 0; i < total; ++i) {
+        DishNotification n = make(DishNotification::Severity::Success, QStringLiteral("auto-bind"));
+        n.actionLabel = QStringLiteral("Undo");
+        dn.postWithAction(n, [&] { ++fired; });
+    }
+    REQUIRE(static_cast<int>(tokens.size()) == total);
+    // Oldest two dropped; newest still active.
+    REQUIRE_FALSE(dn.invokeAction(tokens[0]));
+    REQUIRE_FALSE(dn.invokeAction(tokens[1]));
+    REQUIRE(dn.invokeAction(tokens.back()));
+    REQUIRE(fired == 1);
+}

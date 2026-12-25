@@ -35,6 +35,7 @@ TEST_CASE("the protocol-2 opcodes extend the range contiguously", "[udp][opcodes
     REQUIRE(SatelliteClient::kMsgHapticAudio == 0x0015);    // protocol 3
     REQUIRE(SatelliteClient::kMsgPointer == 0x0016);        // protocol 5
     REQUIRE(SatelliteClient::kMsgPointerRefused == 0x0017); // protocol 5
+    REQUIRE(SatelliteClient::kMsgScreenState == 0x0018);    // protocol 6
     // The MIC_LED state vocabulary is satellite MIC_LED_STATE_*, verbatim.
     REQUIRE(proto::kMicLedStateOff == 0);
     REQUIRE(proto::kMicLedStateOn == 1);

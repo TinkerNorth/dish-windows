@@ -18,6 +18,14 @@ int intOr(const QJsonObject& obj, const char* key, int fallback) {
     return fallback;
 }
 
+std::uint32_t u32Or(const QJsonObject& obj, const char* key, std::uint32_t fallback) {
+    const auto v = obj.value(QLatin1String(key));
+    if (!v.isDouble()) { return fallback; }
+    const double d = v.toDouble();
+    if (d < 0.0 || d > 4294967295.0) { return fallback; }
+    return static_cast<std::uint32_t>(d);
+}
+
 bool boolOr(const QJsonObject& obj, const char* key, bool fallback) {
     const auto v = obj.value(QLatin1String(key));
     if (v.isBool()) { return v.toBool(fallback); }
@@ -138,6 +146,11 @@ SessionResponse SessionResponse::fromJson(const QJsonObject& obj) {
     }
     const auto hf = obj.value(QLatin1String("hostFeatures")).toObject();
     r.mouseControl = HostFeatureGrant::fromJson(hf.value(QLatin1String("mouseControl")).toObject());
+    const auto screenVal = hf.value(QLatin1String("screen"));
+    if (screenVal.isObject()) {
+        r.screen = HostFeatureGrant::fromJson(screenVal.toObject());
+        r.screenGrantPresent = true;
+    }
     setIfNonEmpty(r.error, obj, "error");
     setIfNonEmpty(r.code, obj, "code");
     r.reachable = true;
@@ -190,6 +203,11 @@ SessionViewDto SessionViewDto::fromJson(const QJsonObject& obj) {
     }
     const auto hf = obj.value(QLatin1String("hostFeatures")).toObject();
     r.mouseControl = HostFeatureGrant::fromJson(hf.value(QLatin1String("mouseControl")).toObject());
+    const auto screenVal = hf.value(QLatin1String("screen"));
+    if (screenVal.isObject()) {
+        r.screen = HostFeatureGrant::fromJson(screenVal.toObject());
+        r.screenGrantPresent = true;
+    }
     setIfNonEmpty(r.error, obj, "error");
     setIfNonEmpty(r.code, obj, "code");
     r.reachable = true;
@@ -253,6 +271,16 @@ void readHostBlock(const QJsonObject& obj, CapabilitiesDto& c) {
     c.hostKeyboardControl =
         hostCapabilityFromJson(ho.value(QLatin1String("keyboardControl")).toObject());
     c.hostRumble = hostCapabilityFromJson(ho.value(QLatin1String("rumble")).toObject());
+    const auto screenVal = ho.value(QLatin1String("screen"));
+    if (screenVal.isObject()) {
+        c.hasHostScreen = true;
+        c.hostScreen = hostCapabilityFromJson(screenVal.toObject());
+    }
+    const auto soundVal = ho.value(QLatin1String("sound"));
+    if (soundVal.isObject()) {
+        c.hasHostSound = true;
+        c.hostSound = hostCapabilityFromJson(soundVal.toObject());
+    }
 }
 
 } // namespace
@@ -409,6 +437,208 @@ QList<RememberedWifi> rememberedListFromJson(const QJsonArray& arr) {
         if (v.isObject()) { out.append(RememberedWifi::fromJson(v.toObject())); }
     }
     return out;
+}
+
+QJsonObject ScreenAppDto::toJson() const {
+    QJsonObject o{
+        {"id", id},
+        {"kind", kind},
+        {"name", name},
+        {"running", running},
+    };
+    if (closing) { o.insert(QStringLiteral("closing"), true); }
+    return o;
+}
+
+ScreenAppDto ScreenAppDto::fromJson(const QJsonObject& obj) {
+    ScreenAppDto a;
+    a.id = optString(obj, "id");
+    a.kind = optString(obj, "kind");
+    a.name = optString(obj, "name");
+    a.running = boolOr(obj, "running", false);
+    a.closing = boolOr(obj, "closing", false);
+    return a;
+}
+
+CurrentAppDto CurrentAppDto::fromJson(const QJsonObject& obj) {
+    CurrentAppDto c;
+    c.id = optString(obj, "id");
+    c.state = optString(obj, "state");
+    return c;
+}
+
+ScreenPlaceDto ScreenPlaceDto::fromJson(const QJsonObject& obj) {
+    ScreenPlaceDto p;
+    p.on = optString(obj, "on");
+    p.target = optString(obj, "target");
+    p.name = optString(obj, "name");
+    p.sentBy = optString(obj, "sentBy");
+    return p;
+}
+
+ScreenSoundDto ScreenSoundDto::fromJson(const QJsonObject& obj) {
+    ScreenSoundDto s;
+    s.on = optString(obj, "on");
+    s.route = optString(obj, "route");
+    return s;
+}
+
+StreamVideoDto StreamVideoDto::fromJson(const QJsonObject& obj) {
+    StreamVideoDto v;
+    v.codec = optString(obj, "codec");
+    v.width = intOr(obj, "width", 0);
+    v.height = intOr(obj, "height", 0);
+    v.fps = intOr(obj, "fps", 0);
+    return v;
+}
+
+StreamAudioDto StreamAudioDto::fromJson(const QJsonObject& obj) {
+    StreamAudioDto a;
+    a.codec = optString(obj, "codec");
+    a.channels = intOr(obj, "channels", 2);
+    a.sampleRate = intOr(obj, "sampleRate", 48000);
+    a.frameUs = intOr(obj, "frameUs", 5000);
+    return a;
+}
+
+ScreenStreamDto ScreenStreamDto::fromJson(const QJsonObject& obj) {
+    ScreenStreamDto s;
+    s.id = u32Or(obj, "id", 0U);
+    s.port = intOr(obj, "port", proto::kDefaultScreenUdpPort);
+    s.salt = optString(obj, "salt");
+    s.viewerTag = optString(obj, "viewerTag");
+    s.aead = optString(obj, "aead");
+    const auto videoVal = obj.value(QLatin1String("video"));
+    if (videoVal.isObject()) { s.video = StreamVideoDto::fromJson(videoVal.toObject()); }
+    const auto audioVal = obj.value(QLatin1String("audio"));
+    if (audioVal.isObject()) { s.audio = StreamAudioDto::fromJson(audioVal.toObject()); }
+    s.reportEveryFrames = intOr(obj, "reportEveryFrames", 1);
+    s.maxFrameBytes = u32Or(obj, "maxFrameBytes", 4'194'304U);
+    return s;
+}
+
+EndedViewingDto EndedViewingDto::fromJson(const QJsonObject& obj) {
+    EndedViewingDto e;
+    e.reason = optString(obj, "reason");
+    e.what = optString(obj, "what");
+    e.app = optString(obj, "app");
+    e.epoch = u32Or(obj, "epoch", 0U);
+    return e;
+}
+
+ScreenStateDto ScreenStateDto::fromJson(const QJsonObject& obj) {
+    ScreenStateDto s;
+    s.epoch = u32Or(obj, "epoch", 0U);
+    for (const auto& v : obj.value(QLatin1String("apps")).toArray()) {
+        if (v.isObject()) { s.apps.append(ScreenAppDto::fromJson(v.toObject())); }
+    }
+    const auto appVal = obj.value(QLatin1String("app"));
+    if (appVal.isObject()) { s.app = CurrentAppDto::fromJson(appVal.toObject()); }
+    const auto videoVal = obj.value(QLatin1String("video"));
+    if (videoVal.isObject()) { s.video = ScreenPlaceDto::fromJson(videoVal.toObject()); }
+    const auto audioVal = obj.value(QLatin1String("audio"));
+    if (audioVal.isObject()) { s.audio = ScreenSoundDto::fromJson(audioVal.toObject()); }
+    const auto streamVal = obj.value(QLatin1String("stream"));
+    if (streamVal.isObject()) { s.stream = ScreenStreamDto::fromJson(streamVal.toObject()); }
+    const auto endedVal = obj.value(QLatin1String("ended"));
+    if (endedVal.isObject()) { s.ended = EndedViewingDto::fromJson(endedVal.toObject()); }
+    setIfNonEmpty(s.error, obj, "error");
+    setIfNonEmpty(s.code, obj, "code");
+    s.reachable = true;
+    return s;
+}
+
+CastTargetDto CastTargetDto::fromJson(const QJsonObject& obj) {
+    CastTargetDto t;
+    t.id = optString(obj, "id");
+    t.kind = optString(obj, "kind");
+    t.name = optString(obj, "name");
+    t.model = optString(obj, "model");
+    return t;
+}
+
+CastTargetsDto CastTargetsDto::fromJson(const QJsonObject& obj) {
+    CastTargetsDto t;
+    t.searching = boolOr(obj, "searching", false);
+    for (const auto& v : obj.value(QLatin1String("targets")).toArray()) {
+        if (v.isObject()) { t.targets.append(CastTargetDto::fromJson(v.toObject())); }
+    }
+    setIfNonEmpty(t.error, obj, "error");
+    setIfNonEmpty(t.code, obj, "code");
+    t.reachable = true;
+    return t;
+}
+
+QJsonObject ViewerVideoDto::toJson() const {
+    return QJsonObject{
+        {"codec", codec},
+        {"maxWidth", maxWidth},
+        {"maxHeight", maxHeight},
+        {"maxFps", maxFps},
+    };
+}
+
+QJsonObject ViewerDisplayDto::toJson() const {
+    return QJsonObject{
+        {"width", width},
+        {"height", height},
+        {"refreshHz", refreshHz},
+    };
+}
+
+QJsonObject ViewerAudioDto::toJson() const {
+    QJsonArray codecArr;
+    for (const auto& c : codecs) { codecArr.append(c); }
+    return QJsonObject{
+        {"codecs", codecArr},
+        {"maxChannels", maxChannels},
+    };
+}
+
+QJsonObject ViewerDto::toJson() const {
+    QJsonArray videoArr;
+    for (const auto& v : video) { videoArr.append(v.toJson()); }
+    QJsonArray aeadArr;
+    for (const auto& a : aead) { aeadArr.append(a); }
+    return QJsonObject{
+        {"port", port},
+        {"salt", salt},
+        {"video", videoArr},
+        {"display", display.toJson()},
+        {"audio", audio.toJson()},
+        {"aead", aeadArr},
+        {"link", link},
+    };
+}
+
+QJsonObject ScreenPostDto::toJson() const {
+    QJsonObject o;
+    if (app.has_value()) { o.insert(QStringLiteral("app"), *app); }
+    if (video.has_value()) { o.insert(QStringLiteral("video"), *video); }
+    if (audio.has_value()) { o.insert(QStringLiteral("audio"), *audio); }
+    if (keep.has_value()) { o.insert(QStringLiteral("keep"), static_cast<qint64>(*keep)); }
+    if (viewer.has_value()) { o.insert(QStringLiteral("viewer"), viewer->toJson()); }
+    return o;
+}
+
+QJsonObject RememberedScreenGrant::toJson() const {
+    QJsonArray appArr;
+    for (const auto& a : apps) { appArr.append(a.toJson()); }
+    return QJsonObject{
+        {"id", id},
+        {"granted", granted},
+        {"apps", appArr},
+    };
+}
+
+RememberedScreenGrant RememberedScreenGrant::fromJson(const QJsonObject& obj) {
+    RememberedScreenGrant g;
+    g.id = optString(obj, "id");
+    g.granted = boolOr(obj, "granted", false);
+    for (const auto& v : obj.value(QLatin1String("apps")).toArray()) {
+        if (v.isObject()) { g.apps.append(ScreenAppDto::fromJson(v.toObject())); }
+    }
+    return g;
 }
 
 } // namespace dish::models

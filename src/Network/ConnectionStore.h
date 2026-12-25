@@ -51,6 +51,7 @@ class ConnectionStore {
     }
     void forgetKey(const QString& id) { facade_->forgetSatelliteSharedKey(id); }
 
+    repository::RememberedScreenGrantRepository& screenGrants() { return facade_->screenGrants(); }
     repository::ConnectionStore& facade() { return *facade_; }
 
   private:

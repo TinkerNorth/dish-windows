@@ -21,6 +21,10 @@
 #include <QObject>
 #include <QString>
 
+#include <deque>
+#include <functional>
+#include <map>
+
 namespace dish::source {
 
 class DishNotifications : public QObject {
@@ -43,6 +47,16 @@ class DishNotifications : public QObject {
     // stable identity.
     int post(models::DishNotification notification);
 
+    // Posts a notification with a one-shot action callback (for example, the
+    // Undo action on D-91 bindings made by playing). Assigns an opaque
+    // actionToken on the posted notification; invoking it runs the callback
+    // once and dismisses the toast, while dismissing the toast drops it.
+    int postWithAction(models::DishNotification notification, std::function<void()> onAction);
+
+    // Runs and consumes the registered callback for `actionToken`. Returns
+    // false and no-ops for unknown, expired, or already-consumed tokens.
+    bool invokeAction(const QString& actionToken);
+
     int postError(const QString& message);
 
     void dismiss(int id);
@@ -58,7 +72,16 @@ class DishNotifications : public QObject {
     void notificationDismissed(int id);
 
   private:
+    struct RegisteredAction {
+        int notificationId = 0;
+        std::function<void()> callback;
+    };
+
+    void pruneActionForId(int id);
+
     int nextId_ = 1;
+    std::map<QString, RegisteredAction> actions_;
+    std::deque<QString> actionOrder_;
     EventChannel<models::DishNotification> posts_{kChannelCapacity};
     EventChannel<int> dismissals_{kChannelCapacity};
 };

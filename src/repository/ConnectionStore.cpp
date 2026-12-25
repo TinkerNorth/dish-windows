@@ -56,9 +56,10 @@ ConnectionStore::ConnectionStore(std::shared_ptr<QSettings> settings)
     : settings_(settings
                     ? std::move(settings)
                     : std::make_shared<QSettings>(QStringLiteral("Dish"), QStringLiteral("Dish"))),
-      satellites_(nullptr), keys_(nullptr), pins_(nullptr) {
+      satellites_(nullptr), screenGrants_(nullptr), keys_(nullptr), pins_(nullptr) {
     migrateLegacyNamespaces(*settings_);
     satellites_ = std::make_unique<RememberedSatelliteRepository>(settings_);
+    screenGrants_ = std::make_unique<RememberedScreenGrantRepository>(settings_);
     keys_ = std::make_unique<SatelliteSharedKeyRepository>(settings_);
     pins_ = std::make_unique<SatellitePinRepository>(settings_);
 }
@@ -110,6 +111,7 @@ QString ConnectionStore::collapseLegacyGhosts(const models::DiscoveredServer& se
                 inheritedHostname = row.hostname;
             }
             keys_->remove(row.id);
+            screenGrants_->move(row.id, id);
             satellites_->remove(row.id);
         }
     }
@@ -230,6 +232,7 @@ RepointResult ConnectionStore::repointRememberedAddress(const QString& id, const
             if (const auto key = keys_->get(id)) { keys_->put(newId, *key); }
         }
         keys_->remove(id);
+        screenGrants_->move(id, newId);
         updated.id = newId;
         satellites_->put(newId, updated);
         satellites_->remove(id);
@@ -248,6 +251,7 @@ void ConnectionStore::forgetSatellite(const QString& id) {
     // Key before row: a crash mid-forget then leaves a re-pairable row rather
     // than an orphaned key.
     keys_->remove(id);
+    screenGrants_->remove(id);
     satellites_->remove(id);
 }
 
