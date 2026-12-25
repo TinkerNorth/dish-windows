@@ -7,13 +7,6 @@
   "license": "LGPL-3.0-or-later",
   "builtin-baseline": "277978ad2eddc3b05ecf288dcd33071968cd2f79",
   "dependencies": [
-    {
-      "name": "ffmpeg",
-      "default-features": false,
-      "features": [
-        "avcodec"
-      ]
-    },
     "libsodium",
     "openssl",
     "opus",

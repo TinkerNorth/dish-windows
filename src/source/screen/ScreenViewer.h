@@ -6,7 +6,7 @@
 //   - MediaReceive thread (ThreadRole::MediaReceive, zero TrackedMutexes):
 //     drains ScreenMediaSocket into LaneReceiver and sends encrypted feedback.
 //   - MediaDecode thread (ThreadRole::MediaDecode): decodes Annex-B video via
-//     ScreenVideoDecoder (D3D11VA -> D3D12VA -> DXVA2 -> LGPL SW) into
+//     ScreenVideoDecoder (Windows Media Foundation D3D11 -> software) into
 //     ScreenVideoSink.
 //   - Sound decode + WASAPI IAudioClient3 output (ThreadRole::MediaAudio).
 
@@ -41,7 +41,7 @@ struct ViewerReading {
     bool decoderSpent = false;
     bool soundReady = false;
     bool behind = false;
-    VideoDecoderBackend activeBackend = VideoDecoderBackend::Software;
+    VideoDecoderBackend activeBackend = VideoDecoderBackend::MediaFoundationSoftware;
     std::uint32_t videoWidth = 0U;
     std::uint32_t videoHeight = 0U;
     std::uint64_t framesShown = 0U;

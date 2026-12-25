@@ -29,8 +29,9 @@ share a version number.
   Negotiates `hostFeatures.screen` over protocol 6 (`screenEpoch` heartbeats,
   `0x0018 SCREEN_STATE`, `/api/screen*` REST routes, remembered grants),
   implements the pure C++20 encrypted media/FEC/rate-feedback core verified
-  against `screen-v1.json`, adds an all-GPU LGPL FFmpeg (`avcodec` + `avutil`)
-  video decoder (`D3D11VA` -> `D3D12VA` -> `DXVA2` -> CPU fallback), zero-copy
+  against `screen-v1.json`, adds a native Windows Media Foundation
+  (`IMFTransform` + `IMFDXGIDeviceManager`) video decoder (D3D11 hardware decode
+  with software fallback, zero third-party decoder libraries), zero-copy
   D3D11 Qt 6.12 QRhi NV12/P010 renderer (`ScreenVideoItem` / `ScreenPlaySurface`),
   Winsock2/qWave media UDP socket, native WASAPI `IAudioClient3` low-latency
   audio with unplug detection, and Windows SMTC (`PC sound` / `Dish`) for

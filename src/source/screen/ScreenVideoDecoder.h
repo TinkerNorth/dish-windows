@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// All-GPU LGPL FFmpeg (avcodec + avutil) video decoder for Protocol 6 screen
-// streaming on Windows.
+// Native Windows Media Foundation (IMFTransform + IMFDXGIDeviceManager) video
+// decoder for Protocol 6 screen streaming on Windows. Zero third-party decoder
+// dependencies; mfplat.dll and d3d11.dll are loaded dynamically from System32.
 //
 // Runtime-probed priority ladder per codec (HEVC / H.264):
-//   0. D3D11VA (dedicated multithread-protected ID3D11Device, zero-copy 3-slot
-//      shared DXGI NT-handle + IDXGIKeyedMutex NV12/P010 texture ring)
-//   1. D3D12VA (hardware decode with GPU->NV12/P010 transfer)
-//   2. DXVA2   (legacy WDDM hardware decode with GPU->NV12/P010 transfer)
-//   3. LGPL CPU software fallback (AV_CODEC_FLAG_LOW_DELAY, FF_THREAD_SLICE)
+//   0. MediaFoundationD3D11 (dedicated multithread-protected ID3D11Device +
+//      IMFDXGIDeviceManager, zero-copy 3-slot shared DXGI NT-handle +
+//      IDXGIKeyedMutex NV12/P010 texture ring across NVIDIA/AMD/Intel/Qualcomm)
+//   1. MediaFoundationSoftware (CPU NV12/P010 fallback, e.g. inbox
+//      CLSID_CMSH264DecoderMFT on headless/WARP or legacy GPU drivers)
 
 #pragma once
 
@@ -29,26 +30,20 @@
 namespace dish::source::screen {
 
 enum class VideoDecoderBackend : std::uint8_t {
-    D3D11VA = 0U,
-    D3D12VA = 1U,
-    DXVA2 = 2U,
-    Software = 3U,
+    MediaFoundationD3D11 = 0U,
+    MediaFoundationSoftware = 1U,
 };
 
-inline constexpr std::uint32_t kVideoDecoderLadderSteps = 4U;
+inline constexpr std::uint32_t kVideoDecoderLadderSteps = 2U;
 
 constexpr const char* videoDecoderBackendName(VideoDecoderBackend backend) noexcept {
     switch (backend) {
-    case VideoDecoderBackend::D3D11VA:
-        return "d3d11va";
-    case VideoDecoderBackend::D3D12VA:
-        return "d3d12va";
-    case VideoDecoderBackend::DXVA2:
-        return "dxva2";
-    case VideoDecoderBackend::Software:
-        return "software";
+    case VideoDecoderBackend::MediaFoundationD3D11:
+        return "mf-d3d11";
+    case VideoDecoderBackend::MediaFoundationSoftware:
+        return "mf-software";
     }
-    return "software";
+    return "mf-software";
 }
 
 // Persistent ladder state across stream replacements within one viewing so a
@@ -58,9 +53,10 @@ struct VideoDecoderLadder {
     std::uint32_t shortRuns = 0U;
 };
 
-// Runtime probe: attempts to actually open HEVC and H.264 decoders down the
-// D3D11VA -> D3D12VA -> DXVA2 -> LGPL CPU ladder before populating
-// `viewer.video[]` (HEVC preferred over H.264).
+// Runtime probe: attempts to open Windows Media Foundation HEVC and H.264
+// decoders down the D3D11 hardware -> software ladder before populating
+// `viewer.video[]` (HEVC preferred over H.264 only when an HEVC MFT is
+// actually installed and usable on this PC).
 std::vector<models::ViewerVideoDto> probeViewerVideoCapabilities();
 
 // Dedicated decode thread (ThreadRole::MediaDecode) feeding completed Annex-B
@@ -77,6 +73,10 @@ class ScreenVideoDecoder {
 
     ScreenVideoDecoder(const ScreenVideoDecoder&) = delete;
     ScreenVideoDecoder& operator=(const ScreenVideoDecoder&) = delete;
+
+    // Cached fast probe: true only when Windows Media Foundation can open and
+    // configure an HEVC decoder MFT on this PC.
+    static bool supportsHevc() noexcept;
 
     void start(void* laneContext, void (*laneHasNews)(void* laneContext));
     void stop();
@@ -117,7 +117,7 @@ class ScreenVideoDecoder {
     std::unique_ptr<CodecSession> session_;
     dish::thread::WorkerWake wake_;
     std::atomic<bool> stopping_{false};
-    std::atomic<VideoDecoderBackend> activeBackend_{VideoDecoderBackend::Software};
+    std::atomic<VideoDecoderBackend> activeBackend_{VideoDecoderBackend::MediaFoundationSoftware};
 
     void* laneContext_ = nullptr;
     void (*laneHasNews_)(void*) = nullptr;

@@ -2,12 +2,15 @@
 // Copyright (C) 2026 Dish contributors.
 //
 // Windows-side media engine tests: ScreenMediaSocket loopback + wake,
-// ScreenVideoSink mailbox overwrite semantics, runtime FFmpeg LGPL video
-// decoder capability probe (H.264 & HEVC), ScreenMediaControls safe unattached
-// lifecycle, and ScreenViewer bind/identity/close.
+// ScreenVideoSink mailbox overwrite semantics, runtime Windows Media Foundation
+// video decoder capability probe and H.264 Annex-B decode smoke,
+// ScreenMediaControls safe unattached lifecycle, and ScreenViewer
+// bind/identity/close.
 
 #include "Network/WinsockInit.h"
 #include "core/screen/AspectFit.h"
+#include "core/screen/StreamClock.h"
+#include "core/screen/ViewerLink.h"
 #include "source/screen/ScreenMediaControls.h"
 #include "source/screen/ScreenMediaSocket.h"
 #include "source/screen/ScreenVideoDecoder.h"
@@ -27,6 +30,21 @@
 #include <vector>
 
 namespace scr = dish::source::screen;
+
+namespace {
+
+// Minimal valid 64x64 Constrained Baseline H.264 Annex-B IDR access unit
+// (SPS with max_num_reorder_frames=0 + PPS + solid-color IDR slice, 69 bytes).
+constexpr std::array<std::uint8_t, 69> kH264Idr64x64{{
+    0x00U, 0x00U, 0x00U, 0x01U, 0x67U, 0x42U, 0xC0U, 0x1EU, 0xDAU, 0x10U, 0x9BU, 0x01U,
+    0x10U, 0x00U, 0x00U, 0x03U, 0x00U, 0x10U, 0x00U, 0x00U, 0x03U, 0x03U, 0x28U, 0xF1U,
+    0x62U, 0xEAU, 0x00U, 0x00U, 0x00U, 0x01U, 0x68U, 0xCEU, 0x0FU, 0x2CU, 0x80U, 0x00U,
+    0x00U, 0x01U, 0x65U, 0x88U, 0x84U, 0x0AU, 0xF1U, 0x18U, 0xA0U, 0x00U, 0x23U, 0x63U,
+    0x1CU, 0x00U, 0x04U, 0x3AU, 0xA3U, 0x80U, 0x00U, 0x86U, 0x3CU, 0x9CU, 0x9CU, 0x9DU,
+    0x75U, 0xD7U, 0x5DU, 0x75U, 0xD7U, 0x5DU, 0x75U, 0xD7U, 0x5EU,
+}};
+
+} // namespace
 
 TEST_CASE(
     "ScreenMediaSocket binds an ephemeral port, sends/receives on loopback, and wakes WSAPoll",
@@ -116,10 +134,11 @@ TEST_CASE("ScreenVideoSink keeps only the newest frame and notifies on publish a
     CHECK(taken.kind == scr::PresentedVideoFrame::Kind::Empty);
 }
 
-TEST_CASE("probeViewerVideoCapabilities opens real LGPL FFmpeg HEVC and H.264 decoders",
+TEST_CASE("probeViewerVideoCapabilities opens native Media Foundation decoders accurately",
           "[screen][windows][decoder]") {
     const auto caps = scr::probeViewerVideoCapabilities();
     REQUIRE_FALSE(caps.empty());
+
     bool foundHevc = false;
     bool foundH264 = false;
     for (const auto& cap : caps) {
@@ -129,10 +148,102 @@ TEST_CASE("probeViewerVideoCapabilities opens real LGPL FFmpeg HEVC and H.264 de
         if (cap.codec == QStringLiteral("hevc")) { foundHevc = true; }
         if (cap.codec == QStringLiteral("h264")) { foundH264 = true; }
     }
-    CHECK(foundHevc);
+
+    // Inbox Microsoft H.264 decoder MFT is always present on standard Windows.
     CHECK(foundH264);
-    // HEVC must be preferred before H.264 when both open.
-    CHECK(caps.front().codec == QStringLiteral("hevc"));
+    // HEVC is advertised if and only if Media Foundation can open an HEVC MFT.
+    CHECK(foundHevc == scr::ScreenVideoDecoder::supportsHevc());
+    if (foundHevc) { CHECK(caps.front().codec == QStringLiteral("hevc")); }
+}
+
+TEST_CASE("ScreenVideoDecoder decodes an H.264 Annex-B IDR frame via Media Foundation",
+          "[screen][windows][decoder]") {
+    dish::screen::DecoderLink link;
+    dish::screen::ViewerCounters counters;
+    const dish::screen::StreamClock clock;
+    scr::ScreenVideoSink sink;
+    scr::VideoDecoderLadder ladder;
+
+    std::atomic<int> frameNotifications{0};
+    sink.setFrameReadyCallback([&] { frameNotifications.fetch_add(1, std::memory_order_relaxed); });
+
+    scr::ScreenVideoDecoder decoder("h264", link, counters, clock, sink, ladder);
+    decoder.start(nullptr, nullptr);
+
+    const auto openDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!counters.decoderRunning.load(std::memory_order_acquire) &&
+           !counters.decoderSpent.load(std::memory_order_acquire) &&
+           std::chrono::steady_clock::now() < openDeadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    REQUIRE(counters.decoderRunning.load(std::memory_order_acquire));
+
+    const std::uint32_t life = link.life.load(std::memory_order_acquire);
+    for (std::uint32_t frameNum = 1U; frameNum <= 2U; ++frameNum) {
+        dish::screen::ReadyFrame ready{};
+        ready.slot = static_cast<std::uint8_t>(frameNum - 1U);
+        ready.life = life;
+        ready.frame = frameNum;
+        ready.bytes = kH264Idr64x64.data();
+        ready.len = kH264Idr64x64.size();
+        REQUIRE(link.ready.tryPush(ready));
+        decoder.wake();
+    }
+
+    const auto decodeDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!sink.hasFrame() && std::chrono::steady_clock::now() < decodeDeadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    REQUIRE(sink.hasFrame());
+    CHECK(sink.videoWidth() == 64U);
+    CHECK(sink.videoHeight() == 64U);
+    CHECK(frameNotifications.load(std::memory_order_relaxed) >= 1);
+
+    scr::PresentedVideoFrame presented{};
+    std::uint64_t serial = 0U;
+    REQUIRE(sink.takePending(presented, serial));
+    if (presented.kind == scr::PresentedVideoFrame::Kind::CpuNv12) {
+        REQUIRE(presented.cpu != nullptr);
+        CHECK(presented.cpu->width == 64U);
+        CHECK(presented.cpu->height == 64U);
+        CHECK_FALSE(presented.cpu->isP010);
+        CHECK(presented.cpu->yPlane.size() == std::size_t{64U} * 64U);
+        CHECK(presented.cpu->uvPlane.size() == std::size_t{64U} * 32U);
+    } else {
+        CHECK(presented.kind == scr::PresentedVideoFrame::Kind::SharedD3D11);
+        CHECK(presented.gpu.width == 64U);
+        CHECK(presented.gpu.height == 64U);
+    }
+
+    dish::screen::DecodedFrame decoded{};
+    CHECK(link.decoded.tryPop(decoded));
+    CHECK(decoded.frame >= 1U);
+
+    decoder.stop();
+    CHECK_FALSE(sink.hasFrame());
+}
+
+TEST_CASE("ScreenVideoDecoder exhausts its ladder cleanly on an unsupported codec",
+          "[screen][windows][decoder]") {
+    dish::screen::DecoderLink link;
+    dish::screen::ViewerCounters counters;
+    const dish::screen::StreamClock clock;
+    scr::ScreenVideoSink sink;
+    scr::VideoDecoderLadder ladder;
+
+    scr::ScreenVideoDecoder decoder("unsupported-codec", link, counters, clock, sink, ladder);
+    decoder.start(nullptr, nullptr);
+
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (!counters.decoderSpent.load(std::memory_order_acquire) &&
+           std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    CHECK(counters.decoderSpent.load(std::memory_order_acquire));
+    CHECK_FALSE(counters.decoderRunning.load(std::memory_order_acquire));
+    CHECK(ladder.step >= scr::kVideoDecoderLadderSteps);
+
+    decoder.stop();
 }
 
 TEST_CASE("ScreenMediaControls is safe when unattached or passed a null window handle",

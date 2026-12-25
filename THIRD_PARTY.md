@@ -29,7 +29,6 @@ today.
 | [libsodium](#libsodium) | 1.0.22#1 (vcpkg baseline `277978ad`) | `ISC` | Dynamically linked. `libsodium.dll` ships in the release zip and in the installer payload. | Keep the copyright and permission notice |
 | [OpenSSL](#openssl) | 3.6.5#2 (vcpkg baseline `277978ad`) | `Apache-2.0` | Dynamically linked; the DLLs ship in the release zip and installer payload. Moonlight path only. | Keep the notice, ship the Apache-2.0 text |
 | [Opus](#opus) | 1.6.1 (vcpkg baseline `277978ad`) | `BSD-3-Clause` | Dynamically linked. `opus.dll` ships in the release zip and in the installer payload. Controller audio (microphone and speaker) and screen sound. | Reproduce the copyright notice, conditions and disclaimer |
-| [FFmpeg](#ffmpeg) | 9.1 (vcpkg baseline `277978ad`) | `LGPL-2.1-or-later` | Dynamically linked (`avcodec-*.dll`, `avutil-*.dll`, strictly LGPL build: `avcodec` + `avutil` only, zero GPL components). Ships in the release zip and in the installer payload. | Notice, LGPL-2.1 license text, relink freedom |
 | [sentry-native](#sentry-native) | 0.17.6 (vcpkg baseline `277978ad`) | `MIT` | Dynamically linked. `sentry.dll` ships in the release zip and in the installer payload. Only official release builds compile in a Sentry address. | Keep the copyright and permission notice |
 | [Crashpad](#crashpad) | as vendored by sentry-native 0.17.6 | `Apache-2.0` (with `BSD-3-Clause` and ICU parts) | `crashpad_handler.exe` ships beside `dish.exe` in the release zip and in the installer payload; `sentry.dll` links the client library. | Keep the notice, ship the Apache-2.0 text |
 | [ENet (cgutman fork)](#enet-cgutman-fork) | commit `44c85e1` | `MIT` | Statically linked into `dish.exe`. Moonlight control stream. | Keep the copyright and permission notice |
@@ -156,14 +155,14 @@ Each library's own licence text, at the version below, ships in the bundle's
 `licenses\` folder beside the LGPL and GPL texts and this file, staged from
 `packaging/licenses/<name>.txt` by both `scripts/stage-bundle.ps1` and
 `cmake/DishSetupImage.cmake`: `SDL2.txt`, `libsodium.txt`, `openssl.txt`,
-`opus.txt`, `ffmpeg.txt`, `sentry-native.txt`, `crashpad.txt` and `enet.txt`.
+`opus.txt`, `sentry-native.txt`, `crashpad.txt` and `enet.txt`.
 `scripts/check-versions.ps1` fails a change that ships a library without one.
 
-FFmpeg, SDL2, libsodium, OpenSSL, Opus and sentry-native are declared in
+SDL2, libsodium, OpenSSL, Opus and sentry-native are declared in
 [`vcpkg.json`](vcpkg.json) and resolved against the pinned `builtin-baseline`
 `277978ad2eddc3b05ecf288dcd33071968cd2f79` (vcpkg master of 2026-11-23), which
 is the commit every workflow checks vcpkg out at (`scripts/ci-env.ps1` reads it
-from `vcpkg.json`). All six are built as DLLs on the `x64-windows` triplet and
+from `vcpkg.json`). All five are built as DLLs on the `x64-windows` triplet and
 dynamically linked. `scripts/check-versions.ps1` fails a pull request whose
 versions here or in `assets/licenses/licenses.json` differ from what that
 baseline resolves.
@@ -286,23 +285,6 @@ Opus is subject to the royalty-free patent licenses specified at
 <https://datatracker.ietf.org/ipr/1524/> (Xiph.Org Foundation),
 <https://datatracker.ietf.org/ipr/1914/> (Microsoft Corporation) and
 <https://datatracker.ietf.org/ipr/1526/> (Broadcom Corporation).
-
-### FFmpeg
-
-FFmpeg 9.1 (vcpkg port, `default-features: false`, `features: ["avcodec"]`).
-SPDX `LGPL-2.1-or-later`. Upstream: <https://ffmpeg.org/>,
-<https://github.com/FFmpeg/FFmpeg>.
-
-Dynamically linked (`avcodec-*.dll` and `avutil-*.dll` ship beside `dish.exe`
-in both the release zip and the installer payload). Used for Protocol 6 screen
-video decoding across D3D11VA, D3D12VA, DXVA2, and CPU software fallback
-(`src/source/screen/ScreenVideoDecoder`).
-
-**Strictly LGPL build:** `vcpkg.json` disables all default features and enables
-only `avcodec` (which implies `avutil`), with `--disable-gpl`,
-`--disable-nonfree`, and zero GPL codecs (`x264`, `x265`, etc.) enabled.
-Dynamic linking satisfies LGPL relink freedom, and the full LGPL-2.1 license
-text ships alongside the binaries at `licenses/ffmpeg.txt`.
 
 ### sentry-native
 
@@ -486,8 +468,8 @@ redistributable terms, not by any license in this file.
 
 Linked as import libraries against the operating system, and never redistributed:
 `ws2_32`, `setupapi`, `hid`, `bthprops`, `dbghelp`, `dwmapi`, `shell32`, `ole32`,
-`d3d11`, `dxgi`, `mmdevapi`, `ksuser`, `runtimeobject` (plus `qwave.dll` loaded
-dynamically from System32 when available).
+`d3d11`, `dxgi`, `mmdevapi`, `ksuser`, `runtimeobject` (plus `mfplat.dll`,
+`d3d11.dll`, and `qwave.dll` loaded dynamically from System32 when available).
 
 ---
 
@@ -588,7 +570,7 @@ upstream SHA-256 before it runs.
 [`assets/licenses/licenses.json`](assets/licenses/licenses.json) is the manifest
 the in-app Licenses screen renders, parsed by `src/UI/licenses/LicenseManifest.*`.
 It is hand-authored, not generated. It lists Qt 6, SDL2, libsodium, OpenSSL,
-Opus, FFmpeg, ENet, sentry-native, Crashpad and Catch2, which is the same set of
+Opus, ENet, sentry-native, Crashpad and Catch2, which is the same set of
 open-source components as this file, with the same licenses, and
 `scripts/check-versions.ps1` (run by `version-consistency.yml` and
 `scripts/ci-local.ps1`) fails when a version in either file stops matching its

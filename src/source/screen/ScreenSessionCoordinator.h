@@ -4,7 +4,7 @@
 // Runtime Protocol 6 screen, sound, and app session coordinator.
 // Owns per-PC screen state, remembered grant visibility, 2 s Cast-target
 // polling (active only while the Show on picker is open), the single lazy
-// ScreenViewer (UDP media lane + D3D11/FFmpeg decoder + WASAPI audio output),
+// ScreenViewer (UDP media lane + Media Foundation / D3D11 decoder + WASAPI audio output),
 // 10-minute still-picture display-wake lapse, Windows SMTC for standalone
 // sound, headphone-unplug audio stop, D-94 Play window state, and auto-bind
 // orchestration on play. Main-thread QObject inside dish_core.

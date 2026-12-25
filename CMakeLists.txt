@@ -102,9 +102,6 @@ find_package(SDL2 CONFIG REQUIRED)
 # CMake config, so no `unofficial-` prefix: the port installs lib/cmake/Opus
 # exporting Opus::opus.
 find_package(Opus CONFIG REQUIRED)
-# Protocol 6 screen video decoding (D3D11VA / D3D12VA / DXVA2 / LGPL SW).
-# Built strictly LGPL-2.1-or-later via vcpkg (avcodec + avutil only, zero GPL).
-find_package(FFMPEG REQUIRED)
 # OpenSSL backs the Moonlight (GameStream) path only: it needs AES-128-ECB,
 # AES-128-GCM, RSA-2048 sign/verify and X.509 generation, none of which libsodium
 # offers. The Satellite protocol-1 crypto (core/wire/SessionCrypto) stays on
@@ -366,7 +363,8 @@ set(DISH_CORE_SOURCES
     src/source/audio/SpeakerPlayoutEngine.h
     src/source/audio/SpeakerPlayoutEngine.cpp
     # Protocol 6 screen & sound native Windows adapters: Winsock2/qWave media
-    # socket, all-GPU LGPL FFmpeg video decoder (D3D11VA/D3D12VA/DXVA2/SW),
+    # socket, native Windows Media Foundation video decoder (D3D11 zero-copy /
+    # software fallback, mfplat.dll and d3d11.dll loaded from System32),
     # WASAPI IAudioClient3 low-latency audio output, Windows SMTC, and viewer.
     src/source/screen/ScreenMediaSocket.h
     src/source/screen/ScreenMediaSocket.cpp
@@ -749,8 +747,7 @@ add_library(dish_core STATIC ${DISH_CORE_SOURCES})
 target_include_directories(dish_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 # The cgutman ENet CMake adds its include dir only to its own target, so
 # consumers name it explicitly. SYSTEM keeps /W4 /WX off its C headers.
-target_include_directories(dish_core SYSTEM PUBLIC ${enet_SOURCE_DIR}/include ${FFMPEG_INCLUDE_DIRS})
-target_link_directories(dish_core PUBLIC ${FFMPEG_LIBRARY_DIRS})
+target_include_directories(dish_core SYSTEM PUBLIC ${enet_SOURCE_DIR}/include)
 # From the project VERSION so the About screen can't drift from dish.rc.
 target_compile_definitions(dish_core PUBLIC DISH_VERSION="${PROJECT_VERSION}")
 # PUBLIC: TrackedMutex changes layout with it, so every consumer must agree.
@@ -775,11 +772,9 @@ target_link_libraries(dish_core
         unofficial-sodium::sodium
         # Controller audio (see the find_package comment above).
         Opus::opus
-        # Protocol 6 screen video decoding (strictly LGPL avcodec + avutil).
-        ${FFMPEG_LIBRARIES}
-        # Direct3D 11 / DXGI zero-copy video decoding, WASAPI audio, and WinRT SMTC.
-        d3d11
-        dxgi
+        # Direct3D 11 / DXGI zero-copy video presentation, WASAPI audio, and WinRT SMTC.
+        # Media Foundation (mfplat.dll) and d3d11.dll are loaded dynamically from System32
+        # inside ScreenVideoDecoder so Windows N launches cleanly without Media Feature Pack.
         mmdevapi
         ksuser
         runtimeobject

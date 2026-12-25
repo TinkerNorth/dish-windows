@@ -37,8 +37,8 @@ struct SharedVideoSurface {
 };
 
 // Tightly packed NV12 (8-bit Y + interleaved UV) or P010 (16-bit LE top-10-bit
-// Y + interleaved UV) CPU frame for software decode, D3D12VA/DXVA2 transfer,
-// WARP, or non-D3D11 Qt RHI backends.
+// Y + interleaved UV) CPU frame for Media Foundation software decode, WARP, or
+// non-D3D11 Qt RHI backends.
 struct CpuVideoFrame {
     std::uint32_t width = 0U;
     std::uint32_t height = 0U;

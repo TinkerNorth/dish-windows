@@ -28,7 +28,6 @@ fail() {
 # The upstream repository of a vcpkg port, and its release tag for a version.
 upstream_of() {
     case "$1" in
-        ffmpeg) echo "https://github.com/FFmpeg/FFmpeg" ;;
         libsodium) echo "https://github.com/jedisct1/libsodium" ;;
         openssl) echo "https://github.com/openssl/openssl" ;;
         opus) echo "https://github.com/xiph/opus" ;;
@@ -39,7 +38,6 @@ upstream_of() {
 }
 tag_of() {
     case "$1" in
-        ffmpeg) echo "n$2" ;;
         libsodium) echo "$2-RELEASE" ;;
         openssl) echo "openssl-$2" ;;
         opus) echo "v$2" ;;
