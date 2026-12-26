@@ -29,6 +29,10 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 option(DISH_BUILD_TESTS     "Build the Dish test suite"          ON)
 option(DISH_ENABLE_WARNINGS "Treat compiler warnings as errors"  ON)
 option(DISH_ENABLE_LTO      "Enable LTO/IPO for Release builds"  ON)
+# Opt-in precompiled headers for dish_core: speeds up clean from-source MSVC
+# builds where sccache cannot be used (e.g. LTO benchmark/release builds).
+# Kept OFF by default because sccache does not cache MSVC /Yu compilations.
+option(DISH_ENABLE_PCH      "Enable precompiled headers for dish_core" OFF)
 # OFF so a contributor without qttools still gets a working build; CI and the
 # release workflow turn it ON, where shipping an English-only binary silently
 # is not acceptable.
@@ -816,6 +820,37 @@ target_link_libraries(dish_core
         dish_warnings
         dish_strict)
 
+if(DISH_ENABLE_PCH)
+    target_precompile_headers(dish_core PRIVATE
+        <algorithm>
+        <array>
+        <atomic>
+        <chrono>
+        <cstddef>
+        <cstdint>
+        <cstring>
+        <functional>
+        <map>
+        <memory>
+        <mutex>
+        <optional>
+        <string>
+        <string_view>
+        <utility>
+        <vector>
+        <QByteArray>
+        <QJsonArray>
+        <QJsonDocument>
+        <QJsonObject>
+        <QList>
+        <QLoggingCategory>
+        <QObject>
+        <QSettings>
+        <QString>
+        <QStringList>
+        <QVariant>)
+endif()
+
 # AppViewModel and the two role models live here, but their QML identities are
 # declared from the Dish target (src/qml/chrome/ForeignTypes.h). qmltyperegistrar
 # can only expand a QML_FOREIGN declaration when it can read the foreign class's
@@ -938,7 +973,9 @@ target_link_libraries(dish_kit_face PRIVATE Qt6::Quick Qt6::Qml Qt6::QuickContro
 if(MSVC)
     get_target_property(_dish_face_qmlcache_sources dish_kit_face SOURCES)
     list(FILTER _dish_face_qmlcache_sources INCLUDE REGEX "/\\.rcc/qmlcache/")
-    set_source_files_properties(${_dish_face_qmlcache_sources} PROPERTIES COMPILE_OPTIONS /wd4702)
+    if(_dish_face_qmlcache_sources)
+        set_source_files_properties(${_dish_face_qmlcache_sources} PROPERTIES COMPILE_OPTIONS /wd4702)
+    endif()
 endif()
 
 # DISH_KIT_QML_FILES: the canonical design-kit file list, kept in its own
@@ -1022,7 +1059,9 @@ target_include_directories(Dish PRIVATE
 if(MSVC)
     get_target_property(_dish_qmlcache_sources Dish SOURCES)
     list(FILTER _dish_qmlcache_sources INCLUDE REGEX "/\\.rcc/qmlcache/")
-    set_source_files_properties(${_dish_qmlcache_sources} PROPERTIES COMPILE_OPTIONS /wd4702)
+    if(_dish_qmlcache_sources)
+        set_source_files_properties(${_dish_qmlcache_sources} PROPERTIES COMPILE_OPTIONS /wd4702)
+    endif()
 endif()
 
 target_link_libraries(Dish PRIVATE

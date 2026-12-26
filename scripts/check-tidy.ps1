@@ -43,12 +43,21 @@
 .PARAMETER Files
     Sources to sweep instead of CI's whole set, repo-relative. The pre-commit
     hook passes the staged ones; the flags and the verdict stay CI's.
+
+.PARAMETER ShardIndex
+    1-based shard index when splitting the file set across parallel CI runners.
+    Defaults to 1 (sweep everything when ShardCount is 1).
+
+.PARAMETER ShardCount
+    Total number of shards. Defaults to 1 (no sharding).
 #>
 [CmdletBinding()]
 param(
     [string]$BuildDir = 'build',
     [int]$Throttle = 4,
-    [string[]]$Files = @()
+    [string[]]$Files = @(),
+    [int]$ShardIndex = 1,
+    [int]$ShardCount = 1
 )
 
 $ErrorActionPreference = 'Stop'
@@ -96,6 +105,20 @@ if ($Files.Count) {
 } else {
     $files = @(git ls-files 'src/*.cpp' | Where-Object { $_ -notlike 'src/UI/*' })
     if (-not $files) { throw 'git ls-files found no sources for clang-tidy' }
+}
+
+if ($ShardCount -lt 1 -or $ShardIndex -lt 1 -or $ShardIndex -gt $ShardCount) {
+    throw "invalid shard specification: ShardIndex=$ShardIndex ShardCount=$ShardCount"
+}
+if ($ShardCount -gt 1) {
+    # Round-robin stride balances large and small translation units evenly
+    # across shards regardless of directory/alphabetical clustering.
+    $sharded = [System.Collections.Generic.List[string]]::new()
+    for ($i = 0; $i -lt $files.Count; $i++) {
+        if (($i % $ShardCount) -eq ($ShardIndex - 1)) { $sharded.Add($files[$i]) }
+    }
+    $files = @($sharded)
+    Write-Output "clang-tidy shard $ShardIndex/$ShardCount`: $($files.Count) files"
 }
 
 # Separator-agnostic twin of the fleet .clang-tidy HeaderFilterRegex: our headers under src/ and
@@ -150,4 +173,5 @@ if ($PSVersionTable.PSVersion.Major -ge 7) {
 }
 
 if ($failed.Count) { throw "clang-tidy failed on: $($failed -join ', ')" }
-Write-Output "clang-tidy: OK ($(@($files).Count) files)"
+$shardSuffix = if ($ShardCount -gt 1) { ", shard $ShardIndex/$ShardCount" } else { '' }
+Write-Output "clang-tidy: OK ($(@($files).Count) files$shardSuffix)"

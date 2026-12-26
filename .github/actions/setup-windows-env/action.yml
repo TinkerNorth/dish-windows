@@ -1,0 +1,125 @@
+name: Set up Windows toolchain, Qt, vcpkg and optional sccache
+description: >-
+  Shared Windows CI environment setup: MSVC + pinned Ninja + pins (ci-env.ps1),
+  cache-first Qt 6 restore (skipping aqtinstall pip bootstrap on cache hits),
+  vcpkg binary cache + setup, and optional local-disk sccache with actions/cache.
+
+inputs:
+  enable-sccache:
+    description: "Install sccache and restore/save its local compiler cache"
+    required: false
+    default: "false"
+  sccache-lane:
+    description: "Cache namespace for sccache (e.g. debug-test, release-package, measure-lockstats)"
+    required: false
+    default: ""
+  sccache-key-hash:
+    description: "Content hash suffix for the sccache cache key"
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    # MSVC environment (vswhere + vcvars64), pinned Ninja first on PATH,
+    # vcpkg-bincache/ creation, and version pins from scripts/tools.ps1 and
+    # vcpkg.json (QT_VERSION, QT_ARCH, QT_ARCH_DIR, AQT_SOURCE,
+    # CLANG_FORMAT_VERSION, CLANG_TIDY_VERSION, VCPKG_COMMITID, IMAGE_VERSION).
+    - name: Toolchain environment and pins
+      shell: pwsh
+      run: ./scripts/ci-env.ps1
+
+    # Check the Qt cache BEFORE invoking jurplel/install-qt-action: that action
+    # runs `pip install setuptools py7zr` and clones+installs aqtinstall from
+    # git (~45-50s) before checking its own cache. Restoring the Qt directory
+    # first turns warm hits into a ~10s cache unpack.
+    # Resolve the exact path jurplel/install-qt-action installs into
+    # (path.resolve(process.env.RUNNER_WORKSPACE, "Qt")) via GITHUB_ENV since
+    # runner.workspace is an env var rather than a runner.* expression context.
+    - name: Resolve Qt cache path
+      shell: pwsh
+      run: |
+        $qtCacheDir = Join-Path $env:RUNNER_WORKSPACE 'Qt'
+        Add-Content -Path $env:GITHUB_ENV -Value "QT_CACHE_DIR=$qtCacheDir" -Encoding utf8
+
+    - name: Restore Qt cache
+      id: qt-cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ env.QT_CACHE_DIR }}
+        key: dish-qt-v1-${{ runner.os }}-${{ env.QT_VERSION }}-${{ env.QT_ARCH }}-qtshadertools
+
+    - name: Install Qt (on cache miss)
+      if: steps.qt-cache.outputs.cache-hit != 'true'
+      uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+      with:
+        version: ${{ env.QT_VERSION }}
+        host: windows
+        target: desktop
+        arch: ${{ env.QT_ARCH }}
+        modules: "qtshadertools"
+        aqtsource: ${{ env.AQT_SOURCE }}
+        cache: false
+
+    - name: Export cached Qt environment
+      if: steps.qt-cache.outputs.cache-hit == 'true'
+      shell: pwsh
+      run: |
+        $qtRoot = Join-Path $env:QT_CACHE_DIR "$env:QT_VERSION\$env:QT_ARCH_DIR"
+        if (-not (Test-Path (Join-Path $qtRoot 'bin\qmake.exe'))) {
+          throw "Qt cache restored but $qtRoot\bin\qmake.exe is missing"
+        }
+        Add-Content -Path $env:GITHUB_ENV -Value @(
+          "QT_ROOT_DIR=$qtRoot"
+          "QT_PLUGIN_PATH=$(Join-Path $qtRoot 'plugins')"
+          "QML2_IMPORT_PATH=$(Join-Path $qtRoot 'qml')"
+        ) -Encoding utf8
+        Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $qtRoot 'bin') -Encoding utf8
+        Write-Output "Restored cached Qt at $qtRoot"
+
+    # ImageVersion is in the cache key because a runner-image update can carry a
+    # new MSVC, which changes vcpkg's ABI hashes. All Windows lanes share this
+    # key so archives built once are reused everywhere.
+    - name: Restore vcpkg binary cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: vcpkg-bincache
+        key: vcpkg-bin-${{ runner.os }}-${{ env.IMAGE_VERSION }}-${{ env.VCPKG_COMMITID }}-${{ hashFiles('vcpkg.json') }}
+        restore-keys: |
+          vcpkg-bin-${{ runner.os }}-
+
+    - name: Set up vcpkg
+      uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11.6
+      with:
+        vcpkgGitCommitId: ${{ env.VCPKG_COMMITID }}
+
+    # Local-disk sccache backed by a single compressed actions/cache archive per
+    # lane: avoids GitHub Actions Cache API's 200-upload/min rate limit on
+    # hundreds of parallel C++ TUs while delivering sub-millisecond local hits.
+    - name: Configure sccache environment
+      if: inputs.enable-sccache == 'true'
+      shell: pwsh
+      run: |
+        $dir = Join-Path $env:RUNNER_TEMP 'sccache'
+        New-Item -ItemType Directory -Force $dir | Out-Null
+        Add-Content -Path $env:GITHUB_ENV -Value @(
+          "SCCACHE_DIR=$dir"
+          "SCCACHE_CACHE_SIZE=1G"
+          "SCCACHE_IDLE_TIMEOUT=600"
+        ) -Encoding utf8
+
+    - name: Restore sccache compiler cache
+      if: inputs.enable-sccache == 'true'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ env.SCCACHE_DIR }}
+        key: sccache-v1-${{ inputs.sccache-lane }}-${{ runner.os }}-${{ env.IMAGE_VERSION }}-${{ env.QT_VERSION }}-${{ env.VCPKG_COMMITID }}-${{ inputs.sccache-key-hash }}
+        restore-keys: |
+          sccache-v1-${{ inputs.sccache-lane }}-${{ runner.os }}-${{ env.IMAGE_VERSION }}-${{ env.QT_VERSION }}-${{ env.VCPKG_COMMITID }}-
+
+    - name: Set up sccache
+      if: inputs.enable-sccache == 'true'
+      uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+      with:
+        version: "v0.23.0"
+        disable_annotations: "true"
