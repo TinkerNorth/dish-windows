@@ -17,20 +17,17 @@ permissions:
   contents: read
 
 jobs:
-  ci:
-    name: Build, test, lint, format
+  debug-test:
+    name: Debug build, tests, QML & translations
     runs-on: windows-2022
-    timeout-minutes: 60
+    timeout-minutes: 45
 
     env:
       # Qt ships dynamic on Windows; match it or the ABI diverges.
       VCPKG_DEFAULT_TRIPLET: x64-windows
       # Job-level so lukka/run-vcpkg sees it already defined and leaves it
-      # alone: its default (clear;x-gha,readwrite) has never restored a
-      # package here, so both configures rebuilt OpenSSL from source (~7 min
-      # each) on every run. The files provider is backed by the actions/cache
-      # step below; codeql.yml uses the same key, so the two lanes share
-      # archives.
+      # alone. Backed by actions/cache in setup-windows-env and shared with
+      # codeql.yml, measurements.yml and release.yml.
       VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}\vcpkg-bincache,readwrite
 
     steps:
@@ -39,48 +36,12 @@ jobs:
         with:
           persist-credentials: false
 
-      # The MSVC environment (vswhere + vcvars64, the import scripts/build.ps1
-      # does locally) and the pins every later step reads: QT_VERSION, QT_ARCH,
-      # AQT_SOURCE and CLANG_FORMAT_VERSION from scripts/tools.ps1,
-      # VCPKG_COMMITID from vcpkg.json, IMAGE_VERSION for the cache key. The
-      # vcpkg pin is kept young on purpose: msys2 purges superseded packages
-      # from its mirrors, so a stale pin's from-source libsodium build starts
-      # 404ing once the binary cache evicts (that took the 2025.01.13 pin down
-      # in Aug 2026).
-      - name: Toolchain environment and pins
-        shell: pwsh
-        run: ./scripts/ci-env.ps1
-
-      - name: Install Qt
-        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+      - name: Set up Windows toolchain, Qt, vcpkg and sccache
+        uses: ./.github/actions/setup-windows-env
         with:
-          version: ${{ env.QT_VERSION }}
-          host: windows
-          target: desktop
-          arch: ${{ env.QT_ARCH }}
-          modules: "qtshadertools"
-          aqtsource: ${{ env.AQT_SOURCE }}
-          cache: true
-
-      # ImageVersion is in the cache key because a runner-image update can
-      # carry a new MSVC, which changes vcpkg's ABI hashes: under a fixed key
-      # the cache would go permanently stale — restored but never hit, rebuilt
-      # but never saved, since actions/cache does not update an existing key.
-      - name: Restore vcpkg binary cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: vcpkg-bincache
-          key: vcpkg-bin-${{ runner.os }}-${{ env.IMAGE_VERSION }}-${{ env.VCPKG_COMMITID }}-${{ hashFiles('vcpkg.json') }}
-          # A pin or manifest bump still restores the previous archives: vcpkg
-          # keys each package by ABI hash, skips what no longer matches, and
-          # rebuilds only the delta, saved under the new key.
-          restore-keys: |
-            vcpkg-bin-${{ runner.os }}-
-
-      - name: Set up vcpkg + install dependencies
-        uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11.6
-        with:
-          vcpkgGitCommitId: ${{ env.VCPKG_COMMITID }}
+          enable-sccache: "true"
+          sccache-lane: debug-test
+          sccache-key-hash: ${{ hashFiles('src/**', 'tests/**', 'CMakeLists.txt', 'tests/CMakeLists.txt') }}
 
       - name: Set up Python (for pinned clang-format)
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -88,16 +49,13 @@ jobs:
           python-version: "3.12"
 
       # Version-pinned from PyPI (scripts/tools.ps1), not the runner image or
-      # Visual Studio's bundled LLVM: versions disagree on formatting and on
-      # the checks, so an unpinned gate flaps. check-format.ps1 and
-      # check-tidy.ps1 pick the pinned binaries and refuse any other version.
-      - name: Install clang-format and clang-tidy (pinned)
+      # Visual Studio's bundled LLVM: versions disagree on formatting, so an
+      # unpinned gate flaps. check-format.ps1 refuses any other version.
+      - name: Install clang-format (pinned)
         shell: pwsh
         run: |
           pipx install "clang-format==$env:CLANG_FORMAT_VERSION"
           if ($LASTEXITCODE -ne 0) { throw 'pipx install clang-format failed' }
-          pipx install "clang-tidy==$env:CLANG_TIDY_VERSION"
-          if ($LASTEXITCODE -ne 0) { throw 'pipx install clang-tidy failed' }
 
       # The gate itself lives in scripts/check-format.ps1 so this workflow and
       # scripts/ci-local.ps1 cannot drift on the file set or the invocation.
@@ -105,29 +63,61 @@ jobs:
         shell: pwsh
         run: ./scripts/check-format.ps1
 
-      # The configure line lives in CMakePresets.json (preset debug: Ninja,
-      # tests, translations required, compile_commands.json for the clang-tidy
-      # step below) so this workflow and scripts/build.ps1 /
-      # scripts/ci-local.ps1 run the identical build.
-      - name: Configure (Debug, tests)
+      # qmllint checks a QML file RESOLVES; this checks it used the design
+      # tokens. Pure static check — fail fast before compiling.
+      - name: QML literal scanner
         shell: pwsh
-        run: cmake --preset debug
+        run: ./scripts/qml-lint-literals.ps1 -Mode error
 
-      # 4 = the windows-2022 runner's vCPU count. Ninja's cores+2 default
-      # oversubscribes it and raises MSVC peak memory for no wall-clock gain.
-      - name: Build
-        run: cmake --build --preset debug --parallel 4
-
-      # ctest --parallel defaults to the processor count, so it is left
-      # unbounded on purpose — this is test, not compile, concurrency.
-      - name: Run tests
-        run: ctest --preset debug --parallel
+      # A stale .ts is not a compile error, so nothing else catches a string
+      # added without a catalogue entry.
+      - name: Translation catalogues in sync
+        shell: pwsh
+        run: ./scripts/check-translations.ps1 -LinguistBin "$env:QT_ROOT_DIR/bin"
 
       # measurements.yml turns the bench's JSON into a release's report and
       # runs these tests against what its bench wrote; this lane builds no
       # bench, so the one test that reads a real bench file skips here.
       - name: Measurements report tests
         run: python -m unittest discover -s tests -p "test_measurements_report.py"
+
+      # The base configure line lives in CMakePresets.json (preset debug).
+      # CI layers sccache (/Z7 Embedded debug info, required for MSVC caching),
+      # Catch2 sharding (12 parallel shards instead of 3,600+ Windows process
+      # spawns), and QT_QML_NO_CACHEGEN (skips duplicate Debug AOT QML C++
+      # compiles while still generating qmldir/qmltypes for qmllint; full AOT
+      # QML compilation and execution run in release-package in parallel).
+      - name: Configure (Debug, tests)
+        shell: pwsh
+        run: |
+          cmake --preset debug `
+            -DCMAKE_C_COMPILER_LAUNCHER=sccache `
+            -DCMAKE_CXX_COMPILER_LAUNCHER=sccache `
+            -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded `
+            -DDISH_TEST_SHARDS=12 `
+            -DQT_QML_NO_CACHEGEN=TRUE
+
+      # 4 = the windows-2022 runner's vCPU count. Ninja's cores+2 default
+      # oversubscribes it and raises MSVC peak memory for no wall-clock gain.
+      - name: Build
+        run: cmake --build --preset debug --parallel 4
+
+      # Stop sccache before running tests and before actions/cache archives
+      # SCCACHE_DIR in the post step (avoids Windows file-handle locks).
+      - name: Show sccache stats and stop server
+        if: always()
+        shell: pwsh
+        run: |
+          if (Get-Command sccache -ErrorAction SilentlyContinue) {
+            sccache --show-stats
+            sccache --stop-server 2>$null
+            $global:LASTEXITCODE = 0
+          }
+
+      # ctest --parallel defaults to the processor count, running all 12
+      # Catch2 shards plus DishTrackedMutexStatsTests concurrently.
+      - name: Run tests
+        run: ctest --preset debug --parallel
 
       # Must run after Build: qt_add_qml_module generates the Dish.Chrome
       # qmldir/qmltypes into build/, which importing pages resolve against.
@@ -137,33 +127,99 @@ jobs:
         shell: pwsh
         run: ./scripts/check-qml.ps1 -BuildDir build
 
-      # qmllint checks a QML file RESOLVES; this checks it used the design
-      # tokens. A hard-coded `#4FE3FF` or `radius: 8` still renders, it just
-      # stops tracking the palette — no other gate would catch it.
-      - name: QML literal scanner
-        shell: pwsh
-        run: ./scripts/qml-lint-literals.ps1 -Mode error
+  clang-tidy:
+    name: clang-tidy (shard ${{ matrix.shard }}/2)
+    runs-on: windows-2022
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
 
-      # A stale .ts is not a compile error, so nothing else catches a string
-      # added without a catalogue entry. The build Qt's own lupdate: since
-      # 6.12 there is no second Qt for Linguist (6.7.3's mis-filed a class's
-      # strings, see check-translations.ps1).
-      - name: Translation catalogues in sync
-        shell: pwsh
-        run: ./scripts/check-translations.ps1 -LinguistBin "$env:QT_ROOT_DIR/bin"
+    env:
+      VCPKG_DEFAULT_TRIPLET: x64-windows
+      VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}\vcpkg-bincache,readwrite
 
-      # Must run after Build: reuses that tree's compile_commands.json and
-      # needs the generated mocs to exist. File set, flags, and the four-wide
-      # parallel recipe (with its stderr-folding rationale) live in
-      # scripts/check-tidy.ps1, shared with scripts/ci-local.ps1.
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Windows toolchain, Qt and vcpkg
+        uses: ./.github/actions/setup-windows-env
+
+      - name: Set up Python (for pinned clang-tidy)
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install clang-tidy (pinned)
+        shell: pwsh
+        run: |
+          pipx install "clang-tidy==$env:CLANG_TIDY_VERSION"
+          if ($LASTEXITCODE -ne 0) { throw 'pipx install clang-tidy failed' }
+
+      # check-tidy.ps1 lints tracked src/*.cpp (excluding src/UI/*) against
+      # compile_commands.json and only needs Qt's generated MOC headers — no
+      # tests, no QML AOT cachegen, and no object compilation required.
+      - name: Configure (Debug compile_commands.json)
+        shell: pwsh
+        run: cmake --preset debug -DDISH_BUILD_TESTS=OFF -DQT_QML_NO_CACHEGEN=TRUE
+
+      # Run CMake's autogen driver directly instead of `cmake --build --target
+      # Dish_autogen`: Ninja's Dish_autogen target pulls in dish_core.lib (~3m
+      # compile), whereas cmake_autogen generates all MOC headers in ~5s with
+      # zero C++ compilation.
+      - name: Generate Qt MOC headers
+        shell: pwsh
+        run: |
+          foreach ($target in 'dish_core_autogen', 'Dish_autogen') {
+            $info = Join-Path 'build\CMakeFiles' "$target.dir\AutogenInfo.json"
+            if (-not (Test-Path $info)) { throw "Missing $info" }
+            cmake -E cmake_autogen $info Debug
+            if ($LASTEXITCODE -ne 0) { throw "cmake_autogen failed for $target" }
+          }
+
       - name: clang-tidy
         shell: pwsh
-        run: ./scripts/check-tidy.ps1 -BuildDir build
+        run: ./scripts/check-tidy.ps1 -BuildDir build -ShardIndex ${{ matrix.shard }} -ShardCount 2
 
-      # The configure line lives in CMakePresets.json (preset release).
+  release-package:
+    name: Release build, smoke tests & installer
+    runs-on: windows-2022
+    timeout-minutes: 45
+
+    env:
+      VCPKG_DEFAULT_TRIPLET: x64-windows
+      VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}\vcpkg-bincache,readwrite
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Windows toolchain, Qt, vcpkg and sccache
+        uses: ./.github/actions/setup-windows-env
+        with:
+          enable-sccache: "true"
+          sccache-lane: release-package
+          sccache-key-hash: ${{ hashFiles('src/**', 'CMakeLists.txt', 'packaging/**') }}
+
+      # The base configure line lives in CMakePresets.json (preset release),
+      # keeping full qmlcachegen AOT compilation, /O2 /W4 /WX /Gw /Gy /Zc:inline,
+      # /OPT:REF /OPT:ICF and /DEBUG:FULL. LTO (/GL) is disabled only on this CI
+      # lane so sccache can cache MSVC /Z7 object files (release.yml and
+      # measurements.yml's plain bench keep DISH_ENABLE_LTO=ON).
       - name: Configure (Release)
         shell: pwsh
-        run: cmake --preset release
+        run: |
+          cmake --preset release `
+            -DDISH_ENABLE_LTO=OFF `
+            -DCMAKE_C_COMPILER_LAUNCHER=sccache `
+            -DCMAKE_CXX_COMPILER_LAUNCHER=sccache `
+            -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded
 
       # The release build preset carries the Dish + dish_setup_image targets:
       # dish_setup_image stages the install image (windeployqt + the app-local
@@ -171,60 +227,52 @@ jobs:
       - name: Build release binary
         run: cmake --build --preset release --parallel 4
 
+      - name: Show sccache stats and stop server
+        if: always()
+        shell: pwsh
+        run: |
+          if (Get-Command sccache -ErrorAction SilentlyContinue) {
+            sccache --show-stats
+            sccache --stop-server 2>$null
+            $global:LASTEXITCODE = 0
+          }
+
       # One staging path for this artifact and release.yml's portable zip:
-      # scripts/stage-bundle.ps1 (exe, the four directly-imported DLLs
-      # libcrypto included, windeployqt, app-local CRT, Dish.Chrome qmldir,
-      # licence texts). The two lanes used to stage by hand and drifted:
-      # release.yml's zip shipped without libcrypto-3-x64.dll.
+      # scripts/stage-bundle.ps1 (exe, the directly-imported DLLs libcrypto
+      # included, windeployqt, app-local CRT, Dish.Chrome qmldir, licence texts).
       - name: Stage release artifact (exe + Qt runtime DLLs)
         shell: pwsh
         run: ./scripts/stage-bundle.ps1 -BuildDir build-release -OutDir artifact
 
       # The one gate that runs the deployed app instead of the build tree.
-      # Everything else here — ctest, qmllint, the installer round-trip — passes
-      # against a dish.exe sitting in its build directory, which is precisely
-      # where a missing deployment file cannot be noticed.
       - name: Portable bundle smoke test (it must start)
         shell: pwsh
         run: ./scripts/test-portable-bundle.ps1 -Bundle artifact
 
-      # The installer ships build-release/setup-image verbatim, and cmake/DishSetupImage.cmake
-      # stages it, not stage-bundle.ps1: a second staging path, which the round-trip below installs
-      # but never starts. The same smoke test, over the files the installer carries.
+      # The installer ships build-release/setup-image verbatim, and
+      # cmake/DishSetupImage.cmake stages it, not stage-bundle.ps1.
       - name: Install image smoke test (it must start)
         shell: pwsh
         run: ./scripts/test-portable-bundle.ps1 -Bundle build-release/setup-image
 
-      # Compiling the .iss on every PR is what catches a broken installer
-      # before a release does. The engine is the one scripts/tools.ps1 pins,
-      # fetched from upstream and checked against its SHA-256: the round-trip's
-      # assertions follow the engine (6.7.3 renamed a per-user install's ARP
-      # entry), so it moves on purpose, never by surprise.
+      # Compiling the .iss on every PR catches a broken installer before a
+      # release does.
       - name: Install Inno Setup (pinned)
         shell: pwsh
         run: ./scripts/install-inno-setup.ps1
 
-      # scripts/build-installer.ps1 reads the version from the same
-      # project(Dish VERSION ...) line release.yml asserts the tag against,
-      # packs build-release\setup-image, and fails if dist/dish-setup.exe is
-      # not produced.
       - name: Compile installer (Inno Setup)
         shell: pwsh
         run: ./scripts/build-installer.ps1 -BuildDir build-release
 
       # Installs, repairs and uninstalls the compiled installer, all silent and
-      # all asserted against a real disk and a real HKCU — including the
-      # unins*.exe sibling the app's installed-vs-portable probe looks for.
+      # all asserted against a real disk and a real HKCU.
       - name: Installer silent round-trip (no UI)
         shell: pwsh
         run: ./scripts/test-installer-roundtrip.ps1 -Setup dist/dish-setup.exe
 
-      # The release's assets, made the way release.yml makes them: the zip
-      # through scripts/package-bundle.ps1, the components SBOM through
-      # scripts/write-sbom.ps1 and checked against the licenses manifest, and
-      # the installer the round trip just passed. Uploaded as windows-bundle,
-      # the name release.yml uses, for the hardening dry run below. latest.json
-      # needs a stable tag, so only release.yml writes it.
+      # The release's assets, made the way release.yml makes them, uploaded as
+      # windows-bundle for the hardening dry run below.
       - name: Package the release assets
         shell: pwsh
         run: |
@@ -243,10 +291,6 @@ jobs:
           if-no-files-found: error
 
       # After the round-trip, so a failed installer never reaches the artifact.
-      # Copied INTO artifact/ rather than listed as a second upload path: a
-      # second path would make upload-artifact preserve both directory names
-      # and push dish.exe down a level, silently changing the layout every
-      # existing consumer of this artifact unpacks.
       - name: Stage installer beside the portable bundle
         shell: pwsh
         run: Copy-Item dist/dish-setup.exe artifact/
@@ -258,15 +302,40 @@ jobs:
           path: artifact
           retention-days: 14
 
-  # The tag-time hardening on this pull request's own release assets (windows-bundle above):
-  # the shared _release_harden.yml in dry-run mode scans them with Grype, writes the SBOMs and
-  # SHA256SUMS, and signs every file with a throwaway key, so nothing leaves the runner. What it
-  # cannot exercise is keyless signing (no id-token on a pull request), the SARIF upload to code
-  # scanning and the SLSA generator, which run only on a tag.
+  # Required status check on main (branch protection expects this exact job
+  # name). Aggregates all three parallel lanes so none can fail silently.
+  ci:
+    name: Build, test, lint, format
+    needs: [debug-test, clang-tidy, release-package]
+    if: ${{ always() && !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify all CI lanes succeeded
+        shell: bash
+        env:
+          DEBUG_TEST: ${{ needs.debug-test.result }}
+          CLANG_TIDY: ${{ needs.clang-tidy.result }}
+          RELEASE_PACKAGE: ${{ needs.release-package.result }}
+        run: |
+          set -euo pipefail
+          echo "debug-test:      ${DEBUG_TEST}"
+          echo "clang-tidy:      ${CLANG_TIDY}"
+          echo "release-package: ${RELEASE_PACKAGE}"
+          for result in "${DEBUG_TEST}" "${CLANG_TIDY}" "${RELEASE_PACKAGE}"; do
+            if [ "$result" != "success" ]; then
+              echo "::error::One or more Windows CI lanes failed."
+              exit 1
+            fi
+          done
+
+  # The tag-time hardening on this pull request's own release assets
+  # (windows-bundle above): starts as soon as release-package finishes, in
+  # parallel with any remaining debug/tidy work.
   release-dry-run:
     name: Release hardening (dry run)
     if: ${{ github.event_name == 'pull_request' }}
-    needs: [ci]
+    needs: [release-package]
     permissions:
       contents: read
     uses: ./.github/workflows/_release_harden.yml

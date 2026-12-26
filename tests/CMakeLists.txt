@@ -409,7 +409,28 @@ if(DISH_LOCK_STATS)
             $<TARGET_FILE_DIR:Qt6::Gui>)
 endif()
 
-if(WIN32)
+# When DISH_TEST_SHARDS > 0 (used by CI on Windows), register DishTests as N
+# parallel Catch2 shards instead of one CTest entry per TEST_CASE. On Windows,
+# spawning 3,600+ separate processes for catch_discover_tests burns ~80s in
+# CreateProcess + DLL loading; sharding runs the exact same test set in N
+# processes while keeping full per-test Catch2 failure reporting. Local builds
+# default to 0 (catch_discover_tests) so `ctest -R <name>` keeps working.
+set(DISH_TEST_SHARDS 0 CACHE STRING
+    "When > 0, register DishTests as N Catch2 shards instead of per-test discovery")
+
+if(DISH_TEST_SHARDS GREATER 0)
+    math(EXPR _dish_last_shard "${DISH_TEST_SHARDS} - 1")
+    foreach(_dish_shard RANGE 0 ${_dish_last_shard})
+        set(_dish_test_name "DishTests.shard_${_dish_shard}_of_${DISH_TEST_SHARDS}")
+        add_test(NAME "${_dish_test_name}"
+            COMMAND DishTests --shard-count ${DISH_TEST_SHARDS} --shard-index ${_dish_shard})
+        if(WIN32)
+            set_tests_properties("${_dish_test_name}" PROPERTIES
+                ENVIRONMENT_MODIFICATION
+                    "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Network>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Gui>;PATH=path_list_prepend:${DISH_TEST_TLS_DIR}")
+        endif()
+    endforeach()
+elseif(WIN32)
     catch_discover_tests(DishTests
         DL_PATHS
             $<TARGET_FILE_DIR:Qt6::Core>

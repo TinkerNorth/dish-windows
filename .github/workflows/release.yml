@@ -136,6 +136,7 @@ jobs:
 
     env:
       VCPKG_DEFAULT_TRIPLET: x64-windows
+      VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}\vcpkg-bincache,readwrite
       WIN_SIGN_CERT_BASE64: ${{ secrets.WIN_SIGN_CERT_BASE64 }}
 
     steps:
@@ -149,38 +150,20 @@ jobs:
           persist-credentials: false
           ref: ${{ inputs.tag }}
 
-      # The MSVC environment and the pins (Qt, vcpkg baseline, cache key):
-      # scripts/ci-env.ps1, shared with windows-ci.yml.
-      - name: Toolchain environment and pins
-        shell: pwsh
-        run: ./scripts/ci-env.ps1
-
-      - name: Install Qt
-        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
-        with:
-          version: ${{ env.QT_VERSION }}
-          host: windows
-          target: desktop
-          arch: ${{ env.QT_ARCH }}
-          modules: "qtshadertools"
-          aqtsource: ${{ env.AQT_SOURCE }}
-          cache: true
-
-      - name: Set up vcpkg + install dependencies
-        uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11.6
-        with:
-          vcpkgGitCommitId: ${{ env.VCPKG_COMMITID }}
+      - name: Set up Windows toolchain, Qt and vcpkg
+        uses: ./.github/actions/setup-windows-env
 
       # The configure line lives in CMakePresets.json (preset release, tree
       # build-release), shared with windows-ci.yml, codeql.yml and the local
-      # scripts.
+      # scripts. Full LTO and QML AOT cachegen remain enabled for shipped
+      # releases; PCH speeds up the clean dish_core compile with identical code.
       - name: Configure (Release)
         shell: pwsh
         env:
           # Empty for anything but a release from this repo: secrets are not
           # exposed to forks, so a fork build carries no DSN and cannot upload.
           DISH_SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
-        run: cmake --preset release -DDISH_SENTRY_DSN="$env:DISH_SENTRY_DSN"
+        run: cmake --preset release -DDISH_SENTRY_DSN="$env:DISH_SENTRY_DSN" -DDISH_ENABLE_PCH=ON
 
       # 4 = the windows-2022 runner's vCPU count; Ninja's cores+2 default
       # only oversubscribes it.
