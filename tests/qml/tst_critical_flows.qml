@@ -325,6 +325,7 @@ Item {
             App.forceCloseScreenApp("mid:den-1", "steam");
             compare(App.forceCloseAppCalls, 1);
             compare(App.lastForceCloseAppId, "steam");
+            tryVerify(function () { return !win.visible && !win.anyConfirmOpen; });
 
             // 7. Leave stream stops viewing here (POST /api/screen video:none) without closing app.
             App.testOpenPlayWindow("steam", "Steam Big Picture", false);

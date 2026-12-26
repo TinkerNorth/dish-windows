@@ -849,6 +849,8 @@ class QmlFlowApp final : public QObject {
     Q_INVOKABLE void setMoonlightApp(const QString&, const QString&, const QString&) {}
     Q_INVOKABLE void quitMoonlightApp(const QString&) {}
     Q_INVOKABLE int moonlightResolvedAutoType(const QString&) const { return 1; }
+    Q_INVOKABLE QString moonlightRefusalMessage(const QString&) const { return {}; }
+    Q_INVOKABLE bool moonlightSessionIsProblem(const QString&) const { return false; }
     Q_INVOKABLE void setMotionEnabled(const QString&, bool) {}
     Q_INVOKABLE void setRumbleEnabled(const QString&, bool) {}
     Q_INVOKABLE void setLightbarEnabled(const QString&, bool) {}

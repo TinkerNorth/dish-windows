@@ -85,7 +85,7 @@ Face.ControlFace {
     MouseArea {
         id: cardMouse
         anchors.fill: parent
-        z: -1
+        z: 0
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onClicked: function (mouse) {
             if (mouse.button === Qt.RightButton) {
@@ -109,6 +109,7 @@ Face.ControlFace {
     }
 
     contentItem: ColumnLayout {
+        z: 1
         spacing: Tokens.s3
 
         // Header: PC name + kind/latency badge

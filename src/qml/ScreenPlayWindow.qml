@@ -127,6 +127,10 @@ ApplicationWindow {
         playWindow.priorVisibility = Window.Windowed;
         playWindow.cursorIdle = false;
         commandOverlay.dismiss();
+        if (closeAppConfirm.visible)
+            closeAppConfirm.close();
+        if (forceCloseConfirm.visible)
+            forceCloseConfirm.close();
         playWindow.showNormal();
         playWindow.raise();
         playWindow.requestActivate();

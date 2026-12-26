@@ -241,23 +241,25 @@ TEST_CASE("D-96 telemetry preference persists Off by default and reliable Close 
     REQUIRE(ScreenSessionCoordinatorTestAccess::ensureViewer(coord));
     const QString tag = ScreenSessionCoordinatorTestAccess::viewerTagHex(coord);
 
-    auto makePlayingSteam = [&](int epoch, const QString& audioOn) {
+    auto makePlayingSteam = [&](int epoch, int streamId, const QString& audioOn) {
         return QStringLiteral(
                    R"({"epoch":%1,"apps":[{"id":"desktop","kind":"desktop","name":"Desktop","running":true},)"
                    R"({"id":"steam","kind":"steamBigPicture","name":"Steam Big Picture","running":true}],)"
                    R"("app":{"id":"steam","state":"running"},)"
                    R"("video":{"on":"self"},"audio":{"on":"%2","route":"picture"},)"
-                   R"("stream":{"id":501,"port":9880,"salt":"00112233445566778899aabbccddeeff",)"
-                   R"("viewerTag":"%3","aead":"chacha20poly1305","captureStrategy":"virtual",)"
+                   R"("stream":{"id":%3,"port":9880,"salt":"00112233445566778899aabbccddeeff",)"
+                   R"("viewerTag":"%4","aead":"chacha20poly1305","captureStrategy":"virtual",)"
                    R"("reportEveryFrames":4,"maxFrameBytes":4194304,)"
                    R"("video":{"codec":"h264","width":1920,"height":1080,"fps":60},)"
                    R"("audio":{"codec":"opus","channels":2,"sampleRate":48000,"frameUs":5000}}})")
             .arg(epoch)
-            .arg(audioOn, tag)
+            .arg(audioOn)
+            .arg(streamId)
+            .arg(tag)
             .toUtf8();
     };
     rest->answerOnce("POST", QStringLiteral("/api/screen"),
-                     CannedAnswer{200, makePlayingSteam(2, QStringLiteral("self"))});
+                     CannedAnswer{200, makePlayingSteam(2, 501, QStringLiteral("self"))});
     coord.playApp(pcId, QStringLiteral("steam"));
     REQUIRE(spinUntil([&] { return coord.playWindowOpen() && rest->allAnswered(); }));
 
@@ -269,10 +271,10 @@ TEST_CASE("D-96 telemetry preference persists Off by default and reliable Close 
 
     // Mute sets mutedLocally; Unmute (setSoundWithScreen) clears it.
     rest->answerOnce("POST", QStringLiteral("/api/screen"),
-                     CannedAnswer{200, makePlayingSteam(3, QStringLiteral("none"))});
+                     CannedAnswer{200, makePlayingSteam(3, 501, QStringLiteral("none"))});
     coord.setSoundOff(pcId);
-    CHECK(coord.playWindowSnapshot().mutedLocally);
     REQUIRE(spinUntil([&] { return rest->allAnswered(); }));
+    CHECK(coord.playWindowSnapshot().mutedLocally);
 
     // Close app sends DELETE /api/screen/apps/steam (no ?force=true).
     rest->answerOnce(
@@ -315,7 +317,7 @@ TEST_CASE("D-96 telemetry preference persists Off by default and reliable Close 
 
     // Leave stream sends POST /api/screen {"video":"none"} and keeps app running on PC.
     rest->answerOnce("POST", QStringLiteral("/api/screen"),
-                     CannedAnswer{200, makePlayingSteam(6, QStringLiteral("self"))});
+                     CannedAnswer{200, makePlayingSteam(6, 502, QStringLiteral("self"))});
     coord.playApp(pcId, QStringLiteral("steam"));
     REQUIRE(spinUntil([&] { return coord.playWindowOpen() && rest->allAnswered(); }));
 
