@@ -462,13 +462,15 @@ if(Qt6QuickTest_FOUND)
             dish_warnings
             dish_strict)
     add_test(NAME DishQmlFlowTests
-        COMMAND DishQmlFlowTests -input "${CMAKE_CURRENT_SOURCE_DIR}/qml")
-    set_tests_properties(DishQmlFlowTests PROPERTIES
-        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=FluentWinUI3")
+        COMMAND DishQmlFlowTests -v1 -input "${CMAKE_CURRENT_SOURCE_DIR}/qml")
     if(WIN32)
         set_tests_properties(DishQmlFlowTests PROPERTIES
+            ENVIRONMENT "QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=FluentWinUI3;QT_ASSUME_STDERR_HAS_CONSOLE=1;QT_FORCE_STDERR_LOGGING=1"
             ENVIRONMENT_MODIFICATION
-                "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Network>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Gui>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Quick>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::QuickTest>")
+                "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Network>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Gui>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Qml>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Quick>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::QuickControls2>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::QuickTest>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Svg>")
+    else()
+        set_tests_properties(DishQmlFlowTests PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=FluentWinUI3")
     endif()
 endif()
 

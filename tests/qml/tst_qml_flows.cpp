@@ -6,6 +6,7 @@
 // PcCard click isolation, and D-96 ScreenPlayWindow / PlayCommandOverlay /
 // PlayStatusBanner / PlayTelemetryHud flows under QT_QPA_PLATFORM=offscreen.
 
+#include "UI/Theme.h"
 #include "core/screen/ScreenDecisions.h"
 #include "qml/ConnectionListModel.h"
 #include "qml/SlotListModel.h"
@@ -29,6 +30,7 @@
 #include <QtQuickTest/quicktest.h>
 #include <qqml.h>
 
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -968,10 +970,15 @@ class QmlFlowApp final : public QObject {
 class QuickFlowSetup final : public QObject {
     Q_OBJECT
   public:
-    explicit QuickFlowSetup(QObject* parent = nullptr) : QObject(parent) {}
+    explicit QuickFlowSetup(QObject* parent = nullptr) : QObject(parent) {
+        std::setvbuf(stdout, nullptr, _IONBF, 0);
+        std::setvbuf(stderr, nullptr, _IONBF, 0);
+    }
 
   public slots:
     void applicationAvailable() {
+        dish::ui::setContrastThemeActive(false);
+        dish::ui::setActiveAppearance(dish::ui::Appearance::Dark);
         QQuickStyle::setStyle(QStringLiteral("FluentWinUI3"));
 
         qmlRegisterUncreatableType<dish::qml::SlotListModel>("Dish.Chrome", 1, 0, "SlotListModel",

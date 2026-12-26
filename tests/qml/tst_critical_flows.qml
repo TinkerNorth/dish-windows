@@ -36,7 +36,7 @@ Item {
         seen.push(item);
         if (item.objectName === name)
             return item;
-        const containers = [item.children, item.data, item.contentData];
+        const containers = [item.children, item.data, item.contentData, item.contentChildren];
         for (let c = 0; c < containers.length; ++c) {
             const list = containers[c];
             if (!list)
@@ -47,10 +47,13 @@ Item {
                     return hit;
             }
         }
-        if (item.contentItem && item.contentItem !== item) {
-            const hit = findObject(item.contentItem, name, seen);
-            if (hit)
-                return hit;
+        const singles = [item.contentItem, item.currentItem, item.header, item.footer];
+        for (let s = 0; s < singles.length; ++s) {
+            if (singles[s] && singles[s] !== item) {
+                const hit = findObject(singles[s], name, seen);
+                if (hit)
+                    return hit;
+            }
         }
         return null;
     }

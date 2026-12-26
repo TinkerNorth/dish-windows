@@ -34,6 +34,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSettings>
+#include <QTemporaryDir>
 #include <QTemporaryFile>
 #include <QThread>
 
@@ -176,31 +177,31 @@ TEST_CASE("D-96 telemetry preference persists Off by default and reliable Close 
 
     // 1. UiPreferenceStore persists play_telemetry_hud_enabled (Off by default).
     {
-        QTemporaryFile prefFile;
-        REQUIRE(prefFile.open());
+        QTemporaryDir prefDir;
+        REQUIRE(prefDir.isValid());
+        const QString iniPath = prefDir.filePath(QStringLiteral("prefs.ini"));
         {
-            UiPreferenceStore prefs(
-                std::make_unique<QSettings>(prefFile.fileName(), QSettings::IniFormat));
+            UiPreferenceStore prefs(std::make_unique<QSettings>(iniPath, QSettings::IniFormat));
             CHECK_FALSE(prefs.playTelemetryHudEnabled());
             prefs.setPlayTelemetryHudEnabled(true);
             CHECK(prefs.playTelemetryHudEnabled());
         }
         {
-            UiPreferenceStore reloaded(
-                std::make_unique<QSettings>(prefFile.fileName(), QSettings::IniFormat));
+            UiPreferenceStore reloaded(std::make_unique<QSettings>(iniPath, QSettings::IniFormat));
             CHECK(reloaded.playTelemetryHudEnabled());
         }
     }
 
     // 2. ScreenSessionCoordinator D-96 Leave stream, Close app -> 8 s stillRunning -> Force close
     //    (?force=true), and Mute / Unmute sound action state.
-    QTemporaryFile tmp;
-    REQUIRE(tmp.open());
-    dish::net::ConnectionStore store(
-        std::make_unique<QSettings>(tmp.fileName(), QSettings::IniFormat));
+    QTemporaryDir storeDir;
+    REQUIRE(storeDir.isValid());
+    dish::net::ConnectionStore store(std::make_unique<QSettings>(
+        storeDir.filePath(QStringLiteral("store.ini")), QSettings::IniFormat));
     auto* rest = new FakeSatelliteRest;
     auto* http = new HTTPClient(rest, nullptr);
     FakeWifiEffects fx;
+    fx.allowLinks(true);
     WifiConnectionManager wifi(&store, http, fx.effects(), nullptr);
     ScreenSessionCoordinator coord(&wifi, &store);
 
@@ -208,9 +209,10 @@ TEST_CASE("D-96 telemetry preference persists Off by default and reliable Close 
     ScreenSessionCoordinatorTestAccess::setClock(coord, [&] { return fakeNowMs; });
 
     const DiscoveredServer pc = makeServer(QStringLiteral("pc-play-1"), QStringLiteral("Den PC"),
-                                           QStringLiteral("10.0.0.55"));
-    const QString pcId = pc.id();
+                                           QStringLiteral("127.0.0.1"));
+    const QString pcId = dish::net::WifiConnection::idFor(pc);
     store.setSharedKey(QString(64, QLatin1Char('b')), pcId);
+    store.screenGrants().put(pcId, dish::models::RememberedScreenGrant{pcId, true, {}});
 
     rest->answerOnce("PUT", QStringLiteral("/api/connections"),
                      CannedAnswer{200, R"({"connectionId":"conn_1","token":"01020304",)"
@@ -218,7 +220,8 @@ TEST_CASE("D-96 telemetry preference persists Off by default and reliable Close 
                                        R"("protocolVersion":6,)"
                                        R"("hostFeatures":{"screen":{"granted":true}}})"});
     rest->answerOnce("GET", QStringLiteral("/api/server/capabilities"),
-                     CannedAnswer{200, R"({"protocolVersion":6,"maxControllers":16,)"
+                     CannedAnswer{200, R"({"protocolVersion":6,"serverVersion":"3.0.0",)"
+                                       R"("maxControllers":16,)"
                                        R"("host":{"screen":{"supported":true,"available":true},)"
                                        R"("sound":{"supported":true,"available":true}}})"});
     rest->answerOnce("GET", QStringLiteral("/api/screen"),
@@ -228,7 +231,7 @@ TEST_CASE("D-96 telemetry preference persists Off by default and reliable Close 
                                        R"("name":"Steam Big Picture","running":false}],)"
                                        R"("video":{"on":"none"},)"
                                        R"("audio":{"on":"none","route":"picture"}})"});
-    wifi.connectTo(pc);
+    wifi.connectTo(pc, dish::net::ConnectIntent::UserInitiated);
     REQUIRE(spinUntil([&] {
         const auto* c = wifi.get(pcId);
         return c != nullptr && c->state() == SessionState::Live && c->screenGranted() &&
@@ -238,19 +241,23 @@ TEST_CASE("D-96 telemetry preference persists Off by default and reliable Close 
     REQUIRE(ScreenSessionCoordinatorTestAccess::ensureViewer(coord));
     const QString tag = ScreenSessionCoordinatorTestAccess::viewerTagHex(coord);
 
-    const QByteArray playingSteam =
-        QStringLiteral(
-            R"({"epoch":2,"apps":[{"id":"desktop","kind":"desktop","name":"Desktop","running":true},)"
-            R"({"id":"steam","kind":"steamBigPicture","name":"Steam Big Picture","running":true}],)"
-            R"("app":{"id":"steam","state":"running"},)"
-            R"("video":{"on":"self"},"audio":{"on":"self","route":"picture"},)"
-            R"("stream":{"id":501,"port":9880,"salt":"00112233445566778899aabbccddeeff",)"
-            R"("viewerTag":"%1","aead":"chacha20poly1305","captureStrategy":"virtual",)"
-            R"("video":{"codec":"hevc","width":1920,"height":1080,"fps":60},)"
-            R"("audio":{"codec":"opus","channels":2,"sampleRate":48000,"frameUs":5000}}})")
-            .arg(tag)
+    auto makePlayingSteam = [&](int epoch, const QString& audioOn) {
+        return QStringLiteral(
+                   R"({"epoch":%1,"apps":[{"id":"desktop","kind":"desktop","name":"Desktop","running":true},)"
+                   R"({"id":"steam","kind":"steamBigPicture","name":"Steam Big Picture","running":true}],)"
+                   R"("app":{"id":"steam","state":"running"},)"
+                   R"("video":{"on":"self"},"audio":{"on":"%2","route":"picture"},)"
+                   R"("stream":{"id":501,"port":9880,"salt":"00112233445566778899aabbccddeeff",)"
+                   R"("viewerTag":"%3","aead":"chacha20poly1305","captureStrategy":"virtual",)"
+                   R"("reportEveryFrames":4,"maxFrameBytes":4194304,)"
+                   R"("video":{"codec":"hevc","width":1920,"height":1080,"fps":60},)"
+                   R"("audio":{"codec":"opus","channels":2,"sampleRate":48000,"frameUs":5000}}})")
+            .arg(epoch)
+            .arg(audioOn, tag)
             .toUtf8();
-    rest->answerOnce("POST", QStringLiteral("/api/screen"), CannedAnswer{200, playingSteam});
+    };
+    rest->answerOnce("POST", QStringLiteral("/api/screen"),
+                     CannedAnswer{200, makePlayingSteam(2, QStringLiteral("self"))});
     coord.playApp(pcId, QStringLiteral("steam"));
     REQUIRE(spinUntil([&] { return coord.playWindowOpen() && rest->allAnswered(); }));
 
@@ -262,7 +269,7 @@ TEST_CASE("D-96 telemetry preference persists Off by default and reliable Close 
 
     // Mute sets mutedLocally; Unmute (setSoundWithScreen) clears it.
     rest->answerOnce("POST", QStringLiteral("/api/screen"),
-                     CannedAnswer{200, playingSteam}); // keep picture open
+                     CannedAnswer{200, makePlayingSteam(3, QStringLiteral("none"))});
     coord.setSoundOff(pcId);
     CHECK(coord.playWindowSnapshot().mutedLocally);
     REQUIRE(spinUntil([&] { return rest->allAnswered(); }));
@@ -270,10 +277,10 @@ TEST_CASE("D-96 telemetry preference persists Off by default and reliable Close 
     // Close app sends DELETE /api/screen/apps/steam (no ?force=true).
     rest->answerOnce(
         "DELETE", QStringLiteral("/api/screen/apps/steam"),
-        CannedAnswer{200, R"({"epoch":3,"apps":[{"id":"steam","kind":"steamBigPicture",)"
+        CannedAnswer{200, R"({"epoch":4,"apps":[{"id":"steam","kind":"steamBigPicture",)"
                           R"("name":"Steam Big Picture","running":true,"closing":true}],)"
                           R"("app":{"id":"steam","state":"running"},)"
-                          R"("video":{"on":"self"},"audio":{"on":"self","route":"picture"}})"});
+                          R"("video":{"on":"self"},"audio":{"on":"none","route":"picture"}})"});
     coord.closeApp(pcId, QStringLiteral("steam"));
     REQUIRE(spinUntil([&] { return rest->allAnswered(); }));
     CHECK(rest->requests().back().query.isEmpty());
@@ -295,7 +302,7 @@ TEST_CASE("D-96 telemetry preference persists Off by default and reliable Close 
     // Force close sends DELETE /api/screen/apps/steam?force=true!
     rest->answerOnce(
         "DELETE", QStringLiteral("/api/screen/apps/steam"),
-        CannedAnswer{200, R"({"epoch":4,"apps":[{"id":"desktop","kind":"desktop",)"
+        CannedAnswer{200, R"({"epoch":5,"apps":[{"id":"desktop","kind":"desktop",)"
                           R"("name":"Desktop","running":true},)"
                           R"({"id":"steam","kind":"steamBigPicture",)"
                           R"("name":"Steam Big Picture","running":false}],)"
@@ -307,13 +314,14 @@ TEST_CASE("D-96 telemetry preference persists Off by default and reliable Close 
     CHECK_FALSE(coord.playWindowSnapshot().appStillRunning);
 
     // Leave stream sends POST /api/screen {"video":"none"} and keeps app running on PC.
-    rest->answerOnce("POST", QStringLiteral("/api/screen"), CannedAnswer{200, playingSteam});
+    rest->answerOnce("POST", QStringLiteral("/api/screen"),
+                     CannedAnswer{200, makePlayingSteam(6, QStringLiteral("self"))});
     coord.playApp(pcId, QStringLiteral("steam"));
     REQUIRE(spinUntil([&] { return coord.playWindowOpen() && rest->allAnswered(); }));
 
     rest->answerOnce(
         "POST", QStringLiteral("/api/screen"),
-        CannedAnswer{200, R"({"epoch":5,"apps":[{"id":"steam","kind":"steamBigPicture",)"
+        CannedAnswer{200, R"({"epoch":7,"apps":[{"id":"steam","kind":"steamBigPicture",)"
                           R"("name":"Steam Big Picture","running":true}],)"
                           R"("app":{"id":"steam","state":"running"},)"
                           R"("video":{"on":"none"},"audio":{"on":"none","route":"picture"}})"});
