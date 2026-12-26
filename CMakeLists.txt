@@ -821,6 +821,9 @@ target_link_libraries(dish_core
         dish_strict)
 
 if(DISH_ENABLE_PCH)
+    # Standard C++ headers only: never include Qt headers in dish_core's PCH
+    # because Qt defines `slots`/`signals`/`emit` macros by default, which
+    # breaks pure-C++ files under src/core/ (e.g. PadModel.cpp's `slots` var).
     target_precompile_headers(dish_core PRIVATE
         <algorithm>
         <array>
@@ -837,18 +840,7 @@ if(DISH_ENABLE_PCH)
         <string>
         <string_view>
         <utility>
-        <vector>
-        <QByteArray>
-        <QJsonArray>
-        <QJsonDocument>
-        <QJsonObject>
-        <QList>
-        <QLoggingCategory>
-        <QObject>
-        <QSettings>
-        <QString>
-        <QStringList>
-        <QVariant>)
+        <vector>)
 endif()
 
 # AppViewModel and the two role models live here, but their QML identities are
