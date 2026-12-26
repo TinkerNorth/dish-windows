@@ -106,6 +106,7 @@ ApplicationWindow {
             playWindow.normalHeight = rect.height;
         }
         playWindow.priorVisibility = Window.Windowed;
+        ChromeBridge.preparePlayWindowFormat(playWindow, Boolean(playWindow.stateMap.hdrActive));
         playWindow.showNormal();
         playWindow.raise();
         playWindow.requestActivate();

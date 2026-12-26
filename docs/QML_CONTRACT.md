@@ -219,7 +219,7 @@ Republished at the inspector's 33 ms poll while an inspection is armed (see
 | Property | Type | NOTIFY | Meaning |
 |---|---|---|---|
 | `playWindowOpen` | `bool` | `screenStateChanged` | True while picture is directed to this PC (`video == "self"` or starting/closing on this PC), driving `Main.qml`'s lazy `ScreenPlayWindow` loader. |
-| `playWindowState` | `map` | `screenStateChanged` | Snapshot for `ScreenPlayWindow` and `PlayPill`: `{ open, pcId, pcLabel, appId, appKind, appName, appStarting, hasFirstFrame, viewerStalled, cannotCapture, closingApp, stillRunningTransient, soundFailedTransient, soundOffTransient, hostSoundSupported, pillSoundAction, pictureFigures, showCloseApp }`. |
+| `playWindowState` | `map` | `screenStateChanged` | Snapshot for `ScreenPlayWindow` and `PlayPill`: `{ open, pcId, pcLabel, appId, appKind, appName, appStarting, hasFirstFrame, viewerStalled, cannotCapture, closingApp, stillRunningTransient, soundFailedTransient, soundOffTransient, hostSoundSupported, pillSoundAction, pictureFigures, showCloseApp, hdrActive }`. |
 | `hasActiveScreenOrSound` | `bool` | `screenStateChanged` | True while this PC holds a live picture window or standalone PC sound, so K-7's quit guard and tray presentation know that quitting stops active screen or sound. |
 
 ## `App` signals
@@ -625,7 +625,7 @@ the backend can already report a failure from a driver probe or slot apply.
 | Method | Args | Effect |
 |---|---|---|
 | `playCards()` | `→ list` | Ordered Home `Play` cards (in Connections order) for every PC that currently grants screen or has ever granted screen (`A1–A34`, including desktop `A34` `showingHere`). Each entry holds `id`, `label`, `ip`, `udpPort`, `status`, `tone`, `mark`, `castTargetName`, `fix`, `tilesEnabled`, `videoOn`, `currentAppId`, `pictureSelectedApp`, `showSoundHere`, `soundHereOn`, `soundHereEnabled`, `soundNotSupported`, `soundOff`, `showStop`, `stopEnabled`, `apps` (`{ id, name, kind, running, selected, starting, closing, enabled }`), and `contextMenuItems`. Re-pull on `screenStateChanged`. |
-| `pcScreenDetail(pcId)` | `string → map` | PC Detail's `Screen and sound` section model (`visible`, `sectionState`, `cardStatus`, `cardTone`, `cardMark`, `showStatusUnderAllowed`, `showFullControls`, `showRememberedApps`, `showPendingStart`, `apps`, `picture`, `videoOn`, `showingHere`, `castTargetId`, `castTargetName`, `castSentBy`, `castTargets`, `castSearching`, `audioRoute`, `audioOn`, `hostSoundSupported`, `pictureFigures`). Re-pull on `screenStateChanged`. |
+| `pcScreenDetail(pcId)` | `string → map` | PC Detail's `Screen and sound` section model (`visible`, `sectionState`, `cardStatus`, `cardTone`, `cardMark`, `showStatusUnderAllowed`, `showFullControls`, `showRememberedApps`, `showPendingStart`, `apps`, `picture`, `videoOn`, `showingHere`, `castTargetId`, `castTargetName`, `castSentBy`, `castTargets`, `castSearching`, `audioRoute`, `audioOn`, `hostSoundSupported`, `pictureFigures`, `hostPipelineVisible`, `hostPipelineDisplay`, `hostPipelineHdr`, `hostPipelineSound`, `hostPipelineSoftwareEncoder`). Re-pull on `screenStateChanged` and `stateChanged`. |
 | `playScreenApp(pcId, appId)` | `string, string` | Launches or switches to `appId` on `pcId`. Buffers while `Not connected` or `Connecting…`; auto-binds connected unbound physical controllers and posts the one-shot `Undo` toast only when the Play card stays in view (picture is not opening on this PC). |
 | `showScreenHere(pcId)` | `string` | Directs `pcId`'s screen to this PC (`video: "self"`), opening or raising `ScreenPlayWindow`. |
 | `showScreenOnCast(pcId, targetId)` | `string, string` | Directs `pcId`'s screen to discovered Cast target `targetId`. |
@@ -645,13 +645,14 @@ the backend can already report a failure from a driver probe or slot apply.
 
 ### `ChromeBridge` screen helpers
 
-`ChromeBridge` exposes one additional property and three methods for the D-94
+`ChromeBridge` exposes one additional property and four methods for the D-94/D-95
 Play window:
 
 | Member | Kind | Meaning |
 |---|---|---|
 | `screenReaderActive` | `bool` (`NOTIFY screenReaderActiveChanged`) | Mirrors Windows `SPI_GETSCREENREADER`; keeps `PlayPill` persistently visible when a screen reader is active. |
 | `refreshScreenReaderState()` | `Q_INVOKABLE` | Re-queries `SPI_GETSCREENREADER` when the Play window opens or regains focus. |
+| `preparePlayWindowFormat(window, hdr10)` | `Q_INVOKABLE` | Requests a 10-bit `QColorSpace::Bt2100Pq` surface format before `ScreenPlayWindow` creates its native handle when HDR10 is active and the Windows display reports HDR enabled. |
 | `applyPlayWindowChrome(window)` | `Q_INVOKABLE` | Applies dark DWM title-bar chrome (`DWMWA_USE_IMMERSIVE_DARK_MODE`) and rounded corners to `ScreenPlayWindow`. |
 | `attachScreenVideoItem(item)` | `Q_INVOKABLE` | Binds the `ScreenVideoItem` inside `ScreenPlaySurface.qml` to `ScreenSessionCoordinator`'s active `ScreenViewer` frame sink. |
 

@@ -321,4 +321,55 @@ constexpr bool shouldShowAutoBindToast(bool pictureOpensHere,
 
 std::string formatPictureFigures(int width, int height, int fps, std::uint64_t latencyUs);
 
+// ── D-95 Host pipeline read-only summary (Connection Detail › Screen and sound) ─
+
+enum class PipelineDisplayKind : std::uint8_t { Unknown, VirtualDisplay, PhysicalMonitor };
+enum class PipelineDynamicRange : std::uint8_t { Unknown, Sdr, Hdr10 };
+enum class PipelineSoundKind : std::uint8_t { Unknown, VirtualSound, SharedSpeakers };
+
+struct HostPipelineInput {
+    // Live stream overrides from GET /api/screen (take precedence when set).
+    std::string streamDisplayMode;
+    std::string streamStrategyActive;
+    std::string streamHdr;
+    std::string streamSoundStrategy;
+    std::optional<bool> streamSoftwareEncoder;
+
+    // Host capabilities from GET /api/server/capabilities (host.screen / host.sound).
+    std::string capsDisplayStrategyActive;
+    std::string capsDisplayStrategyConfigured;
+    std::string capsHdrMode;
+    bool capsHdr10Supported = false;
+    std::optional<bool> capsHdrActive;
+    std::string capsSoundStrategyActive;
+    std::string capsSoundStrategyConfigured;
+    bool capsHostSoundSupported = true;
+    bool capsSoftwareEncoder = false;
+    bool hasHostMetadata = false;
+};
+
+struct HostPipelineDecision {
+    bool visible = false;
+    PipelineDisplayKind displayKind = PipelineDisplayKind::Unknown;
+    PipelineDynamicRange dynamicRange = PipelineDynamicRange::Unknown;
+    PipelineSoundKind soundKind = PipelineSoundKind::Unknown;
+    bool softwareEncoder = false;
+
+    bool operator==(const HostPipelineDecision&) const = default;
+};
+
+struct HostPipelineLabels {
+    std::string_view virtualDisplay = "Virtual display";
+    std::string_view physicalMonitor = "Physical monitor";
+    std::string_view hdr10 = "HDR10";
+    std::string_view sdr = "SDR";
+    std::string_view virtualSound = "Virtual sound";
+    std::string_view sharedSpeakers = "Shared speakers";
+};
+
+HostPipelineDecision deriveHostPipeline(const HostPipelineInput& input) noexcept;
+
+std::string formatHostPipelineSummary(const HostPipelineDecision& decision,
+                                      const HostPipelineLabels& labels = {});
+
 } // namespace dish::screen

@@ -2,9 +2,9 @@
 // Copyright (C) 2026 Dish contributors.
 //
 // Zero-copy D3D11 / QRhi Qt Quick video renderer for Protocol 6 screen
-// streaming. Renders decoded NV12/P010 frames through a BT.709 limited-range
-// QSGMaterialShader (precompiled via qsb) with aspect-fit letterboxing onto
-// DishTokens::pictureGround (#000000).
+// streaming. Renders decoded NV12/P010 frames through a BT.709 SDR / BT.2020
+// PQ HDR10 / PQ-to-SDR tone-mapped QSGMaterialShader (precompiled via qsb) with
+// aspect-fit letterboxing onto DishTokens::pictureGround (#000000).
 //
 // Zero-copy VRAM path: opens shared DXGI NT-handle + IDXGIKeyedMutex NV12/P010
 // textures directly on Qt's D3D11 RHI device and wraps Y (R8/R16) + UV
@@ -23,6 +23,7 @@
 #include <QString>
 #include <QtQml/qqmlregistration.h>
 
+#include <atomic>
 #include <cstdint>
 
 namespace dish::qml {
@@ -35,6 +36,7 @@ class ScreenVideoItem : public QQuickItem {
     Q_PROPERTY(int videoWidth READ videoWidth NOTIFY frameMetadataChanged)
     Q_PROPERTY(int videoHeight READ videoHeight NOTIFY frameMetadataChanged)
     Q_PROPERTY(bool zeroCopyActive READ zeroCopyActive NOTIFY frameMetadataChanged)
+    Q_PROPERTY(bool hdr10Active READ hdr10Active NOTIFY frameMetadataChanged)
 
   public:
     explicit ScreenVideoItem(QQuickItem* parent = nullptr);
@@ -49,6 +51,7 @@ class ScreenVideoItem : public QQuickItem {
     int videoWidth() const noexcept { return videoWidth_; }
     int videoHeight() const noexcept { return videoHeight_; }
     bool zeroCopyActive() const noexcept { return zeroCopyActive_; }
+    bool hdr10Active() const noexcept { return hdr10Active_; }
 
     // Pure aspect-fit letterboxing geometry helper (centered within `bounds`).
     static QRectF computeAspectFitRect(const QSizeF& bounds, int videoWidth, int videoHeight);
@@ -62,15 +65,17 @@ class ScreenVideoItem : public QQuickItem {
 
   private:
     void requestFrameRepaint();
-    void updateMetadata(bool hasFrame, int width, int height, bool zeroCopy);
+    void updateMetadata(bool hasFrame, int width, int height, bool zeroCopy, bool hdr10);
 
     source::screen::ScreenVideoSink* sink_ = nullptr;
     bool hasFrame_ = false;
     int videoWidth_ = 0;
     int videoHeight_ = 0;
     bool zeroCopyActive_ = false;
+    bool hdr10Active_ = false;
     bool sinkChanged_ = false;
     std::uint64_t lastSerial_ = 0U;
+    std::atomic<bool> repaintPending_{false};
 };
 
 } // namespace dish::qml

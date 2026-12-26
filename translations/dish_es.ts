@@ -5141,6 +5141,38 @@
         <source>The picture stops on every device when it has closed.</source>
         <translation>La imagen se detiene en todos los dispositivos cuando se cierra.</translation>
     </message>
+    <message>
+        <source>Virtual display</source>
+        <translation>Pantalla virtual</translation>
+    </message>
+    <message>
+        <source>Physical monitor</source>
+        <translation>Monitor físico</translation>
+    </message>
+    <message>
+        <source>HDR10</source>
+        <translation>HDR10</translation>
+    </message>
+    <message>
+        <source>SDR</source>
+        <translation>SDR</translation>
+    </message>
+    <message>
+        <source>Virtual sound</source>
+        <translation>Sonido virtual</translation>
+    </message>
+    <message>
+        <source>Shared speakers</source>
+        <translation>Altavoces compartidos</translation>
+    </message>
+    <message>
+        <source>Host pipeline</source>
+        <translation>Canalización del PC</translation>
+    </message>
+    <message>
+        <source>Using software encoding on the PC.</source>
+        <translation>Se usa codificación por software en el PC.</translation>
+    </message>
 </context>
 <context>
     <name>PlayCard</name>

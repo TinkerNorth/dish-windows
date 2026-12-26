@@ -1,17 +1,21 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// Shared decoded-video surface envelope and thread-safe latest-frame mailbox
-// connecting ScreenVideoDecoder (in dish_core, Qt Quick-free) to
+// Shared decoded-video surface envelope and lock-free triple-buffered latest-
+// frame mailbox connecting ScreenVideoDecoder (in dish_core, Qt Quick-free) to
 // ScreenVideoItem (in the Dish executable, Qt Quick / QRhi / D3D11).
+// Zero mutexes and zero heap allocations on publish() / takePending().
 
 #pragma once
 
+#include "core/thread/GraceEpoch.h"
+
+#include <array>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
-#include <mutex>
 #include <utility>
 #include <vector>
 
@@ -56,6 +60,7 @@ struct SharedVideoSurface {
     std::uint32_t width = 0U;
     std::uint32_t height = 0U;
     bool isP010 = false;
+    bool isHdr10 = false;
 
     void* sharedNtHandle() const noexcept {
         return sharedHandle != nullptr ? sharedHandle->handle : nullptr;
@@ -73,6 +78,7 @@ struct CpuVideoFrame {
     std::uint32_t yStride = 0U;
     std::uint32_t uvStride = 0U;
     bool isP010 = false;
+    bool isHdr10 = false;
     std::vector<std::uint8_t> yPlane;
     std::vector<std::uint8_t> uvPlane;
 };
@@ -89,31 +95,45 @@ struct PresentedVideoFrame {
     std::uint64_t presentedUs = 0U;
     SharedVideoSurface gpu{};
     std::shared_ptr<const CpuVideoFrame> cpu;
+
+    bool isHdr10() const noexcept {
+        if (kind == Kind::SharedD3D11) { return gpu.isHdr10; }
+        if (kind == Kind::CpuNv12 && cpu != nullptr) { return cpu->isHdr10; }
+        return false;
+    }
 };
 
-// Latest-frame mailbox: the decoder overwrites any unrendered frame so latency
-// never queues up, and the renderer atomically grabs the newest frame during
-// QQuickItem::updatePaintNode.
+// Lock-free triple-buffered latest-frame mailbox: the single producer
+// (MediaDecode while streaming, or GUI after decoder teardown) overwrites any
+// unrendered slot outside of any lock, and the single consumer (Qt render
+// thread in updatePaintNode) atomically claims the newest slot with a single
+// exchange. Callback registration uses GraceEpoch<1> so notifyFrameReady() is
+// completely lock-free and zero-allocation.
 class ScreenVideoSink {
   public:
     using FrameReadyCallback = std::function<void()>;
 
     ScreenVideoSink() = default;
-    ~ScreenVideoSink() = default;
+    ~ScreenVideoSink() { setFrameReadyCallback({}); }
+
     ScreenVideoSink(const ScreenVideoSink&) = delete;
     ScreenVideoSink& operator=(const ScreenVideoSink&) = delete;
 
     void setFrameReadyCallback(FrameReadyCallback callback) {
-        const std::lock_guard<std::mutex> lock(callbackMtx_);
-        onFrameReady_ = std::move(callback);
+        const CallbackNode* const next = callback ? new CallbackNode{std::move(callback)} : nullptr;
+        const CallbackNode* const prev = callback_.exchange(next, std::memory_order_acq_rel);
+        if (prev != nullptr) {
+            callbackEpoch_.waitQuiescent();
+            delete prev;
+        }
     }
 
     // Publishes the newest decoded frame. Returns true if an earlier unshown
-    // frame was replaced.
-    bool publish(PresentedVideoFrame frame) {
-        bool replaced = false;
+    // frame was replaced. Lock-free and zero-allocation.
+    bool publish(PresentedVideoFrame frame) noexcept {
         const std::uint64_t stampUs = frame.presentedUs;
         const bool hasPic = frame.kind != PresentedVideoFrame::Kind::Empty;
+        const bool hdr = frame.isHdr10();
         std::uint32_t w = 0U;
         std::uint32_t h = 0U;
         if (frame.kind == PresentedVideoFrame::Kind::SharedD3D11) {
@@ -123,47 +143,56 @@ class ScreenVideoSink {
             w = frame.cpu->width;
             h = frame.cpu->height;
         }
-        {
-            const std::lock_guard<std::mutex> lock(frameMtx_);
-            replaced = pending_;
-            latest_ = std::move(frame);
-            pending_ = true;
-            ++serial_;
-        }
+
+        Slot& target = slots_[writeIdx_];
+        target.frame = std::move(frame);
+        target.serial = ++writeSerial_;
+
+        const std::uint32_t packed = (static_cast<std::uint32_t>(writeIdx_) << 1U) | 1U;
+        const std::uint32_t prev = mailbox_.exchange(packed, std::memory_order_acq_rel);
+        writeIdx_ = static_cast<std::size_t>((prev >> 1U) & 3U);
+        const bool replaced = (prev & 1U) != 0U;
+
         if (hasPic) {
             hasFrame_.store(true, std::memory_order_release);
             lastFrameUs_.store(stampUs, std::memory_order_release);
             width_.store(w, std::memory_order_release);
             height_.store(h, std::memory_order_release);
+            hdr10_.store(hdr, std::memory_order_release);
         }
         notifyFrameReady();
         return replaced;
     }
 
     // Takes the newest unpublished frame if one is waiting. Returns true when a
-    // new frame was written into `out`.
-    bool takePending(PresentedVideoFrame& out, std::uint64_t& serialOut) {
-        const std::lock_guard<std::mutex> lock(frameMtx_);
-        if (!pending_) { return false; }
-        out = std::move(latest_);
-        pending_ = false;
-        serialOut = serial_;
+    // new frame was written into `out`. Lock-free and zero-allocation.
+    bool takePending(PresentedVideoFrame& out, std::uint64_t& serialOut) noexcept {
+        if ((mailbox_.load(std::memory_order_acquire) & 1U) == 0U) { return false; }
+        const std::uint32_t packed = static_cast<std::uint32_t>(readIdx_) << 1U;
+        const std::uint32_t prev = mailbox_.exchange(packed, std::memory_order_acq_rel);
+        readIdx_ = static_cast<std::size_t>((prev >> 1U) & 3U);
+        Slot& taken = slots_[readIdx_];
+        out = std::move(taken.frame);
+        serialOut = taken.serial;
         return true;
     }
 
     // Clears the displayed picture (e.g. when the stream stops or the surface
     // detaches) and wakes the renderer to repaint solid pictureGround.
-    void clear() {
-        {
-            const std::lock_guard<std::mutex> lock(frameMtx_);
-            latest_ = PresentedVideoFrame{};
-            pending_ = true;
-            ++serial_;
-        }
+    void clear() noexcept {
+        Slot& target = slots_[writeIdx_];
+        target.frame = PresentedVideoFrame{};
+        target.serial = ++writeSerial_;
+
+        const std::uint32_t packed = (static_cast<std::uint32_t>(writeIdx_) << 1U) | 1U;
+        const std::uint32_t prev = mailbox_.exchange(packed, std::memory_order_acq_rel);
+        writeIdx_ = static_cast<std::size_t>((prev >> 1U) & 3U);
+
         hasFrame_.store(false, std::memory_order_release);
         lastFrameUs_.store(0U, std::memory_order_release);
         width_.store(0U, std::memory_order_release);
         height_.store(0U, std::memory_order_release);
+        hdr10_.store(false, std::memory_order_release);
         notifyFrameReady();
     }
 
@@ -173,6 +202,7 @@ class ScreenVideoSink {
     }
     std::uint32_t videoWidth() const noexcept { return width_.load(std::memory_order_acquire); }
     std::uint32_t videoHeight() const noexcept { return height_.load(std::memory_order_acquire); }
+    bool isHdr10() const noexcept { return hdr10_.load(std::memory_order_acquire); }
 
     // Feedback from the Qt Quick renderer to ScreenVideoDecoder: flipped to
     // false when Qt RHI is not Direct3D11 or OpenSharedResource1 fails (e.g.
@@ -185,27 +215,42 @@ class ScreenVideoSink {
     }
 
   private:
-    void notifyFrameReady() {
-        FrameReadyCallback cb;
-        {
-            const std::lock_guard<std::mutex> lock(callbackMtx_);
-            cb = onFrameReady_;
+    struct Slot {
+        PresentedVideoFrame frame{};
+        std::uint64_t serial = 0U;
+    };
+
+    struct CallbackNode {
+        FrameReadyCallback fn;
+    };
+
+    void notifyFrameReady() noexcept {
+        const dish::thread::GraceGuard<dish::thread::GraceEpoch<1>> guard(callbackEpoch_, 0U);
+        const CallbackNode* const node = callback_.load(std::memory_order_acquire);
+        if (node != nullptr && node->fn) {
+            try {
+                node->fn();
+            } catch (...) {
+                // Notification callbacks must never throw across MediaDecode.
+            }
         }
-        if (cb) { cb(); }
     }
 
-    std::mutex frameMtx_;
-    PresentedVideoFrame latest_{};
-    bool pending_ = false;
-    std::uint64_t serial_ = 0U;
+    std::array<Slot, 3> slots_{};
+    std::size_t writeIdx_ = 0U;
+    std::size_t readIdx_ = 1U;
+    // Initial state: mailbox owns slot 2, hasNew = 0.
+    std::atomic<std::uint32_t> mailbox_{2U << 1U};
+    std::uint64_t writeSerial_ = 0U;
 
-    std::mutex callbackMtx_;
-    FrameReadyCallback onFrameReady_;
+    dish::thread::GraceEpoch<1> callbackEpoch_;
+    std::atomic<const CallbackNode*> callback_{nullptr};
 
     std::atomic<bool> hasFrame_{false};
     std::atomic<std::uint64_t> lastFrameUs_{0U};
     std::atomic<std::uint32_t> width_{0U};
     std::atomic<std::uint32_t> height_{0U};
+    std::atomic<bool> hdr10_{false};
     std::atomic<bool> sharedD3D11Allowed_{true};
 };
 
