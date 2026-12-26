@@ -759,7 +759,28 @@ TEST_CASE("lock law 9: SpeakerPlayoutEngine takes zero TrackedMutexes on Playout
           "voice",
           "[lockstats][laws][audio]") {
     const dt::ScopedThreadRole gui(dt::ThreadRole::Gui);
-    dish::test::FakeAudioGateway gateway;
+    class CountingAudioGateway final : public dish::source::audio::AudioDeviceGateway {
+      public:
+        std::atomic<std::uint64_t> queuedCalls{0U};
+        std::vector<std::string> captureDeviceNames() override { return {}; }
+        std::vector<std::string> playbackDeviceNames() override { return {"Controller Speaker"}; }
+        int playbackDeviceChannels(const std::string&) override { return 2; }
+        int openCapture(const std::string&,
+                        std::function<void(const std::int16_t*, std::size_t)>) override {
+            return dish::source::audio::kNoAudioDevice;
+        }
+        void closeCapture(int) override {}
+        int openPlayback(const std::string&, int) override { return 1; }
+        bool queuePlayback(int, const std::int16_t*, std::size_t) override {
+            queuedCalls.fetch_add(1U, std::memory_order_relaxed);
+            return true;
+        }
+        std::size_t queuedPlaybackBytes(int) override { return 0U; }
+        void resumePlayback(int) override {}
+        void closePlayback(int) override {}
+    };
+
+    CountingAudioGateway gateway;
     dish::source::audio::SpeakerPlayoutEngine engine(
         &gateway,
         [] { return dish::audio::OpusStreamDecoder::create(dish::audio::Stream::Speaker); },
@@ -767,11 +788,11 @@ TEST_CASE("lock law 9: SpeakerPlayoutEngine takes zero TrackedMutexes on Playout
 
     dish::source::audio::SpeakerVoiceTarget target;
     target.connectionId = "conn-1";
-    target.ctrlIdx = 0;
+    target.controllerIndex = 0;
     target.slotId = "slot-1";
     target.playbackDeviceName = "Controller Speaker";
     target.lane = dish::source::audio::PlayoutLane::Speaker;
-    target.channels = 2;
+    target.deviceChannels = 2;
     engine.reconcile({target});
 
     auto opusEnc = dish::audio::OpusStreamEncoder::create(dish::audio::Stream::Speaker);
@@ -789,12 +810,11 @@ TEST_CASE("lock law 9: SpeakerPlayoutEngine takes zero TrackedMutexes on Playout
     }
 
     const auto deadline = hp::Clock::now() + 2s;
-    auto* play = gateway.playbackFor("Controller Speaker");
-    REQUIRE(play != nullptr);
-    while (hp::Clock::now() < deadline && play->queued.size() < 20U) {
+    while (hp::Clock::now() < deadline &&
+           gateway.queuedCalls.load(std::memory_order_relaxed) < 20U) {
         std::this_thread::sleep_for(5ms);
     }
-    CHECK(play->queued.size() >= 20U);
+    CHECK(gateway.queuedCalls.load(std::memory_order_relaxed) >= 20U);
 
     const lockstats::Snapshot snap = lockstats::snapshot();
     REQUIRE(snap.overflows == 0U);
@@ -913,9 +933,9 @@ TEST_CASE("lock law 12: SoundDecoder, PlaybackBuffer, and AudioRenderFeeder take
         std::array<std::uint8_t, 480U * 2U * sizeof(float)> renderOut{};
         for (std::uint32_t seq = 1U; seq <= 40U; ++seq) {
             dish::screen::SoundPacket pkt{};
-            pkt.sequence = seq;
+            pkt.seq = seq;
             pkt.sendTimeUs = seq * 5'000U;
-            pkt.length = 0U; // exercises PLC decode path cleanly without encoder dependency
+            pkt.primaryBytes = 0U; // exercises PLC decode path cleanly without encoder dependency
             decoder.take(pkt);
             feeder.fill(buffer, renderOut.data(), 240U);
         }

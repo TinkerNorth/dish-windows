@@ -61,33 +61,47 @@ std::uint32_t SdlAudioGateway::playbackDeviceOf(int handle) const noexcept {
 }
 
 SdlAudioGateway::~SdlAudioGateway() {
-    std::vector<std::uint32_t> capturesToClose;
-    std::vector<std::unique_ptr<CaptureHolder>> holdersToDrop;
-    std::vector<std::uint32_t> playbacksToClose;
+    std::array<std::uint32_t, kMaxPlaybackSlots> playbacksToClose{};
+    std::size_t playbackCount = 0U;
     {
         const std::lock_guard<thread::TrackedMutex> lock(mtx_);
-        capturesToClose.reserve(captureDevices_.size());
-        for (const auto& [handle, dev] : captureDevices_) { capturesToClose.push_back(dev); }
-        captureDevices_.clear();
-        holdersToDrop.reserve(captureHolders_.size());
-        for (auto& [handle, holder] : captureHolders_) {
-            holdersToDrop.push_back(std::move(holder));
-        }
-        captureHolders_.clear();
         for (auto& slot : playbackSlots_) {
             const std::uint32_t dev = slot.exchange(0U, std::memory_order_acq_rel);
-            if (dev != 0U) { playbacksToClose.push_back(dev); }
+            if (dev != 0U && playbackCount < playbacksToClose.size()) {
+                playbacksToClose[playbackCount++] = dev;
+            }
         }
     }
-    // Close all SDL audio devices OUTSIDE mtx_ (Lock Law 4) and before destroying CaptureHolders.
-    for (const std::uint32_t dev : capturesToClose) {
-        thread::blockingRegion("sdl.closeAudio");
-        SDL_CloseAudioDevice(dev);
+    // Close all SDL audio devices OUTSIDE mtx_ (Lock Law 4) using fixed stack
+    // batches so the destructor performs zero allocations and cannot throw.
+    for (;;) {
+        std::array<std::uint32_t, kMaxPlaybackSlots> capturesToClose{};
+        std::array<std::unique_ptr<CaptureHolder>, kMaxPlaybackSlots> holdersToDrop{};
+        std::size_t captureCount = 0U;
+        std::size_t holderCount = 0U;
+        {
+            const std::lock_guard<thread::TrackedMutex> lock(mtx_);
+            while (!captureDevices_.empty() && captureCount < capturesToClose.size()) {
+                auto it = captureDevices_.begin();
+                capturesToClose[captureCount++] = it->second;
+                const int handle = it->first;
+                captureDevices_.erase(it);
+                if (const auto hIt = captureHolders_.find(handle); hIt != captureHolders_.end()) {
+                    holdersToDrop[holderCount++] = std::move(hIt->second);
+                    captureHolders_.erase(hIt);
+                }
+            }
+            if (captureCount == 0U) { captureHolders_.clear(); }
+        }
+        if (captureCount == 0U) { break; }
+        for (std::size_t i = 0U; i < captureCount; ++i) {
+            thread::blockingRegion("sdl.closeAudio");
+            SDL_CloseAudioDevice(capturesToClose[i]);
+        }
     }
-    holdersToDrop.clear();
-    for (const std::uint32_t dev : playbacksToClose) {
+    for (std::size_t i = 0U; i < playbackCount; ++i) {
         thread::blockingRegion("sdl.closeAudio");
-        SDL_CloseAudioDevice(dev);
+        SDL_CloseAudioDevice(playbacksToClose[i]);
     }
     if (initState_.load(std::memory_order_acquire) > 0) { SDL_QuitSubSystem(SDL_INIT_AUDIO); }
 }

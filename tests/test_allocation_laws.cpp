@@ -130,7 +130,7 @@ TEST_CASE("alloc law 1: Protocol 6 LaneReceiver performs zero steady-state heap 
         hdr.dataShards = 1U;
         hdr.parityShards = 0U;
         hdr.shard = 0U;
-        hdr.sendTimeUs = nowUs;
+        hdr.sendTimeUs = static_cast<std::uint32_t>(nowUs);
         dish::screen::encodeVideoHeader(inner.data(), hdr);
         const std::size_t wireLen = downSeal.seal(
             pktNum++, inner.data(), dish::screen::kVideoHeaderBytes + 32U, wire.data());
@@ -173,7 +173,7 @@ TEST_CASE("alloc law 2: SoundDecoder, PlaybackBuffer, and AudioRenderFeeder perf
 
     for (std::uint32_t seq = 1U; seq <= 4U; ++seq) {
         dish::screen::SoundPacket pkt{};
-        pkt.sequence = seq;
+        pkt.seq = seq;
         pkt.sendTimeUs = seq * 5'000U;
         decoder.take(pkt);
         feeder.fill(buffer, out.data(), 240U);
@@ -184,7 +184,7 @@ TEST_CASE("alloc law 2: SoundDecoder, PlaybackBuffer, and AudioRenderFeeder perf
         const ZeroAllocScope guard;
         for (std::uint32_t seq = 5U; seq <= 60U; ++seq) {
             dish::screen::SoundPacket pkt{};
-            pkt.sequence = seq;
+            pkt.seq = seq;
             pkt.sendTimeUs = seq * 5'000U;
             decoder.take(pkt);
             feeder.fill(buffer, out.data(), 240U);
@@ -237,30 +237,31 @@ TEST_CASE("alloc law 4: MoonlightCrypto ControlSealer and ControlOpener perform 
     const std::array<std::uint8_t, 16> key = {0x10U, 0x21U, 0x32U, 0x43U, 0x54U, 0x65U,
                                               0x76U, 0x87U, 0x98U, 0xA9U, 0xBAU, 0xCBU,
                                               0xDCU, 0xEDU, 0xFEU, 0x0FU};
-    dish::moonlight::ControlSealer sealer(key);
-    dish::moonlight::ControlOpener opener(key);
-    REQUIRE(sealer.valid());
-    REQUIRE(opener.valid());
+    dish::moonlight::crypto::ControlSealer sealer(key);
+    dish::moonlight::crypto::ControlOpener opener(key);
+    REQUIRE(sealer.ok());
+    REQUIRE(opener.ok());
 
     const std::array<std::uint8_t, 32> plaintext{0x0CU, 0x00U, 0x1CU, 0x00U, 0x01U, 0x02U};
-    std::array<std::uint8_t, 128> sealed{};
     std::size_t sealedLen = 0U;
-    REQUIRE(sealer.seal(1U, plaintext.data(), plaintext.size(), sealed.data(), sealed.size(),
-                        sealedLen));
-    const auto warm = opener.open(sealed.data(), sealedLen);
-    REQUIRE(warm.has_value());
+    const std::uint8_t* warmSealed =
+        sealer.seal(1U, plaintext.data(), plaintext.size(), &sealedLen);
+    REQUIRE(warmSealed != nullptr);
+    std::size_t openedLen = 0U;
+    const std::uint8_t* warmOpened = opener.open(warmSealed, sealedLen, &openedLen);
+    REQUIRE(warmOpened != nullptr);
+    REQUIRE(openedLen == plaintext.size());
 
     std::uint64_t allocs = 0U;
     std::size_t verified = 0U;
     {
         const ZeroAllocScope guard;
         for (std::uint32_t seq = 2U; seq <= 200U; ++seq) {
-            if (!sealer.seal(seq, plaintext.data(), plaintext.size(), sealed.data(), sealed.size(),
-                             sealedLen)) {
-                break;
-            }
-            const auto opened = opener.open(sealed.data(), sealedLen);
-            if (opened.has_value() && opened->size() == plaintext.size()) { ++verified; }
+            const std::uint8_t* sealed =
+                sealer.seal(seq, plaintext.data(), plaintext.size(), &sealedLen);
+            if (sealed == nullptr) { break; }
+            const std::uint8_t* opened = opener.open(sealed, sealedLen, &openedLen);
+            if (opened != nullptr && openedLen == plaintext.size()) { ++verified; }
         }
         allocs = guard.count();
     }
@@ -273,23 +274,24 @@ TEST_CASE("alloc law 5: AudioJitterWindow performs zero steady-state heap alloca
     dish::audio::AudioJitterWindow jitter;
     const std::array<std::uint8_t, 80> packet{0xF8U, 0x01U, 0x02U, 0x03U};
 
-    jitter.push(1U, packet.data(), packet.size());
-    jitter.push(2U, packet.data(), packet.size());
-    static_cast<void>(jitter.pop());
+    static_cast<void>(jitter.push(1U, packet.data(), packet.size()));
 
     std::uint64_t allocs = 0U;
-    std::uint32_t popped = 0U;
+    std::uint32_t emitted = 0U;
     {
         const ZeroAllocScope guard;
-        for (std::uint16_t seq = 3U; seq <= 200U; ++seq) {
-            jitter.push(seq, packet.data(), packet.size());
-            const auto out = jitter.pop();
-            if (out.outcome == dish::audio::PopOutcome::Packet) { ++popped; }
+        // Exercise out-of-order slot buffering (seq+1 before seq) so fixed
+        // std::array slot storage is written and drained on every pair.
+        for (std::uint16_t seq = 2U; seq <= 200U; seq = static_cast<std::uint16_t>(seq + 2U)) {
+            const auto r1 =
+                jitter.push(static_cast<std::uint16_t>(seq + 1U), packet.data(), packet.size());
+            const auto r2 = jitter.push(seq, packet.data(), packet.size());
+            emitted += static_cast<std::uint32_t>(r1.count + r2.count);
         }
         allocs = guard.count();
     }
     CHECK(allocs == 0U);
-    CHECK(popped >= 190U);
+    CHECK(emitted >= 190U);
 }
 
 TEST_CASE("alloc law 6: USB raw-HID report parsers and output builders perform zero heap "
@@ -307,30 +309,30 @@ TEST_CASE("alloc law 6: USB raw-HID report parsers and output builders perform z
     ds4In[1] = 0x80U;
     ds4In[2] = 0x80U;
 
-    dish::usbparse::DualSenseState dsState{};
-    dish::usbparse::DualShock4State ds4State{};
-    dish::usbparse::OutputReport outReport{};
-    dish::usbparse::FeedbackState fb{};
-    fb.rumbleLo = 0x4000U;
-    fb.rumbleHi = 0x2000U;
-    fb.ledR = 0x10U;
-    fb.ledG = 0x80U;
-    fb.ledB = 0xFFU;
-    fb.ledValid = true;
+    dish::input::usbparse::ParsedReport parsed{};
+    dish::input::usbparse::StickAutoRangeState stickState{};
+    dish::input::usbout::FeedbackState fb{};
+    std::array<std::uint8_t, dish::input::usbout::kMaxOutputReportBytes> outBuf{};
 
     std::uint64_t allocs = 0U;
+    std::size_t lastLen = 0U;
     {
         const ZeroAllocScope guard;
         for (int i = 0; i < 200; ++i) {
             dsIn[1] = static_cast<std::uint8_t>(i & 0xFF);
-            static_cast<void>(dish::usbparse::parseDualSenseUsb(dsIn.data(), dsIn.size(), dsState));
-            static_cast<void>(
-                dish::usbparse::parseDualShock4Usb(ds4In.data(), ds4In.size(), ds4State));
-            outReport = dish::usbparse::buildDualSenseUsbOutput(fb);
-            outReport = dish::usbparse::buildDualShock4UsbOutput(fb);
+            static_cast<void>(dish::input::usbparse::decodeDualSense(dsIn.data(), dsIn.size(),
+                                                                     parsed, stickState));
+            static_cast<void>(dish::input::usbparse::decodeDualShock4(ds4In.data(), ds4In.size(),
+                                                                      parsed, stickState));
+            lastLen = dish::input::usbout::buildRumbleReport(
+                dish::input::usbparse::HidParser::DualSense, fb, 0x4000U, 0x2000U,
+                static_cast<std::uint8_t>(i & 0x0F), outBuf.data(), outBuf.size());
+            lastLen = dish::input::usbout::buildLightbarReport(
+                dish::input::usbparse::HidParser::DualSense, fb, 0x10U, 0x80U, 0xFFU, outBuf.data(),
+                outBuf.size());
         }
         allocs = guard.count();
     }
     CHECK(allocs == 0U);
-    CHECK(outReport.length > 0U);
+    CHECK(lastLen > 0U);
 }

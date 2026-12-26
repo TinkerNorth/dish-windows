@@ -1727,18 +1727,19 @@ void ScreenSessionCoordinator::onTransientTimerTimeout() {
     // devices where viewerPollTimer_ is not running). When exceeded, surface
     // the persistent "{App} is still running." banner + Force close escalation
     // until dismissed, forced, or the app exits.
-    for (auto it = entries_.begin(); it != entries_.end(); ++it) {
-        if (it->closingApp &&
-            (curMs - it->closingStartedMs) >= dish::screen::kCloseAppStillRunningTimeoutMs) {
-            const QString timedOutAppId = it->closingAppId;
+    for (PcEntry& entry : entries_) {
+        if (entry.closingApp &&
+            (curMs - entry.closingStartedMs) >= dish::screen::kCloseAppStillRunningTimeoutMs) {
+            const QString timedOutAppId = entry.closingAppId;
             const QList<models::ScreenAppDto> liveApps =
-                it->liveState.has_value() ? it->liveState->apps : QList<models::ScreenAppDto>{};
-            const QString appName = appDisplayNameFor(liveApps, it->rememberedApps, timedOutAppId);
-            it->closingApp = false;
-            it->closingAppId.clear();
-            it->closingStartedMs = 0;
-            it->stillRunningAppId = timedOutAppId;
-            it->stillRunningAppName = appName;
+                entry.liveState.has_value() ? entry.liveState->apps : QList<models::ScreenAppDto>{};
+            const QString appName =
+                appDisplayNameFor(liveApps, entry.rememberedApps, timedOutAppId);
+            entry.closingApp = false;
+            entry.closingAppId.clear();
+            entry.closingStartedMs = 0;
+            entry.stillRunningAppId = timedOutAppId;
+            entry.stillRunningAppName = appName;
             anyChanged = true;
         }
     }
