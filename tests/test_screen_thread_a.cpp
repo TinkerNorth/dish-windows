@@ -430,13 +430,18 @@ TEST_CASE("ScreenTelemetryMailbox publishes canonical 14-field snapshots lock-fr
     CHECK(initial.encoderBackend.empty());
 
     std::atomic<bool> done{false};
+    std::atomic<int> readersReady{0};
     std::atomic<std::uint64_t> reads{0U};
     std::atomic<std::uint64_t> torn{0U};
 
     auto readerFn = [&] {
+        readersReady.fetch_add(1, std::memory_order_release);
         while (!done.load(std::memory_order_acquire)) {
             const scr::ScreenTelemetrySnapshot s = mailbox.read();
-            if (s.fps == 0U) { continue; }
+            if (s.fps == 0U) {
+                std::this_thread::yield();
+                continue;
+            }
             const std::uint32_t g = s.fps;
             const bool coherent =
                 s.captureUs == g * 10U && s.encodeUs == g * 20U && s.hostQueueUs == g * 5U &&
@@ -456,6 +461,7 @@ TEST_CASE("ScreenTelemetryMailbox publishes canonical 14-field snapshots lock-fr
 
     std::thread r1(readerFn);
     std::thread r2(readerFn);
+    while (readersReady.load(std::memory_order_acquire) < 2) { std::this_thread::yield(); }
     for (std::uint32_t g = 1U; g <= 10'000U; ++g) {
         scr::ScreenTelemetryPod pod{};
         pod.fps = g;
@@ -478,6 +484,7 @@ TEST_CASE("ScreenTelemetryMailbox publishes canonical 14-field snapshots lock-fr
         pod.setEncoderName((g % 2U) == 0U ? "nvenc" : "x264");
         mailbox.publish(pod);
     }
+    while (reads.load(std::memory_order_acquire) < 64U) { std::this_thread::yield(); }
     done.store(true, std::memory_order_release);
     r1.join();
     r2.join();
@@ -745,12 +752,45 @@ TEST_CASE(
     "[screen][windows][sink][d95]") {
     src::ScreenVideoSink sink;
     std::atomic<bool> stop{false};
+    std::atomic<bool> consumerReady{false};
     std::atomic<std::uint64_t> cbCount{0U};
     std::atomic<std::uint64_t> consumed{0U};
     std::atomic<std::uint64_t> maxSerialSeen{0U};
     std::atomic<std::uint64_t> errors{0U};
 
     sink.setFrameReadyCallback([&] { cbCount.fetch_add(1U, std::memory_order_relaxed); });
+
+    std::thread consumer([&] {
+        consumerReady.store(true, std::memory_order_release);
+        std::uint64_t prevSerial = 0U;
+        while (!stop.load(std::memory_order_acquire)) {
+            src::PresentedVideoFrame out{};
+            std::uint64_t serial = 0U;
+            if (sink.takePending(out, serial)) {
+                if (serial <= prevSerial) { errors.fetch_add(1U, std::memory_order_relaxed); }
+                prevSerial = serial;
+                maxSerialSeen.store(serial, std::memory_order_relaxed);
+                if (out.kind == src::PresentedVideoFrame::Kind::CpuNv12 && out.cpu != nullptr) {
+                    if (out.cpu->width != 64U || out.cpu->height != 64U ||
+                        out.isHdr10() != out.cpu->isP010) {
+                        errors.fetch_add(1U, std::memory_order_relaxed);
+                    }
+                }
+                consumed.fetch_add(1U, std::memory_order_relaxed);
+            } else {
+                std::this_thread::yield();
+            }
+        }
+        src::PresentedVideoFrame tail{};
+        std::uint64_t serial = 0U;
+        if (sink.takePending(tail, serial)) {
+            if (serial <= prevSerial) { errors.fetch_add(1U, std::memory_order_relaxed); }
+            maxSerialSeen.store(serial, std::memory_order_relaxed);
+            consumed.fetch_add(1U, std::memory_order_relaxed);
+        }
+    });
+
+    while (!consumerReady.load(std::memory_order_acquire)) { std::this_thread::yield(); }
 
     std::thread producer([&] {
         for (std::uint32_t i = 1U; i <= 4'000U; ++i) {
@@ -767,33 +807,6 @@ TEST_CASE(
             static_cast<void>(sink.publish(frame));
         }
         stop.store(true, std::memory_order_release);
-    });
-
-    std::thread consumer([&] {
-        std::uint64_t prevSerial = 0U;
-        while (!stop.load(std::memory_order_acquire)) {
-            src::PresentedVideoFrame out{};
-            std::uint64_t serial = 0U;
-            if (sink.takePending(out, serial)) {
-                if (serial <= prevSerial) { errors.fetch_add(1U, std::memory_order_relaxed); }
-                prevSerial = serial;
-                maxSerialSeen.store(serial, std::memory_order_relaxed);
-                if (out.kind == src::PresentedVideoFrame::Kind::CpuNv12 && out.cpu != nullptr) {
-                    if (out.cpu->width != 64U || out.cpu->height != 64U ||
-                        out.isHdr10() != out.cpu->isP010) {
-                        errors.fetch_add(1U, std::memory_order_relaxed);
-                    }
-                }
-                consumed.fetch_add(1U, std::memory_order_relaxed);
-            }
-        }
-        src::PresentedVideoFrame tail{};
-        std::uint64_t serial = 0U;
-        if (sink.takePending(tail, serial)) {
-            if (serial <= prevSerial) { errors.fetch_add(1U, std::memory_order_relaxed); }
-            maxSerialSeen.store(serial, std::memory_order_relaxed);
-            consumed.fetch_add(1U, std::memory_order_relaxed);
-        }
     });
 
     // Periodically swap the frame-ready callback while producer publishes.

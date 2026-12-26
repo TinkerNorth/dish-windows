@@ -269,7 +269,7 @@ struct ScreenTelemetrySnapshot {
 // without taking any mutex or allocating memory on either writer or reader.
 class ScreenTelemetryMailbox {
   public:
-    ScreenTelemetryMailbox() = default;
+    ScreenTelemetryMailbox() noexcept { words_.store(ScreenTelemetryPod{}); }
     ScreenTelemetryMailbox(const ScreenTelemetryMailbox&) = delete;
     ScreenTelemetryMailbox& operator=(const ScreenTelemetryMailbox&) = delete;
 

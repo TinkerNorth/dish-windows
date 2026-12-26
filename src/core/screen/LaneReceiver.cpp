@@ -141,14 +141,11 @@ void LaneReceiver::onVideo(const std::uint8_t* inner, std::size_t len,
     echo(header.sendTimeUs, nowUs);
     counters_.cannotCapture.store(false, kRelaxed);
     counters_.hdr10Active.store(header.hdr10, kRelaxed);
-    if (header.capture10us != 0U || header.encode10us != 0U) {
-        const std::uint32_t capUs = static_cast<std::uint32_t>(header.capture10us) * 10U;
-        const std::uint32_t encUs = static_cast<std::uint32_t>(header.encode10us) * 10U;
-        counters_.captureUs.store(capUs, kRelaxed);
-        counters_.encodeUs.store(encUs, kRelaxed);
-        counters_.hostQueueUs.store(computeHostQueueUs(header.captureAgeUs, capUs, encUs),
-                                    kRelaxed);
-    }
+    const std::uint32_t capUs = static_cast<std::uint32_t>(header.capture10us) * 10U;
+    const std::uint32_t encUs = static_cast<std::uint32_t>(header.encode10us) * 10U;
+    counters_.captureUs.store(capUs, kRelaxed);
+    counters_.encodeUs.store(encUs, kRelaxed);
+    counters_.hostQueueUs.store(computeHostQueueUs(header.captureAgeUs, capUs, encUs), kRelaxed);
     if (frames_.place(header, shard, shardLen, nowUs) != Placed::Completed) { return; }
     handOverReady();
     if (pathLate_ || (frames_.completed() - completedAtReport_) >= reportEveryFrames_) {
