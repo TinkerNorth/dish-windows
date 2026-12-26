@@ -37,6 +37,10 @@
 #include <QString>
 #include <QStringList>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -804,15 +808,20 @@ TEST_CASE("lock law 9: SpeakerPlayoutEngine takes zero TrackedMutexes on Playout
     REQUIRE(encLen > 0U);
 
     lockstats::reset();
-    for (std::uint16_t seq = 1; seq <= 32; ++seq) {
-        engine.deliver("conn-1", 0, dish::source::audio::PlayoutLane::Speaker, seq, encoded.data(),
-                       encLen);
-    }
-
-    const auto deadline = hp::Clock::now() + 2s;
-    while (hp::Clock::now() < deadline &&
-           gateway.queuedCalls.load(std::memory_order_relaxed) < 20U) {
-        std::this_thread::sleep_for(5ms);
+    // kPlayoutPendingFrames is 8, so pace in 4-frame bursts and wait for the
+    // playout worker to drain each burst before pushing the next.
+    for (std::uint16_t burst = 0; burst < 6; ++burst) {
+        const std::uint64_t before = gateway.queuedCalls.load(std::memory_order_relaxed);
+        for (std::uint16_t i = 0; i < 4; ++i) {
+            const auto seq = static_cast<std::uint16_t>(burst * 4 + i + 1);
+            engine.deliver("conn-1", 0, dish::source::audio::PlayoutLane::Speaker, seq,
+                           encoded.data(), encLen);
+        }
+        const auto burstDeadline = hp::Clock::now() + 1s;
+        while (hp::Clock::now() < burstDeadline &&
+               gateway.queuedCalls.load(std::memory_order_relaxed) < before + 4U) {
+            std::this_thread::sleep_for(2ms);
+        }
     }
     CHECK(gateway.queuedCalls.load(std::memory_order_relaxed) >= 20U);
 
@@ -952,15 +961,26 @@ TEST_CASE("lock law 12: SoundDecoder, PlaybackBuffer, and AudioRenderFeeder take
 TEST_CASE("lock law 13: HandleReportWriter holds zero TrackedMutexes across blocking HID writes",
           "[lockstats][laws][usb]") {
     const dt::ScopedThreadRole gui(dt::ThreadRole::Gui);
-    // Construct with null handle (exercises write/writeFeature fast rejection and proves
-    // HandleReportWriter holds no TrackedMutex around OS I/O or feature writes).
-    dish::source::usb::HandleReportWriter writer(nullptr, 64U, 64U);
     const std::array<std::uint8_t, 64> report{0x02U};
 
     lockstats::reset();
+#ifdef _WIN32
+    HANDLE nul = ::CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                               OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
+    REQUIRE(nul != INVALID_HANDLE_VALUE);
+    {
+        dish::source::usb::HandleReportWriter writer(nul, 64U, 64U);
+        CHECK(writer.write(report.data(), report.size()));
+        CHECK(writer.writeFeature(report.data(), report.size()) ==
+              dish::source::usb::FeatureWrite::Refused);
+    }
+    ::CloseHandle(nul);
+#else
+    dish::source::usb::HandleReportWriter writer(nullptr, 64U, 64U);
     CHECK_FALSE(writer.write(report.data(), report.size()));
     CHECK(writer.writeFeature(report.data(), report.size()) ==
-          dish::source::usb::FeatureWrite::PadGone);
+          dish::source::usb::FeatureWrite::Refused);
+#endif
 
     const lockstats::Snapshot snap = lockstats::snapshot();
     REQUIRE(snap.overflows == 0U);
