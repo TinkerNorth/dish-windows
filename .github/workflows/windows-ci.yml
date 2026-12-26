@@ -167,8 +167,19 @@ jobs:
         shell: pwsh
         run: cmake --preset debug -DDISH_BUILD_TESTS=OFF -DQT_QML_NO_CACHEGEN=TRUE
 
+      # Run CMake's autogen driver directly instead of `cmake --build --target
+      # Dish_autogen`: Ninja's Dish_autogen target pulls in dish_core.lib (~3m
+      # compile), whereas cmake_autogen generates all MOC headers in ~5s with
+      # zero C++ compilation.
       - name: Generate Qt MOC headers
-        run: cmake --build build --parallel 4 --target dish_core_autogen Dish_autogen
+        shell: pwsh
+        run: |
+          foreach ($target in 'dish_core_autogen', 'Dish_autogen') {
+            $info = Join-Path 'build\CMakeFiles' "$target.dir\AutogenInfo.json"
+            if (-not (Test-Path $info)) { throw "Missing $info" }
+            cmake -E cmake_autogen $info Debug
+            if ($LASTEXITCODE -ne 0) { throw "cmake_autogen failed for $target" }
+          }
 
       - name: clang-tidy
         shell: pwsh
