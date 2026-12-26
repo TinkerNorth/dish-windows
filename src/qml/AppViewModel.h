@@ -47,6 +47,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -267,6 +268,11 @@ class AppViewModel : public QObject {
     Q_PROPERTY(QVariantMap inputSnapshot READ inputSnapshot NOTIFY inputSnapshotChanged)
     Q_PROPERTY(QVariantMap stickTest READ stickTest NOTIFY stickTestChanged)
 
+    // ── Protocol 6: Play surface, screen, and sound (D-91 / D-94) ────────────
+    Q_PROPERTY(bool playWindowOpen READ playWindowOpen NOTIFY screenStateChanged)
+    Q_PROPERTY(QVariantMap playWindowState READ playWindowState NOTIFY screenStateChanged)
+    Q_PROPERTY(bool hasActiveScreenOrSound READ hasActiveScreenOrSound NOTIFY screenStateChanged)
+
   public:
     explicit AppViewModel(dish::AppModel* model, QObject* parent = nullptr);
     ~AppViewModel() override;
@@ -312,6 +318,31 @@ class AppViewModel : public QObject {
     // Window geometry persistence (D-65 / D-80).
     Q_INVOKABLE QVariantMap restoredWindowGeometry() const;
     Q_INVOKABLE void saveWindowGeometry(int x, int y, int width, int height, bool maximized);
+
+    // D-94 Dedicated Play window geometry persistence (always opens windowed).
+    Q_INVOKABLE QVariantMap restoredPlayWindowGeometry(int hostX, int hostY, int hostW,
+                                                       int hostH) const;
+    Q_INVOKABLE void savePlayWindowGeometry(int x, int y, int width, int height);
+
+    // ── Protocol 6: Screen, sound, and apps (D-91 & D-94) ────────────────────
+    bool playWindowOpen() const;
+    QVariantMap playWindowState() const;
+    bool hasActiveScreenOrSound() const;
+    Q_INVOKABLE QVariantList playCards() const;
+    Q_INVOKABLE QVariantMap pcScreenDetail(const QString& pcId) const;
+    Q_INVOKABLE void playScreenApp(const QString& pcId, const QString& appId);
+    Q_INVOKABLE void showScreenHere(const QString& pcId);
+    Q_INVOKABLE void showScreenOnCast(const QString& pcId, const QString& targetId);
+    Q_INVOKABLE void stopScreenPicture(const QString& pcId);
+    Q_INVOKABLE void closePlayWindow();
+    Q_INVOKABLE void setScreenSoundHere(const QString& pcId, bool on);
+    Q_INVOKABLE void setScreenSoundWithScreen(const QString& pcId);
+    Q_INVOKABLE void setScreenSoundOff(const QString& pcId);
+    Q_INVOKABLE void closeScreenApp(const QString& pcId, const QString& appId);
+    Q_INVOKABLE void cancelPendingScreenPlay(const QString& pcId = QString());
+    Q_INVOKABLE void setScreenTargetPickerOpen(const QString& pcId, bool open);
+    Q_INVOKABLE void setPlayWindowState(bool visible, bool minimized);
+    Q_INVOKABLE void prepareQuitStopScreen();
 
     // Pure D-49 / D-88 card context-menu item derivation, mapped to lowercase tokens.
     Q_INVOKABLE QVariantList controllerContextMenuItems(bool connected, bool bound, bool bindable,
@@ -829,11 +860,19 @@ class AppViewModel : public QObject {
     Q_INVOKABLE bool captureController(const QString& slotId);
     QVariantMap controllerCapture() const;
 
+    // ── Per-toast action channel (e.g. D-91 Undo for bindings made by playing) ─
+    QString postActionToast(const QString& message, const QString& severity,
+                            const QString& actionLabel, std::function<void()> onAction);
+    Q_INVOKABLE void invokeToastAction(const QString& actionToken);
+    Q_INVOKABLE void dismissToastAction(const QString& actionToken);
+
   signals:
     // Folds AppModel's stateChanged and the coordinator's connectionsChanged.
     void stateChanged();
     void telemetryChanged();
     void errorMessage(const QString& message);
+    void actionToast(const QString& message, const QString& severity, const QString& actionLabel,
+                     const QString& actionToken);
 
     void themeModeChanged();
     void crashReportingChanged();
@@ -929,6 +968,9 @@ class AppViewModel : public QObject {
     void diagnosticsMailHandedOff(bool viaMailClient, const QString& fileName);
     void reportReadyChanged();
     void controllerCaptureChanged();
+    void screenStateChanged();
+    void raisePlayWindowRequested();
+    void quitScreenStopFinished();
 
   private:
     void onStateChanged();
@@ -1164,6 +1206,12 @@ class AppViewModel : public QObject {
     arch::Observable<source::controllerdb::ControllerDbStatus>::Subscription controllerDbSub_;
     arch::Observable<source::ControllerDbPreferences>::Subscription controllerDbPrefsSub_;
     arch::Observable<source::PadTestOutcomeMap>::Subscription outcomesSub_;
+
+    // Bounded one-shot toast action registry (D-91 Undo channel).
+    static constexpr std::size_t kMaxPendingToastActions = 16;
+    std::uint64_t nextToastActionId_ = 1;
+    std::map<QString, std::function<void()>> toastActions_;
+    std::deque<QString> toastActionOrder_;
 };
 
 } // namespace dish::qml

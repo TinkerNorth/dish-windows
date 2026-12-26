@@ -1,0 +1,564 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+#include "core/screen/ScreenDecisions.h"
+
+#include "core/model/Protocol.h"
+
+#include <cmath>
+
+namespace dish::screen {
+
+namespace {
+
+void applyEndingStatus(EndReason reason, PlayCardDecision& out) {
+    switch (reason) {
+    case EndReason::LaunchFailed:
+        out.status = CardStatus::CouldNotStart;
+        out.mark = CardMark::Cross;
+        out.tone = CardTone::Error;
+        return;
+    case EndReason::CaptureFailed:
+    case EndReason::EncoderFailed:
+    case EndReason::ViewerFailed:
+        out.status = CardStatus::CouldNotShowScreen;
+        out.mark = CardMark::Cross;
+        out.tone = CardTone::Error;
+        return;
+    case EndReason::ViewerLost:
+    case EndReason::SessionClosed:
+        out.status = CardStatus::StreamConnectionLost;
+        out.mark = CardMark::Cross;
+        out.tone = CardTone::Error;
+        return;
+    case EndReason::AppExited:
+    case EndReason::Closed:
+        out.status = CardStatus::AppClosed;
+        out.mark = CardMark::Ring;
+        out.tone = CardTone::Muted;
+        return;
+    case EndReason::Stopped:
+    case EndReason::DisabledByHost:
+        out.status = CardStatus::Stopped;
+        out.mark = CardMark::Ring;
+        out.tone = CardTone::Muted;
+        return;
+    case EndReason::TakenOver:
+    case EndReason::Shutdown:
+    case EndReason::Restarted:
+    case EndReason::None:
+        out.status = CardStatus::Ready;
+        out.mark = CardMark::Ring;
+        out.tone = CardTone::Primary;
+        return;
+    }
+}
+
+void applyActions(const ScreenGrantInput& grant, PlaceKind effectiveVideo, PlaceKind effectiveAudio,
+                  AudioRoute route, bool faltering, bool isTv, PlayCardDecision& out) {
+    const bool pictureElsewhere =
+        effectiveVideo == PlaceKind::Other || effectiveVideo == PlaceKind::Cast;
+    const bool pictureHereDesktop = effectiveVideo == PlaceKind::Self && !isTv;
+    const bool soundHeldHere = effectiveAudio == PlaceKind::Self && route == AudioRoute::Device;
+
+    if (pictureHereDesktop) {
+        out.showStop = true;
+        out.stopEnabled = !faltering;
+        const bool soundOffEverywhere = route == AudioRoute::None;
+        const bool soundOnOtherDevice =
+            route == AudioRoute::Device && effectiveAudio == PlaceKind::Other;
+        if (soundOffEverywhere || soundOnOtherDevice) {
+            out.showSoundHere = true;
+            out.soundHereOn = false;
+            out.soundNotSupported = !grant.hostSoundSupported;
+            out.soundHereEnabled = !faltering && grant.hostSoundSupported;
+            out.soundOff = soundOffEverywhere && grant.hostSoundSupported;
+        }
+        return;
+    }
+
+    if (pictureElsewhere) {
+        out.showStop = true;
+        out.stopEnabled = !faltering;
+        out.soundOff = (route == AudioRoute::None) && grant.hostSoundSupported;
+        if (!isTv) {
+            out.showSoundHere = true;
+            out.soundHereOn = soundHeldHere;
+            out.soundNotSupported = !grant.hostSoundSupported;
+            out.soundHereEnabled = !faltering && grant.hostSoundSupported;
+        }
+        return;
+    }
+
+    if (effectiveVideo == PlaceKind::None && soundHeldHere && !isTv) {
+        out.showSoundHere = true;
+        out.soundHereOn = true;
+        out.soundNotSupported = !grant.hostSoundSupported;
+        out.soundHereEnabled = !faltering && grant.hostSoundSupported;
+    }
+}
+
+} // namespace
+
+PlaceKind parsePlaceKind(std::string_view wire) noexcept {
+    if (wire == "self") { return PlaceKind::Self; }
+    if (wire == "other") { return PlaceKind::Other; }
+    if (wire == "cast") { return PlaceKind::Cast; }
+    return PlaceKind::None;
+}
+
+AudioRoute parseAudioRoute(std::string_view wire) noexcept {
+    if (wire == "picture") { return AudioRoute::Picture; }
+    if (wire == "device") { return AudioRoute::Device; }
+    if (wire == "none") { return AudioRoute::None; }
+    return AudioRoute::Unknown;
+}
+
+EndedWhat parseEndedWhat(std::string_view wire) noexcept {
+    if (wire == "picture") { return EndedWhat::Picture; }
+    if (wire == "sound") { return EndedWhat::Sound; }
+    return EndedWhat::Unknown;
+}
+
+SentBy parseSentBy(std::string_view wire) noexcept {
+    return wire == "self" ? SentBy::Self : SentBy::Other;
+}
+
+AppRunState parseAppRunState(std::string_view wire) noexcept {
+    if (wire == "starting") { return AppRunState::Starting; }
+    if (wire == "running") { return AppRunState::Running; }
+    return AppRunState::None;
+}
+
+PlayCardDecision derivePlayCard(PcLinkStatus link, const ScreenGrantInput& grant,
+                                const ScreenStateInput& state, bool pendingTilePress, bool isTv) {
+    PlayCardDecision out{};
+
+    // Orphaned "self" from a prior process reads as nowhere until cleaned up.
+    const bool orphanedVideo = state.videoOn == PlaceKind::Self && !state.holdsViewer;
+    const bool orphanedAudio = state.audioOn == PlaceKind::Self && !state.holdsViewer;
+    out.orphanSelfNeedsCleanup = orphanedVideo || orphanedAudio;
+    const PlaceKind effectiveVideo = orphanedVideo ? PlaceKind::None : state.videoOn;
+    const PlaceKind effectiveAudio = orphanedAudio ? PlaceKind::None : state.audioOn;
+    out.pictureSelectedApp = effectiveVideo != PlaceKind::None && !state.currentAppId.empty();
+
+    // 1. Session faltering: tiles disabled, actions remain visible but disabled.
+    if (link == PcLinkStatus::Faltering) {
+        out.status = CardStatus::StoppedResponding;
+        out.mark = CardMark::Triangle;
+        out.tone = CardTone::Warning;
+        out.tilesEnabled = false;
+        applyActions(grant, effectiveVideo, effectiveAudio, state.audioRoute, /*faltering=*/true,
+                     isTv, out);
+        return out;
+    }
+
+    // 2. Paired but not connected / connecting: tiles live; a tile press shows Starting…
+    if (link == PcLinkStatus::NotConnected || link == PcLinkStatus::Connecting) {
+        out.tilesEnabled = true;
+        if (pendingTilePress) {
+            out.status = CardStatus::Starting;
+            out.mark = CardMark::Spinner;
+            out.tone = CardTone::Primary;
+        } else if (link == PcLinkStatus::NotConnected) {
+            out.status = CardStatus::NotConnected;
+            out.mark = CardMark::Ring;
+            out.tone = CardTone::Muted;
+        } else {
+            out.status = CardStatus::Connecting;
+            out.mark = CardMark::Spinner;
+            out.tone = CardTone::Primary;
+        }
+        return out;
+    }
+
+    // 3. Unreachable PC states: copy PC card status & fix, disable tiles, hide actions.
+    if (link != PcLinkStatus::Connected) {
+        out.tilesEnabled = false;
+        switch (link) {
+        case PcLinkStatus::PcBusy:
+            out.status = CardStatus::PcBusy;
+            out.mark = CardMark::Triangle;
+            out.tone = CardTone::Warning;
+            out.fix = CardFix::TryAgain;
+            return out;
+        case PcLinkStatus::ConnectionLost:
+            out.status = CardStatus::PcConnectionLost;
+            out.mark = CardMark::Cross;
+            out.tone = CardTone::Error;
+            out.fix = CardFix::ReconnectNow;
+            return out;
+        case PcLinkStatus::Offline:
+            out.status = CardStatus::Offline;
+            out.mark = CardMark::Ring;
+            out.tone = CardTone::Muted;
+            out.fix = CardFix::None;
+            return out;
+        case PcLinkStatus::NeedsPairing:
+            out.status = CardStatus::NeedsPairing;
+            out.mark = CardMark::Triangle;
+            out.tone = CardTone::Warning;
+            out.fix = CardFix::PairAgain;
+            return out;
+        case PcLinkStatus::IdentityChanged:
+            out.status = CardStatus::IdentityChanged;
+            out.mark = CardMark::Cross;
+            out.tone = CardTone::Error;
+            out.fix = CardFix::PairAgainTonal;
+            return out;
+        case PcLinkStatus::UpdateSatellite:
+            out.status = CardStatus::UpdateSatellite;
+            out.mark = CardMark::Cross;
+            out.tone = CardTone::Error;
+            out.fix = CardFix::HowToUpdate;
+            return out;
+        case PcLinkStatus::UpdateDish:
+            out.status = CardStatus::UpdateDish;
+            out.mark = CardMark::Cross;
+            out.tone = CardTone::Error;
+            out.fix = CardFix::UpdateDish;
+            return out;
+        case PcLinkStatus::Connected:
+        case PcLinkStatus::Faltering:
+        case PcLinkStatus::NotConnected:
+        case PcLinkStatus::Connecting:
+            break;
+        }
+    }
+
+    // 4. Connected, but screen protocol/capability/grant unavailable.
+    if (!grant.protocolSpeaksScreen) {
+        out.status = CardStatus::NeedsSatelliteForScreen;
+        out.mark = CardMark::Ring;
+        out.tone = CardTone::Muted;
+        out.fix = isTv ? CardFix::HowToUpdate : CardFix::None;
+        out.tilesEnabled = false;
+        return out;
+    }
+    if (!grant.hostScreenSupported || grant.denyReason == proto::kHostDenyNotSupported) {
+        out.status = CardStatus::ScreenNotSupported;
+        out.mark = CardMark::Ring;
+        out.tone = CardTone::Muted;
+        out.tilesEnabled = false;
+        return out;
+    }
+    if (!grant.granted && grant.grantAsked) {
+        out.tilesEnabled = false;
+        if (grant.denyReason == proto::kHostDenyDisabledByHost) {
+            out.status = CardStatus::ScreenOffOnPc;
+            out.mark = CardMark::Triangle;
+            out.tone = CardTone::Warning;
+        } else {
+            out.status = CardStatus::ScreenNotAvailable;
+            out.mark = CardMark::Triangle;
+            out.tone = CardTone::Warning;
+        }
+        return out;
+    }
+
+    // Actions follow picture/sound place independently of status.
+    applyActions(grant, effectiveVideo, effectiveAudio, state.audioRoute, /*faltering=*/false, isTv,
+                 out);
+    out.tilesEnabled = true;
+
+    // 5. Starting (an app is starting, or a tile press is awaiting convergence).
+    if (state.currentAppState == AppRunState::Starting || pendingTilePress) {
+        out.status = CardStatus::Starting;
+        out.mark = CardMark::Spinner;
+        out.tone = CardTone::Primary;
+        return out;
+    }
+
+    // 6. Live picture place beats any prior ending.
+    if (effectiveVideo == PlaceKind::Self && !isTv) {
+        out.status = CardStatus::ShowingHere;
+        out.mark = CardMark::Dot;
+        out.tone = CardTone::Success;
+        return out;
+    }
+    if (effectiveVideo == PlaceKind::Cast) {
+        out.status = CardStatus::OnCastTarget;
+        out.mark = CardMark::Dot;
+        out.tone = CardTone::Success;
+        out.castTargetName = state.castTargetName;
+        return out;
+    }
+    if (effectiveVideo == PlaceKind::Other) {
+        out.status = CardStatus::OnAnotherDevice;
+        out.mark = CardMark::Dot;
+        out.tone = CardTone::Success;
+        return out;
+    }
+
+    // 7. Picture ending (server `ended` with what==picture, or client-local ending).
+    if (effectiveVideo == PlaceKind::None) {
+        if (state.localPictureEnding.has_value()) {
+            applyEndingStatus(*state.localPictureEnding, out);
+            return out;
+        }
+        if (state.hasEnded && state.endedWhat == EndedWhat::Picture) {
+            applyEndingStatus(state.endedReason, out);
+            return out;
+        }
+    }
+
+    // 8. Default: Ready.
+    out.status = CardStatus::Ready;
+    out.mark = CardMark::Ring;
+    out.tone = CardTone::Primary;
+    return out;
+}
+
+SoundEndingNotice soundEndingNoticeFor(EndedWhat what, EndReason reason, bool isTv) noexcept {
+    if (isTv || what != EndedWhat::Sound || reason == EndReason::None) {
+        return SoundEndingNotice::None;
+    }
+    switch (reason) {
+    case EndReason::TakenOver:
+        return SoundEndingNotice::AnotherDeviceTookSound;
+    case EndReason::CaptureFailed:
+    case EndReason::EncoderFailed:
+    case EndReason::ViewerFailed:
+        return SoundEndingNotice::CouldNotPlaySound;
+    case EndReason::ViewerLost:
+    case EndReason::SessionClosed:
+        return SoundEndingNotice::SoundConnectionLost;
+    case EndReason::AppExited:
+    case EndReason::LaunchFailed:
+    case EndReason::Closed:
+    case EndReason::Stopped:
+    case EndReason::DisabledByHost:
+    case EndReason::Shutdown:
+    case EndReason::Restarted:
+    case EndReason::None:
+        return SoundEndingNotice::SoundStopped;
+    }
+    return SoundEndingNotice::SoundStopped;
+}
+
+ScreenDeltaWrite writeForUserAct(UserAct act, const ScreenWriteContext& ctx,
+                                 std::string_view targetId) {
+    ScreenDeltaWrite out{};
+    const auto attachViewer = [&]() {
+        out.needsViewer = true;
+        if (ctx.activeStreamId.has_value()) { out.keep = ctx.activeStreamId; }
+    };
+
+    switch (act) {
+    case UserAct::PlayAppTile:
+        out.app = std::string(targetId);
+        if (ctx.isTv || ctx.videoOn == PlaceKind::None) {
+            out.video = "self";
+            attachViewer();
+            if (ctx.audioRoute == AudioRoute::None) { out.audio = "picture"; }
+        }
+        return out;
+
+    case UserAct::ShowHere:
+        if (!ctx.hasCurrentApp) { out.app = "desktop"; }
+        out.video = "self";
+        attachViewer();
+        if (ctx.audioRoute == AudioRoute::None) { out.audio = "picture"; }
+        return out;
+
+    case UserAct::ShowOnCast:
+        if (!ctx.hasCurrentApp) { out.app = "desktop"; }
+        out.video = std::string(targetId);
+        return out;
+
+    case UserAct::StopPicture:
+    case UserAct::LeavePlaySurface:
+        out.video = "none";
+        return out;
+
+    case UserAct::SoundHereOn:
+        if (!ctx.hasCurrentApp) { out.app = "desktop"; }
+        out.audio = "self";
+        attachViewer();
+        return out;
+
+    case UserAct::SoundHereOff:
+        out.audio = "picture";
+        return out;
+
+    case UserAct::SoundOff:
+    case UserAct::SystemStoppedSound:
+        out.audio = "none";
+        return out;
+
+    case UserAct::AnotherPcTookMedia:
+        if (ctx.videoOn == PlaceKind::Self) { out.video = "none"; }
+        if (ctx.audioOn == PlaceKind::Self && ctx.audioRoute == AudioRoute::Device) {
+            out.audio = "none";
+        }
+        return out;
+
+    case UserAct::ReconcileOrphanedSelf:
+        if (!ctx.holdsViewer) {
+            if (ctx.videoOn == PlaceKind::Self) { out.video = "none"; }
+            if (ctx.audioOn == PlaceKind::Self && ctx.audioRoute == AudioRoute::Device) {
+                out.audio = "none";
+            }
+        }
+        return out;
+    }
+    return out;
+}
+
+PlayPillDecision derivePlayPill(const PlayPillInput& input) noexcept {
+    PlayPillDecision out{};
+    if (input.appStarting || !input.hasFirstFrame) {
+        out.status = PlayPillStatus::Starting;
+        out.mark = CardMark::Spinner;
+        out.tone = CardTone::Primary;
+        out.visible = true;
+        out.hideCursorInFullscreen = false;
+        return out;
+    }
+    if (input.viewerStalled) {
+        out.status = PlayPillStatus::StoppedResponding;
+        out.mark = CardMark::Triangle;
+        out.tone = CardTone::Warning;
+        out.visible = true;
+        out.hideCursorInFullscreen = false;
+        return out;
+    }
+    if (input.cannotCapture) {
+        out.status = PlayPillStatus::ScreenNotAvailable;
+        out.mark = CardMark::Triangle;
+        out.tone = CardTone::Warning;
+        out.visible = true;
+        out.hideCursorInFullscreen = false;
+        return out;
+    }
+    if (input.closingApp) {
+        out.status = PlayPillStatus::Closing;
+        out.mark = CardMark::Spinner;
+        out.tone = CardTone::Primary;
+        out.visible = true;
+        out.hideCursorInFullscreen = false;
+        return out;
+    }
+    if (input.stillRunningTransient) {
+        out.status = PlayPillStatus::StillRunning;
+        out.mark = CardMark::Ring;
+        out.tone = CardTone::Muted;
+        out.visible = true;
+        out.hideCursorInFullscreen = false;
+        return out;
+    }
+    if (input.soundFailedTransient) {
+        out.status = PlayPillStatus::CouldNotPlaySound;
+        out.mark = CardMark::Ring;
+        out.tone = CardTone::Muted;
+        out.visible = true;
+        out.hideCursorInFullscreen = false;
+        return out;
+    }
+    if (input.soundOffTransient) {
+        out.status = PlayPillStatus::SoundOff;
+        out.mark = CardMark::Ring;
+        out.tone = CardTone::Muted;
+        out.visible = true;
+        out.hideCursorInFullscreen = false;
+        return out;
+    }
+
+    out.status = PlayPillStatus::Idle;
+    const bool keepOpen =
+        input.menuOpen || input.hovered || input.focused || input.screenReaderActive;
+    const bool withinIdleWindow = input.nowMs < input.lastActivityMs ||
+                                  (input.nowMs - input.lastActivityMs) < input.autoHideMs;
+    out.visible = keepOpen || withinIdleWindow;
+    out.hideCursorInFullscreen = !out.visible;
+    return out;
+}
+
+PlayPillMenuDecision derivePlayPillMenu(AudioRoute audioRoute, PlaceKind audioOn,
+                                        bool hostSoundSupported, bool isFullScreen,
+                                        std::string_view currentAppId,
+                                        std::string_view currentAppKind) noexcept {
+    PlayPillMenuDecision out{};
+    out.showPictureFigures = true;
+    out.isFullScreen = isFullScreen;
+    out.showStop = true;
+
+    const bool isDesktopApp =
+        currentAppId.empty() || currentAppId == "desktop" || currentAppKind == "desktop";
+    out.showCloseApp = !isDesktopApp;
+
+    const bool soundPlaysHereWithPicture =
+        audioRoute == AudioRoute::Picture && audioOn == PlaceKind::Self;
+    if (soundPlaysHereWithPicture) {
+        out.soundAction = PillSoundAction::None;
+    } else if (!hostSoundSupported) {
+        out.soundAction = PillSoundAction::SoundNotSupported;
+    } else if (audioRoute == AudioRoute::None) {
+        out.soundAction = PillSoundAction::SoundWithScreen;
+    } else {
+        out.soundAction = PillSoundAction::SoundHere;
+    }
+    return out;
+}
+
+ScreenSectionDecision deriveScreenSection(PcLinkStatus link, const ScreenGrantInput& grant,
+                                          bool hasRememberedApps, bool pendingTilePress,
+                                          CardStatus cardStatus) noexcept {
+    ScreenSectionDecision out{};
+    if (link != PcLinkStatus::Connected && link != PcLinkStatus::Faltering) {
+        out.state = ScreenSectionState::NotAvailable;
+        const bool liveRememberedLink =
+            link == PcLinkStatus::NotConnected || link == PcLinkStatus::Connecting;
+        out.showRememberedApps = liveRememberedLink && hasRememberedApps;
+        out.showPendingStart = out.showRememberedApps && pendingTilePress;
+        return out;
+    }
+
+    if (!grant.protocolSpeaksScreen) {
+        out.state = ScreenSectionState::NeedsSatelliteForScreen;
+        return out;
+    }
+    if (!grant.hostScreenSupported || grant.denyReason == proto::kHostDenyNotSupported) {
+        out.state = ScreenSectionState::ScreenNotSupported;
+        return out;
+    }
+    if (!grant.granted) {
+        if (grant.denyReason == proto::kHostDenyDisabledByHost) {
+            out.state = ScreenSectionState::ScreenOffOnPc;
+        } else if (grant.grantAsked) {
+            out.state = ScreenSectionState::ScreenNotAvailable;
+        } else {
+            out.state = ScreenSectionState::NotAvailable;
+        }
+        return out;
+    }
+
+    out.state = ScreenSectionState::Allowed;
+    out.showFullControls = true;
+    out.showStatusUnderAllowed = cardStatus != CardStatus::Ready;
+    return out;
+}
+
+std::vector<std::string> selectAutoBindSlots(const std::vector<AutoBindCandidate>& candidates) {
+    std::vector<std::string> picked;
+    for (const auto& c : candidates) {
+        const bool eligible =
+            c.connected && c.bindable && !c.bound && !c.waitingForController && !c.slotId.empty();
+        if (eligible) { picked.push_back(c.slotId); }
+    }
+    return picked;
+}
+
+std::string formatPictureFigures(int width, int height, int fps, std::uint64_t latencyUs) {
+    if (width <= 0 || height <= 0) { return {}; }
+    std::string out = std::to_string(width) + " \xC3\x97 " + std::to_string(height);
+    if (fps > 0) { out += " \xC2\xB7 " + std::to_string(fps) + " fps"; }
+    if (latencyUs != kUnknownUs) {
+        const auto ms =
+            static_cast<std::uint64_t>(std::llround(static_cast<double>(latencyUs) / 1000.0));
+        out += " \xC2\xB7 " + std::to_string(ms) + " ms";
+    }
+    return out;
+}
+
+} // namespace dish::screen

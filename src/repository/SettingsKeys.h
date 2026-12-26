@@ -23,6 +23,9 @@ inline constexpr const char* kSharedKeyPrefix = "satellite_shared_key:";
 // The remembered-satellite list, one JSON array under a single key.
 inline constexpr const char* kSatelliteListKey = "satellite_list";
 
+// Per-PC remembered screen grants and last known app rows (protocol 6).
+inline constexpr const char* kScreenGrantsKey = "screen_grants";
+
 // Per-device deadzone profiles: "deadzone:<deviceId>" -> {s,t} JSON.
 inline constexpr const char* kDeadzonePrefix = "deadzone:";
 

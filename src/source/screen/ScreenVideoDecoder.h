@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+//
+// Native Windows Media Foundation (IMFTransform + IMFDXGIDeviceManager) video
+// decoder for Protocol 6 screen streaming on Windows. Zero third-party decoder
+// dependencies; mfplat.dll and d3d11.dll are loaded dynamically from System32.
+//
+// Runtime-probed priority ladder per codec (HEVC / H.264):
+//   0. MediaFoundationD3D11 (dedicated multithread-protected ID3D11Device +
+//      IMFDXGIDeviceManager, zero-copy 3-slot shared DXGI NT-handle +
+//      IDXGIKeyedMutex NV12/P010 texture ring across NVIDIA/AMD/Intel/Qualcomm)
+//   1. MediaFoundationSoftware (CPU NV12/P010 fallback, e.g. inbox
+//      CLSID_CMSH264DecoderMFT on headless/WARP or legacy GPU drivers)
+
+#pragma once
+
+#include "Models/Models.h"
+#include "core/screen/StreamClock.h"
+#include "core/screen/ViewerLink.h"
+#include "core/thread/WorkerWake.h"
+#include "source/screen/ScreenVideoFrame.h"
+
+#include <atomic>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace dish::source::screen {
+
+enum class VideoDecoderBackend : std::uint8_t {
+    MediaFoundationD3D11 = 0U,
+    MediaFoundationSoftware = 1U,
+};
+
+inline constexpr std::uint32_t kVideoDecoderLadderSteps = 2U;
+
+constexpr const char* videoDecoderBackendName(VideoDecoderBackend backend) noexcept {
+    switch (backend) {
+    case VideoDecoderBackend::MediaFoundationD3D11:
+        return "mf-d3d11";
+    case VideoDecoderBackend::MediaFoundationSoftware:
+        return "mf-software";
+    }
+    return "mf-software";
+}
+
+// Persistent ladder state across stream replacements within one viewing so a
+// backend that stalled or produced no picture is not retried on the next offer.
+struct VideoDecoderLadder {
+    std::uint32_t step = 0U;
+    std::uint32_t shortRuns = 0U;
+};
+
+// Runtime probe: attempts to open Windows Media Foundation HEVC and H.264
+// decoders down the D3D11 hardware -> software ladder before populating
+// `viewer.video[]` (HEVC preferred over H.264 only when an HEVC MFT is
+// actually installed and usable on this PC).
+std::vector<models::ViewerVideoDto> probeViewerVideoCapabilities();
+
+// Dedicated decode thread (ThreadRole::MediaDecode) feeding completed Annex-B
+// frames from DecoderLink, driving dish::screen::DecoderLoad (M6 BEHIND, M7
+// decode10us, 2 s stall recovery + ladder step-down), and publishing decoded
+// frames to ScreenVideoSink.
+class ScreenVideoDecoder {
+  public:
+    ScreenVideoDecoder(std::string codec, dish::screen::DecoderLink& link,
+                       dish::screen::ViewerCounters& counters,
+                       const dish::screen::StreamClock& clock, ScreenVideoSink& sink,
+                       VideoDecoderLadder& ladder);
+    ~ScreenVideoDecoder();
+
+    ScreenVideoDecoder(const ScreenVideoDecoder&) = delete;
+    ScreenVideoDecoder& operator=(const ScreenVideoDecoder&) = delete;
+
+    // Cached fast probe: true only when Windows Media Foundation can open and
+    // configure an HEVC decoder MFT on this PC.
+    static bool supportsHevc() noexcept;
+
+    void start(void* laneContext, void (*laneHasNews)(void* laneContext));
+    void stop();
+    void wake() noexcept { wake_.notify(); }
+
+    VideoDecoderBackend activeBackend() const noexcept {
+        return activeBackend_.load(std::memory_order_acquire);
+    }
+
+  private:
+    struct CodecSession;
+
+    enum class Ending : std::uint8_t { Failed, Stopped };
+
+    void run() noexcept;
+    bool openStep(std::uint32_t step);
+    void closeSession() noexcept;
+    void feedReadyFrames() noexcept;
+    void drainDecodedFrames() noexcept;
+    void discardAllReady() noexcept;
+    void endRun(Ending ending) noexcept;
+    void stepDown() noexcept;
+    void scheduleRestartPause() noexcept;
+    void raiseLife() noexcept;
+    void publishKeyframeReadiness() noexcept;
+    bool publishLoadState() noexcept;
+    bool isSpent() const noexcept { return ladder_.step >= kVideoDecoderLadderSteps; }
+    bool hasWork() const noexcept;
+    std::uint32_t sleepMs() const noexcept;
+
+    std::string codec_;
+    dish::screen::DecoderLink& link_;
+    dish::screen::ViewerCounters& counters_;
+    const dish::screen::StreamClock& clock_;
+    ScreenVideoSink& sink_;
+    VideoDecoderLadder& ladder_;
+
+    std::unique_ptr<CodecSession> session_;
+    dish::thread::WorkerWake wake_;
+    std::atomic<bool> stopping_{false};
+    std::atomic<VideoDecoderBackend> activeBackend_{VideoDecoderBackend::MediaFoundationSoftware};
+
+    void* laneContext_ = nullptr;
+    void (*laneHasNews_)(void*) = nullptr;
+
+    bool running_ = false;
+    std::uint32_t life_ = 0U;
+    bool isOwed_ = false;
+    std::uint64_t startedUs_ = 0U;
+    std::uint64_t startAtUs_ = 0U;
+    std::uint64_t pauseUs_ = 0U;
+
+    std::thread thread_;
+};
+
+} // namespace dish::source::screen

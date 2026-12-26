@@ -9,6 +9,8 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
+#include <utility>
 
 namespace dish::reducer {
 
@@ -19,6 +21,8 @@ struct TrayContext {
     bool micArmed = false;
     bool micMuted = false;
     bool scanning = false;
+    // Non-empty while holding a PC's sound alone in the background (D-94).
+    std::string soundAlonePcName{};
 
     bool operator==(const TrayContext&) const = default;
 };
@@ -31,18 +35,22 @@ struct TrayPresentation {
     bool micArmed = false;
     bool micMuted = false;
     bool scanning = false;
+    // Non-empty while holding a PC's sound alone in the background (D-94).
+    std::string soundAlonePcName{};
 
     bool operator==(const TrayPresentation& o) const {
         return activity == o.activity && streamingSlots == o.streamingSlots &&
                windowVisible == o.windowVisible && onlinePcs == o.onlinePcs &&
-               micArmed == o.micArmed && micMuted == o.micMuted && scanning == o.scanning;
+               micArmed == o.micArmed && micMuted == o.micMuted && scanning == o.scanning &&
+               soundAlonePcName == o.soundAlonePcName;
     }
     bool operator!=(const TrayPresentation& o) const { return !(*this == o); }
 };
 
 inline TrayPresentation deriveTrayPresentation(bool windowVisible, int streamingSlots,
                                                int onlinePcs = 0, bool micArmed = false,
-                                               bool micMuted = false, bool scanning = false) {
+                                               bool micMuted = false, bool scanning = false,
+                                               std::string soundAlonePcName = {}) {
     const int active = streamingSlots > 0 ? streamingSlots : 0;
     const int online = onlinePcs > 0 ? onlinePcs : 0;
     return TrayPresentation{active > 0 ? TrayActivity::Streaming : TrayActivity::Idle,
@@ -51,13 +59,15 @@ inline TrayPresentation deriveTrayPresentation(bool windowVisible, int streaming
                             online,
                             micArmed,
                             micArmed && micMuted,
-                            scanning};
+                            scanning,
+                            std::move(soundAlonePcName)};
 }
 
 inline TrayPresentation deriveTrayPresentationWithContext(bool windowVisible, int streamingSlots,
                                                           const TrayContext& context) {
     return deriveTrayPresentation(windowVisible, streamingSlots, context.onlinePcs,
-                                  context.micArmed, context.micMuted, context.scanning);
+                                  context.micArmed, context.micMuted, context.scanning,
+                                  context.soundAlonePcName);
 }
 
 } // namespace dish::reducer

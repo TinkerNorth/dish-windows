@@ -34,6 +34,16 @@ void* WindowsSchedulerGateway::joinGamesTask() {
     return task;
 }
 
+void* WindowsSchedulerGateway::joinProAudioTask() {
+    DWORD taskIndex = 0;
+    void* const task = ::AvSetMmThreadCharacteristicsW(L"Pro Audio", &taskIndex);
+    if (task == nullptr) {
+        const DWORD error = ::GetLastError();
+        qCInfo(lcDishThread) << "MMCSS refused the Pro Audio task, error" << error;
+    }
+    return task;
+}
+
 void WindowsSchedulerGateway::leaveGamesTask(void* task) {
     if (::AvRevertMmThreadCharacteristics(task) == FALSE) {
         const DWORD error = ::GetLastError();
@@ -82,6 +92,7 @@ ThreadPriorityGuard::ThreadPriorityGuard(thread::ThreadRole role, SchedulerGatew
 ThreadPriorityGuard::~ThreadPriorityGuard() {
     switch (held_.raised) {
     case RaisedPriority::GamesTask:
+    case RaisedPriority::ProAudioTask:
         scheduler_.leaveGamesTask(held_.task);
         break;
     case RaisedPriority::TimeCritical:
@@ -95,7 +106,11 @@ ThreadPriorityGuard::~ThreadPriorityGuard() {
 ThreadPriorityGuard::Held ThreadPriorityGuard::raise(PriorityRequest request,
                                                      SchedulerGateway& scheduler) {
     if (request == PriorityRequest::None) { return {}; }
-    if (void* const task = scheduler.joinGamesTask(); task != nullptr) {
+    if (request == PriorityRequest::ProAudio) {
+        if (void* const task = scheduler.joinProAudioTask(); task != nullptr) {
+            return {RaisedPriority::ProAudioTask, task, 0};
+        }
+    } else if (void* const task = scheduler.joinGamesTask(); task != nullptr) {
         return {RaisedPriority::GamesTask, task, 0};
     }
     // MMCSS refuses a task the registry does not list and a caller without the privilege. The

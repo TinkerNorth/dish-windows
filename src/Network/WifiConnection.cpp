@@ -51,6 +51,7 @@ void WifiConnection::markConnecting() {
     if (state_ == SessionState::Live) { return; }
     ++sessionRevision_;
     serverBusy_ = false;
+    identityChanged_ = false;
     applyBackendUnavailable_ = false;
     ackBackendAvailable_ = -1;
     ackActiveControllers_ = -1;
@@ -78,6 +79,27 @@ void WifiConnection::setMouseControlGrant(bool granted, const QString& reason) {
     emit changed();
 }
 
+void WifiConnection::setScreenGrant(bool asked, bool granted, const QString& reason) {
+    const bool moved =
+        screenGrantAsked_ != asked || screenGranted_ != granted || screenDenyReason_ != reason;
+    screenGrantAsked_ = asked;
+    screenGranted_ = granted;
+    screenDenyReason_ = reason;
+    if (auto c = clientRef_.get()) {
+        c->setScreenHeartbeatEpoch(screenGranted_, lastReadScreenEpoch_);
+    }
+    if (!moved) { return; }
+    emit screenGrantChanged();
+    emit changed();
+}
+
+void WifiConnection::noteScreenEpochRead(std::uint32_t epoch) {
+    lastReadScreenEpoch_ = epoch;
+    if (auto c = clientRef_.get()) {
+        c->setScreenHeartbeatEpoch(screenGranted_, lastReadScreenEpoch_);
+    }
+}
+
 void WifiConnection::setMaxControllers(int maxControllers) {
     const int clamped = reducer::clampSatelliteSlotCapacity(maxControllers);
     if (maxControllers_ == clamped) { return; }
@@ -91,6 +113,12 @@ void WifiConnection::setServerBusy(bool busy) {
     emit changed();
 }
 
+void WifiConnection::setIdentityChanged(bool identityChanged) {
+    if (identityChanged_ == identityChanged) { return; }
+    identityChanged_ = identityChanged;
+    emit changed();
+}
+
 void WifiConnection::setBackendAvailable(std::optional<bool> available) {
     if (capsBackendAvailable_ == available) { return; }
     capsBackendAvailable_ = available;
@@ -99,6 +127,10 @@ void WifiConnection::setBackendAvailable(std::optional<bool> available) {
 
 void WifiConnection::setLastCapabilities(const models::CapabilitiesDto& caps) {
     lastCapabilities_ = caps;
+    hostScreenSupported_ = caps.hasHostScreen && caps.hostScreen.supported;
+    hostScreenAvailable_ = caps.hasHostScreen ? caps.hostScreen.available : std::nullopt;
+    hostSoundSupported_ = caps.hasHostSound && caps.hostSound.supported;
+    hostSoundAvailable_ = caps.hasHostSound ? caps.hostSound.available : std::nullopt;
     if (caps.capabilitiesBackendAvailable.has_value()) {
         setBackendAvailable(caps.capabilitiesBackendAvailable);
     } else if (!caps.backendId.isEmpty()) {
@@ -162,6 +194,11 @@ void WifiConnection::teardownClient() {
     lastAppliedEpoch_ = -1;
     mouseControlGranted_ = false;
     mouseControlReason_.clear();
+    screenGrantAsked_ = false;
+    screenGranted_ = false;
+    screenDenyReason_.clear();
+    latestScreenEpoch_.reset();
+    lastReadScreenEpoch_ = 0;
     otherSlots_ = 0;
     pointerRefused_ = false;
     capsBackendAvailable_.reset();
@@ -194,6 +231,7 @@ void WifiConnection::markConnected(const std::shared_ptr<SatelliteClient>& clien
     lastAppliedEpoch_ = epoch;
     mouseControlGranted_ = mouseControlGranted;
     serverBusy_ = false;
+    identityChanged_ = false;
     ackBackendAvailable_ = -1;
     ackActiveControllers_ = -1;
     lastCloseReason_.reset();
@@ -211,6 +249,7 @@ void WifiConnection::markConnected(const std::shared_ptr<SatelliteClient>& clien
     if (speakerAudioHandler_) { client->setSpeakerAudioHandler(speakerAudioHandler_); }
     if (hapticAudioHandler_) { client->setHapticAudioHandler(hapticAudioHandler_); }
     if (micLedHandler_) { client->setMicLedHandler(micLedHandler_); }
+    client->setScreenHeartbeatEpoch(screenGranted_, lastReadScreenEpoch_);
     // Rumble and lightbar may fire on the receive thread because they only hand
     // off to the SDL bridge's own queue. Close-notify and the ack reconcile drive
     // the session FSM and REST, so they are polled by the main-thread alive timer
@@ -305,6 +344,11 @@ void WifiConnection::onAliveTick() {
         otherSlots_ = nextOther;
         pointerRefused_ = nextRefused;
         emit telemetryChanged();
+    }
+    const auto screenEpoch = c->latestScreenEpoch();
+    if (screenEpoch.has_value() && screenEpoch != latestScreenEpoch_) {
+        latestScreenEpoch_ = screenEpoch;
+        emit screenStateEpochChanged(*screenEpoch);
     }
     if (reportedGone(*c)) { return; }
     applySteadyState(*c);

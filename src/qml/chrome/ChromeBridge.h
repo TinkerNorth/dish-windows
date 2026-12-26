@@ -8,8 +8,18 @@
 #pragma once
 
 #include <QObject>
+#include <QPointer>
 #include <QRect>
+#include <QWindow>
 #include <QtQml/qqmlregistration.h>
+
+namespace dish::source::screen {
+class ScreenSessionCoordinator;
+} // namespace dish::source::screen
+
+namespace dish::qml {
+class ScreenVideoItem;
+} // namespace dish::qml
 
 namespace dish::chrome {
 
@@ -29,6 +39,9 @@ class ChromeBridge : public QObject {
     // the QML item's own `hovered` is permanently false. The filter reconstructs
     // hover from the native messages and reports it here.
     Q_PROPERTY(bool maximizeHovered READ maximizeHovered NOTIFY maximizeHoveredChanged)
+    // True while Windows reports an active screen reader (SPI_GETSCREENREADER);
+    // keeps the D-94 Play pill persistently visible for screen reader users.
+    Q_PROPERTY(bool screenReaderActive READ screenReaderActive NOTIFY screenReaderActiveChanged)
 
   public:
     explicit ChromeBridge(QObject* parent = nullptr);
@@ -38,11 +51,13 @@ class ChromeBridge : public QObject {
     bool dark() const { return m_dark; }
     void setDark(bool dark);
     bool maximizeHovered() const { return m_maximizeHovered; }
+    bool screenReaderActive() const { return m_screenReaderActive; }
 
     // The QML title bar completes before the native window exists, so rects
     // published earlier are cached and flushed here — the first frames already
     // hit-test correctly.
     void setChrome(FramelessWindowChrome* chrome);
+    void setScreenCoordinator(dish::source::screen::ScreenSessionCoordinator* coordinator);
 
     Q_INVOKABLE void setCaptionRect(const QRect& rect);
     Q_INVOKABLE void setMaximizeButtonRect(const QRect& rect);
@@ -55,17 +70,29 @@ class ChromeBridge : public QObject {
     // no carve-out, and the caption strip behaves exactly as it always did.
     Q_INVOKABLE void setUpdatePillRect(const QRect& rect);
 
+    // D-94 Play window dark chrome (DWMWA_USE_IMMERSIVE_DARK_MODE + rounded
+    // corners + no backdrop), screen-reader probe, and ScreenVideoItem sink seam.
+    Q_INVOKABLE void applyPlayWindowChrome(QWindow* window);
+    Q_INVOKABLE void refreshScreenReaderState();
+    Q_INVOKABLE void attachScreenVideoItem(QObject* item);
+
   signals:
     void micaActiveChanged();
     void darkChanged();
     void maximizeHoveredChanged();
+    void screenReaderActiveChanged();
     void navigateBackRequested();
 
   private:
+    void syncVideoItemSink();
+
     FramelessWindowChrome* m_chrome = nullptr;
+    dish::source::screen::ScreenSessionCoordinator* m_screenCoordinator = nullptr;
+    QPointer<dish::qml::ScreenVideoItem> m_videoItem;
     bool m_micaActive = false;
     bool m_dark = true; // app defaults to the dark palette
     bool m_maximizeHovered = false;
+    bool m_screenReaderActive = false;
     // Cached so a late-wired chrome starts correct.
     QRect m_caption;
     QRect m_maximize;

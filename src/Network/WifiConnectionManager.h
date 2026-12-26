@@ -183,6 +183,17 @@ class WifiConnectionManager : public QObject {
     // live or holds no key: the caller then has nothing to wait for.
     bool fetchConnectionDiagnostics(const QString& id, int timeoutMs, HTTPClient::RawCb cb);
 
+    // ── Protocol 6: Screen, sound, and apps REST routes ──────────────────────
+    // All four require a live connection with credentials on file; return false
+    // without issuing a request otherwise.
+    bool fetchScreenState(const QString& id, const QString& acceptLanguage,
+                          HTTPClient::ScreenStateCb cb);
+    bool postScreenAction(const QString& id, const QString& acceptLanguage,
+                          const models::ScreenPostDto& write, HTTPClient::ScreenStateCb cb);
+    bool closeScreenApp(const QString& id, const QString& appId, const QString& acceptLanguage,
+                        HTTPClient::ScreenStateCb cb);
+    bool fetchScreenTargets(const QString& id, HTTPClient::ScreenTargetsCb cb);
+
   signals:
     void poolChanged();
     // Kept separate from poolChanged so the hub and AppModel rebuild cascade never
@@ -197,6 +208,8 @@ class WifiConnectionManager : public QObject {
     // AppModel re-folds the slots bound there. Relayed per connection, as changed() is to
     // poolChanged().
     void hostControllerAudioChanged(const QString& id);
+    void screenGrantChanged(const QString& id);
+    void screenStateEpochChanged(const QString& id, std::uint32_t epoch);
     // Not named `event`, which would shadow QObject::event.
     void connectionEvent(const dish::net::ConnectionEvent& evt);
     // Lets the hub roll a binding back when the server rejects a descriptor.
@@ -292,8 +305,13 @@ class WifiConnectionManager : public QObject {
     // The connect PUT's reply, in steps: a refusal settles itself, a grant this end cannot carry is
     // handed back, and a usable one starts the session and then converges the slot changes that
     // raced the round trip. `sent` is what the PUT was sent with.
+    bool shouldRequestScreen(const WifiConnection* conn, int offered) const;
+    void applyScreenGrant(WifiConnection* conn, bool asked, const models::HostFeatureGrant& grant,
+                          bool grantPresent);
+    void recordScreenStateSuccess(const QString& id, const models::ScreenStateDto& state);
     void onSessionReply(const SessionRequest& request, const models::DiscoveredServer& server,
-                        ConnectIntent intent, int offered, const Credentials& sent,
+                        ConnectIntent intent, int offered, bool requestedScreen,
+                        const Credentials& sent,
                         const std::vector<reducer::DesiredSlot>& sentDescriptors,
                         const models::SessionResponse& resp, bool pinMismatch);
     // The attempt a PUT answers already ended here, by a user's Disconnect or a sleep. A session
@@ -307,7 +325,8 @@ class WifiConnectionManager : public QObject {
     // `connectionId` rides beside `resp` because onSessionReply is where its presence is checked.
     void startSession(WifiConnection* conn, const models::DiscoveredServer& server,
                       const std::shared_ptr<SatelliteClient>& client, const QString& connectionId,
-                      const models::SessionResponse& resp, const SessionMaterial& material);
+                      bool requestedScreen, const models::SessionResponse& resp,
+                      const SessionMaterial& material);
     void applySessionControllers(WifiConnection* conn, const SessionRequest& request,
                                  const std::vector<reducer::DesiredSlot>& sent,
                                  const QList<models::ControllerApplyDto>& results);
@@ -332,12 +351,13 @@ class WifiConnectionManager : public QObject {
 
     // The rekey PUT's reply, in three steps: is this still the session that asked, does the reply
     // carry material, and adopt it.
-    void onRekeyReply(const SessionRequest& request,
+    void onRekeyReply(const SessionRequest& request, bool requestedScreen,
                       const std::vector<reducer::DesiredSlot>& sentDescriptors,
                       const std::array<std::uint8_t, 32>& pairingKey,
                       const models::SessionResponse& resp, bool pinMismatch);
     void adoptRekey(WifiConnection* c, const std::shared_ptr<SatelliteClient>& client,
-                    const models::SessionResponse& resp, const SessionMaterial& material);
+                    bool requestedScreen, const models::SessionResponse& resp,
+                    const SessionMaterial& material);
     // Reads GET /api/server/capabilities for the host's controller-audio
     // verdict and folds it into the connection (reducer/HostAudioVerdict.h).
     // Fired after EVERY successful session PUT — connect, reconnect-after-death

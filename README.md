@@ -46,6 +46,8 @@ Every controller Windows and SDL recognise works over USB and Bluetooth on the S
 
 Motion, touchpad and battery go to the PC; the battery level sent is the lower of the controller's and, on a laptop, the laptop's own. Rumble, the light bar, player lights, adaptive triggers and the mute lamp come back from the game, and over USB a DualSense or DualShock 4 can carry the PC's sound and your voice through its own speaker and microphone. What reaches the game also depends on the type you emulate and on the PC; Satellite's README has that table.
 
+When a paired Satellite PC allows screen and sound, Dish also lets you launch and play that PC's apps from Home. Picture opens in its own Play window (windowed or borderless full screen) or casts to a Cast-capable TV on the same network, while the PC's sound can play with the screen or on this PC alone (controlled from the system tray and Windows' media controls when the main window is closed). Starting an app automatically binds connected unbound controllers to that PC with a one-shot Undo notice when the Play card stays in view.
+
 I don't own every controller. The 2015 and 2026 Steam Controllers and their receivers, the back paddles and extra buttons, DualSense HD haptics, and most of what comes back to a controller over Bluetooth are built but not yet confirmed on real hardware. A Steam Controller has to be on USB, or on its receiver, for Dish to read it Direct.
 
 The Diagnostics page shows what each connection and controller is doing. Its controller inspector tests what a controller's path carries: rumble, trigger rumble, the light bar, the player lights, the adaptive triggers, the mic lamp, a tone on the speaker and on the haptics, the microphone and the sticks, all from your PC alone, and asks after each test whether it worked. Between that and Satellite's own view, you can tell whether a problem is the controller, Dish or the PC. No controller has been through these tests on Windows yet.
@@ -62,7 +64,7 @@ The setup installs Dish in one folder, `%LOCALAPPDATA%\Programs\Dish`, with a St
 
 Your settings and paired PCs live in the registry under `HKEY_CURRENT_USER`, with the pairing keys encrypted for your Windows account. If Dish crashes, it writes `crash.log` and `crash.dmp` to `%LOCALAPPDATA%\Dish`.
 
-Network: both PCs on the same local network. Dish finds Satellite over mDNS (UDP 5353) and Satellite's older UDP beacon on port 9879, pairs and talks to it over HTTPS on TCP 9443, and streams on UDP 9876. A Moonlight host is paired over HTTP on port 47989 and called over TLS on 47984.
+Network: both PCs on the same local network. Dish finds Satellite over mDNS (UDP 5353) and Satellite's older UDP beacon on port 9879, pairs and talks to it over HTTPS on TCP 9443, streams controller input on UDP 9876, and receives encrypted screen and sound media on UDP 9880. A Moonlight host is paired over HTTP on port 47989 and called over TLS on 47984.
 
 ## Trust and privacy
 

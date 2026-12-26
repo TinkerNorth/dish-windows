@@ -106,6 +106,18 @@ class WifiConnection : public QObject {
     }
     void setMouseControlGrant(bool granted, const QString& reason);
 
+    // Protocol 6: PC screen and sound capabilities & hostFeatures.screen grant.
+    bool screenGrantAsked() const { return screenGrantAsked_; }
+    bool screenGranted() const { return screenGranted_; }
+    QString screenDenyReason() const { return screenDenyReason_; }
+    void setScreenGrant(bool asked, bool granted, const QString& reason);
+    bool hostScreenSupported() const { return hostScreenSupported_; }
+    std::optional<bool> hostScreenAvailable() const { return hostScreenAvailable_; }
+    bool hostSoundSupported() const { return hostSoundSupported_; }
+    std::optional<bool> hostSoundAvailable() const { return hostSoundAvailable_; }
+    std::optional<std::uint32_t> latestScreenEpoch() const { return latestScreenEpoch_; }
+    void noteScreenEpochRead(std::uint32_t epoch);
+
     // Dynamic slot capacity reported by Satellite (up to 16) and aggregate
     // occupancy held by other paired devices ("elsewhere", D-66).
     int maxControllers() const { return maxControllers_; }
@@ -115,6 +127,8 @@ class WifiConnection : public QObject {
     bool pointerRefused() const { return pointerRefused_; }
     bool serverBusy() const { return serverBusy_; }
     void setServerBusy(bool busy);
+    bool identityChanged() const { return identityChanged_; }
+    void setIdentityChanged(bool identityChanged);
     bool backendAvailable() const {
         return reducer::isSatelliteBackendAvailable(capsBackendAvailable(), ackBackendAvailable_,
                                                     ackActiveControllers_);
@@ -310,6 +324,8 @@ class WifiConnection : public QObject {
     // for every state transition, and only a moved grant re-folds the slots'
     // descriptors.
     void hostControllerAudioChanged();
+    void screenGrantChanged();
+    void screenStateEpochChanged(std::uint32_t epoch);
     void errorOccurred(const QString& message);
     // The manager converges it via PUT /api/connections/{id}/controllers/{idx}.
     void slotChanged(const QString& slotId);
@@ -330,10 +346,20 @@ class WifiConnection : public QObject {
     std::uint64_t slotRevision_ = 0;
     bool mouseControlGranted_ = false;
     QString mouseControlReason_;
+    bool screenGrantAsked_ = false;
+    bool screenGranted_ = false;
+    QString screenDenyReason_;
+    bool hostScreenSupported_ = false;
+    std::optional<bool> hostScreenAvailable_;
+    bool hostSoundSupported_ = false;
+    std::optional<bool> hostSoundAvailable_;
+    std::optional<std::uint32_t> latestScreenEpoch_;
+    std::uint32_t lastReadScreenEpoch_ = 0;
     int maxControllers_ = reducer::kDefaultSatelliteMaxControllers;
     int otherSlots_ = 0;
     bool pointerRefused_ = false;
     bool serverBusy_ = false;
+    bool identityChanged_ = false;
     // Authoritative driver availability from GET /api/server/capabilities,
     // kept separate from both the runtime `kApplyBackendUnavailable` latch and
     // the live heartbeat ack's lazy bus-open byte.

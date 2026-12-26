@@ -111,13 +111,15 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
     : QObject(parent), store_(std::make_unique<net::ConnectionStore>()),
       wifi_(new net::WifiConnectionManager(store_.get(), this)),
       hub_(new net::ConnectionHub(wifi_, store_.get(), this)),
+      screenCoordinator_(new source::screen::ScreenSessionCoordinator(wifi_, store_.get(), this)),
       connections_(new composer::ConnectionCoordinator(wifi_, hub_, this)),
       diagnosticsRecorder_(connections_->connections(), &diagnosticsLog_, &wallClockMs),
       bridge_(new input::SDLGamepadBridge(&processor_, this)),
       featureSettings_(new FeatureSettings(this)), autoReconnectTimer_(new QTimer(this)),
       foregroundDiscoveryTimer_(new QTimer(this)), inhibitor_(std::move(inhibitor)),
       controllerActivity_([this] { return processor_.actuationCount(); }),
-      wakeComposer_(streamingSlotCount_, controllerActivity_.state(), keepAwakeStore_.state()),
+      wakeComposer_(streamingSlotCount_, controllerActivity_.state(), keepAwakeStore_.state(),
+                    screenPictureAwake_),
       wakeController_(wakeComposer_.state(), inhibitor_.get()),
       themeController_(themeStore_.state()), crashController_(crashStore_.state(), &crashBackend_),
       tray_(source::makeSystemTrayIcon()),
@@ -228,7 +230,10 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
     QObject::connect(foregroundDiscoveryTimer_, &QTimer::timeout, this,
                      &AppModel::runForegroundDiscoverySweep);
     windowVisibleSub_ = backgroundCoordinator_->windowVisible().subscribe(
-        [this](bool) {
+        [this](bool visible) {
+            if (screenCoordinator_ != nullptr) {
+                screenCoordinator_->setMainWindowVisible(visible);
+            }
             reconcileForegroundDiscovery();
             reconcileInputRateTimer();
             reconcileHighRateSession();
@@ -260,6 +265,21 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
     QObject::connect(backgroundCoordinator_,
                      &composer::BackgroundCoordinator::stopStreamingRequested, this,
                      &AppModel::stopAllStreaming);
+    QObject::connect(backgroundCoordinator_, &composer::BackgroundCoordinator::stopSoundRequested,
+                     this, [this] {
+                         if (screenCoordinator_ != nullptr) {
+                             screenCoordinator_->stopBackgroundSound();
+                         }
+                     });
+    if (screenCoordinator_ != nullptr) {
+        screenCoordinator_->setDisplayAwakeCallback(
+            [this](bool awake) { setScreenPictureAwake(awake); });
+        screenCoordinator_->setAutoBindCallback(
+            [this](const QString& pcId) { return autoBindUnboundControllers(pcId); });
+        QObject::connect(screenCoordinator_,
+                         &source::screen::ScreenSessionCoordinator::soundAloneChanged, this,
+                         &AppModel::republishTrayContext);
+    }
     QObject::connect(backgroundCoordinator_,
                      &composer::BackgroundCoordinator::toggleMicMuteRequested, this,
                      &AppModel::toggleAllMics);
@@ -471,6 +491,7 @@ AppModel::~AppModel() {
     // destructor is what releases the live claims, so it must outlive the
     // manager that borrows it.
     bridge_->stop();
+    if (screenCoordinator_ != nullptr) { screenCoordinator_->shutdownForQuit(); }
     wifi_->cancelDiscovery();
     moonlight_.cancelDiscovery();
     wifi_->stopEverySession();
@@ -701,7 +722,47 @@ void AppModel::republishTrayContext() {
     ctx.micArmed = !armedMicSlotIds_.empty();
     ctx.micMuted = micIndicator_ == reducer::MicIndicatorState::Muted;
     ctx.scanning = wifi_->isScanning() || moonlight_.isScanning();
+    if (screenCoordinator_ != nullptr) {
+        ctx.soundAlonePcName = screenCoordinator_->soundAlonePcName().toStdString();
+    }
     trayContext_.set(ctx);
+}
+
+source::screen::AutoBindResult AppModel::autoBindUnboundControllers(const QString& pcId) {
+    source::screen::AutoBindResult result;
+    if (pcId.isEmpty() || wifi_ == nullptr || hub_ == nullptr) { return result; }
+    const auto* conn = wifi_->get(pcId);
+    if (conn == nullptr || conn->state() != net::SessionState::Live) { return result; }
+
+    const int capacity = std::max(1, conn->maxControllers());
+    const int occupied = conn->ownSlots() + conn->otherSlots();
+    int remaining = std::max(0, capacity - occupied);
+    if (remaining <= 0) { return result; }
+
+    std::vector<dish::screen::AutoBindCandidate> candidates;
+    QHash<QString, QString> namesBySlot;
+    candidates.reserve(static_cast<std::size_t>(state_.slotList.size()));
+    for (const auto& s : state_.slotList) {
+        dish::screen::AutoBindCandidate c;
+        c.slotId = s.id.toStdString();
+        c.connected = true;
+        c.bindable = s.bindable && !s.registering;
+        c.bound = s.boundConnectionId.has_value() || !moonlight_.boundHostFor(s.id).isEmpty();
+        c.waitingForController = s.waitingForController;
+        candidates.push_back(std::move(c));
+        namesBySlot.insert(s.id, s.name);
+    }
+
+    const auto selected = dish::screen::selectAutoBindSlots(candidates);
+    for (const auto& slotIdStd : selected) {
+        if (remaining <= 0) { break; }
+        const QString slotId = QString::fromStdString(slotIdStd);
+        hub_->bind(slotId, pcId);
+        result.slotIds.append(slotId);
+        result.slotNames.append(namesBySlot.value(slotId, slotId));
+        --remaining;
+    }
+    return result;
 }
 
 void AppModel::republishTaskbar() {

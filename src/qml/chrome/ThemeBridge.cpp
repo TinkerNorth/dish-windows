@@ -90,6 +90,40 @@ QColor ThemeBridge::dimBackground() const {
 }
 QColor ThemeBridge::dimText() const { return QColor::fromRgba(dish::ui::Theme::dimText); }
 QColor ThemeBridge::dimCard() const { return QColor::fromRgba(dish::ui::Theme::dimCard); }
+QColor ThemeBridge::pictureGround() const {
+    return QColor::fromRgba(dish::ui::Theme::pictureGround);
+}
+QColor ThemeBridge::playPillSurface() const {
+    return dish::ui::contrastThemeActive() ? surfaceFloating()
+                                           : QColor::fromRgba(DishTokens::kDark.surfaceFloating);
+}
+QColor ThemeBridge::playPillBorder() const {
+    return dish::ui::contrastThemeActive() ? onSurface()
+                                           : QColor::fromRgba(DishTokens::kDark.outlineStrong);
+}
+QColor ThemeBridge::playPillText() const {
+    return dish::ui::contrastThemeActive() ? onSurface()
+                                           : QColor::fromRgba(DishTokens::kDark.onSurface);
+}
+QColor ThemeBridge::playPillMuted() const {
+    return dish::ui::contrastThemeActive() ? mutedStrong()
+                                           : QColor::fromRgba(DishTokens::kDark.mutedStrong);
+}
+QColor ThemeBridge::playPillHover() const {
+    return dish::ui::contrastThemeActive() ? hoverWash()
+                                           : QColor::fromRgba(DishTokens::kDark.hoverWash);
+}
+QColor ThemeBridge::playPillPrimary() const {
+    return dish::ui::contrastThemeActive() ? primary()
+                                           : QColor::fromRgba(DishTokens::kDark.primary);
+}
+QColor ThemeBridge::playPillWarning() const {
+    return dish::ui::contrastThemeActive() ? warning()
+                                           : QColor::fromRgba(DishTokens::kDark.warning);
+}
+QColor ThemeBridge::playPillError() const {
+    return dish::ui::contrastThemeActive() ? error() : QColor::fromRgba(DishTokens::kDark.error);
+}
 QColor ThemeBridge::sessionPillFill() const {
     return QColor::fromRgba(dish::ui::Theme::sessionPillFill);
 }

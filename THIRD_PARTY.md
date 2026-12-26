@@ -28,7 +28,7 @@ today.
 | [SDL2](#sdl2) | 2.32.10#1 (vcpkg baseline `277978ad`) | `Zlib` | Dynamically linked. `SDL2.dll` ships in the release zip and in the installer payload. | Keep the notice, do not claim authorship |
 | [libsodium](#libsodium) | 1.0.22#1 (vcpkg baseline `277978ad`) | `ISC` | Dynamically linked. `libsodium.dll` ships in the release zip and in the installer payload. | Keep the copyright and permission notice |
 | [OpenSSL](#openssl) | 3.6.5#2 (vcpkg baseline `277978ad`) | `Apache-2.0` | Dynamically linked; the DLLs ship in the release zip and installer payload. Moonlight path only. | Keep the notice, ship the Apache-2.0 text |
-| [Opus](#opus) | 1.6.1 (vcpkg baseline `277978ad`) | `BSD-3-Clause` | Dynamically linked. `opus.dll` ships in the release zip and in the installer payload. Controller audio (microphone and speaker). | Reproduce the copyright notice, conditions and disclaimer |
+| [Opus](#opus) | 1.6.1 (vcpkg baseline `277978ad`) | `BSD-3-Clause` | Dynamically linked. `opus.dll` ships in the release zip and in the installer payload. Controller audio (microphone and speaker) and screen sound. | Reproduce the copyright notice, conditions and disclaimer |
 | [sentry-native](#sentry-native) | 0.17.6 (vcpkg baseline `277978ad`) | `MIT` | Dynamically linked. `sentry.dll` ships in the release zip and in the installer payload. Only official release builds compile in a Sentry address. | Keep the copyright and permission notice |
 | [Crashpad](#crashpad) | as vendored by sentry-native 0.17.6 | `Apache-2.0` (with `BSD-3-Clause` and ICU parts) | `crashpad_handler.exe` ships beside `dish.exe` in the release zip and in the installer payload; `sentry.dll` links the client library. | Keep the notice, ship the Apache-2.0 text |
 | [ENet (cgutman fork)](#enet-cgutman-fork) | commit `44c85e1` | `MIT` | Statically linked into `dish.exe`. Moonlight control stream. | Keep the copyright and permission notice |
@@ -75,7 +75,7 @@ time (`Qt6QmlModels`, `Qt6QmlWorkerScript`, `Qt6QuickControls2Basic`,
 and carry the same license.
 
 Build-time only, not redistributed: `Qt6::LinguistTools` (`lupdate`, `lrelease`),
-`qmllint`, `qmlcachegen`, `qmltyperegistrar`, `windeployqt`.
+`Qt6::ShaderTools` (`qsb`), `qmllint`, `qmlcachegen`, `qmltyperegistrar`, `windeployqt`.
 
 Qt is installed for CI and by `scripts/install-deps.ps1` with
 [aqtinstall](https://github.com/miurahr/aqtinstall) (`MIT`, build machine only).
@@ -467,7 +467,9 @@ redistributable terms, not by any license in this file.
 ### Windows system libraries
 
 Linked as import libraries against the operating system, and never redistributed:
-`ws2_32`, `setupapi`, `hid`, `bthprops`, `dbghelp`, `dwmapi`, `shell32`, `ole32`.
+`ws2_32`, `setupapi`, `hid`, `bthprops`, `dbghelp`, `dwmapi`, `shell32`, `ole32`,
+`d3d11`, `dxgi`, `mmdevapi`, `ksuser`, `runtimeobject` (plus `mfplat.dll`,
+`d3d11.dll`, and `qwave.dll` loaded dynamically from System32 when available).
 
 ---
 

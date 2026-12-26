@@ -81,7 +81,7 @@ meaning anything.
 
 ## Component inventory
 
-40 QML files in `src/qml/kit/`.
+56 QML files in `src/qml/kit/` (plus 3 platform-chrome faces in `src/qml/kit/face/`).
 
 ### Primitives
 
@@ -114,11 +114,11 @@ meaning anything.
 |---|---|---|
 | `Card` | `Control` | `filled` (false gives a transparent fill and keeps the hairline) and `dense` (tighter vertical padding). The one deliberately opaque element: content reads against a panel. |
 | `ActionCard` | `AbstractButton` | `title`, `subtitle`, `showPlus`, `placeholder` (dashed `Theme.outline` border, no wash, no hover, no focus: an ActionCard that is not an action). |
-| `Page` | `Page` | Transparent background, `padding: Tokens.pagePadding`, one page-level `ScrollView` over a default `Column`. Set `scrollable: false` when the page owns its own layout and pins its own regions, which the wizard does. |
+| `Page` | `Page` | Transparent background, `padding: Tokens.pagePadding`, one page-level `ScrollView` over a default `Column`. Exposes `scrollToItem(item)` so deep-linked sections (such as PC Detail's `Screen and sound`) can scroll into view cleanly. Set `scrollable: false` when the page owns its own layout and pins its own regions, which the wizard does. |
 | `Callout` | `Control` | `tone ∈ Info \| Warning \| Error`, `text`, optional leading `glyph`, trailing action slot. |
 | `EmptyState` | `ColumnLayout` | `title`, `body`, `glyph`, `showAction`, `actionText`, `actionRequested()`. Every list has one. |
 | `ErrorBanner` | `Rectangle` | `text`, `detail`, `tone ∈ Error \| Warning`, `showRetry`, `retryText`, `retryRequested()`. An error is a diagnosis **and** a next step, which is what `detail` is for. |
-| `NotificationToastHost` | `Item` | `show(message, severity)`, tones `error \| warning \| success` only. A stray `"info"` maps to `success` and warns. The only elevated surface in the app. |
+| `NotificationToastHost` | `Item` | `show(message, severity, actionLabel, onAction, onDismissed)`, tones `error \| warning \| success` only. A stray `"info"` maps to `success` and warns. The only elevated surface in the app. |
 | `DishToolTip` | `ToolTip` | The only tooltip. **Declare it, never attach it**: the attached `ToolTip.text` property resolves its delegate through `QtQuick.Controls`, the style-selecting module, which the pages do not import, so it logs `Component is not ready` and no tip appears. A bare `ToolTip` would paint Basic's `palette.toolTipBase`, an unthemed white slab in both appearances. |
 | `SelectRow` | `AbstractButton` | `selected`, `title`, `subtitle`, `glyph`, `dotToken`, `chipText`, `chipTone`, `picked()`. The one selectable radio row: pad picker, host picker, type card, bind destination. Selected is a 1 px `Theme.primary` border plus `Theme.primaryFill`. |
 | `OptionCard` | `AbstractButton` | `selected`, `title`, `body`, `badgeText`, `badgeTone`. The two-up choice card (Standard against Direct). |
@@ -132,6 +132,8 @@ meaning anything.
 | `BindingDirection` | `RowLayout` | One line of active feature glyphs. Overflow replaces whole glyphs with an ellipsis. The tooltip and accessible description include every localized feature. |
 | `SessionDisclosure` | `DishButton` | A labelled chevron with expanded state and a spoken summary. The shell owns compact mode and the session controls. |
 | `ControllerCard` | `Face.ControlFace` | Hardware status, transport, supported features and binding summary. Bind or open the binding. Width 340 and height 218 at the default scale. |
+| `AppTile` | `AbstractButton` | One app launcher tile inside `PlayCard`: app glyph, 2-line wrapped label, running dot (never drawn on Desktop), `primaryFill` + `primary` foot bar when selected, and spinner state while `Starting…`. |
+| `PlayCard` | `Face.ControlFace` | Protocol 6 PC launcher card for Home's `Play` section (`A1–A34`, including `A34` `Showing here`): PC header, live status band with glyph `Sound here` and `Stop` buttons (with tooltips), horizontal strip of `AppTile`s sized for every DPI scale step (`1.00..2.25`), inline fix action when offline/troubled, and right-click context menu. |
 | `BindingStrip` | `Item` | The binding chip flow plus Edit. Overflows into a real focusable `+N` chip that opens a popup listing the remainder **with their reasons**, never a bare count. |
 | `StickPlot` | `Item` | One stick on its gate for the controller inspector: `stickX`, `stickY` as fractions from -1 to 1 with +y up, `reporting`, `accessibleName`. A pad that is not reporting draws no dot, because a centred one would read as a stick at rest. |
 | `CapabilityTable` | `Item` | The four-layer matrix. `rows` come from the caller, per C3. Check for available, cross for unavailable, em dash in `Theme.mutedStrong` for pending. Every layer chip shows its true state and the first failing one is heavier. |
@@ -222,6 +224,7 @@ The tree:
 | Setup wizard | `wizard/SetupWizardPage.qml` plus `WizardInputPage` · `WizardDestinationPage` · `WizardTypePage` · `WizardFeelPage` · `WizardReviewPage` |
 | Binding draft | `shared/BindingDraft.qml`, the one draft type; both binding editors instantiate it |
 | Onboarding | `onboarding/OnboardingFlow.qml` · `WelcomeScreen.qml` · `HelpScreen.qml` |
+| Play window (D-94) | `ScreenPlayWindow.qml` · `ScreenPlaySurface.qml` · `PlayPill.qml` |
 
 If a page needs real logic, it belongs in a tested C++ store or reducer, not in
 QML.
@@ -247,8 +250,10 @@ pairing, address probes, update checks, control capture and other local
 waits next to the action or field they describe.
 
 Overlays are in-scene: dialogs are `Kit.ContentDialog` popups over a scrim, and
-transient errors land in the one `NotificationToastHost` the shell drops. No
-extra OS windows.
+transient errors land in the one `NotificationToastHost` the shell drops. The
+one deliberate second OS window is the D-94 `ScreenPlayWindow.qml`, loaded
+lazily only while this PC is showing a PC's screen so the picture can be moved,
+resized, minimized, or full-screened independently of the main window.
 
 Selecting a rail destination **replaces** the content stack, clearing any pushed
 detail pages, so a rail switch is always a fresh root.
@@ -287,11 +292,13 @@ and `height` and pass a bare asset name, no path and no extension.
 | `accessibleName` | string | `""` | Announced name; empty means decorative. |
 | `glyphForToken(token)` | function → string | | Maps a model `glyph` token (`"satelliteBase"` / `"satelliteConnected"` / `"satelliteOff"`) to an asset name. |
 
-The `:/brand/` set: `dish`, `dish-connected`, `dish-disabled`, `dish-logo`,
-`dish-master`, `dish-off`, `dish-receiving`, `satellite`,
-`satellite-broadcasting`, `satellite-connected`, `satellite-disabled`,
-`satellite-master`, `satellite-off`, `bluetooth`, `bluetooth-connected`,
-`bluetooth-disabled`, `bluetooth-off`, `bluetooth-searching`, `gear`, `pad`.
+The `:/brand/` set: `app-big-picture`, `app-desktop`, `app-generic`,
+`app-library`, `apps`, `bluetooth`, `bluetooth-connected`, `bluetooth-disabled`,
+`bluetooth-off`, `bluetooth-searching`, `dish`, `dish-connected`,
+`dish-disabled`, `dish-logo`, `dish-master`, `dish-off`, `dish-receiving`,
+`gear`, `pad`, `satellite`, `satellite-broadcasting`, `satellite-connected`,
+`satellite-disabled`, `satellite-master`, `satellite-off`, `sound`,
+`sound-here`, `sound-off`, `stop`, `tv`.
 
 ```qml
 Kit.BrandGlyph {
@@ -327,7 +334,7 @@ non-colour metric. All values are `CONSTANT` except `reducedMotion`.
 | Radii (px) | `radiusBar` 2 · `radiusButton`/`radiusControl` 4 (Windows) · `radiusChip` 6 · `radiusCard` 8 · `radiusTile`/`radiusDialog` 10 · `radiusPill` 999 |
 | Glyph rungs (px) | `glyphSm` 16 · `glyphMd` 20 · `glyphLg` 28 · `glyphXl` 40 · `glyphHero` 76 |
 | Durations (ms) | `durInstant` 0 · `durFast` 120 · `durNormal` 250 · `durBusy` 1200 · `durToast` 4000 |
-| Shell metrics (px) | `titleBarHeight` 44 · `captionButtonWidth` 46 · `railCompact` 48 · `railExpanded` 236 · `navItemHeight` 40 · `hitRow` 44 · `minTouch` 32 · `dotSize` 8 · `desktopCardWidth` 340 |
+| Shell metrics (px) | `titleBarHeight` 44 · `captionButtonWidth` 46 · `railCompact` 48 · `railExpanded` 236 · `navItemHeight` 40 · `hitRow` 44 · `minTouch` 32 · `dotSize` 8 · `desktopCardWidth` 340 · `playCardHeight` · `playAppRowHeight` · `playTileSidePadding` · `playWindowDefaultWidth` 1280 · `playWindowDefaultHeight` 720 · `playWindowMinWidth` 480 · `playWindowMinHeight` 270 |
 | Breakpoints (px) | `minWindowWidth` 900 · `minWindowHeight` 620 · `defaultWindowWidth` 1040 · `defaultWindowHeight` 680 · `narrowBreakpoint` 860 · `stackBreakpoint` 760 · `wideBreakpoint` 1040 |
 | Other | `disabledOpacity` 0.38 · `reducedMotion` · `osTextScale` · `userScale` · `textScale` |
 
@@ -351,7 +358,8 @@ binding.
 
 | Group | Roles |
 |---|---|
-| Surfaces | `background` · `surface` · `surfaceDim` · `outline` · `outlineSubtle` · `scrim` |
+| Surfaces | `background` · `surface` · `surfaceDim` · `pictureGround` (`#000000`) · `outline` · `outlineSubtle` · `scrim` |
+| Play pill (dark over video, Contrast-Theme-aware) | `playPillSurface` · `playPillBorder` · `playPillText` · `playPillMuted` · `playPillHover` · `playPillPrimary` · `playPillWarning` · `playPillError` |
 | Content | `onSurface` · `muted` · `mutedStrong` · `disabledFg` · `glyph` |
 | Accent | `primary` · `primaryDark` · `onPrimary` · `primaryHover` (12 %) · `primaryPress` (18 %) · `accentWash24` (24 %) · `primaryFill` · `focusRing` |
 | Status | `success` · `successFill` · `warning` · `warningFill` · `error` · `errorFill` |

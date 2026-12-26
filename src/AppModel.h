@@ -60,6 +60,7 @@
 #include "source/controllerdb/ControllerDbStore.h"
 #include "source/input/ControllerActivitySource.h"
 #include "source/inputrate/InputRateStore.h"
+#include "source/screen/ScreenSessionCoordinator.h"
 #include "source/http/SatelliteCatalogRepository.h"
 #include "source/store/ControllerDbPreferenceStore.h"
 #include "source/store/ControllerTypeStore.h"
@@ -155,6 +156,14 @@ class AppModel : public QObject {
     // The derived wake intent, where `reach` is how far the hold reaches.
     // Read-only; the header's streaming pill subscribes to it.
     const arch::Observable<composer::WakeState>& wakeState() const { return wakeComposer_.state(); }
+    void setScreenPictureAwake(bool awake) { screenPictureAwake_.set(awake); }
+    source::screen::ScreenSessionCoordinator* screenCoordinator() { return screenCoordinator_; }
+    const source::screen::ScreenSessionCoordinator* screenCoordinator() const {
+        return screenCoordinator_;
+    }
+    bool hasActiveScreenOrSound() const {
+        return screenCoordinator_ != nullptr && screenCoordinator_->hasActiveScreenOrSound();
+    }
     FeatureSettings* featureSettings() { return featureSettings_; }
 
     source::OnboardingPreferenceStore* onboardingStore() { return &onboardingStore_; }
@@ -419,6 +428,7 @@ class AppModel : public QObject {
     void republishStreamingCount();
     void republishTrayContext();
     void republishTaskbar();
+    source::screen::AutoBindResult autoBindUnboundControllers(const QString& pcId);
     void onHubChanged();
     // A connection's host grant for controller audio moved: every slot bound there re-folds its
     // descriptor, since the three audio caps are folded from the grant. Queued behind the
@@ -615,6 +625,7 @@ class AppModel : public QObject {
     std::unique_ptr<net::ConnectionStore> store_;
     net::WifiConnectionManager* wifi_;
     net::ConnectionHub* hub_;
+    source::screen::ScreenSessionCoordinator* screenCoordinator_;
     composer::ConnectionCoordinator* connections_;
     // Declaration order: the recorder subscribes to the coordinator's rows and
     // writes into the store, so it comes after both and is destroyed first.
@@ -650,6 +661,7 @@ class AppModel : public QObject {
     // Controller captures the Composer's state, so both must precede it. The
     // activity source borrows processor_, which is declared above.
     arch::Observable<int> streamingSlotCount_{0};
+    arch::Observable<bool> screenPictureAwake_{false};
     source::KeepAwakePreferenceStore keepAwakeStore_;
     source::ControllerActivitySource controllerActivity_;
     composer::WakeStateComposer wakeComposer_;

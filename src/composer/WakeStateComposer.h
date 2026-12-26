@@ -27,19 +27,29 @@ struct WakeState {
 };
 
 inline WakeState deriveWakeState(int streamingSlotCount, bool controllerActive,
-                                 const reducer::KeepAwakePreferences& prefs) {
-    return WakeState{reducer::deriveKeepAwakeReach(prefs, streamingSlotCount, controllerActive),
+                                 const reducer::KeepAwakePreferences& prefs,
+                                 bool screenPictureAwake = false) {
+    return WakeState{reducer::deriveKeepAwakeReach(prefs, streamingSlotCount, controllerActive,
+                                                   screenPictureAwake),
                      streamingSlotCount};
 }
 
 class WakeStateComposer
-    : public arch::Composer<WakeState, int, bool, reducer::KeepAwakePreferences> {
+    : public arch::Composer<WakeState, int, bool, reducer::KeepAwakePreferences, bool> {
   public:
     WakeStateComposer(const arch::Observable<int>& streamingSlotCount,
                       const arch::Observable<bool>& controllerActive,
-                      const arch::Observable<reducer::KeepAwakePreferences>& preferences)
-        : arch::Composer<WakeState, int, bool, reducer::KeepAwakePreferences>(
-              streamingSlotCount, controllerActive, preferences, deriveWakeState) {}
+                      const arch::Observable<reducer::KeepAwakePreferences>& preferences,
+                      const arch::Observable<bool>& screenPictureAwake = noScreenPicture())
+        : arch::Composer<WakeState, int, bool, reducer::KeepAwakePreferences, bool>(
+              streamingSlotCount, controllerActive, preferences, screenPictureAwake,
+              deriveWakeState) {}
+
+  private:
+    static const arch::Observable<bool>& noScreenPicture() {
+        static const arch::Observable<bool> kOff{false};
+        return kOff;
+    }
 };
 
 } // namespace dish::composer

@@ -3,11 +3,58 @@
 
 #include "qml/chrome/ChromeBridge.h"
 
+#include "qml/ScreenVideoItem.h"
 #include "qml/chrome/FramelessWindowChrome.h"
+#include "source/screen/ScreenSessionCoordinator.h"
+
+#include <QWindow>
+
+#ifdef Q_OS_WIN
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+#include <dwmapi.h>
+
+#ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
+#define DWMWA_USE_IMMERSIVE_DARK_MODE 20
+#endif
+#ifndef DWMWA_WINDOW_CORNER_PREFERENCE
+#define DWMWA_WINDOW_CORNER_PREFERENCE 33
+#endif
+#ifndef DWMWCP_ROUND
+#define DWMWCP_ROUND 2
+#endif
+#ifndef DWMWA_SYSTEMBACKDROP_TYPE
+#define DWMWA_SYSTEMBACKDROP_TYPE 38
+#endif
+#ifndef DWMSBT_NONE
+#define DWMSBT_NONE 1
+#endif
+#endif
 
 namespace dish::chrome {
 
-ChromeBridge::ChromeBridge(QObject* parent) : QObject(parent) {}
+namespace {
+
+bool probeScreenReaderActive() {
+#ifdef Q_OS_WIN
+    BOOL active = FALSE;
+    if (::SystemParametersInfoW(SPI_GETSCREENREADER, 0, &active, 0) != FALSE) {
+        return active != FALSE;
+    }
+#endif
+    return false;
+}
+
+} // namespace
+
+ChromeBridge::ChromeBridge(QObject* parent)
+    : QObject(parent), m_screenReaderActive(probeScreenReaderActive()) {}
 
 void ChromeBridge::setMicaActive(bool active) {
     if (m_micaActive == active) { return; }
@@ -42,6 +89,18 @@ void ChromeBridge::setChrome(FramelessWindowChrome* chrome) {
     m_chrome->setUpdatePillRect(m_updatePill);
 }
 
+void ChromeBridge::setScreenCoordinator(
+    dish::source::screen::ScreenSessionCoordinator* coordinator) {
+    if (m_screenCoordinator == coordinator) { return; }
+    m_screenCoordinator = coordinator;
+    if (m_screenCoordinator != nullptr) {
+        QObject::connect(m_screenCoordinator,
+                         &dish::source::screen::ScreenSessionCoordinator::videoSinkChanged, this,
+                         &ChromeBridge::syncVideoItemSink);
+    }
+    syncVideoItemSink();
+}
+
 void ChromeBridge::setCaptionRect(const QRect& rect) {
     m_caption = rect;
     if (m_chrome != nullptr) { m_chrome->setCaptionRect(rect); }
@@ -70,6 +129,46 @@ void ChromeBridge::setLeftClientRect(const QRect& rect) {
 void ChromeBridge::setUpdatePillRect(const QRect& rect) {
     m_updatePill = rect;
     if (m_chrome != nullptr) { m_chrome->setUpdatePillRect(rect); }
+}
+
+void ChromeBridge::applyPlayWindowChrome(QWindow* window) {
+#ifdef Q_OS_WIN
+    if (window == nullptr || window->handle() == nullptr) { return; }
+    auto* const hwnd = reinterpret_cast<HWND>(window->winId());
+    if (hwnd == nullptr) { return; }
+    const BOOL darkMode = TRUE;
+    ::DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &darkMode, sizeof(darkMode));
+    const DWORD corner = DWMWCP_ROUND;
+    ::DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner, sizeof(corner));
+    const DWORD backdrop = DWMSBT_NONE;
+    ::DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, &backdrop, sizeof(backdrop));
+#else
+    static_cast<void>(window);
+#endif
+}
+
+void ChromeBridge::refreshScreenReaderState() {
+    const bool next = probeScreenReaderActive();
+    if (m_screenReaderActive == next) { return; }
+    m_screenReaderActive = next;
+    emit screenReaderActiveChanged();
+}
+
+void ChromeBridge::attachScreenVideoItem(QObject* item) {
+    auto* next = qobject_cast<dish::qml::ScreenVideoItem*>(item);
+    if (m_videoItem == next) {
+        syncVideoItemSink();
+        return;
+    }
+    if (m_videoItem != nullptr) { m_videoItem->setSink(nullptr); }
+    m_videoItem = next;
+    syncVideoItemSink();
+}
+
+void ChromeBridge::syncVideoItemSink() {
+    if (m_videoItem == nullptr) { return; }
+    m_videoItem->setSink(m_screenCoordinator != nullptr ? m_screenCoordinator->videoSink()
+                                                        : nullptr);
 }
 
 } // namespace dish::chrome

@@ -91,4 +91,14 @@ inline constexpr KeepAwakeReach deriveKeepAwakeReach(const KeepAwakePreferences&
     return prefs.keepDisplayAwake ? KeepAwakeReach::SystemAndDisplay : KeepAwakeReach::System;
 }
 
+// Screen viewing keeps the display awake while a live picture is shown (capped
+// at the 10-minute still-picture timeout by the caller), even when controller
+// keep-awake is Off or no pad is streaming. Sound alone never sets this flag.
+inline constexpr KeepAwakeReach deriveKeepAwakeReach(const KeepAwakePreferences& prefs,
+                                                     int streamingSlotCount, bool controllerActive,
+                                                     bool screenPictureAwake) {
+    if (screenPictureAwake) { return KeepAwakeReach::SystemAndDisplay; }
+    return deriveKeepAwakeReach(prefs, streamingSlotCount, controllerActive);
+}
+
 } // namespace dish::reducer

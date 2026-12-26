@@ -4,8 +4,10 @@
 #include "qml/QmlEntryPoint.h"
 
 #include "AppModel.h"
+#include "source/screen/ScreenSessionCoordinator.h"
 #include "qml/AppViewModel.h"
 #include "qml/ConnectionListModel.h"
+#include "qml/ScreenVideoItem.h"
 #include "qml/SlotListModel.h"
 #include "qml/chrome/ChromeBridge.h"
 #include "qml/chrome/ForeignTypes.h"
@@ -228,6 +230,7 @@ void registerListModelTypes() {
     qmlRegisterUncreatableType<dish::qml::ConnectionListModel>(
         "Dish.Chrome", 1, 0, "ConnectionListModel",
         QStringLiteral("ConnectionListModel is owned by AppViewModel"));
+    qmlRegisterType<dish::qml::ScreenVideoItem>("Dish.Chrome", 1, 0, "ScreenVideoItem");
 }
 
 void resolveStartupAppearance(dish::AppModel& model) {
@@ -328,7 +331,11 @@ void wireWindowChrome(QQmlApplicationEngine& engine, ChromeBridges bridges, dish
             }
             if (bridges.theme != nullptr) { bridges.theme->refresh(); }
             if (window->handle() != nullptr) {
-                model.taskbar()->attachWindow(reinterpret_cast<void*>(window->winId()));
+                void* const hwnd = reinterpret_cast<void*>(window->winId());
+                model.taskbar()->attachWindow(hwnd);
+                if (model.screenCoordinator() != nullptr) {
+                    model.screenCoordinator()->attachSmtcWindow(hwnd);
+                }
             }
         },
         Qt::DirectConnection);
@@ -381,6 +388,9 @@ int runQmlApp(dish::AppModel& model, const StartupOptions& options) {
 
     resolveStartupAppearance(model);
     const ChromeBridges bridges = registerChromeSingletons();
+    if (bridges.chrome != nullptr) {
+        bridges.chrome->setScreenCoordinator(model.screenCoordinator());
+    }
     registerAppSingleton(appVm);
 
     QQmlApplicationEngine engine;

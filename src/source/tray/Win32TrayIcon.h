@@ -60,6 +60,7 @@ class Win32TrayIcon final : public TrayIcon {
         CommandScanForPcs = 5,
         CommandOpenDiagnostics = 6,
         CommandOpenSettings = 7,
+        CommandStopSound = 8,
     };
 
     struct MenuEntry {

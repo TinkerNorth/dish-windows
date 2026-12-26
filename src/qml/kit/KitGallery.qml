@@ -858,6 +858,114 @@ Item {
                         hostSlot: gallery.hostFilledSlot
                     }
                 }
+
+                Specimen {
+                    width: gallery.bodyWidth
+                    Eyebrow { text: qsTr("AppTile · PlayCard (A1, A5, A6, A15, A22, A29, A32, A34)") }
+                    Flow {
+                        width: parent.width
+                        spacing: Tokens.cardGap
+
+                        PlayCard {
+                            label: "Den PC"
+                            addressText: "192.168.1.20"
+                            statusMark: "ring"
+                            statusTone: "primary"
+                            statusText: qsTr("Ready")
+                            apps: [
+                                { id: "desktop", kind: "desktop", name: qsTr("Desktop"), glyph: "app-desktop", running: false, closing: false, selected: false },
+                                { id: "steam-big-picture", kind: "steamBigPicture", name: "Steam Big Picture", glyph: "app-big-picture", running: true, closing: false, selected: false },
+                                { id: "playnite", kind: "playnite", name: "Playnite", glyph: "app-library", running: false, closing: false, selected: false }
+                            ]
+                        }
+
+                        PlayCard {
+                            label: "Den PC"
+                            addressText: "192.168.1.20"
+                            statusMark: "dot"
+                            statusTone: "success"
+                            statusText: qsTr("Showing here")
+                            showStop: true
+                            stopEnabled: true
+                            placeKind: "self"
+                            apps: [
+                                { id: "desktop", kind: "desktop", name: qsTr("Desktop"), glyph: "app-desktop", running: false, closing: false, selected: false },
+                                { id: "steam-big-picture", kind: "steamBigPicture", name: "Steam Big Picture", glyph: "app-big-picture", running: true, closing: false, selected: true },
+                                { id: "playnite", kind: "playnite", name: "Playnite", glyph: "app-library", running: false, closing: false, selected: false }
+                            ]
+                        }
+
+                        PlayCard {
+                            label: "Den PC"
+                            addressText: "192.168.1.20"
+                            statusMark: "dot"
+                            statusTone: "success"
+                            statusText: qsTr("On another device")
+                            showSoundHere: true
+                            soundHereOn: true
+                            soundHereEnabled: true
+                            showStop: true
+                            stopEnabled: true
+                            placeKind: "other"
+                            apps: [
+                                { id: "desktop", kind: "desktop", name: qsTr("Desktop"), glyph: "app-desktop", running: false, closing: false, selected: false },
+                                { id: "steam-big-picture", kind: "steamBigPicture", name: "Steam Big Picture", glyph: "app-big-picture", running: true, closing: false, selected: true },
+                                { id: "playnite", kind: "playnite", name: "Playnite", glyph: "app-library", running: false, closing: false, selected: false },
+                                { id: "custom-1", kind: "custom", name: "RetroArch", glyph: "app-generic", running: true, closing: false, selected: false }
+                            ]
+                        }
+
+                        PlayCard {
+                            label: "Den PC"
+                            addressText: "192.168.1.20"
+                            statusMark: "dot"
+                            statusTone: "success"
+                            statusText: qsTr("On %1").arg("Living room TV")
+                            showSoundHere: true
+                            soundHereOn: false
+                            soundHereEnabled: true
+                            soundOff: true
+                            showStop: true
+                            stopEnabled: true
+                            placeKind: "cast"
+                            castTargetName: "Living room TV"
+                            apps: [
+                                { id: "desktop", kind: "desktop", name: qsTr("Desktop"), glyph: "app-desktop", running: false, closing: false, selected: true },
+                                { id: "steam-big-picture", kind: "steamBigPicture", name: "Steam Big Picture", glyph: "app-big-picture", running: true, closing: false, selected: false }
+                            ]
+                        }
+
+                        PlayCard {
+                            label: "Den PC"
+                            addressText: "192.168.1.20"
+                            statusMark: "triangle"
+                            statusTone: "warning"
+                            statusText: qsTr("Screen off on the PC")
+                            tilesEnabled: false
+                            apps: [
+                                { id: "desktop", kind: "desktop", name: qsTr("Desktop"), glyph: "app-desktop", running: false, closing: false, selected: false },
+                                { id: "steam-big-picture", kind: "steamBigPicture", name: "Steam Big Picture", glyph: "app-big-picture", running: false, closing: false, selected: false }
+                            ]
+                        }
+
+                        PlayCard {
+                            label: "Den PC"
+                            addressText: "192.168.1.20"
+                            statusMark: "dot"
+                            statusTone: "success"
+                            statusText: qsTr("On another device")
+                            showSoundHere: true
+                            soundHereEnabled: false
+                            soundNotSupported: true
+                            showStop: true
+                            stopEnabled: true
+                            placeKind: "other"
+                            apps: [
+                                { id: "desktop", kind: "desktop", name: qsTr("Desktop"), glyph: "app-desktop", running: false, closing: false, selected: true }
+                            ]
+                        }
+                    }
+                }
             }
         }
     }

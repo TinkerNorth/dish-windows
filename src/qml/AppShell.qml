@@ -229,8 +229,9 @@ Item {
         contentStack.push(Qt.resolvedUrl(url), props || {});
     }
 
-    function openPcDetail(pcId, title) {
-        shell.pushDetail("pages/PcDetailPage.qml", title || qsTr("PC"), { pcId: pcId || "" });
+    function openPcDetail(pcId, title, scrollToScreen) {
+        shell.pushDetail("pages/PcDetailPage.qml", title || qsTr("PC"),
+                         { pcId: pcId || "", scrollToScreen: Boolean(scrollToScreen) });
     }
 
     function openControllerDetail(slotId, title) {
@@ -257,8 +258,8 @@ Item {
             action();
     }
 
-    function toast(message, severity, actionLabel, onAction) {
-        toastHost.show(message, severity, actionLabel, onAction);
+    function toast(message, severity, actionLabel, onAction, onDismissed) {
+        toastHost.show(message, severity, actionLabel, onAction, onDismissed);
     }
 
     readonly property var activeTabItem: shell.currentIndex === 0 ? homeTabLoader.item
@@ -1156,6 +1157,11 @@ Item {
     Connections {
         target: App
         function onErrorMessage(message) { toastHost.show(message); }
+        function onActionToast(message, severity, actionLabel, actionToken) {
+            toastHost.show(message, severity, actionLabel,
+                           function () { App.invokeToastAction(actionToken); },
+                           function () { App.dismissToastAction(actionToken); });
+        }
     }
 
     Connections {

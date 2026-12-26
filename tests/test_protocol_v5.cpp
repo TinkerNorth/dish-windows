@@ -16,18 +16,25 @@ namespace proto = dish::proto;
 namespace reducer = dish::reducer;
 namespace diag = dish::diagnostics;
 
-TEST_CASE("Protocol v5 constants match Satellite byte-for-byte", "[protocol][v5]") {
-    CHECK(proto::kProtocolVersion == 5);
+TEST_CASE("Protocol v5 and v6 constants match Satellite byte-for-byte", "[protocol][v5][v6]") {
+    CHECK(proto::kProtocolVersion == 6);
     CHECK(proto::kProtocolVersionMin == 1);
     CHECK(proto::kMsgPointer == 0x0016U);
     CHECK(proto::kMsgPointerRefused == 0x0017U);
+    CHECK(proto::kMsgScreenState == 0x0018U);
+    CHECK(proto::kScreenEpochPayloadBytes == 4);
+    CHECK(proto::kDefaultScreenUdpPort == 9880);
     CHECK(proto::kSessionPointerPayloadBytes == 18);
     CHECK(proto::kPointerRefusedPayloadBytes == 1);
     CHECK(proto::settledSpeaksSessionPointer(5));
+    CHECK(proto::settledSpeaksSessionPointer(6));
     CHECK_FALSE(proto::settledSpeaksSessionPointer(4));
     CHECK_FALSE(proto::settledSpeaksSessionPointer(1));
+    CHECK(proto::settledSpeaksScreen(6));
+    CHECK_FALSE(proto::settledSpeaksScreen(5));
     CHECK(proto::kHostDenyDisabledByHost == "disabledByHost");
     CHECK(proto::kHostDenyNotSupported == "notSupported");
+    CHECK(proto::kScreenCodeNotGranted == "SCREEN_NOT_GRANTED");
 }
 
 TEST_CASE("Dynamic slot capacity lifts the legacy 4-slot cap up to 16 on Satellite",

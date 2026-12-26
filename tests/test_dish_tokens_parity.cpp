@@ -59,6 +59,7 @@ void checkMatchesTokenPalette(const ThemePalette& actual, const DishTokens::Pale
     CHECK(actual.dimBackground == expected.dimBackground);
     CHECK(actual.dimText == expected.dimText);
     CHECK(actual.dimCard == expected.dimCard);
+    CHECK(actual.pictureGround == expected.pictureGround);
     CHECK(actual.sessionPillFill == comp.sessionPillFill);
     CHECK(actual.sessionPillText == comp.sessionPillText);
     CHECK(actual.micChipLive == comp.micChipLive);
@@ -245,6 +246,7 @@ TEST_CASE("Windows Contrast Theme maps all 8 Win32 system colours through DishTo
     CHECK(contrast.onPrimaryFill == sys.highlightText);
     CHECK(contrast.disabledFg == expected.disabled);
     CHECK(contrast.outline == expected.outline);
+    CHECK(contrast.pictureGround == 0xFF000000U);
     CHECK(contrast.hotlight == sys.hotlight);
     CHECK(contrast.sessionPillFill == sys.window);
     CHECK(contrast.sessionPillText == sys.windowText);

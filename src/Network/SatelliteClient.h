@@ -61,6 +61,7 @@ class SatelliteClient {
     static constexpr std::uint16_t kMsgMicLed = proto::kMsgMicLed;
     static constexpr std::uint16_t kMsgPointer = proto::kMsgPointer;
     static constexpr std::uint16_t kMsgPointerRefused = proto::kMsgPointerRefused;
+    static constexpr std::uint16_t kMsgScreenState = proto::kMsgScreenState;
 
     // Carried in the REST descriptor's caps object.
     static constexpr std::uint16_t kCapAnalogTriggers = proto::kCapAnalogTriggers;
@@ -406,6 +407,24 @@ class SatelliteClient {
     void setPointerRefusedHandler(PointerRefusedHandler handler);
     bool pointerRefused() const { return pointerRefused_.load(std::memory_order_relaxed); }
 
+    // Protocol 6 MSG_SCREEN_STATE (0x0018): 4-byte BE screenEpoch.
+    struct ScreenStateMessage {
+        std::uint32_t epoch = 0;
+    };
+    static constexpr std::size_t kScreenEpochPayloadLen =
+        static_cast<std::size_t>(proto::kScreenEpochPayloadBytes);
+    static std::optional<ScreenStateMessage> parseScreenStateMessage(const std::uint8_t* payload,
+                                                                     std::size_t len);
+    static std::array<std::uint8_t, kScreenEpochPayloadLen>
+    encodeScreenHeartbeatPayload(std::uint32_t epoch);
+    using ScreenStateHandler = std::function<void(const ScreenStateMessage&)>;
+    void setScreenStateHandler(ScreenStateHandler handler);
+    // When `carryEpoch` is true on a session settled at protocol >= 6, HEARTBEAT
+    // (0x0002) carries the 4-byte BE screenEpoch so a lost 0x0018 notice heals
+    // within one heartbeat interval.
+    void setScreenHeartbeatEpoch(bool carryEpoch, std::uint32_t epoch);
+    std::optional<std::uint32_t> latestScreenEpoch() const;
+
     void startHeartbeat();
     void stopHeartbeat();
     void startReceiveLoop();
@@ -501,6 +520,7 @@ class SatelliteClient {
     void onHeartbeatAck(const std::uint8_t* body, std::size_t bodyLen);
     void onSessionClose(const std::uint8_t* body, std::size_t bodyLen);
     void onPointerRefused(const std::uint8_t* body, std::size_t bodyLen);
+    void onScreenState(const std::uint8_t* body, std::size_t bodyLen);
     void holdSendGate();
     void releaseSendGate();
     // Moves the receive thread's round trips into the window. Caller holds latencyMtx_.
@@ -560,6 +580,10 @@ class SatelliteClient {
     std::atomic<std::uint64_t> latestAck_{0};
     std::atomic<std::int32_t> sessionCloseReason_{-1};
     std::atomic<bool> pointerRefused_{false};
+    // Bit 63 = present/enabled; low 32 bits = screenEpoch (protocol 6).
+    static constexpr std::uint64_t kScreenEpochActiveBit = std::uint64_t{1} << 63U;
+    std::atomic<std::uint64_t> screenHeartbeatEpoch_{0};
+    std::atomic<std::uint64_t> latestScreenEpoch_{0};
 
     // Every handler the receive thread calls. The setters edit their own copy under handlersMtx_
     // and hand the receive thread a fresh immutable one, which it takes before its next message.
@@ -574,6 +598,7 @@ class SatelliteClient {
         HeartbeatAckHandler ack;
         CloseHandler close;
         PointerRefusedHandler pointerRefused;
+        ScreenStateHandler screenState;
     };
     template <typename Edit> void editHandlers(Edit&& edit);
     thread::TrackedMutex handlersMtx_{"satellite.handlers"};

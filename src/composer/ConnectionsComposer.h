@@ -43,6 +43,7 @@ struct SessionSnapshot {
     reducer::MouseControlStatus mouseControlStatus = reducer::MouseControlStatus::Unknown;
     bool pointerRefused = false;
     bool serverBusy = false;
+    bool identityChanged = false;
     bool backendAvailable = true;
     int lastCloseReason = -1;
     std::string serverVersion;
@@ -55,9 +56,9 @@ struct SessionSnapshot {
                maxControllers == o.maxControllers && ownSlots == o.ownSlots &&
                otherSlots == o.otherSlots && settledProtocol == o.settledProtocol &&
                mouseControlStatus == o.mouseControlStatus && pointerRefused == o.pointerRefused &&
-               serverBusy == o.serverBusy && backendAvailable == o.backendAvailable &&
-               lastCloseReason == o.lastCloseReason && serverVersion == o.serverVersion &&
-               backendName == o.backendName;
+               serverBusy == o.serverBusy && identityChanged == o.identityChanged &&
+               backendAvailable == o.backendAvailable && lastCloseReason == o.lastCloseReason &&
+               serverVersion == o.serverVersion && backendName == o.backendName;
     }
     bool operator!=(const SessionSnapshot& o) const { return !(*this == o); }
 };
@@ -107,6 +108,7 @@ struct ConnectionRow {
     reducer::MouseControlStatus mouseControlStatus = reducer::MouseControlStatus::Unknown;
     bool pointerRefused = false;
     bool serverBusy = false;
+    bool identityChanged = false;
     bool backendAvailable = true;
     int lastCloseReason = -1;
     std::string serverVersion;
@@ -121,9 +123,9 @@ struct ConnectionRow {
                maxControllers == o.maxControllers && ownSlots == o.ownSlots &&
                otherSlots == o.otherSlots && settledProtocol == o.settledProtocol &&
                mouseControlStatus == o.mouseControlStatus && pointerRefused == o.pointerRefused &&
-               serverBusy == o.serverBusy && backendAvailable == o.backendAvailable &&
-               lastCloseReason == o.lastCloseReason && serverVersion == o.serverVersion &&
-               backendName == o.backendName;
+               serverBusy == o.serverBusy && identityChanged == o.identityChanged &&
+               backendAvailable == o.backendAvailable && lastCloseReason == o.lastCloseReason &&
+               serverVersion == o.serverVersion && backendName == o.backendName;
     }
     bool operator!=(const ConnectionRow& o) const { return !(*this == o); }
 };

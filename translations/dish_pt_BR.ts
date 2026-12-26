@@ -160,6 +160,17 @@
     </message>
 </context>
 <context>
+    <name>AppTile</name>
+    <message>
+        <source>Closing…</source>
+        <translation>Fechando…</translation>
+    </message>
+    <message>
+        <source>Running</source>
+        <translation>Em execução</translation>
+    </message>
+</context>
+<context>
     <name>ApplyOverlay</name>
     <message>
         <source>Applying</source>
@@ -3124,6 +3135,126 @@
         <source>Add a binding</source>
         <translation>Adicionar vínculo</translation>
     </message>
+    <message>
+        <source>Not connected</source>
+        <translation>Não conectado</translation>
+    </message>
+    <message>
+        <source>Connecting…</source>
+        <translation>Conectando…</translation>
+    </message>
+    <message>
+        <source>PC is busy</source>
+        <translation>O PC está ocupado</translation>
+    </message>
+    <message>
+        <source>Connection lost</source>
+        <translation>Conexão perdida</translation>
+    </message>
+    <message>
+        <source>Offline</source>
+        <translation>Off-line</translation>
+    </message>
+    <message>
+        <source>Security identity changed</source>
+        <translation>Identidade de segurança alterada</translation>
+    </message>
+    <message>
+        <source>Update needed</source>
+        <translation>Atualização necessária</translation>
+    </message>
+    <message>
+        <source>Screen off on the PC</source>
+        <translation>Tela desligada no PC</translation>
+    </message>
+    <message>
+        <source>Screen not supported</source>
+        <translation>Tela não suportada</translation>
+    </message>
+    <message>
+        <source>Screen not available</source>
+        <translation>Tela indisponível</translation>
+    </message>
+    <message>
+        <source>Needs Satellite %1 or later</source>
+        <translation>Requer Satellite %1 ou posterior</translation>
+    </message>
+    <message>
+        <source>Starting…</source>
+        <translation>Iniciando…</translation>
+    </message>
+    <message>
+        <source>Showing here</source>
+        <translation>Mostrando aqui</translation>
+    </message>
+    <message>
+        <source>On %1</source>
+        <translation>Em %1</translation>
+    </message>
+    <message>
+        <source>On another device</source>
+        <translation>Em outro dispositivo</translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t start</source>
+        <translation>Não foi possível iniciar</translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t show the screen</source>
+        <translation>Não foi possível mostrar a tela</translation>
+    </message>
+    <message>
+        <source>Stopped</source>
+        <translation>Parado</translation>
+    </message>
+    <message>
+        <source>App closed</source>
+        <translation>App fechado</translation>
+    </message>
+    <message>
+        <source>Ready</source>
+        <translation>Pronto</translation>
+    </message>
+    <message>
+        <source>Reconnect now</source>
+        <translation>Reconectar agora</translation>
+    </message>
+    <message>
+        <source>Pair again</source>
+        <translation>Parear de novo</translation>
+    </message>
+    <message>
+        <source>How to update</source>
+        <translation>Como atualizar</translation>
+    </message>
+    <message>
+        <source>Update Dish</source>
+        <translation>Atualizar o Dish</translation>
+    </message>
+    <message>
+        <source>Show here</source>
+        <translation>Mostrar aqui</translation>
+    </message>
+    <message>
+        <source>Sound here</source>
+        <translation>Som aqui</translation>
+    </message>
+    <message>
+        <source>Sound with the screen</source>
+        <translation>Som com a tela</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>Parar</translation>
+    </message>
+    <message>
+        <source>Play</source>
+        <translation>Jogar</translation>
+    </message>
+    <message>
+        <source>Satellite</source>
+        <translation>Satélite</translation>
+    </message>
 </context>
 <context>
     <name>InputInspectorPage</name>
@@ -4138,6 +4269,34 @@
         <source>Not reporting</source>
         <translation>Sem relatórios</translation>
     </message>
+    <message>
+        <source>AppTile · PlayCard (A1, A5, A6, A15, A22, A29, A32, A34)</source>
+        <translation>AppTile · PlayCard (A1, A5, A6, A15, A22, A29, A32, A34)</translation>
+    </message>
+    <message>
+        <source>Ready</source>
+        <translation>Pronto</translation>
+    </message>
+    <message>
+        <source>Desktop</source>
+        <translation>Área de trabalho</translation>
+    </message>
+    <message>
+        <source>Showing here</source>
+        <translation>Mostrando aqui</translation>
+    </message>
+    <message>
+        <source>On another device</source>
+        <translation>Em outro dispositivo</translation>
+    </message>
+    <message>
+        <source>On %1</source>
+        <translation>Em %1</translation>
+    </message>
+    <message>
+        <source>Screen off on the PC</source>
+        <translation>Tela desligada no PC</translation>
+    </message>
 </context>
 <context>
     <name>LicensesPage</name>
@@ -4283,6 +4442,18 @@
             <numerusform>A transmissão para %n PC será interrompida.</numerusform>
             <numerusform>A transmissão para %n PCs será interrompida.</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>The screen stream will stop, and the display will no longer be kept awake.</source>
+        <translation>A transmissão da tela será interrompida e a tela não será mais mantida ativa.</translation>
+    </message>
+    <message>
+        <source>The screen stream will stop.</source>
+        <translation>A transmissão da tela será interrompida.</translation>
+    </message>
+    <message>
+        <source>PC sound playback will stop.</source>
+        <translation>A reprodução do som do PC será interrompida.</translation>
     </message>
 </context>
 <context>
@@ -4802,6 +4973,292 @@
         <source>Copied %1.</source>
         <translation>Copiado: %1.</translation>
     </message>
+    <message>
+        <source>Also stops the screen on %1.</source>
+        <translation>Também para a tela em %1.</translation>
+    </message>
+    <message>
+        <source>Allowed</source>
+        <translation>Permitido</translation>
+    </message>
+    <message>
+        <source>Screen off on the PC</source>
+        <translation>Tela desligada no PC</translation>
+    </message>
+    <message>
+        <source>Screen not supported</source>
+        <translation>Tela não suportada</translation>
+    </message>
+    <message>
+        <source>Screen not available</source>
+        <translation>Tela indisponível</translation>
+    </message>
+    <message>
+        <source>Needs Satellite %1 or later</source>
+        <translation>Requer Satellite %1 ou posterior</translation>
+    </message>
+    <message>
+        <source>Starting…</source>
+        <translation>Iniciando…</translation>
+    </message>
+    <message>
+        <source>Not available</source>
+        <translation>Indisponível</translation>
+    </message>
+    <message>
+        <source>Turn on &quot;Allow screen and sound&quot; in Satellite on the PC.</source>
+        <translation>Ative “Permitir tela e som” no Satellite no PC.</translation>
+    </message>
+    <message>
+        <source>Open Settings in Satellite on the PC to see why.</source>
+        <translation>Abra as Configurações no Satellite no PC para ver o motivo.</translation>
+    </message>
+    <message>
+        <source>Showing here</source>
+        <translation>Mostrando aqui</translation>
+    </message>
+    <message>
+        <source>On %1</source>
+        <translation>Em %1</translation>
+    </message>
+    <message>
+        <source>On another device</source>
+        <translation>Em outro dispositivo</translation>
+    </message>
+    <message>
+        <source>Stopped responding</source>
+        <translation>Parou de responder</translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t start</source>
+        <translation>Não foi possível iniciar</translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t show the screen</source>
+        <translation>Não foi possível mostrar a tela</translation>
+    </message>
+    <message>
+        <source>Connection lost</source>
+        <translation>Conexão perdida</translation>
+    </message>
+    <message>
+        <source>Stopped</source>
+        <translation>Parado</translation>
+    </message>
+    <message>
+        <source>App closed</source>
+        <translation>App fechado</translation>
+    </message>
+    <message>
+        <source>Ready</source>
+        <translation>Pronto</translation>
+    </message>
+    <message>
+        <source>This PC</source>
+        <translation>Este PC</translation>
+    </message>
+    <message>
+        <source>Off</source>
+        <translation>Desligado</translation>
+    </message>
+    <message>
+        <source>Desktop</source>
+        <translation>Área de trabalho</translation>
+    </message>
+    <message>
+        <source>The screen stays on %1.</source>
+        <translation>A tela continua em %1.</translation>
+    </message>
+    <message>
+        <source>Screen and sound</source>
+        <translation>Tela e som</translation>
+    </message>
+    <message>
+        <source>Screen</source>
+        <translation>Tela</translation>
+    </message>
+    <message>
+        <source>Apps</source>
+        <translation>Apps</translation>
+    </message>
+    <message>
+        <source>Closing…</source>
+        <translation>Fechando…</translation>
+    </message>
+    <message>
+        <source>Running</source>
+        <translation>Em execução</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Fechar</translation>
+    </message>
+    <message>
+        <source>Play</source>
+        <translation>Jogar</translation>
+    </message>
+    <message>
+        <source>Show on</source>
+        <translation>Mostrar em</translation>
+    </message>
+    <message>
+        <source>Looking for TVs…</source>
+        <translation>Procurando TVs…</translation>
+    </message>
+    <message>
+        <source>No TVs found</source>
+        <translation>Nenhuma TV encontrada</translation>
+    </message>
+    <message>
+        <source>Sound</source>
+        <translation>Som</translation>
+    </message>
+    <message>
+        <source>Sound not supported</source>
+        <translation>Som não suportado</translation>
+    </message>
+    <message>
+        <source>With the screen</source>
+        <translation>Com a tela</translation>
+    </message>
+    <message>
+        <source>Picture</source>
+        <translation>Imagem</translation>
+    </message>
+    <message>
+        <source>Close app</source>
+        <translation>Fechar app</translation>
+    </message>
+    <message>
+        <source>Close %1?</source>
+        <translation>Fechar %1?</translation>
+    </message>
+    <message>
+        <source>The PC asks the app to close. Anything not saved in the app may be lost.</source>
+        <translation>O PC pede para o app fechar. Tudo o que não foi salvo no app pode ser perdido.</translation>
+    </message>
+    <message>
+        <source>The picture stops on every device when it has closed.</source>
+        <translation>A imagem para em todos os dispositivos quando ele fechar.</translation>
+    </message>
+</context>
+<context>
+    <name>PlayCard</name>
+    <message>
+        <source>Satellite</source>
+        <translation>Satélite</translation>
+    </message>
+    <message>
+        <source>Sound not supported</source>
+        <translation>Som não suportado</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>Sound here</source>
+        <translation>Som aqui</translation>
+    </message>
+    <message>
+        <source>Sound off</source>
+        <translation>Som desligado</translation>
+    </message>
+    <message>
+        <source>Desktop</source>
+        <translation>Área de trabalho</translation>
+    </message>
+    <message>
+        <source>All apps</source>
+        <translation>Todos os apps</translation>
+    </message>
+    <message>
+        <source>Play %1 on %2, shown on %3</source>
+        <translation>Jogar %1 em %2, mostrado em %3</translation>
+    </message>
+    <message>
+        <source>Play %1 on %2, shown on another device</source>
+        <translation>Jogar %1 em %2, mostrado em outro dispositivo</translation>
+    </message>
+    <message>
+        <source>Play %1 on %2</source>
+        <translation>Jogar %1 em %2</translation>
+    </message>
+    <message>
+        <source>Play, %1, %2, %3</source>
+        <translation>Jogar, %1, %2, %3</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>Parar</translation>
+    </message>
+</context>
+<context>
+    <name>PlayPill</name>
+    <message>
+        <source>Starting…</source>
+        <translation>Iniciando…</translation>
+    </message>
+    <message>
+        <source>Stopped responding</source>
+        <translation>Parou de responder</translation>
+    </message>
+    <message>
+        <source>Screen not available</source>
+        <translation>Tela indisponível</translation>
+    </message>
+    <message>
+        <source>Closing…</source>
+        <translation>Fechando…</translation>
+    </message>
+    <message>
+        <source>Still running</source>
+        <translation>Ainda em execução</translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t play the sound</source>
+        <translation>Não foi possível tocar o som</translation>
+    </message>
+    <message>
+        <source>Sound off</source>
+        <translation>Som desligado</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>Sound with the screen</source>
+        <translation>Som com a tela</translation>
+    </message>
+    <message>
+        <source>Sound here</source>
+        <translation>Som aqui</translation>
+    </message>
+    <message>
+        <source>Sound not supported</source>
+        <translation>Som não suportado</translation>
+    </message>
+    <message>
+        <source>Picture</source>
+        <translation>Imagem</translation>
+    </message>
+    <message>
+        <source>Exit full screen</source>
+        <translation>Sair da tela cheia</translation>
+    </message>
+    <message>
+        <source>Full screen</source>
+        <translation>Tela cheia</translation>
+    </message>
+    <message>
+        <source>Close app</source>
+        <translation>Fechar app</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>Parar</translation>
+    </message>
 </context>
 <context>
     <name>ReportProblemPage</name>
@@ -4944,6 +5401,41 @@
     <message>
         <source>Preview file</source>
         <translation>Visualizar arquivo</translation>
+    </message>
+</context>
+<context>
+    <name>ScreenPlayWindow</name>
+    <message>
+        <source>PC</source>
+        <translation>PC</translation>
+    </message>
+    <message>
+        <source>Desktop</source>
+        <translation>Área de trabalho</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>Close app</source>
+        <translation>Fechar app</translation>
+    </message>
+    <message>
+        <source>Close %1?</source>
+        <translation>Fechar %1?</translation>
+    </message>
+    <message>
+        <source>The PC asks the app to close. Anything not saved in the app may be lost.</source>
+        <translation>O PC pede para o app fechar. Tudo o que não foi salvo no app pode ser perdido.</translation>
+    </message>
+    <message>
+        <source>The picture stops on every device when it has closed.</source>
+        <translation>A imagem para em todos os dispositivos quando ele fechar.</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancelar</translation>
     </message>
 </context>
 <context>
@@ -6933,6 +7425,41 @@
         <source>Add a connection</source>
         <translation>Adicionar conexão</translation>
     </message>
+    <message>
+        <source>PC sound</source>
+        <translation>Som do PC</translation>
+    </message>
+    <message>
+        <source>%1 bound to %2</source>
+        <translation>%1 vinculado a %2</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n controllers bound to %1</source>
+        <translation>
+            <numerusform>%n controle vinculado a %1</numerusform>
+            <numerusform>%n controles vinculados a %1</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Undo</source>
+        <translation>Desfazer</translation>
+    </message>
+    <message>
+        <source>Another device took the sound</source>
+        <translation>Outro dispositivo assumiu o som</translation>
+    </message>
+    <message>
+        <source>Couldn&apos;t play the sound</source>
+        <translation>Não foi possível tocar o som</translation>
+    </message>
+    <message>
+        <source>Sound connection lost</source>
+        <translation>Conexão de som perdida</translation>
+    </message>
+    <message>
+        <source>Sound stopped</source>
+        <translation>Som parado</translation>
+    </message>
 </context>
 <context>
     <name>dish::source::ThemePreferenceStore</name>
@@ -7044,6 +7571,14 @@
     <message>
         <source>Settings</source>
         <translation>Configurações</translation>
+    </message>
+    <message>
+        <source>Sound on %1</source>
+        <translation>Som em %1</translation>
+    </message>
+    <message>
+        <source>Stop playing the sound</source>
+        <translation>Parar de tocar o som</translation>
     </message>
 </context>
 </TS>

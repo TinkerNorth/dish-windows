@@ -47,6 +47,9 @@
 #include "core/reducer/SlotIdentity.h"
 #include "core/reducer/SlotOccupancy.h"
 #include "core/reducer/SlotPathFields.h"
+#include "core/screen/PlayLayout.h"
+#include "core/screen/ScreenDecisions.h"
+#include "source/screen/ScreenSessionCoordinator.h"
 #include "source/usb/UsbGamepadManager.h"
 #include "qml/AppSettingsMaps.h"
 #include "qml/DiagnosticsMaps.h"
@@ -86,6 +89,7 @@
 #include <QWindow>
 #include <QtConcurrent/QtConcurrent>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <map>
@@ -445,6 +449,58 @@ AppViewModel::AppViewModel(dish::AppModel* model, QObject* parent)
     QObject::connect(model_, &dish::AppModel::errorMessage, this, &AppViewModel::errorMessage);
     QObject::connect(model_->connections(), &composer::ConnectionCoordinator::connectionsChanged,
                      this, &AppViewModel::onConnectionsChanged);
+    if (auto* screen = model_->screenCoordinator(); screen != nullptr) {
+        screen->setSmtcTitle(tr("PC sound"));
+        QObject::connect(&connectionModel_, &ConnectionListModel::nonLatencyChanged, this,
+                         &AppViewModel::screenStateChanged);
+        QObject::connect(screen, &source::screen::ScreenSessionCoordinator::changed, this,
+                         &AppViewModel::screenStateChanged);
+        QObject::connect(screen,
+                         &source::screen::ScreenSessionCoordinator::raisePlayWindowRequested, this,
+                         &AppViewModel::raisePlayWindowRequested);
+        QObject::connect(
+            screen, &source::screen::ScreenSessionCoordinator::autoBindCompleted, this,
+            [this](const QString&, const QString& pcLabel, const QStringList& slotIds,
+                   const QStringList& slotNames, bool pictureOpensHere) {
+                if (!dish::screen::shouldShowAutoBindToast(
+                        pictureOpensHere, static_cast<std::size_t>(slotIds.size()))) {
+                    return;
+                }
+                const QString msg =
+                    slotIds.size() == 1
+                        ? tr("%1 bound to %2").arg(slotNames.first(), pcLabel)
+                        : tr("%n controllers bound to %1", "", static_cast<int>(slotIds.size()))
+                              .arg(pcLabel);
+                postActionToast(msg, QStringLiteral("success"), tr("Undo"), [this, slotIds] {
+                    for (const QString& id : slotIds) { unbindSlot(id); }
+                });
+            });
+        QObject::connect(screen, &source::screen::ScreenSessionCoordinator::soundEndingNotice, this,
+                         [this](const QString&, const QString&, int noticeKind) {
+                             const auto notice =
+                                 static_cast<dish::screen::SoundEndingNotice>(noticeKind);
+                             QString msg;
+                             QString severity = QStringLiteral("warning");
+                             switch (notice) {
+                             case dish::screen::SoundEndingNotice::AnotherDeviceTookSound:
+                                 msg = tr("Another device took the sound");
+                                 break;
+                             case dish::screen::SoundEndingNotice::CouldNotPlaySound:
+                                 msg = tr("Couldn't play the sound");
+                                 severity = QStringLiteral("error");
+                                 break;
+                             case dish::screen::SoundEndingNotice::SoundConnectionLost:
+                                 msg = tr("Sound connection lost");
+                                 break;
+                             case dish::screen::SoundEndingNotice::SoundStopped:
+                                 msg = tr("Sound stopped");
+                                 break;
+                             case dish::screen::SoundEndingNotice::None:
+                                 return;
+                             }
+                             postActionToast(msg, severity, QString(), {});
+                         });
+    }
     QObject::connect(model_, &dish::AppModel::rawJoystickInput, this,
                      &AppViewModel::onRawJoystickInput);
 
@@ -1758,6 +1814,631 @@ QVariantMap AppViewModel::restoredWindowGeometry() const {
 void AppViewModel::saveWindowGeometry(int x, int y, int width, int height, bool maximized) {
     if (width <= 0 || height <= 0) { return; }
     uiPrefs_.setWindowGeometry(source::WindowGeometry{true, x, y, width, height, maximized});
+}
+
+namespace {
+
+QString cardStatusToken(dish::screen::CardStatus s) {
+    switch (s) {
+    case dish::screen::CardStatus::StoppedResponding:
+        return QStringLiteral("stoppedResponding");
+    case dish::screen::CardStatus::NotConnected:
+        return QStringLiteral("notConnected");
+    case dish::screen::CardStatus::Connecting:
+        return QStringLiteral("connecting");
+    case dish::screen::CardStatus::PcBusy:
+        return QStringLiteral("pcBusy");
+    case dish::screen::CardStatus::PcConnectionLost:
+        return QStringLiteral("connectionLost");
+    case dish::screen::CardStatus::Offline:
+        return QStringLiteral("offline");
+    case dish::screen::CardStatus::NeedsPairing:
+        return QStringLiteral("needsPairing");
+    case dish::screen::CardStatus::IdentityChanged:
+        return QStringLiteral("identityChanged");
+    case dish::screen::CardStatus::UpdateSatellite:
+        return QStringLiteral("updateSatellite");
+    case dish::screen::CardStatus::UpdateDish:
+        return QStringLiteral("updateDish");
+    case dish::screen::CardStatus::ScreenOffOnPc:
+        return QStringLiteral("screenOffOnPc");
+    case dish::screen::CardStatus::ScreenNotSupported:
+        return QStringLiteral("screenNotSupported");
+    case dish::screen::CardStatus::ScreenNotAvailable:
+        return QStringLiteral("screenNotAvailable");
+    case dish::screen::CardStatus::NeedsSatelliteForScreen:
+        return QStringLiteral("needsSatelliteForScreen");
+    case dish::screen::CardStatus::Starting:
+        return QStringLiteral("starting");
+    case dish::screen::CardStatus::ShowingHere:
+        return QStringLiteral("showingHere");
+    case dish::screen::CardStatus::OnCastTarget:
+        return QStringLiteral("onCastTarget");
+    case dish::screen::CardStatus::OnAnotherDevice:
+        return QStringLiteral("onAnotherDevice");
+    case dish::screen::CardStatus::CouldNotStart:
+        return QStringLiteral("couldNotStart");
+    case dish::screen::CardStatus::CouldNotShowScreen:
+        return QStringLiteral("couldNotShowScreen");
+    case dish::screen::CardStatus::StreamConnectionLost:
+        return QStringLiteral("streamConnectionLost");
+    case dish::screen::CardStatus::Stopped:
+        return QStringLiteral("stopped");
+    case dish::screen::CardStatus::AppClosed:
+        return QStringLiteral("appClosed");
+    case dish::screen::CardStatus::Ready:
+        return QStringLiteral("ready");
+    }
+    return QStringLiteral("ready");
+}
+
+QString cardMarkToken(dish::screen::CardMark m) {
+    switch (m) {
+    case dish::screen::CardMark::Triangle:
+        return QStringLiteral("triangle");
+    case dish::screen::CardMark::Ring:
+        return QStringLiteral("ring");
+    case dish::screen::CardMark::Spinner:
+        return QStringLiteral("spinner");
+    case dish::screen::CardMark::Dot:
+        return QStringLiteral("dot");
+    case dish::screen::CardMark::Cross:
+        return QStringLiteral("cross");
+    }
+    return QStringLiteral("ring");
+}
+
+QString cardToneToken(dish::screen::CardTone t) {
+    switch (t) {
+    case dish::screen::CardTone::Muted:
+        return QStringLiteral("muted");
+    case dish::screen::CardTone::Primary:
+        return QStringLiteral("primary");
+    case dish::screen::CardTone::Success:
+        return QStringLiteral("success");
+    case dish::screen::CardTone::Warning:
+        return QStringLiteral("warning");
+    case dish::screen::CardTone::Error:
+        return QStringLiteral("error");
+    }
+    return QStringLiteral("primary");
+}
+
+QString cardFixToken(dish::screen::CardFix f) {
+    switch (f) {
+    case dish::screen::CardFix::None:
+        return {};
+    case dish::screen::CardFix::TryAgain:
+        return QStringLiteral("tryAgain");
+    case dish::screen::CardFix::ReconnectNow:
+        return QStringLiteral("reconnectNow");
+    case dish::screen::CardFix::PairAgain:
+        return QStringLiteral("pairAgain");
+    case dish::screen::CardFix::PairAgainTonal:
+        return QStringLiteral("pairAgainTonal");
+    case dish::screen::CardFix::HowToUpdate:
+        return QStringLiteral("howToUpdate");
+    case dish::screen::CardFix::UpdateDish:
+        return QStringLiteral("updateDish");
+    }
+    return {};
+}
+
+reducer::PlayMenuFix playMenuFixOf(dish::screen::CardFix f) {
+    switch (f) {
+    case dish::screen::CardFix::None:
+        return reducer::PlayMenuFix::None;
+    case dish::screen::CardFix::TryAgain:
+        return reducer::PlayMenuFix::TryAgain;
+    case dish::screen::CardFix::ReconnectNow:
+        return reducer::PlayMenuFix::ReconnectNow;
+    case dish::screen::CardFix::PairAgain:
+    case dish::screen::CardFix::PairAgainTonal:
+        return reducer::PlayMenuFix::PairAgain;
+    case dish::screen::CardFix::HowToUpdate:
+        return reducer::PlayMenuFix::HowToUpdate;
+    case dish::screen::CardFix::UpdateDish:
+        return reducer::PlayMenuFix::UpdateDish;
+    }
+    return reducer::PlayMenuFix::None;
+}
+
+QString playContextActionToken(reducer::PlayContextAction a) {
+    switch (a) {
+    case reducer::PlayContextAction::Open:
+        return QStringLiteral("open");
+    case reducer::PlayContextAction::ShowHere:
+        return QStringLiteral("showHere");
+    case reducer::PlayContextAction::SoundHere:
+        return QStringLiteral("soundHere");
+    case reducer::PlayContextAction::SoundWithScreen:
+        return QStringLiteral("soundWithScreen");
+    case reducer::PlayContextAction::Stop:
+        return QStringLiteral("stop");
+    case reducer::PlayContextAction::ReconnectNow:
+        return QStringLiteral("reconnectNow");
+    case reducer::PlayContextAction::PairAgain:
+        return QStringLiteral("pairAgain");
+    case reducer::PlayContextAction::TryAgain:
+        return QStringLiteral("tryAgain");
+    case reducer::PlayContextAction::HowToUpdate:
+        return QStringLiteral("howToUpdate");
+    case reducer::PlayContextAction::UpdateDish:
+        return QStringLiteral("updateDish");
+    }
+    return {};
+}
+
+QString screenSectionStateToken(dish::screen::ScreenSectionState s) {
+    switch (s) {
+    case dish::screen::ScreenSectionState::Allowed:
+        return QStringLiteral("allowed");
+    case dish::screen::ScreenSectionState::ScreenOffOnPc:
+        return QStringLiteral("screenOffOnPc");
+    case dish::screen::ScreenSectionState::ScreenNotSupported:
+        return QStringLiteral("screenNotSupported");
+    case dish::screen::ScreenSectionState::ScreenNotAvailable:
+        return QStringLiteral("screenNotAvailable");
+    case dish::screen::ScreenSectionState::NeedsSatelliteForScreen:
+        return QStringLiteral("needsSatelliteForScreen");
+    case dish::screen::ScreenSectionState::NotAvailable:
+        return QStringLiteral("notAvailable");
+    }
+    return QStringLiteral("notAvailable");
+}
+
+QString pillSoundActionToken(dish::screen::PillSoundAction a) {
+    switch (a) {
+    case dish::screen::PillSoundAction::None:
+        return QStringLiteral("none");
+    case dish::screen::PillSoundAction::SoundWithScreen:
+        return QStringLiteral("soundWithScreen");
+    case dish::screen::PillSoundAction::SoundHere:
+        return QStringLiteral("soundHere");
+    case dish::screen::PillSoundAction::SoundNotSupported:
+        return QStringLiteral("soundNotSupported");
+    }
+    return QStringLiteral("none");
+}
+
+QString appGlyphFor(const QString& id, const QString& kind) {
+    if (kind == QLatin1String("desktop") || id == QLatin1String("desktop")) {
+        return QStringLiteral("app-desktop");
+    }
+    if (kind == QLatin1String("steamBigPicture") || id == QLatin1String("steam-big-picture") ||
+        id == QLatin1String("steamBigPicture")) {
+        return QStringLiteral("app-big-picture");
+    }
+    if (kind == QLatin1String("playnite") || kind == QLatin1String("library") ||
+        id == QLatin1String("playnite")) {
+        return QStringLiteral("app-library");
+    }
+    return QStringLiteral("app-generic");
+}
+
+dish::screen::PcLinkStatus pcLinkStatusFor(const composer::ConnectionRow& row) {
+    if (row.compat == reducer::ProtocolCompat::SatelliteUpdateRequired) {
+        return dish::screen::PcLinkStatus::UpdateSatellite;
+    }
+    if (row.compat == reducer::ProtocolCompat::DishUpdateRequired) {
+        return dish::screen::PcLinkStatus::UpdateDish;
+    }
+    if (row.identityChanged) { return dish::screen::PcLinkStatus::IdentityChanged; }
+    if (row.serverBusy) { return dish::screen::PcLinkStatus::PcBusy; }
+    switch (row.live) {
+    case reducer::UiLinkState::Connected:
+        return dish::screen::PcLinkStatus::Connected;
+    case reducer::UiLinkState::Unstable:
+        return dish::screen::PcLinkStatus::Faltering;
+    case reducer::UiLinkState::Connecting:
+        return dish::screen::PcLinkStatus::Connecting;
+    case reducer::UiLinkState::Ready:
+        return dish::screen::PcLinkStatus::NotConnected;
+    case reducer::UiLinkState::Stale:
+        return dish::screen::PcLinkStatus::NeedsPairing;
+    case reducer::UiLinkState::Saved:
+        if (row.lastCloseReason >= 0) { return dish::screen::PcLinkStatus::ConnectionLost; }
+        return dish::screen::PcLinkStatus::Offline;
+    case reducer::UiLinkState::Found:
+        return dish::screen::PcLinkStatus::NeedsPairing;
+    }
+    return dish::screen::PcLinkStatus::Offline;
+}
+
+dish::screen::ScreenGrantInput screenGrantInputFor(const net::WifiConnection* conn) {
+    dish::screen::ScreenGrantInput g;
+    if (conn == nullptr) { return g; }
+    g.protocolSpeaksScreen = conn->settledProtocolVersion() >= proto::kProtocolVersionScreen;
+    g.hostScreenSupported = conn->hostScreenSupported();
+    g.hostSoundSupported = conn->hostSoundSupported();
+    g.grantAsked = conn->screenGrantAsked();
+    g.granted = conn->screenGranted();
+    g.denyReason = conn->screenDenyReason().toStdString();
+    return g;
+}
+
+dish::screen::ScreenStateInput screenStateInputFor(const source::screen::PcScreenSnapshot& snap) {
+    dish::screen::ScreenStateInput st;
+    st.holdsViewer = snap.holdsViewer;
+    st.localPictureEnding = snap.localPictureEnding;
+    if (!snap.hasLiveState) { return st; }
+
+    const models::ScreenStateDto& dto = snap.liveState;
+    if (dto.app.has_value()) {
+        st.currentAppId = dto.app->id.toStdString();
+        st.currentAppState = dish::screen::parseAppRunState(dto.app->state.toStdString());
+    }
+    st.videoOn = dish::screen::parsePlaceKind(dto.video.on.toStdString());
+    st.castTargetName = dto.video.name.toStdString();
+    st.castSentBy = dish::screen::parseSentBy(dto.video.sentBy.toStdString());
+    st.audioOn = dish::screen::parsePlaceKind(dto.audio.on.toStdString());
+    st.audioRoute = dish::screen::parseAudioRoute(dto.audio.route.toStdString());
+    if (dto.ended.has_value()) {
+        st.hasEnded = true;
+        st.endedWhat = dish::screen::parseEndedWhat(dto.ended->what.toStdString());
+        st.endedReason = dish::screen::endReasonFromName(dto.ended->reason.toStdString());
+    }
+    return st;
+}
+
+QVariantList buildAppRows(const QList<models::ScreenAppDto>& apps, const QString& currentAppId,
+                          bool pictureSelectedApp, const QString& closingAppId) {
+    QVariantList out;
+    out.reserve(apps.size());
+    for (const auto& app : apps) {
+        const bool isDesktop =
+            app.kind == QLatin1String("desktop") || app.id == QLatin1String("desktop");
+        const bool isSelected =
+            pictureSelectedApp && !currentAppId.isEmpty() && app.id == currentAppId;
+        const bool isClosing = app.closing || (!closingAppId.isEmpty() && app.id == closingAppId);
+        QVariantMap item;
+        item[QStringLiteral("id")] = app.id;
+        item[QStringLiteral("kind")] = app.kind;
+        item[QStringLiteral("name")] = app.name;
+        item[QStringLiteral("glyph")] = appGlyphFor(app.id, app.kind);
+        item[QStringLiteral("running")] = !isDesktop && app.running;
+        item[QStringLiteral("closing")] = isClosing;
+        item[QStringLiteral("selected")] = isSelected;
+        item[QStringLiteral("isDesktop")] = isDesktop;
+        item[QStringLiteral("canClose")] = !isDesktop && app.running && !isClosing;
+        out.append(item);
+    }
+    return out;
+}
+
+} // namespace
+
+QVariantMap AppViewModel::restoredPlayWindowGeometry(int hostX, int hostY, int hostW,
+                                                     int hostH) const {
+    const source::WindowGeometry saved = uiPrefs_.playWindowGeometry();
+    std::vector<dish::screen::PlayScreenWorkArea> screens;
+    dish::screen::PlayScreenWorkArea hostWork{};
+    if (qobject_cast<QGuiApplication*>(QCoreApplication::instance()) != nullptr) {
+        const QPoint hostCenter(hostX + (hostW / 2), hostY + (hostH / 2));
+        const auto qtScreens = QGuiApplication::screens();
+        screens.reserve(static_cast<std::size_t>(qtScreens.size()));
+        for (const QScreen* s : qtScreens) {
+            if (s == nullptr) { continue; }
+            const QRect avail = s->availableGeometry();
+            const dish::screen::PlayScreenWorkArea area{avail.x(), avail.y(), avail.width(),
+                                                        avail.height()};
+            screens.push_back(area);
+            if (!hostWork.valid() && hostW > 0 && hostH > 0 && s->geometry().contains(hostCenter)) {
+                hostWork = area;
+            }
+        }
+        if (!hostWork.valid()) {
+            if (const QScreen* prim = QGuiApplication::primaryScreen(); prim != nullptr) {
+                const QRect avail = prim->availableGeometry();
+                hostWork = dish::screen::PlayScreenWorkArea{avail.x(), avail.y(), avail.width(),
+                                                            avail.height()};
+            }
+        }
+    }
+    const dish::screen::PlayWindowRect savedRect =
+        saved.valid ? dish::screen::PlayWindowRect{saved.x, saved.y, saved.width, saved.height}
+                    : dish::screen::PlayWindowRect{};
+    const dish::screen::PlayWindowRect clamped =
+        dish::screen::clampPlayWindowRect(savedRect, screens, hostWork);
+    QVariantMap out;
+    out[QStringLiteral("hasSaved")] = saved.valid;
+    out[QStringLiteral("x")] = clamped.x;
+    out[QStringLiteral("y")] = clamped.y;
+    out[QStringLiteral("width")] = clamped.width;
+    out[QStringLiteral("height")] = clamped.height;
+    return out;
+}
+
+void AppViewModel::savePlayWindowGeometry(int x, int y, int width, int height) {
+    if (width <= 0 || height <= 0) { return; }
+    uiPrefs_.setPlayWindowGeometry(source::WindowGeometry{true, x, y, width, height, false});
+}
+
+bool AppViewModel::playWindowOpen() const {
+    const auto* screen = model_->screenCoordinator();
+    return screen != nullptr && screen->playWindowOpen();
+}
+
+bool AppViewModel::hasActiveScreenOrSound() const { return model_->hasActiveScreenOrSound(); }
+
+QVariantMap AppViewModel::playWindowState() const {
+    QVariantMap out;
+    const auto* screen = model_->screenCoordinator();
+    if (screen == nullptr) {
+        out[QStringLiteral("open")] = false;
+        return out;
+    }
+    const auto snap = screen->playWindowSnapshot();
+    out[QStringLiteral("open")] = snap.open;
+    out[QStringLiteral("pcId")] = snap.pcId;
+    QString pcLabel = snap.pcId;
+    if (const auto* conn = model_->wifi()->get(snap.pcId); conn != nullptr) {
+        pcLabel = conn->server().name.isEmpty() ? conn->server().ip : conn->server().name;
+    }
+    out[QStringLiteral("pcLabel")] = pcLabel;
+    out[QStringLiteral("appId")] = snap.appId;
+    out[QStringLiteral("appKind")] = snap.appKind;
+    out[QStringLiteral("appName")] = snap.appName;
+    out[QStringLiteral("appStarting")] = snap.appStarting;
+    out[QStringLiteral("hasFirstFrame")] = snap.hasFirstFrame;
+    out[QStringLiteral("viewerStalled")] = snap.viewerStalled;
+    out[QStringLiteral("cannotCapture")] = snap.cannotCapture;
+    out[QStringLiteral("closingApp")] = snap.closingApp;
+    out[QStringLiteral("stillRunningTransient")] = snap.stillRunningTransient;
+    out[QStringLiteral("soundFailedTransient")] = snap.soundFailedTransient;
+    out[QStringLiteral("soundOffTransient")] = snap.soundOffTransient;
+    out[QStringLiteral("hostSoundSupported")] = snap.hostSoundSupported;
+    const auto menu = dish::screen::derivePlayPillMenu(
+        snap.audioRoute, snap.audioOn, snap.hostSoundSupported, /*isFullScreen=*/false,
+        snap.appId.toStdString(), snap.appKind.toStdString());
+    out[QStringLiteral("pillSoundAction")] = pillSoundActionToken(menu.soundAction);
+    out[QStringLiteral("showCloseApp")] = menu.showCloseApp;
+    out[QStringLiteral("pictureFigures")] =
+        QString::fromStdString(dish::screen::formatPictureFigures(snap.videoWidth, snap.videoHeight,
+                                                                  snap.videoFps, snap.latencyUs));
+    return out;
+}
+
+QVariantList AppViewModel::playCards() const {
+    QVariantList out;
+    const auto* screen = model_->screenCoordinator();
+    if (screen == nullptr) { return out; }
+
+    const auto satRows = model_->connections()->connections().value();
+    for (const auto& r : satRows) {
+        const QString pcId = QString::fromStdString(r.id);
+        if (!screen->isVisibleInSession(pcId)) { continue; }
+        const auto* conn = model_->wifi()->get(pcId);
+        const auto snap = screen->snapshotFor(pcId);
+        const auto linkStatus = pcLinkStatusFor(r);
+        const auto grant = screenGrantInputFor(conn);
+        const auto stIn = screenStateInputFor(snap);
+        const auto decision = dish::screen::derivePlayCard(
+            linkStatus, grant, stIn, snap.pendingAppId.has_value(), /*isTv=*/false);
+
+        const QList<models::ScreenAppDto>& appsSrc =
+            snap.hasLiveState && !snap.liveState.apps.isEmpty() ? snap.liveState.apps
+                                                                : snap.rememberedApps;
+        const QString currentAppId = snap.hasLiveState && snap.liveState.app.has_value()
+                                         ? snap.liveState.app->id
+                                         : QString();
+        const QString closingAppId = snap.closingApp ? snap.closingAppId : QString();
+
+        reducer::PlayMenuState menuState;
+        menuState.fix = playMenuFixOf(decision.fix);
+        const bool picElsewhere = stIn.videoOn == dish::screen::PlaceKind::Cast ||
+                                  stIn.videoOn == dish::screen::PlaceKind::Other;
+        menuState.pictureElsewhere =
+            picElsewhere && linkStatus == dish::screen::PcLinkStatus::Connected && grant.granted;
+        menuState.faltering = linkStatus == dish::screen::PcLinkStatus::Faltering;
+        menuState.showSoundHere = decision.showSoundHere;
+        menuState.soundHereEnabled = decision.soundHereEnabled;
+        menuState.soundOff = decision.soundOff;
+        menuState.hostSoundSupported = grant.hostSoundSupported;
+        menuState.showStop = decision.showStop;
+        menuState.stopEnabled = decision.stopEnabled;
+
+        QVariantList menuItems;
+        for (const auto& mi : reducer::derivePlayContextMenu(menuState)) {
+            QVariantMap row;
+            row[QStringLiteral("id")] = playContextActionToken(mi.action);
+            row[QStringLiteral("group")] = static_cast<int>(mi.group);
+            row[QStringLiteral("destructive")] = mi.destructive;
+            menuItems.append(row);
+        }
+
+        QVariantMap card;
+        card[QStringLiteral("id")] = pcId;
+        card[QStringLiteral("label")] = QString::fromStdString(r.label);
+        card[QStringLiteral("ip")] = QString::fromStdString(r.ip);
+        card[QStringLiteral("udpPort")] = r.udpPort;
+        card[QStringLiteral("status")] = cardStatusToken(decision.status);
+        card[QStringLiteral("mark")] = cardMarkToken(decision.mark);
+        card[QStringLiteral("tone")] = cardToneToken(decision.tone);
+        card[QStringLiteral("fix")] = cardFixToken(decision.fix);
+        card[QStringLiteral("castTargetName")] = QString::fromStdString(decision.castTargetName);
+        card[QStringLiteral("tilesEnabled")] = decision.tilesEnabled;
+        card[QStringLiteral("showSoundHere")] = decision.showSoundHere;
+        card[QStringLiteral("soundHereOn")] = decision.soundHereOn;
+        card[QStringLiteral("soundHereEnabled")] = decision.soundHereEnabled;
+        card[QStringLiteral("soundNotSupported")] = decision.soundNotSupported;
+        card[QStringLiteral("soundOff")] = decision.soundOff;
+        card[QStringLiteral("showStop")] = decision.showStop;
+        card[QStringLiteral("stopEnabled")] = decision.stopEnabled;
+        card[QStringLiteral("pictureSelectedApp")] = decision.pictureSelectedApp;
+        card[QStringLiteral("currentAppId")] = currentAppId;
+        card[QStringLiteral("videoOn")] =
+            snap.hasLiveState ? snap.liveState.video.on : QStringLiteral("none");
+        card[QStringLiteral("apps")] =
+            buildAppRows(appsSrc, currentAppId, decision.pictureSelectedApp, closingAppId);
+        card[QStringLiteral("contextMenuItems")] = menuItems;
+        out.append(card);
+    }
+    return out;
+}
+
+QVariantMap AppViewModel::pcScreenDetail(const QString& pcId) const {
+    QVariantMap out;
+    out[QStringLiteral("visible")] = false;
+    const auto* screen = model_->screenCoordinator();
+    if (screen == nullptr || pcId.isEmpty() || isMoonlightHost(pcId)) { return out; }
+
+    const auto satRows = model_->connections()->connections().value();
+    const composer::ConnectionRow* matched = nullptr;
+    for (const auto& r : satRows) {
+        if (QString::fromStdString(r.id) == pcId) {
+            matched = &r;
+            break;
+        }
+    }
+    if (matched == nullptr || matched->live == reducer::UiLinkState::Found) { return out; }
+
+    const auto* conn = model_->wifi()->get(pcId);
+    const auto snap = screen->snapshotFor(pcId);
+    const auto linkStatus = pcLinkStatusFor(*matched);
+    const auto grant = screenGrantInputFor(conn);
+    const auto stIn = screenStateInputFor(snap);
+    const auto cardDec = dish::screen::derivePlayCard(
+        linkStatus, grant, stIn, snap.pendingAppId.has_value(), /*isTv=*/false);
+    const auto secDec =
+        dish::screen::deriveScreenSection(linkStatus, grant, !snap.rememberedApps.isEmpty(),
+                                          snap.pendingAppId.has_value(), cardDec.status);
+
+    const QList<models::ScreenAppDto>& appsSrc = snap.hasLiveState && !snap.liveState.apps.isEmpty()
+                                                     ? snap.liveState.apps
+                                                     : snap.rememberedApps;
+    const QString currentAppId =
+        snap.hasLiveState && snap.liveState.app.has_value() ? snap.liveState.app->id : QString();
+    const QString closingAppId = snap.closingApp ? snap.closingAppId : QString();
+
+    QVariantList targets;
+    targets.reserve(snap.castTargets.size());
+    for (const auto& t : snap.castTargets) {
+        QVariantMap row;
+        row[QStringLiteral("id")] = t.id;
+        row[QStringLiteral("kind")] = t.kind;
+        row[QStringLiteral("name")] = t.name;
+        row[QStringLiteral("model")] = t.model;
+        targets.append(row);
+    }
+
+    const auto playSnap = screen->playWindowSnapshot();
+    const bool showingHere = playSnap.open && playSnap.pcId == pcId;
+
+    out[QStringLiteral("visible")] = true;
+    out[QStringLiteral("sectionState")] = screenSectionStateToken(secDec.state);
+    out[QStringLiteral("showFullControls")] = secDec.showFullControls;
+    out[QStringLiteral("showRememberedApps")] = secDec.showRememberedApps;
+    out[QStringLiteral("showPendingStart")] = secDec.showPendingStart;
+    out[QStringLiteral("showStatusUnderAllowed")] = secDec.showStatusUnderAllowed;
+    out[QStringLiteral("cardStatus")] = cardStatusToken(cardDec.status);
+    out[QStringLiteral("cardMark")] = cardMarkToken(cardDec.mark);
+    out[QStringLiteral("cardTone")] = cardToneToken(cardDec.tone);
+    out[QStringLiteral("castTargetName")] =
+        snap.hasLiveState ? snap.liveState.video.name : QString();
+    out[QStringLiteral("castTargetId")] =
+        snap.hasLiveState ? snap.liveState.video.target : QString();
+    out[QStringLiteral("castSentBy")] = snap.hasLiveState ? snap.liveState.video.sentBy : QString();
+    out[QStringLiteral("videoOn")] =
+        snap.hasLiveState ? snap.liveState.video.on : QStringLiteral("none");
+    out[QStringLiteral("audioOn")] =
+        snap.hasLiveState ? snap.liveState.audio.on : QStringLiteral("none");
+    out[QStringLiteral("audioRoute")] =
+        snap.hasLiveState ? snap.liveState.audio.route : QStringLiteral("picture");
+    out[QStringLiteral("hostSoundSupported")] = grant.hostSoundSupported;
+    out[QStringLiteral("showingHere")] = showingHere;
+    out[QStringLiteral("pictureFigures")] =
+        showingHere
+            ? QString::fromStdString(dish::screen::formatPictureFigures(
+                  playSnap.videoWidth, playSnap.videoHeight, playSnap.videoFps, playSnap.latencyUs))
+            : QString();
+    out[QStringLiteral("apps")] =
+        buildAppRows(appsSrc, currentAppId, cardDec.pictureSelectedApp, closingAppId);
+    out[QStringLiteral("castTargets")] = targets;
+    out[QStringLiteral("castSearching")] = snap.castTargetsSearching;
+    return out;
+}
+
+void AppViewModel::playScreenApp(const QString& pcId, const QString& appId) {
+    if (auto* screen = model_->screenCoordinator(); screen != nullptr) {
+        screen->playApp(pcId, appId);
+    }
+}
+
+void AppViewModel::showScreenHere(const QString& pcId) {
+    if (auto* screen = model_->screenCoordinator(); screen != nullptr) { screen->showHere(pcId); }
+}
+
+void AppViewModel::showScreenOnCast(const QString& pcId, const QString& targetId) {
+    if (auto* screen = model_->screenCoordinator(); screen != nullptr) {
+        screen->showOnCast(pcId, targetId);
+    }
+}
+
+void AppViewModel::stopScreenPicture(const QString& pcId) {
+    if (auto* screen = model_->screenCoordinator(); screen != nullptr) {
+        screen->stopPicture(pcId);
+    }
+}
+
+void AppViewModel::closePlayWindow() {
+    if (auto* screen = model_->screenCoordinator(); screen != nullptr) {
+        screen->closePlayWindow();
+    }
+}
+
+void AppViewModel::setScreenSoundHere(const QString& pcId, bool on) {
+    if (auto* screen = model_->screenCoordinator(); screen != nullptr) {
+        screen->setSoundHere(pcId, on);
+    }
+}
+
+void AppViewModel::setScreenSoundWithScreen(const QString& pcId) {
+    if (auto* screen = model_->screenCoordinator(); screen != nullptr) {
+        screen->setSoundWithScreen(pcId);
+    }
+}
+
+void AppViewModel::setScreenSoundOff(const QString& pcId) {
+    if (auto* screen = model_->screenCoordinator(); screen != nullptr) {
+        screen->setSoundOff(pcId);
+    }
+}
+
+void AppViewModel::closeScreenApp(const QString& pcId, const QString& appId) {
+    if (auto* screen = model_->screenCoordinator(); screen != nullptr) {
+        screen->closeApp(pcId, appId);
+    }
+}
+
+void AppViewModel::cancelPendingScreenPlay(const QString& pcId) {
+    if (auto* screen = model_->screenCoordinator(); screen != nullptr) {
+        screen->cancelPendingPlay(pcId);
+    }
+}
+
+void AppViewModel::setScreenTargetPickerOpen(const QString& pcId, bool open) {
+    if (auto* screen = model_->screenCoordinator(); screen != nullptr) {
+        screen->setTargetPickerOpen(pcId, open);
+    }
+}
+
+void AppViewModel::setPlayWindowState(bool visible, bool minimized) {
+    if (auto* screen = model_->screenCoordinator(); screen != nullptr) {
+        screen->setPlayWindowState(visible, minimized);
+    }
+}
+
+void AppViewModel::prepareQuitStopScreen() {
+    auto* screen = model_->screenCoordinator();
+    if (screen == nullptr) {
+        emit quitScreenStopFinished();
+        return;
+    }
+    QPointer<AppViewModel> self(this);
+    screen->shutdownForQuit([self] {
+        if (self != nullptr) { emit self->quitScreenStopFinished(); }
+    });
 }
 
 QVariantList AppViewModel::controllerContextMenuItems(bool connected, bool bound, bool bindable,
@@ -4798,6 +5479,42 @@ bool AppViewModel::sendReport(const QString& category, const QString& categoryWo
         diagnostics::reportMailBody(text.toStdString(), summary.toStdString()));
     mail.attachmentPath = path;
     return model_->diagnosticsHandoff()->send(mail);
+}
+
+QString AppViewModel::postActionToast(const QString& message, const QString& severity,
+                                      const QString& actionLabel, std::function<void()> onAction) {
+    if (message.isEmpty()) { return {}; }
+    if (!onAction || actionLabel.isEmpty()) {
+        emit actionToast(message, severity, QString(), QString());
+        return {};
+    }
+    const QString token = QStringLiteral("toast-action:%1").arg(nextToastActionId_++);
+    while (toastActionOrder_.size() >= kMaxPendingToastActions) {
+        toastActions_.erase(toastActionOrder_.front());
+        toastActionOrder_.pop_front();
+    }
+    toastActions_[token] = std::move(onAction);
+    toastActionOrder_.push_back(token);
+    emit actionToast(message, severity, actionLabel, token);
+    return token;
+}
+
+void AppViewModel::invokeToastAction(const QString& actionToken) {
+    const auto it = toastActions_.find(actionToken);
+    if (it == toastActions_.end()) { return; }
+    auto action = std::move(it->second);
+    toastActions_.erase(it);
+    toastActionOrder_.erase(
+        std::remove(toastActionOrder_.begin(), toastActionOrder_.end(), actionToken),
+        toastActionOrder_.end());
+    if (action) { action(); }
+}
+
+void AppViewModel::dismissToastAction(const QString& actionToken) {
+    if (toastActions_.erase(actionToken) == 0U) { return; }
+    toastActionOrder_.erase(
+        std::remove(toastActionOrder_.begin(), toastActionOrder_.end(), actionToken),
+        toastActionOrder_.end());
 }
 
 } // namespace dish::qml

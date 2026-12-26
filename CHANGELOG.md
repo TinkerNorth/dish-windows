@@ -23,6 +23,31 @@ share a version number.
 
 ## [Unreleased]
 
+### Added
+
+- **[wire-coordinated] Protocol 6 screen & sound streaming (D-91 & D-94).**
+  Negotiates `hostFeatures.screen` over protocol 6 (`screenEpoch` heartbeats,
+  `0x0018 SCREEN_STATE`, `/api/screen*` REST routes, remembered grants),
+  implements the pure C++20 encrypted media/FEC/rate-feedback core verified
+  against `screen-v1.json`, adds a native Windows Media Foundation
+  (`IMFTransform` + `IMFDXGIDeviceManager`) video decoder (D3D11 hardware decode
+  with software fallback, zero third-party decoder libraries), zero-copy
+  D3D11 Qt 6.12 QRhi NV12/P010 renderer (`ScreenVideoItem` / `ScreenPlaySurface`),
+  Winsock2/qWave media UDP socket, native WASAPI `IAudioClient3` low-latency
+  audio with unplug detection, and Windows SMTC (`PC sound` / `Dish`) for
+  standalone PC sound. Adds the Home `Play` section with `PlayCard` and
+  `AppTile` (`A1–A34`, including desktop `A34` `Showing here`, right-click
+  context menus, buffered tile launches while reconnecting, and auto-binding
+  unbound controllers with one-shot `Undo`), the PC Detail `Screen and sound`
+  section (app list with Close confirmation, `Show on` picker with on-demand
+  2 s Cast target polling, `Sound` routing, tabular `Picture` metrics, and
+  Cast-aware Disconnect/Forget wording), the dedicated D-94 `ScreenPlayWindow`
+  and auto-hiding `PlayPill` (borderless `F11` full screen, 10-minute
+  still-picture display-wake hold while visible and not minimized), system tray
+  standalone-sound controls (`Sound on <PC>` / `Stop playing the sound`) and
+  quit cleanup, 10 brand icons, updated privacy disclosures, and 100%
+  translations across all six locales (`en`, `bs`, `de`, `es`, `fr`, `pt_BR`).
+
 ### Fixed
 
 - PC details, the session menu and binding screens now count a Satellite

@@ -68,6 +68,7 @@ ThemePalette paletteFromDishTokens(const DishTokens::Palette& p,
         /*dimBackground*/ p.dimBackground,
         /*dimText*/ p.dimText,
         /*dimCard*/ p.dimCard,
+        /*pictureGround*/ p.pictureGround,
         /*sessionPillFill*/ c.sessionPillFill,
         /*sessionPillText*/ c.sessionPillText,
         /*micChipLive*/ c.micChipLive,
@@ -141,6 +142,7 @@ QRgb Theme::pressWash = darkPalette().pressWash;
 QRgb Theme::dimBackground = darkPalette().dimBackground;
 QRgb Theme::dimText = darkPalette().dimText;
 QRgb Theme::dimCard = darkPalette().dimCard;
+QRgb Theme::pictureGround = darkPalette().pictureGround;
 QRgb Theme::sessionPillFill = darkPalette().sessionPillFill;
 QRgb Theme::sessionPillText = darkPalette().sessionPillText;
 QRgb Theme::micChipLive = darkPalette().micChipLive;
@@ -180,6 +182,7 @@ void setActivePalette(const ThemePalette& palette) {
     Theme::dimBackground = palette.dimBackground;
     Theme::dimText = palette.dimText;
     Theme::dimCard = palette.dimCard;
+    Theme::pictureGround = palette.pictureGround;
     Theme::sessionPillFill = palette.sessionPillFill;
     Theme::sessionPillText = palette.sessionPillText;
     Theme::micChipLive = palette.micChipLive;

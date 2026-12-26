@@ -157,6 +157,8 @@ struct SessionResponse {
     int supportedProtocolMin = 0;
     QList<ControllerApplyDto> controllers;
     HostFeatureGrant mouseControl;
+    HostFeatureGrant screen;
+    bool screenGrantPresent = false;
     std::optional<QString> error;
     // 401 cause: NOT_PAIRED | BAD_PROOF. Either is terminal.
     std::optional<QString> code;
@@ -218,6 +220,8 @@ struct SessionViewDto {
     int maxControllers = 16;
     QList<SessionViewControllerDto> controllers;
     HostFeatureGrant mouseControl;
+    HostFeatureGrant screen;
+    bool screenGrantPresent = false;
     std::optional<QString> error;
     std::optional<QString> code;
     int httpStatus = 0;
@@ -276,6 +280,11 @@ struct CapabilitiesDto {
     HostCapabilityDto hostMouseControl;
     HostCapabilityDto hostKeyboardControl;
     HostCapabilityDto hostRumble;
+    // Protocol 6: PC screen and sound capabilities.
+    HostCapabilityDto hostScreen;
+    HostCapabilityDto hostSound;
+    bool hasHostScreen = false;
+    bool hasHostSound = false;
     // Additive; empty on satellites that predate the array.
     QList<CapabilitiesBackendDto> backends;
     // The top-level `controllerAudio` block: the host's audio switch split by
@@ -546,6 +555,195 @@ struct RememberedWifi {
 QJsonArray rememberedListToJson(const QList<RememberedWifi>& list);
 QList<RememberedWifi> rememberedListFromJson(const QJsonArray& arr);
 
+// ── Protocol 6: Screen, sound, and apps REST DTOs ───────────────────────────
+
+struct ScreenAppDto {
+    QString id;
+    QString kind;
+    QString name;
+    bool running = false;
+    bool closing = false;
+
+    bool operator==(const ScreenAppDto&) const = default;
+    QJsonObject toJson() const;
+    static ScreenAppDto fromJson(const QJsonObject& obj);
+};
+
+struct CurrentAppDto {
+    QString id;
+    QString state; // "starting" | "running"
+
+    bool operator==(const CurrentAppDto&) const = default;
+    static CurrentAppDto fromJson(const QJsonObject& obj);
+};
+
+struct ScreenPlaceDto {
+    QString on; // "none" | "self" | "other" | "cast"
+    QString target;
+    QString name;
+    QString sentBy; // "self" | "other" (only beside "cast")
+
+    bool operator==(const ScreenPlaceDto&) const = default;
+    static ScreenPlaceDto fromJson(const QJsonObject& obj);
+};
+
+struct ScreenSoundDto {
+    QString on;    // "none" | "self" | "other" | "cast"
+    QString route; // "picture" | "device" | "none"
+
+    bool operator==(const ScreenSoundDto&) const = default;
+    static ScreenSoundDto fromJson(const QJsonObject& obj);
+};
+
+struct StreamVideoDto {
+    QString codec; // "hevc" | "h264"
+    int width = 0;
+    int height = 0;
+    int fps = 0;
+
+    bool operator==(const StreamVideoDto&) const = default;
+    static StreamVideoDto fromJson(const QJsonObject& obj);
+};
+
+struct StreamAudioDto {
+    QString codec; // "opus"
+    int channels = 2;
+    int sampleRate = 48000;
+    int frameUs = 5000;
+
+    bool operator==(const StreamAudioDto&) const = default;
+    static StreamAudioDto fromJson(const QJsonObject& obj);
+};
+
+struct ScreenStreamDto {
+    std::uint32_t id = 0;
+    int port = proto::kDefaultScreenUdpPort;
+    QString salt;      // 32 hex (16 bytes)
+    QString viewerTag; // 16 hex (8 bytes)
+    QString aead;      // "aes256gcm" | "chacha20poly1305"
+    std::optional<StreamVideoDto> video;
+    std::optional<StreamAudioDto> audio;
+    int reportEveryFrames = 1;
+    std::uint32_t maxFrameBytes = 4'194'304U;
+
+    bool operator==(const ScreenStreamDto&) const = default;
+    static ScreenStreamDto fromJson(const QJsonObject& obj);
+};
+
+struct EndedViewingDto {
+    QString reason;
+    QString what; // "picture" | "sound"
+    QString app;
+    std::uint32_t epoch = 0;
+
+    bool operator==(const EndedViewingDto&) const = default;
+    static EndedViewingDto fromJson(const QJsonObject& obj);
+};
+
+struct ScreenStateDto {
+    std::uint32_t epoch = 0;
+    QList<ScreenAppDto> apps;
+    std::optional<CurrentAppDto> app;
+    ScreenPlaceDto video;
+    ScreenSoundDto audio;
+    std::optional<ScreenStreamDto> stream;
+    std::optional<EndedViewingDto> ended;
+    std::optional<QString> error;
+    std::optional<QString> code;
+    int httpStatus = 0;
+    bool reachable = false;
+    bool pinMismatch = false;
+
+    bool unauthorized() const {
+        return code.has_value() && (*code == latin1(proto::kAuthCodeNotPaired) ||
+                                    *code == latin1(proto::kAuthCodeBadProof));
+    }
+
+    static ScreenStateDto fromJson(const QJsonObject& obj);
+};
+
+struct CastTargetDto {
+    QString id;
+    QString kind;
+    QString name;
+    QString model;
+
+    bool operator==(const CastTargetDto&) const = default;
+    static CastTargetDto fromJson(const QJsonObject& obj);
+};
+
+struct CastTargetsDto {
+    bool searching = false;
+    QList<CastTargetDto> targets;
+    std::optional<QString> error;
+    std::optional<QString> code;
+    int httpStatus = 0;
+    bool reachable = false;
+    bool pinMismatch = false;
+
+    static CastTargetsDto fromJson(const QJsonObject& obj);
+};
+
+struct ViewerVideoDto {
+    QString codec;
+    int maxWidth = 0;
+    int maxHeight = 0;
+    int maxFps = 0;
+
+    QJsonObject toJson() const;
+};
+
+struct ViewerDisplayDto {
+    int width = 0;
+    int height = 0;
+    int refreshHz = 60;
+
+    QJsonObject toJson() const;
+};
+
+struct ViewerAudioDto {
+    QStringList codecs;
+    int maxChannels = 2;
+
+    QJsonObject toJson() const;
+};
+
+struct ViewerDto {
+    int port = 0;
+    QString salt; // 32 lowercase hex (16 bytes)
+    QList<ViewerVideoDto> video;
+    ViewerDisplayDto display;
+    ViewerAudioDto audio;
+    QStringList aead;
+    QString link; // "wifi" | "ethernet" | "usb"
+
+    QJsonObject toJson() const;
+};
+
+// Sparse delta write for POST /api/screen (contract §Write): only fields the
+// user changed are populated; absent fields are omitted from the JSON object.
+struct ScreenPostDto {
+    std::optional<QString> app;
+    std::optional<QString> video;
+    std::optional<QString> audio;
+    std::optional<std::uint32_t> keep;
+    std::optional<ViewerDto> viewer;
+
+    QJsonObject toJson() const;
+};
+
+// Persisted per PC so a desktop client remembers whether a PC last granted its
+// screen (and its last known app list for rendering tiles while connecting).
+struct RememberedScreenGrant {
+    QString id;
+    bool granted = false;
+    QList<ScreenAppDto> apps;
+
+    bool operator==(const RememberedScreenGrant&) const = default;
+    QJsonObject toJson() const;
+    static RememberedScreenGrant fromJson(const QJsonObject& obj);
+};
+
 // A typed user-facing notification. `kind` is a free-form tag for callers that
 // want to dedup or categorise; the renderer does not switch on it. A persistent
 // banner the user can't dismiss sets `dismissible` false.
@@ -561,6 +759,11 @@ struct DishNotification {
     QString kind;
     Severity severity = Severity::Info;
     QString message;
+    // Optional single action (e.g. Undo for D-91 bindings made by playing).
+    // Empty `actionLabel` means no action button; `actionToken` correlates
+    // clicks back to the registered handler without exposing callbacks to QML.
+    QString actionLabel;
+    QString actionToken;
     bool dismissible = true;
     int durationMs = kDurationShortMs;
 };

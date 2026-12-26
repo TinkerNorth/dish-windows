@@ -3,7 +3,7 @@
 The protocol contract (REST surface, UDP streams, crypto, liveness, identity)
 lives in one place: `docs/contract.md` in
 [TinkerNorth/satellite](https://github.com/TinkerNorth/satellite/blob/main/docs/contract.md).
-Dish for Windows offers protocol 5 and still speaks down to 1
+Dish for Windows offers protocol 6 and still speaks down to 1
 (`kProtocolVersion` and `kProtocolVersionMin` in
 [`src/core/model/Protocol.h`](../src/core/model/Protocol.h)). This file only
 records where the contract lands in this client. When the code and the contract
@@ -31,7 +31,8 @@ host-testable). Sockets, HTTPS and stores live under `src/Network/` and
 | Opcodes, caps, frame sizes, the protocol range | `src/core/model/Protocol.h` |
 | HKDF session key, the HMAC proof, packet AEAD (direction nonce, AAD = token) | `src/core/wire/SessionCrypto.*`; the cross-repo pinned vectors in `tests/test_session_crypto.cpp` |
 | Versioning: the offer, the 409 range, the settled version that keys the frame shapes | `src/core/reducer/ProtocolNegotiation.h`; `tests/test_protocol_negotiation.cpp` |
-| UDP data plane: framing, per-direction counters, replay guard, heartbeat, receive loop, every stream codec (INPUT with the extended-buttons word on a session settled at 4+, motion, battery, touchpad/pointer 0x000C, session pointer 0x0016 on protocol 5 up; rumble, lightbar, trigger effects, player LEDs, audio, pointer refused 0x0017 down) | `src/Network/SatelliteClient.*`; `tests/test_satellite_client_*.cpp` |
+| UDP data plane: framing, per-direction counters, replay guard, heartbeat (with 4-byte `screenEpoch` on protocol 6 sessions holding `screen`), receive loop, every stream codec (INPUT with the extended-buttons word on a session settled at 4+, motion, battery, touchpad/pointer 0x000C, session pointer 0x0016 on protocol 5 up; rumble, lightbar, trigger effects, player LEDs, audio, pointer refused 0x0017 down, screen state notice 0x0018 on protocol 6) | `src/Network/SatelliteClient.*`; `tests/test_satellite_client_*.cpp` |
+| Screen, sound and apps (protocol 6): pure media lane (HKDF media keys, AES-256-GCM / ChaCha20-Poly1305, GF(256) Reed-Solomon, 40-byte M7/M8 REPORT, replay window, Opus 5 ms sound, play-state decisions) and `/api/screen*` REST routes | `src/core/screen/`, `src/Network/HTTPClient.*`, `src/source/screen/`; `tests/test_screen_*.cpp` |
 | Controller audio: MIC_AUDIO up, SPEAKER_AUDIO and HAPTIC_AUDIO down, the reorder window, the Opus codec | `src/core/audio/` (`AudioJitter.h`, `AudioEnginePolicy.h`), `src/source/audio/` (`OpusAudioCodec`, `MicCaptureEngine`, `SpeakerPlayoutEngine`) |
 | Authed REST: session PUT/GET/DELETE, per-slot PUT/DELETE, self-unpair, `X-Device-Id` + `X-Hmac-Proof` | `src/Network/HTTPClient.*` over `src/source/http/HttpTransport.*` |
 | Pairing paths A and B and their outcome | `src/Network/WifiConnectionManager.*`, `src/Network/PairingOutcome.*`, `src/core/reducer/ReversePairing.h` |

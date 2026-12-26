@@ -88,7 +88,7 @@ find_package(Threads REQUIRED)
 # No TLS package is needed: Qt 6.2+ on Windows ships the Schannel backend, so
 # the HTTPS clients get QSsl* with no OpenSSL DLLs to deploy. A Qt built with
 # no TLS backend fails at runtime with "TLS initialization failed".
-find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui Network Svg Quick Qml QuickControls2)
+find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui GuiPrivate Network Svg Quick Qml QuickControls2 ShaderTools)
 qt_standard_project_setup(REQUIRES 6.7)
 # Optional: without qttools the .ts → .qm step is skipped and every tr() falls
 # back to its English source string, which still builds a working app.
@@ -194,6 +194,34 @@ set(DISH_CORE_SOURCES
     src/core/moonlight/MoonlightRtsp.cpp
     src/core/moonlight/MoonlightPadSlots.h
     src/core/moonlight/MoonlightSessionMachine.h
+    # Protocol 6 screen & sound pure Qt-free media core.
+    src/core/screen/AspectFit.h
+    src/core/screen/PlayLayout.h
+    src/core/screen/Secret.h
+    src/core/screen/Gf256.h
+    src/core/screen/Gf256.cpp
+    src/core/screen/ScreenWire.h
+    src/core/screen/ShardRebuild.h
+    src/core/screen/ShardRebuild.cpp
+    src/core/screen/ReplayWindow.h
+    src/core/screen/MediaCrypto.h
+    src/core/screen/MediaCrypto.cpp
+    src/core/screen/ViewerIdentity.h
+    src/core/screen/ViewerIdentity.cpp
+    src/core/screen/StreamClock.h
+    src/core/screen/WindowedMinimum.h
+    src/core/screen/DecoderLoad.h
+    src/core/screen/FrameStore.h
+    src/core/screen/FrameStore.cpp
+    src/core/screen/ViewerLink.h
+    src/core/screen/LaneReceiver.h
+    src/core/screen/LaneReceiver.cpp
+    src/core/screen/PlaybackBuffer.h
+    src/core/screen/AudioRenderFeeder.h
+    src/core/screen/SoundDecoder.h
+    src/core/screen/SoundDecoder.cpp
+    src/core/screen/ScreenDecisions.h
+    src/core/screen/ScreenDecisions.cpp
     src/core/model/Protocol.h
     src/core/model/IdentityKey.h
     src/core/net/Tofu.h
@@ -335,6 +363,24 @@ set(DISH_CORE_SOURCES
     src/source/audio/MicCaptureEngine.cpp
     src/source/audio/SpeakerPlayoutEngine.h
     src/source/audio/SpeakerPlayoutEngine.cpp
+    # Protocol 6 screen & sound native Windows adapters: Winsock2/qWave media
+    # socket, native Windows Media Foundation video decoder (D3D11 zero-copy /
+    # software fallback, mfplat.dll and d3d11.dll loaded from System32),
+    # WASAPI IAudioClient3 low-latency audio output, Windows SMTC, and viewer.
+    src/source/screen/ScreenMediaSocket.h
+    src/source/screen/ScreenMediaSocket.cpp
+    src/source/screen/ScreenVideoFrame.h
+    src/source/screen/ScreenVideoPresenter.h
+    src/source/screen/ScreenVideoDecoder.h
+    src/source/screen/ScreenVideoDecoder.cpp
+    src/source/screen/ScreenAudioOutput.h
+    src/source/screen/ScreenAudioOutput.cpp
+    src/source/screen/ScreenMediaControls.h
+    src/source/screen/ScreenMediaControls.cpp
+    src/source/screen/ScreenViewer.h
+    src/source/screen/ScreenViewer.cpp
+    src/source/screen/ScreenSessionCoordinator.h
+    src/source/screen/ScreenSessionCoordinator.cpp
     src/core/reducer/ApplyBindingMachine.h
     src/core/reducer/UpdateMachine.h
     src/core/reducer/UpdateMachine.cpp
@@ -521,6 +567,8 @@ set(DISH_CORE_SOURCES
     src/source/system/DpapiSecretCipher.cpp
     src/repository/RememberedSatelliteRepository.h
     src/repository/RememberedSatelliteRepository.cpp
+    src/repository/RememberedScreenGrantRepository.h
+    src/repository/RememberedScreenGrantRepository.cpp
     src/repository/ConnectionStore.h
     src/repository/ConnectionStore.cpp
     src/repository/DeadzoneRepository.h
@@ -726,6 +774,12 @@ target_link_libraries(dish_core
         unofficial-sodium::sodium
         # Controller audio (see the find_package comment above).
         Opus::opus
+        # Direct3D 11 / DXGI zero-copy video presentation, WASAPI audio, and WinRT SMTC.
+        # Media Foundation (mfplat.dll) and d3d11.dll are loaded dynamically from System32
+        # inside ScreenVideoDecoder so Windows N launches cleanly without Media Feature Pack.
+        mmdevapi
+        ksuser
+        runtimeobject
         # Moonlight path only; see the find_package comment above. Just libcrypto:
         # the Moonlight crypto uses EVP / RSA / X.509 (all in libcrypto), and TLS
         # rides Qt's Schannel backend, so libssl is never linked or shipped.
@@ -851,6 +905,8 @@ target_link_libraries(Dish PRIVATE dbghelp shell32 ole32)
 target_sources(Dish PRIVATE
     src/qml/QmlEntryPoint.h
     src/qml/QmlEntryPoint.cpp
+    src/qml/ScreenVideoItem.h
+    src/qml/ScreenVideoItem.cpp
     src/qml/chrome/FramelessWindowChrome.h
     src/qml/chrome/FramelessWindowChrome.cpp
     src/qml/chrome/ChromeBridge.h
@@ -899,6 +955,9 @@ qt_add_qml_module(Dish
         src/qml/Main.qml
         src/qml/WindowTitleBar.qml
         src/qml/AppShell.qml
+        src/qml/PlayPill.qml
+        src/qml/ScreenPlaySurface.qml
+        src/qml/ScreenPlayWindow.qml
         src/qml/UpdatePill.qml
         src/qml/UpdatePopover.qml
         ${DISH_KIT_QML_FILES}
@@ -938,9 +997,19 @@ qt_add_qml_module(Dish
         src/qml/wizard/WizardFeelPage.qml
         src/qml/wizard/WizardReviewPage.qml)
 
+# Precompiled BT.709 limited-range NV12/P010 shaders for ScreenVideoItem.
+qt_add_shaders(Dish "dish_screen_shaders"
+    PREFIX "/shaders"
+    BASE "src/qml/shaders"
+    FILES
+        src/qml/shaders/screen_nv12.vert
+        src/qml/shaders/screen_nv12.frag)
+
 # qmltyperegistrar's generated .cpp #includes the bridge headers by BASENAME,
-# so their directory has to be on the include path for it to compile.
-target_include_directories(Dish PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/chrome)
+# so their directories have to be on the include path for it to compile.
+target_include_directories(Dish PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/qml
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/qml/chrome)
 
 # The AOT-compiled QML (qmlcachegen's *_qml.cpp, attached to Dish by
 # qt_add_qml_module above) instantiates Qt's own QJSEngine / QVariant templates,
@@ -958,7 +1027,9 @@ endif()
 
 target_link_libraries(Dish PRIVATE
     dish_kit_face dish_kit_faceplugin
-    Qt6::Quick Qt6::Qml Qt6::QuickControls2
+    Qt6::GuiPrivate Qt6::Quick Qt6::Qml Qt6::QuickControls2
+    # Zero-copy D3D11 shared-handle QRhi video presentation.
+    d3d11 dxgi
     # Mica/dark mode + the shadow and resize frame.
     dwmapi)
 

@@ -92,6 +92,7 @@ std::vector<ConnectionRow> buildConnectionSummaries(
             row.mouseControlStatus = conn->mouseControlStatus;
             row.pointerRefused = conn->pointerRefused;
             row.serverBusy = conn->serverBusy;
+            row.identityChanged = conn->identityChanged;
             row.backendAvailable = conn->backendAvailable;
             row.lastCloseReason = conn->lastCloseReason;
             row.serverVersion = conn->serverVersion;

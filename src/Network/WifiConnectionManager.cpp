@@ -416,6 +416,10 @@ WifiConnection* WifiConnectionManager::ensureConnection(const models::Discovered
                      &WifiConnectionManager::poolTelemetryChanged);
     QObject::connect(conn, &WifiConnection::hostControllerAudioChanged, this,
                      [this, id] { emit hostControllerAudioChanged(id); });
+    QObject::connect(conn, &WifiConnection::screenGrantChanged, this,
+                     [this, id] { emit screenGrantChanged(id); });
+    QObject::connect(conn, &WifiConnection::screenStateEpochChanged, this,
+                     [this, id](std::uint32_t epoch) { emit screenStateEpochChanged(id, epoch); });
     QObject::connect(conn, &WifiConnection::errorOccurred, this,
                      [this](const QString& msg) { emit connectionEvent(makeError(msg)); });
     wireSlotSync(conn);
@@ -808,7 +812,10 @@ void WifiConnectionManager::connectTo(const models::DiscoveredServer& server,
     const QString id = WifiConnection::idFor(server);
     if (hasConflictingPinForRememberedRow(id, server.ip)) {
         resetRetry(id);
-        if (auto* existing = connections_.value(id, nullptr)) { existing->markDisconnected(); }
+        if (auto* existing = connections_.value(id, nullptr)) {
+            existing->markDisconnected();
+            existing->setIdentityChanged(true);
+        }
         emitErrorIfUserInitiated(intent, identityChangedMsg(), id);
         return;
     }
@@ -888,6 +895,7 @@ void WifiConnectionManager::onPinPairReply(const QString& id,
                 // blame the PIN or the network. The error channel already
                 // clears its submitting state, and it carries the real cue.
                 conn->markDisconnected();
+                conn->setIdentityChanged(true);
                 emit connectionEvent(makeError(identityChangedMsg()));
             } else if constexpr (std::is_same_v<T, PairingOutcome::VersionMismatch>) {
                 // Refused before the satellite reads the PIN, so the same PIN is still good.
@@ -1243,6 +1251,7 @@ void WifiConnectionManager::onConnectPairReply(const QString& id,
                 }
             } else if constexpr (std::is_same_v<T, PairingOutcome::IdentityChanged>) {
                 conn->markDisconnected();
+                conn->setIdentityChanged(true);
                 emitErrorIfUserInitiated(intent, identityChangedMsg(), id);
             } else {
                 if (intent == ConnectIntent::UserInitiated) {
@@ -1255,6 +1264,51 @@ void WifiConnectionManager::onConnectPairReply(const QString& id,
             }
         },
         outcome);
+}
+
+bool WifiConnectionManager::shouldRequestScreen(const WifiConnection* conn, int offered) const {
+    if (conn == nullptr || !proto::settledSpeaksScreen(offered)) { return false; }
+    if (conn->hostScreenSupported()) { return true; }
+    if (!conn->lastCapabilities().has_value()) {
+        const auto rememberedGrant = store_->screenGrants().get(conn->id());
+        if (rememberedGrant.has_value() && rememberedGrant->granted) { return true; }
+    }
+    return false;
+}
+
+void WifiConnectionManager::applyScreenGrant(WifiConnection* conn, bool asked,
+                                             const models::HostFeatureGrant& grant,
+                                             bool grantPresent) {
+    if (conn == nullptr) { return; }
+    if (!grantPresent) {
+        if (asked) { conn->setScreenGrant(true, false, QString()); }
+        return;
+    }
+    conn->setScreenGrant(true, grant.granted, grant.reason.value_or(QString()));
+    auto rememberedGrant = store_->screenGrants().get(conn->id());
+    if (grant.granted) {
+        models::RememberedScreenGrant updated =
+            rememberedGrant.value_or(models::RememberedScreenGrant{conn->id(), true, {}});
+        updated.id = conn->id();
+        updated.granted = true;
+        store_->screenGrants().put(conn->id(), updated);
+    } else if (rememberedGrant.has_value() && rememberedGrant->granted) {
+        rememberedGrant->granted = false;
+        store_->screenGrants().put(conn->id(), *rememberedGrant);
+    }
+}
+
+void WifiConnectionManager::recordScreenStateSuccess(const QString& id,
+                                                     const models::ScreenStateDto& state) {
+    if (!state.reachable || state.httpStatus < 200 || state.httpStatus > 299) { return; }
+    if (auto* conn = connections_.value(id, nullptr)) { conn->noteScreenEpochRead(state.epoch); }
+    auto existing = store_->screenGrants().get(id);
+    if (existing.has_value() && existing->granted) {
+        if (existing->apps != state.apps) {
+            existing->apps = state.apps;
+            store_->screenGrants().put(id, *existing);
+        }
+    }
 }
 
 void WifiConnectionManager::openSession(WifiConnection* conn,
@@ -1273,18 +1327,20 @@ void WifiConnectionManager::openSession(WifiConnection* conn,
     auto sentDescriptors = descriptorsToDesired(descriptors);
 
     const int offered = conn->offeredProtocolVersion();
+    const bool requestScreen = shouldRequestScreen(conn, offered);
     http_->putSession(server.ip, server.httpPort, deviceId_, deviceName_, creds->proof, descriptors,
-                      conn->wantsMouseControl(), offered,
-                      [this, request = SessionRequest(conn), server, intent, offered, sent = *creds,
+                      conn->wantsMouseControl(), requestScreen, offered,
+                      [this, request = SessionRequest(conn), server, intent, offered, requestScreen,
+                       sent = *creds,
                        sentDescriptors](const models::SessionResponse& resp, bool pinMismatch) {
-                          onSessionReply(request, server, intent, offered, sent, sentDescriptors,
-                                         resp, pinMismatch);
+                          onSessionReply(request, server, intent, offered, requestScreen, sent,
+                                         sentDescriptors, resp, pinMismatch);
                       });
 }
 
 void WifiConnectionManager::onSessionReply(const SessionRequest& request,
                                            const models::DiscoveredServer& server,
-                                           ConnectIntent intent, int offered,
+                                           ConnectIntent intent, int offered, bool requestedScreen,
                                            const Credentials& sent,
                                            const std::vector<reducer::DesiredSlot>& sentDescriptors,
                                            const models::SessionResponse& resp, bool pinMismatch) {
@@ -1312,7 +1368,7 @@ void WifiConnectionManager::onSessionReply(const SessionRequest& request,
         releaseUnusableGrant(conn, server, *resp.connectionId, sent.proof, intent);
         return;
     }
-    startSession(conn, server, client, *resp.connectionId, resp, *material);
+    startSession(conn, server, client, *resp.connectionId, requestedScreen, resp, *material);
     applySessionControllers(conn, request, sentDescriptors, resp.controllers);
     probeHostAudio(request.id, server);
     settleCustomSuccess(request.id, /*needsPairing=*/false);
@@ -1336,6 +1392,7 @@ void WifiConnectionManager::onSessionRefused(WifiConnection* conn,
         // takes a Forget to drop it. Falling through would park this on the
         // backoff curve as if the box were merely offline.
         conn->markDisconnected();
+        conn->setIdentityChanged(true);
         resetRetry(conn->id());
         emitErrorIfUserInitiated(intent, identityChangedMsg(), conn->id());
         return;
@@ -1373,7 +1430,7 @@ void WifiConnectionManager::onSessionRefused(WifiConnection* conn,
 void WifiConnectionManager::startSession(WifiConnection* conn,
                                          const models::DiscoveredServer& server,
                                          const std::shared_ptr<SatelliteClient>& client,
-                                         const QString& connectionId,
+                                         const QString& connectionId, bool requestedScreen,
                                          const models::SessionResponse& resp,
                                          const SessionMaterial& material) {
     const QString id = conn->id();
@@ -1386,6 +1443,7 @@ void WifiConnectionManager::startSession(WifiConnection* conn,
     conn->setMaxControllers(resp.maxControllers);
     conn->setMouseControlGrant(resp.mouseControl.granted,
                                resp.mouseControl.reason.value_or(QString()));
+    applyScreenGrant(conn, requestedScreen, resp.screen, resp.screenGrantPresent);
     client->setConnectionParams(material.token, material.sessionKey, negotiated.settledVersion);
     transientCustomPairingIds_.remove(id);
     store_->remember(server);
@@ -1528,6 +1586,7 @@ void WifiConnectionManager::onReconcileReply(const SessionRequest& request,
         conn->setMaxControllers(view.maxControllers);
         conn->setMouseControlGrant(view.mouseControl.granted,
                                    view.mouseControl.reason.value_or(QString()));
+        if (view.screenGrantPresent) { applyScreenGrant(conn, true, view.screen, true); }
         return;
     }
     // Tear the UDP tuple down first, since the converging PUT rotates the token and key.
@@ -1558,7 +1617,7 @@ WifiConnectionManager::sessionMaterialFrom(const models::SessionResponse& resp,
 // protocol and controller set again, even when the server epoch did not move.
 void WifiConnectionManager::adoptRekey(WifiConnection* c,
                                        const std::shared_ptr<SatelliteClient>& client,
-                                       const models::SessionResponse& resp,
+                                       bool requestedScreen, const models::SessionResponse& resp,
                                        const SessionMaterial& material) {
     const auto negotiated = reducer::settleAccepted(resp.protocolVersion);
     client->setConnectionParams(material.token, material.sessionKey, negotiated.settledVersion);
@@ -1569,10 +1628,11 @@ void WifiConnectionManager::adoptRekey(WifiConnection* c,
     c->setMaxControllers(resp.maxControllers);
     c->setMouseControlGrant(resp.mouseControl.granted,
                             resp.mouseControl.reason.value_or(QString()));
+    applyScreenGrant(c, requestedScreen, resp.screen, resp.screenGrantPresent);
 }
 
 // A late refusal must never revoke the pairing of a replacement session.
-void WifiConnectionManager::onRekeyReply(const SessionRequest& request,
+void WifiConnectionManager::onRekeyReply(const SessionRequest& request, bool requestedScreen,
                                          const std::vector<reducer::DesiredSlot>& sentDescriptors,
                                          const std::array<std::uint8_t, 32>& pairingKey,
                                          const models::SessionResponse& resp, bool pinMismatch) {
@@ -1591,7 +1651,7 @@ void WifiConnectionManager::onRekeyReply(const SessionRequest& request,
     // Heartbeat death retries a session that exhausts without a usable grant.
     const auto material = sessionMaterialFrom(resp, pairingKey);
     if (!material.has_value()) { return; }
-    adoptRekey(conn, client, resp, *material);
+    adoptRekey(conn, client, requestedScreen, resp, *material);
     applySessionControllers(conn, request, sentDescriptors, resp.controllers);
     probeHostAudio(request.id, conn->server());
 }
@@ -1602,13 +1662,15 @@ void WifiConnectionManager::rekey(WifiConnection* conn, const models::Discovered
     if (!creds.has_value()) { return; }
 
     const auto descriptors = conn->desiredDescriptors();
-    http_->putSession(
-        server.ip, server.httpPort, deviceId_, deviceName_, creds->proof, descriptors,
-        conn->wantsMouseControl(), conn->offeredProtocolVersion(),
-        [this, request = SessionRequest(conn), sent = descriptorsToDesired(descriptors),
-         pairingKey = creds->pairingKey](const models::SessionResponse& resp, bool pinMismatch) {
-            onRekeyReply(request, sent, pairingKey, resp, pinMismatch);
-        });
+    const int offered = conn->offeredProtocolVersion();
+    const bool requestScreen = shouldRequestScreen(conn, offered);
+    http_->putSession(server.ip, server.httpPort, deviceId_, deviceName_, creds->proof, descriptors,
+                      conn->wantsMouseControl(), requestScreen, offered,
+                      [this, request = SessionRequest(conn), requestScreen,
+                       sent = descriptorsToDesired(descriptors), pairingKey = creds->pairingKey](
+                          const models::SessionResponse& resp, bool pinMismatch) {
+                          onRekeyReply(request, requestScreen, sent, pairingKey, resp, pinMismatch);
+                      });
 }
 
 void WifiConnectionManager::probeHostAudio(const QString& id,
@@ -1631,6 +1693,72 @@ void WifiConnectionManager::onCapabilitiesReply(const SessionRequest& request,
     conn->setMaxControllers(caps.maxControllers);
     const auto verdict = reducer::resolveHostControllerAudio(caps);
     conn->setHostControllerAudio(verdict.mic, verdict.speaker, verdict.hapticAudio);
+    // Ask for hostFeatures.screen once per session when a protocol 6+ host
+    // first advertises host.screen.supported; a denial is settled and never
+    // re-asked on this session.
+    if (proto::settledSpeaksScreen(conn->settledProtocolVersion()) && conn->hostScreenSupported() &&
+        !conn->screenGrantAsked()) {
+        conn->setScreenGrant(true, false, QString());
+        rekey(conn, conn->server());
+    }
+}
+
+bool WifiConnectionManager::fetchScreenState(const QString& id, const QString& acceptLanguage,
+                                             HTTPClient::ScreenStateCb cb) {
+    const WifiConnection* conn = connections_.value(id, nullptr);
+    if (conn == nullptr || conn->state() != SessionState::Live) { return false; }
+    const auto creds = credentialsFor(id);
+    if (!creds.has_value()) { return false; }
+    const models::DiscoveredServer server = conn->server();
+    http_->getScreen(server.ip, server.httpPort, deviceId_, creds->proof, acceptLanguage,
+                     [this, id, done = std::move(cb)](const models::ScreenStateDto& state) {
+                         recordScreenStateSuccess(id, state);
+                         if (done) { done(state); }
+                     });
+    return true;
+}
+
+bool WifiConnectionManager::postScreenAction(const QString& id, const QString& acceptLanguage,
+                                             const models::ScreenPostDto& write,
+                                             HTTPClient::ScreenStateCb cb) {
+    const WifiConnection* conn = connections_.value(id, nullptr);
+    if (conn == nullptr || conn->state() != SessionState::Live) { return false; }
+    const auto creds = credentialsFor(id);
+    if (!creds.has_value()) { return false; }
+    const models::DiscoveredServer server = conn->server();
+    http_->postScreen(server.ip, server.httpPort, deviceId_, creds->proof, acceptLanguage, write,
+                      [this, id, done = std::move(cb)](const models::ScreenStateDto& state) {
+                          recordScreenStateSuccess(id, state);
+                          if (done) { done(state); }
+                      });
+    return true;
+}
+
+bool WifiConnectionManager::closeScreenApp(const QString& id, const QString& appId,
+                                           const QString& acceptLanguage,
+                                           HTTPClient::ScreenStateCb cb) {
+    const WifiConnection* conn = connections_.value(id, nullptr);
+    if (conn == nullptr || conn->state() != SessionState::Live) { return false; }
+    const auto creds = credentialsFor(id);
+    if (!creds.has_value()) { return false; }
+    const models::DiscoveredServer server = conn->server();
+    http_->deleteScreenApp(server.ip, server.httpPort, appId, deviceId_, creds->proof,
+                           acceptLanguage,
+                           [this, id, done = std::move(cb)](const models::ScreenStateDto& state) {
+                               recordScreenStateSuccess(id, state);
+                               if (done) { done(state); }
+                           });
+    return true;
+}
+
+bool WifiConnectionManager::fetchScreenTargets(const QString& id, HTTPClient::ScreenTargetsCb cb) {
+    const WifiConnection* conn = connections_.value(id, nullptr);
+    if (conn == nullptr || conn->state() != SessionState::Live) { return false; }
+    const auto creds = credentialsFor(id);
+    if (!creds.has_value()) { return false; }
+    const models::DiscoveredServer server = conn->server();
+    http_->getScreenTargets(server.ip, server.httpPort, deviceId_, creds->proof, std::move(cb));
+    return true;
 }
 
 bool WifiConnectionManager::fetchConnectionDiagnostics(const QString& id, int timeoutMs,
@@ -1960,7 +2088,10 @@ void WifiConnectionManager::reconnectRemembered(const models::RememberedWifi& ro
                 if (repoint.status == repository::RepointStatus::PinConflict ||
                     repoint.status == repository::RepointStatus::RowCollision) {
                     resetRetry(targetId);
-                    if (existing != nullptr) { existing->markDisconnected(); }
+                    if (existing != nullptr) {
+                        existing->markDisconnected();
+                        existing->setIdentityChanged(true);
+                    }
                     emitErrorIfUserInitiated(effectiveIntent, identityChangedMsg(), targetId);
                     return;
                 }

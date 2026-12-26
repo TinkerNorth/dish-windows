@@ -4,7 +4,10 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
+#include <cstdint>
 #include <semaphore>
+#include <utility>
 
 namespace dish::thread {
 
@@ -39,6 +42,11 @@ class WorkerWake {
         const bool producerFlippedIt = !sleeping_.exchange(false, std::memory_order_seq_cst);
         const bool releaseOwed = producerFlippedIt && !tookRelease;
         if (releaseOwed) { wake_.acquire(); }
+    }
+
+    template <typename HasWork> void sleepUnlessFor(HasWork&& hasWork, std::uint32_t timeoutMs) {
+        sleepUnlessUntil(std::forward<HasWork>(hasWork),
+                         std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs));
     }
 
   private:

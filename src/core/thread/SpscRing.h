@@ -66,6 +66,15 @@ template <typename T, std::size_t Capacity> class SpscRing {
         return true;
     }
 
+    bool tryPush(const T& item) noexcept { return push(item); }
+    bool tryPop(T& out) noexcept { return pop(out); }
+    bool empty() const noexcept { return front() == nullptr; }
+    std::size_t depth() const noexcept {
+        const std::uint64_t h = head_.value.load(std::memory_order_acquire);
+        const std::uint64_t t = tail_.value.load(std::memory_order_acquire);
+        return h >= t ? static_cast<std::size_t>(h - t) : 0U;
+    }
+
   private:
     static constexpr std::uint64_t kMask = Capacity - 1;
 

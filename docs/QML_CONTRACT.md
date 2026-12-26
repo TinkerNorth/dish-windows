@@ -19,7 +19,9 @@ Three names are in scope for QML:
 | `Tokens` | the non-colour design tokens | `import Dish.Chrome` |
 
 All three are singletons of the `Dish.Chrome` module, alongside `ChromeBridge`
-(the frameless-window bridge, used only by `Main.qml` and `WindowTitleBar.qml`).
+(the frameless-window and Play-window bridge, used by `Main.qml`,
+`WindowTitleBar.qml`, `ScreenPlayWindow.qml`, `ScreenPlaySurface.qml`, and
+`PlayPill.qml`).
 [`QmlEntryPoint::runQmlApp`](../src/qml/QmlEntryPoint.cpp) registers each one by
 instance, because this target's LTCG strips the generated
 `QQmlModuleRegistration` initializer and a declarative-only name would never
@@ -212,6 +214,14 @@ Republished at the inspector's 33 ms poll while an inspection is armed (see
 | `inputSnapshot` | `map` | `inputSnapshotChanged` | The armed slot's last input: `{ hasReport, buttons, extButtons, lx, ly, rx, ry, lt, rt, hasMotion, gyroX, gyroY, gyroZ, accelX, accelY, accelZ, hasTouch, finger0, finger0X, finger0Y, finger1, finger1X, finger1Y, touchClick, rightClick, wheel }`. The report is the one that went on the wire, after the dead zones. `buttons` are wire-button tokens (`dpadUp`, `a`, `leftShoulder`, `micMute` and so on) and `extButtons` the protocol 4 extended-button tokens (`rightPaddle1`, `misc1`, `leftPadClick`, `rightGripTouch` and so on), each in wire-bit order; `rightClick` and `wheel` are the pointer frame's right button and wheel step (120 a notch); sticks read -1..1 with +y up, triggers and touch 0..1, the gyro in deg/s and the accelerometer in g. A `has*` flag is false until the pad has produced that input, and the fields behind it are then absent. `{}` while nothing is armed. |
 | `stickTest` | `map` | `stickTestChanged` | `{ phase, kind, secondsLeft }` plus, once a test has finished, `{ samples, driftLeft, driftRight, suggestedDeadzone, reachLeft, reachRight, circularityLeftKnown, circularityLeft, circularityRightKnown, circularityRight }`. `phase` is `idle` / `running` / `done`, `kind` is `drift` / `range`, and every figure is a fraction (0.12 is 12%). The tests measure the sticks as the pad sent them, before the dead zones. `samples == 0` means the pad sent nothing during the test. |
 
+### Screen, sound and apps (D-91 / D-94)
+
+| Property | Type | NOTIFY | Meaning |
+|---|---|---|---|
+| `playWindowOpen` | `bool` | `screenStateChanged` | True while picture is directed to this PC (`video == "self"` or starting/closing on this PC), driving `Main.qml`'s lazy `ScreenPlayWindow` loader. |
+| `playWindowState` | `map` | `screenStateChanged` | Snapshot for `ScreenPlayWindow` and `PlayPill`: `{ open, pcId, pcLabel, appId, appKind, appName, appStarting, hasFirstFrame, viewerStalled, cannotCapture, closingApp, stillRunningTransient, soundFailedTransient, soundOffTransient, hostSoundSupported, pillSoundAction, pictureFigures, showCloseApp }`. |
+| `hasActiveScreenOrSound` | `bool` | `screenStateChanged` | True while this PC holds a live picture window or standalone PC sound, so K-7's quit guard and tray presentation know that quitting stops active screen or sound. |
+
 ## `App` signals
 
 | Signal | Args | Meaning |
@@ -220,6 +230,7 @@ Republished at the inspector's 33 ms poll while an inspection is armed (see
 | `slotRatesChanged` | | Only the measured rates changed. Update the retained binding rows. |
 | `telemetryChanged` | | Telemetry numbers moved (about 1 Hz). |
 | `errorMessage` | `string message` | Transient one-shot failure. The shell's toast host listens; pages do not need to. |
+| `actionToast` | `string message, string severity, string actionLabel, string actionToken` | Transient toast carrying a single action button (such as Undo for D-91 bindings made by playing). The shell's toast host calls `App.invokeToastAction(actionToken)` on click and `App.dismissToastAction(actionToken)` when dismissed without invoking. |
 | `discoveredChanged` | | The FOUND list moved: a scan landed, or the connection-row id set changed so the one-spot exclusion has to be re-read. |
 | `scanningChanged` | | The `scanning` flag flipped. |
 | `reversePairingChanged` | | A reverse-pairing transition. NOTIFY for all three `reversePairing*` properties. |
@@ -229,7 +240,8 @@ Republished at the inspector's 33 ms poll while an inspection is armed (see
 | `runInBackgroundChanged` | | `runInBackground` moved. |
 | `trayAvailableChanged` | | `trayAvailable` moved. |
 | `showWindowRequested` | | The tray item asked for the window: `show()`, `raise()`, `requestActivate()`. |
-| `quitRequested` | | The tray item's Quit: run `approveClose()`, the one real quit path. |
+| `quitRequested` | | The tray item's Quit: run `requestQuit()`, the one real quit path. |
+| `quitScreenStopFinished` | | Fired after `prepareQuitStopScreen()` finishes sending its stop request or its bounded quit-flush timeout elapses, allowing `Main.qml` to call `Qt.quit()`. |
 | `onboardingNeededChanged` | | `onboardingNeeded` flipped. |
 | `railCollapsedChanged` | | `railCollapsed` flipped. |
 | `lightbarChanged` | | `lightbarFollowGame` flipped. |
@@ -257,6 +269,8 @@ Republished at the inspector's 33 ms poll while an inspection is armed (see
 | `updateChanged` | | Any auto-updater property moved. |
 | `updatePrefsChanged` | | `updateChecksEnabled` or `updateAutoDownload` moved. |
 | `updateNotice` | `string token, string version` | A toast-worthy update moment: `ready` / `available` / `unsupported` / `updated`, once per version per session. A failed periodic check never fires it; it lives in Settings. |
+| `screenStateChanged` | | Any PC's Protocol 6 screen/sound state, remembered grant list, Play card row, Cast target list, or Play window state moved. Re-pull `playCards()`, `pcScreenDetail(pcId)`, and `playWindowState`. Never emitted by the 1 Hz latency tick. |
+| `raisePlayWindowRequested` | | A user action (`Show here` or launching an app while the Play window is already open) asked the existing `ScreenPlayWindow` to restore from minimized and come to the front. |
 
 ## `App` methods
 
@@ -606,6 +620,41 @@ the backend can already report a failure from a driver probe or slot apply.
 | `answerBenchTest(slotId, worked)` | The answer to "Did it work?" for the slot's ended test: kept as `{ test, worked / didNotWork, the time the test ended }`, the last twenty per slot, for this run. One answer per run; ignored while none is awaited. |
 | `benchState(slotId)` | `{ running, asking, unavailable, micMeter, micPeak }`: the running test, the ended one awaiting its answer and the last one whose audio endpoint would not open, each an outcome name or `""`; the microphone test's meter and peak as whole percents. Re-pull on `benchChanged`. |
 
+### Screen, sound and Play window
+
+| Method | Args | Effect |
+|---|---|---|
+| `playCards()` | `→ list` | Ordered Home `Play` cards (in Connections order) for every PC that currently grants screen or has ever granted screen (`A1–A34`, including desktop `A34` `showingHere`). Each entry holds `id`, `label`, `ip`, `udpPort`, `status`, `tone`, `mark`, `castTargetName`, `fix`, `tilesEnabled`, `videoOn`, `currentAppId`, `pictureSelectedApp`, `showSoundHere`, `soundHereOn`, `soundHereEnabled`, `soundNotSupported`, `soundOff`, `showStop`, `stopEnabled`, `apps` (`{ id, name, kind, running, selected, starting, closing, enabled }`), and `contextMenuItems`. Re-pull on `screenStateChanged`. |
+| `pcScreenDetail(pcId)` | `string → map` | PC Detail's `Screen and sound` section model (`visible`, `sectionState`, `cardStatus`, `cardTone`, `cardMark`, `showStatusUnderAllowed`, `showFullControls`, `showRememberedApps`, `showPendingStart`, `apps`, `picture`, `videoOn`, `showingHere`, `castTargetId`, `castTargetName`, `castSentBy`, `castTargets`, `castSearching`, `audioRoute`, `audioOn`, `hostSoundSupported`, `pictureFigures`). Re-pull on `screenStateChanged`. |
+| `playScreenApp(pcId, appId)` | `string, string` | Launches or switches to `appId` on `pcId`. Buffers while `Not connected` or `Connecting…`; auto-binds connected unbound physical controllers and posts the one-shot `Undo` toast only when the Play card stays in view (picture is not opening on this PC). |
+| `showScreenHere(pcId)` | `string` | Directs `pcId`'s screen to this PC (`video: "self"`), opening or raising `ScreenPlayWindow`. |
+| `showScreenOnCast(pcId, targetId)` | `string, string` | Directs `pcId`'s screen to discovered Cast target `targetId`. |
+| `stopScreenPicture(pcId)` | `string` | Sends `video: "none"` for `pcId` (leaving standalone sound unaffected unless sound was with the screen). |
+| `closePlayWindow()` | | Called when the user closes `ScreenPlayWindow` (`Alt+F4` or title-bar close); sends `video: "none"` for the active Play PC. |
+| `setScreenSoundHere(pcId, on)` | `string, bool` | Toggles PC sound on this PC (`audio: "self"` / `"none"`), switching sound off on any other PC first. |
+| `setScreenSoundWithScreen(pcId)` | `string` | Routes sound back to follow the picture: sends `audio: "self"` when the picture is showing on this PC, or `audio: "picture"` when the picture is elsewhere. |
+| `setScreenSoundOff(pcId)` | `string` | Silences PC sound (`audio: "none"`). |
+| `closeScreenApp(pcId, appId)` | `string, string` | Sends `DELETE /api/screen/apps/{id}` for `appId` and tracks the 10 s `Closing…` / `Still running` window. |
+| `cancelPendingScreenPlay(pcId)` | `string = ""` | Drops any buffered tile press (all PCs when `pcId` is empty), called when leaving Home. |
+| `setScreenTargetPickerOpen(pcId, open)` | `string, bool` | Starts/stops 2 s Cast target polling (`GET /api/screen/targets`) exclusively while the PC Detail `Show on` picker is open. |
+| `setPlayWindowState(visible, minimized)` | `bool, bool` | Reports `ScreenPlayWindow`'s visibility and minimized state so the 10-minute still-picture display-wake hold stays active only while the Play window is visible and not minimized. |
+| `restoredPlayWindowGeometry(hostX, hostY, hostW, hostH)` | `int×4 → map` | Returns clamped `{ x, y, width, height }` for `ScreenPlayWindow` (always windowed, defaulting to `1280 × 720`, minimum `480 × 270`, centered over the main window on first launch). |
+| `savePlayWindowGeometry(x, y, width, height)` | `int×4` | Persists `ScreenPlayWindow`'s normal (non-fullscreen) frame across sessions. |
+| `prepareQuitStopScreen()` | | Closes the local media viewer, sends the stop write (`video: "none"` for an active picture, `audio: "none"` for standalone sound), and emits `quitScreenStopFinished` once the request completes or a bounded 400 ms flush timeout elapses before `Qt.quit()`. |
+| `invokeToastAction(actionToken)` / `dismissToastAction(actionToken)` | `string` | Invokes or cleans up the C++ callback attached to an `actionToast` (such as D-91's auto-bind `Undo`). |
+
+### `ChromeBridge` screen helpers
+
+`ChromeBridge` exposes one additional property and three methods for the D-94
+Play window:
+
+| Member | Kind | Meaning |
+|---|---|---|
+| `screenReaderActive` | `bool` (`NOTIFY screenReaderActiveChanged`) | Mirrors Windows `SPI_GETSCREENREADER`; keeps `PlayPill` persistently visible when a screen reader is active. |
+| `refreshScreenReaderState()` | `Q_INVOKABLE` | Re-queries `SPI_GETSCREENREADER` when the Play window opens or regains focus. |
+| `applyPlayWindowChrome(window)` | `Q_INVOKABLE` | Applies dark DWM title-bar chrome (`DWMWA_USE_IMMERSIVE_DARK_MODE`) and rounded corners to `ScreenPlayWindow`. |
+| `attachScreenVideoItem(item)` | `Q_INVOKABLE` | Binds the `ScreenVideoItem` inside `ScreenPlaySurface.qml` to `ScreenSessionCoordinator`'s active `ScreenViewer` frame sink. |
+
 ## `SlotListModel`, bound as `App.slotModel`
 
 A `QAbstractListModel`, one row per controller slot. It emits minimal
@@ -733,6 +782,7 @@ read makes `qmllint`'s `missing-property` gate fire.
 |---|---|
 | `selectDestination(index)` | Switch the rail destination. This **replaces** the content stack, clearing any pushed detail pages. |
 | `pushDetail(url, title, props)` | Push a detail page with an explicit breadcrumb title. `props` is optional and is the initial-property map, for a page that needs its id before the component loads. |
+| `openPcDetail(pcId, title, scrollToScreen)` | Open `PcDetailPage.qml` for `pcId` (pass `scrollToScreen: true` from a Play card to scroll straight to the `Screen and sound` section). |
 | `openSetupWizard(slotId)` | Open the setup wizard. `slotId` is optional; `""` starts at the beginning. |
 | `requestNavigation(action)` | Run `action` through the leave guard. |
 | `toast(message, severity)` | Raise a transient notice on the shell's one toast host. `severity` is `"error"`, `"warning"` or `"success"`. |

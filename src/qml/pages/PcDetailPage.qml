@@ -21,12 +21,23 @@ Kit.Page {
     readonly property bool needsLiveTelemetry: true
 
     property string pcId: ""
+    property bool scrollToScreen: false
     property int revision: 0
+    property int screenRevision: 0
     property int latencyRevision: 0
     property int telemetryRevision: 0
     property string editAddressError: ""
+    property bool showOnPickerOpen: false
+    property string pendingCloseAppId: ""
+    property string pendingCloseAppName: ""
+    property bool pendingCloseAppSelected: false
 
     readonly property var detail: page.revision >= 0 ? App.pcDetail(page.pcId) : ({})
+    readonly property var screenDetail: {
+        void page.revision;
+        void page.screenRevision;
+        return !page.isMoonlight ? App.pcScreenDetail(page.pcId) : ({ visible: false });
+    }
     readonly property var telemetry: {
         void page.revision;
         void page.latencyRevision;
@@ -135,10 +146,29 @@ Kit.Page {
             if (Boolean(page.detail.paired))
                 App.refreshMoonlightApps(page.pcId);
         }
+        if (page.scrollToScreen)
+            Qt.callLater(function () { page.scrollToItem(screenSection); });
+    }
+
+    onShowOnPickerOpenChanged: {
+        if (!page.isMoonlight && page.pcId.length > 0)
+            App.setScreenTargetPickerOpen(page.pcId, page.showOnPickerOpen);
+    }
+
+    StackView.onDeactivating: {
+        page.showOnPickerOpen = false;
+        App.cancelPendingScreenPlay(page.pcId);
+    }
+
+    Component.onDestruction: {
+        if (page.showOnPickerOpen)
+            App.setScreenTargetPickerOpen(page.pcId, false);
+        App.cancelPendingScreenPlay(page.pcId);
     }
 
     Connections {
         target: App
+        function onScreenStateChanged() { page.screenRevision += 1; }
         function onStateChanged() { page.revision += 1; }
         function onMoonlightHostsChanged() {
             const wasPaired = Boolean(page.detail.paired);
@@ -176,15 +206,90 @@ Kit.Page {
     }
 
     function forgetBodyText() {
+        let base = "";
         if (page.boundControllers.length === 0) {
-            return qsTr("Remove %1 from Dish? You will need to pair again to reconnect.")
+            base = qsTr("Remove %1 from Dish? You will need to pair again to reconnect.")
                 .arg(page.pcLabel);
+        } else {
+            const names = [];
+            for (let i = 0; i < page.boundControllers.length; ++i)
+                names.push(String(page.boundControllers[i].name || ""));
+            base = qsTr("Remove %1 from Dish? This will unbind: %2.")
+                .arg(page.pcLabel).arg(names.join(", "));
         }
-        const names = [];
-        for (let i = 0; i < page.boundControllers.length; ++i)
-            names.push(String(page.boundControllers[i].name || ""));
-        return qsTr("Remove %1 from Dish? This will unbind: %2.")
-            .arg(page.pcLabel).arg(names.join(", "));
+        if (!page.isMoonlight && String(page.screenDetail.videoOn || "") === "cast"
+                && String(page.screenDetail.castSentBy || "") === "self"
+                && String(page.screenDetail.castTargetName || "").length > 0) {
+            base += "\n\n" + qsTr("Also stops the screen on %1.")
+                .arg(String(page.screenDetail.castTargetName));
+        }
+        return base;
+    }
+
+    function screenSectionTitle() {
+        const st = String(page.screenDetail.sectionState || "notAvailable");
+        if (st === "allowed") return qsTr("Allowed");
+        if (st === "screenOffOnPc") return qsTr("Screen off on the PC");
+        if (st === "screenNotSupported") return qsTr("Screen not supported");
+        if (st === "screenNotAvailable") return qsTr("Screen not available");
+        if (st === "needsSatelliteForScreen") return qsTr("Needs Satellite %1 or later").arg("2.6");
+        if (Boolean(page.screenDetail.showPendingStart)) return qsTr("Starting…");
+        return qsTr("Not available");
+    }
+
+    function screenSectionHint() {
+        const st = String(page.screenDetail.sectionState || "notAvailable");
+        if (st === "screenOffOnPc")
+            return qsTr("Turn on \"Allow screen and sound\" in Satellite on the PC.");
+        if (st === "screenNotSupported" || st === "screenNotAvailable")
+            return qsTr("Open Settings in Satellite on the PC to see why.");
+        return "";
+    }
+
+    function screenStatusText() {
+        const st = String(page.screenDetail.cardStatus || "ready");
+        if (st === "starting") return qsTr("Starting…");
+        if (st === "showingHere") return qsTr("Showing here");
+        if (st === "onCastTarget") {
+            const tv = String(page.screenDetail.castTargetName || "");
+            return tv.length > 0 ? qsTr("On %1").arg(tv) : qsTr("On another device");
+        }
+        if (st === "onAnotherDevice") return qsTr("On another device");
+        if (st === "stoppedResponding") return qsTr("Stopped responding");
+        if (st === "couldNotStart") return qsTr("Couldn't start");
+        if (st === "couldNotShowScreen") return qsTr("Couldn't show the screen");
+        if (st === "streamConnectionLost") return qsTr("Connection lost");
+        if (st === "stopped") return qsTr("Stopped");
+        if (st === "appClosed") return qsTr("App closed");
+        return qsTr("Ready");
+    }
+
+    function screenStatusMarkToken() {
+        const mk = String(page.screenDetail.cardMark || "ring");
+        if (mk === "spinner") return "connecting";
+        if (mk === "triangle") return "warning";
+        if (mk === "cross") return "error";
+        if (mk === "dot") return "live";
+        return "ready";
+    }
+
+    function showOnCurrentLabel() {
+        const vOn = String(page.screenDetail.videoOn || "none");
+        if (vOn === "self") return qsTr("This PC");
+        if (vOn === "cast") {
+            const tv = String(page.screenDetail.castTargetName || "");
+            return tv.length > 0 ? tv : qsTr("On another device");
+        }
+        if (vOn === "other") return qsTr("On another device");
+        return qsTr("Off");
+    }
+
+    function displayScreenAppName(app) {
+        const raw = String(app.name || "");
+        if (raw.length > 0) return raw;
+        if (String(app.kind || "") === "desktop" || String(app.id || "") === "desktop")
+            return qsTr("Desktop");
+        return String(app.id || "");
     }
 
     function openBindControllerForPc() {
@@ -434,6 +539,17 @@ Kit.Page {
                     }
                 }
 
+                Label {
+                    visible: !page.isMoonlight && page.isLive
+                             && String(page.screenDetail.videoOn || "") === "cast"
+                             && String(page.screenDetail.castTargetName || "").length > 0
+                    text: qsTr("The screen stays on %1.").arg(String(page.screenDetail.castTargetName || ""))
+                    font.pixelSize: Tokens.textDetail
+                    color: Theme.mutedStrong
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                }
+
                 Kit.Callout {
                     visible: page.detail.pointerRefused === true
                     tone: Kit.Callout.Warning
@@ -453,6 +569,395 @@ Kit.Page {
                     tone: Kit.Callout.Error
                     text: qsTr("The virtual controller driver on this PC is unavailable. Check Satellite on the PC.")
                     Layout.fillWidth: true
+                }
+            }
+        }
+
+        // ── Screen and sound (D-91, Satellite PCs) ──────────────────────────
+        ColumnLayout {
+            id: screenSection
+            visible: !page.isMoonlight && Boolean(page.screenDetail.visible)
+            Layout.fillWidth: true
+            spacing: Tokens.s4
+
+            Kit.SectionHeader {
+                label: qsTr("Screen and sound")
+            }
+
+            Kit.Card {
+                Layout.fillWidth: true
+                contentItem: ColumnLayout {
+                    spacing: Tokens.s5
+
+                    // 1. Screen row
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: Tokens.s1
+
+                        Label {
+                            text: qsTr("Screen")
+                            font.pixelSize: Tokens.textDetail
+                            color: Theme.muted
+                            Layout.fillWidth: true
+                        }
+
+                        Label {
+                            text: page.screenSectionTitle()
+                            font.pixelSize: Tokens.textBody
+                            font.weight: Font.DemiBold
+                            color: Theme.onSurface
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+
+                        Label {
+                            visible: page.screenSectionHint().length > 0
+                            text: page.screenSectionHint()
+                            font.pixelSize: Tokens.textDetail
+                            color: Theme.mutedStrong
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+
+                        RowLayout {
+                            visible: Boolean(page.screenDetail.showStatusUnderAllowed)
+                            spacing: Tokens.s2
+                            Layout.fillWidth: true
+
+                            Kit.StatusMark {
+                                stateToken: page.screenStatusMarkToken()
+                            }
+
+                            Label {
+                                text: page.screenStatusText()
+                                font.pixelSize: Tokens.textDetail
+                                font.weight: Font.DemiBold
+                                color: Theme.contrastThemeActive ? Theme.onSurface
+                                     : String(page.screenDetail.cardTone || "") === "warning" ? Theme.warning
+                                     : String(page.screenDetail.cardTone || "") === "error" ? Theme.error
+                                     : Theme.onSurface
+                                wrapMode: Text.WordWrap
+                                Layout.fillWidth: true
+                            }
+                        }
+                    }
+
+                    // 2. Apps list (live when Allowed, or remembered apps when Not connected / Connecting)
+                    ColumnLayout {
+                        visible: (Boolean(page.screenDetail.showFullControls)
+                                  || Boolean(page.screenDetail.showRememberedApps))
+                                 && (page.screenDetail.apps || []).length > 0
+                        Layout.fillWidth: true
+                        spacing: Tokens.s3
+
+                        Label {
+                            text: qsTr("Apps")
+                            font.pixelSize: Tokens.textDetail
+                            color: Theme.muted
+                            Layout.fillWidth: true
+                        }
+
+                        Repeater {
+                            model: page.screenDetail.apps || []
+
+                            delegate: Rectangle {
+                                id: appRow
+                                required property var modelData
+                                readonly property bool isSelected: Boolean(appRow.modelData.selected)
+                                readonly property bool isRunning: Boolean(appRow.modelData.running)
+                                readonly property bool isClosing: Boolean(appRow.modelData.closing)
+                                readonly property bool canClose: Boolean(appRow.modelData.canClose)
+                                readonly property string appName: page.displayScreenAppName(appRow.modelData)
+
+                                Layout.fillWidth: true
+                                implicitHeight: Math.max(Tokens.hitRow, appRowLayout.implicitHeight + Tokens.s4)
+                                radius: Tokens.radiusTile
+                                color: appRow.isSelected ? Theme.primaryFill : Theme.surfaceDim
+                                border.width: Theme.contrastThemeActive ? 1 : 0
+                                border.color: appRow.isSelected ? Theme.onPrimaryFill : Theme.outline
+
+                                // Selected leading bar (3 x 16).
+                                Rectangle {
+                                    visible: appRow.isSelected
+                                    width: Tokens.s1 + 1
+                                    height: Tokens.s8
+                                    radius: Tokens.radiusBar
+                                    color: Theme.contrastThemeActive ? Theme.onPrimaryFill : Theme.primary
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: Tokens.s2
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    Accessible.ignored: true
+                                }
+
+                                RowLayout {
+                                    id: appRowLayout
+                                    anchors.fill: parent
+                                    anchors.leftMargin: Tokens.s5
+                                    anchors.rightMargin: Tokens.s4
+                                    spacing: Tokens.s3
+
+                                    Kit.BrandGlyph {
+                                        glyph: String(appRow.modelData.glyph || "app-generic")
+                                        useCustomTint: appRow.isSelected || Theme.contrastThemeActive
+                                        tintColor: appRow.isSelected ? Theme.onPrimaryFill : Theme.glyph
+                                        Layout.preferredWidth: Tokens.glyphMd
+                                        Layout.preferredHeight: Tokens.glyphMd
+                                    }
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: Tokens.s1
+
+                                        Label {
+                                            text: appRow.appName
+                                            font.pixelSize: Tokens.textBody
+                                            font.weight: appRow.isSelected ? Font.DemiBold : Font.Normal
+                                            color: appRow.isSelected ? Theme.onPrimaryFill : Theme.onSurface
+                                            elide: Text.ElideRight
+                                            Layout.fillWidth: true
+                                        }
+
+                                        Label {
+                                            visible: appRow.isRunning || appRow.isClosing
+                                            text: appRow.isClosing ? qsTr("Closing…") : qsTr("Running")
+                                            font.pixelSize: Tokens.textCaption
+                                            color: appRow.isSelected ? Theme.onPrimaryFill : Theme.success
+                                            Layout.fillWidth: true
+                                        }
+                                    }
+
+                                    Kit.DishButton {
+                                        visible: appRow.canClose && Boolean(page.screenDetail.showFullControls)
+                                        text: qsTr("Close")
+                                        variant: Kit.DishButton.Outline
+                                        size: Kit.DishButton.Small
+                                        onClicked: {
+                                            page.pendingCloseAppId = String(appRow.modelData.id || "");
+                                            page.pendingCloseAppName = appRow.appName;
+                                            page.pendingCloseAppSelected = appRow.isSelected;
+                                            closeAppConfirm.open();
+                                        }
+                                    }
+
+                                    Kit.DishButton {
+                                        text: qsTr("Play")
+                                        variant: appRow.isSelected ? Kit.DishButton.Outline : Kit.DishButton.Primary
+                                        size: Kit.DishButton.Small
+                                        onClicked: App.playScreenApp(page.pcId, String(appRow.modelData.id || ""))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 3. Show on picker (polls Cast targets every 2 s ONLY while open)
+                    ColumnLayout {
+                        visible: Boolean(page.screenDetail.showFullControls)
+                        Layout.fillWidth: true
+                        spacing: Tokens.s3
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: Tokens.s3
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: Tokens.s1
+
+                                Label {
+                                    text: qsTr("Show on")
+                                    font.pixelSize: Tokens.textDetail
+                                    color: Theme.muted
+                                }
+
+                                Label {
+                                    text: page.showOnCurrentLabel()
+                                    font.pixelSize: Tokens.textBody
+                                    font.weight: Font.DemiBold
+                                    color: Theme.onSurface
+                                }
+                            }
+
+                            Kit.DishButton {
+                                text: page.showOnPickerOpen ? qsTr("Close") : qsTr("Show on")
+                                variant: Kit.DishButton.Outline
+                                size: Kit.DishButton.Small
+                                onClicked: page.showOnPickerOpen = !page.showOnPickerOpen
+                            }
+                        }
+
+                        ColumnLayout {
+                            visible: page.showOnPickerOpen
+                            Layout.fillWidth: true
+                            spacing: Tokens.s2
+
+                            Kit.SelectRow {
+                                Layout.fillWidth: true
+                                title: qsTr("Off")
+                                selected: String(page.screenDetail.videoOn || "none") === "none"
+                                onPicked: {
+                                    App.stopScreenPicture(page.pcId);
+                                    page.showOnPickerOpen = false;
+                                }
+                            }
+
+                            Kit.SelectRow {
+                                Layout.fillWidth: true
+                                title: qsTr("This PC")
+                                glyph: "app-desktop"
+                                selected: String(page.screenDetail.videoOn || "none") === "self"
+                                onPicked: {
+                                    App.showScreenHere(page.pcId);
+                                    page.showOnPickerOpen = false;
+                                }
+                            }
+
+                            Kit.SelectRow {
+                                visible: String(page.screenDetail.videoOn || "none") === "other"
+                                Layout.fillWidth: true
+                                title: qsTr("On another device")
+                                selected: true
+                                enabled: false
+                            }
+
+                            Repeater {
+                                model: page.screenDetail.castTargets || []
+
+                                delegate: Kit.SelectRow {
+                                    id: castRow
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    title: String(castRow.modelData.name || "")
+                                    subtitle: String(castRow.modelData.model || "")
+                                    glyph: "tv"
+                                    selected: String(page.screenDetail.videoOn || "none") === "cast"
+                                              && String(page.screenDetail.castTargetId || "") === String(castRow.modelData.id || "")
+                                    onPicked: {
+                                        App.showScreenOnCast(page.pcId, String(castRow.modelData.id || ""));
+                                        page.showOnPickerOpen = false;
+                                    }
+                                }
+                            }
+
+                            Kit.LoadingSpinner {
+                                visible: Boolean(page.screenDetail.castSearching)
+                                text: qsTr("Looking for TVs…")
+                                Layout.fillWidth: true
+                            }
+
+                            Label {
+                                visible: !Boolean(page.screenDetail.castSearching)
+                                         && (page.screenDetail.castTargets || []).length === 0
+                                text: qsTr("No TVs found")
+                                font.pixelSize: Tokens.textDetail
+                                color: Theme.muted
+                                Layout.fillWidth: true
+                            }
+                        }
+                    }
+
+                    // 4. Sound picker
+                    ColumnLayout {
+                        visible: Boolean(page.screenDetail.showFullControls)
+                        Layout.fillWidth: true
+                        spacing: Tokens.s3
+
+                        Label {
+                            text: qsTr("Sound")
+                            font.pixelSize: Tokens.textDetail
+                            color: Theme.muted
+                            Layout.fillWidth: true
+                        }
+
+                        ColumnLayout {
+                            visible: !Boolean(page.screenDetail.hostSoundSupported)
+                            Layout.fillWidth: true
+                            spacing: Tokens.s1
+
+                            Label {
+                                text: qsTr("Sound not supported")
+                                font.pixelSize: Tokens.textBody
+                                font.weight: Font.DemiBold
+                                color: Theme.onSurface
+                                Layout.fillWidth: true
+                            }
+
+                            Label {
+                                text: qsTr("Open Settings in Satellite on the PC to see why.")
+                                font.pixelSize: Tokens.textDetail
+                                color: Theme.mutedStrong
+                                wrapMode: Text.WordWrap
+                                Layout.fillWidth: true
+                            }
+                        }
+
+                        ColumnLayout {
+                            visible: Boolean(page.screenDetail.hostSoundSupported)
+                            Layout.fillWidth: true
+                            spacing: Tokens.s2
+
+                            Kit.SelectRow {
+                                Layout.fillWidth: true
+                                title: qsTr("With the screen")
+                                glyph: "sound"
+                                selected: String(page.screenDetail.audioRoute || "picture") === "picture"
+                                onPicked: App.setScreenSoundWithScreen(page.pcId)
+                            }
+
+                            Kit.SelectRow {
+                                visible: String(page.screenDetail.videoOn || "none") !== "self"
+                                Layout.fillWidth: true
+                                title: qsTr("This PC")
+                                glyph: "sound-here"
+                                selected: String(page.screenDetail.audioRoute || "") === "device"
+                                          && String(page.screenDetail.audioOn || "") === "self"
+                                onPicked: App.setScreenSoundHere(page.pcId, true)
+                            }
+
+                            Kit.SelectRow {
+                                visible: String(page.screenDetail.audioOn || "none") === "other"
+                                         && String(page.screenDetail.audioRoute || "") === "device"
+                                Layout.fillWidth: true
+                                title: qsTr("On another device")
+                                selected: true
+                                enabled: false
+                            }
+
+                            Kit.SelectRow {
+                                visible: String(page.screenDetail.videoOn || "none") !== "none"
+                                         || String(page.screenDetail.audioOn || "none") !== "none"
+                                Layout.fillWidth: true
+                                title: qsTr("Off")
+                                glyph: "sound-off"
+                                selected: String(page.screenDetail.audioRoute || "") === "none"
+                                onPicked: App.setScreenSoundOff(page.pcId)
+                            }
+                        }
+                    }
+
+                    // 5. Picture live tabular figures (shown while displaying here)
+                    ColumnLayout {
+                        visible: Boolean(page.screenDetail.showFullControls)
+                                 && Boolean(page.screenDetail.showingHere)
+                                 && String(page.screenDetail.pictureFigures || "").length > 0
+                        Layout.fillWidth: true
+                        spacing: Tokens.s1
+
+                        Label {
+                            text: qsTr("Picture")
+                            font.pixelSize: Tokens.textDetail
+                            color: Theme.muted
+                            Layout.fillWidth: true
+                        }
+
+                        Label {
+                            text: String(page.screenDetail.pictureFigures || "")
+                            font.family: Tokens.monoFamily
+                            font.pixelSize: Tokens.textMonoDetail
+                            color: Theme.onSurface
+                            Layout.fillWidth: true
+                        }
+                    }
                 }
             }
         }
@@ -889,6 +1394,25 @@ Kit.Page {
                 Layout.fillWidth: true
             }
         ]
+    }
+
+    Kit.ConfirmDialog {
+        id: closeAppConfirm
+        eyebrow: qsTr("Close app")
+        heading: qsTr("Close %1?").arg(page.pendingCloseAppName)
+        bodyText: page.pendingCloseAppSelected
+            ? qsTr("The PC asks the app to close. Anything not saved in the app may be lost.")
+              + "\n\n"
+              + qsTr("The picture stops on every device when it has closed.")
+            : qsTr("The PC asks the app to close. Anything not saved in the app may be lost.")
+        acceptText: qsTr("Close app")
+        rejectText: qsTr("Cancel")
+        destructiveAccept: true
+        onAccepted: {
+            closeAppConfirm.close();
+            if (page.pcId.length > 0 && page.pendingCloseAppId.length > 0)
+                App.closeScreenApp(page.pcId, page.pendingCloseAppId);
+        }
     }
 
     Kit.ConfirmDialog {

@@ -22,6 +22,7 @@
 | Feature | Android | Windows (this) | Linux | macOS | iOS |
 |---|---|---|---|---|---|
 | Satellite host, protocol 4 | ✅ | ✅ | ✅ | ✅ | built |
+| Play a PC's apps, screen and sound (protocol 6, D-91 / D-94) | – | ⚠️ (Home Play cards, PC Detail Screen and sound, Cast picker, dedicated Play window & Play pill, tray/SMTC standalone sound; live Media Foundation D3D11/WASAPI/SMTC/Cast verification on Windows hardware pending) | – | – | – |
 | Moonlight host (Sunshine / Apollo / Wolf) | ✅ | ✅ | ✅ | ⚠️ | built |
 | Mouse mode on the host | ✅ | ❌ (deferred: `reducer::kClientRoutesTouchpadAsMouse`) | ❌ | ✅ | not yet (the per-pad touchpad pick is not ported) |
 | Steam Controller trackpad pick (stick / pad / mouse / off) | ⚠️ | ⚠️ (mouse behind the deferral above) | ⚠️ (mouse behind the deferral above) | ⚠️ | built: stick, touchpad, off; no mouse |

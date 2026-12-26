@@ -1,6 +1,6 @@
 # Dish for Windows: Privacy Policy
 
-**Effective date:** 2026-11-22.
+**Effective date:** 2026-12-25.
 **Canonical copy:** this file, at
 [`https://github.com/TinkerNorth/dish-windows/blob/main/PRIVACY.md`](https://github.com/TinkerNorth/dish-windows/blob/main/PRIVACY.md).
 The app links to it from Help, and the privacy index on
@@ -61,8 +61,9 @@ registry hive. The cross-client settings schema lands under
 `HKEY_CURRENT_USER\Software\Dish\Dish`. Preferences that only exist on the
 Windows desktop are written through the app's default organisation name and
 land under `HKEY_CURRENT_USER\Software\TinkerNorth\Dish` instead: the
-window-chrome preference `ui_rail_collapsed` and the update settings listed
-after the table.
+window-chrome preferences `ui_rail_collapsed`, `ui_play_window_x`,
+`ui_play_window_y`, `ui_play_window_width`, and `ui_play_window_height`, and
+the update settings listed after the table.
 
 | Registry value | Holds | Used for |
 |---|---|---|
@@ -84,6 +85,8 @@ after the table.
 | `crashlytics_collection_enabled` | Boolean, default `false` | The *Share crash reports* switch (opt-in); section 3. The key name is inherited from the Android client for schema continuity; this client reports to Sentry, not Crashlytics. |
 | `ui_rail_collapsed` | Boolean | Navigation-rail width |
 | `background_run_enabled`, `background_notice_shown` | Booleans, default `true` and `false` | The *Keep running in the background* switch, and whether the one-time "Dish is still running" notice has been shown |
+| `screen_grants` | JSON map of paired satellite ids to whether each last allowed screen and sound, plus its last known app names and ids | Showing Play cards on Home before a PC finishes connecting |
+| `ui_play_window_x`, `ui_play_window_y`, `ui_play_window_width`, `ui_play_window_height` | Window coordinates and size | Restoring the Play window's last clamped windowed size |
 
 Legacy values `wifi_list` and `wifi_shared_key/<id>` from older builds are
 migrated in place on first run so you do not have to re-pair.
@@ -169,6 +172,9 @@ the satellite you bound the controller to:
 - What a controller's own microphone hears, only while it is open as described
   below. It is encoded as it arrives (the inspector's test only measures how
   loud it is), and never recorded or kept.
+- Decoded video frames, PCM sound samples, and the random per-viewer media salt
+  when viewing a paired PC's screen or playing its sound. None of these are
+  written to disk, logged, or included in diagnostics files.
 
 The app reads input from connected game controllers, through SDL2 and, in
 USB-direct mode, by reading raw HID input reports itself. It also writes back to
@@ -224,10 +230,21 @@ on an address you can see in the app.
 - **Control plane.** Once paired, the app calls the satellite's HTTPS API on
   the same port: `PUT`/`DELETE /api/connections` and
   `/api/connections/<id>/controllers/<slot>` to declare which controllers are
-  bound and how they should be emulated, `GET /api/server/capabilities`, and
-  `GET /api/catalog` for the localised list of emulatable controller types.
-  These carry your device id, an HMAC proof computed from the pairing key, and
-  your controller topology.
+  bound and how they should be emulated, `GET /api/server/capabilities`,
+  `GET /api/catalog` for the localised list of emulatable controller types, and
+  when you play a PC's apps, screen, or sound, `GET`/`POST /api/screen`,
+  `DELETE /api/screen/apps/<id>`, and `GET /api/screen/targets` (while the
+  *Show on* picker is open, to list Cast TVs on your PC's network). These carry
+  your device id, an HMAC proof computed from the pairing key, your controller
+  topology, and while viewing, your viewer codec and display capabilities and an
+  ephemeral per-viewer salt.
+- **Screen and sound media lane.** When you show a paired PC's screen or play
+  its sound on this PC, the app receives encrypted UDP video (HEVC or H.264)
+  and sound (5 ms Opus) frames from that PC on its screen port, encrypted with
+  AES-256-GCM or ChaCha20-Poly1305 under keys derived from the pairing key, the
+  stream salt, and an in-memory viewer salt. Feedback packets carry only timing,
+  frame-delivery, and decode-load figures back to that PC. Nothing leaves your
+  local network, and nothing is recorded.
 - **Gamepad stream.** The data plane is raw UDP to the satellite, port 9876
   by default, encrypted and authenticated with ChaCha20-Poly1305 under a
   session key derived from the pairing key (the pairing key itself never
@@ -563,7 +580,9 @@ apps do, so this is the equivalent list of what the app touches.
 | HTTPS to `dish.tinkernorth.com` | The controller database check and, when a newer list exists, its download. Section 2.5. Only while *Check for controller updates automatically* is on, or when you click *Check now* with it on. |
 | Game-controller device enumeration and IO | Reading controller input, and writing rumble, light, trigger and lamp output back to the controller. Raw HID access is used for reading and writing in USB-direct mode. |
 | A controller's own audio device, through SDL2's audio over WASAPI | Playing the sound and haptics a satellite sends for that controller, and the inspector's test tone, and opening its microphone only as section 2.1 describes. Never your PC's own microphone. |
-| `SetThreadExecutionState` | Preventing sleep while a controller is actively streaming, so input latency stays low. Released when streaming stops. |
+| Default audio output (WASAPI) and System Media Transport Controls (SMTC) | Playing a paired PC's sound on this PC when you show its screen or turn on *Sound here*. When holding sound alone, SMTC shows the generic title *PC sound* by *Dish* (never the remote PC's name) so media keys can pause or resume it. |
+| Windows Media Foundation and Direct3D 11 / DXGI video decoding | Hardware-accelerated and software-fallback decoding and rendering of a paired PC's screen in the Play window (`mfplat.dll` and `d3d11.dll` loaded from System32). |
+| `SetThreadExecutionState` | Preventing idle sleep while a controller is actively streaming, and keeping the display awake while the Play window is visible and receiving changing pictures (lapsing after 10 minutes of a still picture; never for sound alone). Released immediately when viewing or streaming stops. |
 | `HKEY_CURRENT_USER` registry read and write | Settings and pairing state, as listed in section 2.1. |
 | `HKEY_LOCAL_MACHINE` registry read | The firmware's manufacturer and product names (section 2.1), and the installer's three answers after an all-users install. Never written. |
 | `%LOCALAPPDATA%\Dish\` file write | The crash dump and crash log, the `updates\` folder, a newer controller list under `controllers\v1\` and the diagnostics files under `diagnostics\`, as section 2.1 describes. |

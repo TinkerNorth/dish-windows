@@ -26,7 +26,11 @@ namespace dish::proto {
 // 5 adds session-scoped MSG_POINTER (0x0016, 18-byte TouchpadReportV2 without
 // ctrlIdx), MSG_POINTER_REFUSED (0x0017, 1-byte UIPI status), and host deny
 // reason "disabledByHost" distinct from "notSupported".
-inline constexpr int kProtocolVersion = 5;
+// 6 adds screen, sound, and apps: hostFeatures.screen grant, host.screen and
+// host.sound capabilities, /api/screen* routes, 4-byte screenEpoch in HEARTBEAT
+// (0x0002) for sessions holding the screen grant, MSG_SCREEN_STATE (0x0018),
+// and the sealed media UDP lane (default port 9880).
+inline constexpr int kProtocolVersion = 6;
 
 // The oldest version this client still speaks end to end. A session that
 // settles on 1 streams the 16-byte TOUCHPAD frame and gets no feedback return
@@ -50,6 +54,13 @@ inline constexpr bool settledCarriesExtendedButtons(int settledVersion) {
 inline constexpr int kProtocolVersionSessionPointer = 5;
 inline constexpr bool settledSpeaksSessionPointer(int settledVersion) {
     return settledVersion >= kProtocolVersionSessionPointer;
+}
+
+// Protocol 6 adds PC screen, sound, and app streaming (hostFeatures.screen,
+// 4-byte screenEpoch in HEARTBEAT, and 0x0018 SCREEN_STATE).
+inline constexpr int kProtocolVersionScreen = 6;
+inline constexpr bool settledSpeaksScreen(int settledVersion) {
+    return settledVersion >= kProtocolVersionScreen;
 }
 
 // ── UDP opcodes ─────────────────────────────────────────────────────────────
@@ -92,6 +103,15 @@ inline constexpr std::uint16_t kMsgHapticAudio = 0x0015;
 // 1 = refused, 0 = cleared).
 inline constexpr std::uint16_t kMsgPointer = 0x0016;
 inline constexpr std::uint16_t kMsgPointerRefused = 0x0017;
+// Protocol 6 screen state notice (s→c, 4-byte screenEpoch BE). Sent to
+// sessions holding the `screen` grant when the PC's screen state changes or
+// when a HEARTBEAT's 4-byte screenEpoch trails the PC's.
+inline constexpr std::uint16_t kMsgScreenState = 0x0018;
+
+// Protocol 6 screen epoch payload in HEARTBEAT (c→s) and SCREEN_STATE (s→c),
+// and the default UDP port for the sealed media lane.
+inline constexpr int kScreenEpochPayloadBytes = 4;
+inline constexpr int kDefaultScreenUdpPort = 9880;
 
 // After the 4-byte inner type+len header: backendAvailable(1) +
 // totalActiveControllers(1) + epoch(u16 BE) + activeBitmap(u16 BE).
@@ -382,5 +402,11 @@ inline constexpr std::string_view kHostDenyNotSupported = "notSupported";
 inline constexpr std::string_view kHostDenyDisabledByHost = "disabledByHost";
 inline constexpr std::string_view kHostDenyBackendUnavailable = "backendUnavailable";
 inline constexpr std::string_view kHostDenyDenied = "denied";
+
+// ── Screen API error codes (protocol 6, never localized) ────────────────────
+inline constexpr std::string_view kScreenCodeNotGranted = "SCREEN_NOT_GRANTED";
+inline constexpr std::string_view kScreenErrorUnknownApp = "unknownApp";
+inline constexpr std::string_view kScreenErrorUnknownTarget = "unknownTarget";
+inline constexpr std::string_view kScreenErrorNothingPlayable = "nothingPlayable";
 
 } // namespace dish::proto
