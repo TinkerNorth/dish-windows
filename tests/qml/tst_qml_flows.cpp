@@ -50,7 +50,7 @@ class DummyImageProvider final : public QQuickImageProvider {
     }
 };
 
-class TestScreenVideoItem final : public QQuickItem {
+class TestScreenVideoItem : public QQuickItem {
     Q_OBJECT
     Q_PROPERTY(bool hasFrame READ hasFrame WRITE setHasFrame NOTIFY frameChanged)
     Q_PROPERTY(int videoWidth READ videoWidth NOTIFY frameChanged)
