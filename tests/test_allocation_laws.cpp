@@ -7,13 +7,10 @@
 //   1. Protocol 6 LaneReceiver (video + sound datagram ingest & feedback)
 //   2. Protocol 6 SoundDecoder + PlaybackBuffer + AudioRenderFeeder
 //   3. ScreenVideoSink triple-buffered publish / takePending
-//   4. GamepadInputProcessor + SlotRouter input/motion/touchpad/feedback
-//   5. MoonlightCrypto ControlSealer & ControlOpener steady-state encrypt/decrypt
-//   6. AudioJitterWindow push/pop (fixed std::array slot storage)
-//   7. USB raw-HID report parsers & output report builders
+//   4. MoonlightCrypto ControlSealer & ControlOpener steady-state encrypt/decrypt
+//   5. AudioJitterWindow push/pop (fixed std::array slot storage)
+//   6. USB raw-HID report parsers & output report builders
 
-#include "Input/GamepadInputProcessor.h"
-#include "Network/SlotRouter.h"
 #include "core/audio/AudioJitter.h"
 #include "core/input/UsbOutputReports.h"
 #include "core/input/UsbReportParsers.h"

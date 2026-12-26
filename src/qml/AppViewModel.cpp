@@ -2438,6 +2438,7 @@ QVariantMap AppViewModel::pcScreenDetail(const QString& pcId) const {
     const QString currentAppId =
         snap.hasLiveState && snap.liveState.app.has_value() ? snap.liveState.app->id : QString();
     const QString closingAppId = snap.closingApp ? snap.closingAppId : QString();
+    const QString stillRunningAppId = snap.appStillRunning ? snap.stillRunningAppId : QString();
 
     QVariantList targets;
     targets.reserve(snap.castTargets.size());
