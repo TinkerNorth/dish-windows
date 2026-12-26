@@ -145,7 +145,7 @@ class Nv12MaterialShader final : public QSGMaterialShader {
         if (prev == nullptr || prev->isP010() != mat->isP010() ||
             prev->renderMode() != mat->renderMode()) {
             const float isP010 = mat->isP010() ? 1.0F : 0.0F;
-            const float renderMode =
+            const auto renderMode =
                 static_cast<float>(static_cast<std::uint8_t>(mat->renderMode()));
             const float pad0 = 0.0F;
             std::memcpy(buf->data() + kIsP010Offset, &isP010, sizeof(isP010));

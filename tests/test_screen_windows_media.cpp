@@ -117,9 +117,10 @@ TEST_CASE("ScreenVideoSink keeps only the newest frame and notifies on publish a
     second.kind = scr::PresentedVideoFrame::Kind::CpuNv12;
     second.frameNumber = 2U;
     second.presentedUs = 2000ULL;
-    second.cpu = std::make_shared<scr::CpuVideoFrame>();
-    second.cpu->isP010 = true;
-    second.cpu->isHdr10 = true;
+    auto secondCpu = std::make_shared<scr::CpuVideoFrame>();
+    secondCpu->isP010 = true;
+    secondCpu->isHdr10 = true;
+    second.cpu = std::move(secondCpu);
     CHECK(sink.publish(second));
     CHECK(sink.lastFrameUs() == 2000ULL);
     CHECK(sink.isHdr10());

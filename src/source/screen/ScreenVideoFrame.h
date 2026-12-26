@@ -213,6 +213,9 @@ class ScreenVideoSink {
     bool sharedD3D11Allowed() const noexcept {
         return sharedD3D11Allowed_.load(std::memory_order_acquire);
     }
+    std::uint64_t callbackErrors() const noexcept {
+        return callbackErrors_.load(std::memory_order_relaxed);
+    }
 
   private:
     struct Slot {
@@ -232,6 +235,7 @@ class ScreenVideoSink {
                 node->fn();
             } catch (...) {
                 // Notification callbacks must never throw across MediaDecode.
+                callbackErrors_.fetch_add(1U, std::memory_order_relaxed);
             }
         }
     }
@@ -252,6 +256,7 @@ class ScreenVideoSink {
     std::atomic<std::uint32_t> height_{0U};
     std::atomic<bool> hdr10_{false};
     std::atomic<bool> sharedD3D11Allowed_{true};
+    std::atomic<std::uint64_t> callbackErrors_{0U};
 };
 
 } // namespace dish::source::screen

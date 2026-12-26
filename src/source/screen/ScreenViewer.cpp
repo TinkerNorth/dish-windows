@@ -402,10 +402,9 @@ dish::screen::ScreenTelemetrySnapshot ScreenViewer::telemetrySnapshot() const {
         pod.encodeUs = c.encodeUs.load(kRelaxed);
         pod.hostQueueUs = c.hostQueueUs.load(kRelaxed);
         constexpr auto kMaxU32 = std::numeric_limits<std::uint32_t>::max();
+        static_assert(dish::screen::kUnknownUs > kMaxU32);
         const std::uint64_t rtt = c.roundTripUs.load(kRelaxed);
-        pod.networkRttUs = (rtt != dish::screen::kUnknownUs && rtt <= kMaxU32)
-                               ? static_cast<std::uint32_t>(rtt)
-                               : 0U;
+        pod.networkRttUs = (rtt <= kMaxU32) ? static_cast<std::uint32_t>(rtt) : 0U;
         const std::uint32_t decUs = static_cast<std::uint32_t>(c.decode10us.load(kRelaxed)) * 10U;
         const std::uint32_t pipeUs = c.pipelineUs.load(kRelaxed);
         pod.clientDecodeUs = decUs;
