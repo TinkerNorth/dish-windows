@@ -190,7 +190,7 @@ Item {
             // Inline Rename this PC updates deviceName without dropping Path B.
             const renameBtn = root.findObject(dialog, "pairingRenamePcButton");
             verify(renameBtn !== null);
-            mouseClick(renameBtn);
+            renameBtn.clicked();
             const renameField = root.findObject(dialog, "pairingRenameInput");
             verify(renameField !== null);
             renameField.text = "Emir-Desktop";
@@ -219,7 +219,7 @@ Item {
             const tryAgainBtn = root.findObject(dialog, "pairingTryAgainButton");
             verify(tryAgainBtn !== null);
             tryVerify(function () { return tryAgainBtn.visible; });
-            mouseClick(tryAgainBtn);
+            tryAgainBtn.clicked();
             compare(App.reversePairingPhase, "awaiting");
             verify(App.reversePairingPin.length === 4);
             verify(App.reversePairingPin !== firstPin);

@@ -15,6 +15,8 @@
 
 #include <QColor>
 #include <QDateTime>
+#include <QDir>
+#include <QFileInfo>
 #include <QImage>
 #include <QObject>
 #include <QQmlEngine>
@@ -1051,10 +1053,25 @@ class QuickFlowSetup final : public QObject {
             qmlRegisterType(QUrl::fromLocalFile(base + QString::fromLatin1(entry.rel)),
                             "Dish.Chrome", 1, 0, entry.name);
         }
+        const QDir kitDir(base + QStringLiteral("kit"));
+        for (const QString& qmlFile : kitDir.entryList({QStringLiteral("*.qml")}, QDir::Files)) {
+            const QByteArray typeName = QFileInfo(qmlFile).completeBaseName().toUtf8();
+            qmlRegisterType(QUrl::fromLocalFile(kitDir.filePath(qmlFile)), "Dish.Chrome", 1, 0,
+                            typeName.constData());
+        }
     }
 
     void qmlEngineAvailable(QQmlEngine* engine) {
-        engine->addImportPath(QStringLiteral(DISH_QML_IMPORT_DIR));
+        // Strip the build root so QML never resolves Dish.Chrome to Dish.exe's
+        // generated qmldir (whose qrc:/qt/qml/Dish/Chrome/... resources are not
+        // compiled into DishQmlFlowTests).
+        QStringList importPaths;
+        importPaths.append(QStringLiteral(DISH_QML_IMPORT_DIR));
+        for (const QString& path : engine->importPathList()) {
+            if (QFileInfo::exists(path + QStringLiteral("/Dish/Chrome/qmldir"))) { continue; }
+            if (!importPaths.contains(path)) { importPaths.append(path); }
+        }
+        engine->setImportPathList(importPaths);
         engine->addImageProvider(QStringLiteral("brand"), new DummyImageProvider);
         engine->addImageProvider(QStringLiteral("ui"), new DummyImageProvider);
     }

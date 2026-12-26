@@ -250,7 +250,7 @@ TEST_CASE("D-96 telemetry preference persists Off by default and reliable Close 
                    R"("stream":{"id":501,"port":9880,"salt":"00112233445566778899aabbccddeeff",)"
                    R"("viewerTag":"%3","aead":"chacha20poly1305","captureStrategy":"virtual",)"
                    R"("reportEveryFrames":4,"maxFrameBytes":4194304,)"
-                   R"("video":{"codec":"hevc","width":1920,"height":1080,"fps":60},)"
+                   R"("video":{"codec":"h264","width":1920,"height":1080,"fps":60},)"
                    R"("audio":{"codec":"opus","channels":2,"sampleRate":48000,"frameUs":5000}}})")
             .arg(epoch)
             .arg(audioOn, tag)
@@ -263,7 +263,7 @@ TEST_CASE("D-96 telemetry preference persists Off by default and reliable Close 
 
     auto snap = coord.playWindowSnapshot();
     CHECK(snap.open);
-    CHECK(snap.codec == QStringLiteral("hevc"));
+    CHECK(snap.codec == QStringLiteral("h264"));
     CHECK(snap.captureStrategy == QStringLiteral("virtual"));
     CHECK_FALSE(snap.mutedLocally);
 
