@@ -1206,12 +1206,9 @@ struct ScreenVideoDecoder::CodecSession {
             }
         }
         // All pooled slots still held by the MFT: transient one-off fallback.
-        if (FAILED(rt.mfCreateSample(&sampleOut)) || sampleOut == nullptr ||
-            FAILED(rt.mfCreateMemoryBuffer(neededBytes, &bufOut)) || bufOut == nullptr ||
-            FAILED(sampleOut->AddBuffer(bufOut.Get()))) {
-            return false;
-        }
-        return true;
+        return SUCCEEDED(rt.mfCreateSample(&sampleOut)) && sampleOut != nullptr &&
+               SUCCEEDED(rt.mfCreateMemoryBuffer(neededBytes, &bufOut)) && bufOut != nullptr &&
+               SUCCEEDED(sampleOut->AddBuffer(bufOut.Get()));
     }
 
     std::shared_ptr<CpuVideoFrame> acquirePooledCpuFrame(std::uint32_t visW, std::uint32_t visH,

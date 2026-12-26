@@ -831,6 +831,25 @@ class QmlFlowApp final : public QObject {
     Q_INVOKABLE void unbindSlot(const QString&) {}
     Q_INVOKABLE void applyBinding(const QString&, const QString&, int, const QString&, bool, bool,
                                   int, bool, bool) {}
+    Q_INVOKABLE QVariantMap takePendingDeepLink() { return {}; }
+    Q_INVOKABLE void playScreenApp(const QString&, const QString&) {}
+    Q_INVOKABLE void showScreenHere(const QString&) {}
+    Q_INVOKABLE void showScreenOnCast(const QString&, const QString&) {}
+    Q_INVOKABLE void stopScreenPicture(const QString&) {}
+    Q_INVOKABLE void setSlotPath(const QString&, const QString&) {}
+    Q_INVOKABLE void refreshBluetoothState() {}
+    Q_INVOKABLE void openBluetoothSettings() {}
+    Q_INVOKABLE QVariantMap editConnectionAddress(const QString&, const QString&, int, int) {
+        return {};
+    }
+    Q_INVOKABLE void setMoonlightApp(const QString&, const QString&, const QString&) {}
+    Q_INVOKABLE void quitMoonlightApp(const QString&) {}
+    Q_INVOKABLE int moonlightResolvedAutoType(const QString&) const { return 1; }
+    Q_INVOKABLE void setMotionEnabled(const QString&, bool) {}
+    Q_INVOKABLE void setRumbleEnabled(const QString&, bool) {}
+    Q_INVOKABLE void setLightbarEnabled(const QString&, bool) {}
+    Q_INVOKABLE void setMicEnabled(const QString&, bool) {}
+    Q_INVOKABLE void setSpeakerEnabled(const QString&, bool) {}
 
   signals:
     void stateChanged();

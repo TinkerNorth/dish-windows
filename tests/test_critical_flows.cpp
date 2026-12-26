@@ -85,8 +85,8 @@ TEST_CASE("Pairing continuity keeps unpaired PC out of persisted pairings, count
     dish::test::ensureApp();
     QTemporaryFile tmp;
     REQUIRE(tmp.open());
-    auto settings = std::make_shared<QSettings>(tmp.fileName(), QSettings::IniFormat);
-    dish::net::ConnectionStore store(settings);
+    dish::net::ConnectionStore store(
+        std::make_unique<QSettings>(tmp.fileName(), QSettings::IniFormat));
 
     auto* rest = new FakeSatelliteRest;
     auto* http = new HTTPClient(rest, nullptr);
@@ -196,8 +196,8 @@ TEST_CASE("D-96 telemetry preference persists Off by default and reliable Close 
     //    (?force=true), and Mute / Unmute sound action state.
     QTemporaryFile tmp;
     REQUIRE(tmp.open());
-    auto settings = std::make_shared<QSettings>(tmp.fileName(), QSettings::IniFormat);
-    dish::net::ConnectionStore store(settings);
+    dish::net::ConnectionStore store(
+        std::make_unique<QSettings>(tmp.fileName(), QSettings::IniFormat));
     auto* rest = new FakeSatelliteRest;
     auto* http = new HTTPClient(rest, nullptr);
     FakeWifiEffects fx;
