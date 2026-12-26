@@ -447,6 +447,7 @@ QJsonObject ScreenAppDto::toJson() const {
         {"running", running},
     };
     if (closing) { o.insert(QStringLiteral("closing"), true); }
+    if (!closeState.isEmpty()) { o.insert(QStringLiteral("closeState"), closeState); }
     return o;
 }
 
@@ -457,6 +458,14 @@ ScreenAppDto ScreenAppDto::fromJson(const QJsonObject& obj) {
     a.name = optString(obj, "name");
     a.running = boolOr(obj, "running", false);
     a.closing = boolOr(obj, "closing", false);
+    a.closeState = optString(obj, "closeState");
+    if (a.closeState.isEmpty()) {
+        if (boolOr(obj, "closeTimedOut", false)) {
+            a.closeState = QStringLiteral("stillRunning");
+        } else if (a.closing) {
+            a.closeState = QStringLiteral("closing");
+        }
+    }
     return a;
 }
 
@@ -508,6 +517,7 @@ ScreenStreamDto ScreenStreamDto::fromJson(const QJsonObject& obj) {
     s.salt = optString(obj, "salt");
     s.viewerTag = optString(obj, "viewerTag");
     s.aead = optString(obj, "aead");
+    s.captureStrategy = optString(obj, "captureStrategy");
     const auto videoVal = obj.value(QLatin1String("video"));
     if (videoVal.isObject()) { s.video = StreamVideoDto::fromJson(videoVal.toObject()); }
     const auto audioVal = obj.value(QLatin1String("audio"));

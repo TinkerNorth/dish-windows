@@ -23,6 +23,7 @@
 #include <QStringList>
 
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -48,6 +49,9 @@ struct PcScreenSnapshot {
     std::optional<dish::screen::EndReason> localPictureEnding;
     bool closingApp = false;
     QString closingAppId;
+    bool appStillRunning = false;
+    QString stillRunningAppId;
+    QString stillRunningAppName;
     bool holdsViewer = false;
     QList<models::CastTargetDto> castTargets;
     bool castTargetsSearching = false;
@@ -65,15 +69,26 @@ struct PlayWindowSnapshot {
     bool cannotCapture = false;
     bool closingApp = false;
     bool stillRunningTransient = false;
+    bool appStillRunning = false;
+    QString stillRunningAppId;
+    QString stillRunningAppName;
     bool soundFailedTransient = false;
     bool soundOffTransient = false;
+    bool mutedLocally = false;
     dish::screen::PlaceKind audioOn = dish::screen::PlaceKind::None;
     dish::screen::AudioRoute audioRoute = dish::screen::AudioRoute::None;
     bool hostSoundSupported = true;
     int videoWidth = 0;
     int videoHeight = 0;
     int videoFps = 0;
+    QString codec;
+    QString captureStrategy;
     std::uint64_t latencyUs = dish::screen::kUnknownUs;
+    std::uint64_t roundTripUs = dish::screen::kUnknownUs;
+    std::uint64_t decodeUs = dish::screen::kUnknownUs;
+    std::uint64_t bitsPerSecond = 0U;
+    bool hasLossSample = false;
+    double lossPercent = 0.0;
 };
 
 struct AutoBindResult {
@@ -130,7 +145,8 @@ class ScreenSessionCoordinator : public QObject {
     void setSoundWithScreen(const QString& pcId);
     void setSoundOff(const QString& pcId);
     void stopBackgroundSound();
-    void closeApp(const QString& pcId, const QString& appId);
+    void closeApp(const QString& pcId, const QString& appId, bool force = false);
+    void dismissStillRunningBanner(const QString& pcId);
     // Clears buffered tile press(es); empty `pcId` cancels all pending presses
     // (called when leaving Home).
     void cancelPendingPlay(const QString& pcId = QString());
@@ -173,6 +189,8 @@ class ScreenSessionCoordinator : public QObject {
         bool closingApp = false;
         QString closingAppId;
         std::int64_t closingStartedMs = 0;
+        QString stillRunningAppId;
+        QString stillRunningAppName;
         bool fetchInFlight = false;
         bool fetchQueued = false;
         int writesInFlight = 0;
@@ -270,7 +288,22 @@ class ScreenSessionCoordinator : public QObject {
     int videoWidth_ = 0;
     int videoHeight_ = 0;
     int videoFps_ = 0;
+    QString videoCodec_;
+    QString captureStrategy_;
     std::uint64_t latencyUs_ = dish::screen::kUnknownUs;
+    std::uint64_t roundTripUs_ = dish::screen::kUnknownUs;
+    std::uint64_t decodeUs_ = dish::screen::kUnknownUs;
+    std::uint64_t bitsPerSecond_ = 0U;
+    bool hasLossSample_ = false;
+    double lossPercent_ = 0.0;
+    struct LossSample {
+        std::int64_t atMs = 0;
+        std::uint64_t shown = 0U;
+        std::uint64_t lost = 0U;
+    };
+    std::deque<LossSample> lossHistory_;
+    std::int64_t lastTelemetryEmitMs_ = 0;
+    bool mutedLocally_ = false;
     bool viewerStalled_ = false;
     bool cannotCapture_ = false;
     std::uint64_t lastSinkFrameUs_ = 0ULL;

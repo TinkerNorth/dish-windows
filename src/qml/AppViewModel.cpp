@@ -843,11 +843,15 @@ void AppViewModel::onConnectionsChanged() {
     // The slot model's bound-satellite join reads the same derived rows.
     slotModel_.setConnectionRows(rows);
 
-    // Keyed on the id SET rather than the rows, so the per-second latency ticks
-    // that also arrive here never churn the FOUND Repeater.
+    // Keyed on the id SET of persisted/remembered rows rather than transient
+    // mid-pair connections, so unpaired PCs stay in Found on network until
+    // pairing persists a key, and per-second latency ticks never churn FOUND.
     QSet<QString> ids;
     ids.reserve(static_cast<qsizetype>(rows.size()));
-    for (const auto& row : rows) { ids.insert(QString::fromStdString(row.id)); }
+    for (const auto& row : rows) {
+        const QString id = QString::fromStdString(row.id);
+        if (model_->wifi()->hasPersistedPairing(id)) { ids.insert(id); }
+    }
     if (ids != connectionRowIds_) {
         connectionRowIds_ = std::move(ids);
         emit discoveredChanged();
@@ -1498,13 +1502,13 @@ void AppViewModel::reattachMoonlightBindings() {
 }
 
 QVariantList AppViewModel::discoveredServers() const {
-    // The one-spot rule: a satellite that already has a connections row renders
-    // there, so FOUND offers only the un-remembered rest. Both sides key on the
-    // stable machineId-preferring id, so a remembered box that moved to a fresh
-    // DHCP address still folds into its existing row.
+    // The one-spot rule: a satellite that has a persisted pairing (sharedKey or
+    // remembered row) renders in Paired, so FOUND keeps unpaired PCs even while
+    // a pairing attempt holds an in-memory WifiConnection (D-96 pairing continuity).
     QSet<QString> rowIds;
     for (const auto& row : model_->connections()->connections().value()) {
-        rowIds.insert(QString::fromStdString(row.id));
+        const QString id = QString::fromStdString(row.id);
+        if (model_->wifi()->hasPersistedPairing(id)) { rowIds.insert(id); }
     }
     QVariantList out;
     for (const auto& s :
@@ -1568,6 +1572,14 @@ QString AppViewModel::reversePairingPin() const { return model_->wifi()->reverse
 
 QString AppViewModel::reversePairingServerName() const {
     return model_->wifi()->reversePairingServerName();
+}
+
+QString AppViewModel::reversePairingServerId() const {
+    return model_->wifi()->reversePairingServerId();
+}
+
+int AppViewModel::reversePairingRemainingSec() const {
+    return model_->wifi()->reversePairingRemainingSec();
 }
 
 void AppViewModel::requestReversePairing(const QString& serverId) {
@@ -1991,6 +2003,10 @@ QString pillSoundActionToken(dish::screen::PillSoundAction a) {
     switch (a) {
     case dish::screen::PillSoundAction::None:
         return QStringLiteral("none");
+    case dish::screen::PillSoundAction::Mute:
+        return QStringLiteral("mute");
+    case dish::screen::PillSoundAction::Unmute:
+        return QStringLiteral("unmute");
     case dish::screen::PillSoundAction::SoundWithScreen:
         return QStringLiteral("soundWithScreen");
     case dish::screen::PillSoundAction::SoundHere:
@@ -1999,6 +2015,51 @@ QString pillSoundActionToken(dish::screen::PillSoundAction a) {
         return QStringLiteral("soundNotSupported");
     }
     return QStringLiteral("none");
+}
+
+QString playEscapeActionToken(dish::screen::PlayEscapeAction a) {
+    switch (a) {
+    case dish::screen::PlayEscapeAction::CloseDialog:
+        return QStringLiteral("closeDialog");
+    case dish::screen::PlayEscapeAction::DismissOverlay:
+        return QStringLiteral("dismissOverlay");
+    case dish::screen::PlayEscapeAction::ExitFullScreen:
+        return QStringLiteral("exitFullScreen");
+    case dish::screen::PlayEscapeAction::SummonOverlay:
+        return QStringLiteral("summonOverlay");
+    }
+    return QStringLiteral("summonOverlay");
+}
+
+dish::screen::TelemetryAudioState
+telemetryAudioStateFor(const source::screen::PlayWindowSnapshot& snap) {
+    if (!snap.hostSoundSupported) { return dish::screen::TelemetryAudioState::NoSound; }
+    if (snap.audioOn == dish::screen::PlaceKind::Self &&
+        snap.audioRoute != dish::screen::AudioRoute::None) {
+        return dish::screen::TelemetryAudioState::On;
+    }
+    if (snap.audioRoute == dish::screen::AudioRoute::None) {
+        return dish::screen::TelemetryAudioState::Off;
+    }
+    if (snap.audioOn == dish::screen::PlaceKind::Other ||
+        snap.audioOn == dish::screen::PlaceKind::Cast) {
+        return dish::screen::TelemetryAudioState::Elsewhere;
+    }
+    return dish::screen::TelemetryAudioState::Off;
+}
+
+QString telemetryAudioToken(dish::screen::TelemetryAudioState s) {
+    switch (s) {
+    case dish::screen::TelemetryAudioState::On:
+        return QStringLiteral("on");
+    case dish::screen::TelemetryAudioState::Off:
+        return QStringLiteral("off");
+    case dish::screen::TelemetryAudioState::Elsewhere:
+        return QStringLiteral("elsewhere");
+    case dish::screen::TelemetryAudioState::NoSound:
+        return QStringLiteral("noSound");
+    }
+    return QStringLiteral("noSound");
 }
 
 QString appGlyphFor(const QString& id, const QString& kind) {
@@ -2082,7 +2143,8 @@ dish::screen::ScreenStateInput screenStateInputFor(const source::screen::PcScree
 }
 
 QVariantList buildAppRows(const QList<models::ScreenAppDto>& apps, const QString& currentAppId,
-                          bool pictureSelectedApp, const QString& closingAppId) {
+                          bool pictureSelectedApp, const QString& closingAppId,
+                          const QString& stillRunningAppId = QString()) {
     QVariantList out;
     out.reserve(apps.size());
     for (const auto& app : apps) {
@@ -2090,7 +2152,11 @@ QVariantList buildAppRows(const QList<models::ScreenAppDto>& apps, const QString
             app.kind == QLatin1String("desktop") || app.id == QLatin1String("desktop");
         const bool isSelected =
             pictureSelectedApp && !currentAppId.isEmpty() && app.id == currentAppId;
-        const bool isClosing = app.closing || (!closingAppId.isEmpty() && app.id == closingAppId);
+        const bool isStillRunning = !isDesktop && app.running &&
+                                    (app.closeState == QLatin1String("stillRunning") ||
+                                     (!stillRunningAppId.isEmpty() && app.id == stillRunningAppId));
+        const bool isClosing =
+            !isStillRunning && (app.closing || (!closingAppId.isEmpty() && app.id == closingAppId));
         QVariantMap item;
         item[QStringLiteral("id")] = app.id;
         item[QStringLiteral("kind")] = app.kind;
@@ -2098,9 +2164,14 @@ QVariantList buildAppRows(const QList<models::ScreenAppDto>& apps, const QString
         item[QStringLiteral("glyph")] = appGlyphFor(app.id, app.kind);
         item[QStringLiteral("running")] = !isDesktop && app.running;
         item[QStringLiteral("closing")] = isClosing;
+        item[QStringLiteral("stillRunning")] = isStillRunning;
+        item[QStringLiteral("closeState")] =
+            isStillRunning ? QStringLiteral("stillRunning")
+                           : (isClosing ? QStringLiteral("closing") : QString());
         item[QStringLiteral("selected")] = isSelected;
         item[QStringLiteral("isDesktop")] = isDesktop;
         item[QStringLiteral("canClose")] = !isDesktop && app.running && !isClosing;
+        item[QStringLiteral("canForceClose")] = isStillRunning;
         out.append(item);
     }
     return out;
@@ -2161,6 +2232,20 @@ bool AppViewModel::playWindowOpen() const {
 
 bool AppViewModel::hasActiveScreenOrSound() const { return model_->hasActiveScreenOrSound(); }
 
+bool AppViewModel::playTelemetryHudEnabled() const { return uiPrefs_.playTelemetryHudEnabled(); }
+
+void AppViewModel::setPlayTelemetryHudEnabled(bool enabled) {
+    if (uiPrefs_.playTelemetryHudEnabled() == enabled) { return; }
+    uiPrefs_.setPlayTelemetryHudEnabled(enabled);
+    emit playTelemetryHudEnabledChanged();
+}
+
+QString AppViewModel::resolvePlayEscapeAction(bool confirmOpen, bool overlayOpen,
+                                              bool isFullScreen) const {
+    return playEscapeActionToken(
+        dish::screen::resolvePlayEscape(confirmOpen, overlayOpen, isFullScreen));
+}
+
 QVariantMap AppViewModel::playWindowState() const {
     QVariantMap out;
     const auto* screen = model_->screenCoordinator();
@@ -2185,17 +2270,56 @@ QVariantMap AppViewModel::playWindowState() const {
     out[QStringLiteral("cannotCapture")] = snap.cannotCapture;
     out[QStringLiteral("closingApp")] = snap.closingApp;
     out[QStringLiteral("stillRunningTransient")] = snap.stillRunningTransient;
+    out[QStringLiteral("appStillRunning")] = snap.appStillRunning;
+    out[QStringLiteral("stillRunningAppId")] = snap.stillRunningAppId;
+    out[QStringLiteral("stillRunningAppName")] = snap.stillRunningAppName;
     out[QStringLiteral("soundFailedTransient")] = snap.soundFailedTransient;
     out[QStringLiteral("soundOffTransient")] = snap.soundOffTransient;
+    out[QStringLiteral("mutedLocally")] = snap.mutedLocally;
     out[QStringLiteral("hostSoundSupported")] = snap.hostSoundSupported;
     const auto menu = dish::screen::derivePlayPillMenu(
         snap.audioRoute, snap.audioOn, snap.hostSoundSupported, /*isFullScreen=*/false,
-        snap.appId.toStdString(), snap.appKind.toStdString());
-    out[QStringLiteral("pillSoundAction")] = pillSoundActionToken(menu.soundAction);
+        snap.appId.toStdString(), snap.appKind.toStdString(), snap.mutedLocally);
+    const QString soundTok = pillSoundActionToken(menu.soundAction);
+    out[QStringLiteral("pillSoundAction")] = soundTok;
+    out[QStringLiteral("soundAction")] = soundTok;
     out[QStringLiteral("showCloseApp")] = menu.showCloseApp;
     out[QStringLiteral("pictureFigures")] =
         QString::fromStdString(dish::screen::formatPictureFigures(snap.videoWidth, snap.videoHeight,
                                                                   snap.videoFps, snap.latencyUs));
+
+    const auto audioTelemetry = telemetryAudioStateFor(snap);
+    dish::screen::TelemetryHudInput hudIn{};
+    hudIn.width = snap.videoWidth;
+    hudIn.height = snap.videoHeight;
+    hudIn.fps = snap.videoFps;
+    hudIn.codec = snap.codec.toStdString();
+    hudIn.captureStrategy = snap.captureStrategy.toStdString();
+    hudIn.latencyUs = snap.latencyUs;
+    hudIn.roundTripUs = snap.roundTripUs;
+    hudIn.decodeUs = snap.decodeUs;
+    hudIn.bitsPerSecond = snap.bitsPerSecond;
+    hudIn.hasLossSample = snap.hasLossSample;
+    hudIn.lossPercent = snap.lossPercent;
+    hudIn.audio = audioTelemetry;
+    const auto hudLines = dish::screen::formatTelemetryHud(hudIn);
+
+    out[QStringLiteral("videoWidth")] = snap.videoWidth;
+    out[QStringLiteral("videoHeight")] = snap.videoHeight;
+    out[QStringLiteral("videoFps")] = snap.videoFps;
+    out[QStringLiteral("codec")] = snap.codec;
+    out[QStringLiteral("captureStrategy")] = snap.captureStrategy;
+    out[QStringLiteral("latencyUs")] = static_cast<qulonglong>(snap.latencyUs);
+    out[QStringLiteral("roundTripUs")] = static_cast<qulonglong>(snap.roundTripUs);
+    out[QStringLiteral("decodeUs")] = static_cast<qulonglong>(snap.decodeUs);
+    out[QStringLiteral("bitsPerSecond")] = static_cast<qulonglong>(snap.bitsPerSecond);
+    out[QStringLiteral("hasLossSample")] = snap.hasLossSample;
+    out[QStringLiteral("lossPercent")] = snap.lossPercent;
+    out[QStringLiteral("audioTelemetryState")] = telemetryAudioToken(audioTelemetry);
+    out[QStringLiteral("telemetryLine1")] = QString::fromStdString(hudLines.resolutionFps);
+    out[QStringLiteral("telemetryLine2")] = QString::fromStdString(hudLines.codecStrategy);
+    out[QStringLiteral("telemetryLine3")] = QString::fromStdString(hudLines.latency);
+    out[QStringLiteral("telemetryLine4")] = QString::fromStdString(hudLines.bitrateLossAudio);
     return out;
 }
 
@@ -2223,6 +2347,7 @@ QVariantList AppViewModel::playCards() const {
                                          ? snap.liveState.app->id
                                          : QString();
         const QString closingAppId = snap.closingApp ? snap.closingAppId : QString();
+        const QString stillRunningAppId = snap.appStillRunning ? snap.stillRunningAppId : QString();
 
         reducer::PlayMenuState menuState;
         menuState.fix = playMenuFixOf(decision.fix);
@@ -2269,8 +2394,8 @@ QVariantList AppViewModel::playCards() const {
         card[QStringLiteral("currentAppId")] = currentAppId;
         card[QStringLiteral("videoOn")] =
             snap.hasLiveState ? snap.liveState.video.on : QStringLiteral("none");
-        card[QStringLiteral("apps")] =
-            buildAppRows(appsSrc, currentAppId, decision.pictureSelectedApp, closingAppId);
+        card[QStringLiteral("apps")] = buildAppRows(
+            appsSrc, currentAppId, decision.pictureSelectedApp, closingAppId, stillRunningAppId);
         card[QStringLiteral("contextMenuItems")] = menuItems;
         out.append(card);
     }
@@ -2291,7 +2416,10 @@ QVariantMap AppViewModel::pcScreenDetail(const QString& pcId) const {
             break;
         }
     }
-    if (matched == nullptr || matched->live == reducer::UiLinkState::Found) { return out; }
+    if (matched == nullptr || matched->live == reducer::UiLinkState::Found ||
+        !model_->wifi()->hasPersistedPairing(pcId)) {
+        return out;
+    }
 
     const auto* conn = model_->wifi()->get(pcId);
     const auto snap = screen->snapshotFor(pcId);
@@ -2310,6 +2438,7 @@ QVariantMap AppViewModel::pcScreenDetail(const QString& pcId) const {
     const QString currentAppId =
         snap.hasLiveState && snap.liveState.app.has_value() ? snap.liveState.app->id : QString();
     const QString closingAppId = snap.closingApp ? snap.closingAppId : QString();
+    const QString stillRunningAppId = snap.appStillRunning ? snap.stillRunningAppId : QString();
 
     QVariantList targets;
     targets.reserve(snap.castTargets.size());
@@ -2352,8 +2481,8 @@ QVariantMap AppViewModel::pcScreenDetail(const QString& pcId) const {
             ? QString::fromStdString(dish::screen::formatPictureFigures(
                   playSnap.videoWidth, playSnap.videoHeight, playSnap.videoFps, playSnap.latencyUs))
             : QString();
-    out[QStringLiteral("apps")] =
-        buildAppRows(appsSrc, currentAppId, cardDec.pictureSelectedApp, closingAppId);
+    out[QStringLiteral("apps")] = buildAppRows(appsSrc, currentAppId, cardDec.pictureSelectedApp,
+                                               closingAppId, stillRunningAppId);
     out[QStringLiteral("castTargets")] = targets;
     out[QStringLiteral("castSearching")] = snap.castTargetsSearching;
     return out;
@@ -2405,9 +2534,19 @@ void AppViewModel::setScreenSoundOff(const QString& pcId) {
     }
 }
 
-void AppViewModel::closeScreenApp(const QString& pcId, const QString& appId) {
+void AppViewModel::closeScreenApp(const QString& pcId, const QString& appId, bool force) {
     if (auto* screen = model_->screenCoordinator(); screen != nullptr) {
-        screen->closeApp(pcId, appId);
+        screen->closeApp(pcId, appId, force);
+    }
+}
+
+void AppViewModel::forceCloseScreenApp(const QString& pcId, const QString& appId) {
+    closeScreenApp(pcId, appId, /*force=*/true);
+}
+
+void AppViewModel::dismissStillRunningBanner(const QString& pcId) {
+    if (auto* screen = model_->screenCoordinator(); screen != nullptr) {
+        screen->dismissStillRunningBanner(pcId);
     }
 }
 
@@ -3086,7 +3225,11 @@ bool AppViewModel::hasPerPcEmulateMemory(const QString& connectionId, const QStr
 QVariantList AppViewModel::unifiedPcCards() const {
     QVariantList out;
     const auto satRows = model_->connections()->connections().value();
-    for (const auto& r : satRows) { out.append(pcDetail(QString::fromStdString(r.id))); }
+    for (const auto& r : satRows) {
+        const QString id = QString::fromStdString(r.id);
+        if (!model_->wifi()->hasPersistedPairing(id)) { continue; }
+        out.append(pcDetail(id));
+    }
     for (const auto& mRow : model_->moonlight()->hostRows()) { out.append(pcDetail(mRow.id)); }
     return out;
 }
@@ -3681,9 +3824,52 @@ QVariantMap AppViewModel::pcDetail(const QString& pcId) const {
         m[QStringLiteral("moonlightRunningApp")] = QString();
         m[QStringLiteral("moonlightRefusal")] = QString();
         m[QStringLiteral("discovered")] = true;
-        m[QStringLiteral("paired")] =
-            r.live != reducer::UiLinkState::Stale && r.live != reducer::UiLinkState::Found;
+        m[QStringLiteral("paired")] = r.live != reducer::UiLinkState::Stale &&
+                                      r.live != reducer::UiLinkState::Found &&
+                                      model_->wifi()->hasPersistedPairing(pcId);
         m[QStringLiteral("boundControllers")] = boundList;
+        return m;
+    }
+
+    // Discovered / unpaired Satellite host fallback so PcDetailPage can render
+    // active pairing status and actions before a sharedKey is persisted.
+    if (const auto target = model_->wifi()->resolveServerTarget(pcId); target.has_value()) {
+        m[QStringLiteral("id")] = pcId;
+        m[QStringLiteral("kind")] = QStringLiteral("satellite");
+        m[QStringLiteral("label")] = target->name.isEmpty() ? target->ip : target->name;
+        m[QStringLiteral("ip")] = target->ip;
+        m[QStringLiteral("hostname")] = target->hostname;
+        m[QStringLiteral("httpPort")] = target->httpPort;
+        m[QStringLiteral("remembered")] = false;
+        m[QStringLiteral("udpPort")] = target->udpPort;
+        m[QStringLiteral("linkState")] = QStringLiteral("found");
+        m[QStringLiteral("chip")] = QStringLiteral("found");
+        m[QStringLiteral("liveLink")] = false;
+        m[QStringLiteral("latencyText")] = QString();
+        m[QStringLiteral("latencySamples")] = 0;
+        m[QStringLiteral("maxControllers")] = reducer::kDefaultSatelliteMaxControllers;
+        m[QStringLiteral("ownSlots")] = 0;
+        m[QStringLiteral("otherSlots")] = 0;
+        m[QStringLiteral("settledProtocol")] = 0;
+        m[QStringLiteral("compat")] = QStringLiteral("current");
+        m[QStringLiteral("mouseControlStatus")] = QStringLiteral("notSupported");
+        m[QStringLiteral("pointerRefused")] = false;
+        m[QStringLiteral("serverBusy")] = false;
+        m[QStringLiteral("backendAvailable")] = true;
+        m[QStringLiteral("lastCloseReason")] = -1;
+        m[QStringLiteral("serverVersion")] = QString();
+        m[QStringLiteral("backendName")] = QString();
+        m[QStringLiteral("hostMic")] = false;
+        m[QStringLiteral("hostSpeaker")] = false;
+        m[QStringLiteral("hostHapticAudio")] = false;
+        m[QStringLiteral("moonlightSessionState")] = QString();
+        m[QStringLiteral("moonlightTrust")] = QString();
+        m[QStringLiteral("moonlightAppName")] = QString();
+        m[QStringLiteral("moonlightRunningApp")] = QString();
+        m[QStringLiteral("moonlightRefusal")] = QString();
+        m[QStringLiteral("discovered")] = true;
+        m[QStringLiteral("paired")] = false;
+        m[QStringLiteral("boundControllers")] = QVariantList{};
         return m;
     }
     return m;
@@ -4137,8 +4323,10 @@ QVariantList AppViewModel::savedConnectionCards(const bool availableOnly) const 
             row.insert(QString::fromLatin1(role.value()), connectionModel_.data(index, role.key()));
         }
         const auto link = row.value(QStringLiteral("linkState")).toString();
-        if (link == QLatin1String("found")) { continue; }
         const auto id = row.value(QStringLiteral("connectionId")).toString();
+        if (link == QLatin1String("found") || !model_->wifi()->hasPersistedPairing(id)) {
+            continue;
+        }
         row[QStringLiteral("pcKey")] = QStringLiteral("satellite:") + id;
         row[QStringLiteral("kind")] = QStringLiteral("satellite");
         const bool live = row.value(QStringLiteral("liveLink")).toBool();

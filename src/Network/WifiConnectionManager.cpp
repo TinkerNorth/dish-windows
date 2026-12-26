@@ -478,6 +478,23 @@ bool WifiConnectionManager::isRemembered(const QString& id) const {
     return false;
 }
 
+bool WifiConnectionManager::hasPersistedPairing(const QString& id) const {
+    if (id.isEmpty()) { return false; }
+    return store_->sharedKey(id).has_value() || isRemembered(id);
+}
+
+QString WifiConnectionManager::reversePairingServerId() const {
+    if (reversePhase_ == ReversePairingPhase::Idle || !reverseServer_.isValid()) { return {}; }
+    return reverseServer_.id();
+}
+
+int WifiConnectionManager::reversePairingRemainingSec() const {
+    if (reversePhase_ != ReversePairingPhase::AwaitingApproval) { return 0; }
+    const std::int64_t remainingMs =
+        std::max<std::int64_t>(0, reverseDeadlineMs_ - reverseElapsedMs_);
+    return static_cast<int>((remainingMs + 999) / 1000);
+}
+
 void WifiConnectionManager::dropTemporaryCustomConnection(const QString& id) {
     cancelPendingRetries(id);
     if (auto* taken = connections_.take(id)) {
@@ -949,13 +966,21 @@ void WifiConnectionManager::endPairingRequest(const QString& id,
 
 // The value is random but the shape is fixed by the pure formatter, so the displayed PIN is always
 // exactly 4 digits. Randomness stays out of the tested decision core.
-QString WifiConnectionManager::drawReversePin() {
+QString WifiConnectionManager::drawReversePin(const QString& avoid) {
     std::random_device rd;
-    return QString::fromStdString(reducer::formatReversePin(rd()));
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        const QString pin = QString::fromStdString(reducer::formatReversePin(rd()));
+        if (avoid.isEmpty() || pin != avoid) { return pin; }
+    }
+    // Deterministic fallback if all 8 draws collided: step by 1 mod 10000.
+    bool ok = false;
+    const unsigned int prev = avoid.toUInt(&ok);
+    return QString::fromStdString(reducer::formatReversePin(ok ? (prev + 1U) : rd()));
 }
 
-void WifiConnectionManager::armReverseAttempt(const models::DiscoveredServer& server) {
-    reversePin_ = drawReversePin();
+void WifiConnectionManager::armReverseAttempt(const models::DiscoveredServer& server,
+                                              const QString& avoidPin) {
+    reversePin_ = drawReversePin(avoidPin);
     reverseServer_ = server;
     reverseServerName_ = server.name.isEmpty() ? server.ip : server.name;
     reverseElapsedMs_ = 0;
@@ -1047,7 +1072,8 @@ void WifiConnectionManager::onReversePairReply(const QString& id,
 void WifiConnectionManager::requestReversePairing(const models::DiscoveredServer& server) {
     // A fresh request supersedes any in-flight one and clears a previous attempt's terminal arm.
     // Keep transient custom-probe tracking intact when issuing a new code for the same satellite.
-    const QString prevReverseId = reverseServer_.id();
+    const QString prevReverseId = reverseServer_.isValid() ? reverseServer_.id() : QString();
+    const QString prevPin = reversePin_;
     stopReversePairingState();
     if (!prevReverseId.isEmpty() && prevReverseId != server.id()) { abandonPairing(prevReverseId); }
     if (refusesHost(server, ConnectIntent::UserInitiated)) { return; }
@@ -1062,7 +1088,7 @@ void WifiConnectionManager::requestReversePairing(const models::DiscoveredServer
     auto* conn = ensureConnection(server);
     resetRetry(conn->id());
     conn->updateServer(server);
-    armReverseAttempt(server);
+    armReverseAttempt(server, prevPin);
     sendReversePair(conn, server, reversePin_);
 }
 
@@ -1149,6 +1175,8 @@ void WifiConnectionManager::pollReverseStatus() {
     if (reversePollInFlight_) { return; }
     reversePollInFlight_ = true;
     reverseElapsedMs_ += kReversePollIntervalMs;
+    // Notify 1 Hz countdown observers (PairingDialog + PcDetailPage active-pairing banner).
+    emit reversePairingChanged();
 
     const models::DiscoveredServer server = reverseServer_;
     http_->pairStatus(server.ip, server.pairPort, deviceId_,
@@ -1736,18 +1764,19 @@ bool WifiConnectionManager::postScreenAction(const QString& id, const QString& a
 
 bool WifiConnectionManager::closeScreenApp(const QString& id, const QString& appId,
                                            const QString& acceptLanguage,
-                                           HTTPClient::ScreenStateCb cb) {
+                                           HTTPClient::ScreenStateCb cb, bool force) {
     const WifiConnection* conn = connections_.value(id, nullptr);
     if (conn == nullptr || conn->state() != SessionState::Live) { return false; }
     const auto creds = credentialsFor(id);
     if (!creds.has_value()) { return false; }
     const models::DiscoveredServer server = conn->server();
-    http_->deleteScreenApp(server.ip, server.httpPort, appId, deviceId_, creds->proof,
-                           acceptLanguage,
-                           [this, id, done = std::move(cb)](const models::ScreenStateDto& state) {
-                               recordScreenStateSuccess(id, state);
-                               if (done) { done(state); }
-                           });
+    http_->deleteScreenApp(
+        server.ip, server.httpPort, appId, deviceId_, creds->proof, acceptLanguage,
+        [this, id, done = std::move(cb)](const models::ScreenStateDto& state) {
+            recordScreenStateSuccess(id, state);
+            if (done) { done(state); }
+        },
+        force);
     return true;
 }
 

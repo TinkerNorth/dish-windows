@@ -39,7 +39,20 @@ constexpr int kCastPollIntervalMs = 2'000;
 constexpr int kQuitFlushTimeoutMs = 400;
 constexpr std::int64_t kEndingExpiryMs = 10LL * 60LL * 1'000LL;
 constexpr std::int64_t kSilentRegetCooldownMs = 3'000LL;
+constexpr std::int64_t kLossWindowMs = 2'000LL;
+constexpr std::int64_t kTelemetryEmitIntervalMs = 500LL;
 constexpr std::array<std::int64_t, 5> kRestartBackoffMs{250LL, 500LL, 1'000LL, 2'000LL, 2'000LL};
+
+QString appDisplayNameFor(const QList<models::ScreenAppDto>& liveApps,
+                          const QList<models::ScreenAppDto>& rememberedApps, const QString& appId) {
+    for (const auto& app : liveApps) {
+        if (app.id == appId && !app.name.isEmpty()) { return app.name; }
+    }
+    for (const auto& app : rememberedApps) {
+        if (app.id == appId && !app.name.isEmpty()) { return app.name; }
+    }
+    return appId;
+}
 
 template <std::size_t N> bool parseHexFixed(const QString& hex, std::array<std::uint8_t, N>& out) {
     const auto decoded = dish::util::fromHex(hex.toStdString());
@@ -208,6 +221,9 @@ PcScreenSnapshot ScreenSessionCoordinator::snapshotFor(const QString& pcId) cons
     snap.localPictureEnding = entry.localPictureEnding;
     snap.closingApp = entry.closingApp;
     snap.closingAppId = entry.closingAppId;
+    snap.appStillRunning = !entry.stillRunningAppId.isEmpty();
+    snap.stillRunningAppId = entry.stillRunningAppId;
+    snap.stillRunningAppName = entry.stillRunningAppName;
     snap.holdsViewer = holdsViewerFor(pcId);
     snap.castTargets = entry.castTargets;
     snap.castTargetsSearching = entry.castTargetsSearching;
@@ -227,10 +243,18 @@ PlayWindowSnapshot ScreenSessionCoordinator::playWindowSnapshot() const {
     snap.stillRunningTransient = curMs < stillRunningUntilMs_;
     snap.soundFailedTransient = curMs < soundFailedUntilMs_;
     snap.soundOffTransient = curMs < soundOffUntilMs_;
+    snap.mutedLocally = mutedLocally_;
     snap.videoWidth = videoWidth_;
     snap.videoHeight = videoHeight_;
     snap.videoFps = videoFps_;
+    snap.codec = videoCodec_;
+    snap.captureStrategy = captureStrategy_;
     snap.latencyUs = latencyUs_;
+    snap.roundTripUs = roundTripUs_;
+    snap.decodeUs = decodeUs_;
+    snap.bitsPerSecond = bitsPerSecond_;
+    snap.hasLossSample = hasLossSample_;
+    snap.lossPercent = lossPercent_;
 
     if (wifi_ != nullptr) {
         if (const auto* conn = wifi_->get(playWindowPcId_); conn != nullptr) {
@@ -242,10 +266,20 @@ PlayWindowSnapshot ScreenSessionCoordinator::playWindowSnapshot() const {
     if (it != entries_.constEnd()) {
         const PcEntry& entry = it.value();
         snap.closingApp = entry.closingApp;
+        if (!entry.stillRunningAppId.isEmpty()) {
+            snap.appStillRunning = true;
+            snap.stillRunningTransient = true;
+            snap.stillRunningAppId = entry.stillRunningAppId;
+            snap.stillRunningAppName = entry.stillRunningAppName;
+        }
         if (entry.liveState.has_value()) {
             const models::ScreenStateDto& st = *entry.liveState;
             snap.audioOn = dish::screen::parsePlaceKind(st.audio.on.toStdString());
             snap.audioRoute = dish::screen::parseAudioRoute(st.audio.route.toStdString());
+            if (snap.audioOn == dish::screen::PlaceKind::Self &&
+                snap.audioRoute != dish::screen::AudioRoute::None) {
+                snap.mutedLocally = false;
+            }
             if (st.app.has_value()) {
                 snap.appId = st.app->id;
                 snap.appStarting = dish::screen::parseAppRunState(st.app->state.toStdString()) ==
@@ -347,6 +381,8 @@ void ScreenSessionCoordinator::syncConnectionsFromPool() {
                 entry.orphanCleanupSent = false;
                 entry.closingApp = false;
                 entry.closingAppId.clear();
+                entry.stillRunningAppId.clear();
+                entry.stillRunningAppName.clear();
                 if (conn->screenGranted()) {
                     requestScreenState(pcId);
                 } else if (entry.pendingAppId.has_value()) {
@@ -574,12 +610,18 @@ void ScreenSessionCoordinator::applyScreenStateReply(const QString& pcId,
     entry.liveState = state;
     if (!state.apps.isEmpty()) { entry.rememberedApps = state.apps; }
 
-    // Clear closing indicator once the app stops running or leaves current app.
+    // Reconcile closing / stillRunning app status from authoritative server state.
     if (entry.closingApp && !entry.closingAppId.isEmpty()) {
         bool stillRunning = false;
+        bool serverMarkedStillRunning = false;
+        QString matchedName;
         for (const auto& app : state.apps) {
-            if (app.id == entry.closingAppId && app.running) {
-                stillRunning = true;
+            if (app.id == entry.closingAppId) {
+                matchedName = app.name;
+                stillRunning = app.running;
+                if (app.running && app.closeState == QLatin1String("stillRunning")) {
+                    serverMarkedStillRunning = true;
+                }
                 break;
             }
         }
@@ -587,6 +629,41 @@ void ScreenSessionCoordinator::applyScreenStateReply(const QString& pcId,
             entry.closingApp = false;
             entry.closingAppId.clear();
             entry.closingStartedMs = 0;
+            entry.stillRunningAppId.clear();
+            entry.stillRunningAppName.clear();
+        } else if (serverMarkedStillRunning) {
+            const QString closedId = entry.closingAppId;
+            entry.closingApp = false;
+            entry.closingAppId.clear();
+            entry.closingStartedMs = 0;
+            entry.stillRunningAppId = closedId;
+            entry.stillRunningAppName =
+                matchedName.isEmpty()
+                    ? appDisplayNameFor(state.apps, entry.rememberedApps, closedId)
+                    : matchedName;
+        }
+    }
+    // Honor unsolicited server closeState == "stillRunning" and auto-clear once the app exits.
+    if (!entry.stillRunningAppId.isEmpty()) {
+        bool stillRunning = false;
+        for (const auto& app : state.apps) {
+            if (app.id == entry.stillRunningAppId && app.running) {
+                stillRunning = true;
+                if (!app.name.isEmpty()) { entry.stillRunningAppName = app.name; }
+                break;
+            }
+        }
+        if (!stillRunning) {
+            entry.stillRunningAppId.clear();
+            entry.stillRunningAppName.clear();
+        }
+    } else if (!entry.closingApp) {
+        for (const auto& app : state.apps) {
+            if (app.running && app.closeState == QLatin1String("stillRunning")) {
+                entry.stillRunningAppId = app.id;
+                entry.stillRunningAppName = app.name.isEmpty() ? app.id : app.name;
+                break;
+            }
         }
     }
 
@@ -814,6 +891,7 @@ void ScreenSessionCoordinator::reconcileViewerForState(const QString& pcId,
 
     const std::string videoCodec =
         (serverWantsPic && stream.video.has_value()) ? stream.video->codec.toStdString() : "";
+    const std::string strategy = stream.captureStrategy.toStdString();
     // Always arm a paused SoundDecodeLoop (WASAPI stays closed until setSound(true))
     // so a video-only stream can gain sound later on the same stream.id.
     const bool wantSoundLoop = true;
@@ -822,7 +900,8 @@ void ScreenSessionCoordinator::reconcileViewerForState(const QString& pcId,
     const std::uint32_t openedStreamId = stream.id;
     const bool opened = viewer_->open(
         offer, pairingKey, streamSalt, offeredTag, host, videoCodec, serverWantsPic, wantSoundLoop,
-        serverWantsSound, [self, pcId, openedStreamId](ScreenAudioOutput::StopCause cause) {
+        serverWantsSound,
+        [self, pcId, openedStreamId](ScreenAudioOutput::StopCause cause) {
             if (self == nullptr) { return; }
             QMetaObject::invokeMethod(
                 self,
@@ -832,7 +911,8 @@ void ScreenSessionCoordinator::reconcileViewerForState(const QString& pcId,
                     }
                 },
                 Qt::QueuedConnection);
-        });
+        },
+        strategy);
 
     if (!opened) {
         qCWarning(lcScreenCoord) << "ScreenViewer::open failed for" << pcId << "stream"
@@ -868,7 +948,17 @@ void ScreenSessionCoordinator::reconcileViewerForState(const QString& pcId,
     videoWidth_ = stream.video.has_value() ? stream.video->width : 0;
     videoHeight_ = stream.video.has_value() ? stream.video->height : 0;
     videoFps_ = stream.video.has_value() ? stream.video->fps : 0;
+    videoCodec_ = stream.video.has_value() ? stream.video->codec : QString();
+    captureStrategy_ = stream.captureStrategy;
     latencyUs_ = dish::screen::kUnknownUs;
+    roundTripUs_ = dish::screen::kUnknownUs;
+    decodeUs_ = dish::screen::kUnknownUs;
+    bitsPerSecond_ = 0U;
+    hasLossSample_ = false;
+    lossPercent_ = 0.0;
+    lossHistory_.clear();
+    lastTelemetryEmitMs_ = 0;
+    if (serverWantsSound) { mutedLocally_ = false; }
 
     if (serverWantsPic) {
         playWindowOpen_ = true;
@@ -895,7 +985,17 @@ void ScreenSessionCoordinator::stopActiveViewer(bool closePlayWin) {
     videoWidth_ = 0;
     videoHeight_ = 0;
     videoFps_ = 0;
+    videoCodec_.clear();
+    captureStrategy_.clear();
     latencyUs_ = dish::screen::kUnknownUs;
+    roundTripUs_ = dish::screen::kUnknownUs;
+    decodeUs_ = dish::screen::kUnknownUs;
+    bitsPerSecond_ = 0U;
+    hasLossSample_ = false;
+    lossPercent_ = 0.0;
+    lossHistory_.clear();
+    lastTelemetryEmitMs_ = 0;
+    mutedLocally_ = false;
     lastSinkFrameUs_ = 0ULL;
     lastFrameShownUs_ = 0ULL;
     if (closePlayWin) {
@@ -912,6 +1012,8 @@ void ScreenSessionCoordinator::clearPcLiveState(const QString& pcId, bool clearP
     entry.closingApp = false;
     entry.closingAppId.clear();
     entry.closingStartedMs = 0;
+    entry.stillRunningAppId.clear();
+    entry.stillRunningAppName.clear();
     entry.orphanCleanupSent = false;
     if (clearPending) { entry.pendingAppId.reset(); }
     if (activeViewerPcId_ == pcId) { stopActiveViewer(/*closePlayWin=*/true); }
@@ -1101,6 +1203,7 @@ void ScreenSessionCoordinator::setSoundHere(const QString& pcId, bool on) {
     if (on) {
         stopOtherPcMediaBeforeTaking(pcId);
         smtcPausedPcId_.clear();
+        mutedLocally_ = false;
     } else if (smtcPausedPcId_ == pcId) {
         smtcPausedPcId_.clear();
     }
@@ -1124,6 +1227,7 @@ void ScreenSessionCoordinator::setSoundWithScreen(const QString& pcId) {
     }
     if (delta.empty()) { return; }
     if (smtcPausedPcId_ == pcId) { smtcPausedPcId_.clear(); }
+    mutedLocally_ = false;
     sendDeltaWrite(pcId, delta, WritePurpose::SoundToggle);
     updateSmtcState();
     updateSoundAloneState();
@@ -1136,7 +1240,10 @@ void ScreenSessionCoordinator::setSoundOff(const QString& pcId) {
         dish::screen::writeForUserAct(dish::screen::UserAct::SoundOff, writeContextFor(pcId));
     if (delta.empty()) { return; }
     if (smtcPausedPcId_ == pcId) { smtcPausedPcId_.clear(); }
-    if (playWindowOpen_ && playWindowPcId_ == pcId) { armTransient(soundOffUntilMs_, nowMs()); }
+    if (playWindowOpen_ && playWindowPcId_ == pcId) {
+        mutedLocally_ = true;
+        armTransient(soundOffUntilMs_, nowMs());
+    }
     sendDeltaWrite(pcId, delta, WritePurpose::SoundToggle);
     updateSmtcState();
     updateSoundAloneState();
@@ -1150,7 +1257,7 @@ void ScreenSessionCoordinator::stopBackgroundSound() {
     setSoundOff(pcId);
 }
 
-void ScreenSessionCoordinator::closeApp(const QString& pcId, const QString& appId) {
+void ScreenSessionCoordinator::closeApp(const QString& pcId, const QString& appId, bool force) {
     if (pcId.isEmpty() || appId.isEmpty() || shuttingDown_ || !pcIsLiveAndGranted(pcId) ||
         wifi_ == nullptr) {
         return;
@@ -1160,6 +1267,11 @@ void ScreenSessionCoordinator::closeApp(const QString& pcId, const QString& appI
     entry.closingApp = true;
     entry.closingAppId = appId;
     entry.closingStartedMs = curMs;
+    if (entry.stillRunningAppId == appId || force) {
+        entry.stillRunningAppId.clear();
+        entry.stillRunningAppName.clear();
+    }
+    stillRunningUntilMs_ = 0;
     scheduleNextTransient(curMs);
     emit changed();
 
@@ -1169,13 +1281,37 @@ void ScreenSessionCoordinator::closeApp(const QString& pcId, const QString& appI
         [self, pcId, appId](const models::ScreenStateDto& state) {
             if (self == nullptr || self->shuttingDown_) { return; }
             self->applyScreenStateReply(pcId, state, WritePurpose::Generic, appId);
-        });
+        },
+        force);
     if (!sent) {
         entry.closingApp = false;
         entry.closingAppId.clear();
         entry.closingStartedMs = 0;
         emit changed();
     }
+}
+
+void ScreenSessionCoordinator::dismissStillRunningBanner(const QString& pcId) {
+    bool moved = false;
+    if (stillRunningUntilMs_ != 0) {
+        stillRunningUntilMs_ = 0;
+        moved = true;
+    }
+    if (pcId.isEmpty()) {
+        for (auto& entry : entries_) {
+            if (!entry.stillRunningAppId.isEmpty()) {
+                entry.stillRunningAppId.clear();
+                entry.stillRunningAppName.clear();
+                moved = true;
+            }
+        }
+    } else if (auto it = entries_.find(pcId);
+               it != entries_.end() && !it->stillRunningAppId.isEmpty()) {
+        it->stillRunningAppId.clear();
+        it->stillRunningAppName.clear();
+        moved = true;
+    }
+    if (moved) { emit changed(); }
 }
 
 void ScreenSessionCoordinator::cancelPendingPlay(const QString& pcId) {
@@ -1393,6 +1529,7 @@ void ScreenSessionCoordinator::onViewerPollTick() {
     const ViewerReading reading = viewer_->read();
     const QString pcId = activeViewerPcId_;
     bool stateMoved = false;
+    bool telemetryMoved = false;
 
     if (reading.framesShown > 0U && !hasFirstFrame_) {
         hasFirstFrame_ = true;
@@ -1415,12 +1552,62 @@ void ScreenSessionCoordinator::onViewerPollTick() {
         const int fps = static_cast<int>(reading.shownPerSecond);
         if (videoFps_ != fps) {
             videoFps_ = fps;
-            stateMoved = true;
+            telemetryMoved = true;
+        }
+    }
+    if (!reading.codec.empty()) {
+        const QString nextCodec = QString::fromStdString(reading.codec);
+        if (videoCodec_ != nextCodec) {
+            videoCodec_ = nextCodec;
+            telemetryMoved = true;
+        }
+    }
+    if (!reading.captureStrategy.empty()) {
+        const QString nextStrategy = QString::fromStdString(reading.captureStrategy);
+        if (captureStrategy_ != nextStrategy) {
+            captureStrategy_ = nextStrategy;
+            telemetryMoved = true;
         }
     }
     if (latencyUs_ != reading.latencyUs) {
         latencyUs_ = reading.latencyUs;
-        stateMoved = true;
+        telemetryMoved = true;
+    }
+    if (roundTripUs_ != reading.roundTripUs) {
+        roundTripUs_ = reading.roundTripUs;
+        telemetryMoved = true;
+    }
+    if (decodeUs_ != reading.decodeUs) {
+        decodeUs_ = reading.decodeUs;
+        telemetryMoved = true;
+    }
+    if (bitsPerSecond_ != reading.bitsPerSecond) {
+        bitsPerSecond_ = reading.bitsPerSecond;
+        telemetryMoved = true;
+    }
+
+    // Rolling 2 s frame-loss window for D-96 telemetry HUD.
+    lossHistory_.push_back(LossSample{curMs, reading.framesShown, reading.framesLost});
+    while (lossHistory_.size() > 1U && (curMs - lossHistory_.front().atMs) > kLossWindowMs) {
+        lossHistory_.pop_front();
+    }
+    if (lossHistory_.size() >= 2U) {
+        const auto& oldest = lossHistory_.front();
+        const auto& newest = lossHistory_.back();
+        const std::uint64_t deltaShown =
+            newest.shown >= oldest.shown ? (newest.shown - oldest.shown) : 0U;
+        const std::uint64_t deltaLost =
+            newest.lost >= oldest.lost ? (newest.lost - oldest.lost) : 0U;
+        const std::uint64_t total = deltaShown + deltaLost;
+        if (total > 0U) {
+            const double nextLoss =
+                (100.0 * static_cast<double>(deltaLost)) / static_cast<double>(total);
+            if (!hasLossSample_ || std::abs(lossPercent_ - nextLoss) >= 0.05) {
+                hasLossSample_ = true;
+                lossPercent_ = nextLoss;
+                telemetryMoved = true;
+            }
+        }
     }
 
     const bool stalled =
@@ -1488,7 +1675,13 @@ void ScreenSessionCoordinator::onViewerPollTick() {
     }
 
     updateDisplayAwake(nowUs);
-    if (stateMoved) { emit changed(); }
+    const bool telemetryDue =
+        telemetryMoved &&
+        (lastTelemetryEmitMs_ == 0 || (curMs - lastTelemetryEmitMs_) >= kTelemetryEmitIntervalMs);
+    if (stateMoved || telemetryDue) {
+        if (telemetryMoved) { lastTelemetryEmitMs_ = curMs; }
+        emit changed();
+    }
 }
 
 void ScreenSessionCoordinator::onCastPollTick() {
@@ -1530,17 +1723,23 @@ void ScreenSessionCoordinator::onTransientTimerTimeout() {
         anyChanged = true;
     }
 
-    // Check 10-second Close-app timeout across all PCs (including Cast / other
-    // devices where viewerPollTimer_ is not running).
-    for (auto it = entries_.begin(); it != entries_.end(); ++it) {
-        if (it->closingApp &&
-            (curMs - it->closingStartedMs) >= dish::screen::kCloseAppStillRunningTimeoutMs) {
-            it->closingApp = false;
-            it->closingAppId.clear();
-            it->closingStartedMs = 0;
-            if (playWindowOpen_ && playWindowPcId_ == it.key()) {
-                stillRunningUntilMs_ = curMs + dish::screen::kPlayPillTransientMs;
-            }
+    // Check 8-second Close-app timeout across all PCs (including Cast / other
+    // devices where viewerPollTimer_ is not running). When exceeded, surface
+    // the persistent "{App} is still running." banner + Force close escalation
+    // until dismissed, forced, or the app exits.
+    for (PcEntry& entry : entries_) {
+        if (entry.closingApp &&
+            (curMs - entry.closingStartedMs) >= dish::screen::kCloseAppStillRunningTimeoutMs) {
+            const QString timedOutAppId = entry.closingAppId;
+            const QList<models::ScreenAppDto> liveApps =
+                entry.liveState.has_value() ? entry.liveState->apps : QList<models::ScreenAppDto>{};
+            const QString appName =
+                appDisplayNameFor(liveApps, entry.rememberedApps, timedOutAppId);
+            entry.closingApp = false;
+            entry.closingAppId.clear();
+            entry.closingStartedMs = 0;
+            entry.stillRunningAppId = timedOutAppId;
+            entry.stillRunningAppName = appName;
             anyChanged = true;
         }
     }

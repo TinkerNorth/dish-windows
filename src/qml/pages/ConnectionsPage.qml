@@ -160,18 +160,7 @@ Kit.Page {
 
     Connections {
         target: App
-        function onStateChanged() {
-            page.syncMoonlightPcs();
-            const isActive = page.StackView.view
-                             ? page.StackView.status === StackView.Active
-                             : page.visible;
-            if (isActive && App.pairingActive && !pairDialog.visible) {
-                const name = App.pairingServerName;
-                const id = App.pairingServerId;
-                App.clearPairingTarget();
-                pairDialog.openFor(id, name);
-            }
-        }
+        function onStateChanged() { page.syncMoonlightPcs(); }
         function onMoonlightHostsChanged() { page.syncMoonlightPcs(); }
         function onDiscoveredChanged() { page.syncDiscoveredSatellites(); }
     }
@@ -278,8 +267,6 @@ Kit.Page {
                 id: savedGrid
                 Layout.fillWidth: true
                 shellApi: page.shellApi
-                satellitePairing: pairDialog
-                moonlightPairing: moonlightPairDialog
             }
         }
 
@@ -342,6 +329,10 @@ Kit.Page {
                         required property string label
                         required property string ip
 
+                        readonly property bool isPairing:
+                            App.reversePairingPhase === "awaiting"
+                            && App.reversePairingServerId === foundSatCell.satId
+
                         Kit.PcCard {
                             id: foundSatCard
                             width: foundFlow.width > 0
@@ -350,25 +341,37 @@ Kit.Page {
                             label: foundSatCell.label
                             kindBadge: qsTr("Satellite")
                             metaText: foundSatCell.ip
-                            statusToken: "ready"
-                            statusLabel: qsTr("Found")
+                            statusToken: foundSatCell.isPairing ? "connecting" : "ready"
+                            statusLabel: foundSatCell.isPairing && App.reversePairingPin.length > 0
+                                         ? qsTr("Pairing… · %1").arg(App.reversePairingPin)
+                                         : (foundSatCell.isPairing ? qsTr("Pairing…") : qsTr("Found"))
                             showSlotMeter: false
-                            primaryActionLabel: qsTr("Pair")
-                            primaryEmphasized: true
+                            primaryActionLabel: foundSatCell.isPairing ? qsTr("Show pairing") : qsTr("Pair")
+                            primaryEmphasized: !foundSatCell.isPairing
                             secondaryActionLabel: ""
                             contextMenuItemsProvider: function () {
                                 return savedGrid.pcContextMenu({
                                     id: foundSatCell.satId, kind: "satellite", label: foundSatCell.label,
-                                    liveLink: false, linkState: "found", serverBusy: false,
-                                    moonlightSessionState: ""
-                                }, false, false);
+                                    liveLink: false, linkState: foundSatCell.isPairing ? "pairing" : "found",
+                                    serverBusy: false, moonlightSessionState: ""
+                                }, false, true);
                             }
 
-                            onOpenRequested: pairDialog.openFor(foundSatCell.satId, foundSatCell.label)
-                            onPrimaryActionRequested: pairDialog.openFor(foundSatCell.satId, foundSatCell.label)
+                            onOpenRequested: {
+                                if (page.shellApi)
+                                    page.shellApi.openPcDetail(foundSatCell.satId, foundSatCell.label);
+                            }
+                            onPrimaryActionRequested: {
+                                if (page.shellApi)
+                                    page.shellApi.openSatellitePairing(foundSatCell.satId, foundSatCell.label);
+                            }
                             onContextActionTriggered: function (actionId) {
-                                if (actionId === "pair")
-                                    pairDialog.openFor(foundSatCell.satId, foundSatCell.label);
+                                if (actionId === "pair" && page.shellApi)
+                                    page.shellApi.openSatellitePairing(foundSatCell.satId, foundSatCell.label);
+                                else if (actionId === "open" && page.shellApi)
+                                    page.shellApi.openPcDetail(foundSatCell.satId, foundSatCell.label);
+                                else if (actionId === "cancel")
+                                    App.cancelReversePairing();
                             }
                         }
                     }
@@ -421,8 +424,8 @@ Kit.Page {
                             onPrimaryActionRequested: {
                                 if (foundMoonCell.pairing)
                                     App.cancelMoonlightPairing(foundMoonCell.pcId);
-                                else
-                                    moonlightPairDialog.openFor(foundMoonCell.pcId, foundMoonCell.label);
+                                else if (page.shellApi)
+                                    page.shellApi.openMoonlightPairing(foundMoonCell.pcId, foundMoonCell.label);
                             }
                             onContextActionTriggered: function (actionId) {
                                 savedGrid.runPcContextAction({
@@ -462,10 +465,8 @@ Kit.Page {
     CustomConnectionDialog {
         id: customConnectionDialog
         onMoonlightPairingRequested: function (hostId, hostName) {
-            moonlightPairDialog.openFor(hostId, hostName);
+            if (page.shellApi)
+                page.shellApi.openMoonlightPairing(hostId, hostName);
         }
     }
-
-    PairingDialog { id: pairDialog }
-    MoonlightPairDialog { id: moonlightPairDialog }
 }

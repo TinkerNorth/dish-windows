@@ -10,16 +10,20 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
-#include <mutex>
 
 namespace dish::source::usb {
 
 HandleReportWriter::HandleReportWriter(void* handle, std::size_t outputReportLen,
-                                       std::size_t featureReportLen, thread::TrackedMutex* writeMtx,
+                                       std::size_t featureReportLen,
                                        std::chrono::milliseconds timeout)
     : handle_(handle), outputReportLen_(outputReportLen), featureReportLen_(featureReportLen),
-      writeMtx_(writeMtx), timeout_(timeout),
-      event_(::CreateEventW(nullptr, TRUE, FALSE, nullptr)) {}
+      timeout_(timeout), event_(::CreateEventW(nullptr, TRUE, FALSE, nullptr)) {}
+
+HandleReportWriter::HandleReportWriter(void* handle, std::size_t outputReportLen,
+                                       std::size_t featureReportLen,
+                                       thread::TrackedMutex* /*unusedWriteMtx*/,
+                                       std::chrono::milliseconds timeout)
+    : HandleReportWriter(handle, outputReportLen, featureReportLen, timeout) {}
 
 HandleReportWriter::~HandleReportWriter() {
     if (event_ != nullptr) { ::CloseHandle(event_); }
@@ -40,7 +44,6 @@ bool HandleReportWriter::write(const std::uint8_t* data, std::size_t len) {
     std::memcpy(buf.data(), data, len);
     const auto want = static_cast<DWORD>(outputReportLen_);
 
-    std::lock_guard<thread::TrackedMutex> lock(*writeMtx_);
     thread::blockingRegion("hid.write");
     ::ResetEvent(event_);
     OVERLAPPED ov{};
@@ -80,7 +83,6 @@ FeatureWrite HandleReportWriter::writeFeature(const std::uint8_t* data, std::siz
         return FeatureWrite::Refused;
     }
     std::memcpy(buf.data(), data, len);
-    std::lock_guard<thread::TrackedMutex> lock(*writeMtx_);
     thread::blockingRegion("hid.write");
     if (::HidD_SetFeature(handle_, buf.data(), static_cast<ULONG>(sendLen)) != 0) {
         return FeatureWrite::Taken;

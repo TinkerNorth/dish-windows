@@ -49,7 +49,7 @@ class MoonlightControlChannel {
     using PacketOpener = std::function<std::optional<moonlight::crypto::Bytes>(
         const std::array<std::uint8_t, 16>& key, const std::uint8_t* packet, std::size_t len)>;
 
-    explicit MoonlightControlChannel(PacketOpener opener = moonlight::crypto::openControl);
+    explicit MoonlightControlChannel(PacketOpener opener = {});
     ~MoonlightControlChannel();
 
     MoonlightControlChannel(const MoonlightControlChannel&) = delete;
@@ -132,10 +132,10 @@ class MoonlightControlChannel {
     void drainOutboundOnRx(std::uint32_t epoch);
     void keepAliveIfDueOnRx();
     void waitForActivityOnRx(ENetSocket socket);
-    void onPacket(const std::vector<std::uint8_t>& sealed);
+    void onPacket(const std::uint8_t* sealed, std::size_t len);
     void dispatchServerEvent(const moonlight::ServerEvent& ev);
 
-    const PacketOpener open_;
+    const PacketOpener customOpen_;
 
     // Cold-only lifecycle lock: taken ONLY by connect() and disconnect(). Never touched by
     // SdlInput, UsbReader, or MoonlightRx.
@@ -143,6 +143,7 @@ class MoonlightControlChannel {
     ENetHost* host_ = nullptr;
     ENetPeer* peer_ = nullptr;
     std::unique_ptr<moonlight::crypto::ControlSealer> sealer_;
+    std::unique_ptr<moonlight::crypto::ControlOpener> opener_;
     std::uint32_t seq_ = 0;
     // Receive-thread only once the link is up; connect() resets it before the thread starts.
     bool awaitingAck_ = false;

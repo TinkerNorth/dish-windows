@@ -23,6 +23,7 @@
 #include <QString>
 #include <QtQml/qqmlregistration.h>
 
+#include <atomic>
 #include <cstdint>
 
 namespace dish::qml {
@@ -62,6 +63,7 @@ class ScreenVideoItem : public QQuickItem {
 
   private:
     void requestFrameRepaint();
+    void onScheduledUpdate();
     void updateMetadata(bool hasFrame, int width, int height, bool zeroCopy);
 
     source::screen::ScreenVideoSink* sink_ = nullptr;
@@ -71,6 +73,17 @@ class ScreenVideoItem : public QQuickItem {
     bool zeroCopyActive_ = false;
     bool sinkChanged_ = false;
     std::uint64_t lastSerial_ = 0U;
+
+    // Render-thread cache of the last metadata values posted to the GUI thread,
+    // avoiding per-frame QMetaObject::invokeMethod calls in steady state.
+    bool lastNotifiedHasFrame_ = false;
+    int lastNotifiedWidth_ = 0;
+    int lastNotifiedHeight_ = 0;
+    bool lastNotifiedZeroCopy_ = false;
+
+    // Coalesces rapid MediaDecode frame notifications into at most one pending
+    // queued QQuickItem::update() on the GUI thread.
+    std::atomic<bool> updatePending_{false};
 };
 
 } // namespace dish::qml

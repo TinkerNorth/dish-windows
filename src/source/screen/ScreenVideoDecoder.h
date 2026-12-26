@@ -80,7 +80,9 @@ class ScreenVideoDecoder {
 
     void start(void* laneContext, void (*laneHasNews)(void* laneContext));
     void stop();
-    void wake() noexcept { wake_.notify(); }
+    void wake() noexcept {
+        if (wake_) { wake_->notify(); }
+    }
 
     VideoDecoderBackend activeBackend() const noexcept {
         return activeBackend_.load(std::memory_order_acquire);
@@ -115,7 +117,7 @@ class ScreenVideoDecoder {
     VideoDecoderLadder& ladder_;
 
     std::unique_ptr<CodecSession> session_;
-    dish::thread::WorkerWake wake_;
+    std::shared_ptr<dish::thread::WorkerWake> wake_{std::make_shared<dish::thread::WorkerWake>()};
     std::atomic<bool> stopping_{false};
     std::atomic<VideoDecoderBackend> activeBackend_{VideoDecoderBackend::MediaFoundationSoftware};
 

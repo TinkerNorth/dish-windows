@@ -136,6 +136,10 @@ class AppViewModel : public QObject {
     Q_PROPERTY(QString reversePairingPin READ reversePairingPin NOTIFY reversePairingChanged)
     Q_PROPERTY(
         QString reversePairingServerName READ reversePairingServerName NOTIFY reversePairingChanged)
+    Q_PROPERTY(
+        QString reversePairingServerId READ reversePairingServerId NOTIFY reversePairingChanged)
+    Q_PROPERTY(
+        int reversePairingRemainingSec READ reversePairingRemainingSec NOTIFY reversePairingChanged)
 
     // ── Emulate picker catalog lifecycle (AsyncState<CatalogDto>) ─────────────
     // emulateLoading is the in-flight GET with nothing cached yet; once content
@@ -268,10 +272,12 @@ class AppViewModel : public QObject {
     Q_PROPERTY(QVariantMap inputSnapshot READ inputSnapshot NOTIFY inputSnapshotChanged)
     Q_PROPERTY(QVariantMap stickTest READ stickTest NOTIFY stickTestChanged)
 
-    // ── Protocol 6: Play surface, screen, and sound (D-91 / D-94) ────────────
+    // ── Protocol 6: Play surface, screen, and sound (D-91 / D-94 / D-96) ─────
     Q_PROPERTY(bool playWindowOpen READ playWindowOpen NOTIFY screenStateChanged)
     Q_PROPERTY(QVariantMap playWindowState READ playWindowState NOTIFY screenStateChanged)
     Q_PROPERTY(bool hasActiveScreenOrSound READ hasActiveScreenOrSound NOTIFY screenStateChanged)
+    Q_PROPERTY(bool playTelemetryHudEnabled READ playTelemetryHudEnabled WRITE
+                   setPlayTelemetryHudEnabled NOTIFY playTelemetryHudEnabledChanged)
 
   public:
     explicit AppViewModel(dish::AppModel* model, QObject* parent = nullptr);
@@ -324,10 +330,14 @@ class AppViewModel : public QObject {
                                                        int hostH) const;
     Q_INVOKABLE void savePlayWindowGeometry(int x, int y, int width, int height);
 
-    // ── Protocol 6: Screen, sound, and apps (D-91 & D-94) ────────────────────
+    // ── Protocol 6: Screen, sound, and apps (D-91, D-94 & D-96) ──────────────
     bool playWindowOpen() const;
     QVariantMap playWindowState() const;
     bool hasActiveScreenOrSound() const;
+    bool playTelemetryHudEnabled() const;
+    Q_INVOKABLE void setPlayTelemetryHudEnabled(bool enabled);
+    Q_INVOKABLE QString resolvePlayEscapeAction(bool confirmOpen, bool overlayOpen,
+                                                bool isFullScreen) const;
     Q_INVOKABLE QVariantList playCards() const;
     Q_INVOKABLE QVariantMap pcScreenDetail(const QString& pcId) const;
     Q_INVOKABLE void playScreenApp(const QString& pcId, const QString& appId);
@@ -338,7 +348,9 @@ class AppViewModel : public QObject {
     Q_INVOKABLE void setScreenSoundHere(const QString& pcId, bool on);
     Q_INVOKABLE void setScreenSoundWithScreen(const QString& pcId);
     Q_INVOKABLE void setScreenSoundOff(const QString& pcId);
-    Q_INVOKABLE void closeScreenApp(const QString& pcId, const QString& appId);
+    Q_INVOKABLE void closeScreenApp(const QString& pcId, const QString& appId, bool force = false);
+    Q_INVOKABLE void forceCloseScreenApp(const QString& pcId, const QString& appId);
+    Q_INVOKABLE void dismissStillRunningBanner(const QString& pcId);
     Q_INVOKABLE void cancelPendingScreenPlay(const QString& pcId = QString());
     Q_INVOKABLE void setScreenTargetPickerOpen(const QString& pcId, bool open);
     Q_INVOKABLE void setPlayWindowState(bool visible, bool minimized);
@@ -366,6 +378,8 @@ class AppViewModel : public QObject {
     QString reversePairingPhase() const;
     QString reversePairingPin() const;
     QString reversePairingServerName() const;
+    QString reversePairingServerId() const;
+    int reversePairingRemainingSec() const;
     QString donateSponsorsUrl() const;
     QString donateKofiUrl() const;
     QString donateBmacUrl() const;
@@ -969,6 +983,7 @@ class AppViewModel : public QObject {
     void reportReadyChanged();
     void controllerCaptureChanged();
     void screenStateChanged();
+    void playTelemetryHudEnabledChanged();
     void raisePlayWindowRequested();
     void quitScreenStopFinished();
 

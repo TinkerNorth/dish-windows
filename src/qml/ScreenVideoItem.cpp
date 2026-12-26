@@ -488,7 +488,14 @@ QRectF ScreenVideoItem::computeAspectFitRect(const QSizeF& bounds, int videoWidt
 }
 
 void ScreenVideoItem::requestFrameRepaint() {
-    QMetaObject::invokeMethod(this, &QQuickItem::update, Qt::QueuedConnection);
+    if (!updatePending_.exchange(true, std::memory_order_acq_rel)) {
+        QMetaObject::invokeMethod(this, &ScreenVideoItem::onScheduledUpdate, Qt::QueuedConnection);
+    }
+}
+
+void ScreenVideoItem::onScheduledUpdate() {
+    updatePending_.store(false, std::memory_order_release);
+    update();
 }
 
 void ScreenVideoItem::updateMetadata(bool hasFrame, int width, int height, bool zeroCopy) {
@@ -514,6 +521,10 @@ QSGNode* ScreenVideoItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*
 
     if (sink_ == nullptr) {
         if (node->hasResourcesOrPicture()) { node->clearDisplayedFrame(); }
+        lastNotifiedHasFrame_ = false;
+        lastNotifiedWidth_ = 0;
+        lastNotifiedHeight_ = 0;
+        lastNotifiedZeroCopy_ = false;
         return node;
     }
 
@@ -535,7 +546,12 @@ QSGNode* ScreenVideoItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*
         bool disableShared = false;
         const bool applied = node->applyFrame(frame, hasPic, w, h, zeroCopy, disableShared);
         if (disableShared) { sink_->setSharedD3D11Allowed(false); }
-        if (applied) {
+        if (applied && (hasPic != lastNotifiedHasFrame_ || w != lastNotifiedWidth_ ||
+                        h != lastNotifiedHeight_ || zeroCopy != lastNotifiedZeroCopy_)) {
+            lastNotifiedHasFrame_ = hasPic;
+            lastNotifiedWidth_ = w;
+            lastNotifiedHeight_ = h;
+            lastNotifiedZeroCopy_ = zeroCopy;
             QPointer<ScreenVideoItem> self(this);
             QMetaObject::invokeMethod(
                 this,
@@ -546,13 +562,20 @@ QSGNode* ScreenVideoItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*
         }
     } else if (sinkSwitched && node->hasResourcesOrPicture()) {
         node->clearDisplayedFrame();
-        QPointer<ScreenVideoItem> self(this);
-        QMetaObject::invokeMethod(
-            this,
-            [self] {
-                if (self != nullptr) { self->updateMetadata(false, 0, 0, false); }
-            },
-            Qt::QueuedConnection);
+        if (lastNotifiedHasFrame_ || lastNotifiedWidth_ != 0 || lastNotifiedHeight_ != 0 ||
+            lastNotifiedZeroCopy_) {
+            lastNotifiedHasFrame_ = false;
+            lastNotifiedWidth_ = 0;
+            lastNotifiedHeight_ = 0;
+            lastNotifiedZeroCopy_ = false;
+            QPointer<ScreenVideoItem> self(this);
+            QMetaObject::invokeMethod(
+                this,
+                [self] {
+                    if (self != nullptr) { self->updateMetadata(false, 0, 0, false); }
+                },
+                Qt::QueuedConnection);
+        }
     }
     return node;
 }

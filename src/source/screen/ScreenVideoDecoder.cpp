@@ -4,6 +4,7 @@
 #include "source/screen/ScreenVideoDecoder.h"
 
 #include "core/screen/DecoderLoad.h"
+#include "core/thread/GraceEpoch.h"
 #include "core/thread/TrackedMutex.h"
 #include "source/system/ThreadPriority.h"
 
@@ -16,7 +17,6 @@
 #include <cstring>
 #include <limits>
 #include <memory>
-#include <mutex>
 #include <new>
 #include <optional>
 #include <utility>
@@ -82,8 +82,10 @@ VideoDecoderBackend backendForStep(std::uint32_t step) noexcept {
     if (step == 0U) { return VideoDecoderBackend::MediaFoundationD3D11; }
     return VideoDecoderBackend::MediaFoundationSoftware;
 }
-constexpr std::size_t kSharedRingSlots = 3U;
-constexpr std::uint32_t kKeyedMutexAcquireMs = 2U;
+constexpr std::size_t kSharedRingSlots = 4U;
+constexpr std::size_t kInputSamplePoolSlots = 4U;
+constexpr std::size_t kCpuFramePoolSlots = 3U;
+constexpr DWORD kDefaultInputBufferBytes = 256UL * 1024UL;
 constexpr std::uint32_t kDefaultInitWidth = 1920U;
 constexpr std::uint32_t kDefaultInitHeight = 1080U;
 constexpr std::uint32_t kDefaultInitFps = 60U;
@@ -737,29 +739,19 @@ std::optional<VideoDecoderBackend> cachedHevcBackend() noexcept {
 }
 
 struct AsyncEventState {
+    explicit AsyncEventState(std::shared_ptr<dish::thread::WorkerWake> w) noexcept
+        : wake(std::move(w)) {}
+
     std::atomic<std::uint32_t> needInput{0U};
     std::atomic<std::uint32_t> haveOutput{0U};
     std::atomic<bool> failed{false};
     std::atomic<bool> stopped{false};
-    std::mutex wakeMtx;
-    dish::thread::WorkerWake* wake = nullptr;
+    const std::shared_ptr<dish::thread::WorkerWake> wake;
 
-    void detach() noexcept {
-        stopped.store(true, std::memory_order_release);
-        try {
-            const std::lock_guard<std::mutex> lock(wakeMtx);
-            wake = nullptr;
-        } catch (...) { wake = nullptr; }
-    }
+    void detach() noexcept { stopped.store(true, std::memory_order_release); }
 
-    void notifyWake() noexcept {
-        try {
-            const std::lock_guard<std::mutex> lock(wakeMtx);
-            if (wake != nullptr) { wake->notify(); }
-        } catch (...) {
-            // Wake notification must never escape an MF async callback.
-            failed.store(true, std::memory_order_release);
-        }
+    void notifyWake() const noexcept {
+        if (!stopped.load(std::memory_order_acquire) && wake != nullptr) { wake->notify(); }
     }
 };
 
@@ -767,13 +759,14 @@ class AsyncEventCallback final : public IMFAsyncCallback {
   public:
     AsyncEventCallback(std::shared_ptr<AsyncEventState> state,
                        Microsoft::WRL::ComPtr<IMFMediaEventGenerator> eventGen) noexcept
-        : state_(std::move(state)), eventGen_(std::move(eventGen)) {}
+        : state_(std::move(state)), eventGenOwner_(std::move(eventGen)),
+          eventGenPtr_(eventGenOwner_.Get()) {}
 
     void stopGenerator() noexcept {
-        try {
-            const std::lock_guard<std::mutex> lock(genMtx_);
-            eventGen_.Reset();
-        } catch (...) { eventGen_.Reset(); }
+        if (state_ != nullptr) { state_->stopped.store(true, std::memory_order_release); }
+        eventGenPtr_.store(nullptr, std::memory_order_release);
+        invokeEpoch_.waitQuiescent();
+        eventGenOwner_.Reset();
     }
 
     ULONG STDMETHODCALLTYPE AddRef() override {
@@ -811,12 +804,9 @@ class AsyncEventCallback final : public IMFAsyncCallback {
                 state_->stopped.load(std::memory_order_acquire)) {
                 return S_OK;
             }
-            Microsoft::WRL::ComPtr<IMFMediaEventGenerator> gen;
-            {
-                const std::lock_guard<std::mutex> lock(genMtx_);
-                gen = eventGen_;
-            }
-            if (gen == nullptr) { return S_OK; }
+            const dish::thread::GraceGuard<dish::thread::GraceEpoch<1>> guard(invokeEpoch_, 0U);
+            IMFMediaEventGenerator* gen = eventGenPtr_.load(std::memory_order_acquire);
+            if (gen == nullptr || state_->stopped.load(std::memory_order_acquire)) { return S_OK; }
 
             Microsoft::WRL::ComPtr<IMFMediaEvent> event;
             const HRESULT endHr = gen->EndGetEvent(pAsyncResult, &event);
@@ -867,8 +857,9 @@ class AsyncEventCallback final : public IMFAsyncCallback {
 
     std::atomic<ULONG> refCount_{1UL};
     std::shared_ptr<AsyncEventState> state_;
-    std::mutex genMtx_;
-    Microsoft::WRL::ComPtr<IMFMediaEventGenerator> eventGen_;
+    dish::thread::GraceEpoch<1> invokeEpoch_;
+    Microsoft::WRL::ComPtr<IMFMediaEventGenerator> eventGenOwner_;
+    std::atomic<IMFMediaEventGenerator*> eventGenPtr_{nullptr};
 };
 
 void closeWin32Handle(void* handle) noexcept {
@@ -892,10 +883,9 @@ struct SharedRingSlot {
 };
 
 // Packs a tightly cropped NV12 or P010 Media Foundation CPU buffer into a
-// CpuVideoFrame ready for QRhi R8/RG8 or R16/RG16 texture upload.
-std::shared_ptr<CpuVideoFrame> packCpuFromMfBuffer(IMFMediaBuffer* buffer,
-                                                   const OutputFormatInfo& fmt) {
-    if (buffer == nullptr || fmt.visibleWidth < 2U || fmt.visibleHeight < 2U) { return nullptr; }
+// pre-acquired CpuVideoFrame ready for QRhi R8/RG8 or R16/RG16 texture upload.
+bool packCpuFromMfBuffer(IMFMediaBuffer* buffer, const OutputFormatInfo& fmt, CpuVideoFrame& out) {
+    if (buffer == nullptr || fmt.visibleWidth < 2U || fmt.visibleHeight < 2U) { return false; }
     const std::uint32_t visW = fmt.visibleWidth & ~1U;
     const std::uint32_t visH = fmt.visibleHeight & ~1U;
     const std::uint32_t bytesPerSample = fmt.isP010 ? 2U : 1U;
@@ -948,7 +938,7 @@ std::shared_ptr<CpuVideoFrame> packCpuFromMfBuffer(IMFMediaBuffer* buffer,
         BYTE* rawPtr = nullptr;
         DWORD curLen = 0UL;
         if (FAILED(buffer->Lock(&rawPtr, nullptr, &curLen)) || rawPtr == nullptr || curLen == 0UL) {
-            return nullptr;
+            return false;
         }
         scanline0 = rawPtr;
         totalBytes = static_cast<std::size_t>(curLen);
@@ -977,10 +967,10 @@ std::shared_ptr<CpuVideoFrame> packCpuFromMfBuffer(IMFMediaBuffer* buffer,
         }
     } const guard{lockKind, buf2d2.Get(), buf2d.Get(), buffer};
 
-    if (scanline0 == nullptr || pitch <= 0L) { return nullptr; }
+    if (scanline0 == nullptr || pitch <= 0L) { return false; }
     const auto stride = static_cast<std::size_t>(pitch);
     const std::size_t cropXBytes = static_cast<std::size_t>(fmt.cropX) * bytesPerSample;
-    if (cropXBytes + rowBytes > stride) { return nullptr; }
+    if (cropXBytes + rowBytes > stride) { return false; }
 
     const std::size_t uvOffset = static_cast<std::size_t>(codedH) * stride;
     const std::size_t lastYEnd =
@@ -989,28 +979,29 @@ std::shared_ptr<CpuVideoFrame> packCpuFromMfBuffer(IMFMediaBuffer* buffer,
     const auto uvCropRow = static_cast<std::size_t>(fmt.cropY / 2U);
     const std::size_t lastUvEnd =
         uvOffset + ((uvCropRow + halfH - 1U) * stride) + cropXBytes + rowBytes;
-    if (lastYEnd > totalBytes || lastUvEnd > totalBytes) { return nullptr; }
+    if (lastYEnd > totalBytes || lastUvEnd > totalBytes) { return false; }
 
-    auto out = std::make_shared<CpuVideoFrame>();
-    out->width = visW;
-    out->height = visH;
-    out->isP010 = fmt.isP010;
-    out->yStride = rowBytes;
-    out->uvStride = rowBytes;
-    out->yPlane.resize(static_cast<std::size_t>(rowBytes) * visH);
-    out->uvPlane.resize(static_cast<std::size_t>(rowBytes) * halfH);
+    const std::size_t ySize = static_cast<std::size_t>(rowBytes) * visH;
+    const std::size_t uvSize = static_cast<std::size_t>(rowBytes) * halfH;
+    out.width = visW;
+    out.height = visH;
+    out.isP010 = fmt.isP010;
+    out.yStride = rowBytes;
+    out.uvStride = rowBytes;
+    if (out.yPlane.size() != ySize) { out.yPlane.resize(ySize); }
+    if (out.uvPlane.size() != uvSize) { out.uvPlane.resize(uvSize); }
 
     for (std::uint32_t row = 0U; row < visH; ++row) {
         const std::size_t srcOff =
             (static_cast<std::size_t>(fmt.cropY + row) * stride) + cropXBytes;
-        std::memcpy(out->yPlane.data() + (static_cast<std::size_t>(row) * rowBytes),
+        std::memcpy(out.yPlane.data() + (static_cast<std::size_t>(row) * rowBytes),
                     scanline0 + srcOff, rowBytes);
     }
     for (std::size_t row = 0U; row < halfH; ++row) {
         const std::size_t srcOff = uvOffset + ((uvCropRow + row) * stride) + cropXBytes;
-        std::memcpy(out->uvPlane.data() + (row * rowBytes), scanline0 + srcOff, rowBytes);
+        std::memcpy(out.uvPlane.data() + (row * rowBytes), scanline0 + srcOff, rowBytes);
     }
-    return out;
+    return true;
 }
 #endif
 
@@ -1036,6 +1027,16 @@ struct ScreenVideoDecoder::CodecSession {
     DWORD inputStreamId = 0UL;
     DWORD outputStreamId = 0UL;
     OutputFormatInfo outputFormat{};
+
+    struct PooledInputSample {
+        Microsoft::WRL::ComPtr<IMFSample> sample;
+        Microsoft::WRL::ComPtr<IMFMediaBuffer> buffer;
+        DWORD capacity = 0UL;
+    };
+    std::array<PooledInputSample, kInputSamplePoolSlots> inputSamplePool{};
+    std::size_t inputSampleNext = 0U;
+
+    std::array<std::shared_ptr<CpuVideoFrame>, kCpuFramePoolSlots> cpuFramePool{};
 
     std::array<Microsoft::WRL::ComPtr<IMFSample>, 2> callerOutputSamples{};
     std::size_t callerSampleIdx = 0U;
@@ -1120,6 +1121,13 @@ struct ScreenVideoDecoder::CodecSession {
         eventGen.Reset();
 
         shutdownMft(mft, mftActivate);
+        for (auto& entry : inputSamplePool) {
+            entry.buffer.Reset();
+            entry.sample.Reset();
+            entry.capacity = 0UL;
+        }
+        inputSampleNext = 0U;
+        for (auto& slot : cpuFramePool) { slot.reset(); }
         for (auto& sample : callerOutputSamples) { sample.Reset(); }
         callerSampleIdx = 0U;
         callerSampleCapacity = 0U;
@@ -1150,6 +1158,93 @@ struct ScreenVideoDecoder::CodecSession {
     }
 
 #ifdef _WIN32
+    bool acquireInputSample(const MfRuntime& rt, DWORD neededBytes,
+                            Microsoft::WRL::ComPtr<IMFSample>& sampleOut,
+                            Microsoft::WRL::ComPtr<IMFMediaBuffer>& bufOut) noexcept {
+        const DWORD allocBytes = std::max(neededBytes, kDefaultInputBufferBytes);
+        for (std::size_t attempt = 0U; attempt < kInputSamplePoolSlots; ++attempt) {
+            const std::size_t idx = (inputSampleNext + attempt) % kInputSamplePoolSlots;
+            auto& slot = inputSamplePool[idx];
+            if (slot.sample == nullptr) {
+                Microsoft::WRL::ComPtr<IMFSample> sample;
+                Microsoft::WRL::ComPtr<IMFMediaBuffer> buf;
+                if (FAILED(rt.mfCreateSample(&sample)) || sample == nullptr ||
+                    FAILED(rt.mfCreateMemoryBuffer(allocBytes, &buf)) || buf == nullptr ||
+                    FAILED(sample->AddBuffer(buf.Get()))) {
+                    return false;
+                }
+                slot.sample = sample;
+                slot.buffer = buf;
+                slot.capacity = allocBytes;
+                inputSampleNext = (idx + 1U) % kInputSamplePoolSlots;
+                sampleOut = std::move(sample);
+                bufOut = std::move(buf);
+                return true;
+            }
+            // Sole-owner COM refcount probe: reuse only once the MFT has released the sample.
+            slot.sample->AddRef();
+            const ULONG sampleRefs = slot.sample->Release();
+            slot.buffer->AddRef();
+            const ULONG bufRefs = slot.buffer->Release();
+            // Our pool holds 1 ref on sample + 1 ref on buffer; the sample itself holds 1 ref
+            // on buffer, so idle counts are sampleRefs == 1 and bufRefs == 2.
+            if (sampleRefs == 1UL && bufRefs <= 2UL) {
+                if (slot.capacity < neededBytes) {
+                    Microsoft::WRL::ComPtr<IMFMediaBuffer> grown;
+                    if (FAILED(rt.mfCreateMemoryBuffer(neededBytes, &grown)) || grown == nullptr ||
+                        FAILED(slot.sample->RemoveAllBuffers()) ||
+                        FAILED(slot.sample->AddBuffer(grown.Get()))) {
+                        return false;
+                    }
+                    slot.buffer = std::move(grown);
+                    slot.capacity = neededBytes;
+                }
+                inputSampleNext = (idx + 1U) % kInputSamplePoolSlots;
+                sampleOut = slot.sample;
+                bufOut = slot.buffer;
+                return true;
+            }
+        }
+        // All pooled slots still held by the MFT: transient one-off fallback.
+        if (FAILED(rt.mfCreateSample(&sampleOut)) || sampleOut == nullptr ||
+            FAILED(rt.mfCreateMemoryBuffer(neededBytes, &bufOut)) || bufOut == nullptr ||
+            FAILED(sampleOut->AddBuffer(bufOut.Get()))) {
+            return false;
+        }
+        return true;
+    }
+
+    std::shared_ptr<CpuVideoFrame> acquirePooledCpuFrame(std::uint32_t visW, std::uint32_t visH,
+                                                         bool isP010) {
+        const std::uint32_t bytesPerSample = isP010 ? 2U : 1U;
+        const std::uint32_t rowBytes = visW * bytesPerSample;
+        const auto halfH = static_cast<std::size_t>(visH / 2U);
+        const std::size_t ySize = static_cast<std::size_t>(rowBytes) * visH;
+        const std::size_t uvSize = static_cast<std::size_t>(rowBytes) * halfH;
+
+        std::shared_ptr<CpuVideoFrame> out;
+        for (auto& slot : cpuFramePool) {
+            if (slot == nullptr) {
+                slot = std::make_shared<CpuVideoFrame>();
+                out = slot;
+                break;
+            }
+            if (slot.use_count() == 1) {
+                out = slot;
+                break;
+            }
+        }
+        if (!out) { out = std::make_shared<CpuVideoFrame>(); }
+        out->width = visW;
+        out->height = visH;
+        out->isP010 = isP010;
+        out->yStride = rowBytes;
+        out->uvStride = rowBytes;
+        if (out->yPlane.size() != ySize) { out->yPlane.resize(ySize); }
+        if (out->uvPlane.size() != uvSize) { out->uvPlane.resize(uvSize); }
+        return out;
+    }
+
     IMFSample* acquireCallerOutputSample() noexcept {
         const MfRuntime& rt = mfRuntime();
         if (!rt.mfAvailable()) { return nullptr; }
@@ -1271,22 +1366,14 @@ struct ScreenVideoDecoder::CodecSession {
                 return true;
             }
         }
-        // Pass 2: reclaim an overwritten/unrendered slot left at key 1 (skip
-        // the most recently published slot so we never race ahead of a frame
-        // currently sitting in ScreenVideoSink).
+        // Pass 2: non-blocking reclaim of an overwritten/unrendered slot left at
+        // key 1 (skipping the most recently published slot so we never race ahead
+        // of a frame sitting in ScreenVideoSink). With 4 ring slots, MediaDecode
+        // never blocks on AcquireSync.
         for (std::size_t attempt = 0U; attempt < kSharedRingSlots; ++attempt) {
             const std::size_t idx = (ringNext + attempt) % kSharedRingSlots;
             if (idx == lastPublishedSlot) { continue; }
             if (sharedRing[idx].keyedMutex->AcquireSync(1ULL, 0UL) == S_OK) {
-                idxOut = idx;
-                ringNext = (idx + 1U) % kSharedRingSlots;
-                return true;
-            }
-        }
-        // Pass 3: short bounded wait for key 0 on the next slot.
-        for (std::size_t attempt = 0U; attempt < kSharedRingSlots; ++attempt) {
-            const std::size_t idx = (ringNext + attempt) % kSharedRingSlots;
-            if (sharedRing[idx].keyedMutex->AcquireSync(0ULL, kKeyedMutexAcquireMs) == S_OK) {
                 idxOut = idx;
                 ringNext = (idx + 1U) % kSharedRingSlots;
                 return true;
@@ -1352,14 +1439,7 @@ struct ScreenVideoDecoder::CodecSession {
         const auto halfH = static_cast<std::size_t>(visH / 2U);
         const std::size_t uvOffset = static_cast<std::size_t>(visH) * stride;
 
-        auto out = std::make_shared<CpuVideoFrame>();
-        out->width = visW;
-        out->height = visH;
-        out->isP010 = isP010;
-        out->yStride = rowBytes;
-        out->uvStride = rowBytes;
-        out->yPlane.resize(static_cast<std::size_t>(rowBytes) * visH);
-        out->uvPlane.resize(static_cast<std::size_t>(rowBytes) * halfH);
+        auto out = acquirePooledCpuFrame(visW, visH, isP010);
         for (std::uint32_t row = 0U; row < visH; ++row) {
             std::memcpy(out->yPlane.data() + (static_cast<std::size_t>(row) * rowBytes),
                         base + (static_cast<std::size_t>(row) * stride), rowBytes);
@@ -1483,8 +1563,11 @@ struct ScreenVideoDecoder::CodecSession {
                     cpuBuf = std::move(contig);
                 }
             }
-            auto cpu = packCpuFromMfBuffer(cpuBuf.Get(), outputFormat);
-            if (!cpu) { return; }
+            const std::uint32_t visW = outputFormat.visibleWidth & ~1U;
+            const std::uint32_t visH = outputFormat.visibleHeight & ~1U;
+            if (visW < 2U || visH < 2U) { return; }
+            auto cpu = acquirePooledCpuFrame(visW, visH, outputFormat.isP010);
+            if (!cpu || !packCpuFromMfBuffer(cpuBuf.Get(), outputFormat, *cpu)) { return; }
             PresentedVideoFrame presented{};
             presented.kind = PresentedVideoFrame::Kind::CpuNv12;
             presented.frameNumber = frameNumber;
@@ -1611,7 +1694,7 @@ void ScreenVideoDecoder::run() noexcept {
                 if (publishLoadState() && laneHasNews_ != nullptr) { laneHasNews_(laneContext_); }
             }
         }
-        wake_.sleepUnlessFor([this] { return hasWork(); }, sleepMs());
+        wake_->sleepUnlessFor([this] { return hasWork(); }, sleepMs());
     }
 
     closeSession();
@@ -1652,8 +1735,7 @@ bool ScreenVideoDecoder::openStep(std::uint32_t step) {
     session_->isAsync = opened.isAsync;
 
     if (session_->isAsync) {
-        auto state = std::make_shared<AsyncEventState>();
-        state->wake = &wake_;
+        auto state = std::make_shared<AsyncEventState>(wake_);
         auto* rawCb = new (std::nothrow) AsyncEventCallback(state, session_->eventGen);
         if (rawCb == nullptr) {
             closeSession();
@@ -1712,20 +1794,20 @@ void ScreenVideoDecoder::feedReadyFrames() noexcept {
             ready.len <= static_cast<std::size_t>(std::numeric_limits<DWORD>::max())) {
             const auto cbLen = static_cast<DWORD>(ready.len);
             Microsoft::WRL::ComPtr<IMFMediaBuffer> inBuf;
-            if (SUCCEEDED(rt.mfCreateSample(&inSample)) && inSample != nullptr &&
-                SUCCEEDED(rt.mfCreateMemoryBuffer(cbLen, &inBuf)) && inBuf != nullptr) {
+            if (session_->acquireInputSample(rt, cbLen, inSample, inBuf) && inSample != nullptr &&
+                inBuf != nullptr) {
                 BYTE* dst = nullptr;
                 if (SUCCEEDED(inBuf->Lock(&dst, nullptr, nullptr)) && dst != nullptr) {
                     std::memcpy(dst, ready.bytes, ready.len);
                     inBuf->Unlock();
-                    if (SUCCEEDED(inBuf->SetCurrentLength(cbLen)) &&
-                        SUCCEEDED(inSample->AddBuffer(inBuf.Get()))) {
+                    if (SUCCEEDED(inBuf->SetCurrentLength(cbLen))) {
                         inSample->SetSampleTime(static_cast<LONGLONG>(ready.frame) *
                                                 kFrameTimeScale100ns);
                         inSample->SetSampleDuration(kFrameTimeScale100ns);
-                        if (isAnnexBKeyframe(ready.bytes, ready.len, session_->codecKind)) {
-                            inSample->SetUINT32(kMfSampleExtensionCleanPoint, 1U);
-                        }
+                        inSample->SetUINT32(
+                            kMfSampleExtensionCleanPoint,
+                            isAnnexBKeyframe(ready.bytes, ready.len, session_->codecKind) ? 1U
+                                                                                          : 0U);
                         builtOk = true;
                     }
                 }

@@ -93,7 +93,7 @@ TEST_CASE("Only the SDL input, USB reader, Satellite receive and Moonlight recei
             {ThreadRole::UsbReader, PriorityRequest::Games},
             {ThreadRole::Receive, PriorityRequest::Games},
             {ThreadRole::Heartbeat, PriorityRequest::None},
-            {ThreadRole::Playout, PriorityRequest::None},
+            {ThreadRole::Playout, PriorityRequest::ProAudio},
             {ThreadRole::AudioCapture, PriorityRequest::None},
             {ThreadRole::MoonlightRx, PriorityRequest::Games},
             {ThreadRole::MediaReceive, PriorityRequest::Games},
@@ -176,9 +176,8 @@ TEST_CASE("A guard that cannot raise the thread has nothing to restore", "[threa
 }
 
 TEST_CASE("A role that asks for nothing leaves the scheduler alone", "[thread-priority]") {
-    for (const ThreadRole role :
-         {ThreadRole::Gui, ThreadRole::Heartbeat, ThreadRole::Playout, ThreadRole::AudioCapture,
-          ThreadRole::Update, ThreadRole::Other}) {
+    for (const ThreadRole role : {ThreadRole::Gui, ThreadRole::Heartbeat, ThreadRole::AudioCapture,
+                                  ThreadRole::Update, ThreadRole::Other}) {
         INFO(dish::thread::threadRoleName(role));
         FakeScheduler fake;
         int task = 0;

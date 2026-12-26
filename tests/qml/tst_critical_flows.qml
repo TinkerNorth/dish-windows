@@ -1,0 +1,337 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+//
+// Headless QtQuickTest runtime flow verification covering:
+//   1. AppShell navigation across Home, Controllers, Connections, Settings,
+//      PcDetailPage, and EditBindingPage.
+//   2. Pairing continuity: ONE shell-owned PairingDialog, zero PcCard click
+//      bleed on Pair button, PC stays in Found until paired, 4-digit code &
+//      live m:ss countdown survive navigation and wrong Path A PIN, Try again
+//      mints fresh PIN, inline Rename this PC works, PcDetailPage shows active
+//      pairing banner.
+//   3. D-96 ScreenPlayWindow: zero chrome at rest, hover NEVER reveals overlay,
+//      single-click & windowed Escape & Tab summon overlay, Telemetry toggle
+//      persists & HUD is non-interactive pointer-passthrough, Escape precedence
+//      never stops stream, Leave stream keeps app running, Close app ->
+//      Still running -> Force close (?force=true).
+
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Window
+import QtTest
+import Dish.Chrome
+import "../../src/qml/kit" as Kit
+
+Item {
+    id: root
+    width: 1100
+    height: 760
+
+    function findObject(item, name, visited) {
+        if (!item)
+            return null;
+        const seen = visited || [];
+        if (seen.indexOf(item) >= 0)
+            return null;
+        seen.push(item);
+        if (item.objectName === name)
+            return item;
+        const containers = [item.children, item.data, item.contentData];
+        for (let c = 0; c < containers.length; ++c) {
+            const list = containers[c];
+            if (!list)
+                continue;
+            for (let i = 0; i < list.length; ++i) {
+                const hit = findObject(list[i], name, seen);
+                if (hit)
+                    return hit;
+            }
+        }
+        if (item.contentItem && item.contentItem !== item) {
+            const hit = findObject(item.contentItem, name, seen);
+            if (hit)
+                return hit;
+        }
+        return null;
+    }
+
+    Component {
+        id: shellComponent
+        AppShell {
+            anchors.fill: parent
+        }
+    }
+
+    Component {
+        id: pcCardComponent
+        Kit.PcCard {
+            width: 340
+            label: "Desk PC"
+            statusToken: "ready"
+            statusLabel: "Found"
+            showSlotMeter: false
+            primaryActionLabel: "Pair"
+            primaryEmphasized: true
+        }
+    }
+
+    Component {
+        id: playWindowComponent
+        ScreenPlayWindow {}
+    }
+
+    TestCase {
+        id: tests
+        name: "CriticalFlows"
+        when: windowShown
+
+        function init() {
+            App.testReset();
+        }
+
+        function test_pc_card_button_never_bleeds_into_open_requested() {
+            const card = createTemporaryObject(pcCardComponent, root);
+            verify(card !== null);
+            waitForRendering(card);
+
+            let openCount = 0;
+            let primaryCount = 0;
+            card.openRequested.connect(function () { ++openCount; });
+            card.primaryActionRequested.connect(function () { ++primaryCount; });
+
+            const pairBtn = root.findObject(card, "pcCardPrimaryButton");
+            verify(pairBtn !== null);
+            verify(pairBtn.visible);
+
+            // Clicking the Pair button must trigger ONLY primaryActionRequested, never openRequested.
+            mouseClick(pairBtn);
+            compare(primaryCount, 1);
+            compare(openCount, 0);
+
+            // Clicking the top header area of the card opens detail cleanly.
+            mouseClick(card, card.width * 0.5, 24);
+            compare(openCount, 1);
+            compare(primaryCount, 1);
+        }
+
+        function test_shell_navigation_across_all_places_and_details() {
+            const shell = createTemporaryObject(shellComponent, root);
+            verify(shell !== null);
+            waitForRendering(shell);
+
+            compare(shell.currentIndex, 0);
+
+            shell.selectDestination(1);
+            tryVerify(function () { return shell.currentIndex === 1 && shell.controllersVisited; });
+
+            shell.selectDestination(2);
+            tryVerify(function () { return shell.currentIndex === 2 && shell.connectionsVisited; });
+
+            shell.selectDestination(3);
+            tryVerify(function () { return shell.currentIndex === 3 && shell.settingsVisited; });
+
+            shell.openPcDetail("mid:den-1", "Den PC");
+            tryVerify(function () { return shell.backVisible && shell.headerTitle === "Den PC"; });
+
+            shell.openBindingEditor("slot-1", "mid:den-1");
+            tryVerify(function () { return shell.headerTitle === "Edit binding"; });
+
+            shell.selectDestination(0);
+            tryVerify(function () { return shell.currentIndex === 0 && !shell.backVisible; });
+        }
+
+        function test_pairing_continuity_across_navigation_wrong_pin_and_try_again() {
+            const shell = createTemporaryObject(shellComponent, root);
+            verify(shell !== null);
+            waitForRendering(shell);
+
+            shell.selectDestination(2);
+            tryVerify(function () { return shell.currentIndex === 2; });
+
+            // Open pairing directly via the single shell-owned surface (e.g. Pair from Connections).
+            shell.openSatellitePairing("mid:desk-1", "Desk PC");
+            tryVerify(function () { return shell.pairingDialogOpen; });
+
+            const firstPin = App.reversePairingPin;
+            compare(firstPin.length, 4);
+            compare(App.reversePairingServerId, "mid:desk-1");
+            compare(App.reversePairingRemainingSec, 120);
+
+            // Unpaired PC stays in Found (discoveredServers) and NEVER prematurely enters Paired.
+            compare(App.discoveredServers.length, 1);
+            compare(App.savedConnectionCards(false).length, 1);
+
+            const dialog = root.findObject(shell, "shellPairingDialog");
+            verify(dialog !== null);
+            const countdown = root.findObject(dialog, "pairingCountdownLabel");
+            verify(countdown !== null);
+            compare(countdown.text, "2:00");
+
+            // 1 Hz countdown tick updates live m:ss label.
+            App.testTickReverseCountdown();
+            compare(countdown.text, "1:59");
+
+            // Wrong Path A PIN clears PinCells and shows inline error WITHOUT canceling Path B.
+            const pinInput = root.findObject(dialog, "pairingPinInput");
+            verify(pinInput !== null);
+            pinInput.text = "1111";
+            App.testSimulatePathAFail("mid:desk-1", "wrongPin");
+            compare(pinInput.text, "");
+            const pinErr = root.findObject(dialog, "pairingPinErrorLabel");
+            verify(pinErr !== null);
+            verify(pinErr.visible);
+            compare(App.reversePairingPhase, "awaiting");
+            compare(App.reversePairingPin, firstPin);
+            compare(countdown.text, "1:59");
+
+            // Inline Rename this PC updates deviceName without dropping Path B.
+            const renameBtn = root.findObject(dialog, "pairingRenamePcButton");
+            verify(renameBtn !== null);
+            mouseClick(renameBtn);
+            const renameField = root.findObject(dialog, "pairingRenameInput");
+            verify(renameField !== null);
+            renameField.text = "Emir-Desktop";
+            renameField.accepted();
+            compare(App.deviceName, "Emir-Desktop");
+            compare(App.reversePairingPhase, "awaiting");
+            compare(App.reversePairingPin, firstPin);
+
+            // Navigating between Home, Connections, and PcDetailPage keeps the ONE shell dialog
+            // open with the exact same 4-digit PIN, and PcDetailPage displays the active-pairing banner.
+            shell.selectDestination(0);
+            verify(shell.pairingDialogOpen);
+            compare(App.reversePairingPin, firstPin);
+
+            shell.openPcDetail("mid:desk-1", "Desk PC");
+            tryVerify(function () { return shell.backVisible; });
+            verify(shell.pairingDialogOpen);
+            compare(App.reversePairingPin, firstPin);
+            const banner = root.findObject(shell, "pcDetailActivePairingBanner");
+            verify(banner !== null);
+            verify(banner.visible);
+            verify(banner.text.indexOf(firstPin) >= 0);
+
+            // Path B decline -> Try again mints a brand-new 4-digit PIN.
+            App.testSimulatePathBDecline();
+            const tryAgainBtn = root.findObject(dialog, "pairingTryAgainButton");
+            verify(tryAgainBtn !== null);
+            tryVerify(function () { return tryAgainBtn.visible; });
+            mouseClick(tryAgainBtn);
+            compare(App.reversePairingPhase, "awaiting");
+            verify(App.reversePairingPin.length === 4);
+            verify(App.reversePairingPin !== firstPin);
+
+            // Approval closes dialog and transitions Desk PC cleanly from Found into Paired.
+            App.testApproveReversePairing();
+            tryVerify(function () { return !shell.pairingDialogOpen; });
+            compare(App.discoveredServers.length, 0);
+            compare(App.savedConnectionCards(false).length, 2);
+        }
+
+        function test_d96_play_window_zero_chrome_overlay_telemetry_and_close_flows() {
+            const win = createTemporaryObject(playWindowComponent, root);
+            verify(win !== null);
+
+            App.testOpenPlayWindow("steam", "Steam Big Picture", false);
+            tryVerify(function () { return win.visible; });
+
+            const overlay = win.contentItem ? root.findObject(win.contentItem, "playOverlayResumeButton") : null;
+            verify(overlay !== null);
+
+            // 1. Zero persistent chrome at rest over clean streaming video.
+            compare(win.overlayVisible, false);
+            compare(App.playTelemetryHudEnabled, false);
+            const hud = root.findObject(win.contentItem, "playTelemetryHud");
+            verify(hud !== null);
+            compare(hud.visible, false);
+            compare(hud.enabled, false);
+            compare(hud.activeFocusOnTab, false);
+            const banner = root.findObject(win.contentItem, "playStatusBanner");
+            verify(banner !== null);
+            compare(banner.hasStatus, false);
+
+            // 2. Passive mouse hover NEVER summons the command overlay.
+            const surface = root.findObject(win.contentItem, "playSurface");
+            verify(surface !== null);
+            surface.singleClickDebounceMs = 0;
+            mouseMove(surface, surface.width * 0.5, surface.height * 0.5);
+            mouseMove(surface, surface.width * 0.6, surface.height * 0.4);
+            wait(50);
+            compare(win.overlayVisible, false);
+
+            // 2b. Single-click on picture summons overlay; second single-click dismisses it.
+            surface.pictureSingleClicked();
+            tryVerify(function () { return win.overlayVisible; });
+            surface.pictureSingleClicked();
+            tryVerify(function () { return !win.overlayVisible; });
+
+            // 3. Windowed Escape summons the overlay; second Escape dismisses it (NEVER leaves stream).
+            win.handleEscapeKey();
+            tryVerify(function () { return win.overlayVisible; });
+            compare(App.leaveStreamCalls, 0);
+
+            win.handleEscapeKey();
+            tryVerify(function () { return !win.overlayVisible; });
+            compare(App.leaveStreamCalls, 0);
+
+            // 4. Fullscreen Escape precedence resolves to exitFullScreen without stopping stream.
+            compare(App.resolvePlayEscapeAction(false, false, true), "exitFullScreen");
+            compare(App.resolvePlayEscapeAction(true, true, true), "closeDialog");
+            compare(App.resolvePlayEscapeAction(false, true, true), "dismissOverlay");
+            compare(App.resolvePlayEscapeAction(false, false, false), "summonOverlay");
+
+            // 5. Telemetry toggle persists and shows pointer-passthrough non-focusable HUD.
+            win.handleEscapeKey();
+            tryVerify(function () { return win.overlayVisible; });
+            const telemetryBtn = root.findObject(win.contentItem, "playOverlayTelemetryButton");
+            verify(telemetryBtn !== null);
+            telemetryBtn.clicked();
+            compare(App.playTelemetryHudEnabled, true);
+            tryVerify(function () { return hud.visible; });
+            compare(hud.enabled, false);
+            compare(hud.displayLine1, "1920x1080 \u00B7 60 fps");
+            compare(hud.displayLine2, "HEVC \u00B7 Virtual");
+            verify(hud.displayLine3.indexOf("RTT 2 ms") >= 0);
+            verify(hud.displayLine4.indexOf("Sound on") >= 0);
+
+            // 6. Close app -> confirm -> DELETE /api/screen/apps/{id}; stillRunning -> Force close
+            //    -> confirm -> DELETE /api/screen/apps/{id}?force=true.
+            const closeBtn = root.findObject(win.contentItem, "playOverlayCloseAppButton");
+            verify(closeBtn !== null);
+            verify(closeBtn.visible);
+            closeBtn.clicked();
+            tryVerify(function () { return win.anyConfirmOpen; });
+            // Escape closes confirm dialog first without dismissing overlay.
+            win.handleEscapeKey();
+            tryVerify(function () { return !win.anyConfirmOpen; });
+            verify(win.overlayVisible);
+
+            App.closeScreenApp("mid:den-1", "steam");
+            compare(App.closeAppCalls, 1);
+            compare(App.lastCloseAppId, "steam");
+
+            // Escalation to stillRunning surfaces Force close banner & overlay action.
+            App.testSetStillRunning(true);
+            tryVerify(function () { return banner.statusKey === "stillRunning"; });
+            verify(banner.statusText.indexOf("Steam Big Picture") >= 0);
+            const forceBtn = root.findObject(win.contentItem, "playOverlayForceCloseButton");
+            verify(forceBtn !== null);
+            tryVerify(function () { return forceBtn.visible; });
+            forceBtn.clicked();
+            tryVerify(function () { return win.anyConfirmOpen; });
+            App.forceCloseScreenApp("mid:den-1", "steam");
+            compare(App.forceCloseAppCalls, 1);
+            compare(App.lastForceCloseAppId, "steam");
+
+            // 7. Leave stream stops viewing here (POST /api/screen video:none) without closing app.
+            App.testOpenPlayWindow("steam", "Steam Big Picture", false);
+            tryVerify(function () { return win.visible; });
+            win.handleEscapeKey();
+            tryVerify(function () { return win.overlayVisible; });
+            const leaveBtn = root.findObject(win.contentItem, "playOverlayLeaveStreamButton");
+            verify(leaveBtn !== null);
+            leaveBtn.clicked();
+            compare(App.leaveStreamCalls, 1);
+        }
+    }
+}

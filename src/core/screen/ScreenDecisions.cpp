@@ -5,7 +5,9 @@
 
 #include "core/model/Protocol.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 namespace dish::screen {
 
@@ -441,8 +443,8 @@ PlayPillDecision derivePlayPill(const PlayPillInput& input) noexcept {
     }
     if (input.stillRunningTransient) {
         out.status = PlayPillStatus::StillRunning;
-        out.mark = CardMark::Ring;
-        out.tone = CardTone::Muted;
+        out.mark = CardMark::Triangle;
+        out.tone = CardTone::Warning;
         out.visible = true;
         out.hideCursorInFullscreen = false;
         return out;
@@ -465,10 +467,18 @@ PlayPillDecision derivePlayPill(const PlayPillInput& input) noexcept {
     }
 
     out.status = PlayPillStatus::Idle;
-    const bool keepOpen =
-        input.menuOpen || input.hovered || input.focused || input.screenReaderActive;
+    const bool overlayActive = input.overlayOpen || input.menuOpen;
     const bool withinIdleWindow = input.nowMs < input.lastActivityMs ||
                                   (input.nowMs - input.lastActivityMs) < input.autoHideMs;
+    if (!overlayActive) {
+        // D-96: zero persistent chrome at rest over live streaming video; mouse movement
+        // only unhides the fullscreen cursor on the same 4 s timer.
+        out.visible = false;
+        out.hideCursorInFullscreen = !withinIdleWindow && !input.confirmOpen;
+        return out;
+    }
+    const bool keepOpen =
+        input.hovered || input.focused || input.confirmOpen || input.screenReaderActive;
     out.visible = keepOpen || withinIdleWindow;
     out.hideCursorInFullscreen = !out.visible;
     return out;
@@ -477,7 +487,8 @@ PlayPillDecision derivePlayPill(const PlayPillInput& input) noexcept {
 PlayPillMenuDecision derivePlayPillMenu(AudioRoute audioRoute, PlaceKind audioOn,
                                         bool hostSoundSupported, bool isFullScreen,
                                         std::string_view currentAppId,
-                                        std::string_view currentAppKind) noexcept {
+                                        std::string_view currentAppKind,
+                                        bool mutedLocally) noexcept {
     PlayPillMenuDecision out{};
     out.showPictureFigures = true;
     out.isFullScreen = isFullScreen;
@@ -487,18 +498,116 @@ PlayPillMenuDecision derivePlayPillMenu(AudioRoute audioRoute, PlaceKind audioOn
         currentAppId.empty() || currentAppId == "desktop" || currentAppKind == "desktop";
     out.showCloseApp = !isDesktopApp;
 
-    const bool soundPlaysHereWithPicture =
-        audioRoute == AudioRoute::Picture && audioOn == PlaceKind::Self;
-    if (soundPlaysHereWithPicture) {
-        out.soundAction = PillSoundAction::None;
-    } else if (!hostSoundSupported) {
+    if (!hostSoundSupported) {
         out.soundAction = PillSoundAction::SoundNotSupported;
+        return out;
+    }
+    const bool soundPlaysHere = audioOn == PlaceKind::Self && audioRoute != AudioRoute::None;
+    if (soundPlaysHere) {
+        out.soundAction = PillSoundAction::Mute;
     } else if (audioRoute == AudioRoute::None) {
-        out.soundAction = PillSoundAction::SoundWithScreen;
+        out.soundAction = mutedLocally ? PillSoundAction::Unmute : PillSoundAction::SoundWithScreen;
     } else {
         out.soundAction = PillSoundAction::SoundHere;
     }
     return out;
+}
+
+PlayEscapeAction resolvePlayEscape(bool confirmOpen, bool overlayOpen, bool isFullScreen) noexcept {
+    if (confirmOpen) { return PlayEscapeAction::CloseDialog; }
+    if (overlayOpen) { return PlayEscapeAction::DismissOverlay; }
+    if (isFullScreen) { return PlayEscapeAction::ExitFullScreen; }
+    return PlayEscapeAction::SummonOverlay;
+}
+
+namespace {
+
+std::string formatCodecLabel(std::string_view codec) {
+    if (codec == "hevc" || codec == "h265" || codec == "HEVC" || codec == "H265") { return "HEVC"; }
+    if (codec == "h264" || codec == "avc" || codec == "H264" || codec == "H.264") {
+        return "H.264";
+    }
+    if (codec == "av1" || codec == "AV1") { return "AV1"; }
+    return std::string(codec);
+}
+
+std::string formatStrategyLabel(std::string_view strategy) {
+    if (strategy == "virtual" || strategy == "Virtual") { return "Virtual"; }
+    if (strategy == "mirror" || strategy == "Mirror") { return "Mirror"; }
+    return std::string(strategy);
+}
+
+std::string formatOneDecimal(double value) {
+    char buf[32]{};
+    const int n = std::snprintf(buf, sizeof(buf), "%.1f", value);
+    return n > 0 ? std::string(buf, static_cast<std::size_t>(n)) : std::string("0.0");
+}
+
+void appendDotPart(std::string& dst, std::string_view part) {
+    if (part.empty()) { return; }
+    if (!dst.empty()) { dst += " \xC2\xB7 "; }
+    dst.append(part.data(), part.size());
+}
+
+} // namespace
+
+TelemetryHudLines formatTelemetryHud(const TelemetryHudInput& input) {
+    TelemetryHudLines lines{};
+
+    if (input.width > 0 && input.height > 0) {
+        lines.resolutionFps = std::to_string(input.width) + "x" + std::to_string(input.height);
+        if (input.fps > 0) {
+            appendDotPart(lines.resolutionFps, std::to_string(input.fps) + " fps");
+        }
+    } else if (input.fps > 0) {
+        lines.resolutionFps = std::to_string(input.fps) + " fps";
+    }
+
+    const std::string codecLabel = formatCodecLabel(input.codec);
+    const std::string strategyLabel = formatStrategyLabel(input.captureStrategy);
+    appendDotPart(lines.codecStrategy, codecLabel);
+    appendDotPart(lines.codecStrategy, strategyLabel);
+
+    if (input.latencyUs != kUnknownUs) {
+        const auto ms =
+            static_cast<std::uint64_t>(std::llround(static_cast<double>(input.latencyUs) / 1000.0));
+        appendDotPart(lines.latency, std::to_string(ms) + " ms");
+    }
+    if (input.roundTripUs != kUnknownUs) {
+        const auto ms = static_cast<std::uint64_t>(
+            std::llround(static_cast<double>(input.roundTripUs) / 1000.0));
+        appendDotPart(lines.latency, "RTT " + std::to_string(ms) + " ms");
+    }
+    if (input.decodeUs != kUnknownUs) {
+        const auto ms =
+            static_cast<std::uint64_t>(std::llround(static_cast<double>(input.decodeUs) / 1000.0));
+        appendDotPart(lines.latency, "dec " + std::to_string(ms) + " ms");
+    }
+
+    if (input.bitsPerSecond > 0U) {
+        const double mbps = static_cast<double>(input.bitsPerSecond) / 1'000'000.0;
+        appendDotPart(lines.bitrateLossAudio, formatOneDecimal(mbps) + " Mbps");
+    }
+    if (input.hasLossSample) {
+        const double clamped = std::clamp(input.lossPercent, 0.0, 100.0);
+        appendDotPart(lines.bitrateLossAudio, formatOneDecimal(clamped) + "% loss");
+    }
+    switch (input.audio) {
+    case TelemetryAudioState::On:
+        appendDotPart(lines.bitrateLossAudio, "Sound on");
+        break;
+    case TelemetryAudioState::Off:
+        appendDotPart(lines.bitrateLossAudio, "Sound off");
+        break;
+    case TelemetryAudioState::Elsewhere:
+        appendDotPart(lines.bitrateLossAudio, "Sound elsewhere");
+        break;
+    case TelemetryAudioState::NoSound:
+        appendDotPart(lines.bitrateLossAudio, "No sound");
+        break;
+    }
+
+    return lines;
 }
 
 ScreenSectionDecision deriveScreenSection(PcLinkStatus link, const ScreenGrantInput& grant,

@@ -5,14 +5,15 @@
 
 #include "core/audio/AudioEnginePolicy.h"
 #include "core/model/Protocol.h"
+#include "core/thread/TrackedMutex.h"
 #include "source/audio/OpusAudioCodec.h"
+#include "source/system/ThreadPriority.h"
 
 #include <QLoggingCategory>
 
 #include <algorithm>
 #include <array>
 #include <exception>
-#include <set>
 #include <utility>
 
 namespace dish::source::audio {
@@ -21,26 +22,20 @@ namespace {
 
 Q_LOGGING_CATEGORY(lcDishAudio, "dish.audio")
 
-// One decoded 20 ms stereo window, interleaved. Both lanes are stereo on the
-// wire.
 static_assert(proto::kAudioHapticChannels == proto::kAudioSpeakerChannels,
               "both lanes decode to one window shape");
 constexpr std::size_t kWindowSamples = static_cast<std::size_t>(proto::kAudioFrameSamples) *
                                        static_cast<std::size_t>(proto::kAudioSpeakerChannels);
 
-// Where a lane's stereo pair sits in the endpoint's channel order: speaker
-// first, then haptics, which is the DualSense's own layout.
 constexpr int laneOffset(PlayoutLane lane) {
     return lane == PlayoutLane::Speaker ? 0 : proto::kAudioSpeakerChannels;
 }
 
-// One window's byte size at the device's channel count, for the cushion math.
 constexpr std::size_t frameBytesFor(int channels) {
     return static_cast<std::size_t>(proto::kAudioFrameSamples) *
            static_cast<std::size_t>(channels) * sizeof(std::int16_t);
 }
 
-// The ledger's lane for a voice's: the microphone is never a voice.
 constexpr dish::audio::AudioLane ledgerLaneOf(PlayoutLane lane) {
     switch (lane) {
     case PlayoutLane::Speaker:
@@ -56,9 +51,8 @@ constexpr dish::audio::AudioLane ledgerLaneOf(PlayoutLane lane) {
 SpeakerPlayoutEngine::SpeakerPlayoutEngine(AudioDeviceGateway* gateway,
                                            DecoderFactory decoderFactory, PlayoutDispatch dispatch)
     : gateway_(gateway), decoderFactory_(std::move(decoderFactory)), dispatch_(dispatch) {
+    voices_.reserve(16);
     if (!decoderFactory_) {
-        // One decoder shape serves both lanes: the haptic stream is the
-        // speaker's format on the wire.
         decoderFactory_ = [] {
             return std::unique_ptr<dish::audio::IAudioDecoder>(
                 dish::audio::OpusStreamDecoder::create(dish::audio::Stream::Speaker));
@@ -76,69 +70,107 @@ SpeakerPlayoutEngine::~SpeakerPlayoutEngine() {
     try {
         closeEverything();
     } catch (const std::exception& e) {
-        // Same rule as the capture engine: nowhere to report a teardown
-        // failure, and the handles die with the process anyway; logged so a
-        // repeating one is visible.
         qCWarning(lcDishAudio) << "speaker playout teardown failed:" << e.what();
     } catch (...) { qCWarning(lcDishAudio) << "speaker playout teardown failed"; }
 }
 
-// A changed channel count is a changed device (the endpoint was re-enumerated), so the stream
-// reopens at the new width rather than writing the old one's lanes. Narrowing closes departed
-// voices OUTSIDE mtx_ before opening new ones OUTSIDE mtx_, so blocking WASAPI device open/close
-// never stalls voice lookup or other voices' playout.
+void SpeakerPlayoutEngine::dispatchControl(ControlOp& op) {
+    if (dispatch_ == PlayoutDispatch::Inline) {
+        applyControl(op);
+        return;
+    }
+    while (!controlQueue_.push([&](ControlOp*& slot) { slot = &op; })) {
+        wake_.notify();
+        std::this_thread::yield();
+    }
+    wake_.notify();
+    op.ackWake.sleepUnless([&op] { return op.done.load(std::memory_order_acquire); });
+}
+
+void SpeakerPlayoutEngine::applyControl(ControlOp& op) {
+    if (op.kind == ControlKind::AddVoice) {
+        if (op.addVoice != nullptr) {
+            voices_.emplace_back(op.addVoice);
+            op.addVoice = nullptr;
+        }
+    } else if (op.kind == ControlKind::RemoveVoice) {
+        for (auto it = voices_.begin(); it != voices_.end(); ++it) {
+            if ((*it)->handle == op.removeHandle) {
+                op.removedVoice = std::move(*it);
+                voices_.erase(it);
+                break;
+            }
+        }
+    }
+    op.done.store(true, std::memory_order_release);
+    op.ackWake.notify();
+}
+
+void SpeakerPlayoutEngine::drainControlOnWorker() {
+    ControlOp* op = nullptr;
+    while (controlQueue_.pop(op)) {
+        if (op != nullptr) { applyControl(*op); }
+    }
+}
+
 dish::audio::RefusedSlots
 SpeakerPlayoutEngine::reconcile(const std::vector<SpeakerVoiceTarget>& targets) {
     dish::audio::RefusedSlots moved;
     if (gateway_ == nullptr) { return moved; }
 
-    std::vector<std::shared_ptr<Voice>> toClose;
-    std::vector<SpeakerVoiceTarget> toOpen;
-    {
-        std::lock_guard<thread::TrackedMutex> lock(mtx_);
-        for (auto it = voices_.begin(); it != voices_.end();) {
-            const SpeakerVoiceTarget* wanted = nullptr;
-            for (const auto& t : targets) {
-                if (t.connectionId == it->first.connectionId &&
-                    t.controllerIndex == it->first.controllerIndex && t.lane == it->first.lane) {
-                    wanted = &t;
-                    break;
-                }
-            }
-            if (wanted == nullptr || wanted->playbackDeviceName != it->second->deviceName ||
-                wanted->slotId != it->second->slotId ||
-                wanted->deviceChannels != it->second->channels) {
-                toClose.push_back(std::move(it->second));
-                it = voices_.erase(it);
-            } else {
-                ++it;
+    // 1. Narrowing first: detach departed or reconfigured voices from worker_
+    //    and close their audio handles on the main thread before opening new ones.
+    std::vector<int> handlesToClose;
+    for (auto it = activeRecords_.begin(); it != activeRecords_.end();) {
+        const SpeakerVoiceTarget* wanted = nullptr;
+        for (const auto& t : targets) {
+            if (t.connectionId == it->connectionId && t.controllerIndex == it->controllerIndex &&
+                t.lane == it->lane) {
+                wanted = &t;
+                break;
             }
         }
-        std::set<VoiceKey, VoiceKeyLess> planned;
-        for (const auto& t : targets) {
-            if (t.connectionId.empty() || t.playbackDeviceName.empty()) { continue; }
-            if (t.deviceChannels < laneOffset(t.lane) + proto::kAudioSpeakerChannels) { continue; }
-            const VoiceKey key{t.connectionId, t.controllerIndex, t.lane};
-            if (voices_.find(key) != voices_.end() || planned.find(key) != planned.end()) {
-                continue;
-            }
-            planned.insert(key);
-            toOpen.push_back(t);
+        if (wanted == nullptr || wanted->playbackDeviceName != it->deviceName ||
+            wanted->slotId != it->slotId || wanted->deviceChannels != it->channels) {
+            handlesToClose.push_back(it->handle);
+            it = activeRecords_.erase(it);
+        } else {
+            ++it;
         }
     }
 
-    // Narrowing before widening: close departed endpoints before opening replacements so a voice
-    // that moved endpoints is never open on two devices at once.
-    for (const auto& voice : toClose) { closeVoice(*voice); }
+    for (const int handle : handlesToClose) {
+        ControlOp removeOp;
+        removeOp.kind = ControlKind::RemoveVoice;
+        removeOp.removeHandle = handle;
+        dispatchControl(removeOp);
+        if (handle != kNoAudioDevice) { gateway_->closePlayback(handle); }
+        // removeOp.removedVoice destroys here on the main thread.
+    }
 
-    std::vector<std::pair<VoiceKey, std::shared_ptr<Voice>>> opened;
-    opened.reserve(toOpen.size());
-    for (const auto& t : toOpen) {
+    // 2. Widening: open missing targets on the main thread and hand ready Voice
+    //    objects to worker_.
+    const auto hasActive = [&](const std::string& connId, int ctrlIdx, PlayoutLane lane) {
+        for (const auto& rec : activeRecords_) {
+            if (rec.connectionId == connId && rec.controllerIndex == ctrlIdx && rec.lane == lane) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    for (const auto& t : targets) {
+        if (t.connectionId.empty() || t.playbackDeviceName.empty()) { continue; }
+        if (t.deviceChannels < laneOffset(t.lane) + proto::kAudioSpeakerChannels) { continue; }
+        if (hasActive(t.connectionId, t.controllerIndex, t.lane)) { continue; }
+
         const dish::audio::AudioLane lane = ledgerLaneOf(t.lane);
         const dish::audio::AudioEndpoint endpoint{t.playbackDeviceName, t.deviceChannels};
         if (refusals_.stands(t.slotId, lane, endpoint)) { continue; }
 
-        auto voice = std::make_shared<Voice>();
+        auto voice = std::make_unique<Voice>();
+        voice->connectionId = t.connectionId;
+        voice->controllerIndex = t.controllerIndex;
         voice->slotId = t.slotId;
         voice->deviceName = t.playbackDeviceName;
         voice->lane = t.lane;
@@ -150,62 +182,69 @@ SpeakerPlayoutEngine::reconcile(const std::vector<SpeakerVoiceTarget>& targets) 
             voice->spread.assign(deviceWindow, 0);
         }
         voice->decoder = decoderFactory_();
-        if (voice->decoder == nullptr) { continue; } // no codec, no voice
+        if (voice->decoder == nullptr) { continue; }
         voice->handle = gateway_->openPlayback(t.playbackDeviceName, t.deviceChannels);
         if (voice->handle == kNoAudioDevice) {
             if (refusals_.record(t.slotId, lane, endpoint)) { moved.insert(t.slotId); }
             continue;
         }
-        // An open at another endpoint spends the refusal the old one earned.
         if (refusals_.lift(t.slotId, lane)) { moved.insert(t.slotId); }
-        opened.emplace_back(VoiceKey{t.connectionId, t.controllerIndex, t.lane}, std::move(voice));
+
+        ActiveRecord rec;
+        rec.connectionId = voice->connectionId;
+        rec.controllerIndex = voice->controllerIndex;
+        rec.slotId = voice->slotId;
+        rec.deviceName = voice->deviceName;
+        rec.lane = voice->lane;
+        rec.channels = voice->channels;
+        rec.handle = voice->handle;
+        activeRecords_.push_back(std::move(rec));
+
+        ControlOp addOp;
+        addOp.kind = ControlKind::AddVoice;
+        addOp.addVoice = voice.release();
+        dispatchControl(addOp);
     }
 
-    std::vector<std::shared_ptr<Voice>> duplicateClose;
-    if (!opened.empty()) {
-        std::lock_guard<thread::TrackedMutex> lock(mtx_);
-        for (auto& [key, voice] : opened) {
-            if (!voices_.emplace(key, voice).second) { duplicateClose.push_back(std::move(voice)); }
-        }
-    }
-    for (const auto& voice : duplicateClose) { closeVoice(*voice); }
     return moved;
 }
 
-// The platform dropped a device: every voice on it closes, so the next reconcile reopens on the
-// fresh handle rather than keeping the dead one a same-named replug would hide.
 dish::audio::RefusedSlots
 SpeakerPlayoutEngine::closeOnDevicesAbsent(const std::vector<std::string>& presentDevices) {
-    std::vector<std::shared_ptr<Voice>> toClose;
-    {
-        std::lock_guard<thread::TrackedMutex> lock(mtx_);
-        for (auto it = voices_.begin(); it != voices_.end();) {
-            const bool present = std::find(presentDevices.begin(), presentDevices.end(),
-                                           it->second->deviceName) != presentDevices.end();
-            if (present) {
-                ++it;
-                continue;
-            }
-            toClose.push_back(std::move(it->second));
-            it = voices_.erase(it);
+    std::vector<int> handlesToClose;
+    for (auto it = activeRecords_.begin(); it != activeRecords_.end();) {
+        const bool present = std::find(presentDevices.begin(), presentDevices.end(),
+                                       it->deviceName) != presentDevices.end();
+        if (present) {
+            ++it;
+            continue;
         }
+        handlesToClose.push_back(it->handle);
+        it = activeRecords_.erase(it);
     }
-    for (const auto& voice : toClose) { closeVoice(*voice); }
+    for (const int handle : handlesToClose) {
+        ControlOp removeOp;
+        removeOp.kind = ControlKind::RemoveVoice;
+        removeOp.removeHandle = handle;
+        dispatchControl(removeOp);
+        if (handle != kNoAudioDevice) { gateway_->closePlayback(handle); }
+    }
     return refusals_.pruneAbsent(presentDevices);
 }
 
 void SpeakerPlayoutEngine::closeEverything() {
-    std::map<VoiceKey, std::shared_ptr<Voice>, VoiceKeyLess> taken;
-    {
-        std::lock_guard<thread::TrackedMutex> lock(mtx_);
-        taken.swap(voices_);
+    if (gateway_ != nullptr) {
+        for (const auto& voice : voices_) {
+            if (voice && voice->handle != kNoAudioDevice) {
+                gateway_->closePlayback(voice->handle);
+                voice->handle = kNoAudioDevice;
+            }
+        }
     }
-    for (auto& [key, voice] : taken) { closeVoice(*voice); }
+    voices_.clear();
+    activeRecords_.clear();
 }
 
-// The receive thread's half: copy the frame onto the playout thread and return. The queue is
-// bounded and the oldest frame goes first, so a stalled decode costs the freshest audio its
-// oldest frames, never the receive thread its time.
 void SpeakerPlayoutEngine::deliver(const std::string& connectionId, int controllerIndex,
                                    PlayoutLane lane, std::uint16_t seq, const std::uint8_t* opus,
                                    std::size_t opusLen) {
@@ -230,41 +269,44 @@ void SpeakerPlayoutEngine::deliver(const std::string& connectionId, int controll
     if (queued) { wake_.notify(); }
 }
 
-// The playout thread: one frame at a time, in the order the wire delivered them; it finishes
-// what it was handed before it stops, so a frame delivered is a frame played or dropped on its
-// merits, never lost to a teardown.
 void SpeakerPlayoutEngine::workerLoop() {
     const thread::ScopedThreadRole role(thread::ThreadRole::Playout);
+    const source::ScopedThreadPriority priority(thread::ThreadRole::Playout);
     for (;;) {
-        wake_.sleepUnless(
-            [this] { return stopping_.load(std::memory_order_seq_cst) || !pending_.empty(); });
+        wake_.sleepUnless([this] {
+            return stopping_.load(std::memory_order_seq_cst) || !pending_.empty() ||
+                   !controlQueue_.empty();
+        });
+        drainControlOnWorker();
         PendingFrame frame;
         while (pending_.pop(frame)) {
+            drainControlOnWorker();
             decodeAndQueue(std::string_view(frame.connectionId.data(), frame.connectionIdLength),
                            frame.controllerIndex, frame.lane, frame.seq, frame.opus.data(),
                            frame.opusLength);
         }
-        if (stopping_.load(std::memory_order_seq_cst) && pending_.empty()) { return; }
+        drainControlOnWorker();
+        if (stopping_.load(std::memory_order_seq_cst) && pending_.empty() &&
+            controlQueue_.empty()) {
+            return;
+        }
     }
 }
 
-// A late frame is ordinarily reordering, dropped; a run of them is a stream that restarted under
-// this voice, and the frame that proves it primes a fresh window.
 void SpeakerPlayoutEngine::decodeAndQueue(std::string_view connectionId, int controllerIndex,
                                           PlayoutLane lane, std::uint16_t seq,
                                           const std::uint8_t* opus, std::size_t opusLen) {
     using Accept = dish::audio::AudioJitterWindow::Accept;
-    std::shared_ptr<Voice> voicePtr;
-    {
-        std::lock_guard<thread::TrackedMutex> lock(mtx_);
-        const auto it = voices_.find(VoiceKeyView{connectionId, controllerIndex, lane});
-        if (it == voices_.end()) { return; }
-        voicePtr = it->second;
+    Voice* matched = nullptr;
+    for (const auto& candidate : voices_) {
+        if (candidate != nullptr && candidate->controllerIndex == controllerIndex &&
+            candidate->lane == lane && candidate->connectionId == connectionId) {
+            matched = candidate.get();
+            break;
+        }
     }
-
-    Voice& voice = *voicePtr;
-    std::lock_guard<thread::TrackedMutex> voiceLock(voice.voiceMtx);
-    if (voice.closed || voice.handle == kNoAudioDevice) { return; }
+    if (matched == nullptr || matched->handle == kNoAudioDevice) { return; }
+    Voice& voice = *matched;
 
     const std::size_t frameBytes = frameBytesFor(voice.channels);
 
@@ -292,25 +334,16 @@ void SpeakerPlayoutEngine::decodeAndQueue(std::string_view connectionId, int con
             frames = voice.decoder->decode(event.data, event.len, pcm.data(),
                                            static_cast<std::size_t>(proto::kAudioFrameSamples));
         } else {
-            // The gap path takes FEC unconditionally: whether the carrier
-            // packet really holds a redundant copy is an encoder decision this
-            // end cannot see, and the decoder degrades to plain concealment on
-            // its own — a null carrier included.
             frames = voice.decoder->decodeFec(event.fecCarrier, event.fecCarrierLen, pcm.data(),
                                               static_cast<std::size_t>(proto::kAudioFrameSamples));
         }
         if (frames == 0) { continue; }
 
-        // Queued audio is latency: a window the device has no room for is
-        // dropped, decoded (the window's clock moved) but not queued.
         if (dish::audio::playoutQueueFull(gateway_->queuedPlaybackBytes(voice.handle),
                                           frameBytes)) {
             continue;
         }
 
-        // A queue that drained mid-stream (a suppressed-silence stretch) gets
-        // its cushion back as silence ahead of the resumed audio using the
-        // pre-allocated zero buffer.
         const int refill = dish::audio::playoutRefillFrames(
             voice.started, gateway_->queuedPlaybackBytes(voice.handle));
         if (refill > 0) {
@@ -319,8 +352,6 @@ void SpeakerPlayoutEngine::decodeAndQueue(std::string_view connectionId, int con
             }
         }
 
-        // The wire's stereo into the lane's pair of the device's channels;
-        // a stereo device takes the window as it is.
         const std::int16_t* out = pcm.data();
         std::size_t outCount = frames * static_cast<std::size_t>(proto::kAudioSpeakerChannels);
         if (voice.channels != proto::kAudioSpeakerChannels) {
@@ -350,9 +381,8 @@ void SpeakerPlayoutEngine::decodeAndQueue(std::string_view connectionId, int con
 }
 
 bool SpeakerPlayoutEngine::playingFor(const std::string& slotId, PlayoutLane lane) const {
-    std::lock_guard<thread::TrackedMutex> lock(mtx_);
-    for (const auto& [key, voice] : voices_) {
-        if (voice->slotId == slotId && voice->lane == lane) { return true; }
+    for (const auto& rec : activeRecords_) {
+        if (rec.slotId == slotId && rec.lane == lane) { return true; }
     }
     return false;
 }
@@ -361,13 +391,6 @@ bool SpeakerPlayoutEngine::playbackRefused(const std::string& slotId, PlayoutLan
                                            const std::string& deviceName, int channels) const {
     const dish::audio::AudioEndpoint endpoint{deviceName, channels};
     return refusals_.stands(slotId, ledgerLaneOf(lane), endpoint);
-}
-
-void SpeakerPlayoutEngine::closeVoice(Voice& voice) {
-    std::lock_guard<thread::TrackedMutex> voiceLock(voice.voiceMtx);
-    voice.closed = true;
-    const int handle = std::exchange(voice.handle, kNoAudioDevice);
-    if (handle != kNoAudioDevice) { gateway_->closePlayback(handle); }
 }
 
 } // namespace dish::source::audio

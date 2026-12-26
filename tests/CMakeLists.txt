@@ -307,6 +307,7 @@ set(DISH_TEST_SOURCES
     test_screen_desktop_ui.cpp
     test_screen_control_plane.cpp
     test_screen_windows_media.cpp
+    test_critical_flows.cpp
     test_performance_invariants.cpp
     test_architecture_purity.cpp)
 
@@ -407,6 +408,68 @@ if(DISH_LOCK_STATS)
             $<TARGET_FILE_DIR:Qt6::Core>
             $<TARGET_FILE_DIR:Qt6::Network>
             $<TARGET_FILE_DIR:Qt6::Gui>)
+endif()
+
+# Zero-allocation hot-path ratchet: standalone executable so the global
+# operator new/delete counter stays completely isolated from DishTests.
+add_executable(DishAllocLawTests CrtAssertToStderr.cpp test_allocation_laws.cpp)
+target_link_libraries(DishAllocLawTests
+    PRIVATE
+        dish_core
+        Catch2::Catch2WithMain
+        dish_warnings
+        dish_strict)
+if(WIN32)
+    catch_discover_tests(DishAllocLawTests
+        TEST_PREFIX "alloclaws/"
+        DL_PATHS
+            $<TARGET_FILE_DIR:Qt6::Core>
+            $<TARGET_FILE_DIR:Qt6::Network>
+            $<TARGET_FILE_DIR:Qt6::Gui>)
+else()
+    catch_discover_tests(DishAllocLawTests TEST_PREFIX "alloclaws/")
+endif()
+
+# Headless QtQuickTest runtime flow suite (AppShell navigation, shell-owned
+# pairing continuity, PcCard click isolation, and D-96 Play window flows).
+find_package(Qt6 6.12 QUIET OPTIONAL_COMPONENTS QuickTest)
+if(Qt6QuickTest_FOUND)
+    add_executable(DishQmlFlowTests
+        CrtAssertToStderr.cpp
+        qml/tst_qml_flows.cpp
+        ${CMAKE_SOURCE_DIR}/src/qml/chrome/ThemeBridge.h
+        ${CMAKE_SOURCE_DIR}/src/qml/chrome/ThemeBridge.cpp
+        ${CMAKE_SOURCE_DIR}/src/qml/chrome/TokensBridge.h
+        ${CMAKE_SOURCE_DIR}/src/qml/chrome/TokensBridge.cpp)
+    target_include_directories(DishQmlFlowTests PRIVATE
+        ${CMAKE_SOURCE_DIR}/src
+        ${CMAKE_SOURCE_DIR}/src/qml
+        ${CMAKE_SOURCE_DIR}/src/qml/chrome)
+    target_compile_definitions(DishQmlFlowTests PRIVATE
+        QUICK_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/qml"
+        DISH_QML_SRC_DIR="${CMAKE_SOURCE_DIR}/src/qml"
+        DISH_QML_IMPORT_DIR="${CMAKE_BINARY_DIR}/qml")
+    target_link_libraries(DishQmlFlowTests
+        PRIVATE
+            dish_core
+            dish_kit_face
+            dish_kit_faceplugin
+            Qt6::Quick
+            Qt6::Qml
+            Qt6::QuickControls2
+            Qt6::QuickTest
+            Qt6::Svg
+            dish_warnings
+            dish_strict)
+    add_test(NAME DishQmlFlowTests
+        COMMAND DishQmlFlowTests -input "${CMAKE_CURRENT_SOURCE_DIR}/qml")
+    set_tests_properties(DishQmlFlowTests PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=FluentWinUI3")
+    if(WIN32)
+        set_tests_properties(DishQmlFlowTests PROPERTIES
+            ENVIRONMENT_MODIFICATION
+                "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Network>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Gui>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Quick>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::QuickTest>")
+    endif()
 endif()
 
 # When DISH_TEST_SHARDS > 0 (used by CI on Windows), register DishTests as N

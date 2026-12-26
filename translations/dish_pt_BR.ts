@@ -799,6 +799,14 @@
         <source>Forget %1?</source>
         <translation>Esquecer %1?</translation>
     </message>
+    <message>
+        <source>Pairing… · %1</source>
+        <translation>Pareando… · %1</translation>
+    </message>
+    <message>
+        <source>Show pairing</source>
+        <translation>Mostrar pareamento</translation>
+    </message>
 </context>
 <context>
     <name>ContentDialog</name>
@@ -4557,14 +4565,6 @@
         <translation>Sem aprovação — o código expirou.</translation>
     </message>
     <message>
-        <source>New code</source>
-        <translation>Novo código</translation>
-    </message>
-    <message>
-        <source>~2 min</source>
-        <translation>~2 min</translation>
-    </message>
-    <message>
         <source>%1 is running a different Satellite version. Update both, then pair again.</source>
         <translation>%1 está executando uma versão diferente do Satellite. Atualize os dois e pareie de novo.</translation>
     </message>
@@ -4595,6 +4595,26 @@
     <message>
         <source>This satellite&apos;s security identity changed. If it was reinstalled, forget it here and pair again.</source>
         <translation>A identidade de segurança deste satélite mudou. Se ele foi reinstalado, esqueça-o aqui e pareie de novo.</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Tentar de novo</translation>
+    </message>
+    <message>
+        <source>Device name: %1</source>
+        <translation>Nome do dispositivo: %1</translation>
+    </message>
+    <message>
+        <source>Rename this PC</source>
+        <translation>Renomear este PC</translation>
+    </message>
+    <message>
+        <source>This PC’s name</source>
+        <translation>Nome deste PC</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Salvar</translation>
     </message>
 </context>
 <context>
@@ -5141,6 +5161,30 @@
         <source>The picture stops on every device when it has closed.</source>
         <translation>A imagem para em todos os dispositivos quando ele fechar.</translation>
     </message>
+    <message>
+        <source>Show pairing</source>
+        <translation>Mostrar pareamento</translation>
+    </message>
+    <message>
+        <source>Pairing in progress · Code %1 · %2</source>
+        <translation>Pareamento em andamento · Código %1 · %2</translation>
+    </message>
+    <message>
+        <source>%1 is still running.</source>
+        <translation>%1 ainda está em execução.</translation>
+    </message>
+    <message>
+        <source>Force close</source>
+        <translation>Forçar fechamento</translation>
+    </message>
+    <message>
+        <source>Force close %1?</source>
+        <translation>Forçar o fechamento de %1?</translation>
+    </message>
+    <message>
+        <source>Unsaved progress in %1 will be lost.</source>
+        <translation>O progresso não salvo em %1 será perdido.</translation>
+    </message>
 </context>
 <context>
     <name>PlayCard</name>
@@ -5194,7 +5238,66 @@
     </message>
 </context>
 <context>
-    <name>PlayPill</name>
+    <name>PlayCommandOverlay</name>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>Mute</source>
+        <translation>Mudo</translation>
+    </message>
+    <message>
+        <source>Unmute</source>
+        <translation>Ativar som</translation>
+    </message>
+    <message>
+        <source>Sound with the screen</source>
+        <translation>Som com a tela</translation>
+    </message>
+    <message>
+        <source>Sound here</source>
+        <translation>Som aqui</translation>
+    </message>
+    <message>
+        <source>Sound not supported</source>
+        <translation>Som não suportado</translation>
+    </message>
+    <message>
+        <source>Resume</source>
+        <translation>Retomar</translation>
+    </message>
+    <message>
+        <source>Leave stream</source>
+        <translation>Sair da transmissão</translation>
+    </message>
+    <message>
+        <source>Close app</source>
+        <translation>Fechar app</translation>
+    </message>
+    <message>
+        <source>Force close</source>
+        <translation>Forçar fechamento</translation>
+    </message>
+    <message>
+        <source>Telemetry</source>
+        <translation>Telemetria</translation>
+    </message>
+    <message>
+        <source>Exit full screen</source>
+        <translation>Sair da tela cheia</translation>
+    </message>
+    <message>
+        <source>Full screen</source>
+        <translation>Tela cheia</translation>
+    </message>
+</context>
+<context>
+    <name>PlayStatusBanner</name>
+    <message>
+        <source>App</source>
+        <translation>App</translation>
+    </message>
     <message>
         <source>Starting…</source>
         <translation>Iniciando…</translation>
@@ -5212,8 +5315,8 @@
         <translation>Fechando…</translation>
     </message>
     <message>
-        <source>Still running</source>
-        <translation>Ainda em execução</translation>
+        <source>%1 is still running.</source>
+        <translation>%1 ainda está em execução.</translation>
     </message>
     <message>
         <source>Couldn&apos;t play the sound</source>
@@ -5224,40 +5327,12 @@
         <translation>Som desligado</translation>
     </message>
     <message>
-        <source>%1 · %2</source>
-        <translation>%1 · %2</translation>
+        <source>Force close</source>
+        <translation>Forçar fechamento</translation>
     </message>
     <message>
-        <source>Sound with the screen</source>
-        <translation>Som com a tela</translation>
-    </message>
-    <message>
-        <source>Sound here</source>
-        <translation>Som aqui</translation>
-    </message>
-    <message>
-        <source>Sound not supported</source>
-        <translation>Som não suportado</translation>
-    </message>
-    <message>
-        <source>Picture</source>
-        <translation>Imagem</translation>
-    </message>
-    <message>
-        <source>Exit full screen</source>
-        <translation>Sair da tela cheia</translation>
-    </message>
-    <message>
-        <source>Full screen</source>
-        <translation>Tela cheia</translation>
-    </message>
-    <message>
-        <source>Close app</source>
-        <translation>Fechar app</translation>
-    </message>
-    <message>
-        <source>Stop</source>
-        <translation>Parar</translation>
+        <source>Dismiss</source>
+        <translation>Dispensar</translation>
     </message>
 </context>
 <context>
@@ -5436,6 +5511,18 @@
     <message>
         <source>Cancel</source>
         <translation>Cancelar</translation>
+    </message>
+    <message>
+        <source>Force close</source>
+        <translation>Forçar fechamento</translation>
+    </message>
+    <message>
+        <source>Force close %1?</source>
+        <translation>Forçar o fechamento de %1?</translation>
+    </message>
+    <message>
+        <source>Unsaved progress in %1 will be lost.</source>
+        <translation>O progresso não salvo em %1 será perdido.</translation>
     </message>
 </context>
 <context>
