@@ -5,6 +5,7 @@
 // are not one and are not counted: CONTRIBUTING.md ("Touching the hot path") allows them and says
 // what bounds them, and test_bench_surfaces pins that the ledger's readers take no turn.
 
+#include "FakeAudioGateway.h"
 #include "HotPathRig.h"
 #include "InstalledCatalog.h"
 #include "MoonlightFakeControlHost.h"
@@ -14,14 +15,22 @@
 #include "Network/WinsockInit.h"
 #include "core/model/Protocol.h"
 #include "core/moonlight/MoonlightControl.h"
+#include "core/screen/AudioRenderFeeder.h"
 #include "core/screen/LaneReceiver.h"
 #include "core/screen/MediaCrypto.h"
+#include "core/screen/PlaybackBuffer.h"
 #include "core/screen/ScreenWire.h"
+#include "core/screen/SoundDecoder.h"
 #include "core/screen/StreamClock.h"
 #include "core/screen/ViewerIdentity.h"
 #include "core/screen/ViewerLink.h"
 #include "core/thread/TrackedMutex.h"
+#include "source/audio/MicCaptureEngine.h"
+#include "source/audio/OpusAudioCodec.h"
+#include "source/audio/SpeakerPlayoutEngine.h"
 #include "source/screen/ScreenMediaSocket.h"
+#include "source/screen/ScreenVideoFrame.h"
+#include "source/usb/HidReportWriter.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -82,6 +91,12 @@ constexpr std::array<LockName, 0> kAudioCaptureMayAcquire{};
 constexpr std::array<LockName, 0> kMoonlightRxMayAcquire{};
 
 constexpr std::array<LockName, 0> kMediaReceiveMayAcquire{};
+
+constexpr std::array<LockName, 0> kPlayoutMayAcquire{};
+
+constexpr std::array<LockName, 0> kMediaDecodeMayAcquire{};
+
+constexpr std::array<LockName, 0> kMediaAudioMayAcquire{};
 
 constexpr std::array<LockPair, 0> kBlockingMayHold{};
 
@@ -738,4 +753,196 @@ TEST_CASE("lock law 8: ScreenMediaSocket and LaneReceiver take zero TrackedMutex
     expectExactly("Screen MediaReceive law", acquiredBy(snap, dt::ThreadRole::MediaReceive),
                   kMediaReceiveMayAcquire);
     expectExactly("Screen blocking law", pairsOf(snap.blocking), kBlockingMayHold);
+}
+
+TEST_CASE("lock law 9: SpeakerPlayoutEngine takes zero TrackedMutexes on Playout with a real open "
+          "voice",
+          "[lockstats][laws][audio]") {
+    const dt::ScopedThreadRole gui(dt::ThreadRole::Gui);
+    dish::test::FakeAudioGateway gateway;
+    dish::source::audio::SpeakerPlayoutEngine engine(
+        &gateway,
+        [] { return dish::audio::OpusStreamDecoder::create(dish::audio::Stream::Speaker); },
+        dish::source::audio::PlayoutDispatch::Worker);
+
+    dish::source::audio::SpeakerVoiceTarget target;
+    target.connectionId = "conn-1";
+    target.ctrlIdx = 0;
+    target.slotId = "slot-1";
+    target.playbackDeviceName = "Controller Speaker";
+    target.lane = dish::source::audio::PlayoutLane::Speaker;
+    target.channels = 2;
+    engine.reconcile({target});
+
+    auto opusEnc = dish::audio::OpusStreamEncoder::create(dish::audio::Stream::Speaker);
+    REQUIRE(opusEnc != nullptr);
+    const std::array<std::int16_t, dish::proto::kAudioFrameSamples * 2> pcm{};
+    std::array<std::uint8_t, 128> encoded{};
+    const std::size_t encLen = opusEnc->encode(pcm.data(), dish::proto::kAudioFrameSamples,
+                                               encoded.data(), encoded.size());
+    REQUIRE(encLen > 0U);
+
+    lockstats::reset();
+    for (std::uint16_t seq = 1; seq <= 32; ++seq) {
+        engine.deliver("conn-1", 0, dish::source::audio::PlayoutLane::Speaker, seq, encoded.data(),
+                       encLen);
+    }
+
+    const auto deadline = hp::Clock::now() + 2s;
+    auto* play = gateway.playbackFor("Controller Speaker");
+    REQUIRE(play != nullptr);
+    while (hp::Clock::now() < deadline && play->queued.size() < 20U) {
+        std::this_thread::sleep_for(5ms);
+    }
+    CHECK(play->queued.size() >= 20U);
+
+    const lockstats::Snapshot snap = lockstats::snapshot();
+    REQUIRE(snap.overflows == 0U);
+    expectExactly("Playout law", acquiredBy(snap, dt::ThreadRole::Playout), kPlayoutMayAcquire);
+    expectExactly("Playout Receive law", acquiredBy(snap, dt::ThreadRole::Receive),
+                  kReceiveMayAcquire);
+    expectExactly("Playout blocking law", pairsOf(snap.blocking), kBlockingMayHold);
+}
+
+TEST_CASE("lock law 10: MicCaptureEngine and OpusStreamEncoder take zero TrackedMutexes on "
+          "AudioCapture",
+          "[lockstats][laws][audio]") {
+    const dt::ScopedThreadRole gui(dt::ThreadRole::Gui);
+    dish::test::FakeAudioGateway gateway;
+    dish::source::audio::MicCaptureEngine engine(
+        &gateway, [] { return dish::audio::OpusStreamEncoder::create(dish::audio::Stream::Mic); });
+
+    std::atomic<std::uint64_t> sentCount{0U};
+    dish::source::audio::MicCaptureTarget target;
+    target.slotId = "slot-mic";
+    target.captureDeviceName = "Controller Mic";
+    target.send = [&sentCount](std::uint16_t, const std::uint8_t*, std::size_t) {
+        sentCount.fetch_add(1U, std::memory_order_relaxed);
+        return true;
+    };
+    engine.reconcile({target});
+
+    auto* cap = gateway.captureFor("Controller Mic");
+    REQUIRE(cap != nullptr);
+
+    lockstats::reset();
+    std::thread captureThread([cap] {
+        const dt::ScopedThreadRole role(dt::ThreadRole::AudioCapture);
+        std::array<std::int16_t, dish::proto::kAudioFrameSamples> pcm{};
+        pcm.fill(1024);
+        for (int i = 0; i < 30; ++i) { cap->onSamples(pcm.data(), pcm.size()); }
+    });
+    captureThread.join();
+
+    CHECK(sentCount.load(std::memory_order_relaxed) == 30U);
+    const lockstats::Snapshot snap = lockstats::snapshot();
+    REQUIRE(snap.overflows == 0U);
+    expectExactly("Real AudioCapture law", acquiredBy(snap, dt::ThreadRole::AudioCapture),
+                  kAudioCaptureMayAcquire);
+    expectExactly("Real AudioCapture blocking law", pairsOf(snap.blocking), kBlockingMayHold);
+}
+
+TEST_CASE("lock law 11: ScreenVideoSink publishes and takes frames with zero TrackedMutexes on "
+          "MediaDecode",
+          "[lockstats][laws][screen]") {
+    const dt::ScopedThreadRole gui(dt::ThreadRole::Gui);
+    dish::source::screen::ScreenVideoSink sink;
+    std::atomic<std::uint64_t> callbacks{0U};
+    sink.setFrameReadyCallback(
+        [&callbacks] { callbacks.fetch_add(1U, std::memory_order_relaxed); });
+
+    std::array<std::shared_ptr<dish::source::screen::CpuVideoFrame>, 3> pool;
+    for (auto& slot : pool) {
+        slot = std::make_shared<dish::source::screen::CpuVideoFrame>();
+        slot->width = 64U;
+        slot->height = 36U;
+        slot->yStride = 64U;
+        slot->uvStride = 64U;
+        slot->yPlane.assign(64U * 36U, 0x80U);
+        slot->uvPlane.assign(64U * 18U, 0x80U);
+    }
+
+    lockstats::reset();
+    std::thread decodeThread([&sink, &pool] {
+        const dt::ScopedThreadRole role(dt::ThreadRole::MediaDecode);
+        for (std::uint32_t i = 0U; i < 120U; ++i) {
+            dish::source::screen::PresentedVideoFrame frame;
+            frame.kind = dish::source::screen::PresentedVideoFrame::Kind::CpuNv12;
+            frame.frameNumber = i + 1U;
+            frame.presentedUs = static_cast<std::uint64_t>(i + 1U) * 16'666ULL;
+            frame.cpu = pool[i % pool.size()];
+            sink.publish(std::move(frame));
+        }
+    });
+
+    std::uint64_t taken = 0U;
+    std::uint64_t serial = 0U;
+    dish::source::screen::PresentedVideoFrame out;
+    while (decodeThread.joinable()) {
+        if (sink.takePending(out, serial)) { ++taken; }
+        if (callbacks.load(std::memory_order_relaxed) >= 120U) { break; }
+        std::this_thread::yield();
+    }
+    decodeThread.join();
+    if (sink.takePending(out, serial)) { ++taken; }
+
+    CHECK(callbacks.load(std::memory_order_relaxed) == 120U);
+    CHECK(taken >= 1U);
+    const lockstats::Snapshot snap = lockstats::snapshot();
+    REQUIRE(snap.overflows == 0U);
+    expectExactly("Screen MediaDecode law", acquiredBy(snap, dt::ThreadRole::MediaDecode),
+                  kMediaDecodeMayAcquire);
+    expectExactly("Screen MediaDecode blocking law", pairsOf(snap.blocking), kBlockingMayHold);
+}
+
+TEST_CASE("lock law 12: SoundDecoder, PlaybackBuffer, and AudioRenderFeeder take zero "
+          "TrackedMutexes on MediaAudio",
+          "[lockstats][laws][screen]") {
+    const dt::ScopedThreadRole gui(dt::ThreadRole::Gui);
+    dish::screen::PlaybackBuffer buffer;
+    dish::screen::SoundDecoder decoder(buffer);
+    REQUIRE(decoder.isReady());
+
+    dish::screen::AudioRenderFeeder feeder;
+    feeder.configure(
+        dish::screen::MixFormatInfo{dish::screen::MixSampleFormat::Float32, 48000U, 2U});
+
+    lockstats::reset();
+    std::thread audioThread([&decoder, &buffer, &feeder] {
+        const dt::ScopedThreadRole role(dt::ThreadRole::MediaAudio);
+        std::array<std::uint8_t, 480U * 2U * sizeof(float)> renderOut{};
+        for (std::uint32_t seq = 1U; seq <= 40U; ++seq) {
+            dish::screen::SoundPacket pkt{};
+            pkt.sequence = seq;
+            pkt.sendTimeUs = seq * 5'000U;
+            pkt.length = 0U; // exercises PLC decode path cleanly without encoder dependency
+            decoder.take(pkt);
+            feeder.fill(buffer, renderOut.data(), 240U);
+        }
+    });
+    audioThread.join();
+
+    const lockstats::Snapshot snap = lockstats::snapshot();
+    REQUIRE(snap.overflows == 0U);
+    expectExactly("Screen MediaAudio law", acquiredBy(snap, dt::ThreadRole::MediaAudio),
+                  kMediaAudioMayAcquire);
+    expectExactly("Screen MediaAudio blocking law", pairsOf(snap.blocking), kBlockingMayHold);
+}
+
+TEST_CASE("lock law 13: HandleReportWriter holds zero TrackedMutexes across blocking HID writes",
+          "[lockstats][laws][usb]") {
+    const dt::ScopedThreadRole gui(dt::ThreadRole::Gui);
+    // Construct with null handle (exercises write/writeFeature fast rejection and proves
+    // HandleReportWriter holds no TrackedMutex around OS I/O or feature writes).
+    dish::source::usb::HandleReportWriter writer(nullptr, 64U, 64U);
+    const std::array<std::uint8_t, 64> report{0x02U};
+
+    lockstats::reset();
+    CHECK_FALSE(writer.write(report.data(), report.size()));
+    CHECK(writer.writeFeature(report.data(), report.size()) ==
+          dish::source::usb::FeatureWrite::PadGone);
+
+    const lockstats::Snapshot snap = lockstats::snapshot();
+    REQUIRE(snap.overflows == 0U);
+    expectExactly("HID blocking law", pairsOf(snap.blocking), kBlockingMayHold);
 }

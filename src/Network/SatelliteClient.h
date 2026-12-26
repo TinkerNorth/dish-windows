@@ -15,9 +15,11 @@
 #include "core/reducer/Reconcile.h"
 #include "core/reducer/TouchpadRouting.h"
 #include "core/thread/LatestValue.h"
+#include "core/thread/MpscQueue.h"
 #include "core/thread/Seqlock.h"
 #include "core/thread/SpscRing.h"
 #include "core/thread/TrackedMutex.h"
+#include "core/thread/WorkerWake.h"
 
 // Must precede any windows.h pull-in, which would otherwise drag in the older
 // winsock.h and clash.
@@ -521,34 +523,44 @@ class SatelliteClient {
     void onSessionClose(const std::uint8_t* body, std::size_t bodyLen);
     void onPointerRefused(const std::uint8_t* body, std::size_t bodyLen);
     void onScreenState(const std::uint8_t* body, std::size_t bodyLen);
-    void holdSendGate();
-    void releaseSendGate();
+    void startTxLoop();
+    void stopTxLoop();
+    void txLoop();
+    void sealAndSendOnTx(std::uint32_t generation, std::uint16_t msgType,
+                         const std::uint8_t* payload, std::size_t len);
     // Moves the receive thread's round trips into the window. Caller holds latencyMtx_.
     void drainLatencySamplesLocked() const;
 
+    struct TxPacket {
+        std::uint32_t generation = 0;
+        std::uint16_t msgType = 0;
+        std::uint16_t len = 0;
+        std::array<std::uint8_t, proto::kUdpMaxInnerPayloadBytes> payload{};
+    };
+    static constexpr std::size_t kTxQueueCapacity = 4096;
+    using TxQueue = thread::MpscQueue<TxPacket, kTxQueueCapacity>;
+
     std::atomic<SOCKET> sock_{INVALID_SOCKET};
     sockaddr_in dest_{};
-    // Session material: written by a re-key under materialMtx_, copied out by every sender and the
-    // receive thread through the seqlock. A sender draws its counter inside the send gate and then
-    // compares the generation it copied the key under; a re-key opens its write before it resets
-    // the counter, so a counter from the new sequence never leaves under the old key.
+    // Session material: written by a re-key under materialMtx_, copied out by the dedicated
+    // sender thread and the receive thread through the seqlock. Producers stamp the current
+    // material generation when pushing into txQueue_; the single sender thread drops any entry
+    // whose generation no longer matches, so a re-key boundary never mixes keys and counters.
     thread::TrackedMutex materialMtx_{"satellite.material"};
     thread::Seqlock materialSeq_;
     thread::AtomicWords<Material> material_;
     // 64-bit so exhaustion parks the sender silent rather than wrapping the
     // 32-bit wire field into nonce reuse.
     std::atomic<std::uint64_t> sendCounter_{1};
-    // Held by one sender from its counter draw through AEAD seal and non-blocking sendto().
-    // Ordering the counter draw with sendto() is load-bearing for two invariants:
-    //   1. Satellite's strict monotonic replay window drops out-of-order datagrams and re-key
-    //      boundaries must never interleave old-key packets behind new-key packets.
-    //   2. closeSocket() swaps sock_ to INVALID_SOCKET inside the gate before ::closesocket() so
-    //      no concurrent sender can issue sendto() against a closed/recycled Win32 SOCKET handle.
-    // Isolated by 64-byte flanking padding (avoiding alignas(64) / MSVC C4324) so contention does
-    // not false-share with sendCounter_ or softDrops_.
-    std::array<char, 64> sendGateLeadPad_{};
-    std::atomic<std::uint32_t> sendGate_{0};
-    std::array<char, 64 - sizeof(std::atomic<std::uint32_t>)> sendGateTrailPad_{};
+    // Lock-free MPSC outbound ring drained solely by txThread_ (MMCSS Games priority),
+    // eliminating any spinlock or priority inversion across AEAD + sendto() on SdlInput,
+    // UsbReader, AudioCapture, Heartbeat, and Gui threads. Allocated once for the full
+    // lifetime of SatelliteClient so concurrent sendEncrypted() can never race closeSocket().
+    std::unique_ptr<TxQueue> txQueue_ = std::make_unique<TxQueue>();
+    thread::WorkerWake txWake_;
+    std::atomic<bool> txRunning_{false};
+    std::atomic<bool> txStopping_{false};
+    std::thread txThread_;
     std::atomic<std::uint64_t> softDrops_{0};
     // Hot path: a relaxed add per datagram sent and per message dispatched, never a lock.
     diagnostics::WireCounters wireCounters_;

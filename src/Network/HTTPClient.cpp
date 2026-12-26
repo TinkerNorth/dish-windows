@@ -334,11 +334,12 @@ void HTTPClient::postScreen(const QString& ip, int port, const QString& deviceId
 
 void HTTPClient::deleteScreenApp(const QString& ip, int port, const QString& appId,
                                  const QString& deviceId, const QString& hmacProof,
-                                 const QString& acceptLanguage, ScreenStateCb cb) {
-    const QString url = QStringLiteral("https://%1:%2/api/screen/apps/%3")
-                            .arg(ip)
-                            .arg(port)
-                            .arg(QString::fromUtf8(QUrl::toPercentEncoding(appId)));
+                                 const QString& acceptLanguage, ScreenStateCb cb, bool force) {
+    QString url = QStringLiteral("https://%1:%2/api/screen/apps/%3")
+                      .arg(ip)
+                      .arg(port)
+                      .arg(QString::fromUtf8(QUrl::toPercentEncoding(appId)));
+    if (force) { url += QStringLiteral("?force=true"); }
     perform(url, "DELETE", {}, deviceId, hmacProof, acceptLanguage, {},
             [cb = std::move(cb)](const RawReply& r) {
                 models::ScreenStateDto state;

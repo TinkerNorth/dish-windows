@@ -274,6 +274,61 @@ const std::uint8_t* ControlSealer::seal(std::uint32_t seq, const std::uint8_t* p
     return buffer_.data();
 }
 
+ControlOpener::ControlOpener(const std::array<std::uint8_t, kAesKey128>& key) {
+    EVP_CIPHER_CTX* ctx = EVP_CIPHER_CTX_new();
+    if (ctx == nullptr) { return; }
+    const auto iv = controlIv(0);
+    // Cipher + IV length + key are configured ONCE; per-packet opens only swap
+    // the IV and tag, so the AES key schedule is built a single time.
+    if (EVP_DecryptInit_ex(ctx, EVP_aes_128_gcm(), nullptr, nullptr, nullptr) != 1 ||
+        EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_IVLEN, static_cast<int>(iv.size()), nullptr) !=
+            1 ||
+        EVP_DecryptInit_ex(ctx, nullptr, nullptr, key.data(), iv.data()) != 1) {
+        EVP_CIPHER_CTX_free(ctx);
+        return;
+    }
+    EVP_CIPHER_CTX_set_padding(ctx, 0);
+    ctx_ = ctx;
+    // Sized once for any ENet MTU control packet; open() never reallocates.
+    buffer_.resize(2048);
+}
+
+ControlOpener::~ControlOpener() {
+    if (ctx_ != nullptr) { EVP_CIPHER_CTX_free(static_cast<EVP_CIPHER_CTX*>(ctx_)); }
+}
+
+const std::uint8_t* ControlOpener::open(const std::uint8_t* packet, std::size_t len,
+                                        std::size_t* outLen) noexcept {
+    if (ctx_ == nullptr || outLen == nullptr || packet == nullptr || len < 24) { return nullptr; }
+    if (bits::loadLe16(packet) != 0x0001) { return nullptr; }
+    const std::uint16_t pktLen = bits::loadLe16(packet + 2);
+    if (static_cast<std::size_t>(pktLen) + 4 > len) { return nullptr; }
+    if (pktLen < 4 + kGcmTagSize) { return nullptr; }
+    const std::uint32_t seq = bits::loadLe32(packet + 4);
+    const std::uint8_t* tag = packet + 8;
+    const std::uint8_t* cipher = packet + 8 + kGcmTagSize;
+    const std::size_t cipherLen = pktLen - 4 - kGcmTagSize;
+    if (cipherLen > buffer_.size()) { return nullptr; }
+
+    auto* ctx = static_cast<EVP_CIPHER_CTX*>(ctx_);
+    const auto iv = controlIv(seq);
+    if (EVP_DecryptInit_ex(ctx, nullptr, nullptr, nullptr, iv.data()) != 1) { return nullptr; }
+
+    int outBytes = 0;
+    if (cipherLen > 0 && EVP_DecryptUpdate(ctx, buffer_.data(), &outBytes, cipher,
+                                           static_cast<int>(cipherLen)) != 1) {
+        return nullptr;
+    }
+    if (EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_TAG, static_cast<int>(kGcmTagSize),
+                            const_cast<std::uint8_t*>(tag)) != 1) {
+        return nullptr;
+    }
+    int finalBytes = 0;
+    if (EVP_DecryptFinal_ex(ctx, buffer_.data() + outBytes, &finalBytes) != 1) { return nullptr; }
+    *outLen = static_cast<std::size_t>(outBytes) + static_cast<std::size_t>(finalBytes);
+    return buffer_.data();
+}
+
 std::optional<Bytes> rsaSign(const std::string& privateKeyPem, const std::uint8_t* msg,
                              std::size_t len) {
     PkeyPtr key = loadPrivateKey(privateKeyPem);

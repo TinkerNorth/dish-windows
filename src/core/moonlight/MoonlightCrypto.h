@@ -93,6 +93,34 @@ class ControlSealer {
     std::vector<std::uint8_t> buffer_;
 };
 
+// The hot-path opener: mirrors ControlSealer by reusing one OpenSSL cipher
+// context and one plaintext buffer across every inbound packet, so MoonlightRx
+// performs zero heap allocation and never rebuilds the AES key schedule.
+// Not thread-safe: one opener per receiving thread.
+class ControlOpener {
+  public:
+    explicit ControlOpener(const std::array<std::uint8_t, kAesKey128>& key);
+    ~ControlOpener();
+
+    ControlOpener(const ControlOpener&) = delete;
+    ControlOpener& operator=(const ControlOpener&) = delete;
+    ControlOpener(ControlOpener&&) = delete;
+    ControlOpener& operator=(ControlOpener&&) = delete;
+
+    // Open a full on-the-wire ENCRYPTED packet into the internal buffer,
+    // verifying the GCM tag. Returns a pointer to the plaintext and writes its
+    // length to `outLen`, or nullptr on malformed input or tag mismatch.
+    // Valid until the next open() call.
+    const std::uint8_t* open(const std::uint8_t* packet, std::size_t len,
+                             std::size_t* outLen) noexcept;
+
+    bool ok() const noexcept { return ctx_ != nullptr; }
+
+  private:
+    void* ctx_ = nullptr; // EVP_CIPHER_CTX*, opaque to keep OpenSSL out of the header
+    std::vector<std::uint8_t> buffer_;
+};
+
 // ── RSA-2048 sign / verify (PKCS#1 v1.5, SHA-256) ────────────────────────────
 // `privateKeyPem` / `publicKeyPem` are PEM strings. Signatures are 256 bytes.
 std::optional<Bytes> rsaSign(const std::string& privateKeyPem, const std::uint8_t* msg,

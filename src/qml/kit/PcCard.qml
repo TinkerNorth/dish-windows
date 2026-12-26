@@ -44,7 +44,7 @@ Face.ControlFace {
                              card.implicitContentHeight + card.topPadding + card.bottomPadding)
 
     cornerRadius: Tokens.radiusCard
-    fillColor: leftTap.pressed ? Qt.tint(Theme.surface, Theme.pressWash)
+    fillColor: cardMouse.pressed ? Qt.tint(Theme.surface, Theme.pressWash)
              : cardHover.hovered ? Qt.tint(Theme.surface, Theme.hoverWash)
              : Theme.surface
     borderColor: cardHover.hovered ? Theme.outlineStrong : Theme.outline
@@ -82,21 +82,22 @@ Face.ControlFace {
         cursorShape: Qt.ArrowCursor
     }
 
-    Item {
+    MouseArea {
+        id: cardMouse
         anchors.fill: parent
         z: -1
-
-        TapHandler {
-            id: leftTap
-            acceptedButtons: Qt.LeftButton
-            onTapped: card.openRequested()
-        }
-
-        TapHandler {
-            acceptedButtons: Qt.RightButton
-            onTapped: function (eventPoint) {
-                card.openContextMenuAt(eventPoint.position.x, eventPoint.position.y);
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onClicked: function (mouse) {
+            if (mouse.button === Qt.RightButton) {
+                card.openContextMenuAt(mouse.x, mouse.y);
+                return;
             }
+            if (footerBar.visible) {
+                const pt = footerBar.mapFromItem(cardMouse, mouse.x, mouse.y);
+                if (pt.x >= 0 && pt.x <= footerBar.width && pt.y >= 0 && pt.y <= footerBar.height)
+                    return;
+            }
+            card.openRequested();
         }
     }
 
@@ -200,11 +201,14 @@ Face.ControlFace {
 
         // Footer bar: key action leading (D-16), hidden when no buttons apply
         RowLayout {
+            id: footerBar
             visible: card.primaryActionLabel.length > 0 || card.secondaryActionLabel.length > 0
             Layout.fillWidth: true
             spacing: Tokens.s3
 
             DishButton {
+                id: primaryBtn
+                objectName: "pcCardPrimaryButton"
                 visible: card.primaryActionLabel.length > 0
                 text: card.primaryActionLabel
                 variant: card.primaryEmphasized ? DishButton.Primary : DishButton.Outline
@@ -213,6 +217,8 @@ Face.ControlFace {
             }
 
             DishButton {
+                id: secondaryBtn
+                objectName: "pcCardSecondaryButton"
                 visible: card.secondaryActionLabel.length > 0
                 text: card.secondaryActionLabel
                 variant: DishButton.Outline

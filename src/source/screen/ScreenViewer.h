@@ -49,9 +49,12 @@ struct ViewerReading {
     std::uint64_t framesRepaired = 0U;
     std::uint64_t roundTripUs = dish::screen::kUnknownUs;
     std::uint64_t latencyUs = dish::screen::kUnknownUs;
+    std::uint64_t decodeUs = dish::screen::kUnknownUs;
     std::uint64_t bitsPerSecond = 0U;
     std::uint64_t shownPerSecond = 0U;
     std::uint64_t lastFrameUs = 0U;
+    std::string codec;
+    std::string captureStrategy;
 };
 
 class ScreenViewer {
@@ -77,7 +80,8 @@ class ScreenViewer {
               const dish::screen::StreamSalt& streamSalt, const dish::screen::ViewerTag& offeredTag,
               MediaEndpoint host, const std::string& videoCodec, bool wantPicture, bool wantSound,
               bool initialSoundOn = false,
-              ScreenAudioOutput::SystemStoppedCallback onAudioSystemStopped = {});
+              ScreenAudioOutput::SystemStoppedCallback onAudioSystemStopped = {},
+              const std::string& captureStrategy = {});
 
     void setSound(bool on);
     ViewerReading read();
@@ -98,7 +102,8 @@ class ScreenViewer {
     std::shared_ptr<Stream>
     makeStream(const dish::screen::StreamOffer& offer, const dish::screen::StreamKeys& keys,
                MediaEndpoint host, const std::string& videoCodec, bool wantPicture, bool wantSound,
-               ScreenAudioOutput::SystemStoppedCallback onAudioSystemStopped);
+               ScreenAudioOutput::SystemStoppedCallback onAudioSystemStopped,
+               const std::string& captureStrategy);
     void replaceWith(std::shared_ptr<Stream> next);
     static ViewerPhase phaseOf(const Stream& stream) noexcept;
 

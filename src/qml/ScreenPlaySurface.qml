@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// D-94 desktop play surface hosting ScreenVideoItem over Theme.pictureGround
+// D-96 desktop play surface hosting ScreenVideoItem over Theme.pictureGround
 // (#000000), attached to ScreenSessionCoordinator's ScreenVideoSink via
-// ChromeBridge. Pointer movement reveals the PlayPill; double-click toggles
-// native fullscreen; idle cursor hides in fullscreen alongside the pill.
+// ChromeBridge. Passive pointer movement NEVER reveals the command overlay (it
+// only unhides an idle fullscreen cursor); single-click on the picture toggles
+// the command overlay (debounced cleanly against double-click fullscreen).
 
 import QtQuick
 import Dish.Chrome
@@ -15,6 +16,7 @@ Rectangle {
     color: Theme.pictureGround
 
     property bool hideCursor: false
+    property int singleClickDebounceMs: 220
 
     readonly property ScreenVideoItem videoItem: video
     readonly property bool hasFrame: video.hasFrame
@@ -22,8 +24,9 @@ Rectangle {
     readonly property int videoHeight: video.videoHeight
     readonly property bool zeroCopyActive: video.zeroCopyActive
 
-    signal pointerActivity()
+    signal cursorActivity()
     signal pointerPressed()
+    signal pictureSingleClicked()
     signal toggleFullscreenRequested()
 
     Component.onCompleted: ChromeBridge.attachScreenVideoItem(video)
@@ -34,16 +37,33 @@ Rectangle {
         anchors.fill: parent
     }
 
+    Timer {
+        id: singleClickTimer
+        interval: Math.max(0, surface.singleClickDebounceMs)
+        repeat: false
+        onTriggered: surface.pictureSingleClicked()
+    }
+
     MouseArea {
+        id: surfaceMouse
         anchors.fill: parent
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton
         cursorShape: surface.hideCursor ? Qt.BlankCursor : Qt.ArrowCursor
-        onPositionChanged: surface.pointerActivity()
+        onPositionChanged: surface.cursorActivity()
         onPressed: {
             surface.pointerPressed();
-            surface.pointerActivity();
+            surface.cursorActivity();
         }
-        onDoubleClicked: surface.toggleFullscreenRequested()
+        onClicked: {
+            if (surface.singleClickDebounceMs <= 0)
+                surface.pictureSingleClicked();
+            else
+                singleClickTimer.restart();
+        }
+        onDoubleClicked: {
+            singleClickTimer.stop();
+            surface.toggleFullscreenRequested();
+        }
     }
 }

@@ -1,13 +1,19 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// Shared decoded-video surface envelope and thread-safe latest-frame mailbox
-// connecting ScreenVideoDecoder (in dish_core, Qt Quick-free) to
-// ScreenVideoItem (in the Dish executable, Qt Quick / QRhi / D3D11).
+// Shared decoded-video surface envelope and lock-free triple-buffered
+// latest-frame mailbox connecting ScreenVideoDecoder (in dish_core, Qt
+// Quick-free) to ScreenVideoItem (in the Dish executable, Qt Quick / QRhi /
+// D3D11).
 
 #pragma once
 
+#include "core/thread/GraceEpoch.h"
+#include "core/thread/TrackedMutex.h"
+
+#include <array>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -91,27 +97,37 @@ struct PresentedVideoFrame {
     std::shared_ptr<const CpuVideoFrame> cpu;
 };
 
-// Latest-frame mailbox: the decoder overwrites any unrendered frame so latency
-// never queues up, and the renderer atomically grabs the newest frame during
-// QQuickItem::updatePaintNode.
+// Lock-free 3-slot triple-buffered latest-frame mailbox:
+// - MediaDecode publishes the newest frame with zero mutexes and releases any
+//   overwritten frame outside any lock.
+// - Qt's render thread grabs the newest unpublished frame wait-free during
+//   QQuickItem::updatePaintNode.
+// - Callback replacement retires old callbacks via GraceEpoch<1> so hot-path
+//   notifyFrameReady() never takes a lock or allocates.
 class ScreenVideoSink {
   public:
     using FrameReadyCallback = std::function<void()>;
 
     ScreenVideoSink() = default;
-    ~ScreenVideoSink() = default;
+    ~ScreenVideoSink() { setFrameReadyCallback({}); }
     ScreenVideoSink(const ScreenVideoSink&) = delete;
     ScreenVideoSink& operator=(const ScreenVideoSink&) = delete;
 
+    // Cold path (GUI thread on ScreenVideoItem attach/detach).
     void setFrameReadyCallback(FrameReadyCallback callback) {
-        const std::lock_guard<std::mutex> lock(callbackMtx_);
-        onFrameReady_ = std::move(callback);
+        const CallbackBox* next = callback ? new CallbackBox{std::move(callback)} : nullptr;
+        const CallbackBox* old = nullptr;
+        {
+            const std::lock_guard<dish::thread::TrackedMutex> lock(callbackWriteMtx_);
+            old = callback_.exchange(next, std::memory_order_acq_rel);
+        }
+        callbackEpoch_.waitQuiescent();
+        delete old;
     }
 
-    // Publishes the newest decoded frame. Returns true if an earlier unshown
-    // frame was replaced.
+    // Publishes the newest decoded frame (single producer: MediaDecode).
+    // Returns true if an earlier unshown frame was replaced.
     bool publish(PresentedVideoFrame frame) {
-        bool replaced = false;
         const std::uint64_t stampUs = frame.presentedUs;
         const bool hasPic = frame.kind != PresentedVideoFrame::Kind::Empty;
         std::uint32_t w = 0U;
@@ -123,13 +139,8 @@ class ScreenVideoSink {
             w = frame.cpu->width;
             h = frame.cpu->height;
         }
-        {
-            const std::lock_guard<std::mutex> lock(frameMtx_);
-            replaced = pending_;
-            latest_ = std::move(frame);
-            pending_ = true;
-            ++serial_;
-        }
+
+        const bool replaced = publishSlot(std::move(frame));
         if (hasPic) {
             hasFrame_.store(true, std::memory_order_release);
             lastFrameUs_.store(stampUs, std::memory_order_release);
@@ -140,26 +151,25 @@ class ScreenVideoSink {
         return replaced;
     }
 
-    // Takes the newest unpublished frame if one is waiting. Returns true when a
-    // new frame was written into `out`.
-    bool takePending(PresentedVideoFrame& out, std::uint64_t& serialOut) {
-        const std::lock_guard<std::mutex> lock(frameMtx_);
-        if (!pending_) { return false; }
-        out = std::move(latest_);
-        pending_ = false;
-        serialOut = serial_;
+    // Takes the newest unpublished frame if one is waiting (single consumer:
+    // Qt scene-graph render thread). Returns true when a new frame was written
+    // into `out`.
+    bool takePending(PresentedVideoFrame& out, std::uint64_t& serialOut) noexcept {
+        if ((sharedSlot_.load(std::memory_order_acquire) & kPendingBit) == 0U) { return false; }
+        const std::uint8_t prev =
+            sharedSlot_.exchange(static_cast<std::uint8_t>(readIdx_), std::memory_order_acq_rel);
+        readIdx_ = static_cast<std::size_t>(prev & kIndexMask);
+        if ((prev & kPendingBit) == 0U) { return false; }
+        out = std::move(slots_[readIdx_].frame);
+        serialOut = slots_[readIdx_].serial;
         return true;
     }
 
-    // Clears the displayed picture (e.g. when the stream stops or the surface
-    // detaches) and wakes the renderer to repaint solid pictureGround.
+    // Clears the displayed picture (called on decoder exit or after the decoder
+    // thread has been joined) and wakes the renderer to repaint solid
+    // pictureGround.
     void clear() {
-        {
-            const std::lock_guard<std::mutex> lock(frameMtx_);
-            latest_ = PresentedVideoFrame{};
-            pending_ = true;
-            ++serial_;
-        }
+        static_cast<void>(publishSlot(PresentedVideoFrame{}));
         hasFrame_.store(false, std::memory_order_release);
         lastFrameUs_.store(0U, std::memory_order_release);
         width_.store(0U, std::memory_order_release);
@@ -185,22 +195,47 @@ class ScreenVideoSink {
     }
 
   private:
-    void notifyFrameReady() {
-        FrameReadyCallback cb;
-        {
-            const std::lock_guard<std::mutex> lock(callbackMtx_);
-            cb = onFrameReady_;
-        }
-        if (cb) { cb(); }
+    static constexpr std::uint8_t kIndexMask = 0x03U;
+    static constexpr std::uint8_t kPendingBit = 0x80U;
+
+    struct Slot {
+        PresentedVideoFrame frame{};
+        std::uint64_t serial = 0U;
+    };
+
+    struct CallbackBox {
+        FrameReadyCallback fn;
+    };
+
+    bool publishSlot(PresentedVideoFrame frame) noexcept {
+        Slot& slot = slots_[writeIdx_];
+        slot.frame = std::move(frame);
+        slot.serial = nextSerial_.fetch_add(1U, std::memory_order_relaxed) + 1U;
+        const std::uint8_t prev = sharedSlot_.exchange(
+            static_cast<std::uint8_t>(writeIdx_ | kPendingBit), std::memory_order_acq_rel);
+        writeIdx_ = static_cast<std::size_t>(prev & kIndexMask);
+        // Drop any recycled handle/CPU frame immediately on the producer outside
+        // any lock so pooled CpuVideoFrames return to use_count == 1 right away.
+        slots_[writeIdx_].frame = PresentedVideoFrame{};
+        return (prev & kPendingBit) != 0U;
     }
 
-    std::mutex frameMtx_;
-    PresentedVideoFrame latest_{};
-    bool pending_ = false;
-    std::uint64_t serial_ = 0U;
+    void notifyFrameReady() {
+        const dish::thread::GraceGuard<dish::thread::GraceEpoch<1>> guard(callbackEpoch_, 0U);
+        const CallbackBox* box = callback_.load(std::memory_order_acquire);
+        if (box != nullptr && box->fn) { box->fn(); }
+    }
 
-    std::mutex callbackMtx_;
-    FrameReadyCallback onFrameReady_;
+    // Disjoint triple-buffer indices: {writeIdx_, sharedSlot_ & 3, readIdx_} == {0, 1, 2}.
+    std::array<Slot, 3> slots_{};
+    std::size_t writeIdx_ = 0U;
+    std::size_t readIdx_ = 2U;
+    std::atomic<std::uint8_t> sharedSlot_{1U};
+    std::atomic<std::uint64_t> nextSerial_{0U};
+
+    dish::thread::TrackedMutex callbackWriteMtx_{"screen.sink.callback"};
+    dish::thread::GraceEpoch<1> callbackEpoch_;
+    std::atomic<const CallbackBox*> callback_{nullptr};
 
     std::atomic<bool> hasFrame_{false};
     std::atomic<std::uint64_t> lastFrameUs_{0U};

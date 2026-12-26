@@ -34,13 +34,14 @@ struct UiPreferences {
     bool railCollapsed = false;
     double uiScale = 1.0;
     QString deviceName;
+    bool playTelemetryHudEnabled = false;
     WindowGeometry windowGeometry;
     WindowGeometry playWindowGeometry;
 
     bool operator==(const UiPreferences& o) const {
         return railCollapsed == o.railCollapsed && std::abs(uiScale - o.uiScale) < 0.001 &&
-               deviceName == o.deviceName && windowGeometry == o.windowGeometry &&
-               playWindowGeometry == o.playWindowGeometry;
+               deviceName == o.deviceName && playTelemetryHudEnabled == o.playTelemetryHudEnabled &&
+               windowGeometry == o.windowGeometry && playWindowGeometry == o.playWindowGeometry;
     }
     bool operator!=(const UiPreferences& o) const { return !(*this == o); }
 };
@@ -50,6 +51,7 @@ class UiPreferenceStore : public arch::StateSource<UiPreferences> {
     static constexpr const char* kKeyRailCollapsed = "ui_rail_collapsed";
     static constexpr const char* kKeyUiScale = "ui_scale";
     static constexpr const char* kKeyDeviceName = "device_name";
+    static constexpr const char* kKeyPlayTelemetryHudEnabled = "play_telemetry_hud_enabled";
     static constexpr const char* kKeyWindowX = "ui_window_x";
     static constexpr const char* kKeyWindowY = "ui_window_y";
     static constexpr const char* kKeyWindowWidth = "ui_window_width";
@@ -71,6 +73,7 @@ class UiPreferenceStore : public arch::StateSource<UiPreferences> {
     bool railCollapsed() const { return state().value().railCollapsed; }
     double uiScale() const { return state().value().uiScale; }
     QString deviceName() const { return state().value().deviceName; }
+    bool playTelemetryHudEnabled() const { return state().value().playTelemetryHudEnabled; }
     WindowGeometry windowGeometry() const { return state().value().windowGeometry; }
     WindowGeometry playWindowGeometry() const { return state().value().playWindowGeometry; }
 
@@ -99,6 +102,15 @@ class UiPreferenceStore : public arch::StateSource<UiPreferences> {
         if (next.deviceName == trimmed) { return; }
         next.deviceName = trimmed;
         settings_->setValue(QLatin1String(kKeyDeviceName), trimmed);
+        settings_->sync();
+        setState(next);
+    }
+
+    void setPlayTelemetryHudEnabled(bool enabled) {
+        UiPreferences next = state().value();
+        if (next.playTelemetryHudEnabled == enabled) { return; }
+        next.playTelemetryHudEnabled = enabled;
+        settings_->setValue(QLatin1String(kKeyPlayTelemetryHudEnabled), enabled);
         settings_->sync();
         setState(next);
     }
@@ -139,6 +151,8 @@ class UiPreferenceStore : public arch::StateSource<UiPreferences> {
         initial.uiScale = std::clamp(settings.value(QLatin1String(kKeyUiScale), 1.0).toDouble(),
                                      kMinUiScale, kMaxUiScale);
         initial.deviceName = settings.value(QLatin1String(kKeyDeviceName)).toString().trimmed();
+        initial.playTelemetryHudEnabled =
+            settings.value(QLatin1String(kKeyPlayTelemetryHudEnabled), false).toBool();
         const QVariant rawW = settings.value(QLatin1String(kKeyWindowWidth));
         const QVariant rawH = settings.value(QLatin1String(kKeyWindowHeight));
         if (rawW.isValid() && rawH.isValid()) {

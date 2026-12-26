@@ -799,6 +799,14 @@
         <source>Forget %1?</source>
         <translation>%1 entfernen?</translation>
     </message>
+    <message>
+        <source>Pairing… · %1</source>
+        <translation>Kopplung läuft… · %1</translation>
+    </message>
+    <message>
+        <source>Show pairing</source>
+        <translation>Kopplung anzeigen</translation>
+    </message>
 </context>
 <context>
     <name>ContentDialog</name>
@@ -4557,14 +4565,6 @@
         <translation>Keine Bestätigung — der Code ist abgelaufen.</translation>
     </message>
     <message>
-        <source>New code</source>
-        <translation>Neuer Code</translation>
-    </message>
-    <message>
-        <source>~2 min</source>
-        <translation>~2 Min.</translation>
-    </message>
-    <message>
         <source>%1 is running a different Satellite version. Update both, then pair again.</source>
         <translation>Auf %1 läuft eine andere Satellite-Version. Aktualisiere beide und koppele dann erneut.</translation>
     </message>
@@ -4595,6 +4595,26 @@
     <message>
         <source>This satellite&apos;s security identity changed. If it was reinstalled, forget it here and pair again.</source>
         <translation>Die Sicherheitsidentität dieses Satelliten hat sich geändert. Falls er neu installiert wurde, entferne ihn hier und koppele erneut.</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Erneut versuchen</translation>
+    </message>
+    <message>
+        <source>Device name: %1</source>
+        <translation>Gerätename: %1</translation>
+    </message>
+    <message>
+        <source>Rename this PC</source>
+        <translation>Diesen PC umbenennen</translation>
+    </message>
+    <message>
+        <source>This PC’s name</source>
+        <translation>Name dieses PCs</translation>
+    </message>
+    <message>
+        <source>Save</source>
+        <translation>Speichern</translation>
     </message>
 </context>
 <context>
@@ -5141,6 +5161,30 @@
         <source>The picture stops on every device when it has closed.</source>
         <translation>Das Bild stoppt auf jedem Gerät, sobald die App geschlossen ist.</translation>
     </message>
+    <message>
+        <source>Show pairing</source>
+        <translation>Kopplung anzeigen</translation>
+    </message>
+    <message>
+        <source>Pairing in progress · Code %1 · %2</source>
+        <translation>Kopplung läuft · Code %1 · %2</translation>
+    </message>
+    <message>
+        <source>%1 is still running.</source>
+        <translation>%1 läuft noch.</translation>
+    </message>
+    <message>
+        <source>Force close</source>
+        <translation>Beenden erzwingen</translation>
+    </message>
+    <message>
+        <source>Force close %1?</source>
+        <translation>Beenden von %1 erzwingen?</translation>
+    </message>
+    <message>
+        <source>Unsaved progress in %1 will be lost.</source>
+        <translation>Nicht gespeicherter Fortschritt in %1 geht verloren.</translation>
+    </message>
 </context>
 <context>
     <name>PlayCard</name>
@@ -5194,7 +5238,66 @@
     </message>
 </context>
 <context>
-    <name>PlayPill</name>
+    <name>PlayCommandOverlay</name>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>Mute</source>
+        <translation>Stumm</translation>
+    </message>
+    <message>
+        <source>Unmute</source>
+        <translation>Ton an</translation>
+    </message>
+    <message>
+        <source>Sound with the screen</source>
+        <translation>Ton mit dem Bildschirm</translation>
+    </message>
+    <message>
+        <source>Sound here</source>
+        <translation>Ton hier</translation>
+    </message>
+    <message>
+        <source>Sound not supported</source>
+        <translation>Ton nicht unterstützt</translation>
+    </message>
+    <message>
+        <source>Resume</source>
+        <translation>Fortsetzen</translation>
+    </message>
+    <message>
+        <source>Leave stream</source>
+        <translation>Stream verlassen</translation>
+    </message>
+    <message>
+        <source>Close app</source>
+        <translation>App schließen</translation>
+    </message>
+    <message>
+        <source>Force close</source>
+        <translation>Beenden erzwingen</translation>
+    </message>
+    <message>
+        <source>Telemetry</source>
+        <translation>Telemetrie</translation>
+    </message>
+    <message>
+        <source>Exit full screen</source>
+        <translation>Vollbild beenden</translation>
+    </message>
+    <message>
+        <source>Full screen</source>
+        <translation>Vollbild</translation>
+    </message>
+</context>
+<context>
+    <name>PlayStatusBanner</name>
+    <message>
+        <source>App</source>
+        <translation>App</translation>
+    </message>
     <message>
         <source>Starting…</source>
         <translation>Wird gestartet…</translation>
@@ -5212,8 +5315,8 @@
         <translation>Wird geschlossen…</translation>
     </message>
     <message>
-        <source>Still running</source>
-        <translation>Läuft noch</translation>
+        <source>%1 is still running.</source>
+        <translation>%1 läuft noch.</translation>
     </message>
     <message>
         <source>Couldn&apos;t play the sound</source>
@@ -5224,40 +5327,12 @@
         <translation>Ton aus</translation>
     </message>
     <message>
-        <source>%1 · %2</source>
-        <translation>%1 · %2</translation>
+        <source>Force close</source>
+        <translation>Beenden erzwingen</translation>
     </message>
     <message>
-        <source>Sound with the screen</source>
-        <translation>Ton mit dem Bildschirm</translation>
-    </message>
-    <message>
-        <source>Sound here</source>
-        <translation>Ton hier</translation>
-    </message>
-    <message>
-        <source>Sound not supported</source>
-        <translation>Ton nicht unterstützt</translation>
-    </message>
-    <message>
-        <source>Picture</source>
-        <translation>Bild</translation>
-    </message>
-    <message>
-        <source>Exit full screen</source>
-        <translation>Vollbild beenden</translation>
-    </message>
-    <message>
-        <source>Full screen</source>
-        <translation>Vollbild</translation>
-    </message>
-    <message>
-        <source>Close app</source>
-        <translation>App schließen</translation>
-    </message>
-    <message>
-        <source>Stop</source>
-        <translation>Stoppen</translation>
+        <source>Dismiss</source>
+        <translation>Schließen</translation>
     </message>
 </context>
 <context>
@@ -5436,6 +5511,18 @@
     <message>
         <source>Cancel</source>
         <translation>Abbrechen</translation>
+    </message>
+    <message>
+        <source>Force close</source>
+        <translation>Beenden erzwingen</translation>
+    </message>
+    <message>
+        <source>Force close %1?</source>
+        <translation>Beenden von %1 erzwingen?</translation>
+    </message>
+    <message>
+        <source>Unsaved progress in %1 will be lost.</source>
+        <translation>Nicht gespeicherter Fortschritt in %1 geht verloren.</translation>
     </message>
 </context>
 <context>

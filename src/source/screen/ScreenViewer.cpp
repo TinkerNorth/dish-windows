@@ -142,6 +142,8 @@ class SoundDecodeLoop {
 
   private:
     void run() noexcept {
+        const thread::ScopedThreadRole role(thread::ThreadRole::MediaAudio);
+        const ScopedThreadPriority priority(thread::ThreadRole::MediaAudio);
         std::uint64_t seenOffGen = 0ULL;
         while (!stopping_.load(std::memory_order_seq_cst)) {
             const std::uint64_t offGen = offGen_.load(std::memory_order_acquire);
@@ -186,6 +188,8 @@ struct ScreenViewer::Stream {
     Stream& operator=(const Stream&) = delete;
 
     std::uint32_t streamId = 0U;
+    std::string codec;
+    std::string captureStrategy;
     dish::screen::StreamClock clock;
     dish::screen::DecoderLink frames;
     dish::screen::SoundLink packets;
@@ -232,7 +236,8 @@ bool ScreenViewer::open(const dish::screen::StreamOffer& offer,
                         const dish::screen::ViewerTag& offeredTag, MediaEndpoint host,
                         const std::string& videoCodec, bool wantPicture, bool wantSound,
                         bool initialSoundOn,
-                        ScreenAudioOutput::SystemStoppedCallback onAudioSystemStopped) {
+                        ScreenAudioOutput::SystemStoppedCallback onAudioSystemStopped,
+                        const std::string& captureStrategy) {
     const Lock turn(turn_);
     dish::screen::StreamKeys keys;
     if (closed_ || !host.valid() ||
@@ -244,8 +249,9 @@ bool ScreenViewer::open(const dish::screen::StreamOffer& offer,
     videoSink_.clear();
     setSound(initialSoundOn);
     try {
-        std::shared_ptr<Stream> next = makeStream(offer, keys, host, videoCodec, wantPicture,
-                                                  wantSound, std::move(onAudioSystemStopped));
+        std::shared_ptr<Stream> next =
+            makeStream(offer, keys, host, videoCodec, wantPicture, wantSound,
+                       std::move(onAudioSystemStopped), captureStrategy);
         if (!next) { return false; }
         replaceWith(std::move(next));
         return true;
@@ -256,10 +262,13 @@ std::shared_ptr<ScreenViewer::Stream>
 ScreenViewer::makeStream(const dish::screen::StreamOffer& offer,
                          const dish::screen::StreamKeys& keys, MediaEndpoint host,
                          const std::string& videoCodec, bool wantPicture, bool wantSound,
-                         ScreenAudioOutput::SystemStoppedCallback onAudioSystemStopped) {
+                         ScreenAudioOutput::SystemStoppedCallback onAudioSystemStopped,
+                         const std::string& captureStrategy) {
     auto stream = std::make_shared<Stream>();
     Stream* const raw = stream.get();
     raw->streamId = offer.streamId;
+    raw->codec = videoCodec;
+    raw->captureStrategy = captureStrategy;
 
     const auto wakeFrame = [](void* self) noexcept {
         const auto* st = static_cast<const Stream*>(self);
@@ -352,8 +361,14 @@ ViewerReading ScreenViewer::read() {
     reading.framesRepaired = c.framesRepaired.load(kRelaxed);
     reading.roundTripUs = c.roundTripUs.load(kRelaxed);
     reading.latencyUs = c.latencyUs.load(kRelaxed);
+    std::uint16_t decode10 = c.decode10us.load(kRelaxed);
+    if (decode10 == 0U) { decode10 = stream->frames.decode10us.load(kRelaxed); }
+    reading.decodeUs =
+        decode10 > 0U ? (static_cast<std::uint64_t>(decode10) * 10ULL) : dish::screen::kUnknownUs;
     reading.bitsPerSecond = c.bitsPerSecond.load(kRelaxed);
     reading.shownPerSecond = c.shownPerSecond.load(kRelaxed);
+    reading.codec = stream->codec;
+    reading.captureStrategy = stream->captureStrategy;
     return reading;
 }
 

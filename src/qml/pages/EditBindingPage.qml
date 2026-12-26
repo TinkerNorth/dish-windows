@@ -556,18 +556,7 @@ Kit.Page {
 
     Connections {
         target: App
-        function onStateChanged() {
-            page.syncAfterTwinOrExternalMove();
-            const isActive = page.StackView.view
-                             ? page.StackView.status === StackView.Active
-                             : page.visible;
-            if (isActive && App.pairingActive && !satPairDialog.visible) {
-                const name = App.pairingServerName;
-                const id = App.pairingServerId;
-                App.clearPairingTarget();
-                satPairDialog.openFor(id, name);
-            }
-        }
+        function onStateChanged() { page.syncAfterTwinOrExternalMove(); }
         function onMoonlightHostsChanged() { page.revision += 1; }
         function onEmulateStateChanged() {
             if (!page.userEditedType && page.draftHostKind === "satellite"
@@ -1077,9 +1066,8 @@ Kit.Page {
     CustomConnectionDialog {
         id: customConnectionDialog
         onMoonlightPairingRequested: function (hostId, hostName) {
-            moonlightPairDialog.openFor(hostId, hostName);
+            if (page.shellApi)
+                page.shellApi.openMoonlightPairing(hostId, hostName);
         }
     }
-    PairingDialog { id: satPairDialog }
-    MoonlightPairDialog { id: moonlightPairDialog }
 }

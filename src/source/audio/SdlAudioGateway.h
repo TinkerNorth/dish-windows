@@ -4,26 +4,19 @@
 // SdlAudioGateway — the SDL2/WASAPI implementation of AudioDeviceGateway, and
 // the OWNER of SDL_INIT_AUDIO's lifecycle.
 //
-// Deliberately not SDLGamepadBridge: SDL subsystems are ref-counted
-// independently, and the bridge quits GAMECONTROLLER|JOYSTICK on stop() — a
-// gamepad re-init (settings change, teardown ordering) must not take a live
-// microphone or speaker stream down with it. The bridge still PUMPS the audio
-// hotplug events, because it owns the one SDL event loop, and forwards them as
-// a signal; this class never touches the event queue.
-//
-// The audio subsystem is initialized lazily on the first enumeration or stream
-// open (never eagerly in the constructor, keeping startup off WASAPI when no
-// USB pad audio is needed). A failed init (headless CI, no audio stack)
-// degrades to empty enumerations and refused opens — everything downstream
-// then reads "no routes" and stays off, which is the conservative posture the
-// whole feature takes.
+// Playback handles live in a fixed lock-free atomic table so ThreadRole::Playout
+// calls queuePlayback / queuedPlaybackBytes / resumePlayback with zero mutexes
+// and zero allocations. Cold open/close calls never hold any TrackedMutex across
+// SDL_OpenAudioDevice / SDL_CloseAudioDevice.
 
 #pragma once
 
 #include "core/thread/TrackedMutex.h"
 #include "source/audio/AudioDeviceGateway.h"
 
+#include <array>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -33,6 +26,8 @@ namespace dish::source::audio {
 
 class SdlAudioGateway : public AudioDeviceGateway {
   public:
+    static constexpr std::size_t kMaxPlaybackSlots = 64;
+
     SdlAudioGateway();
     ~SdlAudioGateway() override;
 
@@ -68,18 +63,24 @@ class SdlAudioGateway : public AudioDeviceGateway {
     // it can name the private holder type.
     static void captureCallback(void* userdata, std::uint8_t* stream, int len);
 
+    // Lock-free lookup of an open playback SDL device id (0 when absent).
+    std::uint32_t playbackDeviceOf(int handle) const noexcept;
+
     // 0 = not yet initialized, 1 = initialized and ready, -1 = init failed.
     std::atomic<int> initState_{0};
     std::mutex initMtx_;
 
-    // handle -> SDL device id (+ holder for captures). Guarded by mtx_; the
-    // capture callback itself never touches the maps (its holder is reached
-    // through SDL's userdata), so the audio thread and these stay apart.
+    // Cold-only lock protecting captureDevices_ / captureHolders_ and playback slot
+    // allocation in openPlayback/closePlayback. Never acquired on AudioCapture or Playout,
+    // and never held across SDL_OpenAudioDevice / SDL_CloseAudioDevice.
     thread::TrackedMutex mtx_{"audio.gateway"};
-    int nextHandle_ = 1;
+    int nextCaptureHandle_ = static_cast<int>(kMaxPlaybackSlots) + 1;
     std::map<int, std::uint32_t> captureDevices_;
     std::map<int, std::unique_ptr<CaptureHolder>> captureHolders_;
-    std::map<int, std::uint32_t> playbackDevices_;
+
+    // Lock-free playback handle table: handle = slotIndex + 1 (1..kMaxPlaybackSlots).
+    // Value 0 means unused; non-zero holds the active SDL_AudioDeviceID.
+    std::array<std::atomic<std::uint32_t>, kMaxPlaybackSlots> playbackSlots_{};
 };
 
 } // namespace dish::source::audio

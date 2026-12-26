@@ -21,7 +21,7 @@ Three names are in scope for QML:
 All three are singletons of the `Dish.Chrome` module, alongside `ChromeBridge`
 (the frameless-window and Play-window bridge, used by `Main.qml`,
 `WindowTitleBar.qml`, `ScreenPlayWindow.qml`, `ScreenPlaySurface.qml`, and
-`PlayPill.qml`).
+`PlayCommandOverlay.qml`).
 [`QmlEntryPoint::runQmlApp`](../src/qml/QmlEntryPoint.cpp) registers each one by
 instance, because this target's LTCG strips the generated
 `QQmlModuleRegistration` initializer and a declarative-only name would never
@@ -214,13 +214,16 @@ Republished at the inspector's 33 ms poll while an inspection is armed (see
 | `inputSnapshot` | `map` | `inputSnapshotChanged` | The armed slot's last input: `{ hasReport, buttons, extButtons, lx, ly, rx, ry, lt, rt, hasMotion, gyroX, gyroY, gyroZ, accelX, accelY, accelZ, hasTouch, finger0, finger0X, finger0Y, finger1, finger1X, finger1Y, touchClick, rightClick, wheel }`. The report is the one that went on the wire, after the dead zones. `buttons` are wire-button tokens (`dpadUp`, `a`, `leftShoulder`, `micMute` and so on) and `extButtons` the protocol 4 extended-button tokens (`rightPaddle1`, `misc1`, `leftPadClick`, `rightGripTouch` and so on), each in wire-bit order; `rightClick` and `wheel` are the pointer frame's right button and wheel step (120 a notch); sticks read -1..1 with +y up, triggers and touch 0..1, the gyro in deg/s and the accelerometer in g. A `has*` flag is false until the pad has produced that input, and the fields behind it are then absent. `{}` while nothing is armed. |
 | `stickTest` | `map` | `stickTestChanged` | `{ phase, kind, secondsLeft }` plus, once a test has finished, `{ samples, driftLeft, driftRight, suggestedDeadzone, reachLeft, reachRight, circularityLeftKnown, circularityLeft, circularityRightKnown, circularityRight }`. `phase` is `idle` / `running` / `done`, `kind` is `drift` / `range`, and every figure is a fraction (0.12 is 12%). The tests measure the sticks as the pad sent them, before the dead zones. `samples == 0` means the pad sent nothing during the test. |
 
-### Screen, sound and apps (D-91 / D-94)
+### Screen, sound and apps (D-91 / D-94 / D-96)
 
 | Property | Type | NOTIFY | Meaning |
 |---|---|---|---|
 | `playWindowOpen` | `bool` | `screenStateChanged` | True while picture is directed to this PC (`video == "self"` or starting/closing on this PC), driving `Main.qml`'s lazy `ScreenPlayWindow` loader. |
-| `playWindowState` | `map` | `screenStateChanged` | Snapshot for `ScreenPlayWindow` and `PlayPill`: `{ open, pcId, pcLabel, appId, appKind, appName, appStarting, hasFirstFrame, viewerStalled, cannotCapture, closingApp, stillRunningTransient, soundFailedTransient, soundOffTransient, hostSoundSupported, pillSoundAction, pictureFigures, showCloseApp }`. |
+| `playWindowState` | `map` | `screenStateChanged` | Snapshot for `ScreenPlayWindow`, `PlayCommandOverlay`, `PlayStatusBanner`, and `PlayTelemetryHud`: `{ open, pcId, pcLabel, appId, appKind, appName, appStarting, hasFirstFrame, viewerStalled, cannotCapture, closingApp, stillRunningTransient, appStillRunning, stillRunningAppId, stillRunningAppName, soundFailedTransient, soundOffTransient, mutedLocally, hostSoundSupported, pillSoundAction, soundAction, pictureFigures, showCloseApp, videoWidth, videoHeight, videoFps, codec, captureStrategy, latencyUs, roundTripUs, decodeUs, bitsPerSecond, hasLossSample, lossPercent, audioTelemetryState, telemetryLine1, telemetryLine2, telemetryLine3, telemetryLine4 }`. |
 | `hasActiveScreenOrSound` | `bool` | `screenStateChanged` | True while this PC holds a live picture window or standalone PC sound, so K-7's quit guard and tray presentation know that quitting stops active screen or sound. |
+| `playTelemetryHudEnabled` | `bool` | `playTelemetryHudEnabledChanged` | Opt-in live 2 Hz telemetry HUD toggle (`play_telemetry_hud_enabled`, Off by default). |
+| `reversePairingServerId` | `string` | `reversePairingChanged` | Stable id of the Satellite currently in reverse pairing; empty when idle. |
+| `reversePairingRemainingSec` | `int` | `reversePairingChanged` | Whole seconds left in the Path B approval window, updated at 1 Hz for `PairingDialog` and `PcDetailPage`. |
 
 ## `App` signals
 
@@ -634,7 +637,11 @@ the backend can already report a failure from a driver probe or slot apply.
 | `setScreenSoundHere(pcId, on)` | `string, bool` | Toggles PC sound on this PC (`audio: "self"` / `"none"`), switching sound off on any other PC first. |
 | `setScreenSoundWithScreen(pcId)` | `string` | Routes sound back to follow the picture: sends `audio: "self"` when the picture is showing on this PC, or `audio: "picture"` when the picture is elsewhere. |
 | `setScreenSoundOff(pcId)` | `string` | Silences PC sound (`audio: "none"`). |
-| `closeScreenApp(pcId, appId)` | `string, string` | Sends `DELETE /api/screen/apps/{id}` for `appId` and tracks the 10 s `Closing…` / `Still running` window. |
+| `closeScreenApp(pcId, appId, force)` | `string, string, bool = false` | Sends `DELETE /api/screen/apps/{id}` (or `?force=true` when `force` is true) and tracks the 8 s `Closing…` / `{App} is still running.` grace window. |
+| `forceCloseScreenApp(pcId, appId)` | `string, string` | Sends `DELETE /api/screen/apps/{id}?force=true` after the second confirmation dialog. |
+| `dismissStillRunningBanner(pcId)` | `string` | Dismisses the persistent `{App} is still running.` banner for `pcId`. |
+| `setPlayTelemetryHudEnabled(enabled)` | `bool` | Persists and toggles `playTelemetryHudEnabled` (`play_telemetry_hud_enabled`). |
+| `resolvePlayEscapeAction(confirmOpen, overlayOpen, isFullScreen)` | `bool×3 → string` | Resolves the D-96 Escape precedence (`"closeDialog"`, `"dismissOverlay"`, `"exitFullScreen"`, `"summonOverlay"`). |
 | `cancelPendingScreenPlay(pcId)` | `string = ""` | Drops any buffered tile press (all PCs when `pcId` is empty), called when leaving Home. |
 | `setScreenTargetPickerOpen(pcId, open)` | `string, bool` | Starts/stops 2 s Cast target polling (`GET /api/screen/targets`) exclusively while the PC Detail `Show on` picker is open. |
 | `setPlayWindowState(visible, minimized)` | `bool, bool` | Reports `ScreenPlayWindow`'s visibility and minimized state so the 10-minute still-picture display-wake hold stays active only while the Play window is visible and not minimized. |
@@ -650,7 +657,7 @@ Play window:
 
 | Member | Kind | Meaning |
 |---|---|---|
-| `screenReaderActive` | `bool` (`NOTIFY screenReaderActiveChanged`) | Mirrors Windows `SPI_GETSCREENREADER`; keeps `PlayPill` persistently visible when a screen reader is active. |
+| `screenReaderActive` | `bool` (`NOTIFY screenReaderActiveChanged`) | Mirrors Windows `SPI_GETSCREENREADER`; pauses `PlayCommandOverlay` auto-hide while a screen reader is active. |
 | `refreshScreenReaderState()` | `Q_INVOKABLE` | Re-queries `SPI_GETSCREENREADER` when the Play window opens or regains focus. |
 | `applyPlayWindowChrome(window)` | `Q_INVOKABLE` | Applies dark DWM title-bar chrome (`DWMWA_USE_IMMERSIVE_DARK_MODE`) and rounded corners to `ScreenPlayWindow`. |
 | `attachScreenVideoItem(item)` | `Q_INVOKABLE` | Binds the `ScreenVideoItem` inside `ScreenPlaySurface.qml` to `ScreenSessionCoordinator`'s active `ScreenViewer` frame sink. |

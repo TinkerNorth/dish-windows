@@ -140,8 +140,9 @@ class WifiConnectionManager : public QObject {
 
     // Path B's steps: draw the PIN, arm the attempt, then classify whatever the POST comes back
     // with against the attempt that is still on screen.
-    static QString drawReversePin();
-    void armReverseAttempt(const models::DiscoveredServer& server);
+    static QString drawReversePin(const QString& avoid = QString());
+    void armReverseAttempt(const models::DiscoveredServer& server,
+                           const QString& avoidPin = QString());
     bool reverseAttemptIsCurrent(const models::DiscoveredServer& server, const QString& pin) const;
     void startReversePoll();
     void applyReverseOutcome(const models::DiscoveredServer& server, int offered,
@@ -159,6 +160,11 @@ class WifiConnectionManager : public QObject {
     ReversePairingPhase reversePairingPhase() const { return reversePhase_; }
     QString reversePairingPin() const { return reversePin_; }
     QString reversePairingServerName() const { return reverseServerName_; }
+    QString reversePairingServerId() const;
+    int reversePairingRemainingSec() const;
+    // True when this satellite has a persisted sharedKey or remembered row (as opposed
+    // to a transient live WifiConnection created solely for an active pairing attempt).
+    bool hasPersistedPairing(const QString& id) const;
 
     // The user's Disconnect: the session closes, and no background intent reconnects this
     // satellite until the user connects it again (or forgets it). Session-scoped, not persisted.
@@ -191,7 +197,7 @@ class WifiConnectionManager : public QObject {
     bool postScreenAction(const QString& id, const QString& acceptLanguage,
                           const models::ScreenPostDto& write, HTTPClient::ScreenStateCb cb);
     bool closeScreenApp(const QString& id, const QString& appId, const QString& acceptLanguage,
-                        HTTPClient::ScreenStateCb cb);
+                        HTTPClient::ScreenStateCb cb, bool force = false);
     bool fetchScreenTargets(const QString& id, HTTPClient::ScreenTargetsCb cb);
 
   signals:

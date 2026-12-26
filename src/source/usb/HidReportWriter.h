@@ -75,12 +75,14 @@ FeatureWrite featureWriteOutcomeOf(unsigned long lastError);
 // The real one: an overlapped WriteFile on the claim's handle, zero-padded to the collection's
 // output length, waited on one event made once, and cancelled when the pad has not taken it within
 // the timeout. A feature report goes through HidD_SetFeature, padded to the feature length.
-// `writeMtx` is the claim's own (hid.write), shared with the gateway's other writes to the handle;
-// the handle stays open until the worker that owns this writer has stopped.
+// Owned by the pad's sole OutputWorker on the hot path — takes zero locks across blocking Win32
+// I/O (Lock Law 4); the handle stays open until the worker that owns this writer has stopped.
 class HandleReportWriter final : public HidReportWriter {
   public:
     HandleReportWriter(void* handle, std::size_t outputReportLen, std::size_t featureReportLen,
-                       thread::TrackedMutex* writeMtx,
+                       std::chrono::milliseconds timeout = kOutputWriteTimeout);
+    HandleReportWriter(void* handle, std::size_t outputReportLen, std::size_t featureReportLen,
+                       thread::TrackedMutex* unusedWriteMtx,
                        std::chrono::milliseconds timeout = kOutputWriteTimeout);
     ~HandleReportWriter() override;
 
@@ -97,7 +99,6 @@ class HandleReportWriter final : public HidReportWriter {
     void* const handle_;
     const std::size_t outputReportLen_;
     const std::size_t featureReportLen_;
-    thread::TrackedMutex* const writeMtx_;
     const std::chrono::milliseconds timeout_;
     void* const event_;
     std::uint32_t lastError_ = 0;
