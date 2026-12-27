@@ -72,6 +72,8 @@ ThemePalette paletteFromDishTokens(const DishTokens::Palette& p,
         /*sessionPillFill*/ c.sessionPillFill,
         /*sessionPillText*/ c.sessionPillText,
         /*micChipLive*/ c.micChipLive,
+        /*artScrim*/ c.artScrim,
+        /*artOnScrim*/ c.artOnScrim,
         /*hotlight*/ hotlight,
     };
 }
@@ -84,6 +86,8 @@ ThemePalette windowsContrastPalette(const WindowsSystemColors& sys) noexcept {
         /*sessionPillFill*/ sys.window,
         /*sessionPillText*/ sys.windowText,
         /*micChipLive*/ sys.windowText,
+        /*artScrim*/ sys.window,
+        /*artOnScrim*/ sys.windowText,
     };
     return paletteFromDishTokens(p, c, p.hotlight);
 }
@@ -146,6 +150,8 @@ QRgb Theme::pictureGround = darkPalette().pictureGround;
 QRgb Theme::sessionPillFill = darkPalette().sessionPillFill;
 QRgb Theme::sessionPillText = darkPalette().sessionPillText;
 QRgb Theme::micChipLive = darkPalette().micChipLive;
+QRgb Theme::artScrim = darkPalette().artScrim;
+QRgb Theme::artOnScrim = darkPalette().artOnScrim;
 QRgb Theme::hotlight = darkPalette().hotlight;
 
 void setActivePalette(const ThemePalette& palette) {
@@ -186,6 +192,8 @@ void setActivePalette(const ThemePalette& palette) {
     Theme::sessionPillFill = palette.sessionPillFill;
     Theme::sessionPillText = palette.sessionPillText;
     Theme::micChipLive = palette.micChipLive;
+    Theme::artScrim = palette.artScrim;
+    Theme::artOnScrim = palette.artOnScrim;
     Theme::hotlight = palette.hotlight;
 }
 

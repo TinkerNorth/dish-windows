@@ -41,6 +41,7 @@ Face.ControlFace {
     property var contextMenuItemsProvider: null
 
     signal openRequested()
+    signal allAppsRequested()
     signal appClicked(string appId)
     signal soundHereToggled()
     signal stopClicked()
@@ -107,6 +108,7 @@ Face.ControlFace {
                     id: String(a.id || ""),
                     glyph: String(a.glyph || "app-generic"),
                     title: appName,
+                    artUrl: String(a.artCoverUrl || ""),
                     running: Boolean(a.running),
                     closing: Boolean(a.closing),
                     selected: Boolean(a.selected),
@@ -125,6 +127,7 @@ Face.ControlFace {
                 id: String(a.id || ""),
                 glyph: String(a.glyph || "app-generic"),
                 title: appName,
+                artUrl: String(a.artCoverUrl || ""),
                 running: Boolean(a.running),
                 closing: Boolean(a.closing),
                 selected: Boolean(a.selected),
@@ -143,6 +146,7 @@ Face.ControlFace {
             id: "__all_apps__",
             glyph: "apps",
             title: qsTr("All apps"),
+            artUrl: "",
             running: hiddenRunning,
             closing: hiddenClosing,
             selected: hiddenSelected,
@@ -479,6 +483,7 @@ Face.ControlFace {
                         height: Tokens.playAppRowHeight
                         glyph: appTile.modelData.glyph
                         title: appTile.modelData.title
+                        artUrl: appTile.modelData.artUrl
                         running: appTile.modelData.running
                         closing: appTile.modelData.closing
                         selected: appTile.modelData.selected
@@ -488,7 +493,7 @@ Face.ControlFace {
                         accessibleStatus: card.tilesEnabled ? "" : card.statusText
                         onClicked: {
                             if (appTile.modelData.isAllApps)
-                                card.openRequested();
+                                card.allAppsRequested();
                             else
                                 card.appClicked(appTile.modelData.id);
                         }

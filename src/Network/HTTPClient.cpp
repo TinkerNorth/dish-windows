@@ -390,6 +390,24 @@ void HTTPClient::getScreenLibrary(const QString& ip, int port, const QString& de
             });
 }
 
+void HTTPClient::getScreenLibraryDto(const QString& ip, int port, const QString& deviceId,
+                                     const QString& hmacProof, const QString& acceptLanguage,
+                                     const QString& ifNoneMatch, ScreenLibraryCb cb) {
+    const QString url = QStringLiteral("https://%1:%2/api/screen/library").arg(ip).arg(port);
+    perform(url, "GET", {}, deviceId, hmacProof, acceptLanguage, ifNoneMatch,
+            [cb = std::move(cb)](const RawReply& r) {
+                models::ScreenLibraryDto lib;
+                if (r.status != 304 && r.reachable) {
+                    lib = models::ScreenLibraryDto::fromJson(parseObject(r.body));
+                }
+                lib.httpStatus = r.status;
+                lib.reachable = r.reachable;
+                lib.notModified = (r.status == 304);
+                lib.etag = r.etag;
+                cb(lib);
+            });
+}
+
 void HTTPClient::getScreenAppArt(const QString& ip, int port, const QString& appId,
                                  const QString& deviceId, const QString& hmacProof,
                                  const QString& ifNoneMatch, RawCb cb) {
@@ -401,6 +419,24 @@ void HTTPClient::getScreenAppArt(const QString& ip, int port, const QString& app
             [cb = std::move(cb)](const RawReply& r) {
                 const bool timedOut = r.failure == reducer::TransportFailure::TimedOut;
                 cb(r.status, timedOut, r.body);
+            });
+}
+
+void HTTPClient::getScreenAppArtVariant(const QString& ip, int port, const QString& appId,
+                                        const QString& variant, const QString& deviceId,
+                                        const QString& hmacProof, const QString& ifNoneMatch,
+                                        ArtReplyCb cb) {
+    QString url = QStringLiteral("https://%1:%2/api/screen/apps/%3/art")
+                      .arg(ip)
+                      .arg(port)
+                      .arg(QString::fromUtf8(QUrl::toPercentEncoding(appId)));
+    if (!variant.isEmpty()) {
+        url += QStringLiteral("?variant=") + QString::fromUtf8(QUrl::toPercentEncoding(variant));
+    }
+    perform(url, "GET", {}, deviceId, hmacProof, {}, ifNoneMatch,
+            [cb = std::move(cb)](const RawReply& r) {
+                const bool timedOut = r.failure == reducer::TransportFailure::TimedOut;
+                cb(r.status, timedOut, r.body, r.etag);
             });
 }
 

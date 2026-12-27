@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// Persisted per-PC progressive-disclosure 6-control Stream Quick Settings
-// store (D-101). Every PC defaults to Auto on all 6 controls until customized.
+// Sparse 3-tier persisted Stream Settings stores (D-103):
+//   - GlobalStreamSettingsStore   (stream_settings/global)
+//   - PerPcStreamSettingsStore    (stream_settings/pc/<pcId>, migrates legacy D-101)
+//   - PerGameStreamSettingsStore  (stream_settings/game/<encPcId>/<encAppId>)
+// Every knob defaults to Auto until customized; sparse storage guarantees an
+// untouched tier inherits cleanly from its parent tier.
 
 #pragma once
 
@@ -10,19 +14,280 @@
 
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSet>
 #include <QSettings>
 #include <QString>
+#include <QUrl>
 
 #include <memory>
 
 namespace dish::source {
 
+namespace detail {
+
+inline QJsonObject streamOverridesToJson(const ::dish::screen::StreamSettingsOverrides& o) {
+    QJsonObject obj;
+    if (o.resolution.has_value()) {
+        obj.insert(QStringLiteral("resolution"), QString::fromStdString(*o.resolution));
+    }
+    if (o.refreshRateHz.has_value()) {
+        obj.insert(QStringLiteral("refreshRateHz"), *o.refreshRateHz);
+    }
+    if (o.hdr.has_value()) { obj.insert(QStringLiteral("hdr"), QString::fromStdString(*o.hdr)); }
+    if (o.maxBitrateKbps.has_value()) {
+        obj.insert(QStringLiteral("maxBitrateKbps"), *o.maxBitrateKbps);
+    }
+    if (o.pacingMode.has_value()) {
+        obj.insert(QStringLiteral("pacingMode"), QString::fromStdString(*o.pacingMode));
+    }
+    if (o.codec.has_value()) {
+        obj.insert(QStringLiteral("codec"), QString::fromStdString(*o.codec));
+    }
+    if (o.chroma.has_value()) {
+        obj.insert(QStringLiteral("chroma"), QString::fromStdString(*o.chroma));
+    }
+    if (o.audioChannels.has_value()) {
+        obj.insert(QStringLiteral("audioChannels"), *o.audioChannels);
+    }
+    if (o.displayStrategy.has_value()) {
+        obj.insert(QStringLiteral("displayStrategy"), QString::fromStdString(*o.displayStrategy));
+    }
+    if (o.sessionMode.has_value()) {
+        obj.insert(QStringLiteral("sessionMode"), QString::fromStdString(*o.sessionMode));
+    }
+    return obj;
+}
+
+inline ::dish::screen::StreamSettingsOverrides streamOverridesFromJson(const QJsonObject& obj) {
+    ::dish::screen::StreamSettingsOverrides o;
+    if (const auto v = obj.value(QStringLiteral("resolution")); v.isString()) {
+        o.resolution = v.toString().toStdString();
+    } else if (obj.contains(QStringLiteral("maxWidth")) ||
+               obj.contains(QStringLiteral("maxHeight"))) {
+        const int mw = obj.value(QStringLiteral("maxWidth")).toInt(0);
+        const int mh = obj.value(QStringLiteral("maxHeight")).toInt(0);
+        if (mw > 0 || mh > 0) {
+            o.resolution = ::dish::screen::resolutionTokenFromDimensions(mw, mh);
+        }
+    }
+    if (const auto v = obj.value(QStringLiteral("refreshRateHz")); v.isDouble()) {
+        o.refreshRateHz = v.toInt();
+    } else if (const auto legacy = obj.value(QStringLiteral("maxFps"));
+               legacy.isDouble() && legacy.toInt() > 0) {
+        o.refreshRateHz = legacy.toInt();
+    }
+    if (const auto v = obj.value(QStringLiteral("hdr")); v.isString()) {
+        o.hdr = v.toString().toStdString();
+    }
+    if (const auto v = obj.value(QStringLiteral("maxBitrateKbps")); v.isDouble()) {
+        o.maxBitrateKbps = v.toInt();
+    }
+    if (const auto v = obj.value(QStringLiteral("pacingMode")); v.isString()) {
+        o.pacingMode = v.toString().toStdString();
+    }
+    if (const auto v = obj.value(QStringLiteral("codec")); v.isString()) {
+        o.codec = v.toString().toStdString();
+    }
+    if (const auto v = obj.value(QStringLiteral("chroma")); v.isString()) {
+        o.chroma = v.toString().toStdString();
+    }
+    if (const auto v = obj.value(QStringLiteral("audioChannels")); v.isDouble()) {
+        o.audioChannels = v.toInt();
+    }
+    if (const auto v = obj.value(QStringLiteral("displayStrategy")); v.isString()) {
+        o.displayStrategy = v.toString().toStdString();
+    }
+    if (const auto v = obj.value(QStringLiteral("sessionMode")); v.isString()) {
+        o.sessionMode = v.toString().toStdString();
+    }
+    o.sanitizeInPlace();
+    return o;
+}
+
+inline QString encodeSettingsSegment(const QString& raw) {
+    return QString::fromUtf8(QUrl::toPercentEncoding(raw));
+}
+
+} // namespace detail
+
+// Tier 1: Global stream defaults (defaults to Auto on all 10 knobs).
+class GlobalStreamSettingsStore {
+  public:
+    static constexpr const char* kKey = "stream_settings/global";
+
+    GlobalStreamSettingsStore() : GlobalStreamSettingsStore(std::make_unique<QSettings>()) {}
+    explicit GlobalStreamSettingsStore(std::shared_ptr<QSettings> settings)
+        : settings_(std::move(settings)) {}
+
+    ::dish::screen::StreamSettingsOverrides load() const {
+        if (!settings_) { return {}; }
+        const QByteArray raw = settings_->value(QLatin1String(kKey)).toByteArray();
+        if (raw.isEmpty()) { return {}; }
+        auto o = detail::streamOverridesFromJson(QJsonDocument::fromJson(raw).object());
+        o.stripRedundantAutoInPlace();
+        return o;
+    }
+
+    void save(::dish::screen::StreamSettingsOverrides o) {
+        if (!settings_) { return; }
+        o.stripRedundantAutoInPlace();
+        if (o.isEmpty()) {
+            settings_->remove(QLatin1String(kKey));
+            settings_->sync();
+            return;
+        }
+        settings_->setValue(
+            QLatin1String(kKey),
+            QJsonDocument(detail::streamOverridesToJson(o)).toJson(QJsonDocument::Compact));
+        settings_->sync();
+    }
+
+    void reset() {
+        if (!settings_) { return; }
+        settings_->remove(QLatin1String(kKey));
+        settings_->sync();
+    }
+
+  private:
+    std::shared_ptr<QSettings> settings_;
+};
+
+// Tier 2: Sparse per-PC stream overrides (migrates legacy D-101 stream_quick_settings/).
+class PerPcStreamSettingsStore {
+  public:
+    static constexpr const char* kKeyPrefix = "stream_settings/pc/";
+    static constexpr const char* kLegacyKeyPrefix = "stream_quick_settings/";
+
+    PerPcStreamSettingsStore() : PerPcStreamSettingsStore(std::make_unique<QSettings>()) {}
+    explicit PerPcStreamSettingsStore(std::shared_ptr<QSettings> settings)
+        : settings_(std::move(settings)) {}
+
+    ::dish::screen::StreamSettingsOverrides overridesFor(const QString& pcId) const {
+        if (pcId.isEmpty() || !settings_) { return {}; }
+        const QString key = QLatin1String(kKeyPrefix) + detail::encodeSettingsSegment(pcId);
+        const QByteArray raw = settings_->value(key).toByteArray();
+        if (!raw.isEmpty()) {
+            return detail::streamOverridesFromJson(QJsonDocument::fromJson(raw).object());
+        }
+        // Fallback migration from D-101 legacy key.
+        const QByteArray legacyRaw =
+            settings_->value(QLatin1String(kLegacyKeyPrefix) + pcId).toByteArray();
+        if (legacyRaw.isEmpty()) { return {}; }
+        auto o = detail::streamOverridesFromJson(QJsonDocument::fromJson(legacyRaw).object());
+        o.stripRedundantAutoInPlace();
+        return o;
+    }
+
+    bool hasOverrides(const QString& pcId) const { return !overridesFor(pcId).isEmpty(); }
+
+    void saveOverrides(const QString& pcId, ::dish::screen::StreamSettingsOverrides o) {
+        if (pcId.isEmpty() || !settings_) { return; }
+        o.sanitizeInPlace();
+        const QString key = QLatin1String(kKeyPrefix) + detail::encodeSettingsSegment(pcId);
+        settings_->remove(QLatin1String(kLegacyKeyPrefix) + pcId);
+        if (o.isEmpty()) {
+            settings_->remove(key);
+            settings_->sync();
+            return;
+        }
+        settings_->setValue(
+            key, QJsonDocument(detail::streamOverridesToJson(o)).toJson(QJsonDocument::Compact));
+        settings_->sync();
+    }
+
+    void resetOverrides(const QString& pcId) {
+        if (pcId.isEmpty() || !settings_) { return; }
+        settings_->remove(QLatin1String(kKeyPrefix) + detail::encodeSettingsSegment(pcId));
+        settings_->remove(QLatin1String(kLegacyKeyPrefix) + pcId);
+        settings_->sync();
+    }
+
+  private:
+    std::shared_ptr<QSettings> settings_;
+};
+
+// Tier 3: Sparse per-game stream overrides keyed by (pcId, appId).
+class PerGameStreamSettingsStore {
+  public:
+    static constexpr const char* kKeyPrefix = "stream_settings/game/";
+
+    PerGameStreamSettingsStore() : PerGameStreamSettingsStore(std::make_unique<QSettings>()) {}
+    explicit PerGameStreamSettingsStore(std::shared_ptr<QSettings> settings)
+        : settings_(std::move(settings)) {}
+
+    ::dish::screen::StreamSettingsOverrides overridesFor(const QString& pcId,
+                                                         const QString& appId) const {
+        if (pcId.isEmpty() || appId.isEmpty() || !settings_) { return {}; }
+        const QByteArray raw = settings_->value(keyFor(pcId, appId)).toByteArray();
+        if (raw.isEmpty()) { return {}; }
+        return detail::streamOverridesFromJson(QJsonDocument::fromJson(raw).object());
+    }
+
+    bool hasOverrides(const QString& pcId, const QString& appId) const {
+        return !overridesFor(pcId, appId).isEmpty();
+    }
+
+    void saveOverrides(const QString& pcId, const QString& appId,
+                       ::dish::screen::StreamSettingsOverrides o) {
+        if (pcId.isEmpty() || appId.isEmpty() || !settings_) { return; }
+        o.sanitizeInPlace();
+        const QString key = keyFor(pcId, appId);
+        if (o.isEmpty()) {
+            settings_->remove(key);
+            settings_->sync();
+            return;
+        }
+        settings_->setValue(
+            key, QJsonDocument(detail::streamOverridesToJson(o)).toJson(QJsonDocument::Compact));
+        settings_->sync();
+    }
+
+    void resetOverrides(const QString& pcId, const QString& appId) {
+        if (pcId.isEmpty() || appId.isEmpty() || !settings_) { return; }
+        settings_->remove(keyFor(pcId, appId));
+        settings_->sync();
+    }
+
+    QSet<QString> customizedAppIdsForPc(const QString& pcId) const {
+        QSet<QString> out;
+        if (pcId.isEmpty() || !settings_) { return out; }
+        const QString prefix =
+            QLatin1String(kKeyPrefix) + detail::encodeSettingsSegment(pcId) + QLatin1Char('/');
+        for (const QString& fullKey : settings_->allKeys()) {
+            if (!fullKey.startsWith(prefix)) { continue; }
+            const QString encApp = fullKey.mid(prefix.size());
+            const QString appId = QUrl::fromPercentEncoding(encApp.toUtf8());
+            if (!appId.isEmpty() && hasOverrides(pcId, appId)) { out.insert(appId); }
+        }
+        return out;
+    }
+
+    void clearAllForPc(const QString& pcId) {
+        if (pcId.isEmpty() || !settings_) { return; }
+        const QString prefix =
+            QLatin1String(kKeyPrefix) + detail::encodeSettingsSegment(pcId) + QLatin1Char('/');
+        for (const QString& fullKey : settings_->allKeys()) {
+            if (fullKey.startsWith(prefix)) { settings_->remove(fullKey); }
+        }
+        settings_->sync();
+    }
+
+  private:
+    static QString keyFor(const QString& pcId, const QString& appId) {
+        return QLatin1String(kKeyPrefix) + detail::encodeSettingsSegment(pcId) + QLatin1Char('/') +
+               detail::encodeSettingsSegment(appId);
+    }
+
+    std::shared_ptr<QSettings> settings_;
+};
+
+// Backward-compatible D-101 flat per-PC store wrapper (reads/writes D-103 fields).
 class StreamQuickSettingsStore {
   public:
     static constexpr const char* kKeyPrefix = "stream_quick_settings/";
 
     StreamQuickSettingsStore() : StreamQuickSettingsStore(std::make_unique<QSettings>()) {}
-    explicit StreamQuickSettingsStore(std::unique_ptr<QSettings> settings)
+    explicit StreamQuickSettingsStore(std::shared_ptr<QSettings> settings)
         : settings_(std::move(settings)) {}
 
     ::dish::screen::StreamQuickSettings settingsFor(const QString& pcId) const {
@@ -31,6 +296,8 @@ class StreamQuickSettingsStore {
         const QByteArray raw = settings_->value(QLatin1String(kKeyPrefix) + pcId).toByteArray();
         if (raw.isEmpty()) { return s; }
         const QJsonObject obj = QJsonDocument::fromJson(raw).object();
+        s.resolution =
+            obj.value(QStringLiteral("resolution")).toString(QStringLiteral("auto")).toStdString();
         s.maxWidth = obj.value(QStringLiteral("maxWidth")).toInt(0);
         s.maxHeight = obj.value(QStringLiteral("maxHeight")).toInt(0);
         s.maxFps = obj.value(QStringLiteral("maxFps")).toInt(0);
@@ -39,7 +306,14 @@ class StreamQuickSettingsStore {
         s.pacingMode =
             obj.value(QStringLiteral("pacingMode")).toString(QStringLiteral("auto")).toStdString();
         s.codec = obj.value(QStringLiteral("codec")).toString(QStringLiteral("auto")).toStdString();
+        s.chroma =
+            obj.value(QStringLiteral("chroma")).toString(QStringLiteral("auto")).toStdString();
         s.audioChannels = obj.value(QStringLiteral("audioChannels")).toInt(0);
+        s.displayStrategy = obj.value(QStringLiteral("displayStrategy"))
+                                .toString(QStringLiteral("auto"))
+                                .toStdString();
+        s.sessionMode =
+            obj.value(QStringLiteral("sessionMode")).toString(QStringLiteral("auto")).toStdString();
         s.clampInPlace();
         return s;
     }
@@ -53,6 +327,7 @@ class StreamQuickSettingsStore {
             return;
         }
         QJsonObject obj;
+        obj.insert(QStringLiteral("resolution"), QString::fromStdString(s.resolution));
         obj.insert(QStringLiteral("maxWidth"), s.maxWidth);
         obj.insert(QStringLiteral("maxHeight"), s.maxHeight);
         obj.insert(QStringLiteral("maxFps"), s.maxFps);
@@ -60,7 +335,10 @@ class StreamQuickSettingsStore {
         obj.insert(QStringLiteral("hdr"), QString::fromStdString(s.hdr));
         obj.insert(QStringLiteral("pacingMode"), QString::fromStdString(s.pacingMode));
         obj.insert(QStringLiteral("codec"), QString::fromStdString(s.codec));
+        obj.insert(QStringLiteral("chroma"), QString::fromStdString(s.chroma));
         obj.insert(QStringLiteral("audioChannels"), s.audioChannels);
+        obj.insert(QStringLiteral("displayStrategy"), QString::fromStdString(s.displayStrategy));
+        obj.insert(QStringLiteral("sessionMode"), QString::fromStdString(s.sessionMode));
         settings_->setValue(QLatin1String(kKeyPrefix) + pcId,
                             QJsonDocument(obj).toJson(QJsonDocument::Compact));
         settings_->sync();
@@ -73,7 +351,7 @@ class StreamQuickSettingsStore {
     }
 
   private:
-    std::unique_ptr<QSettings> settings_;
+    std::shared_ptr<QSettings> settings_;
 };
 
 } // namespace dish::source

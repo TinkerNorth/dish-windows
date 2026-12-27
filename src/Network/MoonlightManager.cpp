@@ -849,6 +849,10 @@ void MoonlightManager::wireSession(const QString& id, MoonlightSession* session)
                          }
                          emit hostsChanged();
                      });
+    QObject::connect(session, &MoonlightSession::appsDetailReady, this,
+                     [this, id](const QList<MoonlightApp>& apps, bool ok, bool /*unauthorized*/) {
+                         if (ok) { cachedAppsByHost_.insert(id, apps); }
+                     });
     QObject::connect(
         session, &MoonlightSession::appListReady, this,
         [this, id](const QStringList& ids, const QStringList& titles, bool ok, bool unauthorized) {
@@ -1140,6 +1144,36 @@ void MoonlightManager::connectHostWithOptions(const QString& id, const QString& 
     if (options.decodeMedia) { emit mediaSinkChanged(); }
 }
 
+void MoonlightManager::reconfigureActiveMedia(const QString& id, const QString& appId,
+                                              const MoonlightStreamOptions& options) {
+    const auto host = hostById(id);
+    if (!host.has_value()) { return; }
+    auto* session = ensureSession(*host);
+    if (session == nullptr) { return; }
+    QString effectiveAppId = appId;
+    if (effectiveAppId.isEmpty()) { effectiveAppId = appToLaunch(*host); }
+    activeMediaHostId_ = id;
+    session->reconfigureStream(effectiveAppId, options);
+    emit mediaSinkChanged();
+}
+
+void MoonlightManager::fetchAppArtwork(
+    const QString& id, const QString& appId,
+    std::function<void(const QByteArray& imageBytes, bool ok)> cb) {
+    if (!cb || id.isEmpty() || appId.isEmpty()) { return; }
+    const auto host = hostById(id);
+    if (!host.has_value() || !host->paired) {
+        cb({}, false);
+        return;
+    }
+    auto* session = ensureSession(*host);
+    if (session == nullptr) {
+        cb({}, false);
+        return;
+    }
+    session->fetchAppArtwork(appId, std::move(cb));
+}
+
 MoonlightSession* MoonlightManager::activeMediaSession() const {
     if (activeMediaHostId_.isEmpty()) { return nullptr; }
     return sessions_.value(activeMediaHostId_, nullptr);
@@ -1322,6 +1356,7 @@ void MoonlightManager::releaseRoutesAt(const QString& id) {
 // retires it, or it would keep asking to be re-attached to a pairing that is gone.
 void MoonlightManager::forgetLearnedState(const QString& id) {
     probes_.remove(id);
+    cachedAppsByHost_.remove(id);
     repo_->forgetBindingsForHost(id);
     bindings_ = repo_->bindings();
 }

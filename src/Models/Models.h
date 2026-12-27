@@ -661,6 +661,31 @@ QList<RememberedWifi> rememberedListFromJson(const QJsonArray& arr);
 
 // ── Protocol 6: Screen, sound, and apps REST DTOs ───────────────────────────
 
+struct ScreenAppArtVariantDto {
+    bool available = false;
+    QString etag;
+    QString aspect;
+
+    bool operator==(const ScreenAppArtVariantDto&) const = default;
+    QJsonObject toJson() const;
+    static ScreenAppArtVariantDto fromJson(const QJsonObject& obj);
+};
+
+struct ScreenAppArtDto {
+    ScreenAppArtVariantDto cover;
+    ScreenAppArtVariantDto hero;
+    ScreenAppArtVariantDto logo;
+    ScreenAppArtVariantDto icon;
+
+    bool hasAny() const {
+        return cover.available || hero.available || logo.available || icon.available;
+    }
+
+    bool operator==(const ScreenAppArtDto&) const = default;
+    QJsonObject toJson() const;
+    static ScreenAppArtDto fromJson(const QJsonObject& obj);
+};
+
 struct ScreenAppDto {
     QString id;
     QString kind;
@@ -668,7 +693,7 @@ struct ScreenAppDto {
     bool running = false;
     bool closing = false;
     QString closeState; // "" | "closing" | "stillRunning"
-    // Protocol 7 additive library & artwork metadata (D-99).
+    // Protocol 7 additive library & artwork metadata (D-99 / D-104).
     QString source;   // "system" | "steam" | "playnite" | "heroic" | "lutris" | "custom"
     QString category; // "desktop" | "launcher" | "game"
     int steamAppId = 0;
@@ -677,10 +702,34 @@ struct ScreenAppDto {
     bool stillRunning = false;
     bool closable = true;
     QString sessionModeHint; // "game" | "desktop"
+    QString sortTitle;
+    bool installed = true;
+    qint64 lastPlayedEpochSec = 0;
+    int playtimeMinutes = 0;
+    qint64 sizeOnDiskBytes = 0;
+    int releaseYear = 0;
+    QStringList genres;
+    bool favorite = false;
+    bool hidden = false;
+    bool hdrSupported = false;
+    ScreenAppArtDto art;
 
     bool operator==(const ScreenAppDto&) const = default;
     QJsonObject toJson() const;
     static ScreenAppDto fromJson(const QJsonObject& obj);
+};
+
+// GET /api/screen/library (D-104 offline rich game library).
+struct ScreenLibraryDto {
+    int schemaVersion = 1;
+    bool scanning = false;
+    QString etag;
+    QList<ScreenAppDto> apps;
+    int httpStatus = 0;
+    bool reachable = false;
+    bool notModified = false;
+
+    static ScreenLibraryDto fromJson(const QJsonObject& obj);
 };
 
 struct CurrentAppDto {
@@ -847,6 +896,7 @@ struct ViewerVideoDto {
     int maxHeight = 0;
     int maxFps = 0;
     bool hdr10 = false;
+    bool chroma444 = false;
 
     QJsonObject toJson() const;
 };
@@ -855,7 +905,9 @@ struct ViewerDisplayDto {
     int width = 0;
     int height = 0;
     int refreshHz = 60;
+    int refreshRateX100 = 0;
     bool hdr10 = false;
+    bool hdrCapable = false;
     int maxLuminanceNits = 0;
 
     QJsonObject toJson() const;
@@ -881,6 +933,31 @@ struct ViewerDto {
     QJsonObject toJson() const;
 };
 
+// Protocol 7 / D-103 quickSettings payload inside POST /api/screen.
+// Notice maxBitrateKbps = 0 and audioChannels = 0 are serialized explicitly
+// when present so clearing back to Auto removes an active cap on the host.
+struct ScreenQuickSettingsPostDto {
+    std::optional<int> maxWidth;
+    std::optional<int> maxHeight;
+    std::optional<int> maxFps;
+    std::optional<int> maxBitrateKbps;
+    std::optional<QString> hdr;
+    std::optional<QString> codec;
+    std::optional<QString> chroma;
+    std::optional<int> audioChannels;
+    std::optional<QString> pacingMode;
+    std::optional<QString> displayStrategy;
+
+    bool isEmpty() const {
+        return !maxWidth.has_value() && !maxHeight.has_value() && !maxFps.has_value() &&
+               !maxBitrateKbps.has_value() && !hdr.has_value() && !codec.has_value() &&
+               !chroma.has_value() && !audioChannels.has_value() && !pacingMode.has_value() &&
+               !displayStrategy.has_value();
+    }
+
+    QJsonObject toJson() const;
+};
+
 // Sparse delta write for POST /api/screen (contract §Write): only fields the
 // user changed are populated; absent fields are omitted from the JSON object.
 struct ScreenPostDto {
@@ -889,6 +966,8 @@ struct ScreenPostDto {
     std::optional<QString> audio;
     std::optional<std::uint32_t> keep;
     std::optional<ViewerDto> viewer;
+    std::optional<QString> sessionMode;
+    std::optional<ScreenQuickSettingsPostDto> quickSettings;
 
     QJsonObject toJson() const;
 };

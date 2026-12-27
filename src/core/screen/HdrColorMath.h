@@ -7,11 +7,81 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
 
 namespace dish::screen {
+
+// SMPTE ST 2086 / CTA-861.3 static HDR10 mastering display + content light
+// level metadata matching DXGI_HDR_METADATA_HDR10 and Moonlight 0x010E units:
+//   - Primaries & white point: CIE 1931 xy in 0.00002 increments (0..50000)
+//   - maxDisplayLuminance: whole nits (cd/m^2)
+//   - minDisplayLuminance: 0.0001 nits units
+//   - maxContentLightLevel / maxFrameAverageLightLevel: whole nits
+struct Hdr10MasteringMetadata {
+    bool valid = false;
+    std::uint16_t redPrimaryX = 0U;
+    std::uint16_t redPrimaryY = 0U;
+    std::uint16_t greenPrimaryX = 0U;
+    std::uint16_t greenPrimaryY = 0U;
+    std::uint16_t bluePrimaryX = 0U;
+    std::uint16_t bluePrimaryY = 0U;
+    std::uint16_t whitePointX = 0U;
+    std::uint16_t whitePointY = 0U;
+    std::uint16_t maxDisplayLuminance = 0U;
+    std::uint16_t minDisplayLuminance = 0U;
+    std::uint16_t maxContentLightLevel = 0U;
+    std::uint16_t maxFrameAverageLightLevel = 0U;
+
+    bool operator==(const Hdr10MasteringMetadata&) const = default;
+};
+
+// Pure per-frame HDR10/SDR tracker for ScreenVideoDecoder. Unlike a one-way
+// sticky latch, mid-stream HDR10 -> SDR transitions immediately revert
+// `preferHdr10` to false and return `false` for newly tagged SDR frames so
+// the MFT negotiates back to 8-bit NV12 BT.709 and DirectDxgiPresenter clears
+// HDR10 swapchain state cleanly.
+class FrameHdrTracker {
+  public:
+    explicit constexpr FrameHdrTracker(bool initialHdr10 = false) noexcept
+        : preferHdr10_(initialHdr10) {}
+
+    constexpr void reset(bool initialHdr10 = false) noexcept {
+        ring_.fill(Entry{});
+        preferHdr10_ = initialHdr10;
+        hasRecorded_ = false;
+    }
+
+    constexpr void recordFrame(std::uint32_t frame, bool hdr10) noexcept {
+        ring_[frame % ring_.size()] = Entry{frame, hdr10, true};
+        preferHdr10_ = hdr10;
+        hasRecorded_ = true;
+    }
+
+    constexpr void setExternalHdr10(bool hdr10) noexcept { preferHdr10_ = hdr10; }
+
+    constexpr bool preferHdr10() const noexcept { return preferHdr10_; }
+
+    constexpr bool resolveFrameHdr(std::uint32_t frame, bool formatReportedHdr10) const noexcept {
+        const Entry& entry = ring_[frame % ring_.size()];
+        if (entry.occupied && entry.frame == frame) { return entry.hdr10; }
+        if (hasRecorded_) { return preferHdr10_; }
+        return preferHdr10_ || formatReportedHdr10;
+    }
+
+  private:
+    struct Entry {
+        std::uint32_t frame = 0U;
+        bool hdr10 = false;
+        bool occupied = false;
+    };
+
+    std::array<Entry, 16> ring_{};
+    bool preferHdr10_ = false;
+    bool hasRecorded_ = false;
+};
 
 enum class VideoColorSpace : std::uint8_t {
     Bt709Sdr = 0U,

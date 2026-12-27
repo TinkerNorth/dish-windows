@@ -68,9 +68,9 @@ enum class CodecKind : std::uint8_t {
 };
 
 #ifdef _WIN32
-constexpr int kHwMaxWidth = 3840;
-constexpr int kHwMaxHeight = 2160;
-constexpr int kHwMaxFps = 120;
+constexpr int kHwMaxWidth = 7680;
+constexpr int kHwMaxHeight = 4320;
+constexpr int kHwMaxFps = 240;
 constexpr int kSwMaxWidth = 1920;
 constexpr int kSwMaxHeight = 1080;
 constexpr int kSwMaxFps = 60;
@@ -1202,25 +1202,24 @@ struct ScreenVideoDecoder::CodecSession {
     VideoDecoderBackend backend = VideoDecoderBackend::MediaFoundationSoftware;
     CodecKind codecKind = CodecKind::Unknown;
     bool isAsync = false;
-    bool preferHdr10 = false;
+    dish::screen::FrameHdrTracker hdrTracker;
     std::uint32_t lastFedFrameNum = 0U;
     std::uint64_t cpuAllocDrops = 0U;
     dish::screen::DecoderLoad load;
 
-    struct FrameHdrTag {
-        std::uint32_t frame = 0U;
-        bool hdr10 = false;
-    };
-    std::array<FrameHdrTag, 16> frameHdrRing{};
-
     void recordFrameHdr(std::uint32_t frame, bool hdr10) noexcept {
-        frameHdrRing[frame % frameHdrRing.size()] = FrameHdrTag{frame, hdr10};
-        if (hdr10) { preferHdr10 = true; }
+        hdrTracker.recordFrame(frame, hdr10);
     }
 
-    bool lookupFrameHdr(std::uint32_t frame) const noexcept {
-        const FrameHdrTag& tag = frameHdrRing[frame % frameHdrRing.size()];
-        return (tag.frame == frame) ? tag.hdr10 : preferHdr10;
+    bool resolveFrameHdr(std::uint32_t frame, bool formatReportedHdr10,
+                         int hostOverride) const noexcept {
+        if (hostOverride >= 0) { return hostOverride != 0; }
+        return hdrTracker.resolveFrameHdr(frame, formatReportedHdr10);
+    }
+
+    bool preferHdr10(int hostOverride) const noexcept {
+        if (hostOverride >= 0) { return hostOverride != 0; }
+        return hdrTracker.preferHdr10();
     }
 
 #ifdef _WIN32
@@ -1378,8 +1377,7 @@ struct ScreenVideoDecoder::CodecSession {
         outputFormat = OutputFormatInfo{};
 #endif
         isAsync = false;
-        preferHdr10 = false;
-        frameHdrRing.fill(FrameHdrTag{});
+        hdrTracker.reset();
         lastFedFrameNum = 0U;
         load.startOver();
     }
@@ -1693,7 +1691,7 @@ struct ScreenVideoDecoder::CodecSession {
         if (visW < 2U || visH < 2U) { return false; }
 
         const bool isP010 = (srcDesc.Format == DXGI_FORMAT_P010);
-        const bool effectiveHdr10 = isHdr10 || outputFormat.isHdr10;
+        const bool effectiveHdr10 = isHdr10;
 
         std::size_t slotIdx = 0U;
         if (sink.sharedD3D11Allowed() && ensureSharedRing(visW, visH, srcDesc.Format) &&
@@ -1747,13 +1745,13 @@ struct ScreenVideoDecoder::CodecSession {
     }
 
     void publishDecodedSample(IMFSample* sample, std::uint32_t frameNumber, std::uint64_t nowUs,
-                              ScreenVideoSink& sink) noexcept {
+                              int hostHdrOverride, ScreenVideoSink& sink) noexcept {
         if (sample == nullptr) { return; }
 
         Microsoft::WRL::ComPtr<IMFMediaBuffer> buf;
         if (FAILED(sample->GetBufferByIndex(0UL, &buf)) || buf == nullptr) { return; }
 
-        const bool frameHdr10 = lookupFrameHdr(frameNumber) || outputFormat.isHdr10;
+        const bool frameHdr10 = resolveFrameHdr(frameNumber, outputFormat.isHdr10, hostHdrOverride);
 
         if (backend == VideoDecoderBackend::MediaFoundationD3D11 &&
             tryPublishD3D11Frame(buf.Get(), frameNumber, nowUs, frameHdr10, sink)) {
@@ -2015,7 +2013,7 @@ bool ScreenVideoDecoder::openStep(std::uint32_t step) {
 
     session_->backend = backend;
     session_->codecKind = codecKind;
-    session_->preferHdr10 = initialHdr10_;
+    session_->hdrTracker.reset(initialHdr10_);
     session_->d3dDevice = std::move(device);
     session_->d3dContext = std::move(context);
     session_->dxgiManager = std::move(dxgiManager);
@@ -2178,6 +2176,7 @@ void ScreenVideoDecoder::drainDecodedFrames() noexcept {
             // before SetOutputType reconfigures the MFT's surface pool.
             if (hasLatest && latestSample != nullptr) {
                 session_->publishDecodedSample(latestSample.Get(), latestFrameNum, latestNowUs,
+                                               hostHdr10Override_.load(std::memory_order_acquire),
                                                sink_);
                 latestSample.Reset();
                 hasLatest = false;
@@ -2187,8 +2186,10 @@ void ScreenVideoDecoder::drainDecodedFrames() noexcept {
                 link_.decoded.tryPush(
                     dish::screen::DecodedFrame{latestFrameNum, latestNowUs, true});
             }
-            if (!negotiateMftOutputType(session_->mft.Get(), session_->outputStreamId,
-                                        session_->preferHdr10, session_->outputFormat)) {
+            const bool wantP010 =
+                session_->preferHdr10(hostHdr10Override_.load(std::memory_order_acquire));
+            if (!negotiateMftOutputType(session_->mft.Get(), session_->outputStreamId, wantP010,
+                                        session_->outputFormat)) {
                 latestSample.Reset();
                 endRun(Ending::Failed);
                 return;
@@ -2244,7 +2245,8 @@ void ScreenVideoDecoder::drainDecodedFrames() noexcept {
     }
 
     if (hasLatest && latestSample != nullptr) {
-        session_->publishDecodedSample(latestSample.Get(), latestFrameNum, latestNowUs, sink_);
+        session_->publishDecodedSample(latestSample.Get(), latestFrameNum, latestNowUs,
+                                       hostHdr10Override_.load(std::memory_order_acquire), sink_);
         // Release MFT output sample immediately after GPU-to-GPU copy or CPU
         // pack so the decoder's DPB pool is never held across frames.
         latestSample.Reset();

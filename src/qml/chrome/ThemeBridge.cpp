@@ -150,6 +150,8 @@ QColor ThemeBridge::sessionPillText() const {
     return QColor::fromRgba(dish::ui::Theme::sessionPillText);
 }
 QColor ThemeBridge::micChipLive() const { return QColor::fromRgba(dish::ui::Theme::micChipLive); }
+QColor ThemeBridge::artScrim() const { return QColor::fromRgba(dish::ui::Theme::artScrim); }
+QColor ThemeBridge::artOnScrim() const { return QColor::fromRgba(dish::ui::Theme::artOnScrim); }
 QColor ThemeBridge::hotlight() const { return QColor::fromRgba(dish::ui::Theme::hotlight); }
 
 bool ThemeBridge::contrastThemeActive() const { return dish::ui::contrastThemeActive(); }

@@ -10,6 +10,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Window
 import Dish.Chrome
 import Dish.Kit.Face as Face
 
@@ -18,12 +19,17 @@ AbstractButton {
 
     property string glyph: "app-generic"
     property string title: ""
+    property string artUrl: ""
     property bool running: false
     property bool closing: false
     property bool selected: false
     property bool isAllApps: false
     property string accessibleTitle: ""
     property string accessibleStatus: ""
+
+    readonly property bool showingArt: tile.artUrl.length > 0
+        && tileArtImage.status === Image.Ready
+        && !Theme.contrastThemeActive
 
     implicitHeight: Tokens.playAppRowHeight
     focusPolicy: Qt.StrongFocus
@@ -73,14 +79,37 @@ AbstractButton {
             border.color: tile.selected
                           ? Theme.onPrimaryFill
                           : (tile.enabled ? Theme.outlineStrong : Theme.disabledFg)
+            clip: true
 
             Behavior on color {
                 enabled: !Tokens.reducedMotion
                 ColorAnimation { duration: Tokens.durFast }
             }
 
+            Image {
+                id: tileArtImage
+                anchors.fill: parent
+                source: tile.artUrl
+                asynchronous: true
+                cache: true
+                fillMode: Image.PreserveAspectCrop
+                sourceSize.width: Math.max(1, Math.ceil(tile.width * Math.max(1.0, Screen.devicePixelRatio)))
+                sourceSize.height: Math.max(1, Math.ceil(tile.height * Math.max(1.0, Screen.devicePixelRatio)))
+                visible: tile.showingArt
+                Accessible.ignored: true
+            }
+
+            Rectangle {
+                anchors.fill: parent
+                radius: Tokens.radiusTile
+                color: Tokens.artScrim
+                visible: tile.showingArt
+                Accessible.ignored: true
+            }
+
             // Running / closing indicator dot in top-right corner (never on Desktop).
             Rectangle {
+                z: 2
                 visible: tile.running || tile.closing
                 width: Tokens.dotSize
                 height: Tokens.dotSize
@@ -95,6 +124,7 @@ AbstractButton {
 
             // Selected foot bar: 16 x 3 centered, 3 px inside bottom edge (D-91 / app-tile.md).
             Rectangle {
+                z: 2
                 visible: tile.selected
                 width: Tokens.s8
                 height: 3
@@ -120,6 +150,7 @@ AbstractButton {
     contentItem: Item {
         BrandGlyph {
             id: tileGlyph
+            visible: !tile.showingArt
             glyph: tile.glyph
             useCustomTint: !tile.enabled || tile.selected || Theme.contrastThemeActive
             tintColor: tile.glyphTint
@@ -133,16 +164,16 @@ AbstractButton {
         Text {
             id: tileLabel
             text: tile.title
-            color: tile.inkColor
+            color: tile.showingArt ? Tokens.artOnScrim : tile.inkColor
             font.pixelSize: Tokens.textDetail
-            font.weight: tile.selected ? Font.DemiBold : Font.Normal
+            font.weight: (tile.selected || tile.showingArt) ? Font.DemiBold : Font.Normal
             horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignTop
+            verticalAlignment: tile.showingArt ? Text.AlignBottom : Text.AlignTop
             wrapMode: Text.Wrap
             maximumLineCount: 2
             elide: Text.ElideRight
-            anchors.top: tileGlyph.bottom
-            anchors.topMargin: Tokens.s2
+            anchors.top: tile.showingArt ? parent.top : tileGlyph.bottom
+            anchors.topMargin: tile.showingArt ? Tokens.s3 : Tokens.s2
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.leftMargin: Tokens.playTileSidePadding

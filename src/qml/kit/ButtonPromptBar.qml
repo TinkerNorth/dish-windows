@@ -23,6 +23,9 @@ Rectangle {
     property string secondaryGlyph: "X"
     property string secondaryLabel: qsTr("Scan")
     property bool showSecondary: true
+    property string tertiaryGlyph: "Y"
+    property string tertiaryLabel: ""
+    property bool showTertiary: false
 
     implicitHeight: Tokens.handheldPromptBar
     color: Theme.surface
@@ -88,6 +91,12 @@ Rectangle {
             visible: promptBar.showSecondary
             glyphText: promptBar.secondaryGlyph
             actionText: promptBar.secondaryLabel
+        }
+
+        PromptChip {
+            visible: promptBar.showTertiary && promptBar.tertiaryLabel.length > 0
+            glyphText: promptBar.tertiaryGlyph
+            actionText: promptBar.tertiaryLabel
         }
 
         Item { Layout.fillWidth: true }

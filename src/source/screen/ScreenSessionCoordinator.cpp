@@ -8,6 +8,7 @@
 #include "Network/WifiConnectionManager.h"
 #include "Util/Hex.h"
 #include "core/screen/MediaCrypto.h"
+#include "source/screen/DisplayProbe.h"
 #include "source/screen/ScreenVideoDecoder.h"
 
 #include <QCoreApplication>
@@ -41,7 +42,31 @@ constexpr std::int64_t kEndingExpiryMs = 10LL * 60LL * 1'000LL;
 constexpr std::int64_t kSilentRegetCooldownMs = 3'000LL;
 constexpr std::int64_t kLossWindowMs = 2'000LL;
 constexpr std::int64_t kTelemetryEmitIntervalMs = 500LL;
+constexpr std::int64_t kApplyingSettingsTimeoutMs = 4'000LL;
+constexpr std::int64_t kSwitchingSettingsTimeoutMs = 6'000LL;
 constexpr std::array<std::int64_t, 5> kRestartBackoffMs{250LL, 500LL, 1'000LL, 2'000LL, 2'000LL};
+
+models::ScreenQuickSettingsPostDto
+buildQuickSettingsPostDto(const dish::screen::ResolvedStreamSettings& r, bool includeAllExplicit) {
+    models::ScreenQuickSettingsPostDto qs;
+    if (includeAllExplicit || r.resolution != "auto") {
+        qs.maxWidth = (r.resolution == "auto") ? 0 : r.effectiveWidth;
+        qs.maxHeight = (r.resolution == "auto") ? 0 : r.effectiveHeight;
+    }
+    if (includeAllExplicit || r.refreshRateHz > 0) { qs.maxFps = r.refreshRateHz; }
+    if (includeAllExplicit || r.maxBitrateKbps > 0) { qs.maxBitrateKbps = r.maxBitrateKbps; }
+    if (includeAllExplicit || r.hdr != "auto") { qs.hdr = QString::fromStdString(r.hdr); }
+    if (includeAllExplicit || r.codec != "auto") { qs.codec = QString::fromStdString(r.codec); }
+    if (includeAllExplicit || r.chroma != "auto") { qs.chroma = QString::fromStdString(r.chroma); }
+    if (includeAllExplicit || r.audioChannels > 0) { qs.audioChannels = r.audioChannels; }
+    if (includeAllExplicit || r.pacingMode != "auto") {
+        qs.pacingMode = QString::fromStdString(r.pacingMode);
+    }
+    if (includeAllExplicit || r.displayStrategy != "auto") {
+        qs.displayStrategy = QString::fromStdString(r.displayStrategy);
+    }
+    return qs;
+}
 
 QString appDisplayNameFor(const QList<models::ScreenAppDto>& liveApps,
                           const QList<models::ScreenAppDto>& rememberedApps, const QString& appId) {
@@ -243,6 +268,8 @@ PlayWindowSnapshot ScreenSessionCoordinator::playWindowSnapshot() const {
     snap.stillRunningTransient = curMs < stillRunningUntilMs_;
     snap.soundFailedTransient = curMs < soundFailedUntilMs_;
     snap.soundOffTransient = curMs < soundOffUntilMs_;
+    snap.applyingSettings = curMs < applyingSettingsUntilMs_;
+    snap.switchingSettings = curMs < switchingSettingsUntilMs_;
     snap.mutedLocally = mutedLocally_;
     snap.videoWidth = videoWidth_;
     snap.videoHeight = videoHeight_;
@@ -492,36 +519,33 @@ std::optional<models::ViewerDto> ScreenSessionCoordinator::buildViewerDto() {
         videoCapsProbed_ = true;
     }
 
+    const dish::screen::DisplayProbeInfo display = probeTargetDisplay(targetPlayHwnd_);
+    const bool supports444 = ScreenVideoDecoder::supportsYuv444();
+
     models::ViewerDto dto;
     dto.port = static_cast<int>(viewer_->port());
     dto.salt = QString::fromStdString(viewer_->saltHex());
-    for (const auto& cap : probedVideoCaps_) { dto.video.append(cap); }
-
-    dto.display.width = 1920;
-    dto.display.height = 1080;
-    dto.display.refreshHz = 60;
-    if (qobject_cast<QGuiApplication*>(QCoreApplication::instance()) != nullptr) {
-        if (const QScreen* screen = QGuiApplication::primaryScreen(); screen != nullptr) {
-            const QSize size = screen->size();
-            const qreal dpr = std::max<qreal>(1.0, screen->devicePixelRatio());
-            const int physW = static_cast<int>(std::lround(size.width() * dpr));
-            const int physH = static_cast<int>(std::lround(size.height() * dpr));
-            if (physW >= 640 && physH >= 360) {
-                dto.display.width = physW;
-                dto.display.height = physH;
-            }
-            const int hz = static_cast<int>(std::lround(screen->refreshRate()));
-            if (hz >= 30 && hz <= 360) { dto.display.refreshHz = hz; }
-        }
+    for (models::ViewerVideoDto cap : probedVideoCaps_) {
+        cap.maxWidth = std::max(cap.maxWidth, display.width);
+        cap.maxHeight = std::max(cap.maxHeight, display.height);
+        cap.maxFps = std::max(cap.maxFps, display.refreshHz);
+        cap.chroma444 = supports444;
+        dto.video.append(std::move(cap));
     }
-    const DisplayHdrCapabilities displayHdr = probeDisplayHdr10(nullptr);
-    dto.display.hdr10 = displayHdr.hdrActive;
-    dto.display.maxLuminanceNits = displayHdr.maxLuminanceNits;
+
+    dto.display.width = display.width;
+    dto.display.height = display.height;
+    dto.display.refreshHz = display.refreshHz;
+    dto.display.refreshRateX100 = display.refreshRateX100;
+    dto.display.hdr10 = display.hdrActive;
+    dto.display.hdrCapable = display.hdrCapable;
+    dto.display.maxLuminanceNits = display.maxLuminanceNits;
 
     dto.audio.codecs = QStringList{QStringLiteral("opus")};
     // Advertise surround (up to 7.1) since SoundDecoder supports RFC 7845 Opus
     // Multistream 5.1/7.1 and AudioRenderFeeder downmixes cleanly to any WASAPI mix.
-    dto.audio.maxChannels = static_cast<int>(dish::screen::kSoundMaxChannels);
+    dto.audio.maxChannels =
+        std::max(display.audioChannels, static_cast<int>(dish::screen::kSoundMaxChannels));
     if (dish::screen::hasHardwareAes()) {
         dto.aead = QStringList{QStringLiteral("aes256gcm"), QStringLiteral("chacha20poly1305")};
     } else {
@@ -586,6 +610,18 @@ bool ScreenSessionCoordinator::sendDeltaWrite(const QString& pcId,
             return false;
         }
         write.viewer = *viewerDto;
+    }
+
+    if (settingsResolver_ &&
+        (purpose == WritePurpose::PlayApp || purpose == WritePurpose::ShowHere)) {
+        const dish::screen::DisplayProbeInfo display = probeTargetDisplay(targetPlayHwnd_);
+        const dish::screen::ResolvedStreamSettings resolved =
+            settingsResolver_(pcId, requestedTarget, display);
+        const auto qs = buildQuickSettingsPostDto(resolved, /*includeAllExplicit=*/false);
+        if (!qs.isEmpty()) { write.quickSettings = qs; }
+        if (resolved.sessionMode != "auto") {
+            write.sessionMode = QString::fromStdString(resolved.sessionMode);
+        }
     }
 
     PcEntry& entry = entries_[pcId];
@@ -715,6 +751,13 @@ void ScreenSessionCoordinator::applyScreenStateReply(const QString& pcId,
                     emitOrDeferSoundNotice(pcId, notice);
                 }
             }
+        }
+    }
+
+    if (purpose == WritePurpose::ApplyQuickSettings) {
+        applyingSettingsUntilMs_ = 0;
+        if (state.stream.has_value() && state.stream->id == activeStreamId_) {
+            switchingSettingsUntilMs_ = 0;
         }
     }
 
@@ -857,7 +900,13 @@ void ScreenSessionCoordinator::reconcileViewerForState(const QString& pcId,
         viewer_->setSound(serverWantsSound);
         activeHasPicture_ = serverWantsPic;
         activeHasSound_ = serverWantsSound;
-        if (stream.video.has_value()) { hdrActive_ = stream.video->isHdr10(); }
+        if (stream.video.has_value()) {
+            hdrActive_ = stream.video->isHdr10();
+            if (stream.video->fps > 0 && stream.video->fps != videoFps_) {
+                videoFps_ = stream.video->fps;
+                viewer_->updateTargetFps(static_cast<std::uint32_t>(stream.video->fps));
+            }
+        }
         if (serverWantsPic) {
             playWindowOpen_ = true;
             playWindowPcId_ = pcId;
@@ -1044,6 +1093,8 @@ void ScreenSessionCoordinator::stopActiveViewer(bool closePlayWin) {
     if (closePlayWin) {
         playWindowOpen_ = false;
         playWindowPcId_.clear();
+        applyingSettingsUntilMs_ = 0;
+        switchingSettingsUntilMs_ = 0;
     }
 }
 
@@ -1410,6 +1461,54 @@ void ScreenSessionCoordinator::setTargetPickerOpen(const QString& pcId, bool ope
     if (!castPollTimer_->isActive()) { castPollTimer_->start(); }
 }
 
+void ScreenSessionCoordinator::applyLiveQuickSettings(
+    const QString& pcId, const dish::screen::ResolvedStreamSettings& resolved,
+    dish::screen::LiveApplyPath path) {
+    if (pcId.isEmpty() || shuttingDown_ || wifi_ == nullptr || !holdsViewerFor(pcId) ||
+        !pcIsLiveAndGranted(pcId)) {
+        return;
+    }
+    if (path == dish::screen::LiveApplyPath::None) { return; }
+
+    const std::int64_t curMs = nowMs();
+    if (path == dish::screen::LiveApplyPath::FastPath2) {
+        applyingSettingsUntilMs_ = curMs + kApplyingSettingsTimeoutMs;
+        switchingSettingsUntilMs_ = 0;
+        scheduleNextTransient(curMs);
+        emit changed();
+    } else if (path == dish::screen::LiveApplyPath::FastPath3) {
+        switchingSettingsUntilMs_ = curMs + kSwitchingSettingsTimeoutMs;
+        applyingSettingsUntilMs_ = 0;
+        scheduleNextTransient(curMs);
+        emit changed();
+    }
+
+    models::ScreenPostDto write;
+    write.keep = activeStreamId_;
+    write.quickSettings = buildQuickSettingsPostDto(resolved, /*includeAllExplicit=*/true);
+    if (resolved.sessionMode != "auto") {
+        write.sessionMode = QString::fromStdString(resolved.sessionMode);
+    }
+
+    PcEntry& entry = entries_[pcId];
+    ++entry.writesInFlight;
+    QPointer<ScreenSessionCoordinator> self(this);
+    const bool sent = wifi_->postScreenAction(
+        pcId, acceptLanguageHeader(), write, [self, pcId](const models::ScreenStateDto& state) {
+            if (self == nullptr || self->shuttingDown_) { return; }
+            if (auto it = self->entries_.find(pcId); it != self->entries_.end()) {
+                if (it->writesInFlight > 0) { --it->writesInFlight; }
+            }
+            self->applyScreenStateReply(pcId, state, WritePurpose::ApplyQuickSettings, QString());
+        });
+    if (!sent) {
+        if (entry.writesInFlight > 0) { --entry.writesInFlight; }
+        applyingSettingsUntilMs_ = 0;
+        switchingSettingsUntilMs_ = 0;
+        emit changed();
+    }
+}
+
 void ScreenSessionCoordinator::shutdownForQuit(std::function<void()> onDone) {
     if (shuttingDown_) {
         if (onDone) { onDone(); }
@@ -1576,6 +1675,8 @@ void ScreenSessionCoordinator::onViewerPollTick() {
 
     if (reading.framesShown > 0U && !hasFirstFrame_) {
         hasFirstFrame_ = true;
+        applyingSettingsUntilMs_ = 0;
+        switchingSettingsUntilMs_ = 0;
         stateMoved = true;
     }
     if (reading.lastFrameUs != 0ULL && reading.lastFrameUs != lastSinkFrameUs_) {
@@ -1769,6 +1870,14 @@ void ScreenSessionCoordinator::onTransientTimerTimeout() {
         soundOffUntilMs_ = 0;
         anyChanged = true;
     }
+    if (applyingSettingsUntilMs_ > 0 && curMs >= applyingSettingsUntilMs_) {
+        applyingSettingsUntilMs_ = 0;
+        anyChanged = true;
+    }
+    if (switchingSettingsUntilMs_ > 0 && curMs >= switchingSettingsUntilMs_) {
+        switchingSettingsUntilMs_ = 0;
+        anyChanged = true;
+    }
 
     // Check 8-second Close-app timeout across all PCs (including Cast / other
     // devices where viewerPollTimer_ is not running). When exceeded, surface
@@ -1824,7 +1933,8 @@ void ScreenSessionCoordinator::scheduleNextTransient(std::int64_t curMs) {
         nextRemaining = nextRemaining == 0 ? rem : std::min(nextRemaining, rem);
     };
 
-    for (const std::int64_t until : {stillRunningUntilMs_, soundFailedUntilMs_, soundOffUntilMs_}) {
+    for (const std::int64_t until : {stillRunningUntilMs_, soundFailedUntilMs_, soundOffUntilMs_,
+                                     applyingSettingsUntilMs_, switchingSettingsUntilMs_}) {
         if (until > curMs) { consider(until); }
     }
     if (!awaitingRestartPcId_.isEmpty() && nextRestartRetryMs_ > 0) {

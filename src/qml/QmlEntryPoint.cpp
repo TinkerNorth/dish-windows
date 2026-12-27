@@ -11,7 +11,9 @@
 #include "Network/WifiConnection.h"
 #include "core/moonlight/MoonlightControl.h"
 #include "source/input/DesktopInputCapture.h"
+#include "source/library/AppArtworkCache.h"
 #include "source/screen/ScreenSessionCoordinator.h"
+#include "qml/AppArtworkImageProvider.h"
 #include "qml/AppViewModel.h"
 #include "qml/ConnectionListModel.h"
 #include "qml/ScreenVideoItem.h"
@@ -360,6 +362,7 @@ void wireViewModelSinks(dish::qml::AppViewModel& appVm, ChromeBridges bridges,
     appVm.setThemeAppliedSink([bridges, chromeHolder](bool dark) {
         const bool contrast = dish::ui::contrastThemeActive();
         if (bridges.theme != nullptr) { bridges.theme->refresh(); }
+        if (bridges.tokens != nullptr) { bridges.tokens->refreshArtColors(); }
         if (bridges.chrome != nullptr) {
             bridges.chrome->setDark(dark);
             bridges.chrome->setMicaActive(false);
@@ -533,6 +536,9 @@ int runQmlApp(dish::AppModel& model, const StartupOptions& options) {
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("brand"), new BrandGlyphImageProvider);
     engine.addImageProvider(QStringLiteral("ui"), new UiVectorImageProvider);
+    engine.addImageProvider(
+        QStringLiteral("app-art"),
+        new AppArtworkImageProvider(&model, std::make_shared<source::library::AppArtworkCache>()));
     auto chromeHolder = std::make_shared<dish::chrome::FramelessWindowChrome*>(nullptr);
     wireWindowChrome(engine, bridges, model, chromeHolder);
     wireViewModelSinks(appVm, bridges, chromeHolder);

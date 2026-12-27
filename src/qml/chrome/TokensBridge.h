@@ -9,8 +9,10 @@
 
 #include "UI/AdaptiveLayout.h"
 #include "UI/DishTokens.h"
+#include "UI/Theme.h"
 #include "core/screen/PlayLayout.h"
 
+#include <QColor>
 #include <QObject>
 #include <QString>
 #include <QtQml/qqmlregistration.h>
@@ -161,6 +163,12 @@ class TokensBridge : public QObject {
     Q_PROPERTY(qreal tvFocusScale READ tvFocusScale CONSTANT)
     Q_PROPERTY(int tvFocusDuration READ tvFocusDuration CONSTANT)
     Q_PROPERTY(int tvSafeMargin READ tvSafeMargin CONSTANT)
+
+    // ── Rich library & inspector tokens (D-103 / D-104) ──────────────────────
+    Q_PROPERTY(int desktopInspectorWidth READ desktopInspectorWidth CONSTANT)
+    Q_PROPERTY(int posterCardMinWidth READ posterCardMinWidth CONSTANT)
+    Q_PROPERTY(QColor artScrim READ artScrim NOTIFY artColorsChanged)
+    Q_PROPERTY(QColor artOnScrim READ artOnScrim NOTIFY artColorsChanged)
 
     // The OS "animate controls inside windows" preference, inverted.
     Q_PROPERTY(bool reducedMotion READ reducedMotion NOTIFY reducedMotionChanged)
@@ -342,6 +350,10 @@ class TokensBridge : public QObject {
     qreal tvFocusScale() const { return DishTokens::Motion::tvFocusScale; }
     int tvFocusDuration() const { return DishTokens::Motion::fast; }
     int tvSafeMargin() const { return DishTokens::Layout::tvSafeXAndroid; }
+    int desktopInspectorWidth() const { return DishTokens::Layout::desktopInspectorWidth; }
+    int posterCardMinWidth() const { return DishTokens::Layout::posterCardMinWidth; }
+    QColor artScrim() const { return QColor::fromRgba(dish::ui::Theme::artScrim); }
+    QColor artOnScrim() const { return QColor::fromRgba(dish::ui::Theme::artOnScrim); }
 
     bool reducedMotion() const { return reducedMotion_; }
     bool windowVisible() const { return windowVisible_; }
@@ -354,11 +366,13 @@ class TokensBridge : public QObject {
     }
     Q_INVOKABLE void refreshMotionPreference();
     Q_INVOKABLE void refreshSystemPreferences();
+    Q_INVOKABLE void refreshArtColors();
 
   signals:
     void reducedMotionChanged();
     void textScaleChanged();
     void windowVisibleChanged();
+    void artColorsChanged();
 
   private:
     bool reducedMotion_ = false;

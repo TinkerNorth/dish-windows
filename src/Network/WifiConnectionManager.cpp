@@ -1790,6 +1790,32 @@ bool WifiConnectionManager::fetchScreenTargets(const QString& id, HTTPClient::Sc
     return true;
 }
 
+bool WifiConnectionManager::fetchScreenLibrary(const QString& id, const QString& acceptLanguage,
+                                               const QString& ifNoneMatch,
+                                               HTTPClient::ScreenLibraryCb cb) {
+    const WifiConnection* conn = connections_.value(id, nullptr);
+    if (conn == nullptr || conn->state() != SessionState::Live) { return false; }
+    const auto creds = credentialsFor(id);
+    if (!creds.has_value()) { return false; }
+    const models::DiscoveredServer server = conn->server();
+    http_->getScreenLibraryDto(server.ip, server.httpPort, deviceId_, creds->proof, acceptLanguage,
+                               ifNoneMatch, std::move(cb));
+    return true;
+}
+
+bool WifiConnectionManager::fetchScreenAppArt(const QString& id, const QString& appId,
+                                              const QString& variant, const QString& ifNoneMatch,
+                                              HTTPClient::ArtReplyCb cb) {
+    const WifiConnection* conn = connections_.value(id, nullptr);
+    if (conn == nullptr || conn->state() != SessionState::Live) { return false; }
+    const auto creds = credentialsFor(id);
+    if (!creds.has_value()) { return false; }
+    const models::DiscoveredServer server = conn->server();
+    http_->getScreenAppArtVariant(server.ip, server.httpPort, appId, variant, deviceId_,
+                                  creds->proof, ifNoneMatch, std::move(cb));
+    return true;
+}
+
 bool WifiConnectionManager::requestHostSleep(const QString& id, HTTPClient::AckCb cb) {
     const WifiConnection* conn = connections_.value(id, nullptr);
     if (conn == nullptr || conn->state() != SessionState::Live) { return false; }

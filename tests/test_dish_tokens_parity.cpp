@@ -63,6 +63,8 @@ void checkMatchesTokenPalette(const ThemePalette& actual, const DishTokens::Pale
     CHECK(actual.sessionPillFill == comp.sessionPillFill);
     CHECK(actual.sessionPillText == comp.sessionPillText);
     CHECK(actual.micChipLive == comp.micChipLive);
+    CHECK(actual.artScrim == comp.artScrim);
+    CHECK(actual.artOnScrim == comp.artOnScrim);
 }
 
 } // namespace
@@ -112,6 +114,12 @@ TEST_CASE("DishTokens Windows radii, motion, and shell metrics match Dish 1.0 (D
     CHECK(DishTokens::Layout::windowDefaultHeight == 660);
     CHECK(DishTokens::Layout::desktopCardWidth == 340);
     CHECK(DishTokens::Layout::setupColumn == 600);
+    CHECK(DishTokens::Layout::desktopInspectorWidth == 340);
+    CHECK(DishTokens::Layout::posterCardMinWidth == 156);
+    CHECK(DishTokens::kDarkComponents.artScrim == 0xCC060818u);
+    CHECK(DishTokens::kDarkComponents.artOnScrim == 0xFFE6ECFFu);
+    CHECK(DishTokens::kLightComponents.artScrim == 0xCC060818u);
+    CHECK(DishTokens::kLightComponents.artOnScrim == 0xFFE6ECFFu);
 }
 
 TEST_CASE("D-080 monotonic desktop rail auto-collapse prevents 2->1 column drops",
@@ -251,6 +259,8 @@ TEST_CASE("Windows Contrast Theme maps all 8 Win32 system colours through DishTo
     CHECK(contrast.sessionPillFill == sys.window);
     CHECK(contrast.sessionPillText == sys.windowText);
     CHECK(contrast.micChipLive == sys.windowText);
+    CHECK(contrast.artScrim == sys.window);
+    CHECK(contrast.artOnScrim == sys.windowText);
 }
 
 TEST_CASE("DishTokens D-082 floating surface, radius, bar width, and shadows match Dish 1.0",

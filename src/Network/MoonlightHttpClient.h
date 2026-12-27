@@ -146,6 +146,9 @@ MoonlightXmlResponse parseMoonlightXml(const QByteArray& body, int httpStatus = 
 struct MoonlightApp {
     QString id;
     QString title;
+    bool hdrSupported = false;
+
+    bool operator==(const MoonlightApp&) const = default;
 };
 
 // Parse the /applist document's repeated <App><ID/><AppTitle/></App> nodes,

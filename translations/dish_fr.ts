@@ -2,6 +2,193 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="fr_FR" sourcelanguage="en_US">
 <context>
+    <name>AppLibraryPage</name>
+    <message>
+        <source>All apps</source>
+        <translation>Toutes les applications</translation>
+    </message>
+    <message>
+        <source>PC</source>
+        <translation>PC</translation>
+    </message>
+    <message>
+        <source>Scanning library…</source>
+        <translation>Analyse de la bibliothèque…</translation>
+    </message>
+    <message>
+        <source>Play</source>
+        <translation>Jouer</translation>
+    </message>
+    <message>
+        <source>Close settings</source>
+        <translation>Fermer les réglages</translation>
+    </message>
+    <message>
+        <source>Game settings</source>
+        <translation>Réglages du jeu</translation>
+    </message>
+    <message>
+        <source>Filter</source>
+        <translation>Filtrer</translation>
+    </message>
+    <message>
+        <source>Default</source>
+        <translation>Par défaut</translation>
+    </message>
+    <message>
+        <source>Recently played</source>
+        <translation>Joués récemment</translation>
+    </message>
+    <message>
+        <source>Most played</source>
+        <translation>Les plus joués</translation>
+    </message>
+    <message>
+        <source>Name (A to Z)</source>
+        <translation>Nom (A à Z)</translation>
+    </message>
+    <message>
+        <source>All</source>
+        <translation>Tout</translation>
+    </message>
+    <message>
+        <source>Installed</source>
+        <translation>Installés</translation>
+    </message>
+    <message>
+        <source>Running</source>
+        <translation>En cours</translation>
+    </message>
+    <message>
+        <source>Custom settings</source>
+        <translation>Réglages personnalisés</translation>
+    </message>
+    <message>
+        <source>Steam</source>
+        <translation>Steam</translation>
+    </message>
+    <message>
+        <source>Epic</source>
+        <translation>Epic</translation>
+    </message>
+    <message>
+        <source>GOG</source>
+        <translation>GOG</translation>
+    </message>
+    <message>
+        <source>Xbox</source>
+        <translation>Xbox</translation>
+    </message>
+    <message>
+        <source>Battle.net</source>
+        <translation>Battle.net</translation>
+    </message>
+    <message>
+        <source>EA</source>
+        <translation>EA</translation>
+    </message>
+    <message>
+        <source>Ubisoft</source>
+        <translation>Ubisoft</translation>
+    </message>
+    <message>
+        <source>Playnite</source>
+        <translation>Playnite</translation>
+    </message>
+    <message>
+        <source>Moonlight</source>
+        <translation>Moonlight</translation>
+    </message>
+    <message>
+        <source>Custom</source>
+        <translation>Personnalisé</translation>
+    </message>
+    <message>
+        <source>Close app</source>
+        <translation>Fermer l&apos;appli</translation>
+    </message>
+    <message>
+        <source>Force close</source>
+        <translation>Forcer la fermeture</translation>
+    </message>
+    <message>
+        <source>HDR</source>
+        <translation>HDR</translation>
+    </message>
+    <message>
+        <source>Search library</source>
+        <translation>Rechercher dans la bibliothèque</translation>
+    </message>
+    <message>
+        <source>Refresh library</source>
+        <translation>Actualiser la bibliothèque</translation>
+    </message>
+    <message>
+        <source>Desktop and launchers</source>
+        <translation>Bureau et lanceurs</translation>
+    </message>
+    <message>
+        <source>Games and apps</source>
+        <translation>Jeux et applications</translation>
+    </message>
+    <message>
+        <source>No matching apps</source>
+        <translation>Aucune application correspondante</translation>
+    </message>
+    <message>
+        <source>No apps found on %1</source>
+        <translation>Aucune application trouvée sur %1</translation>
+    </message>
+    <message>
+        <source>Try clearing your search or choosing another filter.</source>
+        <translation>Essayez d&apos;effacer la recherche ou de choisir un autre filtre.</translation>
+    </message>
+    <message>
+        <source>Refresh the library or check Satellite on this PC.</source>
+        <translation>Actualisez la bibliothèque ou vérifiez Satellite sur ce PC.</translation>
+    </message>
+    <message>
+        <source>Clear filters</source>
+        <translation>Effacer les filtres</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Fermer</translation>
+    </message>
+    <message>
+        <source>Last played %1</source>
+        <translation>Dernière partie le %1</translation>
+    </message>
+    <message>
+        <source>Playtime %1</source>
+        <translation>Temps de jeu %1</translation>
+    </message>
+    <message>
+        <source>Install size %1</source>
+        <translation>Taille installée %1</translation>
+    </message>
+    <message>
+        <source>Close %1?</source>
+        <translation>Fermer %1 ?</translation>
+    </message>
+    <message>
+        <source>The PC asks the app to close. Anything not saved in the app may be lost.</source>
+        <translation>Le PC demande à l&apos;application de se fermer. Tout travail non enregistré dans l&apos;application risque d&apos;être perdu.</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Annuler</translation>
+    </message>
+    <message>
+        <source>Force close %1?</source>
+        <translation>Forcer la fermeture de %1 ?</translation>
+    </message>
+    <message>
+        <source>Unsaved progress in %1 will be lost.</source>
+        <translation>La progression non enregistrée dans %1 sera perdue.</translation>
+    </message>
+</context>
+<context>
     <name>AppLibrarySheet</name>
     <message>
         <source>PC</source>
@@ -176,6 +363,18 @@
     <message>
         <source>Add a controller (Ctrl+N)</source>
         <translation>Ajouter une manette (Ctrl+N)</translation>
+    </message>
+    <message>
+        <source>All apps</source>
+        <translation>Toutes les applications</translation>
+    </message>
+    <message>
+        <source>Select</source>
+        <translation>Sélectionner</translation>
+    </message>
+    <message>
+        <source>Scan</source>
+        <translation>Analyser</translation>
     </message>
 </context>
 <context>
@@ -4880,10 +5079,6 @@
         <translation>Utiliser pour les nouvelles sessions</translation>
     </message>
     <message>
-        <source>Refresh to load apps from this Moonlight host.</source>
-        <translation>Actualisez pour charger les applications depuis cet hôte Moonlight.</translation>
-    </message>
-    <message>
         <source>Forget %1</source>
         <translation>Oublier %1</translation>
     </message>
@@ -5299,6 +5494,18 @@
         <source>Open web UI</source>
         <translation>Ouvrir l’interface web</translation>
     </message>
+    <message>
+        <source>All apps</source>
+        <translation>Toutes les applications</translation>
+    </message>
+    <message>
+        <source>Refresh to load apps from this PC.</source>
+        <translation>Actualisez pour charger les applications de ce PC.</translation>
+    </message>
+    <message>
+        <source>Stream quality</source>
+        <translation>Qualité de diffusion</translation>
+    </message>
 </context>
 <context>
     <name>PlayCard</name>
@@ -5469,28 +5676,8 @@
         <translation>Terminé</translation>
     </message>
     <message>
-        <source>Resolution and frame rate</source>
-        <translation>Résolution et fréquence d’images</translation>
-    </message>
-    <message>
         <source>Auto</source>
         <translation>Auto</translation>
-    </message>
-    <message>
-        <source>1080p 60</source>
-        <translation>1080p 60</translation>
-    </message>
-    <message>
-        <source>1080p 120</source>
-        <translation>1080p 120</translation>
-    </message>
-    <message>
-        <source>1440p 120</source>
-        <translation>1440p 120</translation>
-    </message>
-    <message>
-        <source>4K 60</source>
-        <translation>4K 60</translation>
     </message>
     <message>
         <source>Bitrate limit</source>
@@ -5537,10 +5724,6 @@
         <translation>Équilibré</translation>
     </message>
     <message>
-        <source>Smoothest</source>
-        <translation>Plus fluide</translation>
-    </message>
-    <message>
         <source>Video codec</source>
         <translation>Codec vidéo</translation>
     </message>
@@ -5571,6 +5754,134 @@
     <message>
         <source>7.1 surround</source>
         <translation>Surround 7.1</translation>
+    </message>
+    <message>
+        <source>This session</source>
+        <translation>Cette session</translation>
+    </message>
+    <message>
+        <source>Resolution</source>
+        <translation>Définition</translation>
+    </message>
+    <message>
+        <source>720p</source>
+        <translation>720p</translation>
+    </message>
+    <message>
+        <source>1080p</source>
+        <translation>1080p</translation>
+    </message>
+    <message>
+        <source>1440p</source>
+        <translation>1440p</translation>
+    </message>
+    <message>
+        <source>4K</source>
+        <translation>4K</translation>
+    </message>
+    <message>
+        <source>Native display</source>
+        <translation>Écran natif</translation>
+    </message>
+    <message>
+        <source>Frame rate</source>
+        <translation>Fréquence d&apos;images</translation>
+    </message>
+    <message>
+        <source>30 Hz</source>
+        <translation>30 Hz</translation>
+    </message>
+    <message>
+        <source>60 Hz</source>
+        <translation>60 Hz</translation>
+    </message>
+    <message>
+        <source>90 Hz</source>
+        <translation>90 Hz</translation>
+    </message>
+    <message>
+        <source>120 Hz</source>
+        <translation>120 Hz</translation>
+    </message>
+    <message>
+        <source>144 Hz</source>
+        <translation>144 Hz</translation>
+    </message>
+    <message>
+        <source>165 Hz</source>
+        <translation>165 Hz</translation>
+    </message>
+    <message>
+        <source>240 Hz</source>
+        <translation>240 Hz</translation>
+    </message>
+    <message>
+        <source>200 Mbps</source>
+        <translation>200 Mbit/s</translation>
+    </message>
+    <message>
+        <source>Smooth</source>
+        <translation>Fluide</translation>
+    </message>
+    <message>
+        <source>PyroWave</source>
+        <translation>PyroWave</translation>
+    </message>
+    <message>
+        <source>Color detail</source>
+        <translation>Détail des couleurs</translation>
+    </message>
+    <message>
+        <source>4:2:0</source>
+        <translation>4:2:0</translation>
+    </message>
+    <message>
+        <source>4:4:4</source>
+        <translation>4:4:4</translation>
+    </message>
+    <message>
+        <source>Display strategy</source>
+        <translation>Stratégie d&apos;affichage</translation>
+    </message>
+    <message>
+        <source>Virtual display</source>
+        <translation>Écran virtuel</translation>
+    </message>
+    <message>
+        <source>Physical display</source>
+        <translation>Écran physique</translation>
+    </message>
+    <message>
+        <source>Input mode</source>
+        <translation>Mode d&apos;entrée</translation>
+    </message>
+    <message>
+        <source>Game</source>
+        <translation>Jeu</translation>
+    </message>
+    <message>
+        <source>Desktop</source>
+        <translation>Bureau</translation>
+    </message>
+    <message>
+        <source>Changes apply to this session immediately.</source>
+        <translation>Les modifications s&apos;appliquent immédiatement à cette session.</translation>
+    </message>
+    <message>
+        <source>Save for this game</source>
+        <translation>Enregistrer pour ce jeu</translation>
+    </message>
+    <message>
+        <source>Saved for this game.</source>
+        <translation>Enregistré pour ce jeu.</translation>
+    </message>
+    <message>
+        <source>Save for this PC</source>
+        <translation>Enregistrer pour ce PC</translation>
+    </message>
+    <message>
+        <source>Saved for this PC.</source>
+        <translation>Enregistré pour ce PC.</translation>
     </message>
 </context>
 <context>
@@ -5614,6 +5925,14 @@
     <message>
         <source>Dismiss</source>
         <translation>Ignorer</translation>
+    </message>
+    <message>
+        <source>Switching…</source>
+        <translation>Changement…</translation>
+    </message>
+    <message>
+        <source>Applying…</source>
+        <translation>Application…</translation>
     </message>
 </context>
 <context>
@@ -6429,6 +6748,10 @@
         <source>Off by default. When turned on, Dish shares anonymized crash logs and stack traces with TinkerNorth to help fix bugs. No gameplay or controller input is included.</source>
         <translation>Désactivé par défaut. Lorsqu’activé, Dish partage des rapports de plantage anonymisés et des traces de pile avec TinkerNorth pour corriger les bugs. Aucune donnée de jeu ou de manette n’est incluse.</translation>
     </message>
+    <message>
+        <source>Streaming</source>
+        <translation>Diffusion</translation>
+    </message>
 </context>
 <context>
     <name>SetupWizardPage</name>
@@ -6670,6 +6993,173 @@
     <message>
         <source>%1 · %2</source>
         <translation>%1 · %2</translation>
+    </message>
+</context>
+<context>
+    <name>StreamSettingsEditor</name>
+    <message>
+        <source>720p</source>
+        <translation>720p</translation>
+    </message>
+    <message>
+        <source>1080p</source>
+        <translation>1080p</translation>
+    </message>
+    <message>
+        <source>1440p</source>
+        <translation>1440p</translation>
+    </message>
+    <message>
+        <source>4K</source>
+        <translation>4K</translation>
+    </message>
+    <message>
+        <source>Native display</source>
+        <translation>Écran natif</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation>Auto</translation>
+    </message>
+    <message>
+        <source>%1 Hz</source>
+        <translation>%1 Hz</translation>
+    </message>
+    <message>
+        <source>On</source>
+        <translation>Activé</translation>
+    </message>
+    <message>
+        <source>Off</source>
+        <translation>Désactivé</translation>
+    </message>
+    <message>
+        <source>%1 Mbps</source>
+        <translation>%1 Mbit/s</translation>
+    </message>
+    <message>
+        <source>Lowest latency</source>
+        <translation>Latence minimale</translation>
+    </message>
+    <message>
+        <source>Balanced</source>
+        <translation>Équilibré</translation>
+    </message>
+    <message>
+        <source>Smooth</source>
+        <translation>Fluide</translation>
+    </message>
+    <message>
+        <source>AV1</source>
+        <translation>AV1</translation>
+    </message>
+    <message>
+        <source>HEVC</source>
+        <translation>HEVC</translation>
+    </message>
+    <message>
+        <source>H.264</source>
+        <translation>H.264</translation>
+    </message>
+    <message>
+        <source>PyroWave</source>
+        <translation>PyroWave</translation>
+    </message>
+    <message>
+        <source>4:2:0</source>
+        <translation>4:2:0</translation>
+    </message>
+    <message>
+        <source>4:4:4</source>
+        <translation>4:4:4</translation>
+    </message>
+    <message>
+        <source>Stereo</source>
+        <translation>Stéréo</translation>
+    </message>
+    <message>
+        <source>5.1 surround</source>
+        <translation>Surround 5.1</translation>
+    </message>
+    <message>
+        <source>7.1 surround</source>
+        <translation>Surround 7.1</translation>
+    </message>
+    <message>
+        <source>Virtual display</source>
+        <translation>Écran virtuel</translation>
+    </message>
+    <message>
+        <source>Physical display</source>
+        <translation>Écran physique</translation>
+    </message>
+    <message>
+        <source>Game</source>
+        <translation>Jeu</translation>
+    </message>
+    <message>
+        <source>Desktop</source>
+        <translation>Bureau</translation>
+    </message>
+    <message>
+        <source>Default (%1)</source>
+        <translation>Par défaut (%1)</translation>
+    </message>
+    <message>
+        <source>Custom</source>
+        <translation>Personnalisé</translation>
+    </message>
+    <message>
+        <source>Auto (match display)</source>
+        <translation>Auto (adapter à l&apos;écran)</translation>
+    </message>
+    <message>
+        <source>Auto matches the Play window display, refresh rate, HDR, and audio channels automatically.</source>
+        <translation>Auto adapte automatiquement la définition, le taux de rafraîchissement, le HDR et les canaux audio à la fenêtre de jeu.</translation>
+    </message>
+    <message>
+        <source>Reset to default</source>
+        <translation>Réinitialiser par défaut</translation>
+    </message>
+    <message>
+        <source>Resolution</source>
+        <translation>Définition</translation>
+    </message>
+    <message>
+        <source>Frame rate</source>
+        <translation>Fréquence d&apos;images</translation>
+    </message>
+    <message>
+        <source>HDR</source>
+        <translation>HDR</translation>
+    </message>
+    <message>
+        <source>Bitrate limit</source>
+        <translation>Limite de débit</translation>
+    </message>
+    <message>
+        <source>Frame pacing</source>
+        <translation>Cadencement d’images</translation>
+    </message>
+    <message>
+        <source>Video codec</source>
+        <translation>Codec vidéo</translation>
+    </message>
+    <message>
+        <source>Color detail</source>
+        <translation>Détail des couleurs</translation>
+    </message>
+    <message>
+        <source>Sound format</source>
+        <translation>Format audio</translation>
+    </message>
+    <message>
+        <source>Display strategy</source>
+        <translation>Stratégie d&apos;affichage</translation>
+    </message>
+    <message>
+        <source>Input mode</source>
+        <translation>Mode d&apos;entrée</translation>
     </message>
 </context>
 <context>
@@ -7898,10 +8388,6 @@
     <message>
         <source>Could not reach Dish Satellite, Sunshine, Apollo, or Punktfunk at that address.</source>
         <translation>Impossible de joindre Dish Satellite, Sunshine, Apollo ou Punktfunk à cette adresse.</translation>
-    </message>
-    <message>
-        <source>Desktop</source>
-        <translation>Bureau</translation>
     </message>
 </context>
 <context>

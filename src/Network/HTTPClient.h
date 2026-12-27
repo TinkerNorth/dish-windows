@@ -51,6 +51,9 @@ class HTTPClient : public QObject {
     using CatalogCb = std::function<void(const models::CatalogDto&)>;
     using ScreenStateCb = std::function<void(const models::ScreenStateDto&)>;
     using ScreenTargetsCb = std::function<void(const models::CastTargetsDto&)>;
+    using ScreenLibraryCb = std::function<void(const models::ScreenLibraryDto&)>;
+    using ArtReplyCb = std::function<void(int httpStatus, bool timedOut, const QByteArray& body,
+                                          const QString& etag)>;
     // For routes the caller does not decode; `reachable` distinguishes a real
     // 401 from a dead transport.
     using AckCb = std::function<void(int httpStatus, bool reachable, const QString& code)>;
@@ -147,9 +150,16 @@ class HTTPClient : public QObject {
     // Authenticated full app catalog (`GET /api/screen/library`).
     void getScreenLibrary(const QString& ip, int port, const QString& deviceId,
                           const QString& hmacProof, const QString& acceptLanguage, RawCb cb);
+    void getScreenLibraryDto(const QString& ip, int port, const QString& deviceId,
+                             const QString& hmacProof, const QString& acceptLanguage,
+                             const QString& ifNoneMatch, ScreenLibraryCb cb);
     // Authenticated app box-art image (`GET /api/screen/apps/{id}/art`).
     void getScreenAppArt(const QString& ip, int port, const QString& appId, const QString& deviceId,
                          const QString& hmacProof, const QString& ifNoneMatch, RawCb cb);
+    void getScreenAppArtVariant(const QString& ip, int port, const QString& appId,
+                                const QString& variant, const QString& deviceId,
+                                const QString& hmacProof, const QString& ifNoneMatch,
+                                ArtReplyCb cb);
     // Authenticated remote sleep (`POST /api/host/sleep`).
     void postHostSleep(const QString& ip, int port, const QString& deviceId,
                        const QString& hmacProof, AckCb cb);

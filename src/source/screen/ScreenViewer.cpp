@@ -71,6 +71,9 @@ class MediaReceiveLoop {
     }
 
     void wake() noexcept { socket_.wake(); }
+    void setTargetFps(std::uint32_t fps) noexcept {
+        if (lane_) { lane_->setTargetFps(fps); }
+    }
 
   private:
     void run() noexcept {
@@ -353,6 +356,12 @@ void ScreenViewer::setSound(bool on) {
     const Lock lock(guard_);
     soundOn_ = on;
     if (stream_ && stream_->sound) { stream_->sound->setOn(on); }
+}
+
+void ScreenViewer::updateTargetFps(std::uint32_t fps) {
+    if (fps == 0U) { return; }
+    const std::shared_ptr<Stream> stream = current();
+    if (stream && stream->receiver) { stream->receiver->setTargetFps(fps); }
 }
 
 void ScreenViewer::setStreamMetadata(const StreamDescriptorMetadata& meta) noexcept {

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// PlayQuickSettingsDrawer — D-101 progressive-disclosure 6-control per-PC
-// stream quick settings drawer (Resolution/FPS, Bitrate, HDR, Frame pacing,
-// Codec, Sound format). Every control defaults to Auto and resets cleanly.
+// PlayQuickSettingsDrawer — D-103 live mid-stream 10-knob quick settings
+// drawer (Resolution, Frame rate up to 240 Hz, HDR, Bitrate limit, Frame
+// pacing, Codec, Color detail, Sound format, Display strategy, Input mode).
+// Edits apply live to the current session immediately, with explicit
+// "Save for this game" and "Save for this PC" scope promotion actions.
 
 pragma ComponentBehavior: Bound
 
@@ -17,55 +19,80 @@ Rectangle {
     id: drawer
 
     property string pcId: ""
+    property string appId: ""
     property bool drawerOpen: false
 
-    property int draftMaxWidth: 0
-    property int draftMaxHeight: 0
-    property int draftMaxFps: 0
-    property int draftMaxBitrateKbps: 0
+    property string draftResolution: "auto"
+    property int draftRefreshRateHz: 0
     property string draftHdr: "auto"
+    property int draftMaxBitrateKbps: 0
     property string draftPacingMode: "auto"
     property string draftCodec: "auto"
+    property string draftChroma: "auto"
     property int draftAudioChannels: 0
+    property string draftDisplayStrategy: "auto"
+    property string draftSessionMode: "auto"
+    property bool isMoonlight: false
+    property string savedNoticeText: ""
 
     signal closeRequested()
 
     function reloadFromStore() {
         if (drawer.pcId.length === 0)
             return;
-        const m = App.streamQuickSettings(drawer.pcId);
-        drawer.draftMaxWidth = Number(m.maxWidth || 0);
-        drawer.draftMaxHeight = Number(m.maxHeight || 0);
-        drawer.draftMaxFps = Number(m.maxFps || 0);
-        drawer.draftMaxBitrateKbps = Number(m.maxBitrateKbps || 0);
+        const m = App.liveStreamSettings(drawer.pcId, drawer.appId);
+        drawer.draftResolution = String(m.resolution || "auto");
+        drawer.draftRefreshRateHz = Number(m.refreshRateHz || 0);
         drawer.draftHdr = String(m.hdr || "auto");
+        drawer.draftMaxBitrateKbps = Number(m.maxBitrateKbps || 0);
         drawer.draftPacingMode = String(m.pacingMode || "auto");
         drawer.draftCodec = String(m.codec || "auto");
+        drawer.draftChroma = String(m.chroma || "auto");
         drawer.draftAudioChannels = Number(m.audioChannels || 0);
+        drawer.draftDisplayStrategy = String(m.displayStrategy || "auto");
+        drawer.draftSessionMode = String(m.sessionMode || "auto");
+        drawer.isMoonlight = Boolean(m.isMoonlight);
     }
 
     function commit() {
         if (drawer.pcId.length === 0)
             return;
-        App.saveStreamQuickSettings(drawer.pcId, {
-            maxWidth: drawer.draftMaxWidth,
-            maxHeight: drawer.draftMaxHeight,
-            maxFps: drawer.draftMaxFps,
-            maxBitrateKbps: drawer.draftMaxBitrateKbps,
+        drawer.savedNoticeText = "";
+        App.applyLiveStreamSettings(drawer.pcId, drawer.appId, {
+            resolution: drawer.draftResolution,
+            refreshRateHz: drawer.draftRefreshRateHz,
             hdr: drawer.draftHdr,
+            maxBitrateKbps: drawer.draftMaxBitrateKbps,
             pacingMode: drawer.draftPacingMode,
             codec: drawer.draftCodec,
-            audioChannels: drawer.draftAudioChannels
+            chroma: drawer.draftChroma,
+            audioChannels: drawer.draftAudioChannels,
+            displayStrategy: drawer.draftDisplayStrategy,
+            sessionMode: drawer.draftSessionMode
         });
     }
 
     onDrawerOpenChanged: {
-        if (drawer.drawerOpen)
+        if (drawer.drawerOpen) {
+            drawer.savedNoticeText = "";
             drawer.reloadFromStore();
+        }
     }
     onPcIdChanged: {
         if (drawer.drawerOpen)
             drawer.reloadFromStore();
+    }
+    onAppIdChanged: {
+        if (drawer.drawerOpen)
+            drawer.reloadFromStore();
+    }
+
+    Connections {
+        target: App
+        function onStreamSettingsChanged() {
+            if (drawer.drawerOpen)
+                drawer.reloadFromStore();
+        }
     }
 
     visible: drawer.drawerOpen
@@ -140,21 +167,44 @@ Rectangle {
                 Layout.fillWidth: true
                 spacing: Tokens.s3
 
-                Text {
-                    text: qsTr("Stream settings")
-                    font.pixelSize: Tokens.textHeading
-                    font.weight: Font.DemiBold
-                    color: Theme.playPillText
+                ColumnLayout {
                     Layout.fillWidth: true
+                    spacing: Tokens.s1
+
+                    Text {
+                        text: qsTr("Stream settings")
+                        font.pixelSize: Tokens.textHeading
+                        font.weight: Font.DemiBold
+                        color: Theme.playPillText
+                    }
+
+                    Text {
+                        text: App.autoDisplaySummary.length > 0
+                              ? App.autoDisplaySummary
+                              : qsTr("This session")
+                        font.family: Tokens.monoFamily
+                        font.pixelSize: Tokens.textCaption
+                        color: Theme.playPillMuted
+                        elide: Text.ElideRight
+                        Layout.fillWidth: true
+                    }
                 }
 
                 ChoiceChip {
+                    objectName: "quickSettingsResetAuto"
                     text: qsTr("Reset to Auto")
                     onClicked: {
-                        if (drawer.pcId.length > 0) {
-                            App.resetStreamQuickSettings(drawer.pcId);
-                            drawer.reloadFromStore();
-                        }
+                        drawer.draftResolution = "auto";
+                        drawer.draftRefreshRateHz = 0;
+                        drawer.draftHdr = "auto";
+                        drawer.draftMaxBitrateKbps = 0;
+                        drawer.draftPacingMode = "auto";
+                        drawer.draftCodec = "auto";
+                        drawer.draftChroma = "auto";
+                        drawer.draftAudioChannels = 0;
+                        drawer.draftDisplayStrategy = "auto";
+                        drawer.draftSessionMode = "auto";
+                        drawer.commit();
                     }
                 }
 
@@ -164,12 +214,12 @@ Rectangle {
                 }
             }
 
-            // 1. Resolution / FPS
+            // 1. Resolution
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: Tokens.s2
                 Text {
-                    text: qsTr("Resolution and frame rate")
+                    text: qsTr("Resolution")
                     font.pixelSize: Tokens.textDetail
                     color: Theme.playPillMuted
                 }
@@ -178,58 +228,125 @@ Rectangle {
                     spacing: Tokens.s2
                     ChoiceChip {
                         text: qsTr("Auto")
-                        selected: drawer.draftMaxWidth === 0 && drawer.draftMaxFps === 0
-                        onClicked: {
-                            drawer.draftMaxWidth = 0;
-                            drawer.draftMaxHeight = 0;
-                            drawer.draftMaxFps = 0;
-                            drawer.commit();
-                        }
+                        selected: drawer.draftResolution === "auto"
+                        onClicked: { drawer.draftResolution = "auto"; drawer.commit(); }
                     }
                     ChoiceChip {
-                        text: qsTr("1080p 60")
-                        selected: drawer.draftMaxHeight === 1080 && drawer.draftMaxFps === 60
-                        onClicked: {
-                            drawer.draftMaxWidth = 1920;
-                            drawer.draftMaxHeight = 1080;
-                            drawer.draftMaxFps = 60;
-                            drawer.commit();
-                        }
+                        text: qsTr("720p")
+                        selected: drawer.draftResolution === "720p"
+                        onClicked: { drawer.draftResolution = "720p"; drawer.commit(); }
                     }
                     ChoiceChip {
-                        text: qsTr("1080p 120")
-                        selected: drawer.draftMaxHeight === 1080 && drawer.draftMaxFps === 120
-                        onClicked: {
-                            drawer.draftMaxWidth = 1920;
-                            drawer.draftMaxHeight = 1080;
-                            drawer.draftMaxFps = 120;
-                            drawer.commit();
-                        }
+                        text: qsTr("1080p")
+                        selected: drawer.draftResolution === "1080p"
+                        onClicked: { drawer.draftResolution = "1080p"; drawer.commit(); }
                     }
                     ChoiceChip {
-                        text: qsTr("1440p 120")
-                        selected: drawer.draftMaxHeight === 1440 && drawer.draftMaxFps === 120
-                        onClicked: {
-                            drawer.draftMaxWidth = 2560;
-                            drawer.draftMaxHeight = 1440;
-                            drawer.draftMaxFps = 120;
-                            drawer.commit();
-                        }
+                        text: qsTr("1440p")
+                        selected: drawer.draftResolution === "1440p"
+                        onClicked: { drawer.draftResolution = "1440p"; drawer.commit(); }
                     }
                     ChoiceChip {
-                        text: qsTr("4K 60")
-                        selected: drawer.draftMaxHeight === 2160 && drawer.draftMaxFps === 60
-                        onClicked: {
-                            drawer.draftMaxWidth = 3840;
-                            drawer.draftMaxHeight = 2160;
-                            drawer.draftMaxFps = 60;
-                            drawer.commit();
-                        }
+                        text: qsTr("4K")
+                        selected: drawer.draftResolution === "4k"
+                        onClicked: { drawer.draftResolution = "4k"; drawer.commit(); }
+                    }
+                    ChoiceChip {
+                        text: qsTr("Native display")
+                        selected: drawer.draftResolution === "native"
+                        onClicked: { drawer.draftResolution = "native"; drawer.commit(); }
                     }
                 }
             }
 
-            // 2. Bitrate
+            // 2. Frame rate (30 to 240 Hz)
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: Tokens.s2
+                Text {
+                    text: qsTr("Frame rate")
+                    font.pixelSize: Tokens.textDetail
+                    color: Theme.playPillMuted
+                }
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: Tokens.s2
+                    ChoiceChip {
+                        text: qsTr("Auto")
+                        selected: drawer.draftRefreshRateHz === 0
+                        onClicked: { drawer.draftRefreshRateHz = 0; drawer.commit(); }
+                    }
+                    ChoiceChip {
+                        text: qsTr("30 Hz")
+                        selected: drawer.draftRefreshRateHz === 30
+                        onClicked: { drawer.draftRefreshRateHz = 30; drawer.commit(); }
+                    }
+                    ChoiceChip {
+                        text: qsTr("60 Hz")
+                        selected: drawer.draftRefreshRateHz === 60
+                        onClicked: { drawer.draftRefreshRateHz = 60; drawer.commit(); }
+                    }
+                    ChoiceChip {
+                        text: qsTr("90 Hz")
+                        selected: drawer.draftRefreshRateHz === 90
+                        onClicked: { drawer.draftRefreshRateHz = 90; drawer.commit(); }
+                    }
+                    ChoiceChip {
+                        text: qsTr("120 Hz")
+                        selected: drawer.draftRefreshRateHz === 120
+                        onClicked: { drawer.draftRefreshRateHz = 120; drawer.commit(); }
+                    }
+                    ChoiceChip {
+                        objectName: "quickSettingsFps144"
+                        text: qsTr("144 Hz")
+                        selected: drawer.draftRefreshRateHz === 144
+                        onClicked: { drawer.draftRefreshRateHz = 144; drawer.commit(); }
+                    }
+                    ChoiceChip {
+                        text: qsTr("165 Hz")
+                        selected: drawer.draftRefreshRateHz === 165
+                        onClicked: { drawer.draftRefreshRateHz = 165; drawer.commit(); }
+                    }
+                    ChoiceChip {
+                        objectName: "quickSettingsFps240"
+                        text: qsTr("240 Hz")
+                        selected: drawer.draftRefreshRateHz === 240
+                        onClicked: { drawer.draftRefreshRateHz = 240; drawer.commit(); }
+                    }
+                }
+            }
+
+            // 3. HDR
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: Tokens.s2
+                Text {
+                    text: qsTr("HDR")
+                    font.pixelSize: Tokens.textDetail
+                    color: Theme.playPillMuted
+                }
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: Tokens.s2
+                    ChoiceChip {
+                        text: qsTr("Auto")
+                        selected: drawer.draftHdr === "auto"
+                        onClicked: { drawer.draftHdr = "auto"; drawer.commit(); }
+                    }
+                    ChoiceChip {
+                        text: qsTr("On")
+                        selected: drawer.draftHdr === "on"
+                        onClicked: { drawer.draftHdr = "on"; drawer.commit(); }
+                    }
+                    ChoiceChip {
+                        text: qsTr("Off")
+                        selected: drawer.draftHdr === "off"
+                        onClicked: { drawer.draftHdr = "off"; drawer.commit(); }
+                    }
+                }
+            }
+
+            // 4. Bitrate limit
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: Tokens.s2
@@ -266,40 +383,15 @@ Rectangle {
                         selected: drawer.draftMaxBitrateKbps === 150000
                         onClicked: { drawer.draftMaxBitrateKbps = 150000; drawer.commit(); }
                     }
-                }
-            }
-
-            // 3. HDR
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: Tokens.s2
-                Text {
-                    text: qsTr("HDR")
-                    font.pixelSize: Tokens.textDetail
-                    color: Theme.playPillMuted
-                }
-                Flow {
-                    Layout.fillWidth: true
-                    spacing: Tokens.s2
                     ChoiceChip {
-                        text: qsTr("Auto")
-                        selected: drawer.draftHdr === "auto"
-                        onClicked: { drawer.draftHdr = "auto"; drawer.commit(); }
-                    }
-                    ChoiceChip {
-                        text: qsTr("On")
-                        selected: drawer.draftHdr === "on"
-                        onClicked: { drawer.draftHdr = "on"; drawer.commit(); }
-                    }
-                    ChoiceChip {
-                        text: qsTr("Off")
-                        selected: drawer.draftHdr === "off"
-                        onClicked: { drawer.draftHdr = "off"; drawer.commit(); }
+                        text: qsTr("200 Mbps")
+                        selected: drawer.draftMaxBitrateKbps === 200000
+                        onClicked: { drawer.draftMaxBitrateKbps = 200000; drawer.commit(); }
                     }
                 }
             }
 
-            // 4. Frame pacing
+            // 5. Frame pacing
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: Tokens.s2
@@ -327,14 +419,14 @@ Rectangle {
                         onClicked: { drawer.draftPacingMode = "balanced"; drawer.commit(); }
                     }
                     ChoiceChip {
-                        text: qsTr("Smoothest")
+                        text: qsTr("Smooth")
                         selected: drawer.draftPacingMode === "smooth"
                         onClicked: { drawer.draftPacingMode = "smooth"; drawer.commit(); }
                     }
                 }
             }
 
-            // 5. Codec
+            // 6. Video codec
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: Tokens.s2
@@ -366,10 +458,46 @@ Rectangle {
                         selected: drawer.draftCodec === "h264"
                         onClicked: { drawer.draftCodec = "h264"; drawer.commit(); }
                     }
+                    ChoiceChip {
+                        visible: !drawer.isMoonlight
+                        text: qsTr("PyroWave")
+                        selected: drawer.draftCodec === "pyrowave"
+                        onClicked: { drawer.draftCodec = "pyrowave"; drawer.commit(); }
+                    }
                 }
             }
 
-            // 6. Sound format
+            // 7. Color detail (chroma subsampling)
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: Tokens.s2
+                Text {
+                    text: qsTr("Color detail")
+                    font.pixelSize: Tokens.textDetail
+                    color: Theme.playPillMuted
+                }
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: Tokens.s2
+                    ChoiceChip {
+                        text: qsTr("Auto")
+                        selected: drawer.draftChroma === "auto"
+                        onClicked: { drawer.draftChroma = "auto"; drawer.commit(); }
+                    }
+                    ChoiceChip {
+                        text: qsTr("4:2:0")
+                        selected: drawer.draftChroma === "420"
+                        onClicked: { drawer.draftChroma = "420"; drawer.commit(); }
+                    }
+                    ChoiceChip {
+                        text: qsTr("4:4:4")
+                        selected: drawer.draftChroma === "444"
+                        onClicked: { drawer.draftChroma = "444"; drawer.commit(); }
+                    }
+                }
+            }
+
+            // 8. Sound format
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: Tokens.s2
@@ -400,6 +528,114 @@ Rectangle {
                         text: qsTr("7.1 surround")
                         selected: drawer.draftAudioChannels === 8
                         onClicked: { drawer.draftAudioChannels = 8; drawer.commit(); }
+                    }
+                }
+            }
+
+            // 9. Display strategy
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: Tokens.s2
+                Text {
+                    text: qsTr("Display strategy")
+                    font.pixelSize: Tokens.textDetail
+                    color: Theme.playPillMuted
+                }
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: Tokens.s2
+                    ChoiceChip {
+                        text: qsTr("Auto")
+                        selected: drawer.draftDisplayStrategy === "auto"
+                        onClicked: { drawer.draftDisplayStrategy = "auto"; drawer.commit(); }
+                    }
+                    ChoiceChip {
+                        objectName: "quickSettingsDisplayVirtual"
+                        text: qsTr("Virtual display")
+                        selected: drawer.draftDisplayStrategy === "virtual"
+                        onClicked: { drawer.draftDisplayStrategy = "virtual"; drawer.commit(); }
+                    }
+                    ChoiceChip {
+                        text: qsTr("Physical display")
+                        selected: drawer.draftDisplayStrategy === "physical"
+                        onClicked: { drawer.draftDisplayStrategy = "physical"; drawer.commit(); }
+                    }
+                }
+            }
+
+            // 10. Input mode
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: Tokens.s2
+                Text {
+                    text: qsTr("Input mode")
+                    font.pixelSize: Tokens.textDetail
+                    color: Theme.playPillMuted
+                }
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: Tokens.s2
+                    ChoiceChip {
+                        text: qsTr("Auto")
+                        selected: drawer.draftSessionMode === "auto"
+                        onClicked: { drawer.draftSessionMode = "auto"; drawer.commit(); }
+                    }
+                    ChoiceChip {
+                        text: qsTr("Game")
+                        selected: drawer.draftSessionMode === "game"
+                        onClicked: { drawer.draftSessionMode = "game"; drawer.commit(); }
+                    }
+                    ChoiceChip {
+                        text: qsTr("Desktop")
+                        selected: drawer.draftSessionMode === "desktop"
+                        onClicked: { drawer.draftSessionMode = "desktop"; drawer.commit(); }
+                    }
+                }
+            }
+
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: 1
+                color: Theme.playPillBorder
+            }
+
+            // Scope footer: live session by default, explicit promotion to Game or PC.
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: Tokens.s3
+
+                Text {
+                    text: drawer.savedNoticeText.length > 0
+                          ? drawer.savedNoticeText
+                          : qsTr("Changes apply to this session immediately.")
+                    font.pixelSize: Tokens.textCaption
+                    color: Theme.playPillMuted
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                }
+
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: Tokens.s2
+
+                    ChoiceChip {
+                        objectName: "quickSettingsSaveGame"
+                        visible: drawer.appId.length > 0
+                        text: qsTr("Save for this game")
+                        onClicked: {
+                            App.promoteLiveSettingsToGame(drawer.pcId, drawer.appId);
+                            drawer.savedNoticeText = qsTr("Saved for this game.");
+                        }
+                    }
+
+                    ChoiceChip {
+                        objectName: "quickSettingsSavePc"
+                        visible: drawer.pcId.length > 0
+                        text: qsTr("Save for this PC")
+                        onClicked: {
+                            App.promoteLiveSettingsToPc(drawer.pcId);
+                            drawer.savedNoticeText = qsTr("Saved for this PC.");
+                        }
                     }
                 }
             }

@@ -236,6 +236,7 @@ set(DISH_CORE_SOURCES
     src/core/screen/SessionInputMode.h
     src/core/screen/StreamQuickSettings.h
     src/core/screen/StreamDiagnostics.h
+    src/core/library/GameLibraryFilter.h
     src/core/model/Protocol.h
     src/core/model/Protocol7Wire.h
     src/core/model/IdentityKey.h
@@ -388,6 +389,8 @@ set(DISH_CORE_SOURCES
     # socket, native Windows Media Foundation video decoder (D3D11 zero-copy /
     # software fallback, mfplat.dll and d3d11.dll loaded from System32),
     # WASAPI IAudioClient3 low-latency audio output, Windows SMTC, and viewer.
+    src/source/screen/DisplayProbe.h
+    src/source/screen/DisplayProbe.cpp
     src/source/screen/ScreenMediaSocket.h
     src/source/screen/ScreenMediaSocket.cpp
     src/source/screen/ScreenVideoFrame.h
@@ -478,6 +481,8 @@ set(DISH_CORE_SOURCES
     src/source/connection/PunktfunkDiscovery.cpp
     src/source/net/WakeOnLanSender.h
     src/source/net/WakeOnLanSender.cpp
+    src/source/library/AppArtworkCache.h
+    src/source/library/AppArtworkCache.cpp
     src/source/store/StreamQuickSettingsStore.h
     src/repository/MoonlightHostRepository.h
     src/repository/MoonlightHostRepository.cpp
@@ -960,6 +965,8 @@ target_link_libraries(Dish PRIVATE dbghelp shell32 ole32)
 target_sources(Dish PRIVATE
     src/qml/QmlEntryPoint.h
     src/qml/QmlEntryPoint.cpp
+    src/qml/AppArtworkImageProvider.h
+    src/qml/AppArtworkImageProvider.cpp
     src/qml/ScreenVideoItem.h
     src/qml/ScreenVideoItem.cpp
     src/qml/DirectDxgiPresenter.h
@@ -1026,6 +1033,7 @@ qt_add_qml_module(Dish
         src/qml/UpdatePopover.qml
         ${DISH_KIT_QML_FILES}
         src/qml/shared/BindingDraft.qml
+        src/qml/shared/StreamSettingsEditor.qml
         src/qml/shared/LinkVocabulary.qml
         src/qml/shared/ControllerDbVocabulary.qml
         src/qml/shared/MoonlightVocabulary.qml
@@ -1038,6 +1046,7 @@ qt_add_qml_module(Dish
         # Detail pages pushed via Qt.resolvedUrl, so they must be listed in the
         # module or the resolved URL maps to no registered component.
         src/qml/pages/PcDetailPage.qml
+        src/qml/pages/AppLibraryPage.qml
         src/qml/pages/ControllerPage.qml
         src/qml/pages/EditBindingPage.qml
         src/qml/pages/DeadzoneSettingsPage.qml

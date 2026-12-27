@@ -10,6 +10,7 @@
 
 #include "Models/Models.h"
 #include "Network/MoonlightHost.h"
+#include "Network/MoonlightHttpClient.h"
 #include "architecture/Observable.h"
 #include "composer/WakeStateComposer.h"
 #include "core/reducer/ApplyBindingMachine.h"
@@ -291,6 +292,9 @@ class AppViewModel : public QObject {
                    clipboardSyncModeChanged)
     Q_PROPERTY(QString sessionInputMode READ sessionInputMode NOTIFY sessionInputModeChanged)
     Q_PROPERTY(bool pointerLocked READ pointerLocked NOTIFY pointerLockedChanged)
+    Q_PROPERTY(QString autoDisplaySummary READ autoDisplaySummary NOTIFY displayProbeChanged)
+    Q_PROPERTY(
+        QVariantMap globalStreamSettings READ globalStreamSettings NOTIFY streamSettingsChanged)
 
   public:
     explicit AppViewModel(dish::AppModel* model, QObject* parent = nullptr);
@@ -376,6 +380,33 @@ class AppViewModel : public QObject {
     Q_INVOKABLE QVariantMap streamQuickSettings(const QString& pcId) const;
     Q_INVOKABLE void saveStreamQuickSettings(const QString& pcId, const QVariantMap& values);
     Q_INVOKABLE void resetStreamQuickSettings(const QString& pcId);
+    // D-103 3-tier stream settings cascade (Global -> Per-PC -> Per-Game -> Live).
+    QString autoDisplaySummary() const;
+    Q_INVOKABLE void refreshDisplayProbe();
+    QVariantMap globalStreamSettings() const;
+    Q_INVOKABLE void saveGlobalStreamSettings(const QVariantMap& values);
+    Q_INVOKABLE void resetGlobalStreamSettings();
+    Q_INVOKABLE QVariantMap perPcStreamSettings(const QString& pcId) const;
+    Q_INVOKABLE void savePerPcStreamSettings(const QString& pcId, const QVariantMap& values);
+    Q_INVOKABLE void resetPerPcStreamSettings(const QString& pcId);
+    Q_INVOKABLE QVariantMap perGameStreamSettings(const QString& pcId, const QString& appId) const;
+    Q_INVOKABLE void savePerGameStreamSettings(const QString& pcId, const QString& appId,
+                                               const QVariantMap& values);
+    Q_INVOKABLE void resetPerGameStreamSettings(const QString& pcId, const QString& appId);
+    Q_INVOKABLE QVariantMap liveStreamSettings(const QString& pcId, const QString& appId) const;
+    Q_INVOKABLE void applyLiveStreamSettings(const QString& pcId, const QString& appId,
+                                             const QVariantMap& values);
+    Q_INVOKABLE void promoteLiveSettingsToGame(const QString& pcId, const QString& appId);
+    Q_INVOKABLE void promoteLiveSettingsToPc(const QString& pcId);
+    // D-104 rich offline game library & context menu.
+    Q_INVOKABLE void refreshAppLibrary(const QString& pcId);
+    Q_INVOKABLE bool isAppLibraryScanning(const QString& pcId) const;
+    Q_INVOKABLE QVariantMap appLibraryView(const QString& pcId, const QString& searchQuery,
+                                           const QString& filterChip,
+                                           const QString& sortMode) const;
+    Q_INVOKABLE QVariantList libraryAppContextMenuItems(bool running, bool closable,
+                                                        bool stillRunning, bool isDesktop) const;
+    Q_INVOKABLE QVariantList moonlightAppsFor(const QString& pcId) const;
     Q_INVOKABLE QString activeFramePacingMode() const;
     Q_INVOKABLE QString pcWebUiUrl(const QString& pcId) const;
     Q_INVOKABLE void openPcWebUi(const QString& pcId);
@@ -1040,6 +1071,9 @@ class AppViewModel : public QObject {
     void sessionInputModeChanged();
     void pointerLockedChanged();
     void streamQuickSettingsChanged(const QString& pcId);
+    void streamSettingsChanged();
+    void displayProbeChanged();
+    void appLibraryChanged(const QString& pcId);
     void raisePlayWindowRequested();
     void virtualKeyboardToggleRequested();
     void quitScreenStopFinished();
@@ -1204,7 +1238,16 @@ class AppViewModel : public QObject {
 
     // Shell-only state, so the store lives here rather than on AppModel.
     source::UiPreferenceStore uiPrefs_;
-    source::StreamQuickSettingsStore quickSettingsStore_;
+    source::GlobalStreamSettingsStore globalStreamSettingsStore_;
+    source::PerPcStreamSettingsStore perPcStreamSettingsStore_;
+    source::PerGameStreamSettingsStore perGameStreamSettingsStore_;
+    dish::screen::DisplayProbeInfo cachedDisplayProbe_{};
+    dish::screen::StreamSettingsOverrides liveSessionOverrides_{};
+    dish::screen::ResolvedStreamSettings activeLiveResolved_{};
+    bool hasActiveLiveResolved_ = false;
+    bool moonlightSwitchingSettings_ = false;
+    QHash<QString, models::ScreenLibraryDto> satelliteLibraries_;
+    QHash<QString, bool> libraryFetchInFlight_;
     dish::input::GamepadNavBridge gamepadNav_;
     dish::screen::ControllerVirtualMouse virtualMouse_;
     QTimer* gamepadUiPollTimer_ = nullptr;
@@ -1235,9 +1278,16 @@ class AppViewModel : public QObject {
     // appearing that starts one, not the binding being saved.
     void reattachMoonlightBindings();
 
-    QString moonlightAppsHostId_;
-    QStringList moonlightAppIds_;
-    QStringList moonlightAppTitles_;
+    QString lastMoonlightAppsHostId_;
+    QHash<QString, QList<net::MoonlightApp>> moonlightAppsByHost_;
+    dish::screen::HostStreamCapabilities hostCapabilitiesFor(const QString& pcId) const;
+    dish::screen::ResolvedStreamSettings
+    resolveStreamSettingsFor(const QString& pcId, const QString& appId,
+                             const dish::screen::DisplayProbeInfo& display,
+                             bool includeLiveOverrides) const;
+    net::MoonlightStreamOptions
+    buildMoonlightStreamOptions(const QString& pcId,
+                                const dish::screen::ResolvedStreamSettings& resolved) const;
 
     // ── Diagnostics internals ────────────────────────────────────────────────
     QVariantMap satelliteBindingDiagnostics(const models::ControllerSlot& slot,

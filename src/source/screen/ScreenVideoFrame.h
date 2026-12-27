@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "core/screen/HdrColorMath.h"
 #include "core/thread/GraceEpoch.h"
 #include "core/thread/Seqlock.h"
 #include "core/thread/TrackedMutex.h"
@@ -193,6 +194,7 @@ class ScreenVideoSink {
         width_.store(0U, std::memory_order_release);
         height_.store(0U, std::memory_order_release);
         hdr10_.store(false, std::memory_order_release);
+        setHdrMetadata(dish::screen::Hdr10MasteringMetadata{});
         notifyFrameReady();
     }
 
@@ -245,6 +247,25 @@ class ScreenVideoSink {
     }
 
     std::uint32_t cursorEpoch() const noexcept { return cursorSeq_.generation(); }
+
+    // Lock-free HDR10 static mastering metadata mailbox (from Moonlight 0x010E
+    // HDR_MODE or Satellite stream descriptor) consumed by DirectDxgiPresenter
+    // for IDXGISwapChain4::SetHDRMetaData without locks or heap allocations.
+    void setHdrMetadata(const dish::screen::Hdr10MasteringMetadata& meta) noexcept {
+        hdrMetaSeq_.beginWrite();
+        hdrMetaWords_.store(meta);
+        hdrMetaSeq_.endWrite();
+    }
+
+    dish::screen::Hdr10MasteringMetadata hdrMetadata() const noexcept {
+        dish::screen::Hdr10MasteringMetadata snap{};
+        for (int attempt = 0; attempt < 8; ++attempt) {
+            if (hdrMetaSeq_.read([&] { snap = hdrMetaWords_.load(); })) { return snap; }
+        }
+        return snap;
+    }
+
+    std::uint32_t hdrMetadataEpoch() const noexcept { return hdrMetaSeq_.generation(); }
 
   private:
     static constexpr std::uint8_t kIndexMask = 0x03U;
@@ -305,6 +326,8 @@ class ScreenVideoSink {
     std::atomic<std::uint64_t> callbackErrors_{0U};
     dish::thread::Seqlock cursorSeq_;
     dish::thread::AtomicWords<CursorOverlaySnapshot> cursorWords_;
+    dish::thread::Seqlock hdrMetaSeq_;
+    dish::thread::AtomicWords<dish::screen::Hdr10MasteringMetadata> hdrMetaWords_;
 };
 
 // Lock-free Dekker wake gate between MediaDecode (producer) and Qt's vsync

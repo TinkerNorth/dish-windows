@@ -100,6 +100,14 @@ class ScreenVideoDecoder {
         if (wake_ != nullptr) { wake_->notify(); }
     }
 
+    // Lock-free out-of-band HDR10 mode hint (e.g. Moonlight 0x010E HDR_MODE
+    // packet). Immediately updates decoder HDR10/SDR tagging so mid-stream
+    // HDR10 -> SDR transitions revert cleanly without waiting for reconnect.
+    void setHostHdr10(bool hdr10) noexcept {
+        hostHdr10Override_.store(hdr10 ? 1 : 0, std::memory_order_release);
+        wake();
+    }
+
     VideoDecoderBackend activeBackend() const noexcept {
         return activeBackend_.load(std::memory_order_acquire);
     }
@@ -136,6 +144,7 @@ class ScreenVideoDecoder {
     std::unique_ptr<CodecSession> session_;
     std::shared_ptr<dish::thread::WorkerWake> wake_;
     std::atomic<bool> stopping_{false};
+    std::atomic<int> hostHdr10Override_{-1}; // -1 = follow frame tags, 0 = SDR, 1 = HDR10
     std::atomic<VideoDecoderBackend> activeBackend_{VideoDecoderBackend::MediaFoundationSoftware};
 
     void* laneContext_ = nullptr;
