@@ -20,6 +20,9 @@
 
 #include <QBuffer>
 #include <QColor>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QImage>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -249,9 +252,12 @@ TEST_CASE("D-104 GameLibraryFilter sorts, filters, separates pinned top strip, a
     CHECK(library::deterministicFallbackAccentIndex("steam:1091500") == acc1);
     CHECK(library::formatPlaytimeMinutes(0U).empty());
     CHECK(library::formatPlaytimeMinutes(45U) == "45 min");
+    CHECK(library::formatPlaytimeMinutes(60U) == "1.0 h");
     CHECK(library::formatPlaytimeMinutes(150U) == "2.5 h");
+    CHECK(library::formatPlaytimeMinutes(6000U) == "100 h");
     CHECK(library::formatPlaytimeMinutes(9000U) == "150 h");
     CHECK(library::formatInstallSizeBytes(0ULL).empty());
+    CHECK(library::formatInstallSizeBytes(1ULL) == "1 MB");
     CHECK(library::formatInstallSizeBytes(512ULL * 1024ULL * 1024ULL) == "512 MB");
     CHECK(library::formatInstallSizeBytes(74ULL * 1024ULL * 1024ULL * 1024ULL) == "74.0 GB");
 }
@@ -327,11 +333,89 @@ TEST_CASE(
     CHECK(stored->width() <= 200);
     CHECK(stored->height() <= 300);
 
-    // Memory hit returns immediately.
+    // Memory hit returns both image and ETag immediately without touching disk
+    // (verified by deleting all .etag files on disk and still observing the cached ETag).
     const auto memHit = cache.lookupMemory(QStringLiteral("pc1"), QStringLiteral("app1"),
                                            QStringLiteral("cover"), QSize(200, 300));
     REQUIRE(memHit.has_value());
     CHECK(memHit->size() == stored->size());
+    {
+        QDir dir(tmpDir.path());
+        for (const QFileInfo& fi :
+             dir.entryInfoList(QStringList{QStringLiteral("*.etag")}, QDir::Files)) {
+            QFile::remove(fi.absoluteFilePath());
+        }
+    }
+    const auto memEntry = cache.lookupMemoryEntry(QStringLiteral("pc1"), QStringLiteral("app1"),
+                                                  QStringLiteral("cover"), QSize(200, 300));
+    REQUIRE(memEntry.has_value());
+    CHECK(memEntry->etag == QLatin1String("etag-v1"));
+
+    // Payload > 4 MiB cap (kMaxArtFileBytes) is rejected before decode and before write.
+    QByteArray oversizedPng = pngBytes;
+    oversizedPng.append(
+        QByteArray(static_cast<int>(source::library::AppArtworkCache::kMaxArtFileBytes) + 1, '\0'));
+    CHECK(source::library::AppArtworkCache::decodeScaledImage(oversizedPng, QSize(200, 300))
+              .isNull());
+    CHECK_FALSE(cache
+                    .storeImageBytes(QStringLiteral("pc1"), QStringLiteral("huge"),
+                                     QStringLiteral("cover"), oversizedPng, QStringLiteral("e-big"),
+                                     QSize(200, 300))
+                    .has_value());
+    CHECK(cache.diskEtag(QStringLiteral("pc1"), QStringLiteral("huge"), QStringLiteral("cover"))
+              .isEmpty());
+
+    // Oversized .bin file placed on disk is rejected and evicted by lookupDisk() before read.
+    cache.clearAll();
+    const auto smallStored = cache.storeImageBytes(QStringLiteral("pc1"), QStringLiteral("tamper"),
+                                                   QStringLiteral("cover"), pngBytes,
+                                                   QStringLiteral("e-tamper"), QSize(120, 180));
+    REQUIRE(smallStored.has_value());
+    cache.clearMemory();
+    {
+        QDir dir(tmpDir.path());
+        const QFileInfoList bins =
+            dir.entryInfoList(QStringList{QStringLiteral("*.bin")}, QDir::Files);
+        REQUIRE(bins.size() == 1);
+        QFile f(bins.first().absoluteFilePath());
+        REQUIRE(f.open(QIODevice::ReadWrite));
+        REQUIRE(f.resize(source::library::AppArtworkCache::kMaxArtFileBytes + 64));
+    }
+    CHECK_FALSE(cache
+                    .lookupDisk(QStringLiteral("pc1"), QStringLiteral("tamper"),
+                                QStringLiteral("cover"), QSize(120, 180))
+                    .has_value());
+    CHECK(cache.diskEtag(QStringLiteral("pc1"), QStringLiteral("tamper"), QStringLiteral("cover"))
+              .isEmpty());
+
+    // Canonical length-prefixed hashKey prevents delimiter collisions for IDs containing '|'.
+    const QByteArray redPng = makeTestPng(80, 120, QColor(220, 20, 20));
+    const QByteArray greenPng = makeTestPng(80, 120, QColor(20, 220, 20));
+    REQUIRE(cache
+                .storeImageBytes(QStringLiteral("a|b"), QStringLiteral("c"),
+                                 QStringLiteral("cover"), redPng, QStringLiteral("etag-ab-c"),
+                                 QSize(80, 120))
+                .has_value());
+    REQUIRE(cache
+                .storeImageBytes(QStringLiteral("a"), QStringLiteral("b|c"),
+                                 QStringLiteral("cover"), greenPng, QStringLiteral("etag-a-bc"),
+                                 QSize(80, 120))
+                .has_value());
+    const auto hitAbC = cache.lookupMemoryEntry(QStringLiteral("a|b"), QStringLiteral("c"),
+                                                QStringLiteral("cover"), QSize(80, 120));
+    const auto hitABc = cache.lookupMemoryEntry(QStringLiteral("a"), QStringLiteral("b|c"),
+                                                QStringLiteral("cover"), QSize(80, 120));
+    REQUIRE(hitAbC.has_value());
+    REQUIRE(hitABc.has_value());
+    CHECK(hitAbC->etag == QLatin1String("etag-ab-c"));
+    CHECK(hitABc->etag == QLatin1String("etag-a-bc"));
+
+    // Re-store pc1/app1 so the disk-hit check below exercises a clean file.
+    REQUIRE(cache
+                .storeImageBytes(QStringLiteral("pc1"), QStringLiteral("app1"),
+                                 QStringLiteral("cover"), pngBytes, QStringLiteral("etag-v1"),
+                                 QSize(200, 300))
+                .has_value());
 
     // Clear memory -> disk hit still recovers image + persisted ETag!
     cache.clearMemory();

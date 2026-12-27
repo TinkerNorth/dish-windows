@@ -164,7 +164,7 @@ TEST_CASE("D-103 Auto display summary, 5K/ultrawide preservation, HDR-capable vs
     CHECK(br4k120Hdr444 <= 150000);
 }
 
-TEST_CASE("D-103 live apply classifier distinguishes ClientOnly and Fast Path 1/2/3",
+TEST_CASE("D-103 live apply classifier distinguishes Fast Path 1/2/3 including pacing & mode",
           "[d103][live]") {
     screen::DisplayProbeInfo d{};
     const auto base = screen::resolveStreamSettings({}, {}, {}, {}, d);
@@ -172,11 +172,11 @@ TEST_CASE("D-103 live apply classifier distinguishes ClientOnly and Fast Path 1/
     // Identical settings -> None.
     CHECK(screen::classifyLiveSettingsChange(base, base) == screen::LiveApplyPath::None);
 
-    // Pacing / sessionMode only -> ClientOnly.
+    // Pacing -> FastPath1 (RateTuning: sends live POST /api/screen { keep, quickSettings }).
     screen::StreamSettingsOverrides pacing;
     pacing.pacingMode = "smooth";
     const auto rPacing = screen::resolveStreamSettings({}, {}, {}, pacing, d);
-    CHECK(screen::classifyLiveSettingsChange(base, rPacing) == screen::LiveApplyPath::ClientOnly);
+    CHECK(screen::classifyLiveSettingsChange(base, rPacing) == screen::LiveApplyPath::FastPath1);
 
     // Bitrate only -> FastPath1 (silent ABR update).
     screen::StreamSettingsOverrides br;
@@ -184,11 +184,16 @@ TEST_CASE("D-103 live apply classifier distinguishes ClientOnly and Fast Path 1/
     const auto rBr = screen::resolveStreamSettings({}, {}, {}, br, d);
     CHECK(screen::classifyLiveSettingsChange(base, rBr) == screen::LiveApplyPath::FastPath1);
 
-    // Resolution / FPS / HDR -> FastPath2 ("Applying…").
+    // Resolution / FPS / HDR / sessionMode -> FastPath2 ("Applying…").
     screen::StreamSettingsOverrides fps;
     fps.refreshRateHz = 144;
     const auto rFps = screen::resolveStreamSettings({}, {}, {}, fps, d);
     CHECK(screen::classifyLiveSettingsChange(base, rFps) == screen::LiveApplyPath::FastPath2);
+
+    screen::StreamSettingsOverrides mode;
+    mode.sessionMode = "desktop";
+    const auto rMode = screen::resolveStreamSettings({}, {}, {}, mode, d);
+    CHECK(screen::classifyLiveSettingsChange(base, rMode) == screen::LiveApplyPath::FastPath2);
 
     // Codec / chroma / audio / displayStrategy -> FastPath3 ("Switching…").
     screen::StreamSettingsOverrides strat;
@@ -200,6 +205,77 @@ TEST_CASE("D-103 live apply classifier distinguishes ClientOnly and Fast Path 1/
     chroma.chroma = "444";
     const auto rChroma = screen::resolveStreamSettings({}, {}, {}, chroma, d);
     CHECK(screen::classifyLiveSettingsChange(base, rChroma) == screen::LiveApplyPath::FastPath3);
+}
+
+TEST_CASE("D-103 sparse mergeFrom preserves untouched inheritance on live delta promotion",
+          "[d103][settings][sparse]") {
+    screen::DisplayProbeInfo d{};
+    screen::StreamSettingsOverrides global;
+    global.hdr = "on";
+    global.pacingMode = "balanced";
+
+    screen::StreamSettingsOverrides perPc;
+    perPc.codec = "av1";
+
+    screen::StreamSettingsOverrides perGame;
+    perGame.maxBitrateKbps = 100000;
+
+    // User taps ONLY 144 Hz in the live drawer.
+    screen::StreamSettingsOverrides liveDelta;
+    liveDelta.refreshRateHz = 144;
+
+    // Promoting liveDelta to Per-Game must merge ONLY refreshRateHz and keep
+    // hdr, pacingMode, and codec inheriting from Global / Per-PC.
+    perGame.mergeFrom(liveDelta);
+    CHECK(perGame.overrideCount() == 2);
+    REQUIRE(perGame.maxBitrateKbps.has_value());
+    CHECK(*perGame.maxBitrateKbps == 100000);
+    REQUIRE(perGame.refreshRateHz.has_value());
+    CHECK(*perGame.refreshRateHz == 144);
+    CHECK_FALSE(perGame.hdr.has_value());
+    CHECK_FALSE(perGame.codec.has_value());
+    CHECK_FALSE(perGame.pacingMode.has_value());
+
+    const auto resolved = screen::resolveStreamSettings(global, perPc, perGame, {}, d);
+    CHECK(resolved.hdr == "on");
+    CHECK(resolved.hdrSource == screen::StreamSettingSource::Global);
+    CHECK(resolved.codec == "av1");
+    CHECK(resolved.codecSource == screen::StreamSettingSource::PerPc);
+    CHECK(resolved.refreshRateHz == 144);
+    CHECK(resolved.refreshRateSource == screen::StreamSettingSource::PerGame);
+}
+
+TEST_CASE("D-103 host capabilities gate chroma 4:4:4 honestly and clamp virtual display envelope",
+          "[d103][capabilities]") {
+    screen::DisplayProbeInfo fiveK{};
+    fiveK.width = 5120;
+    fiveK.height = 2880;
+    fiveK.refreshHz = 240;
+    fiveK.refreshRateX100 = 24000;
+
+    screen::HostStreamCapabilities caps{};
+    caps.supportsChroma444 = false;
+    caps.supportsVirtualDisplay = true;
+    caps.virtualDisplayMaxWidth = 3840;
+    caps.virtualDisplayMaxHeight = 2160;
+    caps.virtualDisplayMaxRefreshHz = 120;
+    caps.physicalMaxRefreshHz = 60;
+
+    screen::StreamSettingsOverrides req;
+    req.chroma = "444";
+    const auto clamped = screen::resolveStreamSettings(req, {}, {}, {}, fiveK, caps);
+    CHECK(clamped.effectiveChroma == "420");
+    CHECK(clamped.effectiveWidth == 3840);
+    CHECK(clamped.effectiveHeight == 2160);
+    CHECK(clamped.effectiveFps == 120);
+    CHECK(clamped.effectiveRefreshRateX100 == 12000);
+
+    // Physical display strategy clamps against physicalMaxRefreshHz instead.
+    req.displayStrategy = "physical";
+    const auto phys = screen::resolveStreamSettings(req, {}, {}, {}, fiveK, caps);
+    CHECK(phys.effectiveFps == 60);
+    CHECK(phys.effectiveWidth == 5120);
+    CHECK(phys.effectiveHeight == 2880);
 }
 
 TEST_CASE("P0 FrameHdrTracker reverts HDR10 -> SDR cleanly mid-stream without sticky latch",
@@ -261,10 +337,14 @@ TEST_CASE("P1 ScreenVideoSink lock-free Hdr10MasteringMetadata mailbox & 0x010E 
     CHECK(ev->hdrMode.metadata.maxDisplayLuminance == 1000U);
     CHECK(ev->hdrMode.metadata.maxContentLightLevel == 800U);
 
-    // Publish through ScreenVideoSink's lock-free Seqlock mailbox and verify clear().
+    // Publish through ScreenVideoSink's lock-free Seqlock mailbox and verify
+    // atomic tryReadHdrMetadata + clear().
     source::screen::ScreenVideoSink sink;
     CHECK_FALSE(sink.hdrMetadata().valid);
-    const std::uint32_t epoch0 = sink.hdrMetadataEpoch();
+    screen::Hdr10MasteringMetadata initialMeta{};
+    std::uint64_t epoch0 = 999ULL;
+    REQUIRE(sink.tryReadHdrMetadata(initialMeta, epoch0));
+    CHECK_FALSE(initialMeta.valid);
 
     screen::Hdr10MasteringMetadata meta{};
     meta.valid = true;
@@ -272,11 +352,19 @@ TEST_CASE("P1 ScreenVideoSink lock-free Hdr10MasteringMetadata mailbox & 0x010E 
     meta.maxDisplayLuminance = 1000U;
     meta.maxContentLightLevel = 800U;
     sink.setHdrMetadata(meta);
-    CHECK(sink.hdrMetadataEpoch() != epoch0);
-    const auto readBack = sink.hdrMetadata();
+    screen::Hdr10MasteringMetadata readBack{};
+    std::uint64_t epoch1 = 0ULL;
+    REQUIRE(sink.tryReadHdrMetadata(readBack, epoch1));
+    CHECK(epoch1 > epoch0);
     CHECK(readBack == meta);
+    CHECK(sink.hdrMetadata() == meta);
 
     sink.clear();
+    screen::Hdr10MasteringMetadata clearedMeta{};
+    std::uint64_t epoch2 = 0ULL;
+    REQUIRE(sink.tryReadHdrMetadata(clearedMeta, epoch2));
+    CHECK(epoch2 > epoch1);
+    CHECK_FALSE(clearedMeta.valid);
     CHECK_FALSE(sink.hdrMetadata().valid);
 }
 
@@ -347,6 +435,85 @@ TEST_CASE("D-103 Protocol 7 ScreenPostDto serializes maxBitrateKbps=0 and audioC
     // Untouched optional fields stay omitted (sparse).
     CHECK_FALSE(qsObj.contains(QStringLiteral("codec")));
     CHECK_FALSE(qsObj.contains(QStringLiteral("maxWidth")));
+
+    // Resetting sessionMode back to "auto" must serialize explicitly.
+    models::ScreenPostDto resetMode;
+    resetMode.keep = 42U;
+    resetMode.sessionMode = QStringLiteral("auto");
+    CHECK(resetMode.toJson().value(QStringLiteral("sessionMode")).toString() ==
+          QLatin1String("auto"));
+
+    // ViewerVideoDto emits Satellite's chroma array (never chroma444) and
+    // ViewerDto emits explicit liveCodecSwitch: false.
+    models::ViewerDto viewer{};
+    viewer.port = 55000;
+    viewer.salt = QStringLiteral("00112233445566778899aabbccddeeff");
+    models::ViewerVideoDto v420{};
+    v420.codec = QStringLiteral("hevc");
+    v420.maxWidth = 3840;
+    v420.maxHeight = 2160;
+    v420.maxFps = 120;
+    v420.hdr10 = true;
+    v420.chroma444 = false;
+    models::ViewerVideoDto v444 = v420;
+    v444.chroma444 = true;
+    viewer.video = {v420, v444};
+    viewer.display = models::ViewerDisplayDto{3840, 2160, 120, true, 1000};
+    viewer.audio = models::ViewerAudioDto{{QStringLiteral("opus")}, 6};
+    viewer.aead = {QStringLiteral("aes256gcm")};
+    viewer.link = QStringLiteral("wifi");
+
+    const QJsonObject vj = viewer.toJson();
+    CHECK(vj.contains(QStringLiteral("liveCodecSwitch")));
+    CHECK_FALSE(vj.value(QStringLiteral("liveCodecSwitch")).toBool(true));
+    const QJsonArray vids = vj.value(QStringLiteral("video")).toArray();
+    REQUIRE(vids.size() == 2);
+    CHECK_FALSE(vids[0].toObject().contains(QStringLiteral("chroma444")));
+    const QJsonArray c0 = vids[0].toObject().value(QStringLiteral("chroma")).toArray();
+    REQUIRE(c0.size() == 1);
+    CHECK(c0[0].toString() == QLatin1String("420"));
+    const QJsonArray c1 = vids[1].toObject().value(QStringLiteral("chroma")).toArray();
+    REQUIRE(c1.size() == 2);
+    CHECK(c1[0].toString() == QLatin1String("420"));
+    CHECK(c1[1].toString() == QLatin1String("444"));
+}
+
+TEST_CASE("D-103 HostScreenCapabilitiesDto parses Satellite D-103 capability fields",
+          "[d103][models][capabilities]") {
+    const QByteArray payload = R"json({
+        "supported": true,
+        "available": true,
+        "hdr10Supported": true,
+        "codecs": ["h264", "hevc", "av1"],
+        "encoders": ["nvenc", "amf"],
+        "chroma444": true,
+        "pyrowave": true,
+        "virtualDisplayMaxWidth": 3840,
+        "virtualDisplayMaxHeight": 2160,
+        "virtualDisplayMaxRefreshHz": 240,
+        "physicalMaxRefreshHz": 165,
+        "liveReconfigureSupported": false,
+        "pacingModes": ["lowest_latency", "balanced", "smooth"],
+        "maxAudioChannels": 8
+    })json";
+
+    const QJsonObject obj = QJsonDocument::fromJson(payload).object();
+    const auto dto = models::HostScreenCapabilitiesDto::fromJson(obj);
+    CHECK(dto.hasD103Capabilities);
+    CHECK(dto.codecs ==
+          QStringList{QStringLiteral("h264"), QStringLiteral("hevc"), QStringLiteral("av1")});
+    CHECK(dto.encoders == QStringList{QStringLiteral("nvenc"), QStringLiteral("amf")});
+    CHECK(dto.chroma444);
+    CHECK(dto.pyrowave);
+    CHECK(dto.virtualDisplayMaxWidth == 3840);
+    CHECK(dto.virtualDisplayMaxHeight == 2160);
+    CHECK(dto.virtualDisplayMaxRefreshHz == 240);
+    CHECK(dto.physicalMaxRefreshHz == 165);
+    CHECK(dto.hasLiveReconfigureField);
+    CHECK_FALSE(dto.liveReconfigureSupported);
+    CHECK(dto.pacingModes == QStringList{QStringLiteral("lowest_latency"),
+                                         QStringLiteral("balanced"), QStringLiteral("smooth")});
+    CHECK(dto.maxAudioChannels == 8);
 }
 
 TEST_CASE("D-103 sparse Global, Per-PC (with legacy migration), and Per-Game QSettings stores",

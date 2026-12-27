@@ -33,6 +33,9 @@ Rectangle {
     property string draftDisplayStrategy: "auto"
     property string draftSessionMode: "auto"
     property bool isMoonlight: false
+    property bool supportsAv1: true
+    property bool supportsPyroWave: false
+    property bool supportsChroma444: false
     property string savedNoticeText: ""
 
     signal closeRequested()
@@ -52,23 +55,47 @@ Rectangle {
         drawer.draftDisplayStrategy = String(m.displayStrategy || "auto");
         drawer.draftSessionMode = String(m.sessionMode || "auto");
         drawer.isMoonlight = Boolean(m.isMoonlight);
+        drawer.supportsAv1 = m.supportsAv1 === undefined ? true : Boolean(m.supportsAv1);
+        drawer.supportsPyroWave = Boolean(m.supportsPyroWave);
+        drawer.supportsChroma444 = Boolean(m.supportsChroma444);
     }
 
-    function commit() {
+    // Sends ONLY the single edited knob so sparse inheritance is preserved on
+    // all untouched knobs across live edits and "Save for this game / PC".
+    function commitKnob(key, value) {
         if (drawer.pcId.length === 0)
             return;
         drawer.savedNoticeText = "";
+        const delta = {};
+        delta[key] = value;
+        App.applyLiveStreamSettings(drawer.pcId, drawer.appId, delta);
+    }
+
+    function resetAllToAuto() {
+        if (drawer.pcId.length === 0)
+            return;
+        drawer.savedNoticeText = "";
+        drawer.draftResolution = "auto";
+        drawer.draftRefreshRateHz = 0;
+        drawer.draftHdr = "auto";
+        drawer.draftMaxBitrateKbps = 0;
+        drawer.draftPacingMode = "auto";
+        drawer.draftCodec = "auto";
+        drawer.draftChroma = "auto";
+        drawer.draftAudioChannels = 0;
+        drawer.draftDisplayStrategy = "auto";
+        drawer.draftSessionMode = "auto";
         App.applyLiveStreamSettings(drawer.pcId, drawer.appId, {
-            resolution: drawer.draftResolution,
-            refreshRateHz: drawer.draftRefreshRateHz,
-            hdr: drawer.draftHdr,
-            maxBitrateKbps: drawer.draftMaxBitrateKbps,
-            pacingMode: drawer.draftPacingMode,
-            codec: drawer.draftCodec,
-            chroma: drawer.draftChroma,
-            audioChannels: drawer.draftAudioChannels,
-            displayStrategy: drawer.draftDisplayStrategy,
-            sessionMode: drawer.draftSessionMode
+            resolution: "auto",
+            refreshRateHz: 0,
+            hdr: "auto",
+            maxBitrateKbps: 0,
+            pacingMode: "auto",
+            codec: "auto",
+            chroma: "auto",
+            audioChannels: 0,
+            displayStrategy: "auto",
+            sessionMode: "auto"
         });
     }
 
@@ -193,19 +220,7 @@ Rectangle {
                 ChoiceChip {
                     objectName: "quickSettingsResetAuto"
                     text: qsTr("Reset to Auto")
-                    onClicked: {
-                        drawer.draftResolution = "auto";
-                        drawer.draftRefreshRateHz = 0;
-                        drawer.draftHdr = "auto";
-                        drawer.draftMaxBitrateKbps = 0;
-                        drawer.draftPacingMode = "auto";
-                        drawer.draftCodec = "auto";
-                        drawer.draftChroma = "auto";
-                        drawer.draftAudioChannels = 0;
-                        drawer.draftDisplayStrategy = "auto";
-                        drawer.draftSessionMode = "auto";
-                        drawer.commit();
-                    }
+                    onClicked: drawer.resetAllToAuto()
                 }
 
                 ChoiceChip {
@@ -229,32 +244,32 @@ Rectangle {
                     ChoiceChip {
                         text: qsTr("Auto")
                         selected: drawer.draftResolution === "auto"
-                        onClicked: { drawer.draftResolution = "auto"; drawer.commit(); }
+                        onClicked: { drawer.draftResolution = "auto"; drawer.commitKnob("resolution", "auto"); }
                     }
                     ChoiceChip {
                         text: qsTr("720p")
                         selected: drawer.draftResolution === "720p"
-                        onClicked: { drawer.draftResolution = "720p"; drawer.commit(); }
+                        onClicked: { drawer.draftResolution = "720p"; drawer.commitKnob("resolution", "720p"); }
                     }
                     ChoiceChip {
                         text: qsTr("1080p")
                         selected: drawer.draftResolution === "1080p"
-                        onClicked: { drawer.draftResolution = "1080p"; drawer.commit(); }
+                        onClicked: { drawer.draftResolution = "1080p"; drawer.commitKnob("resolution", "1080p"); }
                     }
                     ChoiceChip {
                         text: qsTr("1440p")
                         selected: drawer.draftResolution === "1440p"
-                        onClicked: { drawer.draftResolution = "1440p"; drawer.commit(); }
+                        onClicked: { drawer.draftResolution = "1440p"; drawer.commitKnob("resolution", "1440p"); }
                     }
                     ChoiceChip {
                         text: qsTr("4K")
                         selected: drawer.draftResolution === "4k"
-                        onClicked: { drawer.draftResolution = "4k"; drawer.commit(); }
+                        onClicked: { drawer.draftResolution = "4k"; drawer.commitKnob("resolution", "4k"); }
                     }
                     ChoiceChip {
                         text: qsTr("Native display")
                         selected: drawer.draftResolution === "native"
-                        onClicked: { drawer.draftResolution = "native"; drawer.commit(); }
+                        onClicked: { drawer.draftResolution = "native"; drawer.commitKnob("resolution", "native"); }
                     }
                 }
             }
@@ -274,44 +289,44 @@ Rectangle {
                     ChoiceChip {
                         text: qsTr("Auto")
                         selected: drawer.draftRefreshRateHz === 0
-                        onClicked: { drawer.draftRefreshRateHz = 0; drawer.commit(); }
+                        onClicked: { drawer.draftRefreshRateHz = 0; drawer.commitKnob("refreshRateHz", 0); }
                     }
                     ChoiceChip {
                         text: qsTr("30 Hz")
                         selected: drawer.draftRefreshRateHz === 30
-                        onClicked: { drawer.draftRefreshRateHz = 30; drawer.commit(); }
+                        onClicked: { drawer.draftRefreshRateHz = 30; drawer.commitKnob("refreshRateHz", 30); }
                     }
                     ChoiceChip {
                         text: qsTr("60 Hz")
                         selected: drawer.draftRefreshRateHz === 60
-                        onClicked: { drawer.draftRefreshRateHz = 60; drawer.commit(); }
+                        onClicked: { drawer.draftRefreshRateHz = 60; drawer.commitKnob("refreshRateHz", 60); }
                     }
                     ChoiceChip {
                         text: qsTr("90 Hz")
                         selected: drawer.draftRefreshRateHz === 90
-                        onClicked: { drawer.draftRefreshRateHz = 90; drawer.commit(); }
+                        onClicked: { drawer.draftRefreshRateHz = 90; drawer.commitKnob("refreshRateHz", 90); }
                     }
                     ChoiceChip {
                         text: qsTr("120 Hz")
                         selected: drawer.draftRefreshRateHz === 120
-                        onClicked: { drawer.draftRefreshRateHz = 120; drawer.commit(); }
+                        onClicked: { drawer.draftRefreshRateHz = 120; drawer.commitKnob("refreshRateHz", 120); }
                     }
                     ChoiceChip {
                         objectName: "quickSettingsFps144"
                         text: qsTr("144 Hz")
                         selected: drawer.draftRefreshRateHz === 144
-                        onClicked: { drawer.draftRefreshRateHz = 144; drawer.commit(); }
+                        onClicked: { drawer.draftRefreshRateHz = 144; drawer.commitKnob("refreshRateHz", 144); }
                     }
                     ChoiceChip {
                         text: qsTr("165 Hz")
                         selected: drawer.draftRefreshRateHz === 165
-                        onClicked: { drawer.draftRefreshRateHz = 165; drawer.commit(); }
+                        onClicked: { drawer.draftRefreshRateHz = 165; drawer.commitKnob("refreshRateHz", 165); }
                     }
                     ChoiceChip {
                         objectName: "quickSettingsFps240"
                         text: qsTr("240 Hz")
                         selected: drawer.draftRefreshRateHz === 240
-                        onClicked: { drawer.draftRefreshRateHz = 240; drawer.commit(); }
+                        onClicked: { drawer.draftRefreshRateHz = 240; drawer.commitKnob("refreshRateHz", 240); }
                     }
                 }
             }
@@ -331,17 +346,17 @@ Rectangle {
                     ChoiceChip {
                         text: qsTr("Auto")
                         selected: drawer.draftHdr === "auto"
-                        onClicked: { drawer.draftHdr = "auto"; drawer.commit(); }
+                        onClicked: { drawer.draftHdr = "auto"; drawer.commitKnob("hdr", "auto"); }
                     }
                     ChoiceChip {
                         text: qsTr("On")
                         selected: drawer.draftHdr === "on"
-                        onClicked: { drawer.draftHdr = "on"; drawer.commit(); }
+                        onClicked: { drawer.draftHdr = "on"; drawer.commitKnob("hdr", "on"); }
                     }
                     ChoiceChip {
                         text: qsTr("Off")
                         selected: drawer.draftHdr === "off"
-                        onClicked: { drawer.draftHdr = "off"; drawer.commit(); }
+                        onClicked: { drawer.draftHdr = "off"; drawer.commitKnob("hdr", "off"); }
                     }
                 }
             }
@@ -361,32 +376,32 @@ Rectangle {
                     ChoiceChip {
                         text: qsTr("Auto")
                         selected: drawer.draftMaxBitrateKbps === 0
-                        onClicked: { drawer.draftMaxBitrateKbps = 0; drawer.commit(); }
+                        onClicked: { drawer.draftMaxBitrateKbps = 0; drawer.commitKnob("maxBitrateKbps", 0); }
                     }
                     ChoiceChip {
                         text: qsTr("20 Mbps")
                         selected: drawer.draftMaxBitrateKbps === 20000
-                        onClicked: { drawer.draftMaxBitrateKbps = 20000; drawer.commit(); }
+                        onClicked: { drawer.draftMaxBitrateKbps = 20000; drawer.commitKnob("maxBitrateKbps", 20000); }
                     }
                     ChoiceChip {
                         text: qsTr("50 Mbps")
                         selected: drawer.draftMaxBitrateKbps === 50000
-                        onClicked: { drawer.draftMaxBitrateKbps = 50000; drawer.commit(); }
+                        onClicked: { drawer.draftMaxBitrateKbps = 50000; drawer.commitKnob("maxBitrateKbps", 50000); }
                     }
                     ChoiceChip {
                         text: qsTr("100 Mbps")
                         selected: drawer.draftMaxBitrateKbps === 100000
-                        onClicked: { drawer.draftMaxBitrateKbps = 100000; drawer.commit(); }
+                        onClicked: { drawer.draftMaxBitrateKbps = 100000; drawer.commitKnob("maxBitrateKbps", 100000); }
                     }
                     ChoiceChip {
                         text: qsTr("150 Mbps")
                         selected: drawer.draftMaxBitrateKbps === 150000
-                        onClicked: { drawer.draftMaxBitrateKbps = 150000; drawer.commit(); }
+                        onClicked: { drawer.draftMaxBitrateKbps = 150000; drawer.commitKnob("maxBitrateKbps", 150000); }
                     }
                     ChoiceChip {
                         text: qsTr("200 Mbps")
                         selected: drawer.draftMaxBitrateKbps === 200000
-                        onClicked: { drawer.draftMaxBitrateKbps = 200000; drawer.commit(); }
+                        onClicked: { drawer.draftMaxBitrateKbps = 200000; drawer.commitKnob("maxBitrateKbps", 200000); }
                     }
                 }
             }
@@ -406,22 +421,22 @@ Rectangle {
                     ChoiceChip {
                         text: qsTr("Auto")
                         selected: drawer.draftPacingMode === "auto"
-                        onClicked: { drawer.draftPacingMode = "auto"; drawer.commit(); }
+                        onClicked: { drawer.draftPacingMode = "auto"; drawer.commitKnob("pacingMode", "auto"); }
                     }
                     ChoiceChip {
                         text: qsTr("Lowest latency")
                         selected: drawer.draftPacingMode === "lowest_latency"
-                        onClicked: { drawer.draftPacingMode = "lowest_latency"; drawer.commit(); }
+                        onClicked: { drawer.draftPacingMode = "lowest_latency"; drawer.commitKnob("pacingMode", "lowest_latency"); }
                     }
                     ChoiceChip {
                         text: qsTr("Balanced")
                         selected: drawer.draftPacingMode === "balanced"
-                        onClicked: { drawer.draftPacingMode = "balanced"; drawer.commit(); }
+                        onClicked: { drawer.draftPacingMode = "balanced"; drawer.commitKnob("pacingMode", "balanced"); }
                     }
                     ChoiceChip {
                         text: qsTr("Smooth")
                         selected: drawer.draftPacingMode === "smooth"
-                        onClicked: { drawer.draftPacingMode = "smooth"; drawer.commit(); }
+                        onClicked: { drawer.draftPacingMode = "smooth"; drawer.commitKnob("pacingMode", "smooth"); }
                     }
                 }
             }
@@ -441,28 +456,29 @@ Rectangle {
                     ChoiceChip {
                         text: qsTr("Auto")
                         selected: drawer.draftCodec === "auto"
-                        onClicked: { drawer.draftCodec = "auto"; drawer.commit(); }
+                        onClicked: { drawer.draftCodec = "auto"; drawer.commitKnob("codec", "auto"); }
                     }
                     ChoiceChip {
+                        visible: drawer.supportsAv1 || drawer.draftCodec === "av1"
                         text: qsTr("AV1")
                         selected: drawer.draftCodec === "av1"
-                        onClicked: { drawer.draftCodec = "av1"; drawer.commit(); }
+                        onClicked: { drawer.draftCodec = "av1"; drawer.commitKnob("codec", "av1"); }
                     }
                     ChoiceChip {
                         text: qsTr("HEVC")
                         selected: drawer.draftCodec === "hevc"
-                        onClicked: { drawer.draftCodec = "hevc"; drawer.commit(); }
+                        onClicked: { drawer.draftCodec = "hevc"; drawer.commitKnob("codec", "hevc"); }
                     }
                     ChoiceChip {
                         text: qsTr("H.264")
                         selected: drawer.draftCodec === "h264"
-                        onClicked: { drawer.draftCodec = "h264"; drawer.commit(); }
+                        onClicked: { drawer.draftCodec = "h264"; drawer.commitKnob("codec", "h264"); }
                     }
                     ChoiceChip {
-                        visible: !drawer.isMoonlight
+                        visible: !drawer.isMoonlight && (drawer.supportsPyroWave || drawer.draftCodec === "pyrowave")
                         text: qsTr("PyroWave")
                         selected: drawer.draftCodec === "pyrowave"
-                        onClicked: { drawer.draftCodec = "pyrowave"; drawer.commit(); }
+                        onClicked: { drawer.draftCodec = "pyrowave"; drawer.commitKnob("codec", "pyrowave"); }
                     }
                 }
             }
@@ -482,17 +498,18 @@ Rectangle {
                     ChoiceChip {
                         text: qsTr("Auto")
                         selected: drawer.draftChroma === "auto"
-                        onClicked: { drawer.draftChroma = "auto"; drawer.commit(); }
+                        onClicked: { drawer.draftChroma = "auto"; drawer.commitKnob("chroma", "auto"); }
                     }
                     ChoiceChip {
                         text: qsTr("4:2:0")
                         selected: drawer.draftChroma === "420"
-                        onClicked: { drawer.draftChroma = "420"; drawer.commit(); }
+                        onClicked: { drawer.draftChroma = "420"; drawer.commitKnob("chroma", "420"); }
                     }
                     ChoiceChip {
+                        visible: drawer.supportsChroma444 || drawer.draftChroma === "444"
                         text: qsTr("4:4:4")
                         selected: drawer.draftChroma === "444"
-                        onClicked: { drawer.draftChroma = "444"; drawer.commit(); }
+                        onClicked: { drawer.draftChroma = "444"; drawer.commitKnob("chroma", "444"); }
                     }
                 }
             }
@@ -512,22 +529,22 @@ Rectangle {
                     ChoiceChip {
                         text: qsTr("Auto")
                         selected: drawer.draftAudioChannels === 0
-                        onClicked: { drawer.draftAudioChannels = 0; drawer.commit(); }
+                        onClicked: { drawer.draftAudioChannels = 0; drawer.commitKnob("audioChannels", 0); }
                     }
                     ChoiceChip {
                         text: qsTr("Stereo")
                         selected: drawer.draftAudioChannels === 2
-                        onClicked: { drawer.draftAudioChannels = 2; drawer.commit(); }
+                        onClicked: { drawer.draftAudioChannels = 2; drawer.commitKnob("audioChannels", 2); }
                     }
                     ChoiceChip {
                         text: qsTr("5.1 surround")
                         selected: drawer.draftAudioChannels === 6
-                        onClicked: { drawer.draftAudioChannels = 6; drawer.commit(); }
+                        onClicked: { drawer.draftAudioChannels = 6; drawer.commitKnob("audioChannels", 6); }
                     }
                     ChoiceChip {
                         text: qsTr("7.1 surround")
                         selected: drawer.draftAudioChannels === 8
-                        onClicked: { drawer.draftAudioChannels = 8; drawer.commit(); }
+                        onClicked: { drawer.draftAudioChannels = 8; drawer.commitKnob("audioChannels", 8); }
                     }
                 }
             }
@@ -547,18 +564,18 @@ Rectangle {
                     ChoiceChip {
                         text: qsTr("Auto")
                         selected: drawer.draftDisplayStrategy === "auto"
-                        onClicked: { drawer.draftDisplayStrategy = "auto"; drawer.commit(); }
+                        onClicked: { drawer.draftDisplayStrategy = "auto"; drawer.commitKnob("displayStrategy", "auto"); }
                     }
                     ChoiceChip {
                         objectName: "quickSettingsDisplayVirtual"
                         text: qsTr("Virtual display")
                         selected: drawer.draftDisplayStrategy === "virtual"
-                        onClicked: { drawer.draftDisplayStrategy = "virtual"; drawer.commit(); }
+                        onClicked: { drawer.draftDisplayStrategy = "virtual"; drawer.commitKnob("displayStrategy", "virtual"); }
                     }
                     ChoiceChip {
                         text: qsTr("Physical display")
                         selected: drawer.draftDisplayStrategy === "physical"
-                        onClicked: { drawer.draftDisplayStrategy = "physical"; drawer.commit(); }
+                        onClicked: { drawer.draftDisplayStrategy = "physical"; drawer.commitKnob("displayStrategy", "physical"); }
                     }
                 }
             }
@@ -578,17 +595,17 @@ Rectangle {
                     ChoiceChip {
                         text: qsTr("Auto")
                         selected: drawer.draftSessionMode === "auto"
-                        onClicked: { drawer.draftSessionMode = "auto"; drawer.commit(); }
+                        onClicked: { drawer.draftSessionMode = "auto"; drawer.commitKnob("sessionMode", "auto"); }
                     }
                     ChoiceChip {
                         text: qsTr("Game")
                         selected: drawer.draftSessionMode === "game"
-                        onClicked: { drawer.draftSessionMode = "game"; drawer.commit(); }
+                        onClicked: { drawer.draftSessionMode = "game"; drawer.commitKnob("sessionMode", "game"); }
                     }
                     ChoiceChip {
                         text: qsTr("Desktop")
                         selected: drawer.draftSessionMode === "desktop"
-                        onClicked: { drawer.draftSessionMode = "desktop"; drawer.commit(); }
+                        onClicked: { drawer.draftSessionMode = "desktop"; drawer.commitKnob("sessionMode", "desktop"); }
                     }
                 }
             }

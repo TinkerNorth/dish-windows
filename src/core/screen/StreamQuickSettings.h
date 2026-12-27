@@ -63,6 +63,11 @@ struct HostStreamCapabilities {
     bool supportsPyroWave = false;
     bool supportsChroma444 = false;
     bool supportsVirtualDisplay = true;
+    int virtualDisplayMaxWidth = 0;     // 0 = unreported / unconstrained
+    int virtualDisplayMaxHeight = 0;    // 0 = unreported / unconstrained
+    int virtualDisplayMaxRefreshHz = 0; // 0 = unreported / unconstrained
+    int physicalMaxRefreshHz = 0;       // 0 = unreported / unconstrained
+    bool liveReconfigureSupported = true;
     int maxAudioChannels = 8;
     bool isMoonlight = false;
 
@@ -96,8 +101,8 @@ inline constexpr std::string_view streamSettingSourceName(StreamSettingSource so
 enum class LiveApplyPath : std::uint8_t {
     None = 0U,
     ClientOnly = 1U,
-    FastPath1 = 2U, // silent ABR bitrate cap update (no banner)
-    FastPath2 = 3U, // live virtual display / encoder reconfig ("Applying…")
+    FastPath1 = 2U, // silent ABR bitrate cap / pacing rate tuning (no banner)
+    FastPath2 = 3U, // live virtual display / encoder / session mode reconfig ("Applying…")
     FastPath3 = 4U, // clean stream swap: codec, chroma, audio, display strategy ("Switching…")
 };
 
@@ -384,7 +389,24 @@ struct StreamSettingsOverrides {
         if (sessionMode.has_value() && *sessionMode == "auto") { sessionMode.reset(); }
     }
 
-    static StreamSettingsOverrides fromQuickSettings(StreamQuickSettings qs) {
+    // Merges only explicitly present fields from `delta`, preserving sparse
+    // inheritance on untouched knobs.
+    void mergeFrom(const StreamSettingsOverrides& delta) {
+        if (delta.resolution.has_value()) { resolution = delta.resolution; }
+        if (delta.refreshRateHz.has_value()) { refreshRateHz = delta.refreshRateHz; }
+        if (delta.hdr.has_value()) { hdr = delta.hdr; }
+        if (delta.maxBitrateKbps.has_value()) { maxBitrateKbps = delta.maxBitrateKbps; }
+        if (delta.pacingMode.has_value()) { pacingMode = delta.pacingMode; }
+        if (delta.codec.has_value()) { codec = delta.codec; }
+        if (delta.chroma.has_value()) { chroma = delta.chroma; }
+        if (delta.audioChannels.has_value()) { audioChannels = delta.audioChannels; }
+        if (delta.displayStrategy.has_value()) { displayStrategy = delta.displayStrategy; }
+        if (delta.sessionMode.has_value()) { sessionMode = delta.sessionMode; }
+        sanitizeInPlace();
+    }
+
+    static StreamSettingsOverrides fromQuickSettings(const StreamQuickSettings& raw) {
+        StreamQuickSettings qs = raw;
         qs.clampInPlace();
         StreamSettingsOverrides o;
         if (qs.resolution != "auto") { o.resolution = qs.resolution; }
@@ -536,10 +558,22 @@ resolveStreamSettings(const StreamSettingsOverrides& globalRaw,
                         live.sessionMode, std::string("auto"), out.sessionMode,
                         out.sessionModeSource);
 
-    // Resolve concrete target dimensions (preserving ultrawide / 5K on auto/native).
+    // Resolve concrete target dimensions (preserving ultrawide / 5K on auto/native,
+    // clamped to the host's reported virtual display envelope when active).
     const ResolutionDimensions dims = resolveResolutionDimensions(out.resolution, display);
     out.effectiveWidth = dims.width;
     out.effectiveHeight = dims.height;
+    const bool usingVirtualDisplay =
+        out.displayStrategy == "virtual" ||
+        (out.displayStrategy == "auto" && hostCaps.supportsVirtualDisplay);
+    if (usingVirtualDisplay) {
+        if (hostCaps.virtualDisplayMaxWidth > 0) {
+            out.effectiveWidth = std::min(out.effectiveWidth, hostCaps.virtualDisplayMaxWidth);
+        }
+        if (hostCaps.virtualDisplayMaxHeight > 0) {
+            out.effectiveHeight = std::min(out.effectiveHeight, hostCaps.virtualDisplayMaxHeight);
+        }
+    }
 
     // Resolve refresh rate (preserving fractional clientRefreshRateX100 on Auto!).
     const int displayHz = display.refreshHz > 0
@@ -553,6 +587,13 @@ resolveStreamSettings(const StreamSettingsOverrides& globalRaw,
         out.effectiveRefreshRateX100 =
             display.refreshRateX100 >= 3000 ? display.refreshRateX100 : (displayHz * 100);
     }
+    const int hostMaxHz =
+        usingVirtualDisplay ? hostCaps.virtualDisplayMaxRefreshHz : hostCaps.physicalMaxRefreshHz;
+    if (hostMaxHz > 0 && out.effectiveFps > hostMaxHz) {
+        out.effectiveFps = std::max(hostMaxHz, 30);
+        out.effectiveRefreshRateX100 =
+            std::min(out.effectiveRefreshRateX100, out.effectiveFps * 100);
+    }
 
     // Resolve HDR10: Auto requires active Windows HDR + host HDR support; On forces
     // HDR10 when host supports it; Off always requests SDR.
@@ -564,8 +605,8 @@ resolveStreamSettings(const StreamSettingsOverrides& globalRaw,
         out.effectiveHdr10 = display.hdrActive && hostCaps.supportsHdr;
     }
 
-    // Resolve chroma: "444" only when explicitly chosen and supported (or requested).
-    out.effectiveChroma = (out.chroma == "444") ? "444" : "420";
+    // Resolve chroma: "444" only when explicitly chosen AND mutually supported.
+    out.effectiveChroma = (out.chroma == "444" && hostCaps.supportsChroma444) ? "444" : "420";
 
     // Resolve pacing mode: Auto -> lowest_latency.
     out.effectivePacingMode = (out.pacingMode == "auto") ? "lowest_latency" : out.pacingMode;
@@ -587,7 +628,10 @@ resolveStreamSettings(const StreamSettingsOverrides& globalRaw,
 }
 
 // Classifies a live mid-stream settings delta into Satellite Protocol 7's
-// Fast Path 1 / Fast Path 2 / Fast Path 3 (D-103 §4.2).
+// Fast Path 1 / Fast Path 2 / Fast Path 3 (D-103 §4.2):
+//   - FastPath3 (stream swap): codec, chroma, audioChannels, displayStrategy
+//   - FastPath2 (picture/session reconfig): resolution, refresh, HDR, sessionMode
+//   - FastPath1 (rate tuning): maxBitrateKbps, pacingMode
 inline LiveApplyPath classifyLiveSettingsChange(const ResolvedStreamSettings& prev,
                                                 const ResolvedStreamSettings& next) noexcept {
     if (prev.codec != next.codec || prev.effectiveChroma != next.effectiveChroma ||
@@ -598,13 +642,14 @@ inline LiveApplyPath classifyLiveSettingsChange(const ResolvedStreamSettings& pr
     if (prev.effectiveWidth != next.effectiveWidth ||
         prev.effectiveHeight != next.effectiveHeight || prev.resolution != next.resolution ||
         prev.effectiveFps != next.effectiveFps || prev.refreshRateHz != next.refreshRateHz ||
-        prev.effectiveHdr10 != next.effectiveHdr10 || prev.hdr != next.hdr) {
+        prev.effectiveHdr10 != next.effectiveHdr10 || prev.hdr != next.hdr ||
+        prev.sessionMode != next.sessionMode) {
         return LiveApplyPath::FastPath2;
     }
-    if (prev.maxBitrateKbps != next.maxBitrateKbps) { return LiveApplyPath::FastPath1; }
-    if (prev.effectivePacingMode != next.effectivePacingMode ||
-        prev.pacingMode != next.pacingMode || prev.sessionMode != next.sessionMode) {
-        return LiveApplyPath::ClientOnly;
+    if (prev.maxBitrateKbps != next.maxBitrateKbps ||
+        prev.effectivePacingMode != next.effectivePacingMode ||
+        prev.pacingMode != next.pacingMode) {
+        return LiveApplyPath::FastPath1;
     }
     return LiveApplyPath::None;
 }

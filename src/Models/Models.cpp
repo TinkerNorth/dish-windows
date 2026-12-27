@@ -403,6 +403,36 @@ HostScreenCapabilitiesDto HostScreenCapabilitiesDto::fromJson(const QJsonObject&
         if (v.isObject()) { d.displays.append(HostDisplayDto::fromJson(v.toObject())); }
     }
 
+    for (const auto& v : obj.value(QLatin1String("codecs")).toArray()) {
+        if (v.isString()) { d.codecs.append(v.toString().toLower()); }
+    }
+    for (const auto& v : obj.value(QLatin1String("encoders")).toArray()) {
+        if (v.isString()) { d.encoders.append(v.toString()); }
+    }
+    d.chroma444 = boolOr(obj, "chroma444", false);
+    d.pyrowave = boolOr(obj, "pyrowave", false);
+    d.virtualDisplayMaxWidth = std::max(0, intOr(obj, "virtualDisplayMaxWidth", 0));
+    d.virtualDisplayMaxHeight = std::max(0, intOr(obj, "virtualDisplayMaxHeight", 0));
+    d.virtualDisplayMaxRefreshHz = std::max(0, intOr(obj, "virtualDisplayMaxRefreshHz", 0));
+    d.physicalMaxRefreshHz = std::max(0, intOr(obj, "physicalMaxRefreshHz", 0));
+    if (const auto liveRec = obj.value(QLatin1String("liveReconfigureSupported"));
+        liveRec.isBool()) {
+        d.liveReconfigureSupported = liveRec.toBool();
+        d.hasLiveReconfigureField = true;
+    }
+    for (const auto& v : obj.value(QLatin1String("pacingModes")).toArray()) {
+        if (v.isString()) { d.pacingModes.append(v.toString().toLower()); }
+    }
+    d.maxAudioChannels = std::max(0, intOr(obj, "maxAudioChannels", 0));
+    d.hasD103Capabilities =
+        obj.contains(QLatin1String("codecs")) || obj.contains(QLatin1String("encoders")) ||
+        obj.contains(QLatin1String("chroma444")) || obj.contains(QLatin1String("pyrowave")) ||
+        obj.contains(QLatin1String("virtualDisplayMaxWidth")) ||
+        obj.contains(QLatin1String("virtualDisplayMaxHeight")) ||
+        obj.contains(QLatin1String("virtualDisplayMaxRefreshHz")) ||
+        obj.contains(QLatin1String("physicalMaxRefreshHz")) || d.hasLiveReconfigureField ||
+        obj.contains(QLatin1String("pacingModes"));
+
     d.hasStrategyMetadata =
         !d.strategyConfigured.isEmpty() || !d.strategyActive.isEmpty() || !d.strategies.isEmpty() ||
         d.virtualDisplayDriver.has_value() || !d.hdrMode.isEmpty() || d.hdrActive.has_value() ||
@@ -934,12 +964,12 @@ CastTargetsDto CastTargetsDto::fromJson(const QJsonObject& obj) {
 }
 
 QJsonObject ViewerVideoDto::toJson() const {
-    QJsonObject o{
+    QJsonArray chromaArr{QStringLiteral("420")};
+    if (chroma444) { chromaArr.append(QStringLiteral("444")); }
+    return QJsonObject{
         {"codec", codec},   {"maxWidth", maxWidth}, {"maxHeight", maxHeight},
-        {"maxFps", maxFps}, {"hdr10", hdr10},
+        {"maxFps", maxFps}, {"hdr10", hdr10},       {"chroma", chromaArr},
     };
-    if (chroma444) { o.insert(QStringLiteral("chroma444"), true); }
-    return o;
 }
 
 QJsonObject ViewerDisplayDto::toJson() const {
@@ -977,6 +1007,7 @@ QJsonObject ViewerDto::toJson() const {
         {"audio", audio.toJson()},
         {"aead", aeadArr},
         {"link", link},
+        {"liveCodecSwitch", liveCodecSwitch},
     };
     if (cursor) { o.insert(QStringLiteral("cursor"), true); }
     return o;

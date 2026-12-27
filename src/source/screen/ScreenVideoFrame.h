@@ -238,12 +238,24 @@ class ScreenVideoSink {
         cursorSeq_.endWrite();
     }
 
+    bool tryReadCursorSnapshot(CursorOverlaySnapshot& out, std::uint32_t& epochOut) const noexcept {
+        CursorOverlaySnapshot snap{};
+        std::uint32_t gen = 0U;
+        for (int attempt = 0; attempt < 8; ++attempt) {
+            if (cursorSeq_.readWithGeneration([&] { snap = cursorWords_.load(); }, gen)) {
+                out = snap;
+                epochOut = gen;
+                return true;
+            }
+        }
+        return false;
+    }
+
     CursorOverlaySnapshot cursorSnapshot() const noexcept {
         CursorOverlaySnapshot snap{};
-        for (int attempt = 0; attempt < 8; ++attempt) {
-            if (cursorSeq_.read([&] { snap = cursorWords_.load(); })) { return snap; }
-        }
-        return snap;
+        std::uint32_t unusedEpoch = 0U;
+        if (tryReadCursorSnapshot(snap, unusedEpoch)) { return snap; }
+        return {};
     }
 
     std::uint32_t cursorEpoch() const noexcept { return cursorSeq_.generation(); }
@@ -257,12 +269,25 @@ class ScreenVideoSink {
         hdrMetaSeq_.endWrite();
     }
 
+    bool tryReadHdrMetadata(dish::screen::Hdr10MasteringMetadata& out,
+                            std::uint64_t& epochOut) const noexcept {
+        dish::screen::Hdr10MasteringMetadata snap{};
+        std::uint32_t gen = 0U;
+        for (int attempt = 0; attempt < 8; ++attempt) {
+            if (hdrMetaSeq_.readWithGeneration([&] { snap = hdrMetaWords_.load(); }, gen)) {
+                out = snap;
+                epochOut = static_cast<std::uint64_t>(gen);
+                return true;
+            }
+        }
+        return false;
+    }
+
     dish::screen::Hdr10MasteringMetadata hdrMetadata() const noexcept {
         dish::screen::Hdr10MasteringMetadata snap{};
-        for (int attempt = 0; attempt < 8; ++attempt) {
-            if (hdrMetaSeq_.read([&] { snap = hdrMetaWords_.load(); })) { return snap; }
-        }
-        return snap;
+        std::uint64_t unusedEpoch = 0ULL;
+        if (tryReadHdrMetadata(snap, unusedEpoch)) { return snap; }
+        return {};
     }
 
     std::uint32_t hdrMetadataEpoch() const noexcept { return hdrMetaSeq_.generation(); }

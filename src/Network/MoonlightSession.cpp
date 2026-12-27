@@ -657,10 +657,14 @@ void MoonlightSession::reconfigureStream(const QString& appId,
     // Graceful mid-stream reconfigure (D-103 §4.4): tear down ONLY local media
     // and control transport (no /cancel, so the running game stays intact),
     // rotate rikey, and call /resume -> RTSP ANNOUNCE with updated options.
-    if (pingTimer_ != nullptr) { pingTimer_->stop(); }
-    closeMediaSockets();
+    // Match ~MoonlightSession() / Teardown ordering strictly: stop worker,
+    // mark not streaming, and disconnect ENet control (joining MoonlightRx)
+    // BEFORE closing mediaReceiver_ so onHdrModeEvent() can never race teardown.
     if (worker_.joinable()) { worker_.join(); }
+    if (pingTimer_ != nullptr) { pingTimer_->stop(); }
+    streaming_->store(false, std::memory_order_release);
     control_->disconnect();
+    closeMediaSockets();
 
     const auto rikeyBytes = moonlight::crypto::randomBytes(16);
     rikey_ = toKey16(rikeyBytes);

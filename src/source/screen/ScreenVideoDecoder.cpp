@@ -161,10 +161,6 @@ constexpr GUID kProfileHevcVldMain = {
     0x5b11d51bUL, 0x2f4cU, 0x4452U, {0xbcU, 0xc3U, 0x09U, 0xf2U, 0xa1U, 0x16U, 0x0cU, 0xc0U}};
 constexpr GUID kProfileHevcVldMain10 = {
     0x107af0e0UL, 0xef1aU, 0x4d19U, {0xabU, 0xa8U, 0x67U, 0xa1U, 0x63U, 0x07U, 0x3dU, 0x13U}};
-constexpr GUID kProfileHevcVldMain444 = {
-    0x4008018fUL, 0xf537U, 0x4b36U, {0x98U, 0xcfU, 0x61U, 0xafU, 0x8aU, 0x2cU, 0x1aU, 0x33U}};
-constexpr GUID kProfileHevcVldMain444_10 = {
-    0x06742b72UL, 0x969eU, 0x4f78U, {0x83U, 0x0fU, 0x94U, 0x9bU, 0x9eU, 0x1cU, 0xeeU, 0x8eU}};
 constexpr GUID kProfileAv1VldProfile0 = {
     0xb8be4ccbUL, 0xcf53U, 0x46baU, {0x8dU, 0x59U, 0xd6U, 0xb8U, 0xa6U, 0xdaU, 0x5dU, 0x2aU}};
 constexpr GUID kProfileAv1VldProfile1 = {
@@ -363,25 +359,6 @@ bool d3d11DeviceSupportsAv1Main10(ID3D11Device* device) noexcept {
                                       static_cast<UINT>(D3D11_FORMAT_SUPPORT_SHADER_SAMPLE);
     return SUCCEEDED(device->CheckFormatSupport(DXGI_FORMAT_P010, &formatSupport)) &&
            (formatSupport & kRequiredSupport) == kRequiredSupport;
-}
-
-bool d3d11DeviceSupportsYuv444(ID3D11Device* device) noexcept {
-    if (device == nullptr) { return false; }
-    Microsoft::WRL::ComPtr<ID3D11VideoDevice> videoDevice;
-    if (FAILED(device->QueryInterface(IID_PPV_ARGS(&videoDevice))) || videoDevice == nullptr) {
-        return false;
-    }
-    const UINT count = videoDevice->GetVideoDecoderProfileCount();
-    for (UINT i = 0U; i < count; ++i) {
-        GUID profile{};
-        if (FAILED(videoDevice->GetVideoDecoderProfile(i, &profile))) { continue; }
-        if (::IsEqualGUID(profile, kProfileHevcVldMain444) != FALSE ||
-            ::IsEqualGUID(profile, kProfileHevcVldMain444_10) != FALSE ||
-            ::IsEqualGUID(profile, kProfileAv1VldProfile1) != FALSE) {
-            return true;
-        }
-    }
-    return false;
 }
 
 bool d3d11DeviceSupportsHevcMain10(ID3D11Device* device) noexcept {
@@ -897,21 +874,6 @@ bool cachedAv1Main10Supported() noexcept {
         } catch (...) { return false; }
     }();
     return kAv1Main10;
-}
-
-bool cachedYuv444Supported() noexcept {
-    static const bool kYuv444 = []() noexcept -> bool {
-        try {
-            const ScopedComMf comMf;
-            if (!comMf.ok()) { return false; }
-            Microsoft::WRL::ComPtr<ID3D11Device> device;
-            Microsoft::WRL::ComPtr<ID3D11DeviceContext> context;
-            Microsoft::WRL::ComPtr<IMFDXGIDeviceManager> dxgiManager;
-            if (!createVideoD3D11Device(device, context, dxgiManager)) { return false; }
-            return d3d11DeviceSupportsYuv444(device.Get());
-        } catch (...) { return false; }
-    }();
-    return kYuv444;
 }
 
 // Lock-free async event state shared between Media Foundation callback threads
@@ -1814,11 +1776,11 @@ bool ScreenVideoDecoder::supportsAv1Main10() noexcept {
 }
 
 bool ScreenVideoDecoder::supportsYuv444() noexcept {
-#ifdef _WIN32
-    return cachedYuv444Supported();
-#else
+    // ScreenVideoDecoder negotiates NV12/P010 (4:2:0) output surfaces and
+    // ScreenVideoItem / screen_nv12.frag only render 4:2:0 planes. Keep 4:4:4
+    // disabled until end-to-end 4:4:4 decode and rendering are implemented so
+    // neither Satellite nor Moonlight RTSP negotiates an unrenderable bitstream.
     return false;
-#endif
 }
 
 DisplayHdrCapabilities probeDisplayHdr10(void* hwnd) noexcept {

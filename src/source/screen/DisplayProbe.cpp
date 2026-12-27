@@ -52,32 +52,45 @@ void populateFromQtScreen(const QScreen* screen, dish::screen::DisplayProbeInfo&
 }
 
 #ifdef _WIN32
-void probeWin32DisplayConfig(const wchar_t* gdiDeviceName,
+bool probeWin32DisplayConfig(const wchar_t* gdiDeviceName,
                              dish::screen::DisplayProbeInfo& out) noexcept {
-    if (gdiDeviceName == nullptr || gdiDeviceName[0] == L'\0') { return; }
-
-    UINT32 pathCount = 0U;
-    UINT32 modeCount = 0U;
-    if (::GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &pathCount, &modeCount) !=
-            ERROR_SUCCESS ||
-        pathCount == 0U) {
-        return;
-    }
+    if (gdiDeviceName == nullptr || gdiDeviceName[0] == L'\0') { return false; }
 
     try {
-        std::vector<DISPLAYCONFIG_PATH_INFO> paths(pathCount);
-        std::vector<DISPLAYCONFIG_MODE_INFO> modes(modeCount);
-        if (::QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &pathCount, paths.data(), &modeCount,
-                                 modes.data(), nullptr) != ERROR_SUCCESS) {
-            return;
+        constexpr int kMaxDisplayConfigAttempts = 3;
+        std::vector<DISPLAYCONFIG_PATH_INFO> paths;
+        std::vector<DISPLAYCONFIG_MODE_INFO> modes;
+        LONG queryRes = ERROR_GEN_FAILURE;
+        for (int attempt = 0; attempt < kMaxDisplayConfigAttempts; ++attempt) {
+            UINT32 pathCount = 0U;
+            UINT32 modeCount = 0U;
+            if (::GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &pathCount, &modeCount) !=
+                    ERROR_SUCCESS ||
+                pathCount == 0U) {
+                return false;
+            }
+            paths.resize(pathCount);
+            modes.resize(modeCount);
+            queryRes = ::QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &pathCount, paths.data(),
+                                            &modeCount, modes.data(), nullptr);
+            if (queryRes == ERROR_SUCCESS) {
+                paths.resize(pathCount);
+                break;
+            }
+            if (queryRes != ERROR_INSUFFICIENT_BUFFER) { return false; }
         }
-        for (UINT32 i = 0U; i < pathCount; ++i) {
-            const DISPLAYCONFIG_PATH_INFO& path = paths[i];
-            DISPLAYCONFIG_SOURCE_DEVICE_NAME srcName{};
-            srcName.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
-            srcName.header.size = sizeof(srcName);
-            srcName.header.adapterId = path.sourceInfo.adapterId;
-            srcName.header.id = path.sourceInfo.id;
+        if (queryRes != ERROR_SUCCESS) { return false; }
+
+        for (const DISPLAYCONFIG_PATH_INFO& path : paths) {
+            DISPLAYCONFIG_SOURCE_DEVICE_NAME srcName{
+                .header =
+                    DISPLAYCONFIG_DEVICE_INFO_HEADER{
+                        DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
+                        sizeof(DISPLAYCONFIG_SOURCE_DEVICE_NAME),
+                        path.sourceInfo.adapterId,
+                        path.sourceInfo.id,
+                    },
+            };
             if (::DisplayConfigGetDeviceInfo(&srcName.header) != ERROR_SUCCESS) { continue; }
             if (std::wcscmp(srcName.viewGdiDeviceName, gdiDeviceName) != 0) { continue; }
 
@@ -91,11 +104,15 @@ void probeWin32DisplayConfig(const wchar_t* gdiDeviceName,
                 }
             }
 
-            DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO colorInfo{};
-            colorInfo.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO;
-            colorInfo.header.size = sizeof(colorInfo);
-            colorInfo.header.adapterId = path.targetInfo.adapterId;
-            colorInfo.header.id = path.targetInfo.id;
+            DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO colorInfo{
+                .header =
+                    DISPLAYCONFIG_DEVICE_INFO_HEADER{
+                        DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO,
+                        sizeof(DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO),
+                        path.targetInfo.adapterId,
+                        path.targetInfo.id,
+                    },
+            };
             if (::DisplayConfigGetDeviceInfo(&colorInfo.header) == ERROR_SUCCESS) {
                 if (colorInfo.advancedColorSupported != 0U) { out.hdrCapable = true; }
                 if (colorInfo.advancedColorEnabled != 0U) {
@@ -103,10 +120,12 @@ void probeWin32DisplayConfig(const wchar_t* gdiDeviceName,
                     out.hdrCapable = true;
                 }
             }
-            return;
+            return true;
         }
+        return false;
     } catch (...) {
-        // Keep previously gathered monitor geometry on transient OOM.
+        // Keep previously gathered monitor geometry on transient allocation failure.
+        return false;
     }
 }
 #endif
@@ -181,7 +200,7 @@ dish::screen::DisplayProbeInfo probeTargetDisplay(void* hwnd) noexcept {
                     info.refreshRateX100 = info.refreshHz * 100;
                 }
             }
-            probeWin32DisplayConfig(mi.szDevice, info);
+            static_cast<void>(probeWin32DisplayConfig(mi.szDevice, info));
         }
     }
 #else

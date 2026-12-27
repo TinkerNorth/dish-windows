@@ -57,10 +57,14 @@ buildQuickSettingsPostDto(const dish::screen::ResolvedStreamSettings& r, bool in
     if (includeAllExplicit || r.maxBitrateKbps > 0) { qs.maxBitrateKbps = r.maxBitrateKbps; }
     if (includeAllExplicit || r.hdr != "auto") { qs.hdr = QString::fromStdString(r.hdr); }
     if (includeAllExplicit || r.codec != "auto") { qs.codec = QString::fromStdString(r.codec); }
-    if (includeAllExplicit || r.chroma != "auto") { qs.chroma = QString::fromStdString(r.chroma); }
+    // Satellite accepts only concrete "420"|"444" and "lowest_latency"|"balanced"|"smooth"
+    // (never "auto"), so always emit the resolved effective tokens.
+    if (includeAllExplicit || r.chroma != "auto") {
+        qs.chroma = QString::fromStdString(r.effectiveChroma);
+    }
     if (includeAllExplicit || r.audioChannels > 0) { qs.audioChannels = r.audioChannels; }
     if (includeAllExplicit || r.pacingMode != "auto") {
-        qs.pacingMode = QString::fromStdString(r.pacingMode);
+        qs.pacingMode = QString::fromStdString(r.effectivePacingMode);
     }
     if (includeAllExplicit || r.displayStrategy != "auto") {
         qs.displayStrategy = QString::fromStdString(r.displayStrategy);
@@ -287,13 +291,6 @@ PlayWindowSnapshot ScreenSessionCoordinator::playWindowSnapshot() const {
     if (wifi_ != nullptr) {
         if (const auto* conn = wifi_->get(playWindowPcId_); conn != nullptr) {
             snap.hostSoundSupported = conn->hostSoundSupported();
-            if (!snap.hdrActive) {
-                const auto& screenCaps = conn->hostScreenCapabilities();
-                snap.hdrActive =
-                    screenCaps.hdr10Supported &&
-                    screenCaps.hdrMode.compare(QLatin1String("sdr"), Qt::CaseInsensitive) != 0 &&
-                    ScreenVideoDecoder::supportsHevcMain10();
-            }
         }
     }
 
@@ -1486,9 +1483,9 @@ void ScreenSessionCoordinator::applyLiveQuickSettings(
     models::ScreenPostDto write;
     write.keep = activeStreamId_;
     write.quickSettings = buildQuickSettingsPostDto(resolved, /*includeAllExplicit=*/true);
-    if (resolved.sessionMode != "auto") {
-        write.sessionMode = QString::fromStdString(resolved.sessionMode);
-    }
+    // Always emit sessionMode (including "auto") on live updates so resetting
+    // back to Auto clears any previous override on Satellite.
+    write.sessionMode = QString::fromStdString(resolved.sessionMode);
 
     PcEntry& entry = entries_[pcId];
     ++entry.writesInFlight;

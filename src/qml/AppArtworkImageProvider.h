@@ -10,7 +10,7 @@
 
 #include "source/library/AppArtworkCache.h"
 
-#include <QPointer>
+#include <QMetaObject>
 #include <QQuickAsyncImageProvider>
 
 #include <memory>
@@ -21,17 +21,20 @@ class AppModel;
 
 namespace dish::qml {
 
+struct AppArtworkProviderContext;
+
 class AppArtworkImageProvider final : public QQuickAsyncImageProvider {
   public:
     AppArtworkImageProvider(dish::AppModel* model,
                             std::shared_ptr<source::library::AppArtworkCache> cache);
+    ~AppArtworkImageProvider() override;
 
     QQuickImageResponse* requestImageResponse(const QString& id,
                                               const QSize& requestedSize) override;
 
   private:
-    QPointer<dish::AppModel> model_;
-    std::shared_ptr<source::library::AppArtworkCache> cache_;
+    std::shared_ptr<AppArtworkProviderContext> ctx_;
+    QMetaObject::Connection modelDestroyedConn_;
 };
 
 } // namespace dish::qml

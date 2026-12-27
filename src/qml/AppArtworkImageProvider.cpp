@@ -8,16 +8,21 @@
 #include "Network/WifiConnectionManager.h"
 
 #include <QMetaObject>
-#include <QPointer>
 #include <QQuickTextureFactory>
 #include <QThreadPool>
 #include <QUrl>
 #include <QUrlQuery>
 
-#include <atomic>
+#include <mutex>
 #include <utility>
 
 namespace dish::qml {
+
+struct AppArtworkProviderContext {
+    std::mutex mutex;
+    dish::AppModel* model = nullptr;
+    std::shared_ptr<source::library::AppArtworkCache> cache;
+};
 
 namespace {
 
@@ -53,171 +58,277 @@ ParsedArtRequest parseArtId(const QString& rawId) {
 
 class AppArtworkResponse final : public QQuickImageResponse {
   public:
-    AppArtworkResponse(QPointer<dish::AppModel> model,
-                       std::shared_ptr<source::library::AppArtworkCache> cache,
-                       ParsedArtRequest req, const QSize& requestedSize)
-        : model_(std::move(model)), cache_(std::move(cache)), req_(std::move(req)),
-          requestedSize_(requestedSize) {
-        if (!req_.valid || !cache_) {
-            finishWithImage({});
+    struct SharedState {
+        std::mutex mutex;
+        AppArtworkResponse* owner = nullptr;
+        QImage image;
+        QImage staleFallback;
+        bool cancelled = false;
+        bool finishedEmitted = false;
+    };
+
+    AppArtworkResponse(std::shared_ptr<AppArtworkProviderContext> ctx, ParsedArtRequest req,
+                       const QSize& requestedSize)
+        : state_(std::make_shared<SharedState>()) {
+        state_->owner = this;
+
+        std::shared_ptr<source::library::AppArtworkCache> cache;
+        if (ctx) {
+            const std::lock_guard<std::mutex> lock(ctx->mutex);
+            cache = ctx->cache;
+        }
+        if (!req.valid || !cache) {
+            complete(state_, QImage());
             return;
         }
-        if (auto mem = cache_->lookupMemory(req_.pcId, req_.appId, req_.variant, requestedSize_);
-            mem.has_value() &&
-            (req_.expectedEtag.isEmpty() ||
-             cache_->diskEtag(req_.pcId, req_.appId, req_.variant) == req_.expectedEtag)) {
-            finishWithImage(std::move(*mem));
+        // Pure memory-cache fast path: ETag is cached alongside the image so
+        // memory hits never touch the disk.
+        if (auto mem = cache->lookupMemoryEntry(req.pcId, req.appId, req.variant, requestedSize);
+            mem.has_value() && (req.expectedEtag.isEmpty() || mem->etag == req.expectedEtag)) {
+            complete(state_, std::move(mem->image));
             return;
         }
-        startDiskAndNetworkLookup();
+        startDiskAndNetworkLookup(std::move(ctx), state_, std::move(req), requestedSize);
+    }
+
+    ~AppArtworkResponse() override {
+        const std::lock_guard<std::mutex> lock(state_->mutex);
+        state_->owner = nullptr;
+        state_->staleFallback = QImage();
     }
 
     QQuickTextureFactory* textureFactory() const override {
-        if (image_.isNull()) { return nullptr; }
-        return QQuickTextureFactory::textureFactoryForImage(image_);
+        QImage img;
+        {
+            const std::lock_guard<std::mutex> lock(state_->mutex);
+            if (state_->cancelled) { return nullptr; }
+            img = state_->image;
+        }
+        if (img.isNull()) { return nullptr; }
+        return QQuickTextureFactory::textureFactoryForImage(img);
     }
 
-    void cancel() override { cancelled_.store(true, std::memory_order_release); }
+    // Qt QQuickImageResponse contract: even when cancelled, finished() MUST be
+    // emitted exactly once on the response's owning thread so QQuickPixmapReader
+    // can reclaim the response and never hang shutdown.
+    void cancel() override {
+        {
+            const std::lock_guard<std::mutex> lock(state_->mutex);
+            state_->cancelled = true;
+        }
+        complete(state_, QImage());
+    }
 
   private:
-    void finishWithImage(QImage img) {
-        if (done_.exchange(true, std::memory_order_acq_rel)) { return; }
-        QPointer<AppArtworkResponse> self(this);
+    void emitFinishedSignal() { emit finished(); }
+
+    static bool isCancelledOrDone(const std::shared_ptr<SharedState>& state) {
+        const std::lock_guard<std::mutex> lock(state->mutex);
+        return state->cancelled || state->finishedEmitted || state->owner == nullptr;
+    }
+
+    static void complete(const std::shared_ptr<SharedState>& state, QImage img) {
+        const std::lock_guard<std::mutex> lock(state->mutex);
+        if (state->finishedEmitted) { return; }
+        state->finishedEmitted = true;
+        state->image = state->cancelled ? QImage() : std::move(img);
+        state->staleFallback = QImage();
+        AppArtworkResponse* const target = state->owner;
+        if (target == nullptr) { return; }
+        // Queue while holding state->mutex so ~AppArtworkResponse cannot destroy
+        // `target` before QMetaObject::invokeMethod finishes posting the event.
         QMetaObject::invokeMethod(
-            this,
-            [self, img = std::move(img)]() mutable {
-                if (self != nullptr) {
-                    self->image_ = std::move(img);
-                    emit self->finished();
+            target,
+            [state]() {
+                AppArtworkResponse* live = nullptr;
+                {
+                    const std::lock_guard<std::mutex> innerLock(state->mutex);
+                    live = state->owner;
                 }
+                if (live != nullptr) { live->emitFinishedSignal(); }
             },
             Qt::QueuedConnection);
     }
 
-    void startDiskAndNetworkLookup() {
-        QPointer<AppArtworkResponse> self(this);
-        QPointer<dish::AppModel> model = model_;
-        auto cache = cache_;
-        const ParsedArtRequest req = req_;
-        const QSize size = requestedSize_;
-        QThreadPool::globalInstance()->start([self, model, cache, req, size] {
-            if (self == nullptr || self->cancelled_.load(std::memory_order_acquire)) { return; }
-            auto disk = cache->lookupDisk(req.pcId, req.appId, req.variant, size);
-            if (disk.has_value() &&
-                (req.expectedEtag.isEmpty() || disk->etag == req.expectedEtag)) {
-                if (self != nullptr && !self->cancelled_.load(std::memory_order_acquire)) {
-                    self->finishWithImage(std::move(disk->image));
-                }
-                return;
-            }
-            const QString cachedEtag = disk.has_value() ? disk->etag : QString();
-            QImage staleFallback = disk.has_value() ? std::move(disk->image) : QImage();
-            if (self == nullptr || self->cancelled_.load(std::memory_order_acquire)) { return; }
-            if (model == nullptr) {
-                self->finishWithImage(std::move(staleFallback));
-                return;
-            }
-            // Dispatch authenticated HTTP/mTLS fetch strictly on AppModel's main GUI thread.
-            QMetaObject::invokeMethod(
-                model,
-                [self, cachedEtag, staleFallback = std::move(staleFallback)]() mutable {
-                    if (self != nullptr) {
-                        self->fetchFromHost(cachedEtag, std::move(staleFallback));
-                    }
-                },
-                Qt::QueuedConnection);
-        });
+    static void completeWithFallback(const std::shared_ptr<SharedState>& state) {
+        QImage fallback;
+        {
+            const std::lock_guard<std::mutex> lock(state->mutex);
+            if (state->finishedEmitted) { return; }
+            fallback = std::move(state->staleFallback);
+            state->staleFallback = QImage();
+        }
+        complete(state, std::move(fallback));
     }
 
-    void fetchFromHost(const QString& cachedEtag, QImage staleFallback) {
-        if (cancelled_.load(std::memory_order_acquire) || model_ == nullptr) {
-            finishWithImage(std::move(staleFallback));
+    static void startDiskAndNetworkLookup(std::shared_ptr<AppArtworkProviderContext> ctx,
+                                          std::shared_ptr<SharedState> state, ParsedArtRequest req,
+                                          const QSize& size) {
+        QThreadPool::globalInstance()->start(
+            [ctx = std::move(ctx), state = std::move(state), req = std::move(req), size]() mutable {
+                if (isCancelledOrDone(state)) { return; }
+                std::shared_ptr<source::library::AppArtworkCache> cache;
+                {
+                    const std::lock_guard<std::mutex> lock(ctx->mutex);
+                    cache = ctx->cache;
+                }
+                if (!cache) {
+                    complete(state, QImage());
+                    return;
+                }
+                auto disk = cache->lookupDisk(req.pcId, req.appId, req.variant, size);
+                if (disk.has_value() &&
+                    (req.expectedEtag.isEmpty() || disk->etag == req.expectedEtag)) {
+                    complete(state, std::move(disk->image));
+                    return;
+                }
+                const QString cachedEtag = disk.has_value() ? disk->etag : QString();
+                if (disk.has_value()) {
+                    const std::lock_guard<std::mutex> lock(state->mutex);
+                    if (state->cancelled || state->finishedEmitted) { return; }
+                    state->staleFallback = std::move(disk->image);
+                }
+                if (isCancelledOrDone(state)) { return; }
+
+                // Dispatch authenticated HTTP/mTLS fetch strictly on AppModel's main GUI thread.
+                bool queued = false;
+                {
+                    const std::lock_guard<std::mutex> lock(ctx->mutex);
+                    if (ctx->model != nullptr) {
+                        queued = QMetaObject::invokeMethod(
+                            ctx->model,
+                            [ctx, state, req = std::move(req), size, cachedEtag]() mutable {
+                                fetchFromHostOnMainThread(std::move(ctx), std::move(state),
+                                                          std::move(req), size, cachedEtag);
+                            },
+                            Qt::QueuedConnection);
+                    }
+                }
+                if (!queued) { completeWithFallback(state); }
+            });
+    }
+
+    static void fetchFromHostOnMainThread(std::shared_ptr<AppArtworkProviderContext> ctx,
+                                          std::shared_ptr<SharedState> state, ParsedArtRequest req,
+                                          const QSize& size, const QString& cachedEtag) {
+        if (isCancelledOrDone(state)) { return; }
+        dish::AppModel* model = nullptr;
+        {
+            const std::lock_guard<std::mutex> lock(ctx->mutex);
+            model = ctx->model;
+        }
+        if (model == nullptr) {
+            completeWithFallback(state);
             return;
         }
-        QPointer<AppArtworkResponse> self(this);
-        const bool isMoonlight = req_.pcId.startsWith(QLatin1String("ml:"));
 
+        const bool isMoonlight = req.pcId.startsWith(QLatin1String("ml:"));
         if (isMoonlight) {
-            if (model_->moonlight() == nullptr || req_.variant != QLatin1String("cover")) {
-                finishWithImage(std::move(staleFallback));
+            if (model->moonlight() == nullptr || req.variant != QLatin1String("cover")) {
+                completeWithFallback(state);
                 return;
             }
-            model_->moonlight()->fetchAppArtwork(
-                req_.pcId, req_.appId,
-                [self, staleFallback = std::move(staleFallback)](const QByteArray& bytes,
-                                                                 bool ok) mutable {
-                    if (self == nullptr || self->cancelled_.load(std::memory_order_acquire)) {
-                        return;
-                    }
+            const QString pcId = req.pcId;
+            const QString appId = req.appId;
+            model->moonlight()->fetchAppArtwork(
+                pcId, appId,
+                [ctx = std::move(ctx), state = std::move(state), req = std::move(req),
+                 size](const QByteArray& bytes, bool ok) mutable {
+                    if (isCancelledOrDone(state)) { return; }
                     if (!ok || bytes.isEmpty()) {
-                        self->finishWithImage(std::move(staleFallback));
+                        completeWithFallback(state);
                         return;
                     }
-                    self->decodeAndStoreOnPool(bytes, QString(), std::move(staleFallback));
+                    decodeAndStoreOnPool(std::move(ctx), std::move(state), std::move(req), size,
+                                         bytes, QString());
                 });
             return;
         }
 
-        if (model_->wifi() == nullptr) {
-            finishWithImage(std::move(staleFallback));
+        if (model->wifi() == nullptr) {
+            completeWithFallback(state);
             return;
         }
-        const bool sent = model_->wifi()->fetchScreenAppArt(
-            req_.pcId, req_.appId, req_.variant, cachedEtag,
-            [self, staleFallback = std::move(staleFallback)](
+        const QString pcId = req.pcId;
+        const QString appId = req.appId;
+        const QString variant = req.variant;
+        const bool sent = model->wifi()->fetchScreenAppArt(
+            pcId, appId, variant, cachedEtag,
+            [ctx = std::move(ctx), state, req = std::move(req), size](
                 int status, bool timedOut, const QByteArray& bytes, const QString& etag) mutable {
-                if (self == nullptr || self->cancelled_.load(std::memory_order_acquire)) { return; }
-                if (status == 304 && !staleFallback.isNull()) {
-                    self->finishWithImage(std::move(staleFallback));
+                if (isCancelledOrDone(state)) { return; }
+                if (status == 304 || timedOut || status != 200 || bytes.isEmpty()) {
+                    completeWithFallback(state);
                     return;
                 }
-                if (timedOut || status != 200 || bytes.isEmpty()) {
-                    self->finishWithImage(std::move(staleFallback));
-                    return;
-                }
-                self->decodeAndStoreOnPool(bytes, etag, std::move(staleFallback));
+                decodeAndStoreOnPool(std::move(ctx), std::move(state), std::move(req), size, bytes,
+                                     etag);
             });
-        if (!sent) { finishWithImage(std::move(staleFallback)); }
+        if (!sent) { completeWithFallback(state); }
     }
 
-    void decodeAndStoreOnPool(QByteArray rawBytes, QString etag, QImage staleFallback) {
-        QPointer<AppArtworkResponse> self(this);
-        auto cache = cache_;
-        const ParsedArtRequest req = req_;
-        const QSize size = requestedSize_;
+    static void decodeAndStoreOnPool(std::shared_ptr<AppArtworkProviderContext> ctx,
+                                     std::shared_ptr<SharedState> state, ParsedArtRequest req,
+                                     const QSize& size, QByteArray rawBytes, QString etag) {
         QThreadPool::globalInstance()->start(
-            [self, cache, req, size, rawBytes = std::move(rawBytes), etag = std::move(etag),
-             staleFallback = std::move(staleFallback)]() mutable {
-                if (self == nullptr || self->cancelled_.load(std::memory_order_acquire)) { return; }
+            [ctx = std::move(ctx), state = std::move(state), req = std::move(req), size,
+             rawBytes = std::move(rawBytes), etag = std::move(etag)]() mutable {
+                if (isCancelledOrDone(state)) { return; }
+                std::shared_ptr<source::library::AppArtworkCache> cache;
+                {
+                    const std::lock_guard<std::mutex> lock(ctx->mutex);
+                    cache = ctx->cache;
+                }
+                if (!cache) {
+                    completeWithFallback(state);
+                    return;
+                }
                 const QString effectiveEtag = etag.isEmpty() ? req.expectedEtag : etag;
                 if (auto stored = cache->storeImageBytes(req.pcId, req.appId, req.variant, rawBytes,
                                                          effectiveEtag, size);
                     stored.has_value()) {
-                    if (self != nullptr) { self->finishWithImage(std::move(*stored)); }
+                    complete(state, std::move(*stored));
                     return;
                 }
-                if (self != nullptr) { self->finishWithImage(std::move(staleFallback)); }
+                completeWithFallback(state);
             });
     }
 
-    QPointer<dish::AppModel> model_;
-    std::shared_ptr<source::library::AppArtworkCache> cache_;
-    ParsedArtRequest req_;
-    QSize requestedSize_;
-    QImage image_;
-    std::atomic<bool> cancelled_{false};
-    std::atomic<bool> done_{false};
+    std::shared_ptr<SharedState> state_;
 };
 
 } // namespace
 
 AppArtworkImageProvider::AppArtworkImageProvider(
     dish::AppModel* model, std::shared_ptr<source::library::AppArtworkCache> cache)
-    : model_(model), cache_(std::move(cache)) {}
+    : ctx_(std::make_shared<AppArtworkProviderContext>()) {
+    ctx_->model = model;
+    ctx_->cache = std::move(cache);
+    if (model != nullptr) {
+        const std::weak_ptr<AppArtworkProviderContext> weakCtx(ctx_);
+        modelDestroyedConn_ = QObject::connect(
+            model, &QObject::destroyed, model,
+            [weakCtx]() {
+                if (const auto locked = weakCtx.lock()) {
+                    const std::lock_guard<std::mutex> lock(locked->mutex);
+                    locked->model = nullptr;
+                }
+            },
+            Qt::DirectConnection);
+    }
+}
+
+AppArtworkImageProvider::~AppArtworkImageProvider() {
+    if (modelDestroyedConn_) { QObject::disconnect(modelDestroyedConn_); }
+    if (ctx_) {
+        const std::lock_guard<std::mutex> lock(ctx_->mutex);
+        ctx_->model = nullptr;
+    }
+}
 
 QQuickImageResponse* AppArtworkImageProvider::requestImageResponse(const QString& id,
                                                                    const QSize& requestedSize) {
-    return new AppArtworkResponse(model_, cache_, parseArtId(id), requestedSize);
+    return new AppArtworkResponse(ctx_, parseArtId(id), requestedSize);
 }
 
 } // namespace dish::qml

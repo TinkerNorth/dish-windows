@@ -73,17 +73,17 @@ bool AppArtworkCache::hasValidImageMagic(const QByteArray& bytes) noexcept {
     if (bytes[0] == 'B' && bytes[1] == 'M') { return true; }
     // ICO: 00 00 01 00
     static constexpr unsigned char kIco[4] = {0x00U, 0x00U, 0x01U, 0x00U};
-    if (startsWithBytes(bytes, kIco, 4)) { return true; }
-    return false;
+    return startsWithBytes(bytes, kIco, 4);
 }
 
 QSize AppArtworkCache::normalizeRequestedSize(const QSize& requestedSize) noexcept {
     if (!requestedSize.isValid() || requestedSize.isEmpty()) { return {}; }
-    return QSize(std::clamp(requestedSize.width(), 1, kMaxDecodeWidth),
-                 std::clamp(requestedSize.height(), 1, kMaxDecodeHeight));
+    return {std::clamp(requestedSize.width(), 1, kMaxDecodeWidth),
+            std::clamp(requestedSize.height(), 1, kMaxDecodeHeight)};
 }
 
 QImage AppArtworkCache::decodeScaledImage(const QByteArray& bytes, const QSize& requestedSize) {
+    if (bytes.isEmpty() || static_cast<qint64>(bytes.size()) > kMaxArtFileBytes) { return {}; }
     if (!hasValidImageMagic(bytes)) { return {}; }
     QByteArray copy = bytes;
     QBuffer buffer(&copy);
@@ -110,10 +110,22 @@ QImage AppArtworkCache::decodeScaledImage(const QByteArray& bytes, const QSize& 
 
 QString AppArtworkCache::hashKey(const QString& pcId, const QString& appId,
                                  const QString& variant) {
-    const QString normVariant = variant.isEmpty() ? QStringLiteral("cover") : variant.toLower();
-    const QByteArray input =
-        (pcId + QLatin1Char('|') + appId + QLatin1Char('|') + normVariant).toUtf8();
-    return QString::fromLatin1(QCryptographicHash::hash(input, QCryptographicHash::Sha256).toHex());
+    const QByteArray pcUtf8 = pcId.toUtf8();
+    const QByteArray appUtf8 = appId.toUtf8();
+    const QByteArray varUtf8 =
+        (variant.isEmpty() ? QStringLiteral("cover") : variant.toLower()).toUtf8();
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    static constexpr char kNul = '\0';
+    const auto feedField = [&hash](const QByteArray& field) {
+        const QByteArray lenPrefix = QByteArray::number(field.size()) + ':';
+        hash.addData(QByteArrayView(lenPrefix));
+        hash.addData(QByteArrayView(field));
+        hash.addData(QByteArrayView(&kNul, 1));
+    };
+    feedField(pcUtf8);
+    feedField(appUtf8);
+    feedField(varUtf8);
+    return QString::fromLatin1(hash.result().toHex());
 }
 
 QString AppArtworkCache::memoryKey(const QString& hash, const QSize& requestedSize) {
@@ -122,13 +134,23 @@ QString AppArtworkCache::memoryKey(const QString& hash, const QSize& requestedSi
     return QStringLiteral("%1@%2x%3").arg(hash).arg(norm.width()).arg(norm.height());
 }
 
+std::optional<CachedArtDiskEntry>
+AppArtworkCache::lookupMemoryEntry(const QString& pcId, const QString& appId,
+                                   const QString& variant, const QSize& requestedSize) const {
+    const QString key = memoryKey(hashKey(pcId, appId, variant), requestedSize);
+    const std::lock_guard<std::mutex> lock(mutex_);
+    if (const CachedArtDiskEntry* cached = memoryCache_.object(key);
+        cached != nullptr && !cached->image.isNull()) {
+        return *cached;
+    }
+    return std::nullopt;
+}
+
 std::optional<QImage> AppArtworkCache::lookupMemory(const QString& pcId, const QString& appId,
                                                     const QString& variant,
                                                     const QSize& requestedSize) const {
-    const QString key = memoryKey(hashKey(pcId, appId, variant), requestedSize);
-    const std::lock_guard<std::mutex> lock(mutex_);
-    if (const QImage* cached = memoryCache_.object(key); cached != nullptr && !cached->isNull()) {
-        return *cached;
+    if (auto entry = lookupMemoryEntry(pcId, appId, variant, requestedSize); entry.has_value()) {
+        return std::move(entry->image);
     }
     return std::nullopt;
 }
@@ -152,20 +174,30 @@ std::optional<CachedArtDiskEntry> AppArtworkCache::lookupDisk(const QString& pcI
     {
         const std::lock_guard<std::mutex> lock(mutex_);
         const QString memKey = memoryKey(hash, requestedSize);
-        if (const QImage* cached = memoryCache_.object(memKey);
-            cached != nullptr && !cached->isNull()) {
-            QFile etagFile(cacheDir_ + QLatin1Char('/') + hash + QStringLiteral(".etag"));
-            if (etagFile.open(QIODevice::ReadOnly)) {
-                etag = QString::fromUtf8(etagFile.readAll()).trimmed();
-            }
-            return CachedArtDiskEntry{*cached, etag};
+        if (const CachedArtDiskEntry* cached = memoryCache_.object(memKey);
+            cached != nullptr && !cached->image.isNull()) {
+            return *cached;
         }
 
-        QFile binFile(cacheDir_ + QLatin1Char('/') + hash + QStringLiteral(".bin"));
+        const QString binPath = cacheDir_ + QLatin1Char('/') + hash + QStringLiteral(".bin");
+        const QString etagPath = cacheDir_ + QLatin1Char('/') + hash + QStringLiteral(".etag");
+        QFile binFile(binPath);
         if (!binFile.open(QIODevice::ReadOnly)) { return std::nullopt; }
+        const qint64 diskSize = binFile.size();
+        if (diskSize <= 0 || diskSize > kMaxArtFileBytes) {
+            binFile.close();
+            QFile::remove(binPath);
+            QFile::remove(etagPath);
+            return std::nullopt;
+        }
         rawBytes = binFile.readAll();
+        if (static_cast<qint64>(rawBytes.size()) > kMaxArtFileBytes) {
+            QFile::remove(binPath);
+            QFile::remove(etagPath);
+            return std::nullopt;
+        }
 
-        QFile etagFile(cacheDir_ + QLatin1Char('/') + hash + QStringLiteral(".etag"));
+        QFile etagFile(etagPath);
         if (etagFile.open(QIODevice::ReadOnly)) {
             etag = QString::fromUtf8(etagFile.readAll()).trimmed();
         }
@@ -179,7 +211,8 @@ std::optional<CachedArtDiskEntry> AppArtworkCache::lookupDisk(const QString& pcI
         const std::lock_guard<std::mutex> lock(mutex_);
         const int cost =
             static_cast<int>(std::clamp<qsizetype>(img.sizeInBytes(), 1, memoryCache_.maxCost()));
-        memoryCache_.insert(memoryKey(hash, requestedSize), new QImage(img), cost);
+        memoryCache_.insert(memoryKey(hash, requestedSize), new CachedArtDiskEntry{img, etag},
+                            cost);
     }
     return CachedArtDiskEntry{std::move(img), std::move(etag)};
 }
@@ -189,6 +222,9 @@ std::optional<QImage> AppArtworkCache::storeImageBytes(const QString& pcId, cons
                                                        const QByteArray& rawBytes,
                                                        const QString& etag,
                                                        const QSize& requestedSize) {
+    if (rawBytes.isEmpty() || static_cast<qint64>(rawBytes.size()) > kMaxArtFileBytes) {
+        return std::nullopt;
+    }
     if (!hasValidImageMagic(rawBytes)) { return std::nullopt; }
     QImage img = decodeScaledImage(rawBytes, requestedSize);
     if (img.isNull()) { return std::nullopt; }
@@ -220,7 +256,8 @@ std::optional<QImage> AppArtworkCache::storeImageBytes(const QString& pcId, cons
 
         const int cost =
             static_cast<int>(std::clamp<qsizetype>(img.sizeInBytes(), 1, memoryCache_.maxCost()));
-        memoryCache_.insert(memoryKey(hash, requestedSize), new QImage(img), cost);
+        memoryCache_.insert(memoryKey(hash, requestedSize), new CachedArtDiskEntry{img, etag},
+                            cost);
     }
     return img;
 }

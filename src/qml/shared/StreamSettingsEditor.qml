@@ -33,15 +33,28 @@ ColumnLayout {
                                         ? editor.settingsMap.inherited : ({})
     readonly property bool hasOverrides: Boolean(editor.settingsMap && editor.settingsMap.hasOverrides)
 
+    readonly property bool supportsAv1: !editor.settingsMap || editor.settingsMap.supportsAv1 === undefined
+                                        ? true : Boolean(editor.settingsMap.supportsAv1)
+    readonly property bool supportsPyroWave: Boolean(editor.settingsMap && editor.settingsMap.supportsPyroWave)
+    readonly property bool supportsChroma444: Boolean(editor.settingsMap && editor.settingsMap.supportsChroma444)
+
     readonly property var resolutionTokens: ["auto", "720p", "1080p", "1440p", "4k", "native"]
     readonly property var refreshRateValues: [0, 30, 60, 90, 120, 144, 165, 240]
     readonly property var hdrTokens: ["auto", "on", "off"]
     readonly property var bitrateValues: [0, 20000, 50000, 100000, 150000, 200000]
     readonly property var pacingTokens: ["auto", "lowest_latency", "balanced", "smooth"]
-    readonly property var codecTokens: editor.isMoonlight
-        ? ["auto", "av1", "hevc", "h264"]
-        : ["auto", "av1", "hevc", "h264", "pyrowave"]
-    readonly property var chromaTokens: ["auto", "420", "444"]
+    readonly property var codecTokens: {
+        const list = ["auto"];
+        if (editor.supportsAv1 || editor.overridesMap.codec === "av1")
+            list.push("av1");
+        list.push("hevc", "h264");
+        if (!editor.isMoonlight && (editor.supportsPyroWave || editor.overridesMap.codec === "pyrowave"))
+            list.push("pyrowave");
+        return list;
+    }
+    readonly property var chromaTokens: (editor.supportsChroma444 || editor.overridesMap.chroma === "444")
+        ? ["auto", "420", "444"]
+        : ["auto", "420"]
     readonly property var audioChannelValues: [0, 2, 6, 8]
     readonly property var displayStrategyTokens: ["auto", "virtual", "physical"]
     readonly property var sessionModeTokens: ["auto", "game", "desktop"]

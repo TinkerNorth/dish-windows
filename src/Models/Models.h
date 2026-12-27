@@ -315,6 +315,20 @@ struct HostScreenCapabilitiesDto {
     bool softwareEncoder = false;
     QList<HostDisplayDto> displays;
     bool hasStrategyMetadata = false;
+    // D-103 additive capability fields under `capabilities.host.screen`.
+    QStringList codecs;
+    QStringList encoders;
+    bool chroma444 = false;
+    bool pyrowave = false;
+    int virtualDisplayMaxWidth = 0;
+    int virtualDisplayMaxHeight = 0;
+    int virtualDisplayMaxRefreshHz = 0;
+    int physicalMaxRefreshHz = 0;
+    bool liveReconfigureSupported = true;
+    bool hasLiveReconfigureField = false;
+    QStringList pacingModes;
+    int maxAudioChannels = 0;
+    bool hasD103Capabilities = false;
 
     bool operator==(const HostScreenCapabilitiesDto&) const = default;
     static HostScreenCapabilitiesDto fromJson(const QJsonObject& obj);
@@ -905,10 +919,10 @@ struct ViewerDisplayDto {
     int width = 0;
     int height = 0;
     int refreshHz = 60;
-    int refreshRateX100 = 0;
     bool hdr10 = false;
-    bool hdrCapable = false;
     int maxLuminanceNits = 0;
+    int refreshRateX100 = 0;
+    bool hdrCapable = false;
 
     QJsonObject toJson() const;
 };
@@ -929,6 +943,7 @@ struct ViewerDto {
     QStringList aead;
     QString link; // "wifi" | "ethernet" | "usb"
     bool cursor = false;
+    bool liveCodecSwitch = false;
 
     QJsonObject toJson() const;
 };

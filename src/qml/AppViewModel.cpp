@@ -20,6 +20,7 @@
 #include "core/moonlight/HostVendor.h"
 #include "core/moonlight/MoonlightBindingReattach.h"
 #include "core/moonlight/MoonlightControl.h"
+#include "core/moonlight/MoonlightRtsp.h"
 #include "core/net/AutoProbe.h"
 #include "core/reducer/HandheldMode.h"
 #include "core/reducer/HostDeduplication.h"
@@ -2489,6 +2490,30 @@ QVariantMap resolvedToVariantMap(const dish::screen::ResolvedStreamSettings& r) 
     return m;
 }
 
+void attachHostCapsToVariantMap(QVariantMap& out, const dish::screen::HostStreamCapabilities& c) {
+    out[QStringLiteral("supportsHdr")] = c.supportsHdr;
+    out[QStringLiteral("supportsAv1")] = c.supportsAv1;
+    out[QStringLiteral("supportsHevc")] = c.supportsHevc;
+    out[QStringLiteral("supportsPyroWave")] = c.supportsPyroWave;
+    out[QStringLiteral("supportsChroma444")] = c.supportsChroma444;
+    out[QStringLiteral("supportsVirtualDisplay")] = c.supportsVirtualDisplay;
+    out[QStringLiteral("virtualDisplayMaxWidth")] = c.virtualDisplayMaxWidth;
+    out[QStringLiteral("virtualDisplayMaxHeight")] = c.virtualDisplayMaxHeight;
+    out[QStringLiteral("virtualDisplayMaxRefreshHz")] = c.virtualDisplayMaxRefreshHz;
+    out[QStringLiteral("physicalMaxRefreshHz")] = c.physicalMaxRefreshHz;
+    out[QStringLiteral("liveReconfigureSupported")] = c.liveReconfigureSupported;
+    out[QStringLiteral("maxAudioChannels")] = c.maxAudioChannels;
+}
+
+bool moonlightStreamOptionsDiffer(const net::MoonlightStreamOptions& a,
+                                  const net::MoonlightStreamOptions& b) noexcept {
+    return a.width != b.width || a.height != b.height || a.fps != b.fps ||
+           a.refreshRateX100 != b.refreshRateX100 || a.bitrateKbps != b.bitrateKbps ||
+           a.audioChannels != b.audioChannels || a.hdr10 != b.hdr10 || a.chroma444 != b.chroma444 ||
+           a.virtualDisplay != b.virtualDisplay || a.doubleRefresh != b.doubleRefresh ||
+           a.preferredCodec != b.preferredCodec;
+}
+
 QString libraryAppActionToken(reducer::LibraryAppContextAction action) {
     switch (action) {
     case reducer::LibraryAppContextAction::Play:
@@ -3062,20 +3087,29 @@ void AppViewModel::putPcToSleep(const QString& pcId) {
 
 dish::screen::HostStreamCapabilities AppViewModel::hostCapabilitiesFor(const QString& pcId) const {
     dish::screen::HostStreamCapabilities caps{};
-    if (pcId.isEmpty()) { return caps; }
+    const bool client444 = source::screen::ScreenVideoDecoder::supportsYuv444();
+    if (pcId.isEmpty()) {
+        caps.supportsChroma444 = client444;
+        return caps;
+    }
     if (isMoonlightHost(pcId)) {
         caps.isMoonlight = true;
         if (const auto info = model_->moonlight()->rememberedHostInfo(pcId); info.has_value()) {
             caps.supportsVirtualDisplay = info->supportsVirtualDisplay;
-            caps.supportsAv1 = (info->codecModeSupport & (moonlight::kCodecMaskAv1Main8 |
-                                                          moonlight::kCodecMaskAv1Main10)) != 0U;
+            caps.supportsAv1 = (info->codecModeSupport &
+                                (moonlight::kCodecMaskAv1 | moonlight::kCodecMaskAv1Main10)) != 0U;
+            caps.supportsHevc =
+                (info->codecModeSupport == 0U) ||
+                ((info->codecModeSupport &
+                  (moonlight::kCodecMaskHevc | moonlight::kCodecMaskHevcMain10)) != 0U);
             caps.supportsHdr = (info->codecModeSupport == 0U) ||
                                ((info->codecModeSupport & (moonlight::kCodecMaskHevcMain10 |
                                                            moonlight::kCodecMaskAv1Main10)) != 0U);
             caps.supportsChroma444 =
-                (info->codecModeSupport &
-                 (moonlight::kCodecMaskHevcRext8_444 | moonlight::kCodecMaskHevcRext10_444 |
-                  moonlight::kCodecMaskAv1High8_444 | moonlight::kCodecMaskAv1High10_444)) != 0U;
+                client444 &&
+                ((info->codecModeSupport &
+                  (moonlight::kCodecMaskHevc444 | moonlight::kCodecMaskHevc444_10 |
+                   moonlight::kCodecMaskAv1_444 | moonlight::kCodecMaskAv1_444_10)) != 0U);
         }
         return caps;
     }
@@ -3085,7 +3119,24 @@ dish::screen::HostStreamCapabilities AppViewModel::hostCapabilitiesFor(const QSt
         caps.supportsVirtualDisplay =
             !scr.hasStrategyMetadata ||
             (scr.virtualDisplayDriver.has_value() && scr.virtualDisplayDriver->installed);
-        caps.supportsChroma444 = source::screen::ScreenVideoDecoder::supportsYuv444();
+        if (!scr.codecs.isEmpty()) {
+            caps.supportsAv1 = scr.codecs.contains(QLatin1String("av1"));
+            caps.supportsHevc = scr.codecs.contains(QLatin1String("hevc"));
+            caps.supportsPyroWave = scr.pyrowave || scr.codecs.contains(QLatin1String("pyrowave"));
+        } else if (scr.hasD103Capabilities) {
+            caps.supportsPyroWave = scr.pyrowave;
+        }
+        caps.supportsChroma444 = client444 && scr.chroma444;
+        caps.virtualDisplayMaxWidth = scr.virtualDisplayMaxWidth;
+        caps.virtualDisplayMaxHeight = scr.virtualDisplayMaxHeight;
+        caps.virtualDisplayMaxRefreshHz = scr.virtualDisplayMaxRefreshHz;
+        caps.physicalMaxRefreshHz = scr.physicalMaxRefreshHz;
+        if (scr.hasLiveReconfigureField) {
+            caps.liveReconfigureSupported = scr.liveReconfigureSupported;
+        }
+        if (scr.maxAudioChannels > 0) {
+            caps.maxAudioChannels = dish::screen::clampAudioChannelCount(scr.maxAudioChannels);
+        }
     }
     return caps;
 }
@@ -3145,9 +3196,12 @@ void AppViewModel::refreshDisplayProbe() {
 
 QVariantMap AppViewModel::globalStreamSettings() const {
     const auto overrides = globalStreamSettingsStore_.load();
-    const auto resolved = dish::screen::resolveStreamSettings(
-        overrides, {}, {}, {}, cachedDisplayProbe_, dish::screen::HostStreamCapabilities{});
+    dish::screen::HostStreamCapabilities defaultCaps{};
+    defaultCaps.supportsChroma444 = source::screen::ScreenVideoDecoder::supportsYuv444();
+    const auto resolved = dish::screen::resolveStreamSettings(overrides, {}, {}, {},
+                                                              cachedDisplayProbe_, defaultCaps);
     QVariantMap out = resolvedToVariantMap(resolved);
+    attachHostCapsToVariantMap(out, defaultCaps);
     out[QStringLiteral("overrides")] = overridesToVariantMap(overrides);
     out[QStringLiteral("hasOverrides")] = !overrides.isEmpty();
     out[QStringLiteral("autoDisplaySummary")] = autoDisplaySummary();
@@ -3177,6 +3231,7 @@ QVariantMap AppViewModel::perPcStreamSettings(const QString& pcId) const {
     const auto resolved =
         dish::screen::resolveStreamSettings(global, perPc, {}, {}, cachedDisplayProbe_, hostCaps);
     QVariantMap out = resolvedToVariantMap(resolved);
+    attachHostCapsToVariantMap(out, hostCaps);
     out[QStringLiteral("overrides")] = overridesToVariantMap(perPc);
     out[QStringLiteral("inherited")] = resolvedToVariantMap(inherited);
     out[QStringLiteral("hasOverrides")] = !perPc.isEmpty();
@@ -3211,6 +3266,7 @@ QVariantMap AppViewModel::perGameStreamSettings(const QString& pcId, const QStri
     const auto resolved = dish::screen::resolveStreamSettings(global, perPc, perGame, {},
                                                               cachedDisplayProbe_, hostCaps);
     QVariantMap out = resolvedToVariantMap(resolved);
+    attachHostCapsToVariantMap(out, hostCaps);
     out[QStringLiteral("overrides")] = overridesToVariantMap(perGame);
     out[QStringLiteral("inherited")] = resolvedToVariantMap(inherited);
     out[QStringLiteral("hasOverrides")] = !perGame.isEmpty();
@@ -3236,8 +3292,11 @@ void AppViewModel::resetPerGameStreamSettings(const QString& pcId, const QString
 }
 
 QVariantMap AppViewModel::liveStreamSettings(const QString& pcId, const QString& appId) const {
+    const auto hostCaps = hostCapabilitiesFor(pcId);
     const auto resolved = resolveStreamSettingsFor(pcId, appId, cachedDisplayProbe_, true);
     QVariantMap out = resolvedToVariantMap(resolved);
+    attachHostCapsToVariantMap(out, hostCaps);
+    out[QStringLiteral("liveOverrides")] = overridesToVariantMap(liveSessionOverrides_);
     out[QStringLiteral("hasLiveOverrides")] = !liveSessionOverrides_.isEmpty();
     out[QStringLiteral("autoDisplaySummary")] = autoDisplaySummary();
     out[QStringLiteral("isMoonlight")] = isMoonlightHost(pcId);
@@ -3260,7 +3319,13 @@ void AppViewModel::applyLiveStreamSettings(const QString& pcId, const QString& a
 
     const auto prev = hasActiveLiveResolved_ ? activeLiveResolved_
                                              : resolveStreamSettingsFor(pcId, appId, display, true);
-    liveSessionOverrides_ = overridesFromVariantMap(values);
+    if (values.isEmpty()) {
+        liveSessionOverrides_ = dish::screen::StreamSettingsOverrides{};
+    } else {
+        // Merge ONLY the explicitly edited knobs into liveSessionOverrides_ so
+        // untouched knobs keep inheriting from Per-Game -> Per-PC -> Global.
+        liveSessionOverrides_.mergeFrom(overridesFromVariantMap(values));
+    }
     const auto next = resolveStreamSettingsFor(pcId, appId, display, true);
     const auto path = dish::screen::classifyLiveSettingsChange(prev, next);
     activeLiveResolved_ = next;
@@ -3271,19 +3336,20 @@ void AppViewModel::applyLiveStreamSettings(const QString& pcId, const QString& a
     }
 
     if (isMoonlightHost(pcId)) {
-        if (moonlightPlayOpen_ && moonlightPlayHostId_ == pcId &&
-            (path == dish::screen::LiveApplyPath::FastPath1 ||
-             path == dish::screen::LiveApplyPath::FastPath2 ||
-             path == dish::screen::LiveApplyPath::FastPath3)) {
-            moonlightSwitchingSettings_ = true;
-            const QString targetApp = appId.isEmpty() ? moonlightPlayAppId_ : appId;
-            const auto opts = buildMoonlightStreamOptions(pcId, next);
-            model_->moonlight()->reconfigureActiveMedia(pcId, targetApp, opts);
+        if (moonlightPlayOpen_ && moonlightPlayHostId_ == pcId) {
+            const auto prevOpts = buildMoonlightStreamOptions(pcId, prev);
+            const auto nextOpts = buildMoonlightStreamOptions(pcId, next);
+            if (moonlightStreamOptionsDiffer(prevOpts, nextOpts)) {
+                moonlightSwitchingSettings_ = true;
+                const QString targetApp = appId.isEmpty() ? moonlightPlayAppId_ : appId;
+                model_->moonlight()->reconfigureActiveMedia(pcId, targetApp, nextOpts);
+            }
         }
     } else if (auto* screen = model_->screenCoordinator(); screen != nullptr) {
-        if (path == dish::screen::LiveApplyPath::FastPath1 ||
-            path == dish::screen::LiveApplyPath::FastPath2 ||
-            path == dish::screen::LiveApplyPath::FastPath3) {
+        const auto hostCaps = hostCapabilitiesFor(pcId);
+        if (hostCaps.liveReconfigureSupported && (path == dish::screen::LiveApplyPath::FastPath1 ||
+                                                  path == dish::screen::LiveApplyPath::FastPath2 ||
+                                                  path == dish::screen::LiveApplyPath::FastPath3)) {
             screen->applyLiveQuickSettings(pcId, next, path);
         }
     }
@@ -3294,20 +3360,12 @@ void AppViewModel::applyLiveStreamSettings(const QString& pcId, const QString& a
 }
 
 void AppViewModel::promoteLiveSettingsToGame(const QString& pcId, const QString& appId) {
-    if (pcId.isEmpty() || appId.isEmpty()) { return; }
-    const auto current = resolveStreamSettingsFor(pcId, appId, cachedDisplayProbe_, true);
-    dish::screen::StreamSettingsOverrides o;
-    o.resolution = current.resolution;
-    o.refreshRateHz = current.refreshRateHz;
-    o.hdr = current.hdr;
-    o.maxBitrateKbps = current.maxBitrateKbps;
-    o.pacingMode = current.pacingMode;
-    o.codec = current.codec;
-    o.chroma = current.chroma;
-    o.audioChannels = current.audioChannels;
-    o.displayStrategy = current.displayStrategy;
-    o.sessionMode = current.sessionMode;
-    perGameStreamSettingsStore_.saveOverrides(pcId, appId, o);
+    if (pcId.isEmpty() || appId.isEmpty() || liveSessionOverrides_.isEmpty()) { return; }
+    // Merge ONLY the knobs explicitly edited in this live session so untouched
+    // knobs continue inheriting cleanly from Per-PC / Global / Auto.
+    auto existing = perGameStreamSettingsStore_.overridesFor(pcId, appId);
+    existing.mergeFrom(liveSessionOverrides_);
+    perGameStreamSettingsStore_.saveOverrides(pcId, appId, existing);
     liveSessionOverrides_ = dish::screen::StreamSettingsOverrides{};
     emit streamSettingsChanged();
     emit appLibraryChanged(pcId);
@@ -3315,25 +3373,12 @@ void AppViewModel::promoteLiveSettingsToGame(const QString& pcId, const QString&
 }
 
 void AppViewModel::promoteLiveSettingsToPc(const QString& pcId) {
-    if (pcId.isEmpty()) { return; }
-    const QString appId = moonlightPlayOpen_
-                              ? moonlightPlayAppId_
-                              : (model_->screenCoordinator() != nullptr
-                                     ? model_->screenCoordinator()->playWindowSnapshot().appId
-                                     : QString());
-    const auto current = resolveStreamSettingsFor(pcId, appId, cachedDisplayProbe_, true);
-    dish::screen::StreamSettingsOverrides o;
-    o.resolution = current.resolution;
-    o.refreshRateHz = current.refreshRateHz;
-    o.hdr = current.hdr;
-    o.maxBitrateKbps = current.maxBitrateKbps;
-    o.pacingMode = current.pacingMode;
-    o.codec = current.codec;
-    o.chroma = current.chroma;
-    o.audioChannels = current.audioChannels;
-    o.displayStrategy = current.displayStrategy;
-    o.sessionMode = current.sessionMode;
-    perPcStreamSettingsStore_.saveOverrides(pcId, o);
+    if (pcId.isEmpty() || liveSessionOverrides_.isEmpty()) { return; }
+    // Merge ONLY the knobs explicitly edited in this live session so untouched
+    // knobs continue inheriting cleanly from Global / Auto.
+    auto existing = perPcStreamSettingsStore_.overridesFor(pcId);
+    existing.mergeFrom(liveSessionOverrides_);
+    perPcStreamSettingsStore_.saveOverrides(pcId, existing);
     liveSessionOverrides_ = dish::screen::StreamSettingsOverrides{};
     emit streamQuickSettingsChanged(pcId);
     emit streamSettingsChanged();

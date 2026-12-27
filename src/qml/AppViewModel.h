@@ -69,6 +69,7 @@ struct MainUiState;
 namespace dish::net {
 class WifiConnection;
 struct MoonlightHostRow;
+struct MoonlightStreamOptions;
 } // namespace dish::net
 
 namespace dish::qml {

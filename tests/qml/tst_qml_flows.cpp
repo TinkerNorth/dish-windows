@@ -777,16 +777,26 @@ class QmlFlowApp final : public QObject {
     }
     Q_INVOKABLE void applyLiveStreamSettings(const QString& pcId, const QString&,
                                              const QVariantMap& values) {
-        liveOverrides_ = values;
-        quickSettings_ = values;
+        if (values.isEmpty()) {
+            liveOverrides_.clear();
+        } else {
+            for (auto it = values.cbegin(); it != values.cend(); ++it) {
+                liveOverrides_.insert(it.key(), it.value());
+            }
+        }
+        quickSettings_ = liveOverrides_;
         ++liveApplyCalls_;
         emit streamQuickSettingsChanged(pcId);
         emit streamSettingsChanged();
         emit actionLogChanged();
     }
     Q_INVOKABLE void promoteLiveSettingsToGame(const QString& pcId, const QString& appId) {
-        const QVariantMap cur = liveStreamSettings(pcId, appId);
-        perGameOverrides_.insert(pcId + QLatin1Char('/') + appId, cur);
+        const QString key = pcId + QLatin1Char('/') + appId;
+        QVariantMap existing = perGameOverrides_.value(key);
+        for (auto it = liveOverrides_.cbegin(); it != liveOverrides_.cend(); ++it) {
+            existing.insert(it.key(), it.value());
+        }
+        perGameOverrides_.insert(key, existing);
         liveOverrides_.clear();
         ++promoteToGameCalls_;
         emit streamSettingsChanged();
@@ -794,8 +804,11 @@ class QmlFlowApp final : public QObject {
         emit actionLogChanged();
     }
     Q_INVOKABLE void promoteLiveSettingsToPc(const QString& pcId) {
-        const QVariantMap cur = liveStreamSettings(pcId, playAppId_);
-        perPcOverrides_.insert(pcId, cur);
+        QVariantMap existing = perPcOverrides_.value(pcId);
+        for (auto it = liveOverrides_.cbegin(); it != liveOverrides_.cend(); ++it) {
+            existing.insert(it.key(), it.value());
+        }
+        perPcOverrides_.insert(pcId, existing);
         liveOverrides_.clear();
         ++promoteToPcCalls_;
         emit streamQuickSettingsChanged(pcId);

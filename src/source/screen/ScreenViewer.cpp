@@ -481,8 +481,11 @@ dish::screen::ScreenTelemetrySnapshot ScreenViewer::telemetrySnapshot() const {
         if (wireHdr) {
             pod.hdrActive = 1U;
             pod.hdr = dish::screen::ScreenHdrProfile::Hdr10;
-        } else if (pod.hdr == dish::screen::ScreenHdrProfile::Unknown && pod.videoWidth > 0U) {
-            pod.hdr = dish::screen::ScreenHdrProfile::Sdr;
+        } else {
+            pod.hdrActive = 0U;
+            if (pod.videoWidth > 0U || pod.hdr == dish::screen::ScreenHdrProfile::Hdr10) {
+                pod.hdr = dish::screen::ScreenHdrProfile::Sdr;
+            }
         }
     }
     return dish::screen::ScreenTelemetrySnapshot::fromPod(pod);

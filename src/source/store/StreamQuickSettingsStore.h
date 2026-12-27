@@ -115,7 +115,7 @@ class GlobalStreamSettingsStore {
   public:
     static constexpr const char* kKey = "stream_settings/global";
 
-    GlobalStreamSettingsStore() : GlobalStreamSettingsStore(std::make_unique<QSettings>()) {}
+    GlobalStreamSettingsStore() : GlobalStreamSettingsStore(std::make_shared<QSettings>()) {}
     explicit GlobalStreamSettingsStore(std::shared_ptr<QSettings> settings)
         : settings_(std::move(settings)) {}
 
@@ -128,8 +128,9 @@ class GlobalStreamSettingsStore {
         return o;
     }
 
-    void save(::dish::screen::StreamSettingsOverrides o) {
+    void save(const ::dish::screen::StreamSettingsOverrides& raw) {
         if (!settings_) { return; }
+        auto o = raw;
         o.stripRedundantAutoInPlace();
         if (o.isEmpty()) {
             settings_->remove(QLatin1String(kKey));
@@ -158,7 +159,7 @@ class PerPcStreamSettingsStore {
     static constexpr const char* kKeyPrefix = "stream_settings/pc/";
     static constexpr const char* kLegacyKeyPrefix = "stream_quick_settings/";
 
-    PerPcStreamSettingsStore() : PerPcStreamSettingsStore(std::make_unique<QSettings>()) {}
+    PerPcStreamSettingsStore() : PerPcStreamSettingsStore(std::make_shared<QSettings>()) {}
     explicit PerPcStreamSettingsStore(std::shared_ptr<QSettings> settings)
         : settings_(std::move(settings)) {}
 
@@ -180,8 +181,9 @@ class PerPcStreamSettingsStore {
 
     bool hasOverrides(const QString& pcId) const { return !overridesFor(pcId).isEmpty(); }
 
-    void saveOverrides(const QString& pcId, ::dish::screen::StreamSettingsOverrides o) {
+    void saveOverrides(const QString& pcId, const ::dish::screen::StreamSettingsOverrides& raw) {
         if (pcId.isEmpty() || !settings_) { return; }
+        auto o = raw;
         o.sanitizeInPlace();
         const QString key = QLatin1String(kKeyPrefix) + detail::encodeSettingsSegment(pcId);
         settings_->remove(QLatin1String(kLegacyKeyPrefix) + pcId);
@@ -211,7 +213,7 @@ class PerGameStreamSettingsStore {
   public:
     static constexpr const char* kKeyPrefix = "stream_settings/game/";
 
-    PerGameStreamSettingsStore() : PerGameStreamSettingsStore(std::make_unique<QSettings>()) {}
+    PerGameStreamSettingsStore() : PerGameStreamSettingsStore(std::make_shared<QSettings>()) {}
     explicit PerGameStreamSettingsStore(std::shared_ptr<QSettings> settings)
         : settings_(std::move(settings)) {}
 
@@ -228,8 +230,9 @@ class PerGameStreamSettingsStore {
     }
 
     void saveOverrides(const QString& pcId, const QString& appId,
-                       ::dish::screen::StreamSettingsOverrides o) {
+                       const ::dish::screen::StreamSettingsOverrides& raw) {
         if (pcId.isEmpty() || appId.isEmpty() || !settings_) { return; }
+        auto o = raw;
         o.sanitizeInPlace();
         const QString key = keyFor(pcId, appId);
         if (o.isEmpty()) {
@@ -286,7 +289,7 @@ class StreamQuickSettingsStore {
   public:
     static constexpr const char* kKeyPrefix = "stream_quick_settings/";
 
-    StreamQuickSettingsStore() : StreamQuickSettingsStore(std::make_unique<QSettings>()) {}
+    StreamQuickSettingsStore() : StreamQuickSettingsStore(std::make_shared<QSettings>()) {}
     explicit StreamQuickSettingsStore(std::shared_ptr<QSettings> settings)
         : settings_(std::move(settings)) {}
 
@@ -318,8 +321,9 @@ class StreamQuickSettingsStore {
         return s;
     }
 
-    void saveSettings(const QString& pcId, ::dish::screen::StreamQuickSettings s) {
+    void saveSettings(const QString& pcId, const ::dish::screen::StreamQuickSettings& raw) {
         if (pcId.isEmpty() || !settings_) { return; }
+        auto s = raw;
         s.clampInPlace();
         if (s.isAllAuto()) {
             settings_->remove(QLatin1String(kKeyPrefix) + pcId);

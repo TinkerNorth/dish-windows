@@ -11,7 +11,6 @@
 #include <cctype>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
 #include <set>
 #include <string>
 #include <string_view>
@@ -266,27 +265,26 @@ inline std::string formatPlaytimeMinutes(std::uint32_t minutes) {
     if (minutes == 0U) { return {}; }
     if (minutes < 60U) { return std::to_string(minutes) + " min"; }
     const double hours = static_cast<double>(minutes) / 60.0;
-    char buf[32]{};
     if (hours >= 100.0) {
-        std::snprintf(buf, sizeof(buf), "%.0f h", std::round(hours));
-    } else {
-        std::snprintf(buf, sizeof(buf), "%.1f h", hours);
+        const auto wholeHours = static_cast<std::uint64_t>(std::llround(hours));
+        return std::to_string(wholeHours) + " h";
     }
-    return std::string(buf);
+    const auto tenths = static_cast<std::uint64_t>(std::llround(hours * 10.0));
+    return std::to_string(tenths / 10ULL) + '.' + std::to_string(tenths % 10ULL) + " h";
 }
 
 inline std::string formatInstallSizeBytes(std::uint64_t bytes) {
     if (bytes == 0ULL) { return {}; }
     constexpr double kMiB = 1024.0 * 1024.0;
     constexpr double kGiB = 1024.0 * 1024.0 * 1024.0;
-    char buf[32]{};
     if (static_cast<double>(bytes) >= kGiB) {
-        std::snprintf(buf, sizeof(buf), "%.1f GB", static_cast<double>(bytes) / kGiB);
-    } else {
-        const double mb = std::max(1.0, static_cast<double>(bytes) / kMiB);
-        std::snprintf(buf, sizeof(buf), "%.0f MB", std::round(mb));
+        const auto tenths =
+            static_cast<std::uint64_t>(std::llround((static_cast<double>(bytes) / kGiB) * 10.0));
+        return std::to_string(tenths / 10ULL) + '.' + std::to_string(tenths % 10ULL) + " GB";
     }
-    return std::string(buf);
+    const double mb = std::max(1.0, static_cast<double>(bytes) / kMiB);
+    const auto wholeMb = static_cast<std::uint64_t>(std::llround(mb));
+    return std::to_string(wholeMb) + " MB";
 }
 
 } // namespace dish::library

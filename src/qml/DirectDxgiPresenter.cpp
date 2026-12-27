@@ -194,7 +194,8 @@ struct DirectDxgiPresenter::Impl {
     std::uint32_t swapH = 0U;
     bool swapHdr10 = false;
     bool swapTearing = false;
-    std::uint32_t lastHdrMetaEpoch = 0U;
+    std::uint64_t lastHdrMetaEpoch = 0ULL;
+    bool hasLastHdrMetaEpoch = false;
     bool lastHdrMetaApplied = false;
     std::uint32_t vpSrcW = 0U;
     std::uint32_t vpSrcH = 0U;
@@ -240,7 +241,8 @@ struct DirectDxgiPresenter::Impl {
         swapW = 0U;
         swapH = 0U;
         swapHdr10 = false;
-        lastHdrMetaEpoch = 0U;
+        lastHdrMetaEpoch = 0ULL;
+        hasLastHdrMetaEpoch = false;
         lastHdrMetaApplied = false;
     }
 
@@ -366,7 +368,8 @@ struct DirectDxgiPresenter::Impl {
         swapW = width;
         swapH = height;
         swapHdr10 = hdr10;
-        lastHdrMetaEpoch = 0U;
+        lastHdrMetaEpoch = 0ULL;
+        hasLastHdrMetaEpoch = false;
         lastHdrMetaApplied = false;
         return true;
     }
@@ -378,14 +381,24 @@ struct DirectDxgiPresenter::Impl {
             if (lastHdrMetaApplied) {
                 swapChain4->SetHDRMetaData(DXGI_HDR_METADATA_TYPE_NONE, 0U, nullptr);
                 lastHdrMetaApplied = false;
-                lastHdrMetaEpoch = 0U;
+                lastHdrMetaEpoch = 0ULL;
+                hasLastHdrMetaEpoch = false;
             }
             return;
         }
         if (videoSink == nullptr) { return; }
-        const std::uint32_t epoch = videoSink->hdrMetadataEpoch();
-        if (lastHdrMetaApplied && epoch == lastHdrMetaEpoch) { return; }
-        const dish::screen::Hdr10MasteringMetadata meta = videoSink->hdrMetadata();
+        const std::uint64_t currentEpoch =
+            static_cast<std::uint64_t>(videoSink->hdrMetadataEpoch());
+        if (hasLastHdrMetaEpoch && currentEpoch == lastHdrMetaEpoch) { return; }
+
+        dish::screen::Hdr10MasteringMetadata meta{};
+        std::uint64_t readEpoch = 0ULL;
+        if (!videoSink->tryReadHdrMetadata(meta, readEpoch)) {
+            // Writer contended the seqlock: do not advance lastHdrMetaEpoch so
+            // the next frame retries cleanly with an atomic snapshot.
+            return;
+        }
+        if (hasLastHdrMetaEpoch && readEpoch == lastHdrMetaEpoch) { return; }
         if (meta.valid) {
             DXGI_HDR_METADATA_HDR10 dxgiMeta{};
             dxgiMeta.RedPrimary[0] = meta.redPrimaryX;
@@ -406,7 +419,8 @@ struct DirectDxgiPresenter::Impl {
             swapChain4->SetHDRMetaData(DXGI_HDR_METADATA_TYPE_NONE, 0U, nullptr);
             lastHdrMetaApplied = false;
         }
-        lastHdrMetaEpoch = epoch;
+        lastHdrMetaEpoch = readEpoch;
+        hasLastHdrMetaEpoch = true;
     }
 
     bool ensureVideoProcessorOnThread(std::uint32_t srcW, std::uint32_t srcH, std::uint32_t dstW,
