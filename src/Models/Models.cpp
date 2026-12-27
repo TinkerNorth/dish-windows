@@ -632,7 +632,8 @@ QJsonObject ScreenAppDto::toJson() const {
     if (hasArt) { o.insert(QStringLiteral("hasArt"), true); }
     if (!artEtag.isEmpty()) { o.insert(QStringLiteral("artEtag"), artEtag); }
     if (stillRunning) { o.insert(QStringLiteral("stillRunning"), true); }
-    if (!closable) { o.insert(QStringLiteral("closable"), false); }
+    const bool defaultClosable = (id != QLatin1String("desktop"));
+    if (closable != defaultClosable) { o.insert(QStringLiteral("closable"), closable); }
     if (!sessionModeHint.isEmpty()) {
         o.insert(QStringLiteral("sessionModeHint"), sessionModeHint);
     }
