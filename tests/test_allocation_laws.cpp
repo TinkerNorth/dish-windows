@@ -510,8 +510,12 @@ TEST_CASE("alloc law 7: GamepadInputProcessor and SlotRouter perform zero steady
     const dish::net::WinsockInit winsock;
 
     std::atomic<std::uint64_t> received{0U};
-    dish::test::hotpath::HotPathRig rig(1, [&received](const dish::test::hotpath::WirePacket&) {
-        received.fetch_add(1U, std::memory_order_relaxed);
+    dish::test::hotpath::HotPathRig rig(1, [&received](int /*session*/) {
+        return
+            [&received](std::uint16_t /*msgType*/, const std::uint8_t* /*body*/,
+                        std::size_t /*len*/, dish::test::hotpath::Clock::time_point /*arrived*/) {
+                received.fetch_add(1U, std::memory_order_relaxed);
+            };
     });
     REQUIRE(rig.connectAll());
 
@@ -528,10 +532,9 @@ TEST_CASE("alloc law 7: GamepadInputProcessor and SlotRouter perform zero steady
     REQUIRE(dish::test::hotpath::pumpUntil([&] { return received.load() >= 1U; }));
 
     // Also verify GamepadInputProcessor motion rate-limiting path with deterministic clock.
-    std::int64_t fakeNs = 10'000'000LL;
+    std::uint64_t fakeUs = 10'000ULL;
     std::uint64_t motionForwarded = 0U;
     dish::input::GamepadInputProcessor motionProc;
-    motionProc.setNanoTime([&fakeNs] { return fakeNs; });
     motionProc.setMotionSender([&motionForwarded](const std::string&, std::int16_t, std::int16_t,
                                                   std::int16_t, std::int16_t, std::int16_t,
                                                   std::int16_t,
@@ -561,13 +564,12 @@ TEST_CASE("alloc law 7: GamepadInputProcessor and SlotRouter perform zero steady
                 static_cast<std::uint8_t>(50 + (i % 50)), 1U};
             rig.processor().publishBattery(*index, batt);
 
-            fakeNs += 5'000'000LL; // 5 ms > 4 ms (250 Hz cap)
+            fakeUs += 5'000ULL; // 5 ms > 4 ms (250 Hz cap)
             dish::input::GamepadInputProcessor::MotionSample motion{};
             motion.gyroX = static_cast<std::int16_t>(i * 10);
             motion.accelZ = 8192;
-            static_cast<void>(rig.processor().publishMotionAt(
-                *index, motion, static_cast<std::uint64_t>(fakeNs / 1000LL)));
-            motionProc.publishMotion(*motionIdx, motion);
+            static_cast<void>(rig.processor().publishMotionAt(*index, motion, fakeUs));
+            static_cast<void>(motionProc.publishMotionAt(*motionIdx, motion, fakeUs));
         }
         allocs = guard.count();
     }

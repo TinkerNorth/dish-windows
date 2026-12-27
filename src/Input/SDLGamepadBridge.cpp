@@ -134,7 +134,7 @@ bool SDLGamepadBridge::overlayBatteriesLocked() const {
         if (!ok) { continue; }
         for (const BatterySlot& slot : batterySlots_) {
             if (slot.iid.load(std::memory_order_acquire) != parsedIid) { continue; }
-            const std::uint16_t packed = slot.reading.load(std::memory_order_acquire);
+            const unsigned int packed = slot.reading.load(std::memory_order_acquire);
             const auto level = static_cast<std::uint8_t>(packed & 0xFFU);
             const auto status = static_cast<std::uint8_t>((packed >> 8U) & 0xFFU);
             if (d.batteryLevel != level || d.batteryStatus != status) {
@@ -793,8 +793,9 @@ void SDLGamepadBridge::pollBatteries(TimePoint now) {
         }
         pad.device.batteryLevel = shown.level;
         pad.device.batteryStatus = shown.status;
-        const auto packed = static_cast<std::uint16_t>(
-            (static_cast<std::uint16_t>(shown.status) << 8U) | shown.level);
+        const auto packed =
+            static_cast<std::uint16_t>((static_cast<unsigned int>(shown.status) << 8U) |
+                                       static_cast<unsigned int>(shown.level));
         batterySlots_[idx].reading.store(packed, std::memory_order_release);
         anyChange = true;
     }
