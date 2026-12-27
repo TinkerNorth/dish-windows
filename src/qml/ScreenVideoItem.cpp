@@ -890,12 +890,9 @@ QSGNode* ScreenVideoItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*
 
     source::screen::PresentedVideoFrame frame;
     std::uint64_t serial = 0U;
-    bool hasPendingFrame = false;
-    if (directPresenter_ != nullptr && directPresenter_->takeFallbackFrame(frame, serial)) {
-        hasPendingFrame = true;
-    } else if (sink_->takePending(frame, serial)) {
-        hasPendingFrame = true;
-    }
+    const bool hasPendingFrame =
+        (directPresenter_ != nullptr && directPresenter_->takeFallbackFrame(frame, serial)) ||
+        sink_->takePending(frame, serial);
     if (hasPendingFrame && serial != lastSerial_) {
         lastSerial_ = serial;
         bool hasPic = false;

@@ -174,11 +174,14 @@ void MoonlightMediaReceiver::videoRxLoop() {
         while (decoderLink_.decoded.tryPop(decoded)) {
             if (decoded.shown) {
                 counters_.framesShown.fetch_add(1ULL, std::memory_order_relaxed);
-                counters_.decodeUs.store(static_cast<std::uint32_t>(decoded.decode10us) * 10U,
-                                         std::memory_order_relaxed);
-                counters_.pipelineUs.store(decoded.pipelineUs, std::memory_order_relaxed);
+            } else {
+                counters_.framesDropped.fetch_add(1ULL, std::memory_order_relaxed);
             }
         }
+        counters_.decode10us.store(decoderLink_.decode10us.load(std::memory_order_relaxed),
+                                   std::memory_order_relaxed);
+        counters_.behind.store(decoderLink_.behind.load(std::memory_order_relaxed),
+                               std::memory_order_relaxed);
         if (videoStream_ != nullptr) { videoStream_->reclaimDecoderSlots(); }
         if (stopping_.load(std::memory_order_seq_cst)) { break; }
         const std::uint64_t afterUs = clock_.nowUs();

@@ -741,8 +741,7 @@ void SDLGamepadBridge::runLoop() {
                                        captureEnabled_.load(std::memory_order_seq_cst));
             const bool wakeNow = !running_.load(std::memory_order_seq_cst) ||
                                  sessionWantsHighRate ||
-                                 suppressionPending_.exchange(false, std::memory_order_seq_cst) ||
-                                 mailboxPending_.exchange(false, std::memory_order_seq_cst);
+                                 suppressionPending_.exchange(false, std::memory_order_seq_cst);
             if (!wakeNow) { idleWake_.waitFor(pump::kIdlePollInterval); }
             idleSleeping_.store(false, std::memory_order_release);
         }

@@ -26,7 +26,6 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <d3d10.h>
 #include <d3d11_1.h>
 #include <dxgi1_6.h>
 #include <windows.h>
@@ -142,6 +141,7 @@ struct DirectDxgiPresenter::Impl {
 
     MetadataCallback onMetadata;
     FallbackCallback onFallback;
+    std::atomic<std::uint64_t> callbackErrors{0ULL};
 
     // Metadata deduplication owned exclusively by presentThread_.
     bool metaNotified = false;
@@ -571,7 +571,7 @@ struct DirectDxgiPresenter::Impl {
         if (onMetadata) {
             try {
                 onMetadata(hasFrame, width, height, hasFrame, hdr10);
-            } catch (...) {}
+            } catch (...) { callbackErrors.fetch_add(1ULL, std::memory_order_relaxed); }
         }
     }
 
@@ -586,7 +586,7 @@ struct DirectDxgiPresenter::Impl {
         if (onFallback) {
             try {
                 onFallback();
-            } catch (...) {}
+            } catch (...) { callbackErrors.fetch_add(1ULL, std::memory_order_relaxed); }
         }
     }
 
@@ -669,7 +669,7 @@ DirectDxgiPresenter::DirectDxgiPresenter() : impl_(std::make_unique<Impl>()) {}
 DirectDxgiPresenter::~DirectDxgiPresenter() {
     try {
         detach();
-    } catch (...) {}
+    } catch (...) { active_.store(false, std::memory_order_release); }
 }
 
 void DirectDxgiPresenter::setCallbacks(MetadataCallback onMetadata, FallbackCallback onFallback) {

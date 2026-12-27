@@ -55,6 +55,10 @@ inline constexpr std::uint8_t kModLCtrl = 0x01U;
 inline constexpr std::uint8_t kModLShift = 0x02U;
 inline constexpr std::uint8_t kModLAlt = 0x04U;
 inline constexpr std::uint8_t kModLMeta = 0x08U;
+inline constexpr std::uint8_t kModRCtrl = 0x10U;
+inline constexpr std::uint8_t kModRShift = 0x20U;
+inline constexpr std::uint8_t kModRAlt = 0x40U;
+inline constexpr std::uint8_t kModRMeta = 0x80U;
 
 struct KeyboardEvent {
     std::uint16_t hidUsage = 0U;

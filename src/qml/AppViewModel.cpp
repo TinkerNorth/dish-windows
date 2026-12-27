@@ -2478,16 +2478,16 @@ void AppViewModel::onGamepadUiPollTick() {
                 : 0.016;
         const auto btns = static_cast<unsigned int>(w.wButtons);
         dish::screen::VirtualMouseInput vmIn{};
+        vmIn.lsX = w.lx;
+        vmIn.lsY = w.ly;
         vmIn.rsX = w.rx;
         vmIn.rsY = w.ry;
-        vmIn.lsY = w.ly;
+        vmIn.lt = w.lt;
+        vmIn.rt = w.rt;
         vmIn.btnA = (btns & moonlight::kBtnA) != 0U;
         vmIn.btnB = (btns & moonlight::kBtnB) != 0U;
         vmIn.btnX = (btns & moonlight::kBtnX) != 0U;
         vmIn.btnY = (btns & moonlight::kBtnY) != 0U;
-        vmIn.btnLb = (btns & moonlight::kBtnLeftButton) != 0U;
-        vmIn.btnRb = (btns & moonlight::kBtnRightButton) != 0U;
-        vmIn.rt = w.rt;
         const auto out =
             virtualMouse_.step(vmIn, dtSec, static_cast<std::uint32_t>(nowUs & 0xFFFFFFFFULL));
         if (out.emitPointerAbs) {
@@ -3016,7 +3016,9 @@ QVariantMap AppViewModel::playWindowState() const {
             hasFrame ? sink->isHdr10() : (session != nullptr && session->activeAnnounce().hdr10);
         const std::uint32_t decodeUs =
             (session != nullptr && session->mediaCounters() != nullptr)
-                ? session->mediaCounters()->decodeUs.load(std::memory_order_relaxed)
+                ? static_cast<std::uint32_t>(
+                      session->mediaCounters()->decode10us.load(std::memory_order_relaxed)) *
+                      10U
                 : 0U;
         const QString codec = session != nullptr
                                   ? QString::fromStdString(session->activeVideoCodec())
@@ -3053,7 +3055,7 @@ QVariantMap AppViewModel::playWindowState() const {
         hudIn.captureStrategy = "gamestream";
         hudIn.decodeUs = decodeUs;
         hudIn.latencyUs = decodeUs;
-        hudIn.audio = moonlightSoundMuted_ ? dish::screen::TelemetryAudioState::Muted
+        hudIn.audio = moonlightSoundMuted_ ? dish::screen::TelemetryAudioState::Off
                                            : dish::screen::TelemetryAudioState::On;
         const auto hudLines = dish::screen::formatTelemetryHud(hudIn);
 
@@ -3465,7 +3467,7 @@ void AppViewModel::playScreenApp(const QString& pcId, const QString& appId) {
         opts.bitrateKbps = qs.maxBitrateKbps > 0
                                ? qs.maxBitrateKbps
                                : (height >= 2160 ? 60000 : (height >= 1440 ? 35000 : 20000));
-        opts.audioChannels = qs.resolvedAudioChannels(2);
+        opts.audioChannels = qs.effectiveAudioChannels(2, 8);
         opts.hdr10 = (qs.hdr == "on") || (qs.hdr == "auto" && displayHdr);
         opts.preferredCodec = qs.codec;
 
@@ -3482,7 +3484,7 @@ void AppViewModel::playScreenApp(const QString& pcId, const QString& appId) {
         moonlightPlayOpen_ = true;
         moonlightPlayHostId_ = pcId;
         moonlightPlayAppId_ = appId;
-        moonlightPlayAppName_ = appTitle;
+        moonlightPlayAppName_ = std::move(appTitle);
         moonlightSoundMuted_ = false;
         mlAbsButtons_ = 0U;
 
