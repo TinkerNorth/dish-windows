@@ -413,6 +413,7 @@ endif()
 # Zero-allocation hot-path ratchet: standalone executable so the global
 # operator new/delete counter stays completely isolated from DishTests.
 add_executable(DishAllocLawTests CrtAssertToStderr.cpp test_allocation_laws.cpp)
+target_compile_definitions(DishAllocLawTests PRIVATE DISH_QM_DIR="${CMAKE_BINARY_DIR}")
 target_link_libraries(DishAllocLawTests
     PRIVATE
         dish_core

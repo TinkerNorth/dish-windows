@@ -461,7 +461,11 @@ ScreenVideoItem::ScreenVideoItem(QQuickItem* parent) : QQuickItem(parent) {
     setFlag(ItemHasContents, true);
 }
 
-ScreenVideoItem::~ScreenVideoItem() { setSink(nullptr); }
+ScreenVideoItem::~ScreenVideoItem() {
+    QObject::disconnect(frameSwappedConn_);
+    QObject::disconnect(windowVisibleConn_);
+    setSink(nullptr);
+}
 
 void ScreenVideoItem::setSink(source::screen::ScreenVideoSink* sink) {
     if (sink_ == sink) { return; }
@@ -469,11 +473,13 @@ void ScreenVideoItem::setSink(source::screen::ScreenVideoSink* sink) {
     sink_ = sink;
     sinkChanged_ = true;
     lastSerial_ = 0U;
+    wakeGate_.resetArmed(true);
     if (sink_ != nullptr) {
         QPointer<ScreenVideoItem> self(this);
         sink_->setFrameReadyCallback([self] {
             if (self != nullptr) { self->requestFrameRepaint(); }
         });
+        kickIfStreamingVisible();
     } else {
         updateMetadata(false, 0, 0, false);
     }
@@ -487,15 +493,79 @@ QRectF ScreenVideoItem::computeAspectFitRect(const QSizeF& bounds, int videoWidt
     return {fit.x, fit.y, fit.width, fit.height};
 }
 
+bool ScreenVideoItem::isStreamingVisible() const noexcept {
+    QQuickWindow* win = window();
+    return sink_ != nullptr && isVisible() && win != nullptr && win->isVisible();
+}
+
+void ScreenVideoItem::reconnectWindowSignals(QQuickWindow* win) {
+    QObject::disconnect(frameSwappedConn_);
+    QObject::disconnect(windowVisibleConn_);
+    if (win == nullptr) {
+        wakeGate_.resetArmed(true);
+        return;
+    }
+    frameSwappedConn_ = QObject::connect(win, &QQuickWindow::frameSwapped, this,
+                                         &ScreenVideoItem::onFrameSwapped, Qt::QueuedConnection);
+    windowVisibleConn_ = QObject::connect(win, &QWindow::visibleChanged, this, [this](bool vis) {
+        if (vis) {
+            kickIfStreamingVisible();
+        } else {
+            wakeGate_.resetArmed(true);
+        }
+    });
+    kickIfStreamingVisible();
+}
+
+void ScreenVideoItem::kickIfStreamingVisible() {
+    if (!isStreamingVisible()) {
+        wakeGate_.resetArmed(true);
+        return;
+    }
+    if (sink_->hasPending() || sink_->hasFrame()) {
+        wakeGate_.resetArmed(false);
+        update();
+    } else {
+        wakeGate_.resetArmed(true);
+    }
+}
+
+void ScreenVideoItem::itemChange(ItemChange change, const ItemChangeData& value) {
+    QQuickItem::itemChange(change, value);
+    if (change == ItemSceneChange) {
+        reconnectWindowSignals(value.window);
+    } else if (change == ItemVisibleHasChanged) {
+        if (value.boolValue) {
+            kickIfStreamingVisible();
+        } else {
+            wakeGate_.resetArmed(true);
+        }
+    }
+}
+
 void ScreenVideoItem::requestFrameRepaint() {
-    if (!updatePending_.exchange(true, std::memory_order_acq_rel)) {
+    // Only post to the GUI thread when the vsync loop is idle/armed. During
+    // continuous 60-120 Hz streaming, onFrameSwapped drives update() directly
+    // so MediaDecode performs zero postEvent mutex locks or allocations.
+    if (wakeGate_.consumeWakeOnProduce()) {
+        wakePostCount_.fetch_add(1U, std::memory_order_relaxed);
         QMetaObject::invokeMethod(this, &ScreenVideoItem::onScheduledUpdate, Qt::QueuedConnection);
     }
 }
 
 void ScreenVideoItem::onScheduledUpdate() {
-    updatePending_.store(false, std::memory_order_release);
+    if (!isStreamingVisible()) {
+        wakeGate_.resetArmed(true);
+        return;
+    }
     update();
+}
+
+void ScreenVideoItem::onFrameSwapped() {
+    if (wakeGate_.onVsyncTick(isStreamingVisible(),
+                              [this] { return sink_ != nullptr && sink_->hasPending(); })) {
+        update();
+    }
 }
 
 void ScreenVideoItem::updateMetadata(bool hasFrame, int width, int height, bool zeroCopy) {

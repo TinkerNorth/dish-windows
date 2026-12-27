@@ -40,7 +40,7 @@ SdlAudioGateway::SdlAudioGateway() = default;
 bool SdlAudioGateway::ensureAudioInitialized() {
     const int state = initState_.load(std::memory_order_acquire);
     if (state != 0) { return state > 0; }
-    const std::lock_guard<std::mutex> lock(initMtx_);
+    const std::lock_guard<thread::TrackedMutex> lock(initMtx_);
     const int lockedState = initState_.load(std::memory_order_relaxed);
     if (lockedState != 0) { return lockedState > 0; }
     // Ref-counted per subsystem, so this coexists with the bridge's

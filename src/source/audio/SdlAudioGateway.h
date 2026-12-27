@@ -68,7 +68,7 @@ class SdlAudioGateway : public AudioDeviceGateway {
 
     // 0 = not yet initialized, 1 = initialized and ready, -1 = init failed.
     std::atomic<int> initState_{0};
-    std::mutex initMtx_;
+    thread::TrackedMutex initMtx_{"audio.gateway.init"};
 
     // Cold-only lock protecting captureDevices_ / captureHolders_ and playback slot
     // allocation in openPlayback/closePlayback. Never acquired on AudioCapture or Playout,

@@ -5,15 +5,24 @@
 // operator new/delete with a thread-local counter and verifies ZERO steady-state
 // heap allocations across every hot-path kernel:
 //   1. Protocol 6 LaneReceiver (video + sound datagram ingest & feedback)
-//   2. Protocol 6 SoundDecoder + PlaybackBuffer + AudioRenderFeeder
-//   3. ScreenVideoSink triple-buffered publish / takePending
+//   2. Protocol 6 SoundDecoder + PlaybackBuffer + AudioRenderFeeder (real Opus)
+//   3. ScreenVideoSink triple-buffered publish/takePending + ScreenVideoWakeGate
 //   4. MoonlightCrypto ControlSealer & ControlOpener steady-state encrypt/decrypt
-//   5. AudioJitterWindow push/pop (fixed std::array slot storage)
+//   5. AudioJitterWindow out-of-order push/drain (fixed std::array slot storage)
 //   6. USB raw-HID report parsers & output report builders
+//   7. GamepadInputProcessor + SlotRouter steady-state input/motion/touch/battery
+//   8. SatelliteClient TX MpscQueue + ChaCha20-Poly1305 AEAD TX/RX
+//   9. SpeakerPlayoutEngine steady-state deliver/decodeAndQueue (4-ch spread + Opus)
 
+#include "HotPathRig.h"
+#include "InstalledCatalog.h"
+#include "Input/GamepadInputProcessor.h"
+#include "Network/SatelliteClient.h"
+#include "Network/WinsockInit.h"
 #include "core/audio/AudioJitter.h"
 #include "core/input/UsbOutputReports.h"
 #include "core/input/UsbReportParsers.h"
+#include "core/model/Protocol.h"
 #include "core/moonlight/MoonlightCrypto.h"
 #include "core/screen/AudioRenderFeeder.h"
 #include "core/screen/LaneReceiver.h"
@@ -23,17 +32,29 @@
 #include "core/screen/SoundDecoder.h"
 #include "core/screen/ViewerIdentity.h"
 #include "core/screen/ViewerLink.h"
+#include "core/wire/SessionCrypto.h"
+#include "source/audio/AudioDeviceGateway.h"
+#include "source/audio/OpusAudioCodec.h"
+#include "source/audio/SpeakerPlayoutEngine.h"
 #include "source/screen/ScreenVideoFrame.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <opus.h>
+
+#include <QString>
 
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
+#include <functional>
 #include <memory>
 #include <new>
+#include <string>
+#include <vector>
 
 namespace {
 
@@ -70,6 +91,56 @@ class ZeroAllocScope {
   private:
     bool prevCounting_ = false;
     std::uint64_t prevCount_ = 0U;
+};
+
+std::vector<std::uint8_t> encodeOpus5msTone(OpusEncoder* enc, double freqHz, std::uint32_t step) {
+    constexpr std::size_t kPacketSamples =
+        static_cast<std::size_t>(dish::screen::kSoundPacketFrames) * dish::screen::kSoundChannels;
+    std::array<std::int16_t, kPacketSamples> pcm{};
+    constexpr double kTwoPi = 6.283185307179586;
+    for (std::size_t i = 0U; i < dish::screen::kSoundPacketFrames; ++i) {
+        const double t =
+            static_cast<double>(
+                (static_cast<std::size_t>(step) * dish::screen::kSoundPacketFrames) + i) /
+            static_cast<double>(dish::screen::kSoundRateHz);
+        const auto s = static_cast<std::int16_t>(12000.0 * std::sin(kTwoPi * freqHz * t));
+        pcm[i * 2U] = s;
+        pcm[(i * 2U) + 1U] = s;
+    }
+    std::vector<std::uint8_t> out(256U, 0U);
+    const int n = opus_encode(enc, pcm.data(), static_cast<int>(dish::screen::kSoundPacketFrames),
+                              out.data(), static_cast<opus_int32>(out.size()));
+    REQUIRE(n > 0);
+    out.resize(static_cast<std::size_t>(n));
+    return out;
+}
+
+class ZeroAllocAudioGateway final : public dish::source::audio::AudioDeviceGateway {
+  public:
+    std::uint64_t queuedCalls = 0U;
+    std::uint64_t queuedSamples = 0U;
+    std::size_t simulatedQueueBytes = 0U;
+
+    std::vector<std::string> captureDeviceNames() override { return {}; }
+    std::vector<std::string> playbackDeviceNames() override { return {"DualSense Wireless"}; }
+    int playbackDeviceChannels(const std::string&) override { return 4; }
+    int openCapture(const std::string&,
+                    std::function<void(const std::int16_t*, std::size_t)>) override {
+        return dish::source::audio::kNoAudioDevice;
+    }
+    void closeCapture(int) override {}
+    int openPlayback(const std::string&, int) override { return 1; }
+    bool queuePlayback(int, const std::int16_t*, std::size_t sampleCount) override {
+        ++queuedCalls;
+        queuedSamples += sampleCount;
+        // Keep simulated queue depth steady around 2 frames so playout runs cleanly
+        // without hitting the queue-full drop ceiling.
+        simulatedQueueBytes = sampleCount * sizeof(std::int16_t) * 2U;
+        return true;
+    }
+    std::size_t queuedPlaybackBytes(int) override { return simulatedQueueBytes; }
+    void resumePlayback(int) override {}
+    void closePlayback(int) override {}
 };
 
 } // namespace
@@ -160,8 +231,50 @@ TEST_CASE("alloc law 1: Protocol 6 LaneReceiver performs zero steady-state heap 
 }
 
 TEST_CASE("alloc law 2: SoundDecoder, PlaybackBuffer, and AudioRenderFeeder perform zero "
-          "steady-state heap allocations",
+          "steady-state heap allocations on real Opus decode, RED recovery, and PLC",
           "[alloc][laws][screen]") {
+    int err = OPUS_OK;
+    OpusEncoder* enc = opus_encoder_create(static_cast<opus_int32>(dish::screen::kSoundRateHz),
+                                           static_cast<int>(dish::screen::kSoundChannels),
+                                           OPUS_APPLICATION_RESTRICTED_LOWDELAY, &err);
+    REQUIRE(err == OPUS_OK);
+    REQUIRE(enc != nullptr);
+
+    constexpr std::size_t kEncodedCount = 56U;
+    std::vector<std::vector<std::uint8_t>> encoded;
+    encoded.reserve(kEncodedCount);
+    for (std::uint32_t step = 0U; step < kEncodedCount; ++step) {
+        encoded.push_back(encodeOpus5msTone(enc, 440.0, step));
+    }
+    opus_encoder_destroy(enc);
+
+    auto buildPacket = [&](std::uint32_t seq, std::size_t idx,
+                           const std::vector<std::uint8_t>* red) {
+        dish::screen::SoundPacket pkt{};
+        pkt.seq = seq;
+        pkt.sendTimeUs = seq * dish::screen::kSoundPacketUs;
+        const auto& pri = encoded[idx];
+        pkt.primaryBytes = static_cast<std::uint16_t>(pri.size());
+        std::memcpy(pkt.bytes.data(), pri.data(), pri.size());
+        if (red != nullptr) {
+            pkt.previousBytes = static_cast<std::uint16_t>(red->size());
+            std::memcpy(pkt.bytes.data() + pri.size(), red->data(), red->size());
+        }
+        return pkt;
+    };
+
+    std::vector<dish::screen::SoundPacket> warmup;
+    for (std::uint32_t seq = 1U; seq <= 4U; ++seq) {
+        warmup.push_back(buildPacket(seq, static_cast<std::size_t>(seq - 1U), nullptr));
+    }
+    std::vector<dish::screen::SoundPacket> steady;
+    // Drop seq 15 (recovered via RED on 16) and drop 25..26 (triggers blind PLC on 27).
+    for (std::uint32_t seq = 5U; seq <= 52U; ++seq) {
+        if (seq == 15U || seq == 25U || seq == 26U) { continue; }
+        const std::vector<std::uint8_t>* red = (seq == 16U) ? &encoded[14U] : nullptr;
+        steady.push_back(buildPacket(seq, static_cast<std::size_t>(seq - 1U), red));
+    }
+
     dish::screen::PlaybackBuffer buffer;
     dish::screen::SoundDecoder decoder(buffer);
     REQUIRE(decoder.isReady());
@@ -171,34 +284,47 @@ TEST_CASE("alloc law 2: SoundDecoder, PlaybackBuffer, and AudioRenderFeeder perf
         dish::screen::MixFormatInfo{dish::screen::MixSampleFormat::Float32, 48000U, 2U});
     std::array<std::uint8_t, 480U * 2U * sizeof(float)> out{};
 
-    for (std::uint32_t seq = 1U; seq <= 4U; ++seq) {
-        dish::screen::SoundPacket pkt{};
-        pkt.seq = seq;
-        pkt.sendTimeUs = seq * 5'000U;
+    for (const auto& pkt : warmup) {
         decoder.take(pkt);
-        feeder.fill(buffer, out.data(), 240U);
+        feeder.fill(buffer, out.data(), dish::screen::kSoundPacketFrames);
     }
 
+    bool nonZeroRendered = false;
     std::uint64_t allocs = 0U;
     {
         const ZeroAllocScope guard;
-        for (std::uint32_t seq = 5U; seq <= 60U; ++seq) {
-            dish::screen::SoundPacket pkt{};
-            pkt.seq = seq;
-            pkt.sendTimeUs = seq * 5'000U;
+        for (const auto& pkt : steady) {
             decoder.take(pkt);
-            feeder.fill(buffer, out.data(), 240U);
+            feeder.fill(buffer, out.data(), dish::screen::kSoundPacketFrames);
+            if (!nonZeroRendered) {
+                for (std::size_t off = 0U; off + sizeof(float) <= out.size();
+                     off += sizeof(float)) {
+                    float v = 0.0F;
+                    std::memcpy(&v, out.data() + off, sizeof(float));
+                    if (std::fabs(v) > 0.001F) {
+                        nonZeroRendered = true;
+                        break;
+                    }
+                }
+            }
         }
         allocs = guard.count();
     }
     CHECK(allocs == 0U);
+    CHECK(nonZeroRendered);
+    CHECK(decoder.redundantRecovered() == 1ULL);
+    CHECK(decoder.concealedPackets() == 2ULL);
 }
 
-TEST_CASE("alloc law 3: ScreenVideoSink triple buffer performs zero steady-state heap allocations",
+TEST_CASE("alloc law 3: ScreenVideoSink triple buffer and ScreenVideoWakeGate perform zero "
+          "steady-state heap allocations and zero steady-state GUI wakes",
           "[alloc][laws][screen]") {
     dish::source::screen::ScreenVideoSink sink;
-    std::uint64_t wakes = 0U;
-    sink.setFrameReadyCallback([&wakes] { ++wakes; });
+    dish::source::screen::ScreenVideoWakeGate wakeGate;
+    std::uint64_t guiWakes = 0U;
+    sink.setFrameReadyCallback([&wakeGate, &guiWakes] {
+        if (wakeGate.consumeWakeOnProduce()) { ++guiWakes; }
+    });
 
     std::array<std::shared_ptr<dish::source::screen::CpuVideoFrame>, 3> pool;
     for (auto& slot : pool) {
@@ -211,24 +337,64 @@ TEST_CASE("alloc law 3: ScreenVideoSink triple buffer performs zero steady-state
         slot->uvPlane.assign(32U * 9U, 0x80U);
     }
 
+    // Frame #1 wakes the idle vsync loop exactly once.
+    {
+        dish::source::screen::PresentedVideoFrame first;
+        first.kind = dish::source::screen::PresentedVideoFrame::Kind::CpuNv12;
+        first.frameNumber = 1U;
+        first.presentedUs = 16'666ULL;
+        first.cpu = pool[0];
+        sink.publish(std::move(first));
+    }
+    REQUIRE(guiWakes == 1U);
+    REQUIRE_FALSE(wakeGate.isArmed());
+
     dish::source::screen::PresentedVideoFrame taken;
     std::uint64_t serial = 0U;
+    REQUIRE(sink.takePending(taken, serial));
+
+    // Steady-state 60 Hz frames on a 120 Hz vsync loop (alternating idle + active ticks):
+    // ZERO additional cross-thread GUI wakes and ZERO heap allocations.
     std::uint64_t allocs = 0U;
+    std::uint64_t consumed = 0U;
     {
         const ZeroAllocScope guard;
-        for (std::uint32_t i = 0U; i < 100U; ++i) {
+        for (std::uint32_t i = 0U; i < 120U; ++i) {
+            // Simulate an intermediate display vsync before the next video frame lands.
+            static_cast<void>(wakeGate.onVsyncTick(true, [&sink] { return sink.hasPending(); }));
             dish::source::screen::PresentedVideoFrame frame;
             frame.kind = dish::source::screen::PresentedVideoFrame::Kind::CpuNv12;
-            frame.frameNumber = i + 1U;
-            frame.presentedUs = static_cast<std::uint64_t>(i + 1U) * 16'666ULL;
+            frame.frameNumber = i + 2U;
+            frame.presentedUs = static_cast<std::uint64_t>(i + 2U) * 16'666ULL;
             frame.cpu = pool[i % pool.size()];
             sink.publish(std::move(frame));
-            static_cast<void>(sink.takePending(taken, serial));
+            if (wakeGate.onVsyncTick(true, [&sink] { return sink.hasPending(); })) {
+                if (sink.takePending(taken, serial)) { ++consumed; }
+            }
         }
         allocs = guard.count();
     }
     CHECK(allocs == 0U);
-    CHECK(wakes == 100U);
+    CHECK(consumed == 120U);
+    CHECK(guiWakes == 1U);
+
+    // After kIdleFramesBeforeDisarm consecutive empty vsyncs, gate re-arms cleanly
+    // so a subsequent frame wakes the GUI thread again.
+    bool stillActive = true;
+    for (int idle = 0; idle < dish::source::screen::ScreenVideoWakeGate::kIdleFramesBeforeDisarm;
+         ++idle) {
+        stillActive = wakeGate.onVsyncTick(true, [&sink] { return sink.hasPending(); });
+    }
+    CHECK_FALSE(stillActive);
+    CHECK(wakeGate.isArmed());
+
+    dish::source::screen::PresentedVideoFrame resume;
+    resume.kind = dish::source::screen::PresentedVideoFrame::Kind::CpuNv12;
+    resume.frameNumber = 200U;
+    resume.presentedUs = 3'333'200ULL;
+    resume.cpu = pool[0];
+    sink.publish(std::move(resume));
+    CHECK(guiWakes == 2U);
 }
 
 TEST_CASE("alloc law 4: MoonlightCrypto ControlSealer and ControlOpener perform zero steady-state "
@@ -335,4 +501,204 @@ TEST_CASE("alloc law 6: USB raw-HID report parsers and output builders perform z
     }
     CHECK(allocs == 0U);
     CHECK(lastLen > 0U);
+}
+
+TEST_CASE("alloc law 7: GamepadInputProcessor and SlotRouter perform zero steady-state heap "
+          "allocations across input, motion, touchpad, and battery forwarding",
+          "[alloc][laws][input]") {
+    dish::test::ensureApp();
+    const dish::net::WinsockInit winsock;
+
+    std::atomic<std::uint64_t> received{0U};
+    dish::test::hotpath::HotPathRig rig(1, [&received](const dish::test::hotpath::WirePacket&) {
+        received.fetch_add(1U, std::memory_order_relaxed);
+    });
+    REQUIRE(rig.connectAll());
+
+    const QString slot = QStringLiteral("alloc-pad");
+    REQUIRE(rig.bind(slot, 0));
+    const auto index = rig.processor().add(slot.toStdString());
+    REQUIRE(index.has_value());
+    rig.router().republish({slot});
+
+    // Warm up one input packet so route + socket buffers are settled.
+    dish::input::GamepadInputProcessor::DeviceState warm{};
+    warm.wButtons = dish::input::GamepadInputProcessor::Buttons::kA;
+    rig.processor().publish(*index, warm);
+    REQUIRE(dish::test::hotpath::pumpUntil([&] { return received.load() >= 1U; }));
+
+    // Also verify GamepadInputProcessor motion rate-limiting path with deterministic clock.
+    std::int64_t fakeNs = 10'000'000LL;
+    std::uint64_t motionForwarded = 0U;
+    dish::input::GamepadInputProcessor motionProc;
+    motionProc.setNanoTime([&fakeNs] { return fakeNs; });
+    motionProc.setMotionSender([&motionForwarded](const std::string&, std::int16_t, std::int16_t,
+                                                  std::int16_t, std::int16_t, std::int16_t,
+                                                  std::int16_t,
+                                                  std::uint32_t) { ++motionForwarded; });
+    const auto motionIdx = motionProc.add("motion-pad");
+    REQUIRE(motionIdx.has_value());
+
+    std::uint64_t allocs = 0U;
+    {
+        const ZeroAllocScope guard;
+        for (int i = 0; i < 64; ++i) {
+            dish::input::GamepadInputProcessor::DeviceState st{};
+            st.wButtons = static_cast<std::uint16_t>(i & 0xFFFF);
+            st.lx = static_cast<std::int16_t>((i * 257) - 16000);
+            st.lt = static_cast<std::uint8_t>(i & 0xFF);
+            rig.processor().publish(*index, st);
+
+            dish::input::GamepadInputProcessor::TouchpadSample touch{};
+            touch.finger0Active = true;
+            touch.finger0Id = 1U;
+            touch.finger0X = static_cast<std::int16_t>(i * 100);
+            touch.finger0Y = static_cast<std::int16_t>(-i * 100);
+            touch.eventTimeMs = static_cast<std::uint32_t>(i + 1);
+            rig.processor().publishTouchpad(*index, touch);
+
+            dish::input::GamepadInputProcessor::BatterySample batt{
+                static_cast<std::uint8_t>(50 + (i % 50)), 1U};
+            rig.processor().publishBattery(*index, batt);
+
+            fakeNs += 5'000'000LL; // 5 ms > 4 ms (250 Hz cap)
+            dish::input::GamepadInputProcessor::MotionSample motion{};
+            motion.gyroX = static_cast<std::int16_t>(i * 10);
+            motion.accelZ = 8192;
+            static_cast<void>(rig.processor().publishMotionAt(
+                *index, motion, static_cast<std::uint64_t>(fakeNs / 1000LL)));
+            motionProc.publishMotion(*motionIdx, motion);
+        }
+        allocs = guard.count();
+    }
+    CHECK(allocs == 0U);
+    CHECK(motionForwarded == 64U);
+    REQUIRE(dish::test::hotpath::pumpUntil([&] { return received.load() >= 60U; }));
+}
+
+TEST_CASE("alloc law 8: SatelliteClient TX MpscQueue enqueue and ChaCha20-Poly1305 AEAD TX/RX "
+          "perform zero steady-state heap allocations",
+          "[alloc][laws][network]") {
+    REQUIRE(dish::screen::initMediaCrypto());
+    const dish::net::WinsockInit winsock;
+
+    const SOCKET rxFd = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    REQUIRE(rxFd != INVALID_SOCKET);
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    ::inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
+    REQUIRE(::bind(rxFd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0);
+    int addrLen = static_cast<int>(sizeof(addr));
+    REQUIRE(::getsockname(rxFd, reinterpret_cast<sockaddr*>(&addr), &addrLen) == 0);
+    const std::uint16_t port = ntohs(addr.sin_port);
+
+    dish::net::SatelliteClient client;
+    REQUIRE(client.openSocket("127.0.0.1", port));
+    const std::array<std::uint8_t, 4> token{0x11U, 0x22U, 0x33U, 0x44U};
+    std::array<std::uint8_t, dish::wire::kCryptoKeySize> key{};
+    key.fill(0xA5U);
+    client.setConnectionParams(token, key, dish::proto::kProtocolVersion);
+
+    // Warm up TX thread before measuring steady-state enqueue + AEAD seal/open.
+    client.sendReport(0, 0x0001U, 0, 0, 100, 0, 0, 0, 0);
+
+    const std::array<std::uint8_t, 40> micOpus{0xF8U, 0x10U, 0x20U, 0x30U};
+    std::array<std::uint8_t, 64> plain{};
+    plain.fill(0x42U);
+    std::array<std::uint8_t, 96> cipher{};
+    std::array<std::uint8_t, 96> opened{};
+    unsigned long long cipherLen = 0ULL;
+    unsigned long long openedLen = 0ULL;
+
+    std::uint64_t allocs = 0U;
+    std::uint64_t aeadOk = 0U;
+    {
+        const ZeroAllocScope guard;
+        for (std::uint32_t i = 1U; i <= 100U; ++i) {
+            client.sendReport(0, static_cast<std::uint16_t>(i), 0, 0, static_cast<std::int16_t>(i),
+                              0, 0, 0, 0);
+            client.sendMotion(0, static_cast<std::int16_t>(i), 0, 0, 0, 0, 8192, 4000U);
+            client.sendTouchpad(0, true, 1U, static_cast<std::int16_t>(i), 0, false, 0U, 0, 0,
+                                false, i);
+            static_cast<void>(client.sendMicAudio(0, static_cast<std::uint16_t>(i), micOpus.data(),
+                                                  micOpus.size()));
+
+            if (dish::wire::encryptPacket(key.data(), dish::wire::kDirClientToServer, i,
+                                          0x11223344U, plain.data(), plain.size(), cipher.data(),
+                                          &cipherLen) &&
+                dish::wire::decryptPacket(
+                    key.data(), dish::wire::kDirClientToServer, i, 0x11223344U, cipher.data(),
+                    static_cast<std::size_t>(cipherLen), opened.data(), &openedLen) &&
+                openedLen == plain.size()) {
+                ++aeadOk;
+            }
+        }
+        allocs = guard.count();
+    }
+    client.closeSocket();
+    ::closesocket(rxFd);
+
+    CHECK(allocs == 0U);
+    CHECK(aeadOk == 100U);
+}
+
+TEST_CASE("alloc law 9: SpeakerPlayoutEngine performs zero steady-state heap allocations on "
+          "deliver, Opus decode, jitter reorder, and 4-channel DualSense spread",
+          "[alloc][laws][audio]") {
+    ZeroAllocAudioGateway gateway;
+    dish::source::audio::SpeakerPlayoutEngine engine(
+        &gateway,
+        [] { return dish::audio::OpusStreamDecoder::create(dish::audio::Stream::Speaker); },
+        dish::source::audio::PlayoutDispatch::Inline);
+
+    const std::string connId = "conn-alloc-playout";
+    dish::source::audio::SpeakerVoiceTarget target;
+    target.connectionId = connId;
+    target.controllerIndex = 0;
+    target.slotId = "slot-ds5";
+    target.playbackDeviceName = "DualSense Wireless";
+    target.lane = dish::source::audio::PlayoutLane::Haptic;
+    target.deviceChannels = 4; // exercises voice.spread 2ch -> 4ch lane placement
+    engine.reconcile({target});
+
+    auto opusEnc = dish::audio::OpusStreamEncoder::create(dish::audio::Stream::Speaker);
+    REQUIRE(opusEnc != nullptr);
+    constexpr std::size_t kSamples = static_cast<std::size_t>(dish::proto::kAudioFrameSamples) * 2U;
+    std::array<std::int16_t, kSamples> pcm{};
+    for (std::size_t i = 0U; i < kSamples; ++i) {
+        pcm[i] = static_cast<std::int16_t>((i % 32U) * 300U);
+    }
+    std::array<std::uint8_t, 256> encoded{};
+    const std::size_t encLen = opusEnc->encode(pcm.data(), dish::proto::kAudioFrameSamples,
+                                               encoded.data(), encoded.size());
+    REQUIRE(encLen > 0U);
+
+    // Warm up start threshold.
+    for (std::uint16_t seq = 1U; seq <= 4U; ++seq) {
+        engine.deliver(connId, 0, dish::source::audio::PlayoutLane::Haptic, seq, encoded.data(),
+                       encLen);
+    }
+    const std::uint64_t callsBefore = gateway.queuedCalls;
+
+    std::uint64_t allocs = 0U;
+    {
+        const ZeroAllocScope guard;
+        // Deliver out-of-order pair (seq+1 then seq) and a missing-packet gap (seq 30 skipped).
+        for (std::uint16_t seq = 5U; seq <= 64U; ++seq) {
+            if (seq == 30U) { continue; }
+            if (seq == 10U) {
+                engine.deliver(connId, 0, dish::source::audio::PlayoutLane::Haptic, 11U,
+                               encoded.data(), encLen);
+                engine.deliver(connId, 0, dish::source::audio::PlayoutLane::Haptic, 10U,
+                               encoded.data(), encLen);
+                ++seq;
+                continue;
+            }
+            engine.deliver(connId, 0, dish::source::audio::PlayoutLane::Haptic, seq, encoded.data(),
+                           encLen);
+        }
+        allocs = guard.count();
+    }
+    CHECK(allocs == 0U);
+    CHECK(gateway.queuedCalls >= callsBefore + 55U);
 }

@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstring>
 #include <type_traits>
+#include <utility>
 
 namespace dish::thread {
 
@@ -33,11 +34,20 @@ class Seqlock {
     // True when everything `load` read belongs to one write. A false read is to be dropped or
     // retried by the caller; the seqlock never waits.
     template <typename Load> bool read(Load&& load) const {
+        std::uint32_t unusedGen = 0;
+        return readWithGeneration(std::forward<Load>(load), unusedGen);
+    }
+
+    // Same as read(), additionally writing the exact verified even generation
+    // observed across the read into `genOut`.
+    template <typename Load> bool readWithGeneration(Load&& load, std::uint32_t& genOut) const {
         const std::uint32_t before = gen_.load(std::memory_order_acquire);
         if ((before & 1U) != 0) { return false; }
         load();
         std::atomic_thread_fence(std::memory_order_acquire);
-        return gen_.load(std::memory_order_relaxed) == before;
+        if (gen_.load(std::memory_order_relaxed) != before) { return false; }
+        genOut = before;
+        return true;
     }
 
     // The generation of the last completed write (or of the open one, odd). A sender that copied

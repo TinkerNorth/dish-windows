@@ -22,7 +22,7 @@ namespace dish::net {
 namespace {
 
 // One process-wide ENet init, reference-counted so overlapping channels share it.
-std::mutex g_enetMtx;
+thread::TrackedMutex g_enetMtx{"moonlight.enet"};
 int g_enetRefs = 0;
 
 // The PERIODIC_PING cadence every Moonlight client keeps.
@@ -37,13 +37,13 @@ constexpr int kIdlePollMs = 50;
 } // namespace
 
 void moonlightEnetRef() {
-    const std::lock_guard<std::mutex> lock(g_enetMtx);
+    const std::lock_guard<thread::TrackedMutex> lock(g_enetMtx);
     if (g_enetRefs == 0) { enet_initialize(); }
     ++g_enetRefs;
 }
 
 void moonlightEnetUnref() {
-    const std::lock_guard<std::mutex> lock(g_enetMtx);
+    const std::lock_guard<thread::TrackedMutex> lock(g_enetMtx);
     if (g_enetRefs > 0) {
         --g_enetRefs;
         if (g_enetRefs == 0) { enet_deinitialize(); }
@@ -118,7 +118,7 @@ bool MoonlightControlChannel::connect(const std::string& hostIp, std::uint16_t p
     disconnect();
 
     {
-        const std::lock_guard<std::mutex> lock(lifecycleMtx_);
+        const std::lock_guard<thread::TrackedMutex> lock(lifecycleMtx_);
         key_ = rikey;
         terminated_ = false;
         cancelled_ = false;
@@ -154,7 +154,7 @@ bool MoonlightControlChannel::connect(const std::string& hostIp, std::uint16_t p
     const bool up =
         enet_host_service(host, &event, timeoutMs) > 0 && event.type == ENET_EVENT_TYPE_CONNECT;
     if (up) {
-        const std::lock_guard<std::mutex> lock(lifecycleMtx_);
+        const std::lock_guard<thread::TrackedMutex> lock(lifecycleMtx_);
         if (!cancelled_) {
             host_ = host;
             peer_ = peer;
@@ -177,7 +177,7 @@ bool MoonlightControlChannel::connect(const std::string& hostIp, std::uint16_t p
         enet_peer_reset(peer);
     }
     enet_host_destroy(host);
-    const std::lock_guard<std::mutex> lock(lifecycleMtx_);
+    const std::lock_guard<thread::TrackedMutex> lock(lifecycleMtx_);
     sealer_.reset();
     opener_.reset();
     return false;
@@ -186,27 +186,32 @@ bool MoonlightControlChannel::connect(const std::string& hostIp, std::uint16_t p
 void MoonlightControlChannel::disconnect() {
     std::thread toJoin;
     {
-        const std::lock_guard<std::mutex> lock(lifecycleMtx_);
+        const std::lock_guard<thread::TrackedMutex> lock(lifecycleMtx_);
         cancelled_ = true;
         if (running_.exchange(false, std::memory_order_acq_rel)) { signalWake(); }
         toJoin = std::move(rxThread_);
     }
     if (toJoin.joinable()) { toJoin.join(); }
 
-    const std::lock_guard<std::mutex> lock(lifecycleMtx_);
-    connected_.store(false, std::memory_order_release);
-    if (peer_ != nullptr) {
-        thread::blockingRegion("enet.teardown");
-        enet_peer_disconnect_now(peer_, 0);
-        peer_ = nullptr;
+    ENetPeer* peerToClose = nullptr;
+    ENetHost* hostToClose = nullptr;
+    {
+        const std::lock_guard<thread::TrackedMutex> lock(lifecycleMtx_);
+        connected_.store(false, std::memory_order_release);
+        peerToClose = std::exchange(peer_, nullptr);
+        hostToClose = std::exchange(host_, nullptr);
+        sealer_.reset();
+        opener_.reset();
     }
-    if (host_ != nullptr) {
+    // Tear down ENet outside lifecycleMtx_ so no TrackedMutex is held across blocking I/O.
+    if (peerToClose != nullptr) {
         thread::blockingRegion("enet.teardown");
-        enet_host_destroy(host_);
-        host_ = nullptr;
+        enet_peer_disconnect_now(peerToClose, 0);
     }
-    sealer_.reset();
-    opener_.reset();
+    if (hostToClose != nullptr) {
+        thread::blockingRegion("enet.teardown");
+        enet_host_destroy(hostToClose);
+    }
 }
 
 void MoonlightControlChannel::enqueueCommand(OutboundCommand& cmd) noexcept {

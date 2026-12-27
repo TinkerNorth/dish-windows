@@ -19,6 +19,9 @@ namespace dish::thread {
 class WorkerWake {
   public:
     void notify() noexcept {
+        // Defense-in-depth Dekker barrier so sleeping_.load cannot hoist ahead of a
+        // caller's preceding store on x86-64 TSO or ARM64.
+        std::atomic_thread_fence(std::memory_order_seq_cst);
         if (sleeping_.load(std::memory_order_seq_cst) &&
             sleeping_.exchange(false, std::memory_order_seq_cst)) {
             wake_.release();

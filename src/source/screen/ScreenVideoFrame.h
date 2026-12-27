@@ -165,6 +165,11 @@ class ScreenVideoSink {
         return true;
     }
 
+    // Wait-free pending check paired with ScreenVideoWakeGate's Dekker barrier.
+    bool hasPending() const noexcept {
+        return (sharedSlot_.load(std::memory_order_seq_cst) & kPendingBit) != 0U;
+    }
+
     // Clears the displayed picture (called on decoder exit or after the decoder
     // thread has been joined) and wakes the renderer to repaint solid
     // pictureGround.
@@ -212,7 +217,7 @@ class ScreenVideoSink {
         slot.frame = std::move(frame);
         slot.serial = nextSerial_.fetch_add(1U, std::memory_order_relaxed) + 1U;
         const std::uint8_t prev = sharedSlot_.exchange(
-            static_cast<std::uint8_t>(writeIdx_ | kPendingBit), std::memory_order_acq_rel);
+            static_cast<std::uint8_t>(writeIdx_ | kPendingBit), std::memory_order_seq_cst);
         writeIdx_ = static_cast<std::size_t>(prev & kIndexMask);
         // Drop any recycled handle/CPU frame immediately on the producer outside
         // any lock so pooled CpuVideoFrames return to use_count == 1 right away.
@@ -242,6 +247,53 @@ class ScreenVideoSink {
     std::atomic<std::uint32_t> width_{0U};
     std::atomic<std::uint32_t> height_{0U};
     std::atomic<bool> sharedD3D11Allowed_{true};
+};
+
+// Lock-free Dekker wake gate between MediaDecode (producer) and Qt's vsync
+// render loop (consumer). While idle, `armed_` is true so the first decoded
+// frame triggers a single cross-thread GUI wake. Once streaming, Qt's
+// frameSwapped loop polls `ScreenVideoSink::hasPending()` on every vsync and
+// keeps `armed_` false so MediaDecode performs zero QMetaObject::invokeMethod /
+// postEvent mutex acquisitions or QMetaCallEvent allocations in steady state.
+// After `kIdleFramesBeforeDisarm` consecutive vsyncs without a new frame (or
+// when hidden/detached), the consumer re-arms with a seq_cst Dekker check so
+// no concurrently published frame can be stranded.
+class ScreenVideoWakeGate {
+  public:
+    static constexpr int kIdleFramesBeforeDisarm = 8;
+
+    bool consumeWakeOnProduce() noexcept {
+        std::atomic_thread_fence(std::memory_order_seq_cst);
+        return armed_.exchange(false, std::memory_order_seq_cst);
+    }
+
+    template <typename HasPendingFn>
+    bool onVsyncTick(bool streamingVisible, HasPendingFn&& hasPending) noexcept {
+        if (!streamingVisible) {
+            idleTicks_ = 0;
+            armed_.store(true, std::memory_order_seq_cst);
+            return false;
+        }
+        if (hasPending()) {
+            idleTicks_ = 0;
+            return true;
+        }
+        if (++idleTicks_ < kIdleFramesBeforeDisarm) { return true; }
+        idleTicks_ = 0;
+        armed_.store(true, std::memory_order_seq_cst);
+        return hasPending() && armed_.exchange(false, std::memory_order_seq_cst);
+    }
+
+    void resetArmed(bool armed = true) noexcept {
+        idleTicks_ = 0;
+        armed_.store(armed, std::memory_order_seq_cst);
+    }
+
+    bool isArmed() const noexcept { return armed_.load(std::memory_order_seq_cst); }
+
+  private:
+    std::atomic<bool> armed_{true};
+    int idleTicks_ = 0;
 };
 
 } // namespace dish::source::screen

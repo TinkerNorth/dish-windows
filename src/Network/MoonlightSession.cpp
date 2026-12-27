@@ -730,7 +730,12 @@ void MoonlightSession::onPingTick() {
         const auto datagram = moonlight::encodeRtpPing(payload, rtpPingSeq_);
         socket->writeDatagram(reinterpret_cast<const char*>(datagram.data()),
                               static_cast<qint64>(datagram.size()), dest, port);
-        while (socket->hasPendingDatagrams()) { socket->receiveDatagram(0); }
+        constexpr int kMaxDrainPerTick = 64;
+        std::array<char, 64> discard{};
+        for (int drained = 0; drained < kMaxDrainPerTick && socket->hasPendingDatagrams();
+             ++drained) {
+            socket->readDatagram(discard.data(), static_cast<qint64>(discard.size()));
+        }
     };
     ping(videoPingSocket_, rtsp_.videoPort, rtsp_.videoPingPayload);
     ping(audioPingSocket_, rtsp_.audioPort, rtsp_.audioPingPayload);

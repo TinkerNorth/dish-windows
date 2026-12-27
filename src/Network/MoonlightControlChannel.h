@@ -20,6 +20,7 @@
 #include "core/moonlight/MoonlightControl.h"
 #include "core/moonlight/MoonlightCrypto.h"
 #include "core/thread/MpscRing.h"
+#include "core/thread/TrackedMutex.h"
 
 #include <array>
 #include <atomic>
@@ -139,7 +140,7 @@ class MoonlightControlChannel {
 
     // Cold-only lifecycle lock: taken ONLY by connect() and disconnect(). Never touched by
     // SdlInput, UsbReader, or MoonlightRx.
-    std::mutex lifecycleMtx_;
+    thread::TrackedMutex lifecycleMtx_{"moonlight.lifecycle"};
     ENetHost* host_ = nullptr;
     ENetPeer* peer_ = nullptr;
     std::unique_ptr<moonlight::crypto::ControlSealer> sealer_;

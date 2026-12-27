@@ -148,6 +148,8 @@ class SpeakerPlayoutEngine {
                         std::uint16_t seq, const std::uint8_t* opus, std::size_t opusLen);
     void workerLoop();
 
+    static constexpr std::size_t kMaxVoices = 32;
+    static constexpr std::size_t kMaxOpusFrameSamples = 2880;
     static constexpr std::size_t kMaxConnectionIdBytes = 96;
     struct PendingFrame {
         std::array<char, kMaxConnectionIdBytes> connectionId{};
@@ -170,8 +172,9 @@ class SpeakerPlayoutEngine {
     std::atomic<bool> stopping_{false};
     std::thread worker_;
 
-    // Owned EXCLUSIVELY by worker_ (or main thread in Inline mode): zero locks.
-    std::vector<std::unique_ptr<Voice>> voices_;
+    // Owned EXCLUSIVELY by worker_ (or main thread in Inline mode): fixed
+    // capacity so AddVoice/RemoveVoice and decodeAndQueue never allocate.
+    std::array<std::unique_ptr<Voice>, kMaxVoices> voices_{};
 
     // Main-thread-only tables: reconcile(), closeOnDevicesAbsent(), playingFor(),
     // playbackRefused(). Never read or written by worker_ or Receive.

@@ -17,6 +17,7 @@
 
 #include "source/screen/ScreenVideoFrame.h"
 
+#include <QMetaObject>
 #include <QQuickItem>
 #include <QRectF>
 #include <QSizeF>
@@ -25,6 +26,8 @@
 
 #include <atomic>
 #include <cstdint>
+
+class QQuickWindow;
 
 namespace dish::qml {
 
@@ -54,16 +57,26 @@ class ScreenVideoItem : public QQuickItem {
     // Pure aspect-fit letterboxing geometry helper (centered within `bounds`).
     static QRectF computeAspectFitRect(const QSizeF& bounds, int videoWidth, int videoHeight);
 
+    // Total cross-thread GUI wakes posted from MediaDecode (diagnostic/test).
+    std::uint64_t wakePostCount() const noexcept {
+        return wakePostCount_.load(std::memory_order_relaxed);
+    }
+
   signals:
     void frameMetadataChanged();
 
   protected:
     QSGNode* updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData* data) override;
     void releaseResources() override;
+    void itemChange(ItemChange change, const ItemChangeData& value) override;
 
   private:
     void requestFrameRepaint();
     void onScheduledUpdate();
+    void onFrameSwapped();
+    void reconnectWindowSignals(QQuickWindow* win);
+    void kickIfStreamingVisible();
+    bool isStreamingVisible() const noexcept;
     void updateMetadata(bool hasFrame, int width, int height, bool zeroCopy);
 
     source::screen::ScreenVideoSink* sink_ = nullptr;
@@ -81,9 +94,13 @@ class ScreenVideoItem : public QQuickItem {
     int lastNotifiedHeight_ = 0;
     bool lastNotifiedZeroCopy_ = false;
 
-    // Coalesces rapid MediaDecode frame notifications into at most one pending
-    // queued QQuickItem::update() on the GUI thread.
-    std::atomic<bool> updatePending_{false};
+    // Lock-free Dekker wake gate: MediaDecode posts at most ONE cross-thread
+    // wake to start the vsync loop; steady-state frames are pulled directly by
+    // QQuickWindow::frameSwapped with zero MediaDecode postEvent mutex/allocs.
+    source::screen::ScreenVideoWakeGate wakeGate_;
+    std::atomic<std::uint64_t> wakePostCount_{0U};
+    QMetaObject::Connection frameSwappedConn_;
+    QMetaObject::Connection windowVisibleConn_;
 };
 
 } // namespace dish::qml

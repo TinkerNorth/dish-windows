@@ -4,7 +4,6 @@
 #include "source/screen/ScreenVideoDecoder.h"
 
 #include "core/screen/DecoderLoad.h"
-#include "core/thread/GraceEpoch.h"
 #include "core/thread/TrackedMutex.h"
 #include "source/system/ThreadPriority.h"
 
@@ -19,6 +18,7 @@
 #include <memory>
 #include <new>
 #include <optional>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -748,10 +748,10 @@ struct AsyncEventState {
     std::atomic<bool> stopped{false};
     const std::shared_ptr<dish::thread::WorkerWake> wake;
 
-    void detach() noexcept { stopped.store(true, std::memory_order_release); }
+    void detach() noexcept { stopped.store(true, std::memory_order_seq_cst); }
 
     void notifyWake() const noexcept {
-        if (!stopped.load(std::memory_order_acquire) && wake != nullptr) { wake->notify(); }
+        if (!stopped.load(std::memory_order_seq_cst) && wake != nullptr) { wake->notify(); }
     }
 };
 
@@ -763,9 +763,9 @@ class AsyncEventCallback final : public IMFAsyncCallback {
           eventGenPtr_(eventGenOwner_.Get()) {}
 
     void stopGenerator() noexcept {
-        if (state_ != nullptr) { state_->stopped.store(true, std::memory_order_release); }
-        eventGenPtr_.store(nullptr, std::memory_order_release);
-        invokeEpoch_.waitQuiescent();
+        if (state_ != nullptr) { state_->stopped.store(true, std::memory_order_seq_cst); }
+        eventGenPtr_.store(nullptr, std::memory_order_seq_cst);
+        while (inFlight_.load(std::memory_order_seq_cst) != 0U) { std::this_thread::yield(); }
         eventGenOwner_.Reset();
     }
 
@@ -800,19 +800,29 @@ class AsyncEventCallback final : public IMFAsyncCallback {
 
     HRESULT STDMETHODCALLTYPE Invoke(IMFAsyncResult* pAsyncResult) override {
         try {
-            if (pAsyncResult == nullptr || !state_ ||
-                state_->stopped.load(std::memory_order_acquire)) {
-                return S_OK;
-            }
-            const dish::thread::GraceGuard<dish::thread::GraceEpoch<1>> guard(invokeEpoch_, 0U);
-            IMFMediaEventGenerator* gen = eventGenPtr_.load(std::memory_order_acquire);
-            if (gen == nullptr || state_->stopped.load(std::memory_order_acquire)) { return S_OK; }
+            if (pAsyncResult == nullptr || !state_) { return S_OK; }
+            // Multi-threaded MF queue can overlap callbacks across threads; track active
+            // invocations with a seq_cst atomic counter paired against eventGenPtr_ == nullptr
+            // in stopGenerator() so eventGenOwner_.Reset() never races a live callback.
+            struct InFlightGuard {
+                std::atomic<std::uint32_t>& counter;
+                explicit InFlightGuard(std::atomic<std::uint32_t>& c) noexcept : counter(c) {
+                    counter.fetch_add(1U, std::memory_order_seq_cst);
+                }
+                ~InFlightGuard() { counter.fetch_sub(1U, std::memory_order_seq_cst); }
+                InFlightGuard(const InFlightGuard&) = delete;
+                InFlightGuard& operator=(const InFlightGuard&) = delete;
+            };
+            const InFlightGuard guard(inFlight_);
+
+            IMFMediaEventGenerator* gen = eventGenPtr_.load(std::memory_order_seq_cst);
+            if (gen == nullptr || state_->stopped.load(std::memory_order_seq_cst)) { return S_OK; }
 
             Microsoft::WRL::ComPtr<IMFMediaEvent> event;
             const HRESULT endHr = gen->EndGetEvent(pAsyncResult, &event);
             if (FAILED(endHr) || event == nullptr) {
-                if (endHr != MF_E_SHUTDOWN && !state_->stopped.load(std::memory_order_acquire)) {
-                    state_->failed.store(true, std::memory_order_release);
+                if (endHr != MF_E_SHUTDOWN && !state_->stopped.load(std::memory_order_seq_cst)) {
+                    state_->failed.store(true, std::memory_order_seq_cst);
                     state_->notifyWake();
                 }
                 return S_OK;
@@ -823,28 +833,28 @@ class AsyncEventCallback final : public IMFAsyncCallback {
             const HRESULT typeHr = event->GetType(&evType);
             const HRESULT statusHr = event->GetStatus(&evStatus);
             if (FAILED(typeHr) || FAILED(statusHr) || FAILED(evStatus) || evType == MEError) {
-                if (!state_->stopped.load(std::memory_order_acquire)) {
-                    state_->failed.store(true, std::memory_order_release);
+                if (!state_->stopped.load(std::memory_order_seq_cst)) {
+                    state_->failed.store(true, std::memory_order_seq_cst);
                     state_->notifyWake();
                 }
                 return S_OK;
             }
 
             if (evType == METransformNeedInput) {
-                state_->needInput.fetch_add(1U, std::memory_order_acq_rel);
+                state_->needInput.fetch_add(1U, std::memory_order_seq_cst);
                 state_->notifyWake();
             } else if (evType == METransformHaveOutput) {
-                state_->haveOutput.fetch_add(1U, std::memory_order_acq_rel);
+                state_->haveOutput.fetch_add(1U, std::memory_order_seq_cst);
                 state_->notifyWake();
             } else if (evType == METransformDrainComplete) {
                 state_->notifyWake();
             }
 
-            if (!state_->stopped.load(std::memory_order_acquire)) {
+            if (!state_->stopped.load(std::memory_order_seq_cst)) {
                 const HRESULT nextHr = gen->BeginGetEvent(this, nullptr);
                 if (FAILED(nextHr) && nextHr != MF_E_SHUTDOWN &&
-                    !state_->stopped.load(std::memory_order_acquire)) {
-                    state_->failed.store(true, std::memory_order_release);
+                    !state_->stopped.load(std::memory_order_seq_cst)) {
+                    state_->failed.store(true, std::memory_order_seq_cst);
                     state_->notifyWake();
                 }
             }
@@ -857,7 +867,7 @@ class AsyncEventCallback final : public IMFAsyncCallback {
 
     std::atomic<ULONG> refCount_{1UL};
     std::shared_ptr<AsyncEventState> state_;
-    dish::thread::GraceEpoch<1> invokeEpoch_;
+    std::atomic<std::uint32_t> inFlight_{0U};
     Microsoft::WRL::ComPtr<IMFMediaEventGenerator> eventGenOwner_;
     std::atomic<IMFMediaEventGenerator*> eventGenPtr_{nullptr};
 };
@@ -1060,7 +1070,7 @@ struct ScreenVideoDecoder::CodecSession {
 
     bool hasAsyncError() const noexcept {
 #ifdef _WIN32
-        return asyncState != nullptr && asyncState->failed.load(std::memory_order_acquire);
+        return asyncState != nullptr && asyncState->failed.load(std::memory_order_seq_cst);
 #else
         return false;
 #endif
@@ -1068,7 +1078,7 @@ struct ScreenVideoDecoder::CodecSession {
 
     bool hasAsyncOutput() const noexcept {
 #ifdef _WIN32
-        return asyncState != nullptr && asyncState->haveOutput.load(std::memory_order_acquire) > 0U;
+        return asyncState != nullptr && asyncState->haveOutput.load(std::memory_order_seq_cst) > 0U;
 #else
         return false;
 #endif
@@ -1076,7 +1086,7 @@ struct ScreenVideoDecoder::CodecSession {
 
     bool hasAsyncNeedInput() const noexcept {
 #ifdef _WIN32
-        return asyncState != nullptr && asyncState->needInput.load(std::memory_order_acquire) > 0U;
+        return asyncState != nullptr && asyncState->needInput.load(std::memory_order_seq_cst) > 0U;
 #else
         return false;
 #endif
@@ -1085,10 +1095,10 @@ struct ScreenVideoDecoder::CodecSession {
     bool consumeAsyncNeedInput() noexcept {
 #ifdef _WIN32
         if (asyncState == nullptr) { return false; }
-        std::uint32_t cur = asyncState->needInput.load(std::memory_order_acquire);
+        std::uint32_t cur = asyncState->needInput.load(std::memory_order_seq_cst);
         while (cur > 0U) {
-            if (asyncState->needInput.compare_exchange_weak(cur, cur - 1U,
-                                                            std::memory_order_acq_rel)) {
+            if (asyncState->needInput.compare_exchange_weak(
+                    cur, cur - 1U, std::memory_order_seq_cst, std::memory_order_seq_cst)) {
                 return true;
             }
         }
@@ -1099,10 +1109,10 @@ struct ScreenVideoDecoder::CodecSession {
     bool consumeAsyncHaveOutput() noexcept {
 #ifdef _WIN32
         if (asyncState == nullptr) { return false; }
-        std::uint32_t cur = asyncState->haveOutput.load(std::memory_order_acquire);
+        std::uint32_t cur = asyncState->haveOutput.load(std::memory_order_seq_cst);
         while (cur > 0U) {
-            if (asyncState->haveOutput.compare_exchange_weak(cur, cur - 1U,
-                                                             std::memory_order_acq_rel)) {
+            if (asyncState->haveOutput.compare_exchange_weak(
+                    cur, cur - 1U, std::memory_order_seq_cst, std::memory_order_seq_cst)) {
                 return true;
             }
         }

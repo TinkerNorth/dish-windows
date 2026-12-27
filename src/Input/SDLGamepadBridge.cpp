@@ -15,6 +15,7 @@
 
 #include <SDL2/SDL.h>
 
+#include <QCoreApplication>
 #include <QLoggingCategory>
 #include <QMetaObject>
 
@@ -98,25 +99,72 @@ usbparse::HidParser SDLGamepadBridge::resolvedFamily(int vendorId, int productId
 }
 
 SDLGamepadBridge::SDLGamepadBridge(GamepadInputProcessor* processor, QObject* parent)
-    : QObject(parent), processor_(processor) {}
+    : QObject(parent), processor_(processor) {
+    batteryPollTimer_.setInterval(1000);
+    QObject::connect(&batteryPollTimer_, &QTimer::timeout, this,
+                     &SDLGamepadBridge::onBatteryPollTick);
+}
 
 SDLGamepadBridge::~SDLGamepadBridge() { stop(); }
 
 void SDLGamepadBridge::start(pump::PumpPolicy policy) {
     if (running_.exchange(true)) { return; }
     policy_ = policy;
+    if (QCoreApplication::instance() != nullptr) {
+        QMetaObject::invokeMethod(&batteryPollTimer_, "start", Qt::AutoConnection);
+    }
     thread_ = std::thread([this] { runLoop(); });
 }
 
 void SDLGamepadBridge::stop() {
     if (!running_.exchange(false, std::memory_order_seq_cst)) { return; }
+    if (QCoreApplication::instance() != nullptr) {
+        QMetaObject::invokeMethod(&batteryPollTimer_, "stop", Qt::AutoConnection);
+    }
     idleWake_.notify();
     if (thread_.joinable()) { thread_.join(); }
+}
+
+bool SDLGamepadBridge::overlayBatteriesLocked() const {
+    bool moved = false;
+    for (Device& d : devices_) {
+        if (!d.id.startsWith(QLatin1String("sdl:"))) { continue; }
+        bool ok = false;
+        const int parsedIid = QStringView(d.id).mid(4).toInt(&ok);
+        if (!ok) { continue; }
+        for (const BatterySlot& slot : batterySlots_) {
+            if (slot.iid.load(std::memory_order_acquire) != parsedIid) { continue; }
+            const std::uint16_t packed = slot.reading.load(std::memory_order_acquire);
+            const auto level = static_cast<std::uint8_t>(packed & 0xFFU);
+            const auto status = static_cast<std::uint8_t>((packed >> 8U) & 0xFFU);
+            if (d.batteryLevel != level || d.batteryStatus != status) {
+                d.batteryLevel = level;
+                d.batteryStatus = status;
+                moved = true;
+            }
+            break;
+        }
+    }
+    return moved;
+}
+
+void SDLGamepadBridge::onBatteryPollTick() {
+    const std::uint64_t gen = batteryGeneration_.load(std::memory_order_acquire);
+    if (gen == seenBatteryGeneration_) { return; }
+    seenBatteryGeneration_ = gen;
+    bool moved = false;
+    {
+        std::lock_guard<thread::TrackedMutex> lock(devicesMtx_);
+        if (auto next = devicesBox_.take()) { devices_ = std::move(*next); }
+        moved = overlayBatteriesLocked();
+    }
+    if (moved) { emit devicesChanged(); }
 }
 
 QList<SDLGamepadBridge::Device> SDLGamepadBridge::devices() const {
     std::lock_guard<thread::TrackedMutex> lock(devicesMtx_);
     if (auto next = devicesBox_.take()) { devices_ = std::move(*next); }
+    static_cast<void>(overlayBatteriesLocked());
     return devices_;
 }
 
@@ -185,13 +233,16 @@ SDLGamepadBridge::Pad* SDLGamepadBridge::padFor(int iid) {
 }
 
 SDLGamepadBridge::Pad* SDLGamepadBridge::claimPad(int iid, PadKind kind) {
-    for (Pad& pad : pads_) {
+    for (std::size_t idx = 0; idx < pads_.size(); ++idx) {
+        Pad& pad = pads_[idx];
         if (pad.kind != PadKind::Free) { continue; }
         pad = Pad{};
         pad.iid = iid;
         pad.kind = kind;
         pad.id = "sdl:" + std::to_string(iid);
         pad.device.id = QString::fromStdString(pad.id);
+        batterySlots_[idx].reading.store(0x00FFU, std::memory_order_relaxed);
+        batterySlots_[idx].iid.store(iid, std::memory_order_release);
         ++openPads_;
         return &pad;
     }
@@ -199,6 +250,11 @@ SDLGamepadBridge::Pad* SDLGamepadBridge::claimPad(int iid, PadKind kind) {
 }
 
 void SDLGamepadBridge::releasePad(Pad& pad) {
+    const auto idx = static_cast<std::size_t>(&pad - pads_.data());
+    if (idx < batterySlots_.size()) {
+        batterySlots_[idx].iid.store(-1, std::memory_order_release);
+        batterySlots_[idx].reading.store(0x00FFU, std::memory_order_relaxed);
+    }
     if (!pad.id.empty()) { processor_->remove(pad.id); }
     pad = Pad{};
     --openPads_;
@@ -718,7 +774,8 @@ void SDLGamepadBridge::handleTouchpadEvent(const SDL_ControllerTouchpadEvent& ev
 void SDLGamepadBridge::pollBatteries(TimePoint now) {
     bool anyChange = false;
     std::optional<reducer::BatterySample> host;
-    for (Pad& pad : pads_) {
+    for (std::size_t idx = 0; idx < pads_.size(); ++idx) {
+        Pad& pad = pads_[idx];
         if (pad.kind == PadKind::Free || pad.js == nullptr) { continue; }
         const bool first = pad.lastBatteryPoll == TimePoint{};
         if (!first && (now - pad.lastBatteryPoll) < kBatteryPollInterval) { continue; }
@@ -736,10 +793,14 @@ void SDLGamepadBridge::pollBatteries(TimePoint now) {
         }
         pad.device.batteryLevel = shown.level;
         pad.device.batteryStatus = shown.status;
+        const auto packed = static_cast<std::uint16_t>(
+            (static_cast<std::uint16_t>(shown.status) << 8U) | shown.level);
+        batterySlots_[idx].reading.store(packed, std::memory_order_release);
         anyChange = true;
     }
-    // One list per sweep, not per device, so the UI rebuilds once.
-    if (anyChange) { publishDevices(); }
+    // Publish lock-free without allocating or touching Qt's event queue on SdlInput;
+    // the GUI timer picks up the new generation and emits devicesChanged().
+    if (anyChange) { batteryGeneration_.fetch_add(1ULL, std::memory_order_release); }
 }
 
 void SDLGamepadBridge::postTriggerRumble(GamepadInputProcessor::DeviceIndex device,

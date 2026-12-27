@@ -33,6 +33,7 @@
 #include "source/usb/HidReportWriter.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <opus.h>
 
 #include <QString>
 #include <QStringList>
@@ -45,7 +46,9 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <map>
 #include <set>
@@ -932,24 +935,95 @@ TEST_CASE("lock law 12: SoundDecoder, PlaybackBuffer, and AudioRenderFeeder take
     dish::screen::SoundDecoder decoder(buffer);
     REQUIRE(decoder.isReady());
 
+    // Pre-encode real 5 ms 48 kHz stereo Opus tone packets BEFORE the lock
+    // measurement window so SoundDecoder::take() executes full opus_decode,
+    // RED recovery, PLC concealment, PlaybackBuffer::add, and AudioRenderFeeder::fill.
+    int opusErr = OPUS_OK;
+    OpusEncoder* enc = opus_encoder_create(static_cast<opus_int32>(dish::screen::kSoundRateHz),
+                                           static_cast<int>(dish::screen::kSoundChannels),
+                                           OPUS_APPLICATION_RESTRICTED_LOWDELAY, &opusErr);
+    REQUIRE(opusErr == OPUS_OK);
+    REQUIRE(enc != nullptr);
+
+    constexpr std::size_t kTotalEncoded = 48U;
+    std::vector<std::vector<std::uint8_t>> encoded;
+    encoded.reserve(kTotalEncoded);
+    constexpr std::size_t kPacketSamples =
+        static_cast<std::size_t>(dish::screen::kSoundPacketFrames) * dish::screen::kSoundChannels;
+    constexpr double kTwoPi = 6.283185307179586;
+    for (std::size_t step = 0U; step < kTotalEncoded; ++step) {
+        std::array<std::int16_t, kPacketSamples> pcm{};
+        for (std::size_t i = 0U; i < dish::screen::kSoundPacketFrames; ++i) {
+            const double t = static_cast<double>((step * dish::screen::kSoundPacketFrames) + i) /
+                             static_cast<double>(dish::screen::kSoundRateHz);
+            const auto sample = static_cast<std::int16_t>(12000.0 * std::sin(kTwoPi * 440.0 * t));
+            pcm[i * 2U] = sample;
+            pcm[(i * 2U) + 1U] = sample;
+        }
+        std::vector<std::uint8_t> pktBytes(256U, 0U);
+        const int n =
+            opus_encode(enc, pcm.data(), static_cast<int>(dish::screen::kSoundPacketFrames),
+                        pktBytes.data(), static_cast<opus_int32>(pktBytes.size()));
+        REQUIRE(n > 0);
+        pktBytes.resize(static_cast<std::size_t>(n));
+        encoded.push_back(std::move(pktBytes));
+    }
+    opus_encoder_destroy(enc);
+
+    std::vector<dish::screen::SoundPacket> stream;
+    stream.reserve(kTotalEncoded);
+    auto appendPacket = [&](std::uint32_t seq, std::size_t idx,
+                            const std::vector<std::uint8_t>* red) {
+        dish::screen::SoundPacket pkt{};
+        pkt.seq = seq;
+        pkt.sendTimeUs = seq * dish::screen::kSoundPacketUs;
+        const auto& pri = encoded[idx];
+        pkt.primaryBytes = static_cast<std::uint16_t>(pri.size());
+        std::memcpy(pkt.bytes.data(), pri.data(), pri.size());
+        if (red != nullptr) {
+            pkt.previousBytes = static_cast<std::uint16_t>(red->size());
+            std::memcpy(pkt.bytes.data() + pri.size(), red->data(), red->size());
+        }
+        stream.push_back(pkt);
+    };
+    // Build realistic sequence: normal frames 1..10, drop 11 (recovered via RED on 12),
+    // normal 13..20, drop 21..22 without RED (triggers PLC on 23), normal 24..44.
+    for (std::uint32_t seq = 1U; seq <= 44U; ++seq) {
+        if (seq == 11U || seq == 21U || seq == 22U) { continue; }
+        const std::vector<std::uint8_t>* red = (seq == 12U) ? &encoded[10U] : nullptr;
+        appendPacket(seq, static_cast<std::size_t>(seq - 1U), red);
+    }
+
     dish::screen::AudioRenderFeeder feeder;
     feeder.configure(
         dish::screen::MixFormatInfo{dish::screen::MixSampleFormat::Float32, 48000U, 2U});
 
+    bool producedNonZeroAudio = false;
     lockstats::reset();
-    std::thread audioThread([&decoder, &buffer, &feeder] {
+    std::thread audioThread([&decoder, &buffer, &feeder, &stream, &producedNonZeroAudio] {
         const dt::ScopedThreadRole role(dt::ThreadRole::MediaAudio);
         std::array<std::uint8_t, 480U * 2U * sizeof(float)> renderOut{};
-        for (std::uint32_t seq = 1U; seq <= 40U; ++seq) {
-            dish::screen::SoundPacket pkt{};
-            pkt.seq = seq;
-            pkt.sendTimeUs = seq * 5'000U;
-            pkt.primaryBytes = 0U; // exercises PLC decode path cleanly without encoder dependency
+        for (const auto& pkt : stream) {
             decoder.take(pkt);
-            feeder.fill(buffer, renderOut.data(), 240U);
+            feeder.fill(buffer, renderOut.data(), dish::screen::kSoundPacketFrames);
+            if (!producedNonZeroAudio) {
+                for (std::size_t off = 0U; off + sizeof(float) <= renderOut.size();
+                     off += sizeof(float)) {
+                    float v = 0.0F;
+                    std::memcpy(&v, renderOut.data() + off, sizeof(float));
+                    if (std::fabs(v) > 0.001F) {
+                        producedNonZeroAudio = true;
+                        break;
+                    }
+                }
+            }
         }
     });
     audioThread.join();
+
+    CHECK(producedNonZeroAudio);
+    CHECK(decoder.redundantRecovered() == 1ULL);
+    CHECK(decoder.concealedPackets() == 2ULL);
 
     const lockstats::Snapshot snap = lockstats::snapshot();
     REQUIRE(snap.overflows == 0U);
