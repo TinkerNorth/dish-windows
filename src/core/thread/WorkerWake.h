@@ -30,8 +30,9 @@ class WorkerWake {
 
     template <typename HasWork> void sleepUnless(HasWork&& hasWork) {
         sleeping_.store(true, std::memory_order_seq_cst);
-        if (!hasWork()) { wake_.acquire(); }
-        sleeping_.store(false, std::memory_order_seq_cst);
+        const bool waited = !hasWork();
+        if (waited) { wake_.acquire(); }
+        if (!sleeping_.exchange(false, std::memory_order_seq_cst) && !waited) { wake_.acquire(); }
     }
 
     // sleepUnless, but no later than `deadline`. A producer that saw this sleep owes it exactly

@@ -30,6 +30,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <semaphore>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -126,15 +127,15 @@ class SpeakerPlayoutEngine {
 
     enum class ControlKind : std::uint8_t { AddVoice, RemoveVoice };
 
-    // Passed from main thread to worker_ over controlQueue_; the caller stays
-    // alive until `done` flips to true so no heap allocation is needed for sync.
+    // Passed from main thread to worker_ over controlQueue_; the caller blocks on
+    // `ack` until worker_ finishes touching `op`, avoiding both heap allocation and
+    // stack use-after-free.
     struct ControlOp {
         ControlKind kind = ControlKind::AddVoice;
         Voice* addVoice = nullptr; // owned across handoff on AddVoice
         int removeHandle = kNoAudioDevice;
         std::unique_ptr<Voice> removedVoice; // returned to main thread for destruction
-        std::atomic<bool> done{false};
-        thread::WorkerWake ackWake;
+        std::binary_semaphore ack{0};
     };
 
     // Every voice, at teardown (after worker_ has joined).

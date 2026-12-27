@@ -83,7 +83,7 @@ void SpeakerPlayoutEngine::dispatchControl(ControlOp& op) {
         std::this_thread::yield();
     }
     wake_.notify();
-    op.ackWake.sleepUnless([&op] { return op.done.load(std::memory_order_seq_cst); });
+    op.ack.acquire();
 }
 
 void SpeakerPlayoutEngine::applyControl(ControlOp& op) {
@@ -111,8 +111,9 @@ void SpeakerPlayoutEngine::applyControl(ControlOp& op) {
             }
         }
     }
-    op.done.store(true, std::memory_order_seq_cst);
-    op.ackWake.notify();
+    // Final touch of `op` on worker_: caller unblocks and destroys `op` on the stack
+    // immediately after observing this release.
+    op.ack.release();
 }
 
 void SpeakerPlayoutEngine::drainControlOnWorker() {
