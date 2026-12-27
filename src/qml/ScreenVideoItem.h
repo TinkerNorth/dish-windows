@@ -15,8 +15,11 @@
 
 #pragma once
 
+#include "core/screen/HdrColorMath.h"
 #include "source/screen/ScreenVideoFrame.h"
 
+#include <QAbstractNativeEventFilter>
+#include <QMetaObject>
 #include <QQuickItem>
 #include <QRectF>
 #include <QSizeF>
@@ -25,6 +28,9 @@
 
 #include <atomic>
 #include <cstdint>
+#include <memory>
+
+class QQuickWindow;
 
 namespace dish::qml {
 
@@ -52,6 +58,17 @@ class ScreenVideoItem : public QQuickItem {
     int videoHeight() const noexcept { return videoHeight_; }
     bool zeroCopyActive() const noexcept { return zeroCopyActive_; }
     bool hdr10Active() const noexcept { return hdr10Active_; }
+    bool displayHdrActive() const noexcept { return displayHdrState_.isActive(); }
+
+    // Total cross-thread GUI wakes posted from MediaDecode (diagnostic/test).
+    std::uint64_t wakePostCount() const noexcept {
+        return wakePostCount_.load(std::memory_order_relaxed);
+    }
+
+    // Re-probes Windows display HDR10 status strictly on the GUI thread
+    // (invoked on window/screen change or WM_DISPLAYCHANGE) and publishes
+    // lock-free to the scene-graph render node.
+    void refreshDisplayHdr();
 
     // Pure aspect-fit letterboxing geometry helper (centered within `bounds`).
     static QRectF computeAspectFitRect(const QSizeF& bounds, int videoWidth, int videoHeight);
@@ -62,9 +79,15 @@ class ScreenVideoItem : public QQuickItem {
   protected:
     QSGNode* updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData* data) override;
     void releaseResources() override;
+    void itemChange(ItemChange change, const ItemChangeData& value) override;
 
   private:
     void requestFrameRepaint();
+    void onScheduledUpdate();
+    void onFrameSwapped();
+    void reconnectWindowSignals(QQuickWindow* win);
+    void kickIfStreamingVisible();
+    bool isStreamingVisible() const noexcept;
     void updateMetadata(bool hasFrame, int width, int height, bool zeroCopy, bool hdr10);
 
     source::screen::ScreenVideoSink* sink_ = nullptr;
@@ -75,7 +98,20 @@ class ScreenVideoItem : public QQuickItem {
     bool hdr10Active_ = false;
     bool sinkChanged_ = false;
     std::uint64_t lastSerial_ = 0U;
-    std::atomic<bool> repaintPending_{false};
+
+    // Lock-free Dekker wake gate: MediaDecode posts at most ONE cross-thread
+    // wake to start the vsync loop; steady-state frames are pulled directly by
+    // QQuickWindow::frameSwapped with zero MediaDecode postEvent mutex/allocs.
+    source::screen::ScreenVideoWakeGate wakeGate_;
+    std::atomic<std::uint64_t> wakePostCount_{0U};
+    QMetaObject::Connection frameSwappedConn_;
+    QMetaObject::Connection windowVisibleConn_;
+    QMetaObject::Connection windowScreenConn_;
+
+    // GUI-thread-probed DXGI output HDR10 status published lock-free to the
+    // scene-graph render node so the render thread never calls winId() or DXGI.
+    dish::screen::DisplayHdrState displayHdrState_;
+    std::unique_ptr<QAbstractNativeEventFilter> displayChangeFilter_;
 };
 
 } // namespace dish::qml

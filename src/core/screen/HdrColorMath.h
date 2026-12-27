@@ -7,6 +7,7 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 
@@ -37,6 +38,21 @@ struct RgbColor {
     float r = 0.0F;
     float g = 0.0F;
     float b = 0.0F;
+};
+
+// Lock-free atomic bridge carrying GUI-thread DXGI display HDR10 status
+// (probed on screen change or WM_DISPLAYCHANGE) to Qt's scene-graph render
+// thread without invoking winId() or DXGI enumeration off the GUI thread.
+class DisplayHdrState {
+  public:
+    bool update(bool active) noexcept {
+        return active_.exchange(active, std::memory_order_acq_rel) != active;
+    }
+
+    bool isActive() const noexcept { return active_.load(std::memory_order_acquire); }
+
+  private:
+    std::atomic<bool> active_{false};
 };
 
 // Advertise viewer.video[].hdr10 only when D3D11/DXVA hardware decode supports

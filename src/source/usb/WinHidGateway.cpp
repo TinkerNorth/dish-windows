@@ -722,7 +722,9 @@ ReadOutcome readOneReport(HANDLE handle, OVERLAPPED& ov, std::array<std::uint8_t
     if (ReadFile(handle, buf.data(), static_cast<DWORD>(buf.size()), &read, &ov) == 0) {
         if (GetLastError() != ERROR_IO_PENDING) { return ReadOutcome::Stop; }
         if (WaitForSingleObject(ov.hEvent, kReadWaitMs) == WAIT_TIMEOUT) {
-            CancelIo(handle);
+            CancelIoEx(handle, &ov);
+            DWORD ignored = 0;
+            GetOverlappedResult(handle, &ov, &ignored, TRUE);
             return ReadOutcome::Idle;
         }
         if (GetOverlappedResult(handle, &ov, &read, FALSE) == 0) { return ReadOutcome::Stop; }

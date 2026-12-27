@@ -118,8 +118,8 @@ class SoundDecodeLoop {
 
     bool start(bool initialOn) {
         if (!decoder_.isReady()) { return false; }
-        on_.store(initialOn, std::memory_order_release);
-        stopping_.store(false, std::memory_order_release);
+        on_.store(initialOn, std::memory_order_seq_cst);
+        stopping_.store(false, std::memory_order_seq_cst);
         if (!output_.start()) { return false; }
         output_.setPlaying(initialOn);
         thread_ = std::thread([this] { run(); });
@@ -134,8 +134,8 @@ class SoundDecodeLoop {
     }
 
     void setOn(bool on) noexcept {
-        const bool prev = on_.exchange(on, std::memory_order_acq_rel);
-        if (prev && !on) { offGen_.fetch_add(1ULL, std::memory_order_release); }
+        const bool prev = on_.exchange(on, std::memory_order_seq_cst);
+        if (prev && !on) { offGen_.fetch_add(1ULL, std::memory_order_seq_cst); }
         output_.setPlaying(on);
         wake_.notify();
     }
@@ -148,13 +148,13 @@ class SoundDecodeLoop {
         const ScopedThreadPriority priority(thread::ThreadRole::MediaAudio);
         std::uint64_t seenOffGen = 0ULL;
         while (!stopping_.load(std::memory_order_seq_cst)) {
-            const std::uint64_t offGen = offGen_.load(std::memory_order_acquire);
+            const std::uint64_t offGen = offGen_.load(std::memory_order_seq_cst);
             if (offGen != seenOffGen) {
                 seenOffGen = offGen;
                 decoder_.forget();
                 playbackBuffer_.requestFlush();
             }
-            const bool isOn = on_.load(std::memory_order_acquire);
+            const bool isOn = on_.load(std::memory_order_seq_cst);
 
             dish::screen::SoundPacket pkt;
             while (packets_.packets.tryPop(pkt)) {
@@ -163,7 +163,7 @@ class SoundDecodeLoop {
             wake_.sleepUnlessFor(
                 [this, seenOffGen] {
                     return stopping_.load(std::memory_order_seq_cst) ||
-                           offGen_.load(std::memory_order_acquire) != seenOffGen ||
+                           offGen_.load(std::memory_order_seq_cst) != seenOffGen ||
                            !packets_.packets.empty();
                 },
                 kSoundIdleSleepMs);

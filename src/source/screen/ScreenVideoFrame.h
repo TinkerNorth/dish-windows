@@ -9,6 +9,7 @@
 #pragma once
 
 #include "core/thread/GraceEpoch.h"
+#include "core/thread/TrackedMutex.h"
 
 #include <array>
 #include <atomic>
@@ -119,9 +120,14 @@ class ScreenVideoSink {
     ScreenVideoSink(const ScreenVideoSink&) = delete;
     ScreenVideoSink& operator=(const ScreenVideoSink&) = delete;
 
+    // Cold path (GUI thread on ScreenVideoItem attach/detach).
     void setFrameReadyCallback(FrameReadyCallback callback) {
         const CallbackNode* const next = callback ? new CallbackNode{std::move(callback)} : nullptr;
-        const CallbackNode* const prev = callback_.exchange(next, std::memory_order_acq_rel);
+        const CallbackNode* prev = nullptr;
+        {
+            const std::lock_guard<dish::thread::TrackedMutex> lock(callbackWriteMtx_);
+            prev = callback_.exchange(next, std::memory_order_acq_rel);
+        }
         if (prev != nullptr) {
             callbackEpoch_.waitQuiescent();
             delete prev;
@@ -129,7 +135,9 @@ class ScreenVideoSink {
     }
 
     // Publishes the newest decoded frame. Returns true if an earlier unshown
-    // frame was replaced. Lock-free and zero-allocation.
+    // frame was replaced. Lock-free and zero-allocation; clears the recycled
+    // slot immediately outside any lock so pooled CpuVideoFrames return to
+    // use_count == 1 right away.
     bool publish(PresentedVideoFrame frame) noexcept {
         const std::uint64_t stampUs = frame.presentedUs;
         const bool hasPic = frame.kind != PresentedVideoFrame::Kind::Empty;
@@ -144,15 +152,7 @@ class ScreenVideoSink {
             h = frame.cpu->height;
         }
 
-        Slot& target = slots_[writeIdx_];
-        target.frame = std::move(frame);
-        target.serial = ++writeSerial_;
-
-        const std::uint32_t packed = (static_cast<std::uint32_t>(writeIdx_) << 1U) | 1U;
-        const std::uint32_t prev = mailbox_.exchange(packed, std::memory_order_acq_rel);
-        writeIdx_ = static_cast<std::size_t>((prev >> 1U) & 3U);
-        const bool replaced = (prev & 1U) != 0U;
-
+        const bool replaced = publishSlot(std::move(frame));
         if (hasPic) {
             hasFrame_.store(true, std::memory_order_release);
             lastFrameUs_.store(stampUs, std::memory_order_release);
@@ -167,27 +167,26 @@ class ScreenVideoSink {
     // Takes the newest unpublished frame if one is waiting. Returns true when a
     // new frame was written into `out`. Lock-free and zero-allocation.
     bool takePending(PresentedVideoFrame& out, std::uint64_t& serialOut) noexcept {
-        if ((mailbox_.load(std::memory_order_acquire) & 1U) == 0U) { return false; }
-        const std::uint32_t packed = static_cast<std::uint32_t>(readIdx_) << 1U;
-        const std::uint32_t prev = mailbox_.exchange(packed, std::memory_order_acq_rel);
-        readIdx_ = static_cast<std::size_t>((prev >> 1U) & 3U);
+        if ((sharedSlot_.load(std::memory_order_acquire) & kPendingBit) == 0U) { return false; }
+        const std::uint8_t prev =
+            sharedSlot_.exchange(static_cast<std::uint8_t>(readIdx_), std::memory_order_acq_rel);
+        readIdx_ = static_cast<std::size_t>(prev & kIndexMask);
+        if ((prev & kPendingBit) == 0U) { return false; }
         Slot& taken = slots_[readIdx_];
         out = std::move(taken.frame);
         serialOut = taken.serial;
         return true;
     }
 
+    // Wait-free pending check paired with ScreenVideoWakeGate's Dekker barrier.
+    bool hasPending() const noexcept {
+        return (sharedSlot_.load(std::memory_order_seq_cst) & kPendingBit) != 0U;
+    }
+
     // Clears the displayed picture (e.g. when the stream stops or the surface
     // detaches) and wakes the renderer to repaint solid pictureGround.
     void clear() noexcept {
-        Slot& target = slots_[writeIdx_];
-        target.frame = PresentedVideoFrame{};
-        target.serial = ++writeSerial_;
-
-        const std::uint32_t packed = (static_cast<std::uint32_t>(writeIdx_) << 1U) | 1U;
-        const std::uint32_t prev = mailbox_.exchange(packed, std::memory_order_acq_rel);
-        writeIdx_ = static_cast<std::size_t>((prev >> 1U) & 3U);
-
+        static_cast<void>(publishSlot(PresentedVideoFrame{}));
         hasFrame_.store(false, std::memory_order_release);
         lastFrameUs_.store(0U, std::memory_order_release);
         width_.store(0U, std::memory_order_release);
@@ -218,6 +217,9 @@ class ScreenVideoSink {
     }
 
   private:
+    static constexpr std::uint8_t kIndexMask = 0x03U;
+    static constexpr std::uint8_t kPendingBit = 0x80U;
+
     struct Slot {
         PresentedVideoFrame frame{};
         std::uint64_t serial = 0U;
@@ -226,6 +228,19 @@ class ScreenVideoSink {
     struct CallbackNode {
         FrameReadyCallback fn;
     };
+
+    bool publishSlot(PresentedVideoFrame frame) noexcept {
+        Slot& slot = slots_[writeIdx_];
+        slot.frame = std::move(frame);
+        slot.serial = nextSerial_.fetch_add(1U, std::memory_order_relaxed) + 1U;
+        const std::uint8_t prev = sharedSlot_.exchange(
+            static_cast<std::uint8_t>(writeIdx_ | kPendingBit), std::memory_order_seq_cst);
+        writeIdx_ = static_cast<std::size_t>(prev & kIndexMask);
+        // Drop any recycled handle/CPU frame immediately on the producer outside
+        // any lock so pooled CpuVideoFrames return to use_count == 1 right away.
+        slots_[writeIdx_].frame = PresentedVideoFrame{};
+        return (prev & kPendingBit) != 0U;
+    }
 
     void notifyFrameReady() noexcept {
         const dish::thread::GraceGuard<dish::thread::GraceEpoch<1>> guard(callbackEpoch_, 0U);
@@ -240,13 +255,14 @@ class ScreenVideoSink {
         }
     }
 
+    // Disjoint triple-buffer indices: {writeIdx_, sharedSlot_ & 3, readIdx_} == {0, 1, 2}.
     std::array<Slot, 3> slots_{};
     std::size_t writeIdx_ = 0U;
-    std::size_t readIdx_ = 1U;
-    // Initial state: mailbox owns slot 2, hasNew = 0.
-    std::atomic<std::uint32_t> mailbox_{2U << 1U};
-    std::uint64_t writeSerial_ = 0U;
+    std::size_t readIdx_ = 2U;
+    std::atomic<std::uint8_t> sharedSlot_{1U};
+    std::atomic<std::uint64_t> nextSerial_{0U};
 
+    dish::thread::TrackedMutex callbackWriteMtx_{"screen.sink.callback"};
     dish::thread::GraceEpoch<1> callbackEpoch_;
     std::atomic<const CallbackNode*> callback_{nullptr};
 
@@ -257,6 +273,53 @@ class ScreenVideoSink {
     std::atomic<bool> hdr10_{false};
     std::atomic<bool> sharedD3D11Allowed_{true};
     std::atomic<std::uint64_t> callbackErrors_{0U};
+};
+
+// Lock-free Dekker wake gate between MediaDecode (producer) and Qt's vsync
+// render loop (consumer). While idle, `armed_` is true so the first decoded
+// frame triggers a single cross-thread GUI wake. Once streaming, Qt's
+// frameSwapped loop polls `ScreenVideoSink::hasPending()` on every vsync and
+// keeps `armed_` false so MediaDecode performs zero QMetaObject::invokeMethod /
+// postEvent mutex acquisitions or QMetaCallEvent allocations in steady state.
+// After `kIdleFramesBeforeDisarm` consecutive vsyncs without a new frame (or
+// when hidden/detached), the consumer re-arms with a seq_cst Dekker check so
+// no concurrently published frame can be stranded.
+class ScreenVideoWakeGate {
+  public:
+    static constexpr int kIdleFramesBeforeDisarm = 8;
+
+    bool consumeWakeOnProduce() noexcept {
+        std::atomic_thread_fence(std::memory_order_seq_cst);
+        return armed_.exchange(false, std::memory_order_seq_cst);
+    }
+
+    template <typename HasPendingFn>
+    bool onVsyncTick(bool streamingVisible, HasPendingFn&& hasPending) noexcept {
+        if (!streamingVisible) {
+            idleTicks_ = 0;
+            armed_.store(true, std::memory_order_seq_cst);
+            return false;
+        }
+        if (hasPending()) {
+            idleTicks_ = 0;
+            return true;
+        }
+        if (++idleTicks_ < kIdleFramesBeforeDisarm) { return true; }
+        idleTicks_ = 0;
+        armed_.store(true, std::memory_order_seq_cst);
+        return hasPending() && armed_.exchange(false, std::memory_order_seq_cst);
+    }
+
+    void resetArmed(bool armed = true) noexcept {
+        idleTicks_ = 0;
+        armed_.store(armed, std::memory_order_seq_cst);
+    }
+
+    bool isArmed() const noexcept { return armed_.load(std::memory_order_seq_cst); }
+
+  private:
+    std::atomic<bool> armed_{true};
+    int idleTicks_ = 0;
 };
 
 } // namespace dish::source::screen

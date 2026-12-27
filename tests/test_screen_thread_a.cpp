@@ -17,6 +17,8 @@
 #include "core/screen/ScreenWire.h"
 #include "core/screen/ViewerIdentity.h"
 #include "core/screen/ViewerLink.h"
+#include "core/thread/Seqlock.h"
+#include "core/thread/WorkerWake.h"
 #include "source/screen/ScreenVideoFrame.h"
 
 #include <catch2/catch_approx.hpp>
@@ -29,6 +31,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -824,4 +827,179 @@ TEST_CASE(
     CHECK(cbCount.load() > 0U);
     sink.clear();
     CHECK_FALSE(sink.hasFrame());
+}
+
+TEST_CASE("ScreenVideoSink clears recycled slot immediately so 3-slot CpuVideoFrame pool never "
+          "overflows",
+          "[screen][windows][sink][d95][hotpath]") {
+    src::ScreenVideoSink sink;
+    std::array<std::shared_ptr<src::CpuVideoFrame>, 3> pool{
+        std::make_shared<src::CpuVideoFrame>(),
+        std::make_shared<src::CpuVideoFrame>(),
+        std::make_shared<src::CpuVideoFrame>(),
+    };
+
+    // Simulate MediaDecode overwriting unconsumed frames faster than the renderer
+    // (1 frame held by renderer + 1 pending in sink => at least 1 pool slot must
+    // always remain idle with use_count() == 1!).
+    std::shared_ptr<const src::CpuVideoFrame> rendererHeld;
+    for (std::uint32_t i = 1U; i <= 120U; ++i) {
+        std::shared_ptr<src::CpuVideoFrame> chosen;
+        for (auto& slot : pool) {
+            if (slot.use_count() == 1L) {
+                chosen = slot;
+                break;
+            }
+        }
+        REQUIRE(chosen != nullptr);
+        chosen->width = 1920U;
+        chosen->height = 1080U;
+        chosen->isP010 = true;
+        chosen->isHdr10 = true;
+
+        src::PresentedVideoFrame f{};
+        f.kind = src::PresentedVideoFrame::Kind::CpuNv12;
+        f.frameNumber = i;
+        f.presentedUs = static_cast<std::uint64_t>(i) * 8'333ULL;
+        f.cpu = chosen;
+        chosen.reset();
+        static_cast<void>(sink.publish(std::move(f)));
+        CHECK(sink.hasPending());
+
+        // Renderer consumes only every 3rd frame (forcing 2 overwrites per take).
+        if ((i % 3U) == 0U) {
+            src::PresentedVideoFrame taken{};
+            std::uint64_t serial = 0U;
+            REQUIRE(sink.takePending(taken, serial));
+            rendererHeld = std::move(taken.cpu);
+        }
+    }
+
+    // clear() releases the pending slot immediately as well.
+    rendererHeld.reset();
+    sink.clear();
+    src::PresentedVideoFrame empty{};
+    std::uint64_t serial = 0U;
+    REQUIRE(sink.takePending(empty, serial));
+    CHECK(empty.kind == src::PresentedVideoFrame::Kind::Empty);
+    for (const auto& slot : pool) { CHECK(slot.use_count() == 1L); }
+}
+
+TEST_CASE("ScreenVideoWakeGate posts zero per-frame wakes in steady state and never strands a "
+          "frame on re-arm",
+          "[screen][windows][sink][d95][hotpath]") {
+    src::ScreenVideoSink sink;
+    src::ScreenVideoWakeGate gate;
+
+    CHECK(gate.isArmed());
+    // First produced frame wakes the GUI thread once.
+    CHECK(gate.consumeWakeOnProduce());
+    CHECK_FALSE(gate.isArmed());
+
+    // Steady-state 120 Hz streaming: producer publishes frames while vsync ticks
+    // pull them -> zero additional cross-thread wakes!
+    std::uint64_t extraWakes = 0U;
+    for (std::uint32_t i = 1U; i <= 240U; ++i) {
+        src::PresentedVideoFrame f{};
+        f.kind = src::PresentedVideoFrame::Kind::Empty;
+        f.frameNumber = i;
+        static_cast<void>(sink.publish(f));
+        if (gate.consumeWakeOnProduce()) { ++extraWakes; }
+
+        CHECK(gate.onVsyncTick(true, [&] { return sink.hasPending(); }));
+        src::PresentedVideoFrame out{};
+        std::uint64_t serial = 0U;
+        CHECK(sink.takePending(out, serial));
+    }
+    CHECK(extraWakes == 0U);
+    CHECK_FALSE(gate.isArmed());
+
+    // After kIdleFramesBeforeDisarm consecutive idle vsyncs, gate re-arms cleanly.
+    for (int t = 0; t < src::ScreenVideoWakeGate::kIdleFramesBeforeDisarm - 1; ++t) {
+        CHECK(gate.onVsyncTick(true, [&] { return sink.hasPending(); }));
+        CHECK_FALSE(gate.isArmed());
+    }
+    CHECK_FALSE(gate.onVsyncTick(true, [&] { return sink.hasPending(); }));
+    CHECK(gate.isArmed());
+
+    // Dekker safety: if a frame arrives right as the final idle tick re-arms,
+    // onVsyncTick catches it and stays disarmed rather than stranding it.
+    CHECK(gate.consumeWakeOnProduce());
+    for (int t = 0; t < src::ScreenVideoWakeGate::kIdleFramesBeforeDisarm - 1; ++t) {
+        CHECK(gate.onVsyncTick(true, [] { return false; }));
+    }
+    int checks = 0;
+    const bool caught = gate.onVsyncTick(true, [&] { return ++checks >= 2; });
+    CHECK(caught);
+    CHECK_FALSE(gate.isArmed());
+
+    // Hidden window immediately disarms vsync polling and re-arms wake gate.
+    CHECK_FALSE(gate.onVsyncTick(false, [] { return true; }));
+    CHECK(gate.isArmed());
+}
+
+TEST_CASE("DisplayHdrState propagates GUI-thread HDR toggles atomically to render mode selection",
+          "[screen][hdr][d95][hotpath]") {
+    scr::DisplayHdrState hdrState;
+    CHECK_FALSE(hdrState.isActive());
+    CHECK_FALSE(hdrState.update(false));
+
+    // Toggle HDR on -> update reports transition and HDR10 swapchain passes through.
+    CHECK(hdrState.update(true));
+    CHECK(hdrState.isActive());
+    CHECK_FALSE(hdrState.update(true));
+    CHECK(scr::selectDisplayRenderMode(
+              scr::VideoColorSpace::Bt2020PqHdr10, scr::SwapChainColorSpace::Hdr10PqBt2020,
+              hdrState.isActive()) == scr::DisplayRenderMode::Hdr10Passthrough);
+    CHECK(scr::selectDisplayRenderMode(
+              scr::VideoColorSpace::Bt2020PqHdr10, scr::SwapChainColorSpace::ScRgbLinear,
+              hdrState.isActive()) == scr::DisplayRenderMode::Hdr10ToScRgbLinear);
+
+    // Toggle HDR off -> update reports transition and mode drops back to PQ->SDR tone-map.
+    CHECK(hdrState.update(false));
+    CHECK_FALSE(hdrState.isActive());
+    CHECK(scr::selectDisplayRenderMode(
+              scr::VideoColorSpace::Bt2020PqHdr10, scr::SwapChainColorSpace::Hdr10PqBt2020,
+              hdrState.isActive()) == scr::DisplayRenderMode::Hdr10ToSdrToneMap);
+}
+
+TEST_CASE("Seqlock::readWithGeneration returns exact verified even generation and rejects races",
+          "[thread][d95][hotpath]") {
+    dish::thread::Seqlock seq;
+    int value = 42;
+    std::uint32_t gen = 999U;
+
+    int out = 0;
+    REQUIRE(seq.readWithGeneration([&] { out = value; }, gen));
+    CHECK(out == 42);
+    CHECK(gen == 0U);
+
+    seq.beginWrite();
+    value = 100;
+    std::uint32_t raceGen = 999U;
+    CHECK_FALSE(seq.readWithGeneration([&] { out = value; }, raceGen));
+    CHECK(raceGen == 999U);
+    seq.endWrite();
+
+    REQUIRE(seq.readWithGeneration([&] { out = value; }, gen));
+    CHECK(out == 100);
+    CHECK(gen == 2U);
+
+    // Verify WorkerWake::sleepUnless drains an owed token when notify wins before hasWork().
+    dish::thread::WorkerWake wake;
+    std::atomic<bool> workReady{false};
+    wake.sleepUnless([&] {
+        // Producer notifies while sleeping_ is true, right before hasWork returns true.
+        workReady.store(true, std::memory_order_seq_cst);
+        wake.notify();
+        return workReady.load(std::memory_order_seq_cst);
+    });
+    // Subsequent sleepUnlessFor with false work must actually wait (not immediately
+    // consume a leaked token from the prior call).
+    const auto t0 = std::chrono::steady_clock::now();
+    wake.sleepUnlessFor([] { return false; }, 15U);
+    const auto elapsedMs =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0)
+            .count();
+    CHECK(elapsedMs >= 5);
 }
