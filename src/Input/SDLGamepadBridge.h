@@ -209,7 +209,7 @@ class SDLGamepadBridge : public QObject {
     void wakeIfIdle() noexcept;
     void markMailboxWork() noexcept;
     void feedbackLoop();
-    bool drainFeedbackWorker();
+    bool drainFeedbackWorker(bool forceFlush = false);
     void stopFeedbackWorker();
     void refreshCachedHostBattery() noexcept;
 
@@ -320,10 +320,10 @@ class SDLGamepadBridge : public QObject {
         std::uint8_t deferredB = 0U;
     };
     static bool applyFeedbackTarget(FeedbackTarget& target, const OutputMailbox::Taken& taken,
-                                    TimePoint now);
+                                    TimePoint now, bool forceFlush);
     static bool applyControllerTarget(FeedbackTarget& target, const OutputMailbox::Taken& taken,
-                                      TimePoint now);
-    static bool flushDeferredTarget(FeedbackTarget& target, TimePoint now);
+                                      TimePoint now, bool forceFlush);
+    static bool flushDeferredTarget(FeedbackTarget& target, TimePoint now, bool forceFlush);
     static void applyJoystickTarget(FeedbackTarget& target, const OutputMailbox::Taken& taken);
     static void
     sendEffectTarget(FeedbackTarget& target, std::size_t reportBytes,

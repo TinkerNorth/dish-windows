@@ -674,13 +674,13 @@ void SDLGamepadBridge::feedbackLoop() {
         }
         hasDeferred = drainFeedbackWorker();
     }
-    // Final flush so bench give-back rumbles posted just before stop() land
-    // before SdlInput tears down the handles.
-    static_cast<void>(drainFeedbackWorker());
+    // Final forced flush so bench give-back rumbles and lightbar resets posted
+    // just before stop() always land before SdlInput tears down the handles.
+    static_cast<void>(drainFeedbackWorker(/*forceFlush=*/true));
     SDL_TLSCleanup();
 }
 
-bool SDLGamepadBridge::drainFeedbackWorker() {
+bool SDLGamepadBridge::drainFeedbackWorker(bool forceFlush) {
     const TimePoint now = std::chrono::steady_clock::now();
     bool anyDeferred = false;
     for (std::size_t idx = 0U; idx < mailboxes_.size(); ++idx) {
@@ -689,9 +689,10 @@ bool SDLGamepadBridge::drainFeedbackWorker() {
         FeedbackTarget& target = feedbackTargets_[idx];
         if (!target.active.load(std::memory_order_acquire)) { continue; }
         if (taken.has_value()) {
-            if (applyFeedbackTarget(target, *taken, now)) { anyDeferred = true; }
-        } else if (target.deferredRumble || target.deferredLed) {
-            if (flushDeferredTarget(target, now)) { anyDeferred = true; }
+            if (applyFeedbackTarget(target, *taken, now, forceFlush)) { anyDeferred = true; }
+        }
+        if (target.deferredRumble || target.deferredLed) {
+            if (flushDeferredTarget(target, now, forceFlush)) { anyDeferred = true; }
         }
     }
     return anyDeferred;
@@ -996,10 +997,11 @@ void SDLGamepadBridge::postMicLed(GamepadInputProcessor::DeviceIndex device, std
 }
 
 bool SDLGamepadBridge::applyFeedbackTarget(FeedbackTarget& target,
-                                           const OutputMailbox::Taken& taken, TimePoint now) {
+                                           const OutputMailbox::Taken& taken, TimePoint now,
+                                           bool forceFlush) {
     switch (target.kind) {
     case PadKind::Controller:
-        return applyControllerTarget(target, taken, now);
+        return applyControllerTarget(target, taken, now, forceFlush);
     case PadKind::Joystick:
         applyJoystickTarget(target, taken);
         return false;
@@ -1024,7 +1026,7 @@ void SDLGamepadBridge::applyJoystickTarget(FeedbackTarget& target,
     SDL_JoystickRumble(target.js, s.strong, s.weak, s.durationMs);
 }
 
-bool SDLGamepadBridge::flushDeferredTarget(FeedbackTarget& target, TimePoint now) {
+bool SDLGamepadBridge::flushDeferredTarget(FeedbackTarget& target, TimePoint now, bool forceFlush) {
     if (target.kind != PadKind::Controller || target.gc == nullptr) {
         target.deferredRumble = false;
         target.deferredLed = false;
@@ -1032,7 +1034,7 @@ bool SDLGamepadBridge::flushDeferredTarget(FeedbackTarget& target, TimePoint now
     }
     bool stillDeferred = false;
     if (target.deferredRumble) {
-        if (now - target.lastRumbleAt >= kSdlFeedbackMinCadence) {
+        if (forceFlush || (now - target.lastRumbleAt) >= kSdlFeedbackMinCadence) {
             target.deferredRumble = false;
             target.hasLastRumble = true;
             target.lastStrong = target.deferredStrong;
@@ -1048,7 +1050,7 @@ bool SDLGamepadBridge::flushDeferredTarget(FeedbackTarget& target, TimePoint now
         }
     }
     if (target.deferredLed) {
-        if (now - target.lastLedAt >= kSdlFeedbackMinCadence) {
+        if (forceFlush || (now - target.lastLedAt) >= kSdlFeedbackMinCadence) {
             target.deferredLed = false;
             target.hasLastLed = true;
             target.lastR = target.deferredR;
@@ -1065,7 +1067,8 @@ bool SDLGamepadBridge::flushDeferredTarget(FeedbackTarget& target, TimePoint now
 }
 
 bool SDLGamepadBridge::applyControllerTarget(FeedbackTarget& target,
-                                             const OutputMailbox::Taken& taken, TimePoint now) {
+                                             const OutputMailbox::Taken& taken, TimePoint now,
+                                             bool forceFlush) {
     if (target.gc == nullptr) { return false; }
     bool anyDeferred = false;
     const OutputState& s = taken.state;
@@ -1085,7 +1088,7 @@ bool SDLGamepadBridge::applyControllerTarget(FeedbackTarget& target,
             target.lastStrong = s.strong;
             target.lastWeak = s.weak;
             target.lastRumbleAt = now;
-        } else if (!isZero && !wasZero && target.hasLastRumble &&
+        } else if (!forceFlush && !isZero && !wasZero && target.hasLastRumble &&
                    (now - target.lastRumbleAt) < kSdlFeedbackMinCadence) {
             // Coalesce high-frequency non-zero -> non-zero SDL rumble updates
             // to minimize SDL_joystick_lock contention with 2 kHz SdlInput.
@@ -1108,11 +1111,15 @@ bool SDLGamepadBridge::applyControllerTarget(FeedbackTarget& target,
                                          s.triggerRumbleMs);
     }
     if ((taken.kinds & output::kLightbar) != 0) {
+        const bool isOff = (s.r == 0U && s.g == 0U && s.b == 0U);
+        const bool wasOff =
+            !target.hasLastLed || (target.lastR == 0U && target.lastG == 0U && target.lastB == 0U);
         const bool unchanged =
             target.hasLastLed && target.lastR == s.r && target.lastG == s.g && target.lastB == s.b;
-        if (unchanged) {
+        if (unchanged && !forceFlush) {
             target.deferredLed = false;
-        } else if (target.hasLastLed && (now - target.lastLedAt) < kSdlFeedbackMinCadence) {
+        } else if (!forceFlush && !isOff && !wasOff && target.hasLastLed &&
+                   (now - target.lastLedAt) < kSdlFeedbackMinCadence) {
             target.deferredLed = true;
             target.deferredR = s.r;
             target.deferredG = s.g;
