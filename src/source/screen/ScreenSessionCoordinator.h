@@ -13,6 +13,7 @@
 
 #include "Models/Models.h"
 #include "core/screen/ScreenDecisions.h"
+#include "core/screen/ScreenTelemetry.h"
 #include "source/screen/ScreenMediaControls.h"
 #include "source/screen/ScreenViewer.h"
 
@@ -74,6 +75,7 @@ struct PlayWindowSnapshot {
     int videoHeight = 0;
     int videoFps = 0;
     std::uint64_t latencyUs = dish::screen::kUnknownUs;
+    bool hdrActive = false;
 };
 
 struct AutoBindResult {
@@ -110,6 +112,7 @@ class ScreenSessionCoordinator : public QObject {
     bool isVisibleInSession(const QString& pcId) const;
     PcScreenSnapshot snapshotFor(const QString& pcId) const;
     PlayWindowSnapshot playWindowSnapshot() const;
+    dish::screen::ScreenTelemetrySnapshot telemetrySnapshot() const;
 
     bool playWindowOpen() const noexcept { return playWindowOpen_; }
     bool hasActiveScreenOrSound() const noexcept {
@@ -239,6 +242,7 @@ class ScreenSessionCoordinator : public QObject {
     void emitOrDeferSoundNotice(const QString& pcId, dish::screen::SoundEndingNotice notice);
     bool expireLocalEndings(std::int64_t curMs);
     void clearPcLiveState(const QString& pcId, bool clearPending);
+    void publishViewerMetadata(const QString& pcId, const models::ScreenStateDto& state);
 
     net::WifiConnectionManager* wifi_ = nullptr;
     net::ConnectionStore* store_ = nullptr;
@@ -271,6 +275,7 @@ class ScreenSessionCoordinator : public QObject {
     int videoHeight_ = 0;
     int videoFps_ = 0;
     std::uint64_t latencyUs_ = dish::screen::kUnknownUs;
+    bool hdrActive_ = false;
     bool viewerStalled_ = false;
     bool cannotCapture_ = false;
     std::uint64_t lastSinkFrameUs_ = 0ULL;

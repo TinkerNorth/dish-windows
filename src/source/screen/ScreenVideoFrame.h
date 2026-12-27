@@ -1,17 +1,22 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// Shared decoded-video surface envelope and thread-safe latest-frame mailbox
-// connecting ScreenVideoDecoder (in dish_core, Qt Quick-free) to
+// Shared decoded-video surface envelope and lock-free triple-buffered latest-
+// frame mailbox connecting ScreenVideoDecoder (in dish_core, Qt Quick-free) to
 // ScreenVideoItem (in the Dish executable, Qt Quick / QRhi / D3D11).
+// Zero mutexes and zero heap allocations on publish() / takePending().
 
 #pragma once
 
+#include "core/thread/GraceEpoch.h"
+#include "core/thread/TrackedMutex.h"
+
+#include <array>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
-#include <mutex>
 #include <utility>
 #include <vector>
 
@@ -56,6 +61,7 @@ struct SharedVideoSurface {
     std::uint32_t width = 0U;
     std::uint32_t height = 0U;
     bool isP010 = false;
+    bool isHdr10 = false;
 
     void* sharedNtHandle() const noexcept {
         return sharedHandle != nullptr ? sharedHandle->handle : nullptr;
@@ -73,6 +79,7 @@ struct CpuVideoFrame {
     std::uint32_t yStride = 0U;
     std::uint32_t uvStride = 0U;
     bool isP010 = false;
+    bool isHdr10 = false;
     std::vector<std::uint8_t> yPlane;
     std::vector<std::uint8_t> uvPlane;
 };
@@ -89,31 +96,52 @@ struct PresentedVideoFrame {
     std::uint64_t presentedUs = 0U;
     SharedVideoSurface gpu{};
     std::shared_ptr<const CpuVideoFrame> cpu;
+
+    bool isHdr10() const noexcept {
+        if (kind == Kind::SharedD3D11) { return gpu.isHdr10; }
+        if (kind == Kind::CpuNv12 && cpu != nullptr) { return cpu->isHdr10; }
+        return false;
+    }
 };
 
-// Latest-frame mailbox: the decoder overwrites any unrendered frame so latency
-// never queues up, and the renderer atomically grabs the newest frame during
-// QQuickItem::updatePaintNode.
+// Lock-free triple-buffered latest-frame mailbox: the single producer
+// (MediaDecode while streaming, or GUI after decoder teardown) overwrites any
+// unrendered slot outside of any lock, and the single consumer (Qt render
+// thread in updatePaintNode) atomically claims the newest slot with a single
+// exchange. Callback registration uses GraceEpoch<1> so notifyFrameReady() is
+// completely lock-free and zero-allocation.
 class ScreenVideoSink {
   public:
     using FrameReadyCallback = std::function<void()>;
 
     ScreenVideoSink() = default;
-    ~ScreenVideoSink() = default;
+    ~ScreenVideoSink() { setFrameReadyCallback({}); }
+
     ScreenVideoSink(const ScreenVideoSink&) = delete;
     ScreenVideoSink& operator=(const ScreenVideoSink&) = delete;
 
+    // Cold path (GUI thread on ScreenVideoItem attach/detach).
     void setFrameReadyCallback(FrameReadyCallback callback) {
-        const std::lock_guard<std::mutex> lock(callbackMtx_);
-        onFrameReady_ = std::move(callback);
+        const CallbackNode* const next = callback ? new CallbackNode{std::move(callback)} : nullptr;
+        const CallbackNode* prev = nullptr;
+        {
+            const std::lock_guard<dish::thread::TrackedMutex> lock(callbackWriteMtx_);
+            prev = callback_.exchange(next, std::memory_order_acq_rel);
+        }
+        if (prev != nullptr) {
+            callbackEpoch_.waitQuiescent();
+            delete prev;
+        }
     }
 
     // Publishes the newest decoded frame. Returns true if an earlier unshown
-    // frame was replaced.
-    bool publish(PresentedVideoFrame frame) {
-        bool replaced = false;
+    // frame was replaced. Lock-free and zero-allocation; clears the recycled
+    // slot immediately outside any lock so pooled CpuVideoFrames return to
+    // use_count == 1 right away.
+    bool publish(PresentedVideoFrame frame) noexcept {
         const std::uint64_t stampUs = frame.presentedUs;
         const bool hasPic = frame.kind != PresentedVideoFrame::Kind::Empty;
+        const bool hdr = frame.isHdr10();
         std::uint32_t w = 0U;
         std::uint32_t h = 0U;
         if (frame.kind == PresentedVideoFrame::Kind::SharedD3D11) {
@@ -123,47 +151,47 @@ class ScreenVideoSink {
             w = frame.cpu->width;
             h = frame.cpu->height;
         }
-        {
-            const std::lock_guard<std::mutex> lock(frameMtx_);
-            replaced = pending_;
-            latest_ = std::move(frame);
-            pending_ = true;
-            ++serial_;
-        }
+
+        const bool replaced = publishSlot(std::move(frame));
         if (hasPic) {
             hasFrame_.store(true, std::memory_order_release);
             lastFrameUs_.store(stampUs, std::memory_order_release);
             width_.store(w, std::memory_order_release);
             height_.store(h, std::memory_order_release);
+            hdr10_.store(hdr, std::memory_order_release);
         }
         notifyFrameReady();
         return replaced;
     }
 
     // Takes the newest unpublished frame if one is waiting. Returns true when a
-    // new frame was written into `out`.
-    bool takePending(PresentedVideoFrame& out, std::uint64_t& serialOut) {
-        const std::lock_guard<std::mutex> lock(frameMtx_);
-        if (!pending_) { return false; }
-        out = std::move(latest_);
-        pending_ = false;
-        serialOut = serial_;
+    // new frame was written into `out`. Lock-free and zero-allocation.
+    bool takePending(PresentedVideoFrame& out, std::uint64_t& serialOut) noexcept {
+        if ((sharedSlot_.load(std::memory_order_acquire) & kPendingBit) == 0U) { return false; }
+        const std::uint8_t prev =
+            sharedSlot_.exchange(static_cast<std::uint8_t>(readIdx_), std::memory_order_acq_rel);
+        readIdx_ = static_cast<std::size_t>(prev & kIndexMask);
+        if ((prev & kPendingBit) == 0U) { return false; }
+        Slot& taken = slots_[readIdx_];
+        out = std::move(taken.frame);
+        serialOut = taken.serial;
         return true;
+    }
+
+    // Wait-free pending check paired with ScreenVideoWakeGate's Dekker barrier.
+    bool hasPending() const noexcept {
+        return (sharedSlot_.load(std::memory_order_seq_cst) & kPendingBit) != 0U;
     }
 
     // Clears the displayed picture (e.g. when the stream stops or the surface
     // detaches) and wakes the renderer to repaint solid pictureGround.
-    void clear() {
-        {
-            const std::lock_guard<std::mutex> lock(frameMtx_);
-            latest_ = PresentedVideoFrame{};
-            pending_ = true;
-            ++serial_;
-        }
+    void clear() noexcept {
+        static_cast<void>(publishSlot(PresentedVideoFrame{}));
         hasFrame_.store(false, std::memory_order_release);
         lastFrameUs_.store(0U, std::memory_order_release);
         width_.store(0U, std::memory_order_release);
         height_.store(0U, std::memory_order_release);
+        hdr10_.store(false, std::memory_order_release);
         notifyFrameReady();
     }
 
@@ -173,6 +201,7 @@ class ScreenVideoSink {
     }
     std::uint32_t videoWidth() const noexcept { return width_.load(std::memory_order_acquire); }
     std::uint32_t videoHeight() const noexcept { return height_.load(std::memory_order_acquire); }
+    bool isHdr10() const noexcept { return hdr10_.load(std::memory_order_acquire); }
 
     // Feedback from the Qt Quick renderer to ScreenVideoDecoder: flipped to
     // false when Qt RHI is not Direct3D11 or OpenSharedResource1 fails (e.g.
@@ -183,30 +212,114 @@ class ScreenVideoSink {
     bool sharedD3D11Allowed() const noexcept {
         return sharedD3D11Allowed_.load(std::memory_order_acquire);
     }
-
-  private:
-    void notifyFrameReady() {
-        FrameReadyCallback cb;
-        {
-            const std::lock_guard<std::mutex> lock(callbackMtx_);
-            cb = onFrameReady_;
-        }
-        if (cb) { cb(); }
+    std::uint64_t callbackErrors() const noexcept {
+        return callbackErrors_.load(std::memory_order_relaxed);
     }
 
-    std::mutex frameMtx_;
-    PresentedVideoFrame latest_{};
-    bool pending_ = false;
-    std::uint64_t serial_ = 0U;
+  private:
+    static constexpr std::uint8_t kIndexMask = 0x03U;
+    static constexpr std::uint8_t kPendingBit = 0x80U;
 
-    std::mutex callbackMtx_;
-    FrameReadyCallback onFrameReady_;
+    struct Slot {
+        PresentedVideoFrame frame{};
+        std::uint64_t serial = 0U;
+    };
+
+    struct CallbackNode {
+        FrameReadyCallback fn;
+    };
+
+    bool publishSlot(PresentedVideoFrame frame) noexcept {
+        Slot& slot = slots_[writeIdx_];
+        slot.frame = std::move(frame);
+        slot.serial = nextSerial_.fetch_add(1U, std::memory_order_relaxed) + 1U;
+        const std::uint8_t prev = sharedSlot_.exchange(
+            static_cast<std::uint8_t>(writeIdx_ | kPendingBit), std::memory_order_seq_cst);
+        writeIdx_ = static_cast<std::size_t>(prev & kIndexMask);
+        // Drop any recycled handle/CPU frame immediately on the producer outside
+        // any lock so pooled CpuVideoFrames return to use_count == 1 right away.
+        slots_[writeIdx_].frame = PresentedVideoFrame{};
+        return (prev & kPendingBit) != 0U;
+    }
+
+    void notifyFrameReady() noexcept {
+        const dish::thread::GraceGuard<dish::thread::GraceEpoch<1>> guard(callbackEpoch_, 0U);
+        const CallbackNode* const node = callback_.load(std::memory_order_acquire);
+        if (node != nullptr && node->fn) {
+            try {
+                node->fn();
+            } catch (...) {
+                // Notification callbacks must never throw across MediaDecode.
+                callbackErrors_.fetch_add(1U, std::memory_order_relaxed);
+            }
+        }
+    }
+
+    // Disjoint triple-buffer indices: {writeIdx_, sharedSlot_ & 3, readIdx_} == {0, 1, 2}.
+    std::array<Slot, 3> slots_{};
+    std::size_t writeIdx_ = 0U;
+    std::size_t readIdx_ = 2U;
+    std::atomic<std::uint8_t> sharedSlot_{1U};
+    std::atomic<std::uint64_t> nextSerial_{0U};
+
+    dish::thread::TrackedMutex callbackWriteMtx_{"screen.sink.callback"};
+    dish::thread::GraceEpoch<1> callbackEpoch_;
+    std::atomic<const CallbackNode*> callback_{nullptr};
 
     std::atomic<bool> hasFrame_{false};
     std::atomic<std::uint64_t> lastFrameUs_{0U};
     std::atomic<std::uint32_t> width_{0U};
     std::atomic<std::uint32_t> height_{0U};
+    std::atomic<bool> hdr10_{false};
     std::atomic<bool> sharedD3D11Allowed_{true};
+    std::atomic<std::uint64_t> callbackErrors_{0U};
+};
+
+// Lock-free Dekker wake gate between MediaDecode (producer) and Qt's vsync
+// render loop (consumer). While idle, `armed_` is true so the first decoded
+// frame triggers a single cross-thread GUI wake. Once streaming, Qt's
+// frameSwapped loop polls `ScreenVideoSink::hasPending()` on every vsync and
+// keeps `armed_` false so MediaDecode performs zero QMetaObject::invokeMethod /
+// postEvent mutex acquisitions or QMetaCallEvent allocations in steady state.
+// After `kIdleFramesBeforeDisarm` consecutive vsyncs without a new frame (or
+// when hidden/detached), the consumer re-arms with a seq_cst Dekker check so
+// no concurrently published frame can be stranded.
+class ScreenVideoWakeGate {
+  public:
+    static constexpr int kIdleFramesBeforeDisarm = 8;
+
+    bool consumeWakeOnProduce() noexcept {
+        std::atomic_thread_fence(std::memory_order_seq_cst);
+        return armed_.exchange(false, std::memory_order_seq_cst);
+    }
+
+    template <typename HasPendingFn>
+    bool onVsyncTick(bool streamingVisible, HasPendingFn&& hasPending) noexcept {
+        if (!streamingVisible) {
+            idleTicks_ = 0;
+            armed_.store(true, std::memory_order_seq_cst);
+            return false;
+        }
+        if (hasPending()) {
+            idleTicks_ = 0;
+            return true;
+        }
+        if (++idleTicks_ < kIdleFramesBeforeDisarm) { return true; }
+        idleTicks_ = 0;
+        armed_.store(true, std::memory_order_seq_cst);
+        return hasPending() && armed_.exchange(false, std::memory_order_seq_cst);
+    }
+
+    void resetArmed(bool armed = true) noexcept {
+        idleTicks_ = 0;
+        armed_.store(armed, std::memory_order_seq_cst);
+    }
+
+    bool isArmed() const noexcept { return armed_.load(std::memory_order_seq_cst); }
+
+  private:
+    std::atomic<bool> armed_{true};
+    int idleTicks_ = 0;
 };
 
 } // namespace dish::source::screen

@@ -4,9 +4,11 @@
 #include "core/screen/LaneReceiver.h"
 
 #include "core/Bits.h"
+#include "core/screen/ScreenTelemetry.h"
 
 #include <algorithm>
 #include <cstring>
+#include <limits>
 
 namespace dish::screen {
 
@@ -27,6 +29,7 @@ LaneReceiver::LaneReceiver(const StreamOffer& offer, const StreamKeys& keys, Dec
       lateThresholdUs_(std::max(frameIntervalUs_, kLateMinUs)) {
     armed_ = up_.arm(offer.cipher, keys.up, offer.streamId) &&
              down_.arm(offer.cipher, keys.down, offer.streamId);
+    counters_.hdr10Active.store(offer.hdr10, kRelaxed);
 }
 
 void LaneReceiver::onDatagram(std::uint8_t* datagram, std::size_t len,
@@ -39,13 +42,16 @@ void LaneReceiver::onDatagram(std::uint8_t* datagram, std::size_t len,
     const std::uint8_t* inner = nullptr;
     std::size_t innerLen = 0U;
     if (!down_.open(datagram, len, inner, innerLen)) { return; }
-    if (!window_.any()) {
+    const bool isFirstPacket = !window_.any();
+    window_.accept(number);
+    ++received_;
+    ++totalReceived_;
+    if (isFirstPacket) {
         reportNow_ = true;
         nextPingUs_ = std::max(nextPingUs_, nowUs + kPingUs);
         bucketHighest_.fill(number);
+        bucketReceivedSnap_.fill(totalReceived_);
     }
-    window_.accept(number);
-    ++received_;
     bucketBytes_[bucket_] += len;
     counters_.heardUs.store(nowUs, kRelaxed);
 
@@ -68,6 +74,9 @@ void LaneReceiver::onDatagram(std::uint8_t* datagram, std::size_t len,
     case kKindEnd:
         onEnd(inner, innerLen);
         break;
+    case kKindCursor:
+        onCursor(inner, innerLen);
+        break;
     default:
         break;
     }
@@ -78,10 +87,26 @@ void LaneReceiver::echo(std::uint32_t sendTimeUs, std::uint64_t nowUs) noexcept 
     echoAcceptedUs_ = nowUs;
     hasEcho_ = true;
 
+    // Inter-arrival jitter estimate (RFC 3550 fixed-point Q4, zero floats).
+    const std::uint32_t rawDiff = bits::low32(nowUs) - sendTimeUs;
+    if (!hasPrevTransit_) {
+        hasPrevTransit_ = true;
+        prevTransitDiff_ = rawDiff;
+    } else {
+        const std::int32_t transitDelta = clockDiff32(rawDiff, prevTransitDiff_);
+        prevTransitDiff_ = rawDiff;
+        const std::uint64_t absDelta =
+            transitDelta < 0 ? static_cast<std::uint64_t>(-static_cast<std::int64_t>(transitDelta))
+                             : static_cast<std::uint64_t>(transitDelta);
+        jitterQ4_ = jitterQ4_ - (jitterQ4_ >> 4U) + absDelta;
+        const std::uint64_t jitterUs =
+            std::min<std::uint64_t>(jitterQ4_ >> 4U, std::numeric_limits<std::uint32_t>::max());
+        counters_.jitterUs.store(static_cast<std::uint32_t>(jitterUs), kRelaxed);
+    }
+
     if (!hasPicture_) { return; }
     // M8: arrival - sendTimeUs relative to the initial offset, tracked against the
     // 10 s sliding minimum so 32-bit stream clocks wrap safely.
-    const std::uint32_t rawDiff = bits::low32(nowUs) - sendTimeUs;
     if (!hasDelayOrigin_) {
         hasDelayOrigin_ = true;
         delayOrigin_ = rawDiff;
@@ -115,6 +140,12 @@ void LaneReceiver::onVideo(const std::uint8_t* inner, std::size_t len,
     if (!decodeVideo(inner, len, header, shard, shardLen)) { return; }
     echo(header.sendTimeUs, nowUs);
     counters_.cannotCapture.store(false, kRelaxed);
+    counters_.hdr10Active.store(header.hdr10, kRelaxed);
+    const std::uint32_t capUs = static_cast<std::uint32_t>(header.capture10us) * 10U;
+    const std::uint32_t encUs = static_cast<std::uint32_t>(header.encode10us) * 10U;
+    counters_.captureUs.store(capUs, kRelaxed);
+    counters_.encodeUs.store(encUs, kRelaxed);
+    counters_.hostQueueUs.store(computeHostQueueUs(header.captureAgeUs, capUs, encUs), kRelaxed);
     if (frames_.place(header, shard, shardLen, nowUs) != Placed::Completed) { return; }
     handOverReady();
     if (pathLate_ || (frames_.completed() - completedAtReport_) >= reportEveryFrames_) {
@@ -183,6 +214,31 @@ void LaneReceiver::onEnd(const std::uint8_t* inner, std::size_t len) noexcept {
     counters_.ended.store(true, std::memory_order_release);
 }
 
+void LaneReceiver::onCursor(const std::uint8_t* inner, std::size_t len) noexcept {
+    CursorHeader cursor{};
+    if (!decodeCursor(inner, len, cursor)) { return; }
+    counters_.cursorVisible.store(cursor.visible, kRelaxed);
+    counters_.cursorX.store(cursor.x, kRelaxed);
+    counters_.cursorY.store(cursor.y, kRelaxed);
+    counters_.cursorShapeGen.store(cursor.shapeGen, kRelaxed);
+}
+
+void LaneReceiver::updateLossCounter() noexcept {
+    if (!window_.any()) { return; }
+    const std::size_t oldest = (bucket_ + 1U) % kBuckets;
+    const std::uint64_t highest = window_.highest();
+    const std::uint64_t baseHighest = bucketHighest_[oldest];
+    if (highest <= baseHighest) { return; }
+    const std::uint64_t expected = highest - baseHighest;
+    const std::uint64_t recvd = totalReceived_ > bucketReceivedSnap_[oldest]
+                                    ? (totalReceived_ - bucketReceivedSnap_[oldest])
+                                    : 0ULL;
+    const std::uint64_t lost = expected > recvd ? (expected - recvd) : 0ULL;
+    const std::uint64_t ppm =
+        std::min<std::uint64_t>(1'000'000ULL, (lost * 1'000'000ULL) / expected);
+    counters_.lossPerMillion.store(static_cast<std::int32_t>(ppm), kRelaxed);
+}
+
 void LaneReceiver::takeFromDecoder() noexcept {
     std::uint8_t slot = 0U;
     while (decoder_.givenBack.pop(slot)) { frames_.giveBack(slot); }
@@ -226,12 +282,16 @@ void LaneReceiver::noteDecoded(const DecodedFrame& decoded) noexcept {
         if (ackFrame_ != 0U && step <= kAckMaskBits) { ackMask_ |= (1U << (step - 1U)); }
         ackFrame_ = decoded.frame;
     }
-    if (!decoded.shown) { return; }
+    if (!decoded.shown) {
+        counters_.framesDropped.fetch_add(1ULL, kRelaxed);
+        return;
+    }
     counters_.framesShown.fetch_add(1U, kRelaxed);
     ++bucketShown_[bucket_];
     const FrameRecord* const record = frames_.recordOf(decoded.frame);
     if (record == nullptr || decoded.atUs < record->completeUs) { return; }
     pipelineUs_ = saturate16(decoded.atUs - record->completeUs);
+    counters_.pipelineUs.store(pipelineUs_, kRelaxed);
     if (!offset_.isKnown()) { return; }
     const std::uint32_t latency = offset_.onHost(decoded.atUs) - record->captureUs;
     const bool isNegative = latency >= 0x80000000U;
@@ -244,6 +304,7 @@ void LaneReceiver::settle(std::uint64_t nowUs) noexcept {
     noteTheDecoder();
     counters_.framesLost.store(frames_.lost(), kRelaxed);
     counters_.framesRepaired.store(frames_.repaired(), kRelaxed);
+    updateLossCounter();
     if (ended_ || !armed_) { return; }
     if (frames_.advanceLate(nowUs) && mayReportGaps()) { reportNow_ = true; }
     if (nowUs >= nextPingUs_) { sendPing(nowUs); }
@@ -265,6 +326,7 @@ void LaneReceiver::rollBuckets(std::uint64_t nowUs) noexcept {
     std::uint64_t shown = 0ULL;
     for (const std::uint64_t pictures : bucketShown_) { shown += pictures; }
     counters_.shownPerSecond.store(shown, kRelaxed);
+    updateLossCounter();
     for (std::size_t rolled = 0; nowUs >= nextBucketUs_; ++rolled) {
         if (rolled == kBuckets) {
             nextBucketUs_ = nowUs + kBucketUs;
@@ -274,6 +336,7 @@ void LaneReceiver::rollBuckets(std::uint64_t nowUs) noexcept {
         bucketBytes_[bucket_] = 0ULL;
         bucketShown_[bucket_] = 0ULL;
         bucketHighest_[bucket_] = window_.highest();
+        bucketReceivedSnap_[bucket_] = totalReceived_;
         nextBucketUs_ += kBucketUs;
     }
 }

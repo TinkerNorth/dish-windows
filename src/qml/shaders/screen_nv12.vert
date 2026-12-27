@@ -9,8 +9,8 @@ layout(std140, binding = 0) uniform buf {
     mat4 qt_Matrix;
     float qt_Opacity;
     float uIsP010;
+    float uRenderMode;
     float uPad0;
-    float uPad1;
 };
 
 void main() {

@@ -5141,6 +5141,38 @@
         <source>The picture stops on every device when it has closed.</source>
         <translation>Das Bild stoppt auf jedem Gerät, sobald die App geschlossen ist.</translation>
     </message>
+    <message>
+        <source>Virtual display</source>
+        <translation>Virtuelle Anzeige</translation>
+    </message>
+    <message>
+        <source>Physical monitor</source>
+        <translation>Physischer Monitor</translation>
+    </message>
+    <message>
+        <source>HDR10</source>
+        <translation>HDR10</translation>
+    </message>
+    <message>
+        <source>SDR</source>
+        <translation>SDR</translation>
+    </message>
+    <message>
+        <source>Virtual sound</source>
+        <translation>Virtueller Ton</translation>
+    </message>
+    <message>
+        <source>Shared speakers</source>
+        <translation>Geteilte Lautsprecher</translation>
+    </message>
+    <message>
+        <source>Host pipeline</source>
+        <translation>PC-Pipeline</translation>
+    </message>
+    <message>
+        <source>Using software encoding on the PC.</source>
+        <translation>Auf dem PC wird Software-Codierung verwendet.</translation>
+    </message>
 </context>
 <context>
     <name>PlayCard</name>

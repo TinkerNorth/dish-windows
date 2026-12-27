@@ -5,9 +5,12 @@
 
 #include "UI/DishTokens.h"
 #include "core/screen/AspectFit.h"
+#include "core/screen/HdrColorMath.h"
+#include "source/screen/ScreenVideoDecoder.h"
 #include "source/screen/ScreenVideoPresenter.h"
 
 #include <QColor>
+#include <QCoreApplication>
 #include <QMatrix4x4>
 #include <QMetaObject>
 #include <QPointer>
@@ -22,7 +25,6 @@
 #include <QSGTexture>
 #include <rhi/qrhi.h>
 
-#include <array>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -48,7 +50,8 @@ namespace {
 constexpr int kUniformBufferBytes = 80;
 constexpr int kOpacityOffset = 64;
 constexpr int kIsP010Offset = 68;
-constexpr int kPadOffset = 72;
+constexpr int kRenderModeOffset = 72;
+constexpr int kPadOffset = 76;
 
 QColor pictureGroundColor() { return QColor::fromRgb(DishTokens::kDark.pictureGround); }
 
@@ -68,14 +71,17 @@ class Nv12Material final : public QSGMaterial {
         if (yTex_ != o->yTex_) { return yTex_ < o->yTex_ ? -1 : 1; }
         if (uvTex_ != o->uvTex_) { return uvTex_ < o->uvTex_ ? -1 : 1; }
         if (isP010_ != o->isP010_) { return isP010_ ? 1 : -1; }
+        if (renderMode_ != o->renderMode_) { return renderMode_ < o->renderMode_ ? -1 : 1; }
         return 0;
     }
 
     void setTextures(QSGTexture* yTex, QSGTexture* uvTex, bool isP010,
+                     dish::screen::DisplayRenderMode renderMode,
                      std::shared_ptr<const source::screen::CpuVideoFrame> pendingCpu) {
         yTex_ = yTex;
         uvTex_ = uvTex;
         isP010_ = isP010;
+        renderMode_ = renderMode;
         pendingCpu_ = std::move(pendingCpu);
         yUploadPending_ = pendingCpu_ != nullptr;
         uvUploadPending_ = pendingCpu_ != nullptr;
@@ -84,6 +90,8 @@ class Nv12Material final : public QSGMaterial {
     QSGTexture* yTexture() const noexcept { return yTex_; }
     QSGTexture* uvTexture() const noexcept { return uvTex_; }
     bool isP010() const noexcept { return isP010_; }
+    dish::screen::DisplayRenderMode renderMode() const noexcept { return renderMode_; }
+    void setRenderMode(dish::screen::DisplayRenderMode mode) noexcept { renderMode_ = mode; }
 
     std::shared_ptr<const source::screen::CpuVideoFrame> takeCpuForY() noexcept {
         if (!yUploadPending_) { return nullptr; }
@@ -103,6 +111,7 @@ class Nv12Material final : public QSGMaterial {
     QSGTexture* yTex_ = nullptr;
     QSGTexture* uvTex_ = nullptr;
     bool isP010_ = false;
+    dish::screen::DisplayRenderMode renderMode_ = dish::screen::DisplayRenderMode::SdrDirect;
     bool yUploadPending_ = false;
     bool uvUploadPending_ = false;
     std::shared_ptr<const source::screen::CpuVideoFrame> pendingCpu_;
@@ -134,11 +143,15 @@ class Nv12MaterialShader final : public QSGMaterialShader {
 
         const auto* mat = static_cast<const Nv12Material*>(newMaterial);
         const auto* prev = static_cast<const Nv12Material*>(oldMaterial);
-        if (prev == nullptr || prev->isP010() != mat->isP010()) {
+        if (prev == nullptr || prev->isP010() != mat->isP010() ||
+            prev->renderMode() != mat->renderMode()) {
             const float isP010 = mat->isP010() ? 1.0F : 0.0F;
-            const std::array<float, 2> pad{0.0F, 0.0F};
+            const auto renderMode =
+                static_cast<float>(static_cast<std::uint8_t>(mat->renderMode()));
+            const float pad0 = 0.0F;
             std::memcpy(buf->data() + kIsP010Offset, &isP010, sizeof(isP010));
-            std::memcpy(buf->data() + kPadOffset, pad.data(), sizeof(pad));
+            std::memcpy(buf->data() + kRenderModeOffset, &renderMode, sizeof(renderMode));
+            std::memcpy(buf->data() + kPadOffset, &pad0, sizeof(pad0));
             changed = true;
         }
         return changed;
@@ -244,15 +257,30 @@ class ScreenVideoNode final : public QSGNode {
         updateVideoGeometry();
     }
 
+    // Receives GUI-thread-probed display HDR10 status lock-free on each sync;
+    // updates the shader render mode immediately even on a paused/still frame.
+    void setDisplayHdrActive(bool active) {
+        if (displayHdrActive_ == active) { return; }
+        displayHdrActive_ = active;
+        if (!presenter_.hasPicture()) { return; }
+        const auto mode = computeRenderMode(presenter_.isHdr10());
+        if (videoMaterial_->renderMode() != mode) {
+            videoMaterial_->setRenderMode(mode);
+            markMaterialDirty();
+        }
+    }
+
     bool hasResourcesOrPicture() const noexcept { return presenter_.hasResourcesOrPicture(); }
 
     void clearDisplayedFrame() {
         presenter_.clear();
+        metadataNotified_ = false;
         updateVideoGeometry();
     }
 
     bool applyFrame(const source::screen::PresentedVideoFrame& frame, bool& hasPictureOut,
-                    int& widthOut, int& heightOut, bool& zeroCopyOut, bool& disableSharedOut) {
+                    int& widthOut, int& heightOut, bool& zeroCopyOut, bool& hdr10Out,
+                    bool& disableSharedOut) {
         sharedUnsupportedFlag_ = false;
         const bool ok = presenter_.applyFrame(frame);
         disableSharedOut = sharedUnsupportedFlag_;
@@ -261,7 +289,26 @@ class ScreenVideoNode final : public QSGNode {
         widthOut = presenter_.videoWidth();
         heightOut = presenter_.videoHeight();
         zeroCopyOut = presenter_.zeroCopy();
+        hdr10Out = presenter_.isHdr10();
         return ok;
+    }
+
+    // Tracks last GUI-thread metadata snapshot notified from this render node
+    // so steady-state frames post zero QMetaCallEvent allocations.
+    bool consumeMetadataChange(bool hasPic, int width, int height, bool zeroCopy,
+                               bool hdr10) noexcept {
+        if (metadataNotified_ && lastNotifiedHasPic_ == hasPic && lastNotifiedWidth_ == width &&
+            lastNotifiedHeight_ == height && lastNotifiedZeroCopy_ == zeroCopy &&
+            lastNotifiedHdr10_ == hdr10) {
+            return false;
+        }
+        metadataNotified_ = true;
+        lastNotifiedHasPic_ = hasPic;
+        lastNotifiedWidth_ = width;
+        lastNotifiedHeight_ = height;
+        lastNotifiedZeroCopy_ = zeroCopy;
+        lastNotifiedHdr10_ = hdr10;
+        return true;
     }
 
     // ── ScreenVideoPresenter Backend contract ────────────────────────────────
@@ -358,13 +405,7 @@ class ScreenVideoNode final : public QSGNode {
 #endif
     }
 
-    bool hasKeyedMutex(const KeyedMutexHandle& mutex) const noexcept {
-#ifdef _WIN32
-        return mutex != nullptr;
-#else
-        return mutex != nullptr;
-#endif
-    }
+    bool hasKeyedMutex(const KeyedMutexHandle& mutex) const noexcept { return mutex != nullptr; }
 
     void resetKeyedMutex(KeyedMutexHandle& mutex) const noexcept {
 #ifdef _WIN32
@@ -403,9 +444,10 @@ class ScreenVideoNode final : public QSGNode {
         return true;
     }
 
-    void bindMaterial(TextureRaw yTex, TextureRaw uvTex, bool isP010,
+    void bindMaterial(TextureRaw yTex, TextureRaw uvTex, bool isP010, bool isHdr10,
                       std::shared_ptr<const source::screen::CpuVideoFrame> pendingCpu) {
-        videoMaterial_->setTextures(yTex, uvTex, isP010, std::move(pendingCpu));
+        const auto mode = computeRenderMode(isHdr10);
+        videoMaterial_->setTextures(yTex, uvTex, isP010, mode, std::move(pendingCpu));
     }
 
     void setVideoAttached(bool attached) {
@@ -431,6 +473,33 @@ class ScreenVideoNode final : public QSGNode {
         tex->setVerticalWrapMode(QSGTexture::ClampToEdge);
     }
 
+    dish::screen::SwapChainColorSpace detectSwapChainColorSpace() const noexcept {
+        if (window_ == nullptr) { return dish::screen::SwapChainColorSpace::Sdr; }
+        const QSGRendererInterface* rif = window_->rendererInterface();
+        if (rif == nullptr) { return dish::screen::SwapChainColorSpace::Sdr; }
+        auto* swapChain = static_cast<QRhiSwapChain*>(
+            rif->getResource(window_, QSGRendererInterface::RhiSwapchainResource));
+        if (swapChain == nullptr) { return dish::screen::SwapChainColorSpace::Sdr; }
+        switch (swapChain->format()) {
+        case QRhiSwapChain::HDR10:
+            return dish::screen::SwapChainColorSpace::Hdr10PqBt2020;
+        case QRhiSwapChain::HDRExtendedSrgbLinear:
+            return dish::screen::SwapChainColorSpace::ScRgbLinear;
+        case QRhiSwapChain::SDR:
+        default:
+            return dish::screen::SwapChainColorSpace::Sdr;
+        }
+    }
+
+    dish::screen::DisplayRenderMode computeRenderMode(bool isHdr10) const noexcept {
+        const auto swapSpace = detectSwapChainColorSpace();
+        const bool effectiveDisplayHdr =
+            displayHdrActive_ || swapSpace != dish::screen::SwapChainColorSpace::Sdr;
+        const auto contentSpace = isHdr10 ? dish::screen::VideoColorSpace::Bt2020PqHdr10
+                                          : dish::screen::VideoColorSpace::Bt709Sdr;
+        return dish::screen::selectDisplayRenderMode(contentSpace, swapSpace, effectiveDisplayHdr);
+    }
+
     void updateVideoGeometry() {
         const QRectF target =
             presenter_.hasPicture()
@@ -450,18 +519,68 @@ class ScreenVideoNode final : public QSGNode {
     bool videoAttached_ = false;
     QRectF bounds_;
     bool sharedUnsupportedFlag_ = false;
+    bool displayHdrActive_ = false;
+    bool metadataNotified_ = false;
+    bool lastNotifiedHasPic_ = false;
+    int lastNotifiedWidth_ = 0;
+    int lastNotifiedHeight_ = 0;
+    bool lastNotifiedZeroCopy_ = false;
+    bool lastNotifiedHdr10_ = false;
     // Declared last so ~ScreenVideoPresenter() runs clear() while videoNode_
     // and videoMaterial_ are still alive.
     source::screen::ScreenVideoPresenter<ScreenVideoNode> presenter_;
+};
+
+// GUI-thread Win32 WM_DISPLAYCHANGE filter so runtime Windows HDR toggles
+// refresh displayHdrState_ without touching DXGI on Qt's render thread.
+class DisplayChangeEventFilter final : public QAbstractNativeEventFilter {
+  public:
+    explicit DisplayChangeEventFilter(ScreenVideoItem* owner) noexcept : owner_(owner) {}
+
+    bool nativeEventFilter(const QByteArray& eventType, void* message,
+                           qintptr* /*result*/) override {
+#ifdef _WIN32
+        if (owner_ == nullptr || message == nullptr) { return false; }
+        if (eventType != QByteArrayLiteral("windows_generic_MSG") &&
+            eventType != QByteArrayLiteral("windows_dispatcher_MSG")) {
+            return false;
+        }
+        const auto* msg = static_cast<const MSG*>(message);
+        if (msg->message == WM_DISPLAYCHANGE) { owner_->refreshDisplayHdr(); }
+#else
+        static_cast<void>(eventType);
+        static_cast<void>(message);
+#endif
+        return false;
+    }
+
+  private:
+    ScreenVideoItem* owner_ = nullptr;
 };
 
 } // namespace
 
 ScreenVideoItem::ScreenVideoItem(QQuickItem* parent) : QQuickItem(parent) {
     setFlag(ItemHasContents, true);
+    displayChangeFilter_ = std::make_unique<DisplayChangeEventFilter>(this);
+    if (auto* app = QCoreApplication::instance(); app != nullptr) {
+        app->installNativeEventFilter(displayChangeFilter_.get());
+    }
+    refreshDisplayHdr();
 }
 
-ScreenVideoItem::~ScreenVideoItem() { setSink(nullptr); }
+ScreenVideoItem::~ScreenVideoItem() {
+    if (displayChangeFilter_ != nullptr) {
+        if (auto* app = QCoreApplication::instance(); app != nullptr) {
+            app->removeNativeEventFilter(displayChangeFilter_.get());
+        }
+        displayChangeFilter_.reset();
+    }
+    QObject::disconnect(frameSwappedConn_);
+    QObject::disconnect(windowVisibleConn_);
+    QObject::disconnect(windowScreenConn_);
+    setSink(nullptr);
+}
 
 void ScreenVideoItem::setSink(source::screen::ScreenVideoSink* sink) {
     if (sink_ == sink) { return; }
@@ -469,15 +588,26 @@ void ScreenVideoItem::setSink(source::screen::ScreenVideoSink* sink) {
     sink_ = sink;
     sinkChanged_ = true;
     lastSerial_ = 0U;
+    wakeGate_.resetArmed(true);
     if (sink_ != nullptr) {
         QPointer<ScreenVideoItem> self(this);
         sink_->setFrameReadyCallback([self] {
             if (self != nullptr) { self->requestFrameRepaint(); }
         });
+        kickIfStreamingVisible();
     } else {
-        updateMetadata(false, 0, 0, false);
+        updateMetadata(false, 0, 0, false, false);
     }
     update();
+}
+
+void ScreenVideoItem::refreshDisplayHdr() {
+    QQuickWindow* win = window();
+    void* hwnd = (win != nullptr && win->handle() != nullptr)
+                     ? reinterpret_cast<void*>(win->winId())
+                     : nullptr;
+    const bool active = source::screen::probeDisplayHdr10(hwnd).hdrActive;
+    if (displayHdrState_.update(active) && isStreamingVisible()) { update(); }
 }
 
 QRectF ScreenVideoItem::computeAspectFitRect(const QSizeF& bounds, int videoWidth,
@@ -487,19 +617,98 @@ QRectF ScreenVideoItem::computeAspectFitRect(const QSizeF& bounds, int videoWidt
     return {fit.x, fit.y, fit.width, fit.height};
 }
 
-void ScreenVideoItem::requestFrameRepaint() {
-    QMetaObject::invokeMethod(this, &QQuickItem::update, Qt::QueuedConnection);
+bool ScreenVideoItem::isStreamingVisible() const noexcept {
+    QQuickWindow* win = window();
+    return sink_ != nullptr && isVisible() && win != nullptr && win->isVisible();
 }
 
-void ScreenVideoItem::updateMetadata(bool hasFrame, int width, int height, bool zeroCopy) {
+void ScreenVideoItem::reconnectWindowSignals(QQuickWindow* win) {
+    QObject::disconnect(frameSwappedConn_);
+    QObject::disconnect(windowVisibleConn_);
+    QObject::disconnect(windowScreenConn_);
+    if (win == nullptr) {
+        wakeGate_.resetArmed(true);
+        return;
+    }
+    frameSwappedConn_ = QObject::connect(win, &QQuickWindow::frameSwapped, this,
+                                         &ScreenVideoItem::onFrameSwapped, Qt::QueuedConnection);
+    windowVisibleConn_ = QObject::connect(win, &QWindow::visibleChanged, this, [this](bool vis) {
+        if (vis) {
+            refreshDisplayHdr();
+            kickIfStreamingVisible();
+        } else {
+            wakeGate_.resetArmed(true);
+        }
+    });
+    windowScreenConn_ =
+        QObject::connect(win, &QWindow::screenChanged, this, &ScreenVideoItem::refreshDisplayHdr);
+    refreshDisplayHdr();
+    kickIfStreamingVisible();
+}
+
+void ScreenVideoItem::kickIfStreamingVisible() {
+    if (!isStreamingVisible()) {
+        wakeGate_.resetArmed(true);
+        return;
+    }
+    if (sink_->hasPending() || sink_->hasFrame()) {
+        wakeGate_.resetArmed(false);
+        update();
+    } else {
+        wakeGate_.resetArmed(true);
+    }
+}
+
+void ScreenVideoItem::itemChange(ItemChange change, const ItemChangeData& value) {
+    QQuickItem::itemChange(change, value);
+    if (change == ItemSceneChange) {
+        reconnectWindowSignals(value.window);
+    } else if (change == ItemVisibleHasChanged) {
+        if (value.boolValue) {
+            refreshDisplayHdr();
+            kickIfStreamingVisible();
+        } else {
+            wakeGate_.resetArmed(true);
+        }
+    }
+}
+
+void ScreenVideoItem::requestFrameRepaint() {
+    // Only post to the GUI thread when the vsync loop is idle/armed. During
+    // continuous 60-120 Hz streaming, onFrameSwapped drives update() directly
+    // so MediaDecode performs zero postEvent mutex locks or allocations.
+    if (wakeGate_.consumeWakeOnProduce()) {
+        wakePostCount_.fetch_add(1U, std::memory_order_relaxed);
+        QMetaObject::invokeMethod(this, &ScreenVideoItem::onScheduledUpdate, Qt::QueuedConnection);
+    }
+}
+
+void ScreenVideoItem::onScheduledUpdate() {
+    if (!isStreamingVisible()) {
+        wakeGate_.resetArmed(true);
+        return;
+    }
+    update();
+}
+
+void ScreenVideoItem::onFrameSwapped() {
+    if (wakeGate_.onVsyncTick(isStreamingVisible(),
+                              [this] { return sink_ != nullptr && sink_->hasPending(); })) {
+        update();
+    }
+}
+
+void ScreenVideoItem::updateMetadata(bool hasFrame, int width, int height, bool zeroCopy,
+                                     bool hdr10) {
     if (hasFrame_ == hasFrame && videoWidth_ == width && videoHeight_ == height &&
-        zeroCopyActive_ == zeroCopy) {
+        zeroCopyActive_ == zeroCopy && hdr10Active_ == hdr10) {
         return;
     }
     hasFrame_ = hasFrame;
     videoWidth_ = width;
     videoHeight_ = height;
     zeroCopyActive_ = zeroCopy;
+    hdr10Active_ = hdr10;
     emit frameMetadataChanged();
 }
 
@@ -508,6 +717,7 @@ QSGNode* ScreenVideoItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*
     if (node == nullptr) { node = new ScreenVideoNode(window()); }
 
     node->updateBounds(boundingRect());
+    node->setDisplayHdrActive(displayHdrState_.isActive());
 
     const bool sinkSwitched = sinkChanged_;
     sinkChanged_ = false;
@@ -532,27 +742,30 @@ QSGNode* ScreenVideoItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*
         int w = 0;
         int h = 0;
         bool zeroCopy = false;
+        bool hdr10 = false;
         bool disableShared = false;
-        const bool applied = node->applyFrame(frame, hasPic, w, h, zeroCopy, disableShared);
+        const bool applied = node->applyFrame(frame, hasPic, w, h, zeroCopy, hdr10, disableShared);
         if (disableShared) { sink_->setSharedD3D11Allowed(false); }
-        if (applied) {
+        if (applied && node->consumeMetadataChange(hasPic, w, h, zeroCopy, hdr10)) {
             QPointer<ScreenVideoItem> self(this);
             QMetaObject::invokeMethod(
                 this,
-                [self, hasPic, w, h, zeroCopy] {
-                    if (self != nullptr) { self->updateMetadata(hasPic, w, h, zeroCopy); }
+                [self, hasPic, w, h, zeroCopy, hdr10] {
+                    if (self != nullptr) { self->updateMetadata(hasPic, w, h, zeroCopy, hdr10); }
                 },
                 Qt::QueuedConnection);
         }
     } else if (sinkSwitched && node->hasResourcesOrPicture()) {
         node->clearDisplayedFrame();
-        QPointer<ScreenVideoItem> self(this);
-        QMetaObject::invokeMethod(
-            this,
-            [self] {
-                if (self != nullptr) { self->updateMetadata(false, 0, 0, false); }
-            },
-            Qt::QueuedConnection);
+        if (node->consumeMetadataChange(false, 0, 0, false, false)) {
+            QPointer<ScreenVideoItem> self(this);
+            QMetaObject::invokeMethod(
+                this,
+                [self] {
+                    if (self != nullptr) { self->updateMetadata(false, 0, 0, false, false); }
+                },
+                Qt::QueuedConnection);
+        }
     }
     return node;
 }

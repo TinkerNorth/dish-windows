@@ -127,14 +127,34 @@ void WifiConnection::setBackendAvailable(std::optional<bool> available) {
 
 void WifiConnection::setLastCapabilities(const models::CapabilitiesDto& caps) {
     lastCapabilities_ = caps;
+    const bool prevScreenSupported = hostScreenSupported_;
+    const bool prevSoundSupported = hostSoundSupported_;
+    const bool detailChanged =
+        (caps.hasHostScreen ? caps.hostScreenDetail : models::HostScreenCapabilitiesDto{}) !=
+            hostScreenDetail_ ||
+        (caps.hasHostSound ? caps.hostSoundDetail : models::HostSoundCapabilitiesDto{}) !=
+            hostSoundDetail_;
+
     hostScreenSupported_ = caps.hasHostScreen && caps.hostScreen.supported;
     hostScreenAvailable_ = caps.hasHostScreen ? caps.hostScreen.available : std::nullopt;
     hostSoundSupported_ = caps.hasHostSound && caps.hostSound.supported;
     hostSoundAvailable_ = caps.hasHostSound ? caps.hostSound.available : std::nullopt;
+    hostScreenDetail_ =
+        caps.hasHostScreen ? caps.hostScreenDetail : models::HostScreenCapabilitiesDto{};
+    hostSoundDetail_ =
+        caps.hasHostSound ? caps.hostSoundDetail : models::HostSoundCapabilitiesDto{};
+
+    bool emitted = false;
     if (caps.capabilitiesBackendAvailable.has_value()) {
+        if (capsBackendAvailable_ != caps.capabilitiesBackendAvailable) { emitted = true; }
         setBackendAvailable(caps.capabilitiesBackendAvailable);
     } else if (!caps.backendId.isEmpty()) {
+        if (capsBackendAvailable_ != std::optional<bool>(caps.backendAvailable)) { emitted = true; }
         setBackendAvailable(caps.backendAvailable);
+    }
+    if (!emitted && (detailChanged || prevScreenSupported != hostScreenSupported_ ||
+                     prevSoundSupported != hostSoundSupported_)) {
+        emit changed();
     }
 }
 

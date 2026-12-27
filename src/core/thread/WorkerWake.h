@@ -19,6 +19,9 @@ namespace dish::thread {
 class WorkerWake {
   public:
     void notify() noexcept {
+        // Defense-in-depth Dekker barrier so sleeping_.load cannot hoist ahead of a
+        // caller's preceding store on x86-64 TSO or ARM64.
+        std::atomic_thread_fence(std::memory_order_seq_cst);
         if (sleeping_.load(std::memory_order_seq_cst) &&
             sleeping_.exchange(false, std::memory_order_seq_cst)) {
             wake_.release();
@@ -27,8 +30,9 @@ class WorkerWake {
 
     template <typename HasWork> void sleepUnless(HasWork&& hasWork) {
         sleeping_.store(true, std::memory_order_seq_cst);
-        if (!hasWork()) { wake_.acquire(); }
-        sleeping_.store(false, std::memory_order_seq_cst);
+        const bool waited = !hasWork();
+        if (waited) { wake_.acquire(); }
+        if (!sleeping_.exchange(false, std::memory_order_seq_cst) && !waited) { wake_.acquire(); }
     }
 
     // sleepUnless, but no later than `deadline`. A producer that saw this sleep owes it exactly

@@ -32,6 +32,8 @@ inline constexpr std::size_t kProbeMinBytes = 4 + kProbeTokenBytes;
 inline constexpr std::size_t kPongBytes = 32;
 inline constexpr std::size_t kIdleBytes = 12;
 inline constexpr std::size_t kEndBytes = 4;
+inline constexpr std::size_t kCursorHeaderBytes = 12;
+inline constexpr std::size_t kCursorShapeHeaderBytes = 6;
 inline constexpr std::size_t kPingBytes = 16;
 inline constexpr std::size_t kProbeAckBytes = 6 + kProbeTokenBytes;
 inline constexpr std::size_t kReportFixedBytes = 40;
@@ -63,12 +65,16 @@ inline constexpr std::uint8_t kKindProbe = 0x03;
 inline constexpr std::uint8_t kKindPong = 0x04;
 inline constexpr std::uint8_t kKindIdle = 0x05;
 inline constexpr std::uint8_t kKindEnd = 0x06;
+inline constexpr std::uint8_t kKindCursor = 0x07;
 inline constexpr std::uint8_t kKindPing = 0x81;
 inline constexpr std::uint8_t kKindReport = 0x82;
 inline constexpr std::uint8_t kKindProbeAck = 0x83;
 
 inline constexpr std::uint8_t kVideoFlagKeyframe = 0x01;
 inline constexpr std::uint8_t kVideoFlagRepair = 0x02;
+inline constexpr std::uint8_t kVideoFlagHdr10 = 0x04;
+inline constexpr std::uint8_t kCursorFlagVisible = 0x01;
+inline constexpr std::uint8_t kCursorFlagHasShape = 0x02;
 inline constexpr std::uint8_t kAudioFlagRedundant = 0x01;
 inline constexpr std::uint8_t kReportFlagGap = 0x01;
 inline constexpr std::uint8_t kReportFlagNeedKeyframe = 0x02;
@@ -245,14 +251,33 @@ struct ClearHeader {
 struct VideoHeader {
     bool keyframe = false;
     bool repair = false;
+    bool hdr10 = false;
+    std::uint16_t capture10us = 0; // bytes 2..3 (u16 BE), 10 us units; 0 = unmeasured
     std::uint32_t frame = 0;
     std::uint32_t refFrame = 0;
     std::uint32_t frameBytes = 0;
     std::uint16_t dataShards = 0;
     std::uint16_t parityShards = 0;
     std::uint16_t shard = 0;
+    std::uint16_t encode10us = 0; // bytes 22..23 (u16 BE), 10 us units; 0 = unmeasured
     std::uint32_t sendTimeUs = 0;
     std::uint32_t captureAgeUs = 0;
+};
+
+struct CursorHeader {
+    bool visible = false;
+    bool hasShape = false;
+    std::uint16_t shapeGen = 0;
+    std::int16_t x = 0;
+    std::int16_t y = 0;
+    std::uint16_t hotspotX = 0;
+    std::uint16_t hotspotY = 0;
+    std::uint16_t width = 0;
+    std::uint16_t height = 0;
+    std::uint8_t chunkIdx = 0;
+    std::uint8_t chunkTotal = 0;
+    const std::uint8_t* shapeData = nullptr;
+    std::size_t shapeDataBytes = 0;
 };
 
 struct AudioHeader {
@@ -389,21 +414,43 @@ inline std::size_t encodeVideoHeader(std::uint8_t* out, const VideoHeader& heade
     std::uint32_t flags = 0U;
     if (header.keyframe) { flags |= bits::u32(kVideoFlagKeyframe); }
     if (header.repair) { flags |= bits::u32(kVideoFlagRepair); }
+    if (header.hdr10) { flags |= bits::u32(kVideoFlagHdr10); }
     out[0] = kKindVideo;
     out[1] = bits::lowByte(flags);
-    out[2] = 0U;
-    out[3] = 0U;
+    bits::storeBe16(out + 2, header.capture10us);
     bits::storeBe32(out + 4, header.frame);
     bits::storeBe32(out + 8, header.refFrame);
     bits::storeBe32(out + 12, header.frameBytes);
     bits::storeBe16(out + 16, header.dataShards);
     bits::storeBe16(out + 18, header.parityShards);
     bits::storeBe16(out + 20, header.shard);
-    out[22] = 0U;
-    out[23] = 0U;
+    bits::storeBe16(out + 22, header.encode10us);
     bits::storeBe32(out + 24, header.sendTimeUs);
     bits::storeBe32(out + 28, header.captureAgeUs);
     return kVideoHeaderBytes;
+}
+
+inline std::size_t encodeCursor(std::uint8_t* out, const CursorHeader& cursor) noexcept {
+    std::uint32_t flags = 0U;
+    if (cursor.visible) { flags |= bits::u32(kCursorFlagVisible); }
+    if (cursor.hasShape) { flags |= bits::u32(kCursorFlagHasShape); }
+    out[0] = kKindCursor;
+    out[1] = bits::lowByte(flags);
+    bits::storeBe16(out + 2, cursor.shapeGen);
+    bits::storeBe16(out + 4, bits::asUint16(cursor.x));
+    bits::storeBe16(out + 6, bits::asUint16(cursor.y));
+    bits::storeBe16(out + 8, cursor.hotspotX);
+    bits::storeBe16(out + 10, cursor.hotspotY);
+    if (!cursor.hasShape) { return kCursorHeaderBytes; }
+    bits::storeBe16(out + 12, cursor.width);
+    bits::storeBe16(out + 14, cursor.height);
+    out[16] = cursor.chunkIdx;
+    out[17] = cursor.chunkTotal;
+    if (cursor.shapeData != nullptr && cursor.shapeDataBytes > 0U) {
+        std::memcpy(out + kCursorHeaderBytes + kCursorShapeHeaderBytes, cursor.shapeData,
+                    cursor.shapeDataBytes);
+    }
+    return kCursorHeaderBytes + kCursorShapeHeaderBytes + cursor.shapeDataBytes;
 }
 
 // ── Decoders (host -> client, plus Report decoder for vector tests) ─────────
@@ -413,17 +460,42 @@ inline bool decodeVideo(const std::uint8_t* inner, std::size_t len, VideoHeader&
     if (inner == nullptr || len <= kVideoHeaderBytes || inner[0] != kKindVideo) { return false; }
     header.keyframe = bits::anySet(inner[1], kVideoFlagKeyframe);
     header.repair = bits::anySet(inner[1], kVideoFlagRepair);
+    header.hdr10 = bits::anySet(inner[1], kVideoFlagHdr10);
+    header.capture10us = bits::loadBe16(inner + 2);
     header.frame = bits::loadBe32(inner + 4);
     header.refFrame = bits::loadBe32(inner + 8);
     header.frameBytes = bits::loadBe32(inner + 12);
     header.dataShards = bits::loadBe16(inner + 16);
     header.parityShards = bits::loadBe16(inner + 18);
     header.shard = bits::loadBe16(inner + 20);
+    header.encode10us = bits::loadBe16(inner + 22);
     header.sendTimeUs = bits::loadBe32(inner + 24);
     header.captureAgeUs = bits::loadBe32(inner + 28);
     shard = inner + kVideoHeaderBytes;
     shardLen = len - kVideoHeaderBytes;
     return header.frame != 0U;
+}
+
+inline bool decodeCursor(const std::uint8_t* inner, std::size_t len, CursorHeader& out) noexcept {
+    if (inner == nullptr || len < kCursorHeaderBytes || inner[0] != kKindCursor) { return false; }
+    out = CursorHeader{};
+    out.visible = bits::anySet(inner[1], kCursorFlagVisible);
+    out.hasShape = bits::anySet(inner[1], kCursorFlagHasShape);
+    out.shapeGen = bits::loadBe16(inner + 2);
+    out.x = bits::asInt16(bits::loadBe16(inner + 4));
+    out.y = bits::asInt16(bits::loadBe16(inner + 6));
+    out.hotspotX = bits::loadBe16(inner + 8);
+    out.hotspotY = bits::loadBe16(inner + 10);
+    if (!out.hasShape) { return true; }
+    if (len < kCursorHeaderBytes + kCursorShapeHeaderBytes) { return false; }
+    out.width = bits::loadBe16(inner + 12);
+    out.height = bits::loadBe16(inner + 14);
+    out.chunkIdx = inner[16];
+    out.chunkTotal = inner[17];
+    out.shapeDataBytes = len - (kCursorHeaderBytes + kCursorShapeHeaderBytes);
+    out.shapeData =
+        out.shapeDataBytes > 0U ? (inner + kCursorHeaderBytes + kCursorShapeHeaderBytes) : nullptr;
+    return true;
 }
 
 inline bool decodeAudio(const std::uint8_t* inner, std::size_t len, AudioHeader& out) noexcept {

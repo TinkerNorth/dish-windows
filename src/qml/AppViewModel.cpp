@@ -2081,6 +2081,85 @@ dish::screen::ScreenStateInput screenStateInputFor(const source::screen::PcScree
     return st;
 }
 
+QString pipelineDisplayToken(dish::screen::PipelineDisplayKind kind) {
+    switch (kind) {
+    case dish::screen::PipelineDisplayKind::VirtualDisplay:
+        return QStringLiteral("virtualDisplay");
+    case dish::screen::PipelineDisplayKind::PhysicalMonitor:
+        return QStringLiteral("physicalMonitor");
+    case dish::screen::PipelineDisplayKind::Unknown:
+        break;
+    }
+    return {};
+}
+
+QString pipelineDynamicRangeToken(dish::screen::PipelineDynamicRange range) {
+    switch (range) {
+    case dish::screen::PipelineDynamicRange::Hdr10:
+        return QStringLiteral("hdr10");
+    case dish::screen::PipelineDynamicRange::Sdr:
+        return QStringLiteral("sdr");
+    case dish::screen::PipelineDynamicRange::Unknown:
+        break;
+    }
+    return {};
+}
+
+QString pipelineSoundToken(dish::screen::PipelineSoundKind kind) {
+    switch (kind) {
+    case dish::screen::PipelineSoundKind::VirtualSound:
+        return QStringLiteral("virtualSound");
+    case dish::screen::PipelineSoundKind::SharedSpeakers:
+        return QStringLiteral("sharedSpeakers");
+    case dish::screen::PipelineSoundKind::Unknown:
+        break;
+    }
+    return {};
+}
+
+dish::screen::HostPipelineInput hostPipelineInputFor(const net::WifiConnection* conn,
+                                                     const source::screen::PcScreenSnapshot& snap,
+                                                     bool hostSoundSupported) {
+    dish::screen::HostPipelineInput in;
+    in.capsHostSoundSupported = hostSoundSupported;
+    if (conn != nullptr) {
+        const auto& scr = conn->hostScreenCapabilities();
+        const auto& snd = conn->hostSoundCapabilities();
+        in.capsDisplayStrategyActive = scr.strategyActive.toStdString();
+        in.capsDisplayStrategyConfigured = scr.strategyConfigured.toStdString();
+        in.capsHdrMode = scr.hdrMode.toStdString();
+        in.capsHdr10Supported = scr.hdr10Supported;
+        in.capsHdrActive = scr.hdrActive;
+        in.capsSoundStrategyActive = snd.strategyActive.toStdString();
+        in.capsSoundStrategyConfigured = snd.strategyConfigured.toStdString();
+        in.capsSoftwareEncoder = scr.softwareEncoder;
+        in.hasHostMetadata = scr.hasStrategyMetadata || snd.hasStrategyMetadata;
+    }
+    if (snap.hasLiveState && snap.liveState.stream.has_value()) {
+        const auto& stream = *snap.liveState.stream;
+        if (stream.video.has_value()) {
+            in.streamDisplayMode = stream.video->displayMode.toStdString();
+            in.streamHdr = stream.video->hdr.toStdString();
+        }
+        if (stream.audio.has_value()) {
+            in.streamSoundStrategy = stream.audio->soundStrategy.toStdString();
+        }
+        if (stream.telemetry.has_value()) {
+            const auto& t = *stream.telemetry;
+            if (!t.displayMode.isEmpty()) { in.streamDisplayMode = t.displayMode.toStdString(); }
+            if (!t.strategyActive.isEmpty()) {
+                in.streamStrategyActive = t.strategyActive.toStdString();
+            }
+            if (!t.hdr.isEmpty()) { in.streamHdr = t.hdr.toStdString(); }
+            if (!t.soundStrategyActive.isEmpty()) {
+                in.streamSoundStrategy = t.soundStrategyActive.toStdString();
+            }
+            if (t.hasSoftwareEncoder) { in.streamSoftwareEncoder = t.softwareEncoder; }
+        }
+    }
+    return in;
+}
+
 QVariantList buildAppRows(const QList<models::ScreenAppDto>& apps, const QString& currentAppId,
                           bool pictureSelectedApp, const QString& closingAppId) {
     QVariantList out;
@@ -2196,6 +2275,7 @@ QVariantMap AppViewModel::playWindowState() const {
     out[QStringLiteral("pictureFigures")] =
         QString::fromStdString(dish::screen::formatPictureFigures(snap.videoWidth, snap.videoHeight,
                                                                   snap.videoFps, snap.latencyUs));
+    out[QStringLiteral("hdrActive")] = snap.hdrActive;
     return out;
 }
 
@@ -2352,6 +2432,13 @@ QVariantMap AppViewModel::pcScreenDetail(const QString& pcId) const {
             ? QString::fromStdString(dish::screen::formatPictureFigures(
                   playSnap.videoWidth, playSnap.videoHeight, playSnap.videoFps, playSnap.latencyUs))
             : QString();
+    const auto pipelineDec = dish::screen::deriveHostPipeline(
+        hostPipelineInputFor(conn, snap, grant.hostSoundSupported));
+    out[QStringLiteral("hostPipelineVisible")] = pipelineDec.visible;
+    out[QStringLiteral("hostPipelineDisplay")] = pipelineDisplayToken(pipelineDec.displayKind);
+    out[QStringLiteral("hostPipelineHdr")] = pipelineDynamicRangeToken(pipelineDec.dynamicRange);
+    out[QStringLiteral("hostPipelineSound")] = pipelineSoundToken(pipelineDec.soundKind);
+    out[QStringLiteral("hostPipelineSoftwareEncoder")] = pipelineDec.softwareEncoder;
     out[QStringLiteral("apps")] =
         buildAppRows(appsSrc, currentAppId, cardDec.pictureSelectedApp, closingAppId);
     out[QStringLiteral("castTargets")] = targets;

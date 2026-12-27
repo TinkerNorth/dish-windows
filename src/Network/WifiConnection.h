@@ -115,6 +115,12 @@ class WifiConnection : public QObject {
     std::optional<bool> hostScreenAvailable() const { return hostScreenAvailable_; }
     bool hostSoundSupported() const { return hostSoundSupported_; }
     std::optional<bool> hostSoundAvailable() const { return hostSoundAvailable_; }
+    const models::HostScreenCapabilitiesDto& hostScreenCapabilities() const {
+        return hostScreenDetail_;
+    }
+    const models::HostSoundCapabilitiesDto& hostSoundCapabilities() const {
+        return hostSoundDetail_;
+    }
     std::optional<std::uint32_t> latestScreenEpoch() const { return latestScreenEpoch_; }
     void noteScreenEpochRead(std::uint32_t epoch);
 
@@ -353,6 +359,8 @@ class WifiConnection : public QObject {
     std::optional<bool> hostScreenAvailable_;
     bool hostSoundSupported_ = false;
     std::optional<bool> hostSoundAvailable_;
+    models::HostScreenCapabilitiesDto hostScreenDetail_;
+    models::HostSoundCapabilitiesDto hostSoundDetail_;
     std::optional<std::uint32_t> latestScreenEpoch_;
     std::uint32_t lastReadScreenEpoch_ = 0;
     int maxControllers_ = reducer::kDefaultSatelliteMaxControllers;

@@ -102,21 +102,21 @@ class OutputMailbox {
         post(output::kPadLink, [&](OutputState& s) { s.padLinked = linked; });
     }
 
-    bool pending() const { return pending_.load(std::memory_order_relaxed) != 0; }
+    bool pending() const { return pending_.load(std::memory_order_seq_cst) != 0; }
 
     // The owner's: forgets what is pending, as for a device that is gone.
-    void clear() { pending_.store(0, std::memory_order_relaxed); }
+    void clear() { pending_.store(0, std::memory_order_seq_cst); }
 
     // The owner's: every kind posted since the last take, with the newest state. Empty when
     // nothing is pending, or when a post is being written, in which case the kinds wait for the
     // next take.
     std::optional<Taken> take() {
-        const std::uint32_t kinds = pending_.exchange(0, std::memory_order_acq_rel);
+        const std::uint32_t kinds = pending_.exchange(0, std::memory_order_seq_cst);
         if (kinds == 0) { return std::nullopt; }
         Taken taken;
         taken.kinds = kinds;
         if (!seq_.read([&] { taken.state = state_.load(); })) {
-            pending_.fetch_or(kinds, std::memory_order_relaxed);
+            pending_.fetch_or(kinds, std::memory_order_seq_cst);
             return std::nullopt;
         }
         return taken;
@@ -135,7 +135,7 @@ class OutputMailbox {
         seq_.beginWrite();
         state_.store(next);
         seq_.endWrite();
-        pending_.fetch_or(kind, std::memory_order_release);
+        pending_.fetch_or(kind, std::memory_order_seq_cst);
         writer_.store(0, std::memory_order_release);
     }
 

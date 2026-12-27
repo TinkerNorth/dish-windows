@@ -338,8 +338,7 @@ bool SatelliteClient::sendMicAudio(int controllerIndex, std::uint16_t seq, const
 }
 
 bool SatelliteClient::readMaterial(Material& out, std::uint32_t& generation) const {
-    generation = materialSeq_.generation();
-    return materialSeq_.read([&] { out = material_.load(); });
+    return materialSeq_.readWithGeneration([&] { out = material_.load(); }, generation);
 }
 
 void SatelliteClient::holdSendGate() {

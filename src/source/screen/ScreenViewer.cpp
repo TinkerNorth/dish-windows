@@ -7,8 +7,10 @@
 #include "core/thread/WorkerWake.h"
 #include "source/system/ThreadPriority.h"
 
+#include <algorithm>
 #include <atomic>
 #include <exception>
+#include <limits>
 #include <mutex>
 #include <thread>
 #include <utility>
@@ -116,8 +118,8 @@ class SoundDecodeLoop {
 
     bool start(bool initialOn) {
         if (!decoder_.isReady()) { return false; }
-        on_.store(initialOn, std::memory_order_release);
-        stopping_.store(false, std::memory_order_release);
+        on_.store(initialOn, std::memory_order_seq_cst);
+        stopping_.store(false, std::memory_order_seq_cst);
         if (!output_.start()) { return false; }
         output_.setPlaying(initialOn);
         thread_ = std::thread([this] { run(); });
@@ -132,8 +134,8 @@ class SoundDecodeLoop {
     }
 
     void setOn(bool on) noexcept {
-        const bool prev = on_.exchange(on, std::memory_order_acq_rel);
-        if (prev && !on) { offGen_.fetch_add(1ULL, std::memory_order_release); }
+        const bool prev = on_.exchange(on, std::memory_order_seq_cst);
+        if (prev && !on) { offGen_.fetch_add(1ULL, std::memory_order_seq_cst); }
         output_.setPlaying(on);
         wake_.notify();
     }
@@ -142,15 +144,17 @@ class SoundDecodeLoop {
 
   private:
     void run() noexcept {
+        const thread::ScopedThreadRole role(thread::ThreadRole::MediaAudio);
+        const ScopedThreadPriority priority(thread::ThreadRole::MediaAudio);
         std::uint64_t seenOffGen = 0ULL;
         while (!stopping_.load(std::memory_order_seq_cst)) {
-            const std::uint64_t offGen = offGen_.load(std::memory_order_acquire);
+            const std::uint64_t offGen = offGen_.load(std::memory_order_seq_cst);
             if (offGen != seenOffGen) {
                 seenOffGen = offGen;
                 decoder_.forget();
                 playbackBuffer_.requestFlush();
             }
-            const bool isOn = on_.load(std::memory_order_acquire);
+            const bool isOn = on_.load(std::memory_order_seq_cst);
 
             dish::screen::SoundPacket pkt;
             while (packets_.packets.tryPop(pkt)) {
@@ -159,7 +163,7 @@ class SoundDecodeLoop {
             wake_.sleepUnlessFor(
                 [this, seenOffGen] {
                     return stopping_.load(std::memory_order_seq_cst) ||
-                           offGen_.load(std::memory_order_acquire) != seenOffGen ||
+                           offGen_.load(std::memory_order_seq_cst) != seenOffGen ||
                            !packets_.packets.empty();
                 },
                 kSoundIdleSleepMs);
@@ -189,7 +193,6 @@ struct ScreenViewer::Stream {
     dish::screen::StreamClock clock;
     dish::screen::DecoderLink frames;
     dish::screen::SoundLink packets;
-    dish::screen::ViewerCounters counters;
     std::unique_ptr<ScreenVideoDecoder> decoder;
     std::unique_ptr<SoundDecodeLoop> sound;
     std::unique_ptr<MediaReceiveLoop> receiver;
@@ -218,10 +221,12 @@ std::shared_ptr<ScreenViewer::Stream> ScreenViewer::current() {
 }
 
 void ScreenViewer::replaceWith(std::shared_ptr<Stream> next) {
+    const bool active = next != nullptr;
     {
         const Lock lock(guard_);
         if (next && next->sound) { next->sound->setOn(soundOn_); }
         std::swap(stream_, next);
+        streamActive_.store(active, std::memory_order_release);
     }
     if (next) { next->halt(); }
 }
@@ -242,6 +247,7 @@ bool ScreenViewer::open(const dish::screen::StreamOffer& offer,
 
     replaceWith(nullptr);
     videoSink_.clear();
+    liveCounters_.reset();
     setSound(initialSoundOn);
     try {
         std::shared_ptr<Stream> next = makeStream(offer, keys, host, videoCodec, wantPicture,
@@ -272,12 +278,12 @@ ScreenViewer::makeStream(const dish::screen::StreamOffer& offer,
 
     raw->receiver =
         std::make_unique<MediaReceiveLoop>(socket_, host, offer, keys, raw->clock, raw->frames,
-                                           raw->packets, raw->counters, raw, wakeFrame, wakeSound);
+                                           raw->packets, liveCounters_, raw, wakeFrame, wakeSound);
 
     if (wantPicture && !videoCodec.empty()) {
         VideoDecoderLadder& ladder = ladders_[videoCodec];
-        raw->decoder = std::make_unique<ScreenVideoDecoder>(videoCodec, raw->frames, raw->counters,
-                                                            raw->clock, videoSink_, ladder);
+        raw->decoder = std::make_unique<ScreenVideoDecoder>(
+            videoCodec, raw->frames, liveCounters_, raw->clock, videoSink_, ladder, offer.hdr10);
         raw->decoder->start(raw->receiver.get(),
                             [](void* rx) { static_cast<MediaReceiveLoop*>(rx)->wake(); });
     }
@@ -303,10 +309,26 @@ void ScreenViewer::setSound(bool on) {
     if (stream_ && stream_->sound) { stream_->sound->setOn(on); }
 }
 
+void ScreenViewer::setStreamMetadata(const StreamDescriptorMetadata& meta) noexcept {
+    dish::screen::ScreenTelemetryPod pod{};
+    pod.codec = meta.codec;
+    pod.hdr = meta.hdr;
+    pod.displayMode = meta.displayMode;
+    pod.strategyActive = meta.strategyActive;
+    pod.soundStrategyActive = meta.soundStrategyActive;
+    pod.virtualRefreshHz = meta.virtualRefreshHz;
+    pod.hdrActive = meta.hdr == dish::screen::ScreenHdrProfile::Hdr10 ? 1U : 0U;
+    pod.softwareEncoder = meta.softwareEncoder ? 1U : 0U;
+    pod.setEncoderName(meta.encoderBackend);
+    telemetryMeta_.publish(pod);
+}
+
 void ScreenViewer::stopStream() {
     const Lock turn(turn_);
     replaceWith(nullptr);
     videoSink_.clear();
+    liveCounters_.reset();
+    telemetryMeta_.reset();
 }
 
 void ScreenViewer::close() {
@@ -314,11 +336,13 @@ void ScreenViewer::close() {
     closed_ = true;
     replaceWith(nullptr);
     videoSink_.clear();
+    liveCounters_.reset();
+    telemetryMeta_.reset();
 }
 
-ViewerPhase ScreenViewer::phaseOf(const Stream& stream) noexcept {
-    if (stream.counters.ended.load(std::memory_order_acquire)) { return ViewerPhase::Ended; }
-    const std::uint64_t heard = stream.counters.heardUs.load(std::memory_order_relaxed);
+ViewerPhase ScreenViewer::phaseOf(const Stream& stream) const noexcept {
+    if (liveCounters_.ended.load(std::memory_order_acquire)) { return ViewerPhase::Ended; }
+    const std::uint64_t heard = liveCounters_.heardUs.load(std::memory_order_relaxed);
     const std::uint64_t now = stream.clock.nowUs();
     const bool opened = heard != dish::screen::kUnknownUs;
     const std::uint64_t since = opened ? heard : 0ULL;
@@ -337,7 +361,7 @@ ViewerReading ScreenViewer::read() {
     if (!stream) { return reading; }
 
     constexpr auto kRelaxed = std::memory_order_relaxed;
-    const dish::screen::ViewerCounters& c = stream->counters;
+    const dish::screen::ViewerCounters& c = liveCounters_;
     reading.phase = phaseOf(*stream);
     reading.activeStreamId = stream->streamId;
     reading.endReason = c.endReason.load(kRelaxed);
@@ -350,11 +374,57 @@ ViewerReading ScreenViewer::read() {
     reading.framesShown = c.framesShown.load(kRelaxed);
     reading.framesLost = c.framesLost.load(kRelaxed);
     reading.framesRepaired = c.framesRepaired.load(kRelaxed);
+    reading.framesDropped = c.framesDropped.load(kRelaxed);
     reading.roundTripUs = c.roundTripUs.load(kRelaxed);
     reading.latencyUs = c.latencyUs.load(kRelaxed);
     reading.bitsPerSecond = c.bitsPerSecond.load(kRelaxed);
     reading.shownPerSecond = c.shownPerSecond.load(kRelaxed);
+    reading.captureUs = c.captureUs.load(kRelaxed);
+    reading.encodeUs = c.encodeUs.load(kRelaxed);
+    reading.hostQueueUs = c.hostQueueUs.load(kRelaxed);
+    reading.pipelineUs = c.pipelineUs.load(kRelaxed);
+    reading.jitterUs = c.jitterUs.load(kRelaxed);
+    reading.decode10us = c.decode10us.load(kRelaxed);
+    reading.lossPerMillion = c.lossPerMillion.load(kRelaxed);
+    reading.hdr10Active = c.hdr10Active.load(kRelaxed) || videoSink_.isHdr10();
     return reading;
+}
+
+dish::screen::ScreenTelemetrySnapshot ScreenViewer::telemetrySnapshot() const {
+    dish::screen::ScreenTelemetryPod pod = telemetryMeta_.readPod();
+    pod.videoWidth = videoSink_.videoWidth();
+    pod.videoHeight = videoSink_.videoHeight();
+
+    if (streamActive_.load(std::memory_order_acquire)) {
+        constexpr auto kRelaxed = std::memory_order_relaxed;
+        const dish::screen::ViewerCounters& c = liveCounters_;
+        pod.captureUs = c.captureUs.load(kRelaxed);
+        pod.encodeUs = c.encodeUs.load(kRelaxed);
+        pod.hostQueueUs = c.hostQueueUs.load(kRelaxed);
+        constexpr auto kMaxU32 = std::numeric_limits<std::uint32_t>::max();
+        static_assert(dish::screen::kUnknownUs > kMaxU32);
+        const std::uint64_t rtt = c.roundTripUs.load(kRelaxed);
+        pod.networkRttUs = (rtt <= kMaxU32) ? static_cast<std::uint32_t>(rtt) : 0U;
+        const std::uint32_t decUs = static_cast<std::uint32_t>(c.decode10us.load(kRelaxed)) * 10U;
+        const std::uint32_t pipeUs = c.pipelineUs.load(kRelaxed);
+        pod.clientDecodeUs = decUs;
+        pod.clientPipelineUs = pipeUs;
+        pod.renderUs = pipeUs > decUs ? (pipeUs - decUs) : 0U;
+        pod.fps = static_cast<std::uint32_t>(
+            std::min<std::uint64_t>(c.shownPerSecond.load(kRelaxed), kMaxU32));
+        pod.bitrateBps = c.bitsPerSecond.load(kRelaxed);
+        pod.lossPerMillionRaw = c.lossPerMillion.load(kRelaxed);
+        pod.jitterUs = c.jitterUs.load(kRelaxed);
+        pod.framesDropped = c.framesLost.load(kRelaxed) + c.framesDropped.load(kRelaxed);
+        const bool wireHdr = c.hdr10Active.load(kRelaxed) || videoSink_.isHdr10();
+        if (wireHdr) {
+            pod.hdrActive = 1U;
+            pod.hdr = dish::screen::ScreenHdrProfile::Hdr10;
+        } else if (pod.hdr == dish::screen::ScreenHdrProfile::Unknown && pod.videoWidth > 0U) {
+            pod.hdr = dish::screen::ScreenHdrProfile::Sdr;
+        }
+    }
+    return dish::screen::ScreenTelemetrySnapshot::fromPod(pod);
 }
 
 } // namespace dish::source::screen
