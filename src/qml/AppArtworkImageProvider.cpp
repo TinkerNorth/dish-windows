@@ -319,7 +319,7 @@ AppArtworkImageProvider::AppArtworkImageProvider(
 }
 
 AppArtworkImageProvider::~AppArtworkImageProvider() {
-    if (modelDestroyedConn_) { QObject::disconnect(modelDestroyedConn_); }
+    QObject::disconnect(modelDestroyedConn_);
     if (ctx_) {
         const std::lock_guard<std::mutex> lock(ctx_->mutex);
         ctx_->model = nullptr;

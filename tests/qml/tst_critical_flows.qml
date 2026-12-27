@@ -449,7 +449,7 @@ Item {
             const inspector = root.findObject(shell, "gameInspectorDrawer");
             verify(inspector !== null);
             tryVerify(function () { return inspector.visible; });
-            compare(Math.round(inspector.width), Tokens.desktopInspectorWidth);
+            tryVerify(function () { return Math.round(inspector.width) === Tokens.desktopInspectorWidth; });
 
             const perGameEditor = root.findObject(inspector, "perGameStreamSettingsEditor");
             verify(perGameEditor !== null);

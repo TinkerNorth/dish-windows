@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <vector>
 
 #ifdef _WIN32
@@ -82,15 +83,12 @@ bool probeWin32DisplayConfig(const wchar_t* gdiDeviceName,
         if (queryRes != ERROR_SUCCESS) { return false; }
 
         for (const DISPLAYCONFIG_PATH_INFO& path : paths) {
-            DISPLAYCONFIG_SOURCE_DEVICE_NAME srcName{
-                .header =
-                    DISPLAYCONFIG_DEVICE_INFO_HEADER{
-                        DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
-                        sizeof(DISPLAYCONFIG_SOURCE_DEVICE_NAME),
-                        path.sourceInfo.adapterId,
-                        path.sourceInfo.id,
-                    },
-            };
+            DISPLAYCONFIG_SOURCE_DEVICE_NAME srcName;
+            std::memset(&srcName, 0, sizeof(srcName));
+            srcName.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+            srcName.header.size = sizeof(DISPLAYCONFIG_SOURCE_DEVICE_NAME);
+            srcName.header.adapterId = path.sourceInfo.adapterId;
+            srcName.header.id = path.sourceInfo.id;
             if (::DisplayConfigGetDeviceInfo(&srcName.header) != ERROR_SUCCESS) { continue; }
             if (std::wcscmp(srcName.viewGdiDeviceName, gdiDeviceName) != 0) { continue; }
 
@@ -104,15 +102,12 @@ bool probeWin32DisplayConfig(const wchar_t* gdiDeviceName,
                 }
             }
 
-            DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO colorInfo{
-                .header =
-                    DISPLAYCONFIG_DEVICE_INFO_HEADER{
-                        DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO,
-                        sizeof(DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO),
-                        path.targetInfo.adapterId,
-                        path.targetInfo.id,
-                    },
-            };
+            DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO colorInfo;
+            std::memset(&colorInfo, 0, sizeof(colorInfo));
+            colorInfo.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO;
+            colorInfo.header.size = sizeof(DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO);
+            colorInfo.header.adapterId = path.targetInfo.adapterId;
+            colorInfo.header.id = path.targetInfo.id;
             if (::DisplayConfigGetDeviceInfo(&colorInfo.header) == ERROR_SUCCESS) {
                 if (colorInfo.advancedColorSupported != 0U) { out.hdrCapable = true; }
                 if (colorInfo.advancedColorEnabled != 0U) {

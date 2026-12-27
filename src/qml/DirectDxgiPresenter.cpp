@@ -387,8 +387,7 @@ struct DirectDxgiPresenter::Impl {
             return;
         }
         if (videoSink == nullptr) { return; }
-        const std::uint64_t currentEpoch =
-            static_cast<std::uint64_t>(videoSink->hdrMetadataEpoch());
+        const auto currentEpoch = static_cast<std::uint64_t>(videoSink->hdrMetadataEpoch());
         if (hasLastHdrMetaEpoch && currentEpoch == lastHdrMetaEpoch) { return; }
 
         dish::screen::Hdr10MasteringMetadata meta{};

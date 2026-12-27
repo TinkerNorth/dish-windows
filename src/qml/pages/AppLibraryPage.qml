@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// AppLibraryPage — Full-page D-104 offline rich game library for a PC, pushed
+// AppLibraryPage: Full-page D-104 offline rich game library for a PC, pushed
 // on the main shell StackView. Provides instant search, source/state filter
 // chips, sorting, pinned 16:9 Desktop/launcher strip, responsive 2:3 portrait
 // poster grid with non-blocking AppArtworkImageProvider cover art and
