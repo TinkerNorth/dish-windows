@@ -67,12 +67,73 @@ std::optional<std::size_t> rtspContentLength(const std::string& text);
 // for it and the caller must read to end-of-stream.
 bool rtspResponseComplete(const std::string& text);
 
-// The ANNOUNCE session description. THE WHOLE ATTRIBUTE SET IS REQUIRED: a host
-// builds its stream configuration by looking each attribute up by name, and a
-// lookup that misses is fatal. Measured against a live Sunshine host, an
-// ANNOUNCE carrying only the handful of attributes this client cares about is
-// answered 400 BAD REQUEST while this set is answered 200 OK. Nothing here is
-// decoration.
+// ServerCodecModeSupport bitmask constants from GameStream/Sunshine/Apollo/Vibepollo.
+inline constexpr std::uint32_t kCodecMaskH264 = 0x00000001U;
+inline constexpr std::uint32_t kCodecMaskHevc = 0x00000100U;
+inline constexpr std::uint32_t kCodecMaskHevcMain10 = 0x00000200U;
+inline constexpr std::uint32_t kCodecMaskAv1 = 0x00010000U;
+inline constexpr std::uint32_t kCodecMaskAv1Main10 = 0x00020000U;
+inline constexpr std::uint32_t kCodecMaskH264_444 = 0x00040000U;
+inline constexpr std::uint32_t kCodecMaskHevc444 = 0x00080000U;
+inline constexpr std::uint32_t kCodecMaskHevc444_10 = 0x00100000U;
+inline constexpr std::uint32_t kCodecMaskAv1_444 = 0x00200000U;
+inline constexpr std::uint32_t kCodecMaskAv1_444_10 = 0x00400000U;
+inline constexpr std::uint32_t kCodecMaskPyroWaveAny = 0x78000000U;
+
+// Encryption capability flags (x-ss-general.encryptionEnabled).
+inline constexpr std::uint32_t kEncControlV2 = 0x01U;
+inline constexpr std::uint32_t kEncVideo = 0x02U;
+inline constexpr std::uint32_t kEncAudio = 0x04U;
+
+// Bitstream formats for x-nv-vqos[0].bitStreamFormat.
+inline constexpr int kBitStreamH264 = 0;
+inline constexpr int kBitStreamHevc = 1;
+inline constexpr int kBitStreamAv1 = 2;
+inline constexpr int kBitStreamPyroWave = 100;
+
+struct AnnounceConfig {
+    int width = 1920;
+    int height = 1080;
+    int fps = 60;
+    // Exact refresh rate * 100 (e.g. 5994, 12000; Apollo double_refresh sends 2x).
+    int clientRefreshRateX100 = 6000;
+    int bitrateKbps = 20000;
+    int packetSize = 1392; // 1392 LAN, 1024 WAN
+    int bitStreamFormat = kBitStreamH264;
+    bool hdr10 = false;
+    bool chroma444 = false;
+    int audioChannels = 2; // 2, 6, or 8
+    bool enableRefPicInvalidation = true;
+    std::uint32_t encryptionFlags = kEncControlV2;
+    bool doubleRefresh = false;
+};
+
+struct NegotiatedVideoCodec {
+    int bitStreamFormat = kBitStreamH264;
+    std::string codecName = "h264";
+    bool hdr10 = false;
+    bool chroma444 = false;
+};
+
+// Selects the highest-quality mutually supported video codec from the host's
+// ServerCodecModeSupport mask and client hardware capabilities.
+NegotiatedVideoCodec selectBestCodecMode(std::uint32_t serverCodecMask, bool clientAv1,
+                                         bool clientAv1Hdr10, bool clientHevc, bool clientHevcHdr10,
+                                         bool client444, bool wantHdr10, bool want444,
+                                         std::string_view preferredCodec = "auto");
+
+// Returns the GameStream surroundAudioInfo value for 2, 6, or 8 channels:
+//   2.0 Stereo: (0x3 << 16) | 2 = 196610
+//   5.1:        (0x3F << 16) | 6 = 4128774
+//   7.1:        (0x63F << 16) | 8 = 104792072
+std::uint32_t surroundAudioInfoFor(int channels) noexcept;
+std::uint32_t surroundChannelMaskFor(int channels) noexcept;
+
+// Full streaming ANNOUNCE SDP builder negotiating real resolution, FPS,
+// codec, HDR10, 4:4:4, surround audio, bitrate, MTU, and encryption.
+std::string buildAnnounceSdp(const AnnounceConfig& config);
+
+// Legacy minimal ANNOUNCE builder preserved for controller-only tests.
 std::string buildAnnounceSdp(int width, int height, int fps);
 
 // Extract the numeric `server_port=N` from a SETUP response's Transport option.

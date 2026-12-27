@@ -7,6 +7,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Dish.Chrome
+import ".." as RootQml
 import "../kit" as Kit
 
 Kit.Page {
@@ -122,7 +123,10 @@ Kit.Page {
             page.syncPlayCards();
             page.syncBindingCards();
         }
-        function onMoonlightHostsChanged() { page.syncBindingCards(); }
+        function onMoonlightHostsChanged() {
+            page.syncPlayCards();
+            page.syncBindingCards();
+        }
         function onForwardedFeaturesChanged() { page.syncBindingCards(); }
         function onLightbarChanged() { page.syncBindingCards(); }
         function onEmulateStateChanged() { ++page.featureRevision; }
@@ -514,7 +518,7 @@ Kit.Page {
                                    ? Math.min(Tokens.cardWidth, playGrid.width)
                                    : Tokens.cardWidth
                             label: String(pCell.modelData.label || "")
-                            kindBadge: qsTr("Satellite")
+                            kindBadge: String(pCell.modelData.vendorDisplayName || qsTr("Satellite"))
                             addressText: String(pCell.modelData.ip || "")
                             statusMark: String(pCell.modelData.mark || "ring")
                             statusTone: String(pCell.modelData.tone || "primary")
@@ -561,8 +565,31 @@ Kit.Page {
                                 page.runPlayContextAction(pCell.modelData, actionId);
                             }
                         }
+
+                        RowLayout {
+                            visible: Boolean(pCell.modelData.canWake)
+                                     && String(pCell.modelData.status || "") === "offline"
+                            anchors.right: pCard.right
+                            anchors.bottom: pCard.bottom
+                            anchors.margins: Tokens.s4
+                            spacing: Tokens.s2
+
+                            Kit.DishButton {
+                                text: qsTr("Wake PC")
+                                variant: Kit.DishButton.Outline
+                                size: Kit.DishButton.Small
+                                onClicked: App.wakePc(String(pCell.modelData.id || ""))
+                            }
+                        }
                     }
                 }
+            }
+        }
+
+        RootQml.AppLibrarySheet {
+            id: appLibrarySheet
+            onLaunchAppRequested: function (pcId, appId) {
+                App.playScreenApp(pcId, appId);
             }
         }
 

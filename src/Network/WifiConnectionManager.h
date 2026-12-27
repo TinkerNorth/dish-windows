@@ -199,6 +199,7 @@ class WifiConnectionManager : public QObject {
     bool closeScreenApp(const QString& id, const QString& appId, const QString& acceptLanguage,
                         HTTPClient::ScreenStateCb cb, bool force = false);
     bool fetchScreenTargets(const QString& id, HTTPClient::ScreenTargetsCb cb);
+    bool requestHostSleep(const QString& id, HTTPClient::AckCb cb);
 
   signals:
     void poolChanged();

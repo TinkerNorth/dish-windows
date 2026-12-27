@@ -519,7 +519,9 @@ std::optional<models::ViewerDto> ScreenSessionCoordinator::buildViewerDto() {
     dto.display.maxLuminanceNits = displayHdr.maxLuminanceNits;
 
     dto.audio.codecs = QStringList{QStringLiteral("opus")};
-    dto.audio.maxChannels = static_cast<int>(dish::screen::kSoundChannels);
+    // Advertise surround (up to 7.1) since SoundDecoder supports RFC 7845 Opus
+    // Multistream 5.1/7.1 and AudioRenderFeeder downmixes cleanly to any WASAPI mix.
+    dto.audio.maxChannels = static_cast<int>(dish::screen::kSoundMaxChannels);
     if (dish::screen::hasHardwareAes()) {
         dto.aead = QStringList{QStringLiteral("aes256gcm"), QStringLiteral("chacha20poly1305")};
     } else {
@@ -907,6 +909,13 @@ void ScreenSessionCoordinator::reconcileViewerForState(const QString& pcId,
                     ? static_cast<std::uint32_t>(stream.video->fps)
                     : 60U;
     offer.hdr10 = serverWantsPic && stream.video.has_value() && stream.video->isHdr10();
+    const int offeredAudioCh = stream.audio.has_value()
+                                   ? stream.audio->channels
+                                   : static_cast<int>(dish::screen::kSoundChannels);
+    offer.audioChannels =
+        (offeredAudioCh == 8)
+            ? std::uint8_t{8U}
+            : (offeredAudioCh == 6 ? std::uint8_t{6U} : dish::screen::kSoundChannels);
 
     const std::string videoCodec =
         (serverWantsPic && stream.video.has_value()) ? stream.video->codec.toStdString() : "";

@@ -41,7 +41,7 @@ Item {
         { "feature": "rumble", "inOk": true, "linkOk": false, "typeOk": true, "hostOk": true,
           "verdict": "unavailable", "failingLayer": "link", "hasFailingLayer": true,
           "name": qsTr("Rumble"),
-          "why": qsTr("Direct mode can’t drive it — switch the connection to Standard.") },
+          "why": qsTr("Direct mode can’t drive it. Switch the connection to Standard.") },
         { "feature": "motion", "inOk": true, "linkOk": true, "typeOk": true, "hostOk": true,
           "verdict": "off", "failingLayer": "input", "hasFailingLayer": false,
           "name": qsTr("Gyro"), "why": qsTr("Turned off for this binding.") },
@@ -621,7 +621,7 @@ Item {
                     }
                     DishButton {
                         text: qsTr("Toast · error")
-                        onClicked: toastHost.show(qsTr("Server unreachable — has it moved networks?"),
+                        onClicked: toastHost.show(qsTr("PC unreachable. Has it moved networks?"),
                                                   "error")
                     }
                 }

@@ -374,6 +374,33 @@ Item {
     }
 
     Connections {
+        target: App.gamepadNav
+        function onPreviousTabRequested() {
+            if (!App.handheldMode || shell.modalDialogOpen)
+                return;
+            const prev = (shell.currentIndex - 1 + shell.destinations.length) % shell.destinations.length;
+            shell.requestNavigation(function () { shell.selectDestination(prev); });
+        }
+        function onNextTabRequested() {
+            if (!App.handheldMode || shell.modalDialogOpen)
+                return;
+            const next = (shell.currentIndex + 1) % shell.destinations.length;
+            shell.requestNavigation(function () { shell.selectDestination(next); });
+        }
+        function onBackPressed() {
+            if (!App.handheldMode || shell.modalDialogOpen)
+                return;
+            if (shell.backVisible)
+                shell.requestNavigation(function () { contentStack.pop(); });
+        }
+        function onSecondaryPressed() {
+            if (!App.handheldMode || shell.modalDialogOpen)
+                return;
+            App.rescanAll();
+        }
+    }
+
+    Connections {
         target: App
         function onStateChanged() {
             shell.sessionRevision += 1;
@@ -443,17 +470,38 @@ Item {
         onActivated: shell.requestNavigation(function () { contentStack.pop(); })
     }
 
-    RowLayout {
+    ColumnLayout {
         anchors.fill: parent
         spacing: Tokens.s0
 
-        // ---- Left navigation rail: 236 px labeled / 48 px compact strip. ----
-        Rectangle {
-            id: rail
+        // D-100 Windows Gaming Handheld 48 px top LB/RB navigation bar.
+        Kit.HandheldNavBar {
+            id: handheldNavBar
+            objectName: "handheldNavBar"
+            visible: App.handheldMode
+            Layout.fillWidth: true
+            destinations: shell.destinations
+            currentIndex: shell.currentIndex
+            prevTabGlyph: App.gamepadNav ? App.gamepadNav.prevTabGlyph : "LB"
+            nextTabGlyph: App.gamepadNav ? App.gamepadNav.nextTabGlyph : "RB"
+            onTabSelected: function (index) {
+                shell.requestNavigation(function () { shell.selectDestination(index); });
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.preferredWidth: shell.collapsed ? Tokens.railCompact : Tokens.railExpanded
-            color: Theme.surface
-            clip: true
+            spacing: Tokens.s0
+
+            // ---- Left navigation rail: 236 px labeled / 48 px compact strip (hidden in Handheld Mode). ----
+            Rectangle {
+                id: rail
+                visible: !App.handheldMode
+                Layout.fillHeight: true
+                Layout.preferredWidth: shell.collapsed ? Tokens.railCompact : Tokens.railExpanded
+                color: Theme.surface
+                clip: true
 
             Behavior on Layout.preferredWidth {
                 NumberAnimation {
@@ -1168,6 +1216,19 @@ Item {
                     }
                 }
             }
+        }
+        }
+
+        // D-100 Windows Gaming Handheld 36 px dynamic-family Button Prompt Bar.
+        Kit.ButtonPromptBar {
+            id: handheldPromptBar
+            objectName: "handheldPromptBar"
+            visible: App.handheldMode
+            Layout.fillWidth: true
+            confirmGlyph: App.gamepadNav ? App.gamepadNav.confirmGlyph : "A"
+            backGlyph: App.gamepadNav ? App.gamepadNav.backGlyph : "B"
+            secondaryGlyph: App.gamepadNav ? App.gamepadNav.secondaryGlyph : "X"
+            showBack: shell.backVisible
         }
     }
 

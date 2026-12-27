@@ -30,7 +30,12 @@ namespace dish::proto {
 // host.sound capabilities, /api/screen* routes, 4-byte screenEpoch in HEARTBEAT
 // (0x0002) for sessions holding the screen grant, MSG_SCREEN_STATE (0x0018),
 // and the sealed media UDP lane (default port 9880).
-inline constexpr int kProtocolVersion = 6;
+// 7 adds Game Mode vs Desktop Mode input & sync: length-extended 24B
+// MSG_POINTER (0x0016), MSG_KEYBOARD (0x0019), MSG_TEXT (0x001A),
+// MSG_POINTER_ABS (0x001B), MSG_POINTER_REL (0x001C), MSG_TOUCH (0x001D),
+// MSG_PEN (0x001E), MSG_CLIPBOARD (0x001F), MSG_SESSION_MODE (0x0020),
+// 32-byte sessionSalt, and additive media flags/surround channels.
+inline constexpr int kProtocolVersion = 7;
 
 // The oldest version this client still speaks end to end. A session that
 // settles on 1 streams the 16-byte TOUCHPAD frame and gets no feedback return
@@ -61,6 +66,13 @@ inline constexpr bool settledSpeaksSessionPointer(int settledVersion) {
 inline constexpr int kProtocolVersionScreen = 6;
 inline constexpr bool settledSpeaksScreen(int settledVersion) {
     return settledVersion >= kProtocolVersionScreen;
+}
+
+// Protocol 7 adds Game Mode vs Desktop Mode input (0x0019..0x0020), 24-byte
+// extended MSG_POINTER (0x0016), and 32-byte sessionSalt.
+inline constexpr int kProtocolVersionV7 = 7;
+inline constexpr bool settledSpeaksV7(int settledVersion) {
+    return settledVersion >= kProtocolVersionV7;
 }
 
 // ── UDP opcodes ─────────────────────────────────────────────────────────────
@@ -107,6 +119,32 @@ inline constexpr std::uint16_t kMsgPointerRefused = 0x0017;
 // sessions holding the `screen` grant when the PC's screen state changes or
 // when a HEARTBEAT's 4-byte screenEpoch trails the PC's.
 inline constexpr std::uint16_t kMsgScreenState = 0x0018;
+// Protocol 7 input, clipboard, and Game/Desktop Mode sync opcodes (0x0019..0x0020).
+// 0x0018 is occupied by kMsgScreenState above and MUST NEVER be reused.
+inline constexpr std::uint16_t kMsgKeyboard = 0x0019;    // c→s 10 B USB HID Usage Page 0x07
+inline constexpr std::uint16_t kMsgText = 0x001A;        // c→s 4 B + 1..256 B UTF-8 commit
+inline constexpr std::uint16_t kMsgPointerAbs = 0x001B;  // c→s 16 B normalized 0..65535 abs mouse
+inline constexpr std::uint16_t kMsgPointerRel = 0x001C;  // c→s 14 B raw relative mouse delta
+inline constexpr std::uint16_t kMsgTouch = 0x001D;       // c→s 4 B + 14 B * N (1..10 contacts)
+inline constexpr std::uint16_t kMsgPen = 0x001E;         // c→s 18 B stylus/pen sample
+inline constexpr std::uint16_t kMsgClipboard = 0x001F;   // bi  10 B + 0..1400 B opt-in UTF-8
+inline constexpr std::uint16_t kMsgSessionMode = 0x0020; // bi  8 B Game/Desktop Mode sync
+
+// Protocol 7 exact payload constants.
+inline constexpr int kSessionPointerV7PayloadBytes = 24;
+inline constexpr int kKeyboardPayloadBytes = 10;
+inline constexpr int kTextHeaderBytes = 4;
+inline constexpr int kTextMaxUtf8Bytes = 256;
+inline constexpr int kPointerAbsPayloadBytes = 16;
+inline constexpr int kPointerRelPayloadBytes = 14;
+inline constexpr int kTouchHeaderBytes = 4;
+inline constexpr int kTouchContactBytes = 14;
+inline constexpr int kTouchMaxContacts = 10;
+inline constexpr int kPenPayloadBytes = 18;
+inline constexpr int kClipboardHeaderBytes = 10;
+inline constexpr int kClipboardMaxChunkBytes = 1400;
+inline constexpr int kClipboardMaxChunks = 47; // 64 KiB cap
+inline constexpr int kSessionModePayloadBytes = 8;
 
 // Protocol 6 screen epoch payload in HEARTBEAT (c→s) and SCREEN_STATE (s→c),
 // and the default UDP port for the sealed media lane.

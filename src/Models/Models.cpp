@@ -165,6 +165,16 @@ SessionResponse SessionResponse::fromJson(const QJsonObject& obj) {
         r.screen = HostFeatureGrant::fromJson(screenVal.toObject());
         r.screenGrantPresent = true;
     }
+    const auto kbdVal = hf.value(QLatin1String("keyboardControl"));
+    if (kbdVal.isObject()) {
+        r.keyboardControl = HostFeatureGrant::fromJson(kbdVal.toObject());
+        r.keyboardGrantPresent = true;
+    }
+    const auto clipVal = hf.value(QLatin1String("clipboard"));
+    if (clipVal.isObject()) {
+        r.clipboard = HostFeatureGrant::fromJson(clipVal.toObject());
+        r.clipboardGrantPresent = true;
+    }
     setIfNonEmpty(r.error, obj, "error");
     setIfNonEmpty(r.code, obj, "code");
     r.reachable = true;
@@ -221,6 +231,16 @@ SessionViewDto SessionViewDto::fromJson(const QJsonObject& obj) {
     if (screenVal.isObject()) {
         r.screen = HostFeatureGrant::fromJson(screenVal.toObject());
         r.screenGrantPresent = true;
+    }
+    const auto kbdVal = hf.value(QLatin1String("keyboardControl"));
+    if (kbdVal.isObject()) {
+        r.keyboardControl = HostFeatureGrant::fromJson(kbdVal.toObject());
+        r.keyboardGrantPresent = true;
+    }
+    const auto clipVal = hf.value(QLatin1String("clipboard"));
+    if (clipVal.isObject()) {
+        r.clipboard = HostFeatureGrant::fromJson(clipVal.toObject());
+        r.clipboardGrantPresent = true;
     }
     setIfNonEmpty(r.error, obj, "error");
     setIfNonEmpty(r.code, obj, "code");
@@ -423,6 +443,33 @@ CapabilitiesDto CapabilitiesDto::fromJson(const QJsonObject& obj) {
     readBackendList(obj, c);
     readControllerAudio(obj, c);
     readHostBlock(obj, c);
+    c.macAddress = optString(obj, "macAddress");
+    for (const auto& mv : obj.value(QLatin1String("macAddresses")).toArray()) {
+        if (mv.isString()) { c.macAddresses.append(mv.toString()); }
+    }
+    if (const auto hostObj = obj.value(QLatin1String("host")).toObject(); !hostObj.isEmpty()) {
+        const auto readCap = [&](const char* key) {
+            HostCapabilityDto cap;
+            if (const auto v = hostObj.value(QLatin1String(key)); v.isObject()) {
+                const auto o = v.toObject();
+                cap.supported = boolOr(o, "supported", false);
+                if (const auto av = o.value(QLatin1String("available")); av.isBool()) {
+                    cap.available = av.toBool();
+                }
+            }
+            return cap;
+        };
+        c.hostClipboard = readCap("clipboard");
+        c.hostTouchPen = readCap("touchPen");
+        if (const auto pv = hostObj.value(QLatin1String("power")); pv.isObject()) {
+            const auto po = pv.toObject();
+            c.hostSleepSupported = boolOr(po, "sleepSupported", false);
+            c.hostSleepAllowed = boolOr(po, "sleepAllowed", false);
+        }
+        if (const auto gv = hostObj.value(QLatin1String("gamestreamHost")); gv.isObject()) {
+            c.hostGamestreamEnabled = boolOr(gv.toObject(), "enabled", false);
+        }
+    }
     c.reachable = true;
     return c;
 }
@@ -527,7 +574,7 @@ DiscoveredServer RememberedWifi::toDiscovered() const {
 }
 
 QJsonObject RememberedWifi::toJson() const {
-    return QJsonObject{
+    QJsonObject o{
         {"id", id},
         {"name", name},
         {"ip", ip},
@@ -537,6 +584,8 @@ QJsonObject RememberedWifi::toJson() const {
         {"machineId", machineId},
         {"hostname", hostname},
     };
+    if (!macAddress.isEmpty()) { o.insert(QStringLiteral("macAddress"), macAddress); }
+    return o;
 }
 
 RememberedWifi RememberedWifi::fromJson(const QJsonObject& obj) {
@@ -549,6 +598,7 @@ RememberedWifi RememberedWifi::fromJson(const QJsonObject& obj) {
     r.httpPort = intOr(obj, "httpPort", kDefaultHttpPort);
     r.machineId = optString(obj, "machineId");
     r.hostname = optString(obj, "hostname");
+    r.macAddress = optString(obj, "macAddress");
     return r;
 }
 
@@ -576,6 +626,17 @@ QJsonObject ScreenAppDto::toJson() const {
     };
     if (closing) { o.insert(QStringLiteral("closing"), true); }
     if (!closeState.isEmpty()) { o.insert(QStringLiteral("closeState"), closeState); }
+    if (!source.isEmpty()) { o.insert(QStringLiteral("source"), source); }
+    if (!category.isEmpty()) { o.insert(QStringLiteral("category"), category); }
+    if (steamAppId > 0) { o.insert(QStringLiteral("steamAppId"), steamAppId); }
+    if (hasArt) { o.insert(QStringLiteral("hasArt"), true); }
+    if (!artEtag.isEmpty()) { o.insert(QStringLiteral("artEtag"), artEtag); }
+    if (stillRunning) { o.insert(QStringLiteral("stillRunning"), true); }
+    const bool defaultClosable = (id != QLatin1String("desktop"));
+    if (closable != defaultClosable) { o.insert(QStringLiteral("closable"), closable); }
+    if (!sessionModeHint.isEmpty()) {
+        o.insert(QStringLiteral("sessionModeHint"), sessionModeHint);
+    }
     return o;
 }
 
@@ -587,8 +648,16 @@ ScreenAppDto ScreenAppDto::fromJson(const QJsonObject& obj) {
     a.running = boolOr(obj, "running", false);
     a.closing = boolOr(obj, "closing", false);
     a.closeState = optString(obj, "closeState");
+    a.source = optString(obj, "source");
+    a.category = optString(obj, "category");
+    a.steamAppId = intOr(obj, "steamAppId", 0);
+    a.hasArt = boolOr(obj, "hasArt", false);
+    a.artEtag = optString(obj, "artEtag");
+    a.stillRunning = boolOr(obj, "stillRunning", false);
+    a.closable = boolOr(obj, "closable", a.id != QLatin1String("desktop"));
+    a.sessionModeHint = optString(obj, "sessionModeHint");
     if (a.closeState.isEmpty()) {
-        if (boolOr(obj, "closeTimedOut", false)) {
+        if (a.stillRunning || boolOr(obj, "closeTimedOut", false)) {
             a.closeState = QStringLiteral("stillRunning");
         } else if (a.closing) {
             a.closeState = QStringLiteral("closing");
@@ -707,6 +776,9 @@ EndedViewingDto EndedViewingDto::fromJson(const QJsonObject& obj) {
 ScreenStateDto ScreenStateDto::fromJson(const QJsonObject& obj) {
     ScreenStateDto s;
     s.epoch = u32Or(obj, "epoch", 0U);
+    s.sessionMode = optString(obj, "sessionMode");
+    s.onGameExit = optString(obj, "onGameExit");
+    s.cursorSeparate = boolOr(obj, "cursorSeparate", false);
     for (const auto& v : obj.value(QLatin1String("apps")).toArray()) {
         if (v.isObject()) { s.apps.append(ScreenAppDto::fromJson(v.toObject())); }
     }

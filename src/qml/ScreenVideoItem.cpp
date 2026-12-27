@@ -6,6 +6,7 @@
 #include "UI/DishTokens.h"
 #include "core/screen/AspectFit.h"
 #include "core/screen/HdrColorMath.h"
+#include "qml/DirectDxgiPresenter.h"
 #include "source/screen/ScreenVideoDecoder.h"
 #include "source/screen/ScreenVideoPresenter.h"
 
@@ -560,8 +561,25 @@ class DisplayChangeEventFilter final : public QAbstractNativeEventFilter {
 
 } // namespace
 
-ScreenVideoItem::ScreenVideoItem(QQuickItem* parent) : QQuickItem(parent) {
+ScreenVideoItem::ScreenVideoItem(QQuickItem* parent)
+    : QQuickItem(parent), directPresenter_(std::make_unique<DirectDxgiPresenter>()) {
     setFlag(ItemHasContents, true);
+    QPointer<ScreenVideoItem> self(this);
+    directPresenter_->setCallbacks(
+        [self](bool hasPic, int w, int h, bool zeroCopy, bool hdr10) {
+            if (self == nullptr) { return; }
+            QMetaObject::invokeMethod(
+                self,
+                [self, hasPic, w, h, zeroCopy, hdr10] {
+                    if (self != nullptr) { self->updateMetadata(hasPic, w, h, zeroCopy, hdr10); }
+                },
+                Qt::QueuedConnection);
+        },
+        [self] {
+            if (self == nullptr) { return; }
+            QMetaObject::invokeMethod(self, &ScreenVideoItem::onDirectFallback,
+                                      Qt::QueuedConnection);
+        });
     displayChangeFilter_ = std::make_unique<DisplayChangeEventFilter>(this);
     if (auto* app = QCoreApplication::instance(); app != nullptr) {
         app->installNativeEventFilter(displayChangeFilter_.get());
@@ -570,6 +588,7 @@ ScreenVideoItem::ScreenVideoItem(QQuickItem* parent) : QQuickItem(parent) {
 }
 
 ScreenVideoItem::~ScreenVideoItem() {
+    if (directPresenter_ != nullptr) { directPresenter_->detach(); }
     if (displayChangeFilter_ != nullptr) {
         if (auto* app = QCoreApplication::instance(); app != nullptr) {
             app->removeNativeEventFilter(displayChangeFilter_.get());
@@ -585,6 +604,10 @@ ScreenVideoItem::~ScreenVideoItem() {
 void ScreenVideoItem::setSink(source::screen::ScreenVideoSink* sink) {
     if (sink_ == sink) { return; }
     if (sink_ != nullptr) { sink_->setFrameReadyCallback({}); }
+    directWanted_.store(false, std::memory_order_release);
+    directPresentAllowed_.store(false, std::memory_order_release);
+    directFallbackActive_ = false;
+    if (directPresenter_ != nullptr) { directPresenter_->setSink(sink); }
     sink_ = sink;
     sinkChanged_ = true;
     lastSerial_ = 0U;
@@ -594,6 +617,7 @@ void ScreenVideoItem::setSink(source::screen::ScreenVideoSink* sink) {
         sink_->setFrameReadyCallback([self] {
             if (self != nullptr) { self->requestFrameRepaint(); }
         });
+        syncDirectPresenter();
         kickIfStreamingVisible();
     } else {
         updateMetadata(false, 0, 0, false, false);
@@ -607,6 +631,7 @@ void ScreenVideoItem::refreshDisplayHdr() {
                      ? reinterpret_cast<void*>(win->winId())
                      : nullptr;
     const bool active = source::screen::probeDisplayHdr10(hwnd).hdrActive;
+    if (directPresenter_ != nullptr) { directPresenter_->setDisplayHdrActive(active); }
     if (displayHdrState_.update(active) && isStreamingVisible()) { update(); }
 }
 
@@ -627,6 +652,9 @@ void ScreenVideoItem::reconnectWindowSignals(QQuickWindow* win) {
     QObject::disconnect(windowVisibleConn_);
     QObject::disconnect(windowScreenConn_);
     if (win == nullptr) {
+        directWanted_.store(false, std::memory_order_release);
+        directPresentAllowed_.store(false, std::memory_order_release);
+        if (directPresenter_ != nullptr) { directPresenter_->detach(); }
         wakeGate_.resetArmed(true);
         return;
     }
@@ -635,14 +663,19 @@ void ScreenVideoItem::reconnectWindowSignals(QQuickWindow* win) {
     windowVisibleConn_ = QObject::connect(win, &QWindow::visibleChanged, this, [this](bool vis) {
         if (vis) {
             refreshDisplayHdr();
+            syncDirectPresenter();
             kickIfStreamingVisible();
         } else {
+            directWanted_.store(false, std::memory_order_release);
+            directPresentAllowed_.store(false, std::memory_order_release);
+            if (directPresenter_ != nullptr) { directPresenter_->setActive(false); }
             wakeGate_.resetArmed(true);
         }
     });
     windowScreenConn_ =
         QObject::connect(win, &QWindow::screenChanged, this, &ScreenVideoItem::refreshDisplayHdr);
     refreshDisplayHdr();
+    syncDirectPresenter();
     kickIfStreamingVisible();
 }
 
@@ -666,21 +699,121 @@ void ScreenVideoItem::itemChange(ItemChange change, const ItemChangeData& value)
     } else if (change == ItemVisibleHasChanged) {
         if (value.boolValue) {
             refreshDisplayHdr();
+            syncDirectPresenter();
             kickIfStreamingVisible();
         } else {
+            directWanted_.store(false, std::memory_order_release);
+            directPresentAllowed_.store(false, std::memory_order_release);
+            if (directPresenter_ != nullptr) { directPresenter_->setActive(false); }
             wakeGate_.resetArmed(true);
         }
     }
 }
 
+void ScreenVideoItem::geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry) {
+    QQuickItem::geometryChange(newGeometry, oldGeometry);
+    syncDirectPresenter();
+}
+
+void ScreenVideoItem::syncDirectPresenter() {
+    if (directPresenter_ == nullptr) { return; }
+    QQuickWindow* win = window();
+    const bool allowDirect = isStreamingVisible() && !overlayActive_ && !directFallbackActive_ &&
+                             win != nullptr && win->handle() != nullptr &&
+                             (framePacingMode_ == QLatin1String("lowest_latency") ||
+                              framePacingMode_ == QLatin1String("auto"));
+    if (!allowDirect) {
+        directWanted_.store(false, std::memory_order_release);
+        directPresentAllowed_.store(false, std::memory_order_release);
+        directPresenter_->setActive(false);
+        return;
+    }
+    FramePacingMode mode = FramePacingMode::Auto;
+    if (framePacingMode_ == QLatin1String("lowest_latency")) {
+        mode = FramePacingMode::LowestLatency;
+    } else if (framePacingMode_ == QLatin1String("balanced")) {
+        mode = FramePacingMode::Balanced;
+    } else if (framePacingMode_ == QLatin1String("smooth")) {
+        mode = FramePacingMode::Smooth;
+    }
+    directPresenter_->setFramePacing(mode);
+    directPresenter_->setDisplayHdrActive(displayHdrState_.isActive());
+    if (!directPresenter_->attach(reinterpret_cast<void*>(win->winId()))) {
+        directWanted_.store(false, std::memory_order_release);
+        directPresentAllowed_.store(false, std::memory_order_release);
+        return;
+    }
+    const qreal dpr = win->effectiveDevicePixelRatio();
+    const QPointF origin = mapToScene(QPointF(0.0, 0.0));
+    directPresenter_->setBounds(static_cast<int>(origin.x() * dpr),
+                                static_cast<int>(origin.y() * dpr), static_cast<int>(width() * dpr),
+                                static_cast<int>(height() * dpr));
+    // Defer engaging the direct consumer until updatePaintNode() releases any
+    // held QRhi IDXGIKeyedMutex slot (key 1) so no ring slot is leaked.
+    directWanted_.store(true, std::memory_order_release);
+    update();
+}
+
+void ScreenVideoItem::onDirectFallback() {
+    directFallbackActive_ = true;
+    directWanted_.store(false, std::memory_order_release);
+    directPresentAllowed_.store(false, std::memory_order_release);
+    if (directPresenter_ != nullptr) { directPresenter_->setActive(false); }
+    wakeGate_.resetArmed(false);
+    update();
+}
+
 void ScreenVideoItem::requestFrameRepaint() {
-    // Only post to the GUI thread when the vsync loop is idle/armed. During
-    // continuous 60-120 Hz streaming, onFrameSwapped drives update() directly
-    // so MediaDecode performs zero postEvent mutex locks or allocations.
+    // Fast path: when unobstructed direct DXGI presentation is active, wake the
+    // dedicated MMCSS present thread directly via WorkerWake — completely off
+    // Qt's GUI/render threads and bypassing Qt VSync.
+    if (directPresentAllowed_.load(std::memory_order_acquire) && directPresenter_ != nullptr) {
+        directPresenter_->notifyFrameAvailable();
+        return;
+    }
+    // QRhi fallback / overlay path: only post to the GUI thread when the vsync
+    // loop is idle/armed. During continuous streaming, onFrameSwapped drives
+    // update() directly so MediaDecode performs zero postEvent locks/allocs.
     if (wakeGate_.consumeWakeOnProduce()) {
         wakePostCount_.fetch_add(1U, std::memory_order_relaxed);
         QMetaObject::invokeMethod(this, &ScreenVideoItem::onScheduledUpdate, Qt::QueuedConnection);
     }
+}
+
+void ScreenVideoItem::setOverlayActive(bool active) {
+    if (overlayActive_ == active) { return; }
+    overlayActive_ = active;
+    if (!active) { directFallbackActive_ = false; }
+    syncDirectPresenter();
+    emit overlayActiveChanged();
+    update();
+}
+
+void ScreenVideoItem::setFramePacingMode(const QString& mode) {
+    if (framePacingMode_ == mode) { return; }
+    framePacingMode_ = mode;
+    directFallbackActive_ = false;
+    syncDirectPresenter();
+    emit framePacingModeChanged();
+    update();
+}
+
+void ScreenVideoItem::syncCursorFromSink() {
+    if (sink_ == nullptr) { return; }
+    const std::uint32_t epoch = sink_->cursorEpoch();
+    if (epoch == lastCursorEpoch_) { return; }
+    lastCursorEpoch_ = epoch;
+    const auto snap = sink_->cursorSnapshot();
+    const int shape = snap.isStandardShape ? static_cast<int>(snap.standardShapeId) : 0;
+    if (cursorVisible_ == snap.visible && cursorX_ == snap.x && cursorY_ == snap.y &&
+        cursorStandardShape_ == shape) {
+        return;
+    }
+    cursorVisible_ = snap.visible;
+    cursorX_ = snap.x;
+    cursorY_ = snap.y;
+    cursorStandardShape_ = shape;
+    emit cursorChanged();
 }
 
 void ScreenVideoItem::onScheduledUpdate() {
@@ -688,10 +821,17 @@ void ScreenVideoItem::onScheduledUpdate() {
         wakeGate_.resetArmed(true);
         return;
     }
+    syncCursorFromSink();
     update();
 }
 
 void ScreenVideoItem::onFrameSwapped() {
+    syncCursorFromSink();
+    if (directPresentAllowed_.load(std::memory_order_acquire)) {
+        // Direct DXGI present thread owns VSync-free pacing; do not spin Qt Quick.
+        wakeGate_.resetArmed(true);
+        return;
+    }
     if (wakeGate_.onVsyncTick(isStreamingVisible(),
                               [this] { return sink_ != nullptr && sink_->hasPending(); })) {
         update();
@@ -728,15 +868,32 @@ QSGNode* ScreenVideoItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*
     }
 
     if (QQuickWindow* win = window(); win != nullptr) {
+        if (!lowLatencyConfigured_) { lowLatencyConfigured_ = configureQtD3D11LowLatency(win); }
         if (const QSGRendererInterface* rif = win->rendererInterface();
             rif != nullptr && rif->graphicsApi() != QSGRendererInterface::Direct3D11) {
             sink_->setSharedD3D11Allowed(false);
         }
     }
 
+    // QRhi -> Direct DXGI handoff: release any held QRhi IDXGIKeyedMutex slot
+    // (key 1) strictly on Qt's render thread BEFORE arming the dedicated DXGI
+    // present thread so no decoder ring slot is leaked and single-consumer
+    // ownership of ScreenVideoSink::takePending() is strictly preserved.
+    if (directWanted_.load(std::memory_order_acquire) && directPresenter_ != nullptr) {
+        if (node->hasResourcesOrPicture()) { node->clearDisplayedFrame(); }
+        if (!directPresentAllowed_.exchange(true, std::memory_order_acq_rel)) {
+            directPresenter_->setActive(true);
+            directPresenter_->notifyFrameAvailable();
+        }
+        return node;
+    }
+
     source::screen::PresentedVideoFrame frame;
     std::uint64_t serial = 0U;
-    if (sink_->takePending(frame, serial) && serial != lastSerial_) {
+    const bool hasPendingFrame =
+        (directPresenter_ != nullptr && directPresenter_->takeFallbackFrame(frame, serial)) ||
+        sink_->takePending(frame, serial);
+    if (hasPendingFrame && serial != lastSerial_) {
         lastSerial_ = serial;
         bool hasPic = false;
         int w = 0;

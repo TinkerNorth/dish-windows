@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+//
+// Desktop Mode & FPS Pointer Lock input capture for the Play window (D-99):
+//   - Win32 WM_INPUT raw relative mouse deltas + ClipCursor confinement
+//   - Windows Virtual-Key -> USB HID Usage Page 0x07 keyboard translation
+//   - Global safety hotkeys: Ctrl+Shift+O (Command Overlay), Ctrl+Alt+Shift+G
+//     (toggle FPS pointer lock), Hold Esc 1.2 s (unlock + open overlay)
+//   - Automatic releaseAllKeys on focus loss or overlay open so keys never stick.
+
+#pragma once
+
+#include "core/model/Protocol7Wire.h"
+#include "core/screen/SessionInputMode.h"
+
+#include <QAbstractNativeEventFilter>
+#include <QObject>
+#include <QTimer>
+
+#include <cstdint>
+#include <functional>
+
+class QWindow;
+
+namespace dish::source::input {
+
+// Pure Windows Virtual-Key (VK_*) + extended-key flag -> USB HID Usage Page 0x07.
+std::uint16_t win32VkToUsbHid(std::uint32_t vk, bool extended = false) noexcept;
+
+class DesktopInputCapture : public QObject, public QAbstractNativeEventFilter {
+    Q_OBJECT
+  public:
+    using KeyboardCallback = std::function<void(const proto7::KeyboardEvent&)>;
+    using PointerRelCallback = std::function<void(const proto7::PointerRelEvent&)>;
+    using PointerAbsCallback = std::function<void(const proto7::PointerAbsEvent&)>;
+
+    explicit DesktopInputCapture(QObject* parent = nullptr);
+    ~DesktopInputCapture() override;
+
+    void attachWindow(QWindow* window);
+    void detachWindow();
+
+    void setMode(::dish::screen::SessionInputMode mode);
+    ::dish::screen::SessionInputMode mode() const noexcept { return state_.mode; }
+
+    void setPointerLocked(bool locked);
+    bool isPointerLocked() const noexcept { return state_.pointerLocked; }
+
+    void setKeyboardCallback(KeyboardCallback cb) { keyboardCb_ = std::move(cb); }
+    void setPointerRelCallback(PointerRelCallback cb) { pointerRelCb_ = std::move(cb); }
+    void setPointerAbsCallback(PointerAbsCallback cb) { pointerAbsCb_ = std::move(cb); }
+
+    // Sends MSG_KEYBOARD with kKeyFlagReleaseAll so no modifier or key stays stuck.
+    void releaseAllKeys();
+
+    // Normalized 0..65535 absolute pointer helper for Desktop Mode QML MouseArea.
+    void emitAbsolutePointer(double normX01, double normY01, std::uint8_t buttons,
+                             std::int16_t wheelV, std::int16_t wheelH, bool hasMove,
+                             bool hasButtons, bool hasScroll);
+
+    // Qt nativeEventFilter for Win32 WM_INPUT / WM_KEYDOWN / WM_KEYUP / WM_KILLFOCUS.
+    bool nativeEventFilter(const QByteArray& eventType, void* message, qintptr* result) override;
+
+  signals:
+    void pointerLockedChanged(bool locked);
+    void commandOverlayRequested();
+    void modeToggleRequested();
+
+  private:
+    void applyWin32ClipCursor(bool lock);
+    void registerRawMouse(bool enable);
+    void flushPendingRelative(std::uint8_t buttons, std::int16_t wheelV, std::int16_t wheelH,
+                              bool btnChanged, std::uint32_t nowUs);
+    static std::uint32_t steadyNowUs() noexcept;
+
+    QWindow* window_ = nullptr;
+    ::dish::screen::SessionModeState state_{};
+    bool rawMouseRegistered_ = false;
+    std::uint8_t modifiers_ = 0U;
+    std::uint8_t rawButtons_ = 0U;
+    std::uint16_t keySeq_ = 0U;
+    std::uint16_t absSeq_ = 0U;
+    std::int32_t pendingRelDx_ = 0;
+    std::int32_t pendingRelDy_ = 0;
+    std::uint32_t lastRelFlushUs_ = 0U;
+    bool hasRelFlush_ = false;
+    bool escHeld_ = false;
+    QTimer escHoldTimer_;
+    QTimer relFlushTimer_;
+
+    KeyboardCallback keyboardCb_;
+    PointerRelCallback pointerRelCb_;
+    PointerAbsCallback pointerAbsCb_;
+};
+
+} // namespace dish::source::input

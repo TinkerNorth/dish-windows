@@ -132,6 +132,7 @@ class ScreenMediaSocket {
 #endif
     std::uint16_t localPort_ = 0U;
     std::atomic<bool> wakePending_{false};
+    std::atomic<std::uint64_t> wakeGen_{0ULL};
 };
 
 } // namespace dish::source::screen

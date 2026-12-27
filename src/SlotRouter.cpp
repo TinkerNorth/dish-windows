@@ -84,6 +84,27 @@ void SlotRouter::attach() {
                     router->deliverMoonlightLightbarFromRx(hostId, controllerNumber, r, g, b);
                 }
             });
+        deps_.moonlight->setDirectAdaptiveTriggersHandler(
+            [share = moonlightFeedback_](
+                std::size_t participant, const std::string& hostId, int controllerNumber,
+                const std::array<std::uint8_t, proto::kTriggerEffectBlockBytes>& left,
+                const std::array<std::uint8_t, proto::kTriggerEffectBlockBytes>& right) {
+                const std::size_t slot = participant % kMoonlightFeedbackParticipants;
+                const thread::GraceGuard guard(share->grace, slot);
+                if (SlotRouter* router = share->router.load(std::memory_order_acquire)) {
+                    router->deliverMoonlightTriggerEffectsFromRx(hostId, controllerNumber, left,
+                                                                 right);
+                }
+            });
+        deps_.moonlight->setDirectPlayerLedsHandler(
+            [share = moonlightFeedback_](std::size_t participant, const std::string& hostId,
+                                         int controllerNumber, std::uint8_t ledMask) {
+                const std::size_t slot = participant % kMoonlightFeedbackParticipants;
+                const thread::GraceGuard guard(share->grace, slot);
+                if (SlotRouter* router = share->router.load(std::memory_order_acquire)) {
+                    router->deliverMoonlightPlayerLedsFromRx(hostId, controllerNumber, ledMask);
+                }
+            });
     }
 }
 
@@ -524,6 +545,26 @@ void SlotRouter::deliverMoonlightLightbarFromRx(const std::string& hostId, int c
     const FeedbackRoute* route = table->moonlightFeedbackFor(hostId, controllerNumber);
     if (route == nullptr || !route->lightbarOn) { return; }
     routeLightbar(*route, r, g, b);
+}
+
+void SlotRouter::deliverMoonlightTriggerEffectsFromRx(
+    const std::string& hostId, int controllerNumber,
+    const std::array<std::uint8_t, proto::kTriggerEffectBlockBytes>& left,
+    const std::array<std::uint8_t, proto::kTriggerEffectBlockBytes>& right) {
+    const RouteTable* table = table_.load(std::memory_order_acquire);
+    if (table == nullptr) { return; }
+    const FeedbackRoute* route = table->moonlightFeedbackFor(hostId, controllerNumber);
+    if (route == nullptr) { return; }
+    routeTriggerEffects(*route, left, right);
+}
+
+void SlotRouter::deliverMoonlightPlayerLedsFromRx(const std::string& hostId, int controllerNumber,
+                                                  std::uint8_t ledMask) {
+    const RouteTable* table = table_.load(std::memory_order_acquire);
+    if (table == nullptr) { return; }
+    const FeedbackRoute* route = table->moonlightFeedbackFor(hostId, controllerNumber);
+    if (route == nullptr) { return; }
+    routePlayerLeds(*route, ledMask);
 }
 
 template <typename Deliver>

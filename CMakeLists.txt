@@ -196,6 +196,11 @@ set(DISH_CORE_SOURCES
     src/core/moonlight/MoonlightPairing.cpp
     src/core/moonlight/MoonlightRtsp.h
     src/core/moonlight/MoonlightRtsp.cpp
+    src/core/moonlight/HostVendor.h
+    src/core/moonlight/MoonlightVideoStream.h
+    src/core/moonlight/MoonlightVideoStream.cpp
+    src/core/moonlight/MoonlightAudioStream.h
+    src/core/moonlight/MoonlightAudioStream.cpp
     src/core/moonlight/MoonlightPadSlots.h
     src/core/moonlight/MoonlightSessionMachine.h
     # Protocol 6 screen & sound pure Qt-free media core.
@@ -228,12 +233,22 @@ set(DISH_CORE_SOURCES
     src/core/screen/ScreenDecisions.cpp
     src/core/screen/ScreenTelemetry.h
     src/core/screen/HdrColorMath.h
+    src/core/screen/SessionInputMode.h
+    src/core/screen/StreamQuickSettings.h
+    src/core/screen/StreamDiagnostics.h
     src/core/model/Protocol.h
+    src/core/model/Protocol7Wire.h
     src/core/model/IdentityKey.h
     src/core/net/Tofu.h
     src/core/net/Tofu.cpp
     src/core/net/IpLiterals.h
     src/core/net/IpLiterals.cpp
+    src/core/net/AutoProbe.h
+    src/core/net/HostProtocolAdapter.h
+    src/core/net/WakeOnLan.h
+    src/core/net/WakeOnLan.cpp
+    src/core/reducer/HandheldMode.h
+    src/core/reducer/HostDeduplication.h
     # Auto-update: the release manifest grammar and the one version comparison
     # the updater is allowed to use.
     src/core/update/UpdateVersion.h
@@ -451,12 +466,19 @@ set(DISH_CORE_SOURCES
     src/Network/MoonlightRtspClient.cpp
     src/Network/MoonlightControlChannel.h
     src/Network/MoonlightControlChannel.cpp
+    src/Network/MoonlightMediaReceiver.h
+    src/Network/MoonlightMediaReceiver.cpp
     src/Network/MoonlightSession.h
     src/Network/MoonlightSession.cpp
     src/Network/MoonlightManager.h
     src/Network/MoonlightManager.cpp
     src/source/connection/NvstreamDiscovery.h
     src/source/connection/NvstreamDiscovery.cpp
+    src/source/connection/PunktfunkDiscovery.h
+    src/source/connection/PunktfunkDiscovery.cpp
+    src/source/net/WakeOnLanSender.h
+    src/source/net/WakeOnLanSender.cpp
+    src/source/store/StreamQuickSettingsStore.h
     src/repository/MoonlightHostRepository.h
     src/repository/MoonlightHostRepository.cpp
     src/source/connection/LANDiscovery.h
@@ -536,6 +558,8 @@ set(DISH_CORE_SOURCES
     src/source/notification/DishNotifications.h
     src/source/notification/DishNotifications.cpp
     src/source/input/ControllerActivitySource.h
+    src/source/input/DesktopInputCapture.h
+    src/source/input/DesktopInputCapture.cpp
     src/source/inputrate/SlotInputRates.h
     src/source/inputrate/InputRateStore.h
     src/source/inputrate/InputRateStore.cpp
@@ -671,6 +695,8 @@ set(DISH_CORE_SOURCES
     src/Input/PumpWaiter.cpp
     src/Input/SDLGamepadBridge.h
     src/Input/SDLGamepadBridge.cpp
+    src/Input/GamepadNavBridge.h
+    src/Input/GamepadNavBridge.cpp
     src/FeatureSettings.h
     src/FeatureSettings.cpp
     src/LightbarRouting.h
@@ -936,6 +962,8 @@ target_sources(Dish PRIVATE
     src/qml/QmlEntryPoint.cpp
     src/qml/ScreenVideoItem.h
     src/qml/ScreenVideoItem.cpp
+    src/qml/DirectDxgiPresenter.h
+    src/qml/DirectDxgiPresenter.cpp
     src/qml/chrome/FramelessWindowChrome.h
     src/qml/chrome/FramelessWindowChrome.cpp
     src/qml/chrome/ChromeBridge.h
@@ -986,9 +1014,12 @@ qt_add_qml_module(Dish
         src/qml/Main.qml
         src/qml/WindowTitleBar.qml
         src/qml/AppShell.qml
+        src/qml/AppLibrarySheet.qml
         src/qml/PlayCommandOverlay.qml
+        src/qml/PlayQuickSettingsDrawer.qml
         src/qml/PlayStatusBanner.qml
         src/qml/PlayTelemetryHud.qml
+        src/qml/PlayVirtualKeyboard.qml
         src/qml/ScreenPlaySurface.qml
         src/qml/ScreenPlayWindow.qml
         src/qml/UpdatePill.qml

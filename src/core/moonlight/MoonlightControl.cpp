@@ -186,13 +186,236 @@ std::vector<std::uint8_t> encodeControllerBattery(std::uint8_t controllerNumber,
     return out;
 }
 
-std::vector<std::uint8_t> encodeMouseMoveRel(std::int16_t dx, std::int16_t dy) {
+std::uint16_t usbHidToWin32Vk(std::uint16_t hidUsage) noexcept {
+    // Letters A..Z (HID 0x04..0x1D -> VK 0x41..0x5A)
+    if (hidUsage >= 0x04U && hidUsage <= 0x1DU) {
+        return static_cast<std::uint16_t>(0x8000U | (0x41U + (hidUsage - 0x04U)));
+    }
+    // Digits 1..9 (HID 0x1E..0x26 -> VK 0x31..0x39), 0 (0x27 -> 0x30)
+    if (hidUsage >= 0x1EU && hidUsage <= 0x26U) {
+        return static_cast<std::uint16_t>(0x8000U | (0x31U + (hidUsage - 0x1EU)));
+    }
+    if (hidUsage == 0x27U) { return 0x8030U; }
+    // Function keys F1..F12 (HID 0x3A..0x45 -> VK 0x70..0x7B)
+    if (hidUsage >= 0x3AU && hidUsage <= 0x45U) {
+        return static_cast<std::uint16_t>(0x8000U | (0x70U + (hidUsage - 0x3AU)));
+    }
+    switch (hidUsage) {
+    case 0x28U:
+        return 0x800DU; // Enter
+    case 0x29U:
+        return 0x801BU; // Escape
+    case 0x2AU:
+        return 0x8008U; // Backspace
+    case 0x2BU:
+        return 0x8009U; // Tab
+    case 0x2CU:
+        return 0x8020U; // Space
+    case 0x2DU:
+        return 0x80BDU; // Minus
+    case 0x2EU:
+        return 0x80BBU; // Equal
+    case 0x2FU:
+        return 0x80DBU; // Left Bracket
+    case 0x30U:
+        return 0x80DDU; // Right Bracket
+    case 0x31U:
+        return 0x80DCU; // Backslash
+    case 0x33U:
+        return 0x80BAU; // Semicolon
+    case 0x34U:
+        return 0x80DEU; // Quote
+    case 0x35U:
+        return 0x80C0U; // Grave
+    case 0x36U:
+        return 0x80BCU; // Comma
+    case 0x37U:
+        return 0x80BEU; // Period
+    case 0x38U:
+        return 0x80BFU; // Slash
+    case 0x39U:
+        return 0x8014U; // CapsLock
+    case 0x46U:
+        return 0x802CU; // PrintScreen
+    case 0x47U:
+        return 0x8091U; // ScrollLock
+    case 0x48U:
+        return 0x8013U; // Pause
+    case 0x49U:
+        return 0x802DU; // Insert
+    case 0x4AU:
+        return 0x8024U; // Home
+    case 0x4BU:
+        return 0x8021U; // PageUp
+    case 0x4CU:
+        return 0x802EU; // Delete
+    case 0x4DU:
+        return 0x8023U; // End
+    case 0x4EU:
+        return 0x8022U; // PageDown
+    case 0x4FU:
+        return 0x8027U; // Right
+    case 0x50U:
+        return 0x8025U; // Left
+    case 0x51U:
+        return 0x8028U; // Down
+    case 0x52U:
+        return 0x8026U; // Up
+    case 0x53U:
+        return 0x8090U; // NumLock
+    case 0xE0U:
+        return 0x80A2U; // LCtrl
+    case 0xE1U:
+        return 0x80A0U; // LShift
+    case 0xE2U:
+        return 0x80A4U; // LAlt
+    case 0xE3U:
+        return 0x805BU; // LWin
+    case 0xE4U:
+        return 0x80A3U; // RCtrl
+    case 0xE5U:
+        return 0x80A1U; // RShift
+    case 0xE6U:
+        return 0x80A5U; // RAlt
+    case 0xE7U:
+        return 0x805CU; // RWin
+    default:
+        return 0U;
+    }
+}
+
+std::size_t encodeMouseMoveRel(std::int16_t dx, std::int16_t dy, std::uint8_t* out) noexcept {
     // body: dx(2 BE) + dy(2 BE) = 4.
-    std::vector<std::uint8_t> out(12 + 4);
-    std::size_t off = writeInputHeader(out.data(), kInputMouseMoveRel, 4);
-    bits::storeBe16(out.data() + off, bits::asUint16(dx));
-    bits::storeBe16(out.data() + off + 2, bits::asUint16(dy));
+    const std::size_t off = writeInputHeader(out, kInputMouseMoveRel, 4);
+    bits::storeBe16(out + off, bits::asUint16(dx));
+    bits::storeBe16(out + off + 2, bits::asUint16(dy));
+    return off + 4;
+}
+
+std::vector<std::uint8_t> encodeMouseMoveRel(std::int16_t dx, std::int16_t dy) {
+    std::vector<std::uint8_t> out(kMouseMoveRelBytes);
+    encodeMouseMoveRel(dx, dy, out.data());
     return out;
+}
+
+std::size_t encodeMouseMoveAbs(std::int16_t x, std::int16_t y, std::int16_t refWidth,
+                               std::int16_t refHeight, std::uint8_t* out) noexcept {
+    // body: x(2 BE) + y(2 BE) + unused(2) + refWidth(2 BE) + refHeight(2 BE) = 10.
+    const std::size_t off = writeInputHeader(out, kInputMouseMoveAbs, 10);
+    bits::storeBe16(out + off + 0, bits::asUint16(x));
+    bits::storeBe16(out + off + 2, bits::asUint16(y));
+    bits::storeBe16(out + off + 4, 0U);
+    bits::storeBe16(out + off + 6, bits::asUint16(refWidth));
+    bits::storeBe16(out + off + 8, bits::asUint16(refHeight));
+    return off + 10;
+}
+
+std::size_t encodeMouseButton(bool down, std::uint8_t button, std::uint8_t* out) noexcept {
+    const std::size_t off =
+        writeInputHeader(out, down ? kInputMouseButtonDown : kInputMouseButtonUp, 1);
+    out[off] = button;
+    return off + 1;
+}
+
+std::size_t encodeMouseScrollV(std::int16_t scrollAmount, std::uint8_t* out) noexcept {
+    // body: amount(2 BE) + amount(2 BE) + zero(2) = 6.
+    const std::size_t off = writeInputHeader(out, kInputMouseScrollV, 6);
+    bits::storeBe16(out + off + 0, bits::asUint16(scrollAmount));
+    bits::storeBe16(out + off + 2, bits::asUint16(scrollAmount));
+    bits::storeBe16(out + off + 4, 0U);
+    return off + 6;
+}
+
+std::size_t encodeMouseScrollH(std::int16_t scrollAmount, std::uint8_t* out) noexcept {
+    // body: amount(2 BE) = 2.
+    const std::size_t off = writeInputHeader(out, kInputMouseScrollH, 2);
+    bits::storeBe16(out + off + 0, bits::asUint16(scrollAmount));
+    return off + 2;
+}
+
+std::size_t encodeKeyboardEvent(bool down, std::uint16_t keyCode, std::uint8_t modifiers,
+                                std::uint8_t flags, std::uint8_t* out) noexcept {
+    // body: flags(1) + keyCode(2 LE) + modifiers(1) + zero(2) + padding(4) = 10.
+    const std::size_t off = writeInputHeader(out, down ? kInputKeyboardDown : kInputKeyboardUp, 10);
+    std::memset(out + off, 0, 10);
+    out[off + 0] = flags;
+    bits::storeLe16(out + off + 1, keyCode);
+    out[off + 3] = modifiers;
+    return off + 10;
+}
+
+std::size_t encodeUtf8Text(const std::uint8_t* utf8, std::size_t len, std::uint8_t* out) noexcept {
+    if (utf8 == nullptr || len == 0U || len > kUtf8TextMaxBytes) { return 0U; }
+    const std::size_t off = writeInputHeader(out, kInputUtf8Text, len);
+    std::memcpy(out + off, utf8, len);
+    return off + len;
+}
+
+std::size_t encodeTouchInput(const TouchInputEvent& ev, std::uint8_t* out) noexcept {
+    // body: eventType(1) + zero(1) + rotation(2 LE) + pointerId(4 LE) + 5 floats(20) + zero(4)
+    // = 32.
+    const std::size_t off = writeInputHeader(out, kInputTouch, 32);
+    std::memset(out + off, 0, 32);
+    out[off + 0] = ev.eventType;
+    bits::storeLe16(out + off + 2, ev.rotation);
+    bits::storeLe32(out + off + 4, ev.pointerId);
+    putFloatLe(out + off + 8, ev.x);
+    putFloatLe(out + off + 12, ev.y);
+    putFloatLe(out + off + 16, ev.pressureOrDistance);
+    putFloatLe(out + off + 20, ev.contactAreaMajor);
+    putFloatLe(out + off + 24, ev.contactAreaMinor);
+    return off + 32;
+}
+
+std::size_t encodePenInput(const PenInputEvent& ev, std::uint8_t* out) noexcept {
+    // body:
+    // eventType(1)+toolType(1)+penButtons(1)+zero(1)+x/y/pressure/areaMaj/areaMin(20)+rotation(2)+tilt(1)+zero(1)
+    // = 28.
+    const std::size_t off = writeInputHeader(out, kInputPen, 28);
+    std::memset(out + off, 0, 28);
+    out[off + 0] = ev.eventType;
+    out[off + 1] = ev.toolType;
+    out[off + 2] = ev.penButtons;
+    putFloatLe(out + off + 4, ev.x);
+    putFloatLe(out + off + 8, ev.y);
+    putFloatLe(out + off + 12, ev.pressureOrDistance);
+    putFloatLe(out + off + 16, ev.contactAreaMajor);
+    putFloatLe(out + off + 20, ev.contactAreaMinor);
+    bits::storeLe16(out + off + 24, ev.rotation);
+    out[off + 26] = ev.tilt;
+    return off + 28;
+}
+
+std::size_t encodeInvalidateRefFrames(std::uint64_t firstFrame, std::uint64_t lastFrame,
+                                      std::uint8_t* out) noexcept {
+    const std::size_t off = writeControlHeader(out, kCtrlInvalidateRefFrames, 16);
+    bits::storeLe32(out + off + 0, static_cast<std::uint32_t>(firstFrame & 0xFFFFFFFFULL));
+    bits::storeLe32(out + off + 4, static_cast<std::uint32_t>(firstFrame >> 32U));
+    bits::storeLe32(out + off + 8, static_cast<std::uint32_t>(lastFrame & 0xFFFFFFFFULL));
+    bits::storeLe32(out + off + 12, static_cast<std::uint32_t>(lastFrame >> 32U));
+    return off + 16;
+}
+
+std::size_t encodeRequestIdrFrame(std::uint8_t* out) noexcept {
+    return writeControlHeader(out, kCtrlRequestIdrFrame, 0);
+}
+
+std::size_t encodeFrameFecStatus(const FrameFecStatus& status, std::uint8_t* out) noexcept {
+    // body: 22 bytes (frameIndex + 7 u16s + 3 u8s + pad(1)).
+    const std::size_t off = writeControlHeader(out, kCtrlFrameFecStatus, 22);
+    bits::storeLe32(out + off + 0, status.frameIndex);
+    bits::storeLe16(out + off + 4, status.highestReceivedSeq);
+    bits::storeLe16(out + off + 6, status.nextContiguousSeq);
+    bits::storeLe16(out + off + 8, status.missingPacketsBeforeHighest);
+    bits::storeLe16(out + off + 10, status.totalDataPackets);
+    bits::storeLe16(out + off + 12, status.totalParityPackets);
+    bits::storeLe16(out + off + 14, status.receivedDataPackets);
+    bits::storeLe16(out + off + 16, status.receivedParityPackets);
+    out[off + 18] = status.fecPercentage;
+    out[off + 19] = status.multiFecBlockIndex;
+    out[off + 20] = status.multiFecBlockCount;
+    out[off + 21] = 0U;
+    return off + 22;
 }
 
 namespace {
@@ -216,19 +439,33 @@ std::vector<std::uint8_t> encodePeriodicPing() {
     return out;
 }
 
-std::vector<std::uint8_t> encodeRtpPing(const std::string& pingPayload, std::uint32_t seq) {
+std::size_t encodeRtpPingInto(std::string_view pingPayload, std::uint32_t seq, std::uint8_t* out,
+                              std::size_t capacity) noexcept {
+    if (out == nullptr) { return 0U; }
     // A host that handed out a payload matches the ping by it, so a payload of
     // an unexpected length is sent padded or cut to the 16 bytes the form has
     // room for rather than dropped for the legacy 4-byte ping, which that host
     // would answer by never learning our media address. Only an absent payload
     // means the legacy form.
     if (!pingPayload.empty()) {
-        std::vector<std::uint8_t> out(20, 0);
-        std::memcpy(out.data(), pingPayload.data(), std::min<std::size_t>(16, pingPayload.size()));
-        bits::storeLe32(out.data() + 16, seq);
-        return out;
+        if (capacity < kRtpPingMaxBytes) { return 0U; }
+        std::memset(out, 0, kRtpPingMaxBytes);
+        std::memcpy(out, pingPayload.data(), std::min<std::size_t>(16U, pingPayload.size()));
+        bits::storeLe32(out + 16U, seq);
+        return kRtpPingMaxBytes;
     }
-    return {'P', 'I', 'N', 'G'};
+    if (capacity < 4U) { return 0U; }
+    out[0U] = 'P';
+    out[1U] = 'I';
+    out[2U] = 'N';
+    out[3U] = 'G';
+    return 4U;
+}
+
+std::vector<std::uint8_t> encodeRtpPing(const std::string& pingPayload, std::uint32_t seq) {
+    std::array<std::uint8_t, kRtpPingMaxBytes> scratch{};
+    const std::size_t len = encodeRtpPingInto(pingPayload, seq, scratch.data(), scratch.size());
+    return {scratch.begin(), scratch.begin() + static_cast<std::ptrdiff_t>(len)};
 }
 
 std::size_t encodeTermination(std::uint8_t* out) noexcept {
@@ -301,6 +538,49 @@ std::optional<ServerEvent> decodeServerEvent(const std::uint8_t* buf, std::size_
             ev.led.r = body[2];
             ev.led.g = body[3];
             ev.led.b = body[4];
+        }
+        break;
+    case kCtrlAdaptiveTriggers:
+        // ctrl(2) + eventFlags(1) + left(11) + right(11) = 25 bytes (or 24 with 10B blocks)
+        if (bl >= 25) {
+            ev.type = ServerEventType::AdaptiveTriggers;
+            ev.adaptiveTriggers.controllerNumber = bits::loadLe16(body + 0);
+            ev.adaptiveTriggers.eventFlags = body[2];
+            std::memcpy(ev.adaptiveTriggers.left.data(), body + 3, 11);
+            std::memcpy(ev.adaptiveTriggers.right.data(), body + 14, 11);
+        } else if (bl >= 23) {
+            ev.type = ServerEventType::AdaptiveTriggers;
+            ev.adaptiveTriggers.controllerNumber = bits::loadLe16(body + 0);
+            ev.adaptiveTriggers.eventFlags = body[2];
+            std::memcpy(ev.adaptiveTriggers.left.data(), body + 3, 10);
+            std::memcpy(ev.adaptiveTriggers.right.data(), body + 13, 10);
+        }
+        break;
+    case kCtrlPlayerLeds:
+        // ctrl(2) + ledMask(1)
+        if (bl >= 3) {
+            ev.type = ServerEventType::PlayerLeds;
+            ev.playerLeds.controllerNumber = bits::loadLe16(body + 0);
+            ev.playerLeds.ledMask = body[2];
+        }
+        break;
+    case kCtrlHdrMode:
+        // enabled(1) + optional SS_HDR_METADATA(24 bytes: 12 x u16 LE)
+        if (bl >= 1) {
+            ev.type = ServerEventType::HdrMode;
+            ev.hdrMode.enabled = (body[0] != 0U);
+            if (bl >= 25) {
+                ev.hdrMode.hasMetadata = true;
+                for (std::size_t i = 0U; i < 6U; ++i) {
+                    ev.hdrMode.metadata.displayPrimaries[i] = bits::loadLe16(body + 1U + (i * 2U));
+                }
+                ev.hdrMode.metadata.whitePointX = bits::loadLe16(body + 13U);
+                ev.hdrMode.metadata.whitePointY = bits::loadLe16(body + 15U);
+                ev.hdrMode.metadata.maxDisplayLuminance = bits::loadLe16(body + 17U);
+                ev.hdrMode.metadata.minDisplayLuminance = bits::loadLe16(body + 19U);
+                ev.hdrMode.metadata.maxContentLightLevel = bits::loadLe16(body + 21U);
+                ev.hdrMode.metadata.maxFrameAverageLightLevel = bits::loadLe16(body + 23U);
+            }
         }
         break;
     default:

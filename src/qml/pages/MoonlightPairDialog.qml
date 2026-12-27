@@ -17,6 +17,10 @@ Kit.ContentDialog {
 
     property string hostId: ""
     property string hostName: ""
+    property string vendorName: ""
+    property string webUiUrl: ""
+    property bool supportsOtp: false
+    property bool useOtpMode: false
     property string pin: ""
     property bool rejected: false
     // Set once the pairing attempt settles on its own so closing does not
@@ -25,10 +29,10 @@ Kit.ContentDialog {
 
     eyebrow: qsTr("Pairing")
     heading: qsTr("Pair with %1").arg(pairSheet.hostName)
-    preferredWidth: 430
+    preferredWidth: Tokens.sheetMaxWidth
     rejectText: qsTr("Cancel")
-    acceptText: qsTr("Done")
-    acceptEnabled: false
+    acceptText: pairSheet.useOtpMode ? qsTr("Pair") : qsTr("Done")
+    acceptEnabled: pairSheet.useOtpMode && otpPinField.text.trim().length >= 4
 
     Connections {
         target: App
@@ -43,6 +47,15 @@ Kit.ContentDialog {
         }
     }
 
+    onAccepted: {
+        if (!pairSheet.useOtpMode || pairSheet.hostId.length === 0)
+            return;
+        pairSheet.rejected = false;
+        pairSheet.settled = false;
+        App.pairMoonlightHostWithOtp(pairSheet.hostId, otpPinField.text.trim(),
+                                     otpPassField.text.trim());
+    }
+
     onClosed: {
         if (!pairSheet.settled && pairSheet.hostId.length > 0)
             App.cancelMoonlightPairing(pairSheet.hostId);
@@ -51,18 +64,44 @@ Kit.ContentDialog {
     function openFor(id, name) {
         pairSheet.hostId = id;
         pairSheet.hostName = name;
+        const d = App.pcDetail(id);
+        pairSheet.vendorName = String(d.vendorDisplayName || qsTr("Sunshine"));
+        pairSheet.webUiUrl = String(d.webUiUrl || App.pcWebUiUrl(id) || "");
+        pairSheet.supportsOtp = Boolean(d.supportsOtpPairing);
+        pairSheet.useOtpMode = false;
         pairSheet.rejected = false;
         pairSheet.settled = false;
         pairSheet.pin = App.moonlightPairingPin();
+        otpPinField.clear();
+        otpPassField.clear();
         App.pairMoonlightHost(id, pairSheet.pin);
         pairSheet.open();
     }
 
     body: [
+        Kit.SegmentedControl {
+            visible: pairSheet.supportsOtp
+            options: [qsTr("PIN"), qsTr("One-time passcode")]
+            value: pairSheet.useOtpMode ? qsTr("One-time passcode") : qsTr("PIN")
+            onPicked: function (opt) {
+                const nextOtp = opt === qsTr("One-time passcode");
+                if (nextOtp === pairSheet.useOtpMode)
+                    return;
+                pairSheet.useOtpMode = nextOtp;
+                pairSheet.rejected = false;
+                if (nextOtp) {
+                    App.cancelMoonlightPairing(pairSheet.hostId);
+                } else {
+                    pairSheet.pin = App.moonlightPairingPin();
+                    App.pairMoonlightHost(pairSheet.hostId, pairSheet.pin);
+                }
+            }
+        },
         Label {
+            visible: !pairSheet.useOtpMode
             textFormat: Text.StyledText
-            text: qsTr("Type this PIN into the <b>%1</b> web interface to approve the pairing.")
-                      .arg(pairSheet.hostName)
+            text: qsTr("Enter this PIN in <b>%1</b> on <b>%2</b> to approve the pairing.")
+                      .arg(pairSheet.vendorName).arg(pairSheet.hostName)
             color: Theme.muted
             font.pixelSize: Tokens.textSummary
             lineHeight: 1.5
@@ -70,6 +109,7 @@ Kit.ContentDialog {
             Layout.fillWidth: true
         },
         RowLayout {
+            visible: !pairSheet.useOtpMode
             spacing: Tokens.s4
             Layout.alignment: Qt.AlignHCenter
             Layout.topMargin: Tokens.s3
@@ -81,8 +121,8 @@ Kit.ContentDialog {
                     id: pinCell
                     required property int index
 
-                    implicitWidth: Math.max(40, Math.round(Tokens.textHero * 1.6))
-                    implicitHeight: Math.max(48, Math.round(Tokens.textHero * 2.0))
+                    implicitWidth: Math.max(Tokens.minTouch, Math.round(Tokens.textHero * 1.6))
+                    implicitHeight: Math.max(Tokens.s12, Math.round(Tokens.textHero * 2.0))
                     radius: Tokens.radiusButton
                     color: Theme.surfaceDim
                     border.width: 1
@@ -99,26 +139,69 @@ Kit.ContentDialog {
                 }
             }
         },
+        ColumnLayout {
+            visible: pairSheet.useOtpMode
+            Layout.fillWidth: true
+            spacing: Tokens.s3
+
+            Label {
+                text: qsTr("Enter the one-time passcode and passphrase from %1 on %2.")
+                          .arg(pairSheet.vendorName).arg(pairSheet.hostName)
+                color: Theme.muted
+                font.pixelSize: Tokens.textSummary
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Kit.KitTextField {
+                id: otpPinField
+                Layout.fillWidth: true
+                placeholderText: qsTr("One-time passcode")
+                Accessible.name: qsTr("One-time passcode")
+            }
+            Kit.KitTextField {
+                id: otpPassField
+                Layout.fillWidth: true
+                placeholderText: qsTr("Passphrase")
+                echoMode: TextInput.Password
+                Accessible.name: qsTr("Passphrase")
+            }
+        },
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Tokens.s4
+
+            Kit.DishButton {
+                visible: pairSheet.webUiUrl.length > 0
+                text: qsTr("Open web UI")
+                variant: Kit.DishButton.Outline
+                size: Kit.DishButton.Small
+                onClicked: App.openPcWebUi(pairSheet.hostId)
+            }
+
+            Item { Layout.fillWidth: true }
+        },
         RowLayout {
             spacing: Tokens.s5
             Layout.fillWidth: true
 
             Kit.DishProgressBar {
-                visible: !pairSheet.rejected
+                visible: !pairSheet.rejected && !pairSheet.useOtpMode
                 indeterminate: true
-                Layout.preferredWidth: 60
+                Layout.preferredWidth: Tokens.s16
             }
             Label {
                 text: pairSheet.rejected
-                      ? qsTr("The host did not accept the pairing. Try again.")
-                      : qsTr("Waiting for approval on the host…")
+                      ? qsTr("The PC did not accept the pairing. Try again.")
+                      : (pairSheet.useOtpMode
+                         ? qsTr("Submit the passcode to pair immediately.")
+                         : qsTr("Waiting for approval on the PC…"))
                 color: pairSheet.rejected ? Theme.error : Theme.muted
                 font.pixelSize: Tokens.textSummary
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }
             Kit.DishButton {
-                visible: pairSheet.rejected
+                visible: pairSheet.rejected && !pairSheet.useOtpMode
                 text: qsTr("New code")
                 variant: Kit.DishButton.Outline
                 size: Kit.DishButton.Small

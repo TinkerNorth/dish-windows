@@ -15,39 +15,65 @@ namespace {
 
 constexpr std::uint32_t kMaxLost = kMaxBlockDataShards;
 
-void invertSubmatrix(std::array<std::array<std::uint8_t, kMaxLost>, kMaxLost>& m,
-                     std::array<std::array<std::uint8_t, kMaxLost>, kMaxLost>& inv,
-                     std::uint32_t n) noexcept {
+// Closed-form O(n^2) Cauchy inverse over GF(2^8).
+// For M[r][c] = 1 / (x[r] XOR y[c]) with distinct x[r] = 255 - parityRows[r] and
+// y[c] = missing[c], the inverse is:
+//   inv[c][r] = (prod_k(x[r] XOR y[k]) / prod_{k!=r}(x[r] XOR x[k]))
+//             * (prod_k(y[c] XOR x[k]) / prod_{k!=c}(y[c] XOR y[k]))
+//             * (1 / (x[r] XOR y[c])).
+bool invertCauchySubmatrix(const std::uint8_t* parityRows, const std::uint8_t* missingPos,
+                           std::array<std::array<std::uint8_t, kMaxLost>, kMaxLost>& inv,
+                           std::uint32_t n) noexcept {
+    std::array<std::uint8_t, kMaxLost> x{};
+    std::array<std::uint8_t, kMaxLost> y{};
+    for (std::uint32_t i = 0; i < n; ++i) {
+        x[i] = bits::lowByte(255U - bits::u32(parityRows[i]));
+        y[i] = missingPos[i];
+    }
+
+    std::array<std::uint8_t, kMaxLost> rowWeight{};
+    std::array<std::uint8_t, kMaxLost> colWeight{};
+
     for (std::uint32_t r = 0; r < n; ++r) {
-        inv[r].fill(0U);
-        inv[r][r] = 1U;
+        std::uint8_t num = 1U;
+        std::uint8_t den = 1U;
+        for (std::uint32_t k = 0; k < n; ++k) {
+            const std::uint8_t xy = bits::lowByte(bits::u32(x[r]) ^ bits::u32(y[k]));
+            if (xy == 0U) { return false; }
+            num = gfMul(num, xy);
+            if (k != r) {
+                const std::uint8_t xx = bits::lowByte(bits::u32(x[r]) ^ bits::u32(x[k]));
+                if (xx == 0U) { return false; }
+                den = gfMul(den, xx);
+            }
+        }
+        rowWeight[r] = gfMul(num, gfInv(den));
     }
-    for (std::uint32_t col = 0; col < n; ++col) {
-        std::uint32_t pivot = col;
-        while (pivot < n && m[pivot][col] == 0U) { ++pivot; }
-        if (pivot >= n) { return; }
-        if (pivot != col) {
-            std::swap(m[pivot], m[col]);
-            std::swap(inv[pivot], inv[col]);
+
+    for (std::uint32_t c = 0; c < n; ++c) {
+        std::uint8_t num = 1U;
+        std::uint8_t den = 1U;
+        for (std::uint32_t k = 0; k < n; ++k) {
+            const std::uint8_t yx = bits::lowByte(bits::u32(y[c]) ^ bits::u32(x[k]));
+            if (yx == 0U) { return false; }
+            num = gfMul(num, yx);
+            if (k != c) {
+                const std::uint8_t yy = bits::lowByte(bits::u32(y[c]) ^ bits::u32(y[k]));
+                if (yy == 0U) { return false; }
+                den = gfMul(den, yy);
+            }
         }
-        const std::uint8_t scale = gfInv(m[col][col]);
-        if (scale != 1U) {
-            for (std::uint32_t c = col; c < n; ++c) { m[col][c] = gfMul(m[col][c], scale); }
-            for (std::uint32_t c = 0; c < n; ++c) { inv[col][c] = gfMul(inv[col][c], scale); }
-        }
+        colWeight[c] = gfMul(num, gfInv(den));
+    }
+
+    for (std::uint32_t c = 0; c < n; ++c) {
+        const std::uint8_t cw = colWeight[c];
         for (std::uint32_t r = 0; r < n; ++r) {
-            if (r == col) { continue; }
-            const std::uint8_t factor = m[r][col];
-            if (factor == 0U) { continue; }
-            for (std::uint32_t c = col; c < n; ++c) {
-                m[r][c] = bits::lowByte(bits::u32(m[r][c]) ^ bits::u32(gfMul(m[col][c], factor)));
-            }
-            for (std::uint32_t c = 0; c < n; ++c) {
-                inv[r][c] =
-                    bits::lowByte(bits::u32(inv[r][c]) ^ bits::u32(gfMul(inv[col][c], factor)));
-            }
+            const std::uint8_t entry = cauchyEntry(parityRows[r], missingPos[c]);
+            inv[c][r] = gfMul(gfMul(cw, rowWeight[r]), entry);
         }
     }
+    return true;
 }
 
 } // namespace
@@ -73,16 +99,9 @@ void rebuildBlock(const BlockShards& block, const MissingShards& missing) noexce
         isMissing[missing.positions[i]] = true;
     }
 
-    // Build Cauchy submatrix M[r][c] = cauchyEntry(parityRows[r], missing.positions[c]) and invert.
-    std::array<std::array<std::uint8_t, kMaxLost>, kMaxLost> matrix{};
+    // Closed-form O(n^2) Cauchy inverse for M[r][c] = cauchyEntry(parityRows[r], missing[c]).
     std::array<std::array<std::uint8_t, kMaxLost>, kMaxLost> inverse{};
-    for (std::uint32_t r = 0; r < n; ++r) {
-        const std::uint8_t row = block.parityRows[r];
-        for (std::uint32_t c = 0; c < n; ++c) {
-            matrix[r][c] = cauchyEntry(row, missing.positions[c]);
-        }
-    }
-    invertSubmatrix(matrix, inverse, n);
+    if (!invertCauchySubmatrix(block.parityRows, missing.positions.data(), inverse, n)) { return; }
 
     // Zero destination slots for the missing data shards before accumulating contributions.
     for (std::uint32_t i = 0; i < n; ++i) {

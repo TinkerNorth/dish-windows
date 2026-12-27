@@ -30,6 +30,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace dish::moonlight {
@@ -44,17 +45,50 @@ inline constexpr std::uint16_t kCtrlTerminationLegacy = 0x0100;
 inline constexpr std::uint16_t kCtrlPeriodicPing = 0x0200;
 inline constexpr std::uint16_t kCtrlInputData = 0x0206;
 inline constexpr std::uint16_t kCtrlRumbleData = 0x010b;
+inline constexpr std::uint16_t kCtrlHdrMode = 0x010e;
+inline constexpr std::uint16_t kCtrlInvalidateRefFrames = 0x0301;
+inline constexpr std::uint16_t kCtrlRequestIdrFrame = 0x0302;
 inline constexpr std::uint16_t kCtrlRumbleTriggers = 0x5500;
 inline constexpr std::uint16_t kCtrlMotionEvent = 0x5501;
 inline constexpr std::uint16_t kCtrlRgbLed = 0x5502;
+inline constexpr std::uint16_t kCtrlFrameFecStatus = 0x5502; // C->H direction
+inline constexpr std::uint16_t kCtrlAdaptiveTriggers = 0x5503;
+inline constexpr std::uint16_t kCtrlPlayerLeds = 0x5504;
 
 // ── INPUT_DATA inner types (the u32 after the wrapper, little-endian) ─────────
+inline constexpr std::uint32_t kInputKeyboardDown = 0x00000003;
+inline constexpr std::uint32_t kInputKeyboardUp = 0x00000004;
+inline constexpr std::uint32_t kInputMouseMoveAbs = 0x00000005;
 inline constexpr std::uint32_t kInputMouseMoveRel = 0x00000007;
+inline constexpr std::uint32_t kInputMouseButtonDown = 0x00000008;
+inline constexpr std::uint32_t kInputMouseButtonUp = 0x00000009;
+inline constexpr std::uint32_t kInputMouseScrollV = 0x0000000A;
 inline constexpr std::uint32_t kInputControllerMulti = 0x0000000C;
+inline constexpr std::uint32_t kInputUtf8Text = 0x00000017;
+inline constexpr std::uint32_t kInputTouch = 0x55000001;
+inline constexpr std::uint32_t kInputPen = 0x55000002;
+inline constexpr std::uint32_t kInputMouseScrollH = 0x55000003;
 inline constexpr std::uint32_t kInputControllerArrival = 0x55000004;
 inline constexpr std::uint32_t kInputControllerTouch = 0x55000005;
 inline constexpr std::uint32_t kInputControllerMotion = 0x55000006;
 inline constexpr std::uint32_t kInputControllerBattery = 0x55000007;
+
+// Keyboard modifier bitmask on Moonlight key events.
+inline constexpr std::uint8_t kModShift = 0x01;
+inline constexpr std::uint8_t kModCtrl = 0x02;
+inline constexpr std::uint8_t kModAlt = 0x04;
+inline constexpr std::uint8_t kModMeta = 0x08;
+
+// Mouse button codes for kInputMouseButtonDown / kInputMouseButtonUp.
+inline constexpr std::uint8_t kMouseBtnLeft = 0x01;
+inline constexpr std::uint8_t kMouseBtnMiddle = 0x02;
+inline constexpr std::uint8_t kMouseBtnRight = 0x03;
+inline constexpr std::uint8_t kMouseBtnX1 = 0x04;
+inline constexpr std::uint8_t kMouseBtnX2 = 0x05;
+
+// Converts a USB HID Usage Page 0x07 keyboard usage code into a Win32 virtual
+// key code with the Moonlight 0x8000 high-bit prefix (0 if unmapped).
+std::uint16_t usbHidToWin32Vk(std::uint16_t hidUsage) noexcept;
 
 // ── CONTROLLER_ARRIVAL controller type (the "device to emulate" picker) ──────
 inline constexpr std::uint8_t kPadTypeUnknown = 0x00;
@@ -140,7 +174,19 @@ inline constexpr std::size_t kControllerMotionBytes = 28;
 inline constexpr std::size_t kControllerBatteryBytes = 16;
 inline constexpr std::size_t kPeriodicPingBytes = 12;
 inline constexpr std::size_t kTerminationBytes = 8;
-inline constexpr std::size_t kMaxControlPlaintextBytes = kControllerMultiBytes;
+inline constexpr std::size_t kKeyboardEventBytes = 22;
+inline constexpr std::size_t kMouseMoveAbsBytes = 22;
+inline constexpr std::size_t kMouseMoveRelBytes = 16;
+inline constexpr std::size_t kMouseButtonBytes = 13;
+inline constexpr std::size_t kMouseScrollVBytes = 18;
+inline constexpr std::size_t kMouseScrollHBytes = 14;
+inline constexpr std::size_t kTouchEventBytes = 44;
+inline constexpr std::size_t kPenEventBytes = 40;
+inline constexpr std::size_t kInvalidateRefFramesBytes = 20;
+inline constexpr std::size_t kRequestIdrFrameBytes = 4;
+inline constexpr std::size_t kFrameFecStatusBytes = 26;
+inline constexpr std::size_t kUtf8TextMaxBytes = 32;
+inline constexpr std::size_t kMaxControlPlaintextBytes = 80;
 
 // One controller's live state, the input to the hot-path encoder. Values map
 // 1:1 onto the CONTROLLER_MULTI struct fields.
@@ -233,7 +279,74 @@ std::vector<std::uint8_t> encodeControllerBattery(std::uint8_t controllerNumber,
                                                   std::uint8_t percentage);
 
 // MOUSE_MOVE_REL: relative mouse delta. deltas are BIG-endian on the wire.
+std::size_t encodeMouseMoveRel(std::int16_t dx, std::int16_t dy, std::uint8_t* out) noexcept;
 std::vector<std::uint8_t> encodeMouseMoveRel(std::int16_t dx, std::int16_t dy);
+
+// MOUSE_MOVE_ABS: absolute pointer coordinates + reference viewport dimensions (all BE).
+std::size_t encodeMouseMoveAbs(std::int16_t x, std::int16_t y, std::int16_t refWidth,
+                               std::int16_t refHeight, std::uint8_t* out) noexcept;
+
+// MOUSE_BUTTON_DOWN / MOUSE_BUTTON_UP.
+std::size_t encodeMouseButton(bool down, std::uint8_t button, std::uint8_t* out) noexcept;
+
+// High-resolution vertical / horizontal mouse scroll (120 per notch, BE).
+std::size_t encodeMouseScrollV(std::int16_t scrollAmount, std::uint8_t* out) noexcept;
+std::size_t encodeMouseScrollH(std::int16_t scrollAmount, std::uint8_t* out) noexcept;
+
+// KEYBOARD_DOWN / KEYBOARD_UP (Win32 VK with 0x8000 prefix, flags, modifiers).
+std::size_t encodeKeyboardEvent(bool down, std::uint16_t keyCode, std::uint8_t modifiers,
+                                std::uint8_t flags, std::uint8_t* out) noexcept;
+
+// UTF8_TEXT (up to 32 UTF-8 bytes per packet). Returns bytes written (0 on empty/oversized).
+std::size_t encodeUtf8Text(const std::uint8_t* utf8, std::size_t len, std::uint8_t* out) noexcept;
+
+// Multi-touch contact event (0x55000001).
+struct TouchInputEvent {
+    std::uint8_t eventType = 0U;
+    std::uint32_t pointerId = 0U;
+    float x = 0.0F;
+    float y = 0.0F;
+    float pressureOrDistance = 0.0F;
+    float contactAreaMajor = 0.0F;
+    float contactAreaMinor = 0.0F;
+    std::uint16_t rotation = 0xFFFFU;
+};
+std::size_t encodeTouchInput(const TouchInputEvent& ev, std::uint8_t* out) noexcept;
+
+// Stylus / pen event (0x55000002).
+struct PenInputEvent {
+    std::uint8_t eventType = 0U;
+    std::uint8_t toolType = 1U;
+    std::uint8_t penButtons = 0U;
+    float x = 0.0F;
+    float y = 0.0F;
+    float pressureOrDistance = 0.0F;
+    float contactAreaMajor = 0.0F;
+    float contactAreaMinor = 0.0F;
+    std::uint16_t rotation = 0xFFFFU;
+    std::uint8_t tilt = 0xFFU;
+};
+std::size_t encodePenInput(const PenInputEvent& ev, std::uint8_t* out) noexcept;
+
+// Video recovery & feedback packets (0x0301 RFI, 0x0302 IDR, 0x5502 FEC/LTR status).
+std::size_t encodeInvalidateRefFrames(std::uint64_t firstFrame, std::uint64_t lastFrame,
+                                      std::uint8_t* out) noexcept;
+std::size_t encodeRequestIdrFrame(std::uint8_t* out) noexcept;
+
+struct FrameFecStatus {
+    std::uint32_t frameIndex = 0U;
+    std::uint16_t highestReceivedSeq = 0U;
+    std::uint16_t nextContiguousSeq = 0U;
+    std::uint16_t missingPacketsBeforeHighest = 0U;
+    std::uint16_t totalDataPackets = 0U;
+    std::uint16_t totalParityPackets = 0U;
+    std::uint16_t receivedDataPackets = 0U;
+    std::uint16_t receivedParityPackets = 0U;
+    std::uint8_t fecPercentage = 0U;
+    std::uint8_t multiFecBlockIndex = 0U;
+    std::uint8_t multiFecBlockCount = 1U;
+};
+std::size_t encodeFrameFecStatus(const FrameFecStatus& status, std::uint8_t* out) noexcept;
 
 // PERIODIC_PING keepalive: header only, no payload.
 std::size_t encodePeriodicPing(std::uint8_t* out) noexcept;
@@ -247,6 +360,9 @@ std::vector<std::uint8_t> encodeTermination();
 // the client's address from it and gates media startup on its arrival. With a
 // 16-char X-SS-Ping-Payload from SETUP it is the 20-byte session-id form
 // [payload 16][seq u32 LE]; otherwise the 4-byte legacy "PING".
+inline constexpr std::size_t kRtpPingMaxBytes = 20;
+std::size_t encodeRtpPingInto(std::string_view pingPayload, std::uint32_t seq, std::uint8_t* out,
+                              std::size_t capacity) noexcept;
 std::vector<std::uint8_t> encodeRtpPing(const std::string& pingPayload, std::uint32_t seq);
 
 // ── Host -> client events (decode of a decrypted control plaintext) ──────────
@@ -256,6 +372,9 @@ enum class ServerEventType : std::uint8_t {
     RumbleTriggers,
     MotionEvent,
     RgbLed,
+    AdaptiveTriggers,
+    PlayerLeds,
+    HdrMode,
     // The host ending the session on purpose. The same 0x0100 the client sends
     // to end one, and the only thing that tells a deliberate stop apart from a
     // link that simply went away.
@@ -288,6 +407,34 @@ struct RgbLedEvent {
     std::uint8_t b = 0;
 };
 
+struct AdaptiveTriggersEvent {
+    std::uint16_t controllerNumber = 0;
+    std::uint8_t eventFlags = 0; // bit0=right, bit1=left (or both=0x03)
+    std::array<std::uint8_t, 11> left{};
+    std::array<std::uint8_t, 11> right{};
+};
+
+struct PlayerLedsEvent {
+    std::uint16_t controllerNumber = 0;
+    std::uint8_t ledMask = 0;
+};
+
+struct HdrMetadata {
+    std::array<std::uint16_t, 6> displayPrimaries{}; // Rx, Ry, Gx, Gy, Bx, By
+    std::uint16_t whitePointX = 0;
+    std::uint16_t whitePointY = 0;
+    std::uint16_t maxDisplayLuminance = 0;
+    std::uint16_t minDisplayLuminance = 0;
+    std::uint16_t maxContentLightLevel = 0;
+    std::uint16_t maxFrameAverageLightLevel = 0;
+};
+
+struct HdrModeEvent {
+    bool enabled = false;
+    bool hasMetadata = false;
+    HdrMetadata metadata{};
+};
+
 // The decoded server event. Only the variant matching `type` is populated.
 struct ServerEvent {
     ServerEventType type = ServerEventType::Unknown;
@@ -296,6 +443,9 @@ struct ServerEvent {
     RumbleTriggerEvent triggers;
     MotionRequestEvent motion;
     RgbLedEvent led;
+    AdaptiveTriggersEvent adaptiveTriggers;
+    PlayerLedsEvent playerLeds;
+    HdrModeEvent hdrMode;
 };
 
 // Decode a DECRYPTED control plaintext ([ptype u16 LE][plen u16 LE][body]).

@@ -23,9 +23,20 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <cstring>
 #include <optional>
 #include <utility>
 #include <vector>
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace dish::input {
 
@@ -68,12 +79,53 @@ std::optional<reducer::BatterySample> padBatteryFromPowerLevel(SDL_JoystickPower
     }
 }
 
-reducer::BatterySample hostBatterySample() {
-    const util::BatteryReading reading = util::readHostBattery();
-    return reducer::BatterySample{reading.level, reading.status};
+reducer::BatterySample decodeHostBattery(std::uint16_t packed) noexcept {
+    const auto raw = static_cast<unsigned int>(packed);
+    return reducer::BatterySample{static_cast<std::uint8_t>(raw & 0xFFU),
+                                  static_cast<std::uint8_t>((raw >> 8U) & 0xFFU)};
+}
+
+std::uint16_t packHostBattery(const util::BatteryReading& reading) noexcept {
+    return static_cast<std::uint16_t>((static_cast<unsigned int>(reading.status) << 8U) |
+                                      static_cast<unsigned int>(reading.level));
 }
 
 constexpr std::chrono::seconds kBatteryPollInterval{30};
+constexpr std::chrono::milliseconds kSdlFeedbackMinCadence{12};
+
+#ifdef _WIN32
+struct RawXInputVibration {
+    WORD wLeftMotorSpeed = 0U;
+    WORD wRightMotorSpeed = 0U;
+};
+using XInputSetStateFn = DWORD(WINAPI*)(DWORD, RawXInputVibration*);
+
+XInputSetStateFn resolveXInputSetState() noexcept {
+    static const XInputSetStateFn kFn = []() noexcept -> XInputSetStateFn {
+        HMODULE mod = ::LoadLibraryExW(L"xinput1_4.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if (mod == nullptr) {
+            mod = ::LoadLibraryExW(L"xinput9_1_0.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        }
+        if (mod == nullptr) { return nullptr; }
+        const FARPROC raw = ::GetProcAddress(mod, "XInputSetState");
+        if (raw == nullptr) { return nullptr; }
+        XInputSetStateFn fn = nullptr;
+        std::memcpy(static_cast<void*>(&fn), static_cast<const void*>(&raw), sizeof(fn));
+        return fn;
+    }();
+    return kFn;
+}
+
+bool tryDirectXInputRumble(int userIndex, std::uint16_t strong, std::uint16_t weak) noexcept {
+    if (userIndex < 0 || userIndex >= 4) { return false; }
+    const XInputSetStateFn fn = resolveXInputSetState();
+    if (fn == nullptr) { return false; }
+    RawXInputVibration vib{strong, weak};
+    return fn(static_cast<DWORD>(userIndex), &vib) == ERROR_SUCCESS;
+}
+#else
+bool tryDirectXInputRumble(int, std::uint16_t, std::uint16_t) noexcept { return false; }
+#endif
 
 QString padIdentity(SDL_Joystick* js) {
     char guid[64] = {0};
@@ -107,9 +159,14 @@ SDLGamepadBridge::SDLGamepadBridge(GamepadInputProcessor* processor, QObject* pa
 
 SDLGamepadBridge::~SDLGamepadBridge() { stop(); }
 
+void SDLGamepadBridge::refreshCachedHostBattery() noexcept {
+    cachedHostBattery_.store(packHostBattery(util::readHostBattery()), std::memory_order_release);
+}
+
 void SDLGamepadBridge::start(pump::PumpPolicy policy) {
     if (running_.exchange(true)) { return; }
     policy_ = policy;
+    refreshCachedHostBattery();
     if (QCoreApplication::instance() != nullptr) {
         QMetaObject::invokeMethod(&batteryPollTimer_, "start", Qt::AutoConnection);
     }
@@ -149,6 +206,7 @@ bool SDLGamepadBridge::overlayBatteriesLocked() const {
 }
 
 void SDLGamepadBridge::onBatteryPollTick() {
+    refreshCachedHostBattery();
     const std::uint64_t gen = batteryGeneration_.load(std::memory_order_acquire);
     if (gen == seenBatteryGeneration_) { return; }
     seenBatteryGeneration_ = gen;
@@ -263,10 +321,42 @@ void SDLGamepadBridge::releasePad(Pad& pad) {
 // Pushed from here rather than owned by the processor because the bridge is the only thing that
 // knows when a device shows up; the processor learns the id before the GUI's device list does,
 // so a user's dead zones set from that list land on the same record.
+void SDLGamepadBridge::detachFeedbackTarget(const Pad& pad) noexcept {
+    if (!pad.index.has_value() || *pad.index >= feedbackTargets_.size()) { return; }
+    FeedbackTarget& target = feedbackTargets_[*pad.index];
+    if (target.active.exchange(false, std::memory_order_acq_rel)) {
+        feedbackEpoch_.waitQuiescent();
+    }
+    target.kind = PadKind::Free;
+    target.gc = nullptr;
+    target.js = nullptr;
+    target.xinputUserIndex = -1;
+    target.parser = usbparse::HidParser::None;
+    target.effectState = {};
+    target.hasLastRumble = false;
+    target.deferredRumble = false;
+    target.hasLastLed = false;
+    target.deferredLed = false;
+}
+
 void SDLGamepadBridge::registerPad(Pad& pad) {
     pad.index = processor_->add(pad.id);
     // Feedback left for a device that held this index before is not this pad's.
-    if (pad.index.has_value()) { mailboxes_[*pad.index].clear(); }
+    if (pad.index.has_value()) {
+        mailboxes_[*pad.index].clear();
+        FeedbackTarget& target = feedbackTargets_[*pad.index];
+        target.kind = pad.kind;
+        target.gc = pad.gc;
+        target.js = pad.js;
+        target.xinputUserIndex = pad.xinputUserIndex;
+        target.parser = pad.device.parser;
+        target.effectState = {};
+        target.hasLastRumble = false;
+        target.deferredRumble = false;
+        target.hasLastLed = false;
+        target.deferredLed = false;
+        target.active.store(true, std::memory_order_release);
+    }
     processor_->setDeadzones(pad.id, {kDefaultStickFlat, kDefaultTriggerFlat});
     applyInputs(pad);
 }
@@ -326,6 +416,17 @@ void SDLGamepadBridge::onControllerAdded(const SDL_Event& ev) {
     d.bluetooth = devPath != nullptr && dish::input::isBluetoothHidDevicePath(devPath);
     d.bluetoothLink = devPath != nullptr ? dish::input::bluetoothLinkOfHidPath(devPath)
                                          : dish::input::BluetoothLink::None;
+    // On Windows with SDL_HINT_JOYSTICK_RAWINPUT=0, SDL's XInput driver exposes
+    // no HID path and reports the exact XInput dwUserIndex (0..3) via player index.
+    // Recording it lets feedbackThread_ call XInputSetState directly without ever
+    // acquiring SDL2's global SDL_joystick_lock.
+    pad->xinputUserIndex = -1;
+#ifdef _WIN32
+    if (devPath == nullptr) {
+        const int xIdx = SDL_GameControllerGetPlayerIndex(gc);
+        if (xIdx >= 0 && xIdx < 4) { pad->xinputUserIndex = xIdx; }
+    }
+#endif
     d.parser = resolvedFamily(d.vendorId, d.productId);
     d.identity = padIdentity(js);
     pad->shadow.seed(gc);
@@ -350,6 +451,7 @@ void SDLGamepadBridge::onControllerRemoved(const SDL_Event& ev) {
     Pad* const pad = padFor(ev.cdevice.which);
     if (pad == nullptr || pad->kind != PadKind::Controller) { return; }
     thread::blockingRegion("sdl.close");
+    detachFeedbackTarget(*pad);
     SDL_GameControllerClose(pad->gc);
     releasePad(*pad);
     publishDevices();
@@ -409,6 +511,7 @@ void SDLGamepadBridge::onJoystickRemoved(const SDL_Event& ev) {
     Pad* const pad = padFor(ev.jdevice.which);
     if (pad == nullptr || pad->kind != PadKind::Joystick) { return; }
     thread::blockingRegion("sdl.close");
+    detachFeedbackTarget(*pad);
     SDL_JoystickClose(pad->js);
     releasePad(*pad);
     publishDevices();
@@ -519,6 +622,7 @@ void SDLGamepadBridge::closeAllDevices() {
     for (Pad& pad : pads_) {
         if (pad.kind == PadKind::Free) { continue; }
         thread::blockingRegion("sdl.close");
+        detachFeedbackTarget(pad);
         if (pad.gc != nullptr) {
             SDL_GameControllerClose(pad.gc);
         } else if (pad.js != nullptr) {
@@ -544,8 +648,54 @@ void SDLGamepadBridge::wakeIfIdle() noexcept {
 }
 
 void SDLGamepadBridge::markMailboxWork() noexcept {
-    mailboxPending_.store(true, std::memory_order_seq_cst);
-    wakeIfIdle();
+    feedbackPending_.store(true, std::memory_order_seq_cst);
+    feedbackWake_.notify();
+}
+
+void SDLGamepadBridge::stopFeedbackWorker() {
+    feedbackRunning_.store(false, std::memory_order_seq_cst);
+    feedbackWake_.notify();
+    if (feedbackThread_.joinable()) { feedbackThread_.join(); }
+}
+
+void SDLGamepadBridge::feedbackLoop() {
+    const thread::ScopedThreadRole role(thread::ThreadRole::Other);
+    bool hasDeferred = false;
+    while (feedbackRunning_.load(std::memory_order_acquire)) {
+        if (!feedbackPending_.exchange(false, std::memory_order_seq_cst)) {
+            const std::uint32_t sleepMs = hasDeferred ? 12U : 50U;
+            feedbackWake_.sleepUnlessFor(
+                [this] {
+                    return !feedbackRunning_.load(std::memory_order_acquire) ||
+                           feedbackPending_.load(std::memory_order_acquire);
+                },
+                sleepMs);
+            feedbackPending_.store(false, std::memory_order_seq_cst);
+        }
+        hasDeferred = drainFeedbackWorker();
+    }
+    // Final forced flush so bench give-back rumbles and lightbar resets posted
+    // just before stop() always land before SdlInput tears down the handles.
+    static_cast<void>(drainFeedbackWorker(/*forceFlush=*/true));
+    SDL_TLSCleanup();
+}
+
+bool SDLGamepadBridge::drainFeedbackWorker(bool forceFlush) {
+    const TimePoint now = std::chrono::steady_clock::now();
+    bool anyDeferred = false;
+    for (std::size_t idx = 0U; idx < mailboxes_.size(); ++idx) {
+        const auto taken = mailboxes_[idx].take();
+        const thread::GraceGuard<thread::GraceEpoch<1>> guard(feedbackEpoch_, 0U);
+        FeedbackTarget& target = feedbackTargets_[idx];
+        if (!target.active.load(std::memory_order_acquire)) { continue; }
+        if (taken.has_value()) {
+            if (applyFeedbackTarget(target, *taken, now, forceFlush)) { anyDeferred = true; }
+        }
+        if (target.deferredRumble || target.deferredLed) {
+            if (flushDeferredTarget(target, now, forceFlush)) { anyDeferred = true; }
+        }
+    }
+    return anyDeferred;
 }
 
 void SDLGamepadBridge::runLoop() {
@@ -557,6 +707,9 @@ void SDLGamepadBridge::runLoop() {
         SDL_TLSCleanup();
         return;
     }
+
+    feedbackRunning_.store(true, std::memory_order_release);
+    feedbackThread_ = std::thread([this] { feedbackLoop(); });
 
     // High-rate pacing (policy_.period, 500 us default) runs ONLY while at least
     // one non-suppressed SDL pad is actively routed, inspected, captured, or on
@@ -589,8 +742,7 @@ void SDLGamepadBridge::runLoop() {
                                        captureEnabled_.load(std::memory_order_seq_cst));
             const bool wakeNow = !running_.load(std::memory_order_seq_cst) ||
                                  sessionWantsHighRate ||
-                                 suppressionPending_.exchange(false, std::memory_order_seq_cst) ||
-                                 mailboxPending_.exchange(false, std::memory_order_seq_cst);
+                                 suppressionPending_.exchange(false, std::memory_order_seq_cst);
             if (!wakeNow) { idleWake_.waitFor(pump::kIdlePollInterval); }
             idleSleeping_.store(false, std::memory_order_release);
         }
@@ -600,11 +752,10 @@ void SDLGamepadBridge::runLoop() {
     }
     highRatePumping_.store(false, std::memory_order_relaxed);
 
-    // Once, at exit: a post that landed after the last cycle's drain (a bench test's give-back at
-    // quit, which comes just before stop()) still reaches its pad before the pads close. The
-    // acquire pairs with stop()'s exchange, so every post made before it is seen.
-    const bool stopped = !running_.load(std::memory_order_acquire);
-    if (stopped) { drainMailboxes(); }
+    // Stop and join SdlFeedbackWorker (which flushes final bench give-back
+    // reports before exiting) BEFORE closing any SDL handles on this thread.
+    thread::blockingRegion("sdl.close");
+    stopFeedbackWorker();
     closeAllDevices();
     SDL_QuitSubSystem(SDL_INIT_GAMECONTROLLER | SDL_INIT_JOYSTICK);
     // SDL frees a thread's own storage (its error buffer) only on threads it started; this one is
@@ -622,9 +773,6 @@ void SDLGamepadBridge::pumpOnce(TimePoint now) {
         for (int i = 0; i < got; ++i) { dispatchSdlEvent(events[static_cast<std::size_t>(i)]); }
     }
     rebuildDirty();
-
-    // Here, so every SDL_GameController* is resolved and used only on the SDL thread.
-    drainMailboxes();
 
     if (now - lastBatterySweep_ >= kBatterySweepInterval) {
         lastBatterySweep_ = now;
@@ -780,7 +928,9 @@ void SDLGamepadBridge::pollBatteries(TimePoint now) {
         const bool first = pad.lastBatteryPoll == TimePoint{};
         if (!first && (now - pad.lastBatteryPoll) < kBatteryPollInterval) { continue; }
         pad.lastBatteryPoll = now;
-        if (!host.has_value()) { host = hostBatterySample(); }
+        if (!host.has_value()) {
+            host = decodeHostBattery(cachedHostBattery_.load(std::memory_order_acquire));
+        }
         const auto own = padBatteryFromPowerLevel(SDL_JoystickCurrentPowerLevel(pad.js));
         const reducer::RoutedBattery routed = reducer::resolveBattery(own, host);
         if (pad.index.has_value()) {
@@ -846,79 +996,177 @@ void SDLGamepadBridge::postMicLed(GamepadInputProcessor::DeviceIndex device, std
     }
 }
 
-void SDLGamepadBridge::drainMailboxes() {
-    for (Pad& pad : pads_) {
-        if (!pad.index.has_value()) { continue; }
-        if (const auto taken = mailboxes_[*pad.index].take()) { applyOutput(pad, *taken); }
-    }
-}
-
-void SDLGamepadBridge::applyOutput(Pad& pad, const OutputMailbox::Taken& taken) {
-    switch (pad.kind) {
+bool SDLGamepadBridge::applyFeedbackTarget(FeedbackTarget& target,
+                                           const OutputMailbox::Taken& taken, TimePoint now,
+                                           bool forceFlush) {
+    switch (target.kind) {
     case PadKind::Controller:
-        applyControllerOutput(pad, taken);
-        return;
+        return applyControllerTarget(target, taken, now, forceFlush);
     case PadKind::Joystick:
-        applyJoystickOutput(pad, taken);
-        return;
+        applyJoystickTarget(target, taken);
+        return false;
     case PadKind::Free:
+        return false;
+    }
+    return false;
+}
+
+void SDLGamepadBridge::applyJoystickTarget(FeedbackTarget& target,
+                                           const OutputMailbox::Taken& taken) {
+    const bool wantsRumble = (taken.kinds & output::kRumble) != 0;
+    if (!wantsRumble || target.js == nullptr) { return; }
+    const OutputState& s = taken.state;
+    if (target.hasLastRumble && target.lastStrong == s.strong && target.lastWeak == s.weak &&
+        s.durationMs == 0U) {
         return;
     }
+    target.hasLastRumble = true;
+    target.lastStrong = s.strong;
+    target.lastWeak = s.weak;
+    SDL_JoystickRumble(target.js, s.strong, s.weak, s.durationMs);
 }
 
-// Rumble is all a raw joystick claims (onJoystickAdded), so it is all that is written to one.
-void SDLGamepadBridge::applyJoystickOutput(Pad& pad, const OutputMailbox::Taken& taken) {
-    const bool wantsRumble = (taken.kinds & output::kRumble) != 0;
-    if (!wantsRumble) { return; }
-    const OutputState& s = taken.state;
-    SDL_JoystickRumble(pad.js, s.strong, s.weak, s.durationMs);
+bool SDLGamepadBridge::flushDeferredTarget(FeedbackTarget& target, TimePoint now, bool forceFlush) {
+    if (target.kind != PadKind::Controller || target.gc == nullptr) {
+        target.deferredRumble = false;
+        target.deferredLed = false;
+        return false;
+    }
+    bool stillDeferred = false;
+    if (target.deferredRumble) {
+        if (forceFlush || (now - target.lastRumbleAt) >= kSdlFeedbackMinCadence) {
+            target.deferredRumble = false;
+            target.hasLastRumble = true;
+            target.lastStrong = target.deferredStrong;
+            target.lastWeak = target.deferredWeak;
+            target.lastRumbleAt = now;
+            if (!tryDirectXInputRumble(target.xinputUserIndex, target.deferredStrong,
+                                       target.deferredWeak)) {
+                SDL_GameControllerRumble(target.gc, target.deferredStrong, target.deferredWeak,
+                                         target.deferredDurationMs);
+            }
+        } else {
+            stillDeferred = true;
+        }
+    }
+    if (target.deferredLed) {
+        if (forceFlush || (now - target.lastLedAt) >= kSdlFeedbackMinCadence) {
+            target.deferredLed = false;
+            target.hasLastLed = true;
+            target.lastR = target.deferredR;
+            target.lastG = target.deferredG;
+            target.lastB = target.deferredB;
+            target.lastLedAt = now;
+            SDL_GameControllerSetLED(target.gc, target.deferredR, target.deferredG,
+                                     target.deferredB);
+        } else {
+            stillDeferred = true;
+        }
+    }
+    return stillDeferred;
 }
 
-// Return values ignored: -1 means the pad has no such actuator or its driver changed under us, and
-// neither the caller nor the satellite-side game has any recourse.
-void SDLGamepadBridge::applyControllerOutput(Pad& pad, const OutputMailbox::Taken& taken) {
+bool SDLGamepadBridge::applyControllerTarget(FeedbackTarget& target,
+                                             const OutputMailbox::Taken& taken, TimePoint now,
+                                             bool forceFlush) {
+    if (target.gc == nullptr) { return false; }
+    bool anyDeferred = false;
     const OutputState& s = taken.state;
     if ((taken.kinds & output::kRumble) != 0) {
-        SDL_GameControllerRumble(pad.gc, s.strong, s.weak, s.durationMs);
+        const bool isZero = (s.strong == 0U && s.weak == 0U);
+        const bool wasZero =
+            !target.hasLastRumble || (target.lastStrong == 0U && target.lastWeak == 0U);
+        const bool unchanged =
+            target.hasLastRumble && target.lastStrong == s.strong && target.lastWeak == s.weak;
+        if (unchanged && (isZero || s.durationMs == 0U)) {
+            target.deferredRumble = false;
+        } else if (target.xinputUserIndex >= 0 &&
+                   tryDirectXInputRumble(target.xinputUserIndex, s.strong, s.weak)) {
+            // Direct XInput bypasses SDL_joystick_lock completely.
+            target.deferredRumble = false;
+            target.hasLastRumble = true;
+            target.lastStrong = s.strong;
+            target.lastWeak = s.weak;
+            target.lastRumbleAt = now;
+        } else if (!forceFlush && !isZero && !wasZero && target.hasLastRumble &&
+                   (now - target.lastRumbleAt) < kSdlFeedbackMinCadence) {
+            // Coalesce high-frequency non-zero -> non-zero SDL rumble updates
+            // to minimize SDL_joystick_lock contention with 2 kHz SdlInput.
+            target.deferredRumble = true;
+            target.deferredStrong = s.strong;
+            target.deferredWeak = s.weak;
+            target.deferredDurationMs = s.durationMs;
+            anyDeferred = true;
+        } else {
+            target.deferredRumble = false;
+            target.hasLastRumble = true;
+            target.lastStrong = s.strong;
+            target.lastWeak = s.weak;
+            target.lastRumbleAt = now;
+            SDL_GameControllerRumble(target.gc, s.strong, s.weak, s.durationMs);
+        }
     }
     if ((taken.kinds & output::kTriggerRumble) != 0) {
-        SDL_GameControllerRumbleTriggers(pad.gc, s.leftTriggerMotor, s.rightTriggerMotor,
+        SDL_GameControllerRumbleTriggers(target.gc, s.leftTriggerMotor, s.rightTriggerMotor,
                                          s.triggerRumbleMs);
     }
-    if ((taken.kinds & output::kLightbar) != 0) { SDL_GameControllerSetLED(pad.gc, s.r, s.g, s.b); }
-    // The family pinned at attach from the pad's USB identity, which a Bluetooth pad reports too.
-    // The builders answer 0 for any family without the surface, and the router only sends a
-    // DualSense here.
-    const usbparse::HidParser parser = pad.device.parser;
+    if ((taken.kinds & output::kLightbar) != 0) {
+        const bool isOff = (s.r == 0U && s.g == 0U && s.b == 0U);
+        const bool wasOff =
+            !target.hasLastLed || (target.lastR == 0U && target.lastG == 0U && target.lastB == 0U);
+        const bool unchanged =
+            target.hasLastLed && target.lastR == s.r && target.lastG == s.g && target.lastB == s.b;
+        if (unchanged && !forceFlush) {
+            target.deferredLed = false;
+        } else if (!forceFlush && !isOff && !wasOff && target.hasLastLed &&
+                   (now - target.lastLedAt) < kSdlFeedbackMinCadence) {
+            target.deferredLed = true;
+            target.deferredR = s.r;
+            target.deferredG = s.g;
+            target.deferredB = s.b;
+            anyDeferred = true;
+        } else {
+            target.deferredLed = false;
+            target.hasLastLed = true;
+            target.lastR = s.r;
+            target.lastG = s.g;
+            target.lastB = s.b;
+            target.lastLedAt = now;
+            SDL_GameControllerSetLED(target.gc, s.r, s.g, s.b);
+        }
+    }
+    const usbparse::HidParser parser = target.parser;
     std::array<std::uint8_t, usbout::kMaxOutputReportBytes> report{};
     if ((taken.kinds & output::kTriggerEffects) != 0) {
-        sendEffect(pad,
-                   usbout::buildTriggerEffectsReport(parser, pad.effectState, s.leftTrigger.data(),
-                                                     s.rightTrigger.data(), report.data(),
-                                                     report.size()),
-                   report);
+        sendEffectTarget(
+            target,
+            usbout::buildTriggerEffectsReport(parser, target.effectState, s.leftTrigger.data(),
+                                              s.rightTrigger.data(), report.data(), report.size()),
+            report);
     }
     if ((taken.kinds & output::kPlayerLeds) != 0) {
-        // The Switch Pro's counter is unused: only the DualSense reaches here.
-        sendEffect(pad,
-                   usbout::buildPlayerLedsReport(parser, pad.effectState, s.ledMask, /*seq=*/0,
-                                                 report.data(), report.size()),
-                   report);
+        sendEffectTarget(target,
+                         usbout::buildPlayerLedsReport(parser, target.effectState, s.ledMask,
+                                                       /*seq=*/0, report.data(), report.size()),
+                         report);
     }
     if ((taken.kinds & output::kMicLed) != 0) {
-        sendEffect(pad,
-                   usbout::buildMicMuteLedReport(parser, pad.effectState, s.micLedState,
-                                                 report.data(), report.size()),
-                   report);
+        sendEffectTarget(target,
+                         usbout::buildMicMuteLedReport(parser, target.effectState, s.micLedState,
+                                                       report.data(), report.size()),
+                         report);
     }
+    return anyDeferred;
 }
 
-// The body without its report id: SDL's driver frames it for the link (see kDs5EffectBodyBytes).
-void SDLGamepadBridge::sendEffect(
-    Pad& pad, std::size_t reportBytes,
+void SDLGamepadBridge::sendEffectTarget(
+    FeedbackTarget& target, std::size_t reportBytes,
     const std::array<std::uint8_t, usbout::kMaxOutputReportBytes>& report) {
-    if (reportBytes < usbout::kDs5EffectBodyOffset + usbout::kDs5EffectBodyBytes) { return; }
-    SDL_GameControllerSendEffect(pad.gc, report.data() + usbout::kDs5EffectBodyOffset,
+    if (target.gc == nullptr ||
+        reportBytes < usbout::kDs5EffectBodyOffset + usbout::kDs5EffectBodyBytes) {
+        return;
+    }
+    SDL_GameControllerSendEffect(target.gc, report.data() + usbout::kDs5EffectBodyOffset,
                                  static_cast<int>(usbout::kDs5EffectBodyBytes));
 }
 

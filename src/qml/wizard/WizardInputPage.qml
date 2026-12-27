@@ -112,7 +112,7 @@ ColumnLayout {
     }
     Label {
         text: page.waiting
-            ? qsTr("Into any USB port, or turn on a pad already paired to this PC. Windows sees it, and it appears here — there is no list to add it to.")
+            ? qsTr("Into any USB port, or turn on a pad already paired to this PC. Windows sees it, and it appears here. There is no list to add it to.")
             : qsTr("Each is drawn as the node it will become on Home, with what it can carry beside it.")
         color: Theme.muted
         font.pixelSize: Tokens.textSummary
@@ -276,13 +276,13 @@ ColumnLayout {
         visible: !page.waiting && page.pathIsAQuestion && !page.padVerified
                  && page.draft.desiredPath === "direct"
         tone: Kit.Callout.Warning
-        text: qsTr("Not recognised — Direct would guess this pad’s layout. Try it, then switch if it feels off.")
+        text: qsTr("Not recognised. Direct would guess this pad’s layout. Try it, then switch if it feels off.")
         Layout.fillWidth: true
     }
 
     Label {
         visible: !page.waiting && !page.pathIsAQuestion
-        text: page.padBluetooth ? qsTr("Read over Bluetooth — Windows’ gamepad layer.")
+        text: page.padBluetooth ? qsTr("Read over Bluetooth (Windows’ gamepad layer).")
                                 : qsTr("Read through Windows’ gamepad layer.")
         color: Theme.mutedStrong
         font.pixelSize: Tokens.textSummary
@@ -303,7 +303,7 @@ ColumnLayout {
         visible: page.waiting && !App.bluetoothPresent
         tone: Kit.Callout.Warning
         glyph: "bluetooth-disabled"
-        text: qsTr("This PC has no Bluetooth adapter — plug a pad in over USB.")
+        text: qsTr("This PC has no Bluetooth adapter. Plug a pad in over USB.")
         Layout.fillWidth: true
     }
     Kit.Callout {
@@ -323,7 +323,7 @@ ColumnLayout {
     Kit.Callout {
         visible: page.waiting && App.bluetoothPresent && App.bluetoothEnabled
         tone: Kit.Callout.Warning
-        text: qsTr("Nothing appearing? A pad Windows itself doesn’t list won’t reach Dish either — check Windows’ own Devices first.")
+        text: qsTr("Nothing appearing? A pad Windows itself doesn’t list won’t reach Dish either. Check Windows’ own Devices first.")
         Layout.fillWidth: true
     }
 }

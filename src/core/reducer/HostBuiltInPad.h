@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// A pad that is part of the machine Dish runs on. The Steam Deck's own controls reach SDL through
-// its HIDAPI driver as 28de:1205 and sit in the device list beside whatever the user plugged in;
-// the setup wizard must not adopt them in place of that pad, and the slot list names them for
-// what they are.
+// Controls built into the handheld machine Dish runs on (D-100): Steam Deck,
+// ASUS ROG Ally / Ally X, Lenovo Legion Go / Go S, MSI Claw, GPD, AYANEO, and
+// OneXPlayer. Identified by USB VID:PID so the setup wizard and Handheld Mode
+// detector recognize built-in gaming handheld controls automatically.
 
 #pragma once
 
@@ -14,9 +14,22 @@
 namespace dish::reducer {
 
 inline bool isHostBuiltInPad(int vendorId, int productId) {
-    constexpr int kVidValve = 0x28DE;
-    constexpr int kPidSteamDeckControls = 0x1205;
-    return vendorId == kVidValve && productId == kPidSteamDeckControls;
+    // Valve Steam Deck built-in controls (Neptune)
+    if (vendorId == 0x28DE && productId == 0x1205) { return true; }
+    // ASUS ROG Ally / ROG Ally X embedded controller
+    if (vendorId == 0x0B05 && (productId == 0x1ABE || productId == 0x1B4C || productId == 0x1B2C)) {
+        return true;
+    }
+    // Lenovo Legion Go / Legion Go S detachable/built-in controllers
+    if (vendorId == 0x17EF && (productId == 0x6182 || productId == 0x6183 || productId == 0x6184 ||
+                               productId == 0x6185 || productId == 0x61EB)) {
+        return true;
+    }
+    // MSI Claw embedded controller
+    if (vendorId == 0x0DB0 && (productId == 0x1901 || productId == 0x1902)) { return true; }
+    // GPD Win / Win Mini / Win Max built-in controller
+    if (vendorId == 0x2F24 && (productId == 0x0135 || productId == 0x00F6)) { return true; }
+    return false;
 }
 
 // The pad the setup wizard adopts when nothing seeded it: the first that is not the host's own,

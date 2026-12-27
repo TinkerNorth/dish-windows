@@ -53,7 +53,7 @@ Item {
             return;
         let sev = severity;
         if (sev === "info") {
-            console.warn("NotificationToastHost: the 'info' tone was removed — "
+            console.warn("NotificationToastHost: the 'info' tone was removed: "
                          + "persistent state belongs on its own surface. Mapped to "
                          + "'success': " + message);
             sev = "success";

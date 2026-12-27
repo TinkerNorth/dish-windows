@@ -61,6 +61,9 @@ class MoonlightControlChannel {
     using RumbleTriggerHandler = std::function<void(const moonlight::RumbleTriggerEvent&)>;
     using MotionRequestHandler = std::function<void(const moonlight::MotionRequestEvent&)>;
     using RgbLedHandler = std::function<void(const moonlight::RgbLedEvent&)>;
+    using AdaptiveTriggersHandler = std::function<void(const moonlight::AdaptiveTriggersEvent&)>;
+    using PlayerLedsHandler = std::function<void(const moonlight::PlayerLedsEvent&)>;
+    using HdrModeHandler = std::function<void(const moonlight::HdrModeEvent&)>;
     // Called when the control stream goes away. `terminated` is true only when
     // the host said so with a TERMINATION packet; a link that simply closed is
     // recoverable and a deliberate stop is not, so the two must not be merged.
@@ -70,6 +73,11 @@ class MoonlightControlChannel {
     void setRumbleTriggerHandler(RumbleTriggerHandler h) { triggerHandler_ = std::move(h); }
     void setMotionRequestHandler(MotionRequestHandler h) { motionHandler_ = std::move(h); }
     void setRgbLedHandler(RgbLedHandler h) { ledHandler_ = std::move(h); }
+    void setAdaptiveTriggersHandler(AdaptiveTriggersHandler h) {
+        adaptiveTriggersHandler_ = std::move(h);
+    }
+    void setPlayerLedsHandler(PlayerLedsHandler h) { playerLedsHandler_ = std::move(h); }
+    void setHdrModeHandler(HdrModeHandler h) { hdrModeHandler_ = std::move(h); }
     void setDisconnectHandler(DisconnectHandler h) { disconnectHandler_ = std::move(h); }
 
     // The 16-byte AES-GCM key is the launch rikey; `connectData` is the ENet
@@ -108,8 +116,32 @@ class MoonlightControlChannel {
     void sendControllerBattery(std::uint8_t controllerNumber, std::uint8_t batteryState,
                                std::uint8_t percentage);
 
+    // D-98 full GameStream input & video-recovery senders (all lock-free, zero alloc).
+    void sendKeyboardEvent(bool down, std::uint16_t keyCode, std::uint8_t modifiers,
+                           std::uint8_t flags = 0U);
+    void sendUtf8Text(const std::uint8_t* utf8, std::size_t len);
+    void sendMouseMoveAbs(std::int16_t x, std::int16_t y, std::int16_t refWidth,
+                          std::int16_t refHeight);
+    void sendMouseMoveRel(std::int16_t dx, std::int16_t dy);
+    void sendMouseButton(bool down, std::uint8_t button);
+    void sendMouseScrollV(std::int16_t scrollAmount);
+    void sendMouseScrollH(std::int16_t scrollAmount);
+    void sendTouchInput(const moonlight::TouchInputEvent& ev);
+    void sendPenInput(const moonlight::PenInputEvent& ev);
+    void sendInvalidateRefFrames(std::uint64_t firstFrame, std::uint64_t lastFrame);
+    void sendRequestIdrFrame();
+    void sendFrameFecStatus(const moonlight::FrameFecStatus& status);
+
   private:
     static constexpr std::size_t kOutboundRingCapacity = 512;
+    static constexpr std::size_t kTxSlabCount = 128;
+    static constexpr std::size_t kTxSlabBytes = 128;
+
+    struct TxSlab {
+        std::atomic<bool> inUse{false};
+        std::array<std::uint8_t, kTxSlabBytes> bytes{};
+    };
+    static void releaseTxSlab(ENetPacket* packet) noexcept;
 
     struct OutboundCommand {
         std::uint32_t epoch = 0;
@@ -158,6 +190,9 @@ class MoonlightControlChannel {
     ENetSocket wakeSock_ = ENET_SOCKET_NULL;
     std::atomic<bool> rxSleeping_{false};
     std::atomic<bool> wakePending_{false};
+    std::atomic<std::uint64_t> wakeGen_{0ULL};
+    std::array<TxSlab, kTxSlabCount> txSlabs_{};
+    std::size_t txSlabCursor_ = 0U;
 
     std::thread rxThread_;
     std::atomic<bool> running_{false};
@@ -167,6 +202,9 @@ class MoonlightControlChannel {
     RumbleTriggerHandler triggerHandler_;
     MotionRequestHandler motionHandler_;
     RgbLedHandler ledHandler_;
+    AdaptiveTriggersHandler adaptiveTriggersHandler_;
+    PlayerLedsHandler playerLedsHandler_;
+    HdrModeHandler hdrModeHandler_;
     DisconnectHandler disconnectHandler_;
     // Set by the receive thread when the host sends TERMINATION, read by the
     // same thread when the disconnect that follows it arrives.

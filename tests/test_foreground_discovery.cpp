@@ -380,14 +380,19 @@ TEST_CASE("D-83/D-88 QML pages enforce 4-object IA, CTA grammar, loaders, and bu
 
     const std::string customDlg = readText(root / "src/qml/pages/CustomConnectionDialog.qml");
     CHECK(customDlg.find("qsTr(\"Custom connection\")") != std::string::npos);
+    CHECK(customDlg.find("property string transport: \"auto\"") != std::string::npos);
+    CHECK(customDlg.find("qsTr(\"Auto\")") != std::string::npos);
     CHECK(customDlg.find("qsTr(\"Satellite\")") != std::string::npos);
-    CHECK(customDlg.find("qsTr(\"Moonlight host\")") != std::string::npos);
+    CHECK(customDlg.find("qsTr(\"Sunshine / Apollo\")") != std::string::npos);
+    CHECK(customDlg.find("qsTr(\"Punktfunk\")") != std::string::npos);
+    CHECK(customDlg.find("qsTr(\"Moonlight host\")") == std::string::npos);
     CHECK(customDlg.find("qsTr(\"Connect\")") != std::string::npos);
     CHECK(customDlg.find("qsTr(\"Connecting…\")") != std::string::npos);
     CHECK(customDlg.find("onCustomConnectionFinished") != std::string::npos);
     CHECK(customDlg.find("App.cancelCustomConnection()") != std::string::npos);
-    CHECK(customDlg.find("App.addCustomConnection") != std::string::npos);
+    CHECK(customDlg.find("App.addCustomConnectionAuto") != std::string::npos);
     CHECK(customDlg.find("qsTr(\"Advanced\")") != std::string::npos);
+    CHECK(customDlg.find("qsTr(\"Protocol\")") != std::string::npos);
     CHECK(customDlg.find("placeholderText: \"9876\"") != std::string::npos);
     CHECK(customDlg.find("if (!dialog.advancedOpen)") != std::string::npos);
     CHECK(customDlg.find("udpPortField.clear()") != std::string::npos);

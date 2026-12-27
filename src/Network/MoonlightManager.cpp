@@ -10,6 +10,7 @@
 #include "core/reducer/ForegroundDiscovery.h"
 #include "repository/MoonlightHostRepository.h"
 #include "source/connection/NvstreamDiscovery.h"
+#include "source/connection/PunktfunkDiscovery.h"
 
 #include <QFutureWatcher>
 #include <QHostAddress>
@@ -118,6 +119,11 @@ QList<MoonlightHostRow> mergeMoonlightRows(const QList<models::MoonlightHost>& r
         r.phaseToken = phaseTokensById.value(r.id, QStringLiteral("idle"));
         r.appName = h.lastAppName;
         r.deviceType = h.deviceType;
+        r.vendorToken = h.vendorToken;
+        r.macAddress = h.macAddress;
+        r.maxControllers = h.maxControllers;
+        r.supportsOtpPairing = h.supportsOtpPairing;
+        r.viewOnlyPermission = h.viewOnlyPermission;
         return r;
     };
 
@@ -299,7 +305,23 @@ void MoonlightManager::startDiscovery() {
                          applyDiscoverySweep(found);
                      });
     watcher->setFuture(QtConcurrent::run([cancelToken] {
-        return NvstreamDiscovery::discover(NvstreamDiscovery::kDefaultTimeoutMs, cancelToken.get());
+        // Discover both _nvstream._tcp and _punktfunk._udp concurrently in one sweep.
+        auto nvFuture = QtConcurrent::run([cancelToken] {
+            return NvstreamDiscovery::discover(NvstreamDiscovery::kDefaultTimeoutMs,
+                                               cancelToken.get());
+        });
+        const auto punktfunkFound =
+            PunktfunkDiscovery::discover(PunktfunkDiscovery::kDefaultTimeoutMs, cancelToken.get());
+        QList<models::MoonlightHost> merged = punktfunkFound;
+        QSet<QString> seenIps;
+        for (const auto& h : merged) { seenIps.insert(h.ip); }
+        for (const auto& h : nvFuture.result()) {
+            if (!seenIps.contains(h.ip)) {
+                seenIps.insert(h.ip);
+                merged.append(h);
+            }
+        }
+        return merged;
     }));
 }
 
@@ -641,6 +663,12 @@ void MoonlightManager::rememberProvenTrust(const QString& id) {
 void MoonlightManager::onSessionPhaseChanged(const QString& id, MoonlightSession* session) {
     if (session->phase() == moonlight::SessionPhase::RtspHandshake) { rememberProvenTrust(id); }
     if (session->phase() == moonlight::SessionPhase::Streaming) { forgetTouchFramesOn(session); }
+    if (id == activeMediaHostId_ && (session->phase() == moonlight::SessionPhase::Closed ||
+                                     session->phase() == moonlight::SessionPhase::Failed ||
+                                     session->phase() == moonlight::SessionPhase::Idle)) {
+        activeMediaHostId_.clear();
+        emit mediaSinkChanged();
+    }
     emit sessionPhaseChanged(id);
     emit hostsChanged();
 }
@@ -787,6 +815,40 @@ void MoonlightManager::wireSession(const QString& id, MoonlightSession* session)
     QObject::connect(
         session, &MoonlightSession::rgbLedReceived, this,
         [this, id](int n, int r, int g, int b) { emit rgbLedReceived(id, n, r, g, b); });
+    QObject::connect(session, &MoonlightSession::adaptiveTriggersReceived, this,
+                     [this, id](int n, const QByteArray& left, const QByteArray& right) {
+                         emit adaptiveTriggersReceived(id, n, left, right);
+                     });
+    QObject::connect(session, &MoonlightSession::playerLedsReceived, this,
+                     [this, id](int n, int mask) { emit playerLedsReceived(id, n, mask); });
+    QObject::connect(session, &MoonlightSession::hdrModeChanged, this,
+                     [this, id](bool enabled) { emit hdrModeChanged(id, enabled); });
+    QObject::connect(session, &MoonlightSession::mediaReceiverChanged, this, [this, id] {
+        if (id == activeMediaHostId_) { emit mediaSinkChanged(); }
+    });
+    QObject::connect(session, &MoonlightSession::serverInfoUpdated, this,
+                     [this, id](const models::MoonlightHost& updated) {
+                         for (const auto& remembered : repo_->hosts()) {
+                             if (remembered.id() != id) { continue; }
+                             models::MoonlightHost next = remembered;
+                             if (!updated.macAddress.isEmpty()) {
+                                 next.macAddress = updated.macAddress;
+                             }
+                             if (!updated.vendorToken.isEmpty()) {
+                                 next.vendorToken = updated.vendorToken;
+                             }
+                             next.codecModeSupport = updated.codecModeSupport;
+                             next.maxControllers = updated.maxControllers;
+                             next.supportsOtpPairing = updated.supportsOtpPairing;
+                             next.supportsVirtualDisplay = updated.supportsVirtualDisplay;
+                             next.supportsDoubleRefresh = updated.supportsDoubleRefresh;
+                             next.supportsClipboard = updated.supportsClipboard;
+                             next.viewOnlyPermission = updated.viewOnlyPermission;
+                             repo_->rememberHost(next);
+                             break;
+                         }
+                         emit hostsChanged();
+                     });
     QObject::connect(
         session, &MoonlightSession::appListReady, this,
         [this, id](const QStringList& ids, const QStringList& titles, bool ok, bool unauthorized) {
@@ -824,6 +886,8 @@ void MoonlightManager::installDirectHandlersOn(const QString& id, MoonlightSessi
     if (!participant.has_value()) {
         session->setDirectRumbleHandler({});
         session->setDirectRgbLedHandler({});
+        session->setDirectAdaptiveTriggersHandler({});
+        session->setDirectPlayerLedsHandler({});
         return;
     }
     const std::size_t slot = *participant;
@@ -844,6 +908,22 @@ void MoonlightManager::installDirectHandlersOn(const QString& id, MoonlightSessi
     } else {
         session->setDirectRgbLedHandler({});
     }
+    if (directAdaptiveTriggersHandler_) {
+        session->setDirectAdaptiveTriggersHandler(
+            [fn = directAdaptiveTriggersHandler_, slot, hostId](
+                int n, const std::array<std::uint8_t, 11>& left,
+                const std::array<std::uint8_t, 11>& right) { fn(slot, *hostId, n, left, right); });
+    } else {
+        session->setDirectAdaptiveTriggersHandler({});
+    }
+    if (directPlayerLedsHandler_) {
+        session->setDirectPlayerLedsHandler(
+            [fn = directPlayerLedsHandler_, slot, hostId](int n, std::uint8_t mask) {
+                fn(slot, *hostId, n, mask);
+            });
+    } else {
+        session->setDirectPlayerLedsHandler({});
+    }
 }
 
 void MoonlightManager::setDirectRumbleHandler(DirectRumbleHandler handler) {
@@ -855,6 +935,20 @@ void MoonlightManager::setDirectRumbleHandler(DirectRumbleHandler handler) {
 
 void MoonlightManager::setDirectRgbLedHandler(DirectRgbLedHandler handler) {
     directRgbLedHandler_ = std::move(handler);
+    for (auto it = sessions_.cbegin(); it != sessions_.cend(); ++it) {
+        installDirectHandlersOn(it.key(), it.value());
+    }
+}
+
+void MoonlightManager::setDirectAdaptiveTriggersHandler(DirectAdaptiveTriggersHandler handler) {
+    directAdaptiveTriggersHandler_ = std::move(handler);
+    for (auto it = sessions_.cbegin(); it != sessions_.cend(); ++it) {
+        installDirectHandlersOn(it.key(), it.value());
+    }
+}
+
+void MoonlightManager::setDirectPlayerLedsHandler(DirectPlayerLedsHandler handler) {
+    directPlayerLedsHandler_ = std::move(handler);
     for (auto it = sessions_.cbegin(); it != sessions_.cend(); ++it) {
         installDirectHandlersOn(it.key(), it.value());
     }
@@ -935,6 +1029,29 @@ void MoonlightManager::pairHost(const QString& id, const QString& pin) {
     emit hostsChanged();
 }
 
+void MoonlightManager::pairHostWithOtp(const QString& id, const QString& otp,
+                                       const QString& passphrase) {
+    const auto host = hostById(id);
+    if (!host.has_value()) {
+        emit pairingFinished(id, false);
+        return;
+    }
+    auto* session = ensureSession(*host);
+    if (session == nullptr) {
+        emit pairingFinished(id, false);
+        return;
+    }
+    const bool identityMoved = clearForNewPairing(id, session);
+    {
+        auto& probe = probes_[id];
+        probe.uniqueIdChanged = probe.uniqueIdChanged && !identityMoved;
+        probe.pairingActive = true;
+        probe.pairingRefused = false;
+    }
+    session->pairWithOtp(otp, passphrase);
+    emit hostsChanged();
+}
+
 void MoonlightManager::cancelPairing(const QString& id) {
     auto* session = sessions_.value(id, nullptr);
     if (session != nullptr) {
@@ -994,6 +1111,56 @@ void MoonlightManager::connectHost(const QString& id, const QString& appId) {
         return;
     }
     launchPick(session, *host);
+}
+
+void MoonlightManager::connectHostWithOptions(const QString& id, const QString& appId,
+                                              const MoonlightStreamOptions& options) {
+    const auto host = hostById(id);
+    if (!host.has_value()) {
+        qCWarning(lcMoonlightManager) << "connectWithOptions:" << id << "resolves to no host";
+        return;
+    }
+    auto* session = ensureSession(*host);
+    if (session == nullptr) {
+        qCWarning(lcMoonlightManager)
+            << "connectWithOptions:" << id << "has no session to launch on";
+        return;
+    }
+    QString effectiveAppId = appId;
+    if (effectiveAppId.isEmpty()) { effectiveAppId = appToLaunch(*host); }
+    if (options.decodeMedia) {
+        if (!activeMediaHostId_.isEmpty() && activeMediaHostId_ != id) {
+            if (auto* prev = sessions_.value(activeMediaHostId_, nullptr); prev != nullptr) {
+                prev->quit();
+            }
+        }
+        activeMediaHostId_ = id;
+    }
+    session->launchWithOptions(effectiveAppId, options);
+    if (options.decodeMedia) { emit mediaSinkChanged(); }
+}
+
+MoonlightSession* MoonlightManager::activeMediaSession() const {
+    if (activeMediaHostId_.isEmpty()) { return nullptr; }
+    return sessions_.value(activeMediaHostId_, nullptr);
+}
+
+source::screen::ScreenVideoSink* MoonlightManager::activeMediaVideoSink() const {
+    auto* session = activeMediaSession();
+    return session != nullptr ? session->mediaVideoSink() : nullptr;
+}
+
+std::shared_ptr<MoonlightControlChannel> MoonlightManager::activeMediaControlChannel() const {
+    if (activeMediaHostId_.isEmpty()) { return nullptr; }
+    auto* session = sessions_.value(activeMediaHostId_, nullptr);
+    return session != nullptr ? session->controlChannel() : nullptr;
+}
+
+void MoonlightManager::setActiveMediaSoundEnabled(bool on) {
+    if (activeMediaHostId_.isEmpty()) { return; }
+    if (auto* session = sessions_.value(activeMediaHostId_, nullptr); session != nullptr) {
+        session->setMediaSoundEnabled(on);
+    }
 }
 
 void MoonlightManager::refreshApps(const QString& id) {
@@ -1069,6 +1236,10 @@ void MoonlightManager::disconnectHost(const QString& id) {
     if (session != nullptr) {
         qCInfo(lcMoonlightManager) << "disconnect:" << id;
         session->quit();
+        if (activeMediaHostId_ == id) {
+            activeMediaHostId_.clear();
+            emit mediaSinkChanged();
+        }
         return;
     }
     qCDebug(lcMoonlightManager) << "disconnect:" << id

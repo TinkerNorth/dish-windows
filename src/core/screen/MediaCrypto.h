@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// Protocol 6 media lane key derivation, viewer tag, and AEAD sealing/opening
-// (AES-256-GCM and ChaCha20-Poly1305-IETF via libsodium).
+// Protocol 6/7 media lane key derivation, viewer tag, and AEAD sealing/opening
+// (pre-expanded AES-256-GCM beforenm/afternm and ChaCha20-Poly1305-IETF via libsodium).
 
 #pragma once
 
@@ -55,6 +55,9 @@ class MediaSeal {
     MediaSeal(const MediaSeal&) = delete;
     MediaSeal& operator=(const MediaSeal&) = delete;
 
+    // Arms the seal and pre-expands the AES-256-GCM key schedule + GHASH table
+    // ONCE (via crypto_aead_aes256gcm_beforenm) so steady-state seal/open do
+    // zero per-packet key expansion and zero heap allocations.
     bool arm(MediaCipher cipher, const MediaKey& key, std::uint32_t streamId) noexcept;
     void disarm() noexcept;
 
@@ -77,10 +80,20 @@ class MediaSeal {
               std::size_t& innerLen) const noexcept;
 
   private:
+    // Opaque inline storage for libsodium's crypto_aead_aes256gcm_state (512
+    // bytes, 16-byte aligned). Alignment is computed once in arm() via
+    // std::align so there is zero heap allocation AND no alignas() padding
+    // warning (MSVC C4324).
+    static constexpr std::size_t kAesStateCapacity = 528U;
+    static constexpr std::size_t kAesStateAlign = 64U;
+
     bool armed_ = false;
+    bool hasAesState_ = false;
     MediaCipher cipher_ = MediaCipher::ChaCha20Poly1305;
     std::uint32_t streamId_ = 0U;
     MediaKey key_;
+    std::size_t aesStateOffset_ = 0U;
+    std::array<std::uint8_t, kAesStateCapacity + kAesStateAlign> aesStateStorage_{};
 };
 
 } // namespace dish::screen

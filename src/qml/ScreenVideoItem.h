@@ -34,6 +34,8 @@ class QQuickWindow;
 
 namespace dish::qml {
 
+class DirectDxgiPresenter;
+
 class ScreenVideoItem : public QQuickItem {
     Q_OBJECT
     QML_NAMED_ELEMENT(ScreenVideoItem)
@@ -43,6 +45,14 @@ class ScreenVideoItem : public QQuickItem {
     Q_PROPERTY(int videoHeight READ videoHeight NOTIFY frameMetadataChanged)
     Q_PROPERTY(bool zeroCopyActive READ zeroCopyActive NOTIFY frameMetadataChanged)
     Q_PROPERTY(bool hdr10Active READ hdr10Active NOTIFY frameMetadataChanged)
+    Q_PROPERTY(
+        bool overlayActive READ overlayActive WRITE setOverlayActive NOTIFY overlayActiveChanged)
+    Q_PROPERTY(QString framePacingMode READ framePacingMode WRITE setFramePacingMode NOTIFY
+                   framePacingModeChanged)
+    Q_PROPERTY(bool cursorVisible READ cursorVisible NOTIFY cursorChanged)
+    Q_PROPERTY(int cursorX READ cursorX NOTIFY cursorChanged)
+    Q_PROPERTY(int cursorY READ cursorY NOTIFY cursorChanged)
+    Q_PROPERTY(int cursorStandardShape READ cursorStandardShape NOTIFY cursorChanged)
 
   public:
     explicit ScreenVideoItem(QQuickItem* parent = nullptr);
@@ -59,6 +69,14 @@ class ScreenVideoItem : public QQuickItem {
     bool zeroCopyActive() const noexcept { return zeroCopyActive_; }
     bool hdr10Active() const noexcept { return hdr10Active_; }
     bool displayHdrActive() const noexcept { return displayHdrState_.isActive(); }
+    bool overlayActive() const noexcept { return overlayActive_; }
+    void setOverlayActive(bool active);
+    QString framePacingMode() const { return framePacingMode_; }
+    void setFramePacingMode(const QString& mode);
+    bool cursorVisible() const noexcept { return cursorVisible_; }
+    int cursorX() const noexcept { return cursorX_; }
+    int cursorY() const noexcept { return cursorY_; }
+    int cursorStandardShape() const noexcept { return cursorStandardShape_; }
 
     // Total cross-thread GUI wakes posted from MediaDecode (diagnostic/test).
     std::uint64_t wakePostCount() const noexcept {
@@ -75,11 +93,15 @@ class ScreenVideoItem : public QQuickItem {
 
   signals:
     void frameMetadataChanged();
+    void overlayActiveChanged();
+    void framePacingModeChanged();
+    void cursorChanged();
 
   protected:
     QSGNode* updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData* data) override;
     void releaseResources() override;
     void itemChange(ItemChange change, const ItemChangeData& value) override;
+    void geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry) override;
 
   private:
     void requestFrameRepaint();
@@ -89,6 +111,9 @@ class ScreenVideoItem : public QQuickItem {
     void kickIfStreamingVisible();
     bool isStreamingVisible() const noexcept;
     void updateMetadata(bool hasFrame, int width, int height, bool zeroCopy, bool hdr10);
+    void syncCursorFromSink();
+    void syncDirectPresenter();
+    void onDirectFallback();
 
     source::screen::ScreenVideoSink* sink_ = nullptr;
     bool hasFrame_ = false;
@@ -96,6 +121,14 @@ class ScreenVideoItem : public QQuickItem {
     int videoHeight_ = 0;
     bool zeroCopyActive_ = false;
     bool hdr10Active_ = false;
+    bool overlayActive_ = false;
+    QString framePacingMode_ = QStringLiteral("auto");
+    bool cursorVisible_ = false;
+    int cursorX_ = 0;
+    int cursorY_ = 0;
+    int cursorStandardShape_ = 0;
+    std::uint32_t lastCursorEpoch_ = 0U;
+    bool lowLatencyConfigured_ = false;
     bool sinkChanged_ = false;
     std::uint64_t lastSerial_ = 0U;
 
@@ -112,6 +145,10 @@ class ScreenVideoItem : public QQuickItem {
     // scene-graph render node so the render thread never calls winId() or DXGI.
     dish::screen::DisplayHdrState displayHdrState_;
     std::unique_ptr<QAbstractNativeEventFilter> displayChangeFilter_;
+    std::unique_ptr<DirectDxgiPresenter> directPresenter_;
+    std::atomic<bool> directWanted_{false};
+    std::atomic<bool> directPresentAllowed_{false};
+    bool directFallbackActive_ = false;
 };
 
 } // namespace dish::qml

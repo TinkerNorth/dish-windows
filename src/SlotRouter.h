@@ -259,6 +259,12 @@ class SlotRouter final : public input::GamepadInputProcessor::InputSink,
                                       std::uint16_t strong, std::uint16_t weak);
     void deliverMoonlightLightbarFromRx(const std::string& hostId, int controllerNumber,
                                         std::uint8_t r, std::uint8_t g, std::uint8_t b);
+    void deliverMoonlightTriggerEffectsFromRx(
+        const std::string& hostId, int controllerNumber,
+        const std::array<std::uint8_t, proto::kTriggerEffectBlockBytes>& left,
+        const std::array<std::uint8_t, proto::kTriggerEffectBlockBytes>& right);
+    void deliverMoonlightPlayerLedsFromRx(const std::string& hostId, int controllerNumber,
+                                          std::uint8_t ledMask);
 
     std::unique_ptr<const RouteTable> build(const QStringList& slotIds) const;
     SlotHardware syntheticHardware(const reducer::DirectPadKey& pad) const;

@@ -11,6 +11,7 @@
 #include "core/Bits.h"
 #include "core/diagnostics/WireCounters.h"
 #include "core/model/Protocol.h"
+#include "core/model/Protocol7Wire.h"
 #include "core/reducer/LatencyWindow.h"
 #include "core/reducer/Reconcile.h"
 #include "core/reducer/TouchpadRouting.h"
@@ -64,6 +65,14 @@ class SatelliteClient {
     static constexpr std::uint16_t kMsgPointer = proto::kMsgPointer;
     static constexpr std::uint16_t kMsgPointerRefused = proto::kMsgPointerRefused;
     static constexpr std::uint16_t kMsgScreenState = proto::kMsgScreenState;
+    static constexpr std::uint16_t kMsgKeyboard = proto::kMsgKeyboard;
+    static constexpr std::uint16_t kMsgText = proto::kMsgText;
+    static constexpr std::uint16_t kMsgPointerAbs = proto::kMsgPointerAbs;
+    static constexpr std::uint16_t kMsgPointerRel = proto::kMsgPointerRel;
+    static constexpr std::uint16_t kMsgTouch = proto::kMsgTouch;
+    static constexpr std::uint16_t kMsgPen = proto::kMsgPen;
+    static constexpr std::uint16_t kMsgClipboard = proto::kMsgClipboard;
+    static constexpr std::uint16_t kMsgSessionMode = proto::kMsgSessionMode;
 
     // Carried in the REST descriptor's caps object.
     static constexpr std::uint16_t kCapAnalogTriggers = proto::kCapAnalogTriggers;
@@ -256,6 +265,25 @@ class SatelliteClient {
     // Sends a session-scoped pointer frame on sessions settled at protocol >= 5.
     // Returns false when the settled protocol is below 5 or sendEncrypted fails.
     bool sendSessionPointer(const reducer::TouchpadForward& f);
+
+    // Protocol 7 input, clipboard, and session-mode senders (all lock-free,
+    // zero heap allocation; return false on settled sessions < 7).
+    bool sendSessionPointerV7(const reducer::TouchpadForward& f, std::int16_t scrollH,
+                              std::uint32_t eventTimeUs);
+    bool sendKeyboard(const proto7::KeyboardEvent& ev);
+    bool sendText(std::uint16_t seq, const std::uint8_t* utf8, std::size_t utf8Len);
+    bool sendPointerAbs(const proto7::PointerAbsEvent& ev);
+    bool sendPointerRel(const proto7::PointerRelEvent& ev);
+    bool sendTouch(const proto7::TouchContact* contacts, std::size_t count,
+                   std::uint8_t displayTarget = 0U);
+    bool sendPen(const proto7::PenEvent& ev);
+    bool sendClipboardChunk(const proto7::ClipboardChunk& chunk);
+    bool sendSessionMode(const proto7::SessionModeMessage& msg);
+
+    using ClipboardHandler = std::function<void(const proto7::ClipboardChunk&)>;
+    void setClipboardHandler(ClipboardHandler handler);
+    using SessionModeHandler = std::function<void(const proto7::SessionModeMessage&)>;
+    void setSessionModeHandler(SessionModeHandler handler);
 
     // MSG_INPUT, sized by the settled version: ctrlIdx(1) + the 12-byte XUSB
     // report, then from protocol 4 the extended-buttons word (u32 LE). A fixed
@@ -523,6 +551,8 @@ class SatelliteClient {
     void onSessionClose(const std::uint8_t* body, std::size_t bodyLen);
     void onPointerRefused(const std::uint8_t* body, std::size_t bodyLen);
     void onScreenState(const std::uint8_t* body, std::size_t bodyLen);
+    void onClipboard(const std::uint8_t* body, std::size_t bodyLen);
+    void onSessionMode(const std::uint8_t* body, std::size_t bodyLen);
     void startTxLoop();
     void stopTxLoop();
     void txLoop();
@@ -542,6 +572,9 @@ class SatelliteClient {
 
     std::atomic<SOCKET> sock_{INVALID_SOCKET};
     sockaddr_in dest_{};
+    void* qwaveModule_ = nullptr;
+    void* qosHandle_ = nullptr;
+    std::uint32_t qosFlowId_ = 0U;
     // Session material: written by a re-key under materialMtx_, copied out by the dedicated
     // sender thread and the receive thread through the seqlock. Producers stamp the current
     // material generation when pushing into txQueue_; the single sender thread drops any entry
@@ -611,6 +644,8 @@ class SatelliteClient {
         CloseHandler close;
         PointerRefusedHandler pointerRefused;
         ScreenStateHandler screenState;
+        ClipboardHandler clipboard;
+        SessionModeHandler sessionMode;
     };
     template <typename Edit> void editHandlers(Edit&& edit);
     thread::TrackedMutex handlersMtx_{"satellite.handlers"};

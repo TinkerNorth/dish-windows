@@ -19,6 +19,7 @@
 
 #pragma once
 
+#include "Input/GamepadNavBridge.h"
 #include "qml/AppViewModel.h"
 #include "qml/ConnectionListModel.h"
 #include "qml/SlotListModel.h"
@@ -62,6 +63,13 @@ struct ConnectionListModelForeign {
     QML_FOREIGN(dish::qml::ConnectionListModel)
     QML_NAMED_ELEMENT(ConnectionListModel)
     QML_UNCREATABLE("ConnectionListModel is owned by AppViewModel")
+};
+
+struct GamepadNavBridgeForeign {
+    Q_GADGET
+    QML_FOREIGN(dish::input::GamepadNavBridge)
+    QML_NAMED_ELEMENT(GamepadNavBridge)
+    QML_UNCREATABLE("GamepadNavBridge is owned by AppViewModel")
 };
 
 } // namespace dish::chrome

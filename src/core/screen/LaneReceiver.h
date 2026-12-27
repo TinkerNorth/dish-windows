@@ -28,6 +28,7 @@ struct StreamOffer {
     std::uint32_t reportEveryFrames = 1;
     std::uint32_t fps = 60; // used to compute M8 late-path threshold (max(1/fps, 10 ms))
     bool hdr10 = false;     // true when negotiated stream is 10-bit PQ BT.2020 HDR10
+    std::uint8_t audioChannels = kSoundChannels; // negotiated 2 / 6 / 8 channel layout
 };
 
 struct LanePort {
@@ -95,6 +96,7 @@ class LaneReceiver {
     LanePort port_;
     FrameStore frames_;
     bool hasPicture_ = false;
+    std::uint8_t audioChannels_ = kSoundChannels;
     std::uint32_t reportEveryFrames_ = 1U;
     std::uint64_t frameIntervalUs_ = 16'667ULL;
     std::uint64_t lateThresholdUs_ = 16'667ULL;

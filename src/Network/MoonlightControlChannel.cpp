@@ -8,6 +8,7 @@
 #include "source/system/ThreadPriority.h"
 
 #ifdef _WIN32
+#include <mswsock.h>
 #include <ws2tcpip.h>
 #endif
 
@@ -95,7 +96,8 @@ void MoonlightControlChannel::closeWakeSocket() {
 void MoonlightControlChannel::signalWake() noexcept {
 #ifdef _WIN32
     if (wakeSock_ == ENET_SOCKET_NULL) { return; }
-    if (wakePending_.exchange(true, std::memory_order_acq_rel)) { return; }
+    wakeGen_.fetch_add(1ULL, std::memory_order_seq_cst);
+    if (wakePending_.exchange(true, std::memory_order_seq_cst)) { return; }
     const char byte = 1;
     if (::send(wakeSock_, &byte, 1, 0) == SOCKET_ERROR) {
         wakePending_.store(false, std::memory_order_release);
@@ -106,10 +108,24 @@ void MoonlightControlChannel::signalWake() noexcept {
 void MoonlightControlChannel::drainWakeSocket() noexcept {
 #ifdef _WIN32
     if (wakeSock_ == ENET_SOCKET_NULL) { return; }
+    const std::uint64_t genBefore = wakeGen_.load(std::memory_order_seq_cst);
     std::array<char, 64> drain{};
     while (::recv(wakeSock_, drain.data(), static_cast<int>(drain.size()), 0) > 0) {}
     wakePending_.store(false, std::memory_order_seq_cst);
+    if (wakeGen_.load(std::memory_order_seq_cst) != genBefore) {
+        if (!wakePending_.exchange(true, std::memory_order_seq_cst)) {
+            const char byte = 1;
+            if (::send(wakeSock_, &byte, 1, 0) == SOCKET_ERROR) {
+                wakePending_.store(false, std::memory_order_release);
+            }
+        }
+    }
 #endif
+}
+
+void MoonlightControlChannel::releaseTxSlab(ENetPacket* packet) noexcept {
+    if (packet == nullptr || packet->userData == nullptr) { return; }
+    static_cast<TxSlab*>(packet->userData)->inUse.store(false, std::memory_order_release);
 }
 
 bool MoonlightControlChannel::connect(const std::string& hostIp, std::uint16_t port,
@@ -136,6 +152,22 @@ bool MoonlightControlChannel::connect(const std::string& hostIp, std::uint16_t p
     // link is torn down here rather than published.
     ENetHost* host = enet_host_create(AF_INET, nullptr, 1, 1, 0, 0);
     if (host == nullptr) { return false; }
+#ifdef _WIN32
+    // Prevent ICMP Port Unreachable responses from tearing down the ENet socket
+    // and mark outbound control datagrams DSCP EF (best effort).
+    BOOL connReset = FALSE;
+    DWORD bytesReturned = 0UL;
+#ifndef SIO_UDP_CONNRESET
+    constexpr DWORD kConnResetIoctl = _WSAIOW(IOC_VENDOR, 12);
+#else
+    constexpr DWORD kConnResetIoctl = SIO_UDP_CONNRESET;
+#endif
+    ::WSAIoctl(host->socket, kConnResetIoctl, &connReset, sizeof(connReset), nullptr, 0UL,
+               &bytesReturned, nullptr, nullptr);
+    DWORD tos = 0xB8UL;
+    ::setsockopt(host->socket, IPPROTO_IP, IP_TOS, reinterpret_cast<const char*>(&tos),
+                 sizeof(tos));
+#endif
 
     ENetAddress address{};
     if (enet_address_set_host(&address, hostIp.c_str()) != 0) {
@@ -288,13 +320,134 @@ void MoonlightControlChannel::sendControllerBattery(std::uint8_t controllerNumbe
     enqueueCommand(cmd);
 }
 
+void MoonlightControlChannel::sendKeyboardEvent(bool down, std::uint16_t keyCode,
+                                                std::uint8_t modifiers, std::uint8_t flags) {
+    OutboundCommand cmd;
+    cmd.count = 1;
+    cmd.len0 = static_cast<std::uint8_t>(
+        moonlight::encodeKeyboardEvent(down, keyCode, modifiers, flags, cmd.pkt0.data()));
+    enqueueCommand(cmd);
+}
+
+void MoonlightControlChannel::sendUtf8Text(const std::uint8_t* utf8, std::size_t len) {
+    if (utf8 == nullptr || len == 0U) { return; }
+    std::size_t off = 0U;
+    while (off < len) {
+        const std::size_t chunk = std::min(len - off, moonlight::kUtf8TextMaxBytes);
+        OutboundCommand cmd;
+        cmd.count = 1;
+        cmd.len0 = static_cast<std::uint8_t>(
+            moonlight::encodeUtf8Text(utf8 + off, chunk, cmd.pkt0.data()));
+        if (cmd.len0 > 0U) { enqueueCommand(cmd); }
+        off += chunk;
+    }
+}
+
+void MoonlightControlChannel::sendMouseMoveAbs(std::int16_t x, std::int16_t y,
+                                               std::int16_t refWidth, std::int16_t refHeight) {
+    OutboundCommand cmd;
+    cmd.count = 1;
+    cmd.len0 = static_cast<std::uint8_t>(
+        moonlight::encodeMouseMoveAbs(x, y, refWidth, refHeight, cmd.pkt0.data()));
+    enqueueCommand(cmd);
+}
+
+void MoonlightControlChannel::sendMouseMoveRel(std::int16_t dx, std::int16_t dy) {
+    OutboundCommand cmd;
+    cmd.count = 1;
+    cmd.len0 = static_cast<std::uint8_t>(moonlight::encodeMouseMoveRel(dx, dy, cmd.pkt0.data()));
+    enqueueCommand(cmd);
+}
+
+void MoonlightControlChannel::sendMouseButton(bool down, std::uint8_t button) {
+    OutboundCommand cmd;
+    cmd.count = 1;
+    cmd.len0 =
+        static_cast<std::uint8_t>(moonlight::encodeMouseButton(down, button, cmd.pkt0.data()));
+    enqueueCommand(cmd);
+}
+
+void MoonlightControlChannel::sendMouseScrollV(std::int16_t scrollAmount) {
+    OutboundCommand cmd;
+    cmd.count = 1;
+    cmd.len0 =
+        static_cast<std::uint8_t>(moonlight::encodeMouseScrollV(scrollAmount, cmd.pkt0.data()));
+    enqueueCommand(cmd);
+}
+
+void MoonlightControlChannel::sendMouseScrollH(std::int16_t scrollAmount) {
+    OutboundCommand cmd;
+    cmd.count = 1;
+    cmd.len0 =
+        static_cast<std::uint8_t>(moonlight::encodeMouseScrollH(scrollAmount, cmd.pkt0.data()));
+    enqueueCommand(cmd);
+}
+
+void MoonlightControlChannel::sendTouchInput(const moonlight::TouchInputEvent& ev) {
+    OutboundCommand cmd;
+    cmd.count = 1;
+    cmd.len0 = static_cast<std::uint8_t>(moonlight::encodeTouchInput(ev, cmd.pkt0.data()));
+    enqueueCommand(cmd);
+}
+
+void MoonlightControlChannel::sendPenInput(const moonlight::PenInputEvent& ev) {
+    OutboundCommand cmd;
+    cmd.count = 1;
+    cmd.len0 = static_cast<std::uint8_t>(moonlight::encodePenInput(ev, cmd.pkt0.data()));
+    enqueueCommand(cmd);
+}
+
+void MoonlightControlChannel::sendInvalidateRefFrames(std::uint64_t firstFrame,
+                                                      std::uint64_t lastFrame) {
+    OutboundCommand cmd;
+    cmd.count = 1;
+    cmd.len0 = static_cast<std::uint8_t>(
+        moonlight::encodeInvalidateRefFrames(firstFrame, lastFrame, cmd.pkt0.data()));
+    enqueueCommand(cmd);
+}
+
+void MoonlightControlChannel::sendRequestIdrFrame() {
+    OutboundCommand cmd;
+    cmd.count = 1;
+    cmd.len0 = static_cast<std::uint8_t>(moonlight::encodeRequestIdrFrame(cmd.pkt0.data()));
+    enqueueCommand(cmd);
+}
+
+void MoonlightControlChannel::sendFrameFecStatus(const moonlight::FrameFecStatus& status) {
+    OutboundCommand cmd;
+    cmd.count = 1;
+    cmd.len0 = static_cast<std::uint8_t>(moonlight::encodeFrameFecStatus(status, cmd.pkt0.data()));
+    enqueueCommand(cmd);
+}
+
 bool MoonlightControlChannel::sealAndQueueOnRx(const std::uint8_t* plaintext, std::size_t len) {
     if (host_ == nullptr || peer_ == nullptr || !sealer_) { return false; }
     std::size_t outLen = 0;
     const std::uint8_t* pkt = sealer_->seal(seq_, plaintext, len, &outLen);
     if (pkt == nullptr) { return false; }
     ++seq_;
-    ENetPacket* packet = enet_packet_create(pkt, outLen, ENET_PACKET_FLAG_RELIABLE);
+    ENetPacket* packet = nullptr;
+    if (outLen <= kTxSlabBytes) {
+        for (std::size_t attempt = 0U; attempt < kTxSlabCount; ++attempt) {
+            TxSlab& slab = txSlabs_[(txSlabCursor_ + attempt) % kTxSlabCount];
+            if (!slab.inUse.exchange(true, std::memory_order_acq_rel)) {
+                txSlabCursor_ = (txSlabCursor_ + attempt + 1U) % kTxSlabCount;
+                std::memcpy(slab.bytes.data(), pkt, outLen);
+                packet =
+                    enet_packet_create(slab.bytes.data(), outLen,
+                                       static_cast<enet_uint32>(ENET_PACKET_FLAG_RELIABLE) |
+                                           static_cast<enet_uint32>(ENET_PACKET_FLAG_NO_ALLOCATE));
+                if (packet != nullptr) {
+                    packet->userData = &slab;
+                    packet->freeCallback = &MoonlightControlChannel::releaseTxSlab;
+                } else {
+                    slab.inUse.store(false, std::memory_order_release);
+                }
+                break;
+            }
+        }
+    }
+    if (packet == nullptr) { packet = enet_packet_create(pkt, outLen, ENET_PACKET_FLAG_RELIABLE); }
     if (packet == nullptr) { return false; }
     if (enet_peer_send(peer_, 0, packet) < 0) {
         enet_packet_destroy(packet);
@@ -397,6 +550,15 @@ void MoonlightControlChannel::dispatchServerEvent(const moonlight::ServerEvent& 
         break;
     case moonlight::ServerEventType::RgbLed:
         if (ledHandler_) { ledHandler_(ev.led); }
+        break;
+    case moonlight::ServerEventType::AdaptiveTriggers:
+        if (adaptiveTriggersHandler_) { adaptiveTriggersHandler_(ev.adaptiveTriggers); }
+        break;
+    case moonlight::ServerEventType::PlayerLeds:
+        if (playerLedsHandler_) { playerLedsHandler_(ev.playerLeds); }
+        break;
+    case moonlight::ServerEventType::HdrMode:
+        if (hdrModeHandler_) { hdrModeHandler_(ev.hdrMode); }
         break;
     case moonlight::ServerEventType::Termination:
         terminated_ = true;

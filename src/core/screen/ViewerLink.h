@@ -31,6 +31,8 @@ struct SoundPacket {
     std::uint32_t sendTimeUs = 0;
     std::uint16_t primaryBytes = 0;
     std::uint16_t previousBytes = 0;
+    std::uint8_t channels = kSoundChannels;
+    bool pcm16 = false;
     std::array<std::uint8_t, kMediaInnerMaxBytes> bytes{};
 };
 
@@ -66,10 +68,15 @@ struct ViewerCounters {
     std::atomic<std::uint32_t> jitterUs{0};
     std::atomic<std::int32_t> lossPerMillion{kLossUnmeasured};
     std::atomic<bool> hdr10Active{false};
+    std::atomic<bool> chroma444Active{false};
     std::atomic<bool> cursorVisible{false};
     std::atomic<std::int16_t> cursorX{0};
     std::atomic<std::int16_t> cursorY{0};
     std::atomic<std::uint16_t> cursorShapeGen{0};
+    std::atomic<std::uint8_t> cursorStandardShape{0};
+    std::atomic<bool> cursorIsStandardShape{false};
+    std::atomic<std::uint8_t> cursorHotspotX{0};
+    std::atomic<std::uint8_t> cursorHotspotY{0};
     std::atomic<bool> decoderRunning{false};
     std::atomic<bool> decoderSpent{false};
     std::atomic<bool> behind{false};
@@ -97,10 +104,15 @@ struct ViewerCounters {
         jitterUs.store(0U, kRelaxed);
         lossPerMillion.store(kLossUnmeasured, kRelaxed);
         hdr10Active.store(false, kRelaxed);
+        chroma444Active.store(false, kRelaxed);
         cursorVisible.store(false, kRelaxed);
         cursorX.store(0, kRelaxed);
         cursorY.store(0, kRelaxed);
         cursorShapeGen.store(0U, kRelaxed);
+        cursorStandardShape.store(0U, kRelaxed);
+        cursorIsStandardShape.store(false, kRelaxed);
+        cursorHotspotX.store(0U, kRelaxed);
+        cursorHotspotY.store(0U, kRelaxed);
         decoderRunning.store(false, kRelaxed);
         decoderSpent.store(false, std::memory_order_release);
         behind.store(false, kRelaxed);

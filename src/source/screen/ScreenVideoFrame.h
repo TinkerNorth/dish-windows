@@ -9,6 +9,7 @@
 #pragma once
 
 #include "core/thread/GraceEpoch.h"
+#include "core/thread/Seqlock.h"
 #include "core/thread/TrackedMutex.h"
 
 #include <array>
@@ -216,6 +217,35 @@ class ScreenVideoSink {
         return callbackErrors_.load(std::memory_order_relaxed);
     }
 
+    // Lock-free hardware cursor overlay snapshot published from MediaReceive /
+    // ScreenViewer (Protocol 6/7 0x07 CURSOR + CURSOR_FLAG_STANDARD_SHAPE).
+    struct CursorOverlaySnapshot {
+        bool visible = false;
+        std::int16_t x = 0;
+        std::int16_t y = 0;
+        std::uint16_t shapeGen = 0U;
+        bool isStandardShape = false;
+        std::uint8_t standardShapeId = 0U;
+        std::uint8_t hotspotX = 0U;
+        std::uint8_t hotspotY = 0U;
+    };
+
+    void updateCursor(const CursorOverlaySnapshot& cursor) noexcept {
+        cursorSeq_.beginWrite();
+        cursorWords_.store(cursor);
+        cursorSeq_.endWrite();
+    }
+
+    CursorOverlaySnapshot cursorSnapshot() const noexcept {
+        CursorOverlaySnapshot snap{};
+        for (int attempt = 0; attempt < 8; ++attempt) {
+            if (cursorSeq_.read([&] { snap = cursorWords_.load(); })) { return snap; }
+        }
+        return snap;
+    }
+
+    std::uint32_t cursorEpoch() const noexcept { return cursorSeq_.generation(); }
+
   private:
     static constexpr std::uint8_t kIndexMask = 0x03U;
     static constexpr std::uint8_t kPendingBit = 0x80U;
@@ -273,6 +303,8 @@ class ScreenVideoSink {
     std::atomic<bool> hdr10_{false};
     std::atomic<bool> sharedD3D11Allowed_{true};
     std::atomic<std::uint64_t> callbackErrors_{0U};
+    dish::thread::Seqlock cursorSeq_;
+    dish::thread::AtomicWords<CursorOverlaySnapshot> cursorWords_;
 };
 
 // Lock-free Dekker wake gate between MediaDecode (producer) and Qt's vsync

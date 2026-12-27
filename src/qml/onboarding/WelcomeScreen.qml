@@ -27,29 +27,15 @@ Item {
         id: pages
         ListElement {
             eyebrow: QT_TR_NOOP("Welcome")
-            title: QT_TR_NOOP("Your controller, on your PC")
-            body: QT_TR_NOOP("Dish forwards a real game controller plugged into this PC to another PC running Satellite, over your local network. Plug in a pad and it shows up ready to play.")
-            ctaLabel: ""
+            title: QT_TR_NOOP("Play your PC anywhere on your network")
+            body: QT_TR_NOOP("Dish streams your PC screen, sound, and controllers over your local network with Dish Satellite, Sunshine, Apollo, Vibepollo, Wolf, or Punktfunk.")
+            ctaLabel: QT_TR_NOOP("Download Dish Satellite")
             showMark: true
         }
         ListElement {
-            eyebrow: QT_TR_NOOP("How it works")
-            title: QT_TR_NOOP("A short hop over Wi-Fi")
-            body: QT_TR_NOOP("Your controller’s button presses, sticks, and motion travel to a small free helper called Satellite running on the host PC. Satellite shows up to its games as a regular gamepad. No extra setup per game.")
-            ctaLabel: ""
-            showMark: false
-        }
-        ListElement {
-            eyebrow: QT_TR_NOOP("One more thing")
-            title: QT_TR_NOOP("Install Satellite on the host PC")
-            body: QT_TR_NOOP("Satellite is free and open source. Grab it from dish.tinkernorth.com, run the installer, and Dish will find it automatically. You can finish this intro now and install Satellite later.")
-            ctaLabel: QT_TR_NOOP("Open download page")
-            showMark: false
-        }
-        ListElement {
-            eyebrow: QT_TR_NOOP("You’re set")
-            title: QT_TR_NOOP("Ready when you are")
-            body: QT_TR_NOOP("Finish walks you through input, destination and binding — about a minute. You can also skip and do it later from Set up in the rail.")
+            eyebrow: QT_TR_NOOP("Ready")
+            title: QT_TR_NOOP("Plug in a controller or pick a PC")
+            body: QT_TR_NOOP("Dish discovers nearby PCs automatically. Start setup now, or skip straight to Home and add PCs anytime.")
             ctaLabel: ""
             showMark: false
         }

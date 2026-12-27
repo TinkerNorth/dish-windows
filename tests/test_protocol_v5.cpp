@@ -16,12 +16,21 @@ namespace proto = dish::proto;
 namespace reducer = dish::reducer;
 namespace diag = dish::diagnostics;
 
-TEST_CASE("Protocol v5 and v6 constants match Satellite byte-for-byte", "[protocol][v5][v6]") {
-    CHECK(proto::kProtocolVersion == 6);
+TEST_CASE("Protocol v5, v6, and v7 constants match Satellite byte-for-byte",
+          "[protocol][v5][v6][v7]") {
+    CHECK(proto::kProtocolVersion == 7);
     CHECK(proto::kProtocolVersionMin == 1);
     CHECK(proto::kMsgPointer == 0x0016U);
     CHECK(proto::kMsgPointerRefused == 0x0017U);
     CHECK(proto::kMsgScreenState == 0x0018U);
+    CHECK(proto::kMsgKeyboard == 0x0019U);
+    CHECK(proto::kMsgText == 0x001AU);
+    CHECK(proto::kMsgPointerAbs == 0x001BU);
+    CHECK(proto::kMsgPointerRel == 0x001CU);
+    CHECK(proto::kMsgTouch == 0x001DU);
+    CHECK(proto::kMsgPen == 0x001EU);
+    CHECK(proto::kMsgClipboard == 0x001FU);
+    CHECK(proto::kMsgSessionMode == 0x0020U);
     CHECK(proto::kScreenEpochPayloadBytes == 4);
     CHECK(proto::kDefaultScreenUdpPort == 9880);
     CHECK(proto::kSessionPointerPayloadBytes == 18);

@@ -173,4 +173,31 @@ std::optional<RtspHandshakeResult> MoonlightRtspClient::handshake(int width, int
     return result;
 }
 
+std::optional<RtspHandshakeResult>
+MoonlightRtspClient::handshake(const ml::AnnounceConfig& config) {
+    const std::string target = "rtsp://" + host_ + ":" + std::to_string(rtspPort_);
+
+    if (!send("OPTIONS", target, {clientVersionHeader()}).has_value()) { return std::nullopt; }
+    if (!send("DESCRIBE", target, {clientVersionHeader(), {"Accept", "application/sdp"}})
+             .has_value()) {
+        return std::nullopt;
+    }
+
+    auto result = negotiateStreams();
+    if (!result.has_value()) { return std::nullopt; }
+
+    const std::string sdp = ml::buildAnnounceSdp(config);
+    if (!send("ANNOUNCE", target, {{"Content-type", "application/sdp"}, sessionHeader()}, sdp)
+             .has_value()) {
+        return std::nullopt;
+    }
+    if (!send("PLAY", target, {sessionHeader()}).has_value()) { return std::nullopt; }
+
+    qCInfo(lcMoonlightRtsp) << "negotiated full stream on" << QString::fromStdString(host_)
+                            << ": control" << result->controlPort << "video" << result->videoPort
+                            << "audio" << result->audioPort << "codec" << config.bitStreamFormat
+                            << config.width << "x" << config.height << "@" << config.fps;
+    return result;
+}
+
 } // namespace dish::net

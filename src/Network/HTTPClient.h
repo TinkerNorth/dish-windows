@@ -141,6 +141,19 @@ class HTTPClient : public QObject {
     void getScreenTargets(const QString& ip, int port, const QString& deviceId,
                           const QString& hmacProof, ScreenTargetsCb cb);
 
+    // ── Protocol 7: Fast auto-probe, app library & art, and host sleep ──────
+    // Unauthenticated lightweight identity probe (800 ms LAN / 2500 ms WAN).
+    void getHostProbe(const QString& ip, int port, int timeoutMs, RawCb cb);
+    // Authenticated full app catalog (`GET /api/screen/library`).
+    void getScreenLibrary(const QString& ip, int port, const QString& deviceId,
+                          const QString& hmacProof, const QString& acceptLanguage, RawCb cb);
+    // Authenticated app box-art image (`GET /api/screen/apps/{id}/art`).
+    void getScreenAppArt(const QString& ip, int port, const QString& appId, const QString& deviceId,
+                         const QString& hmacProof, const QString& ifNoneMatch, RawCb cb);
+    // Authenticated remote sleep (`POST /api/host/sleep`).
+    void postHostSleep(const QString& ip, int port, const QString& deviceId,
+                       const QString& hmacProof, AckCb cb);
+
   private:
     struct RawReply {
         int status = 0;         // 0 = the transport never produced a response

@@ -121,6 +121,63 @@ class ControlOpener {
     std::vector<std::uint8_t> buffer_;
 };
 
+// Hot-path RTP video AEAD opener for SS_ENC_VIDEO (AES-128-GCM, 12-byte IV).
+// Reuses one EVP_CIPHER_CTX and one pre-allocated plaintext buffer so video
+// packet decryption performs zero steady-state heap allocations.
+class VideoAesGcmOpener {
+  public:
+    VideoAesGcmOpener(const std::array<std::uint8_t, kAesKey128>& key, std::uint32_t rikeyId);
+    ~VideoAesGcmOpener();
+
+    VideoAesGcmOpener(const VideoAesGcmOpener&) = delete;
+    VideoAesGcmOpener& operator=(const VideoAesGcmOpener&) = delete;
+
+    // Decrypts `ciphertext` with 16-byte `tag` using `packetIndex` into internal
+    // buffer. Returns plaintext pointer + length or nullptr on authentication failure.
+    const std::uint8_t* open(std::uint32_t packetIndex, const std::uint8_t* tag,
+                             const std::uint8_t* ciphertext, std::size_t len,
+                             std::size_t* outLen) noexcept;
+
+    bool ok() const noexcept { return ctx_ != nullptr; }
+
+  private:
+    void* ctx_ = nullptr;
+    std::uint32_t rikeyId_ = 0U;
+    std::vector<std::uint8_t> buffer_;
+};
+
+// Companion SS_ENC_VIDEO sealer for clean-room round-trip verification.
+std::optional<Bytes> sealVideoPacket(const std::array<std::uint8_t, kAesKey128>& key,
+                                     std::uint32_t rikeyId, std::uint32_t packetIndex,
+                                     const std::uint8_t* plaintext, std::size_t len,
+                                     std::array<std::uint8_t, kGcmTagSize>& tagOut);
+
+// Hot-path RTP audio cipher opener for SS_ENC_AUDIO (AES-128-CBC, IV derived
+// from rikeyId + rtpSeq in big-endian bytes 0..3). Zero steady-state allocations.
+class AudioAesCbcOpener {
+  public:
+    AudioAesCbcOpener(const std::array<std::uint8_t, kAesKey128>& key, std::uint32_t rikeyId);
+    ~AudioAesCbcOpener();
+
+    AudioAesCbcOpener(const AudioAesCbcOpener&) = delete;
+    AudioAesCbcOpener& operator=(const AudioAesCbcOpener&) = delete;
+
+    const std::uint8_t* open(std::uint16_t rtpSeq, const std::uint8_t* ciphertext, std::size_t len,
+                             std::size_t* outLen) noexcept;
+
+    bool ok() const noexcept { return ctx_ != nullptr; }
+
+  private:
+    void* ctx_ = nullptr;
+    std::uint32_t rikeyId_ = 0U;
+    std::vector<std::uint8_t> buffer_;
+};
+
+// Companion SS_ENC_AUDIO sealer for clean-room round-trip verification.
+std::optional<Bytes> sealAudioPacket(const std::array<std::uint8_t, kAesKey128>& key,
+                                     std::uint32_t rikeyId, std::uint16_t rtpSeq,
+                                     const std::uint8_t* plaintext, std::size_t len);
+
 // ── RSA-2048 sign / verify (PKCS#1 v1.5, SHA-256) ────────────────────────────
 // `privateKeyPem` / `publicKeyPem` are PEM strings. Signatures are 256 bytes.
 std::optional<Bytes> rsaSign(const std::string& privateKeyPem, const std::uint8_t* msg,
