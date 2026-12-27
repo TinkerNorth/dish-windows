@@ -137,18 +137,20 @@ Rectangle {
         Repeater {
             model: osk.shifted ? osk.rowsUpper : osk.rowsLower
             delegate: RowLayout {
+                id: keyRow
                 required property var modelData
                 Layout.fillWidth: true
                 spacing: Tokens.s2
 
                 Repeater {
-                    model: modelData
+                    model: keyRow.modelData
                     delegate: KeyCap {
+                        id: keyCap
                         required property string modelData
                         Layout.fillWidth: true
-                        text: modelData
+                        text: keyCap.modelData
                         onClicked: {
-                            osk.bufferText += modelData;
+                            osk.bufferText += keyCap.modelData;
                             if (osk.shifted)
                                 osk.shifted = false;
                         }

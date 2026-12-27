@@ -60,7 +60,7 @@ struct StreamQuickSettings {
                hdr == "auto" && pacingMode == "auto" && codec == "auto" && audioChannels == 0;
     }
 
-    void clampInPlace() noexcept {
+    void clampInPlace() {
         if (maxWidth < 0) { maxWidth = 0; }
         if (maxHeight < 0) { maxHeight = 0; }
         if (maxFps != 0) { maxFps = std::clamp(maxFps, 30, 240); }

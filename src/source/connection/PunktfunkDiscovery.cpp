@@ -9,7 +9,9 @@
 
 #include <QSet>
 
+#include <charconv>
 #include <cstring>
+#include <string_view>
 #include <vector>
 
 namespace dish::net {
@@ -98,8 +100,14 @@ std::optional<models::MoonlightHost> parseResponse(const std::uint8_t* p, std::s
                 if (entry.rfind("mac=", 0) == 0) {
                     mac = entry.substr(4);
                 } else if (entry.rfind("gs_port=", 0) == 0) {
-                    const int parsed = std::atoi(entry.substr(8).c_str());
-                    if (parsed > 0 && parsed <= 65535) { httpPort = parsed; }
+                    const std::string_view portSv = std::string_view(entry).substr(8U);
+                    int parsed = 0;
+                    const auto [end, ec] =
+                        std::from_chars(portSv.data(), portSv.data() + portSv.size(), parsed);
+                    if (ec == std::errc{} && end == portSv.data() + portSv.size() && parsed > 0 &&
+                        parsed <= 65535) {
+                        httpPort = parsed;
+                    }
                 }
             }
         } else if (rrType == kTypeA && rdLen == 4) {
@@ -129,12 +137,16 @@ QList<models::MoonlightHost> PunktfunkDiscovery::discover(int timeoutMs,
     QList<models::MoonlightHost> found;
     QSet<QString> seenIps;
     const auto query = buildPunktfunkQuery();
-    mdns::scan(query, timeoutMs, cancelled, [&](const std::uint8_t* data, std::size_t len) {
-        const auto host = punktfunk_detail::parseResponse(data, len);
-        if (!host.has_value() || seenIps.contains(host->ip)) { return; }
-        seenIps.insert(host->ip);
-        found.append(*host);
-    });
+    mdnsScan(
+        query, timeoutMs,
+        [&](const std::uint8_t* data, std::size_t len) {
+            const auto host = punktfunk_detail::parseResponse(data, len);
+            if (!host.has_value() || seenIps.contains(host->ip)) { return false; }
+            seenIps.insert(host->ip);
+            found.append(*host);
+            return true;
+        },
+        cancelled);
     return found;
 }
 

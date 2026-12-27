@@ -126,13 +126,14 @@ Rectangle {
     }
 
     ScrollView {
+        id: drawerScroll
         anchors.fill: parent
         anchors.margins: Tokens.s6
         contentWidth: availableWidth
         clip: true
 
         ColumnLayout {
-            width: parent.width
+            width: drawerScroll.availableWidth
             spacing: Tokens.s5
 
             RowLayout {

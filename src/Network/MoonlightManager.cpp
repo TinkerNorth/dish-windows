@@ -819,8 +819,9 @@ void MoonlightManager::wireSession(const QString& id, MoonlightSession* session)
                      [this, id](bool enabled) { emit hdrModeChanged(id, enabled); });
     QObject::connect(session, &MoonlightSession::serverInfoUpdated, this,
                      [this, id](const models::MoonlightHost& updated) {
-                         if (auto remembered = repo_->host(id); remembered.has_value()) {
-                             models::MoonlightHost next = *remembered;
+                         for (const auto& remembered : repo_->hosts()) {
+                             if (remembered.id() != id) { continue; }
+                             models::MoonlightHost next = remembered;
                              if (!updated.macAddress.isEmpty()) {
                                  next.macAddress = updated.macAddress;
                              }
@@ -834,7 +835,8 @@ void MoonlightManager::wireSession(const QString& id, MoonlightSession* session)
                              next.supportsDoubleRefresh = updated.supportsDoubleRefresh;
                              next.supportsClipboard = updated.supportsClipboard;
                              next.viewOnlyPermission = updated.viewOnlyPermission;
-                             repo_->saveHost(next);
+                             repo_->rememberHost(next);
+                             break;
                          }
                          emit hostsChanged();
                      });

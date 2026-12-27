@@ -223,7 +223,8 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
                          const QString slotId =
                              moonlight_.slotForController(hostId, controllerNumber);
                          if (slotId.isEmpty()) { return; }
-                         actuatePlayerLeds(slotId, static_cast<std::uint8_t>(ledMask & 0xFF));
+                         actuatePlayerLeds(slotId, static_cast<std::uint8_t>(
+                                                       static_cast<unsigned int>(ledMask) & 0xFFU));
                      });
 
     // A pad's Motion switch, for the slots bound to a Moonlight host: read when a slot binds and

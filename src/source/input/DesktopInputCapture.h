@@ -40,8 +40,8 @@ class DesktopInputCapture : public QObject, public QAbstractNativeEventFilter {
     void attachWindow(QWindow* window);
     void detachWindow();
 
-    void setMode(screen::SessionInputMode mode);
-    screen::SessionInputMode mode() const noexcept { return state_.mode; }
+    void setMode(::dish::screen::SessionInputMode mode);
+    ::dish::screen::SessionInputMode mode() const noexcept { return state_.mode; }
 
     void setPointerLocked(bool locked);
     bool isPointerLocked() const noexcept { return state_.pointerLocked; }
@@ -72,7 +72,7 @@ class DesktopInputCapture : public QObject, public QAbstractNativeEventFilter {
     static std::uint32_t steadyNowUs() noexcept;
 
     QWindow* window_ = nullptr;
-    screen::SessionModeState state_{};
+    ::dish::screen::SessionModeState state_{};
     bool rawMouseRegistered_ = false;
     std::uint8_t modifiers_ = 0U;
     std::uint8_t rawButtons_ = 0U;

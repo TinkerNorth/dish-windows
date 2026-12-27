@@ -395,8 +395,7 @@ int runQmlApp(dish::AppModel& model, const StartupOptions& options) {
     }
 
     auto* desktopCapture = new dish::source::input::DesktopInputCapture(qApp);
-    qApp->installNativeEventFilter(desktopCapture);
-    desktopCapture->setKeyboardCallback([&model, &appVm](const dish::proto7::KeyboardEvent& ev) {
+    desktopCapture->setKeyboardCallback([&model](const dish::proto7::KeyboardEvent& ev) {
         const auto snap = model.screenCoordinator() != nullptr
                               ? model.screenCoordinator()->playWindowSnapshot()
                               : dish::source::screen::PlayWindowSnapshot{};
@@ -405,7 +404,6 @@ int runQmlApp(dish::AppModel& model, const StartupOptions& options) {
             conn != nullptr && conn->client() != nullptr) {
             conn->client()->sendKeyboard(ev);
         }
-        static_cast<void>(appVm);
     });
     desktopCapture->setPointerRelCallback([&model](const dish::proto7::PointerRelEvent& ev) {
         const auto snap = model.screenCoordinator() != nullptr

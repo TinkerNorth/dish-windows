@@ -13,7 +13,6 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <unordered_map>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -119,6 +118,7 @@ bool configureQtD3D11LowLatency(QQuickWindow* window) noexcept {
 struct DirectDxgiPresenter::Impl {
 #ifdef _WIN32
     struct CachedSurface {
+        std::uint64_t surfaceId = 0U;
         Microsoft::WRL::ComPtr<ID3D11Texture2D> texture;
         Microsoft::WRL::ComPtr<IDXGIKeyedMutex> keyedMutex;
         Microsoft::WRL::ComPtr<ID3D11VideoProcessorInputView> inputView;
@@ -126,6 +126,8 @@ struct DirectDxgiPresenter::Impl {
         std::uint32_t height = 0U;
         bool isP010 = false;
     };
+
+    static constexpr std::size_t kMaxCachedSurfaces = 16U;
 
     HWND parentHwnd = nullptr;
     HWND childHwnd = nullptr;
@@ -152,10 +154,16 @@ struct DirectDxgiPresenter::Impl {
     std::uint32_t vpDstW = 0U;
     std::uint32_t vpDstH = 0U;
     std::uint64_t cachedGeneration = 0U;
-    std::unordered_map<std::uint64_t, CachedSurface> surfaceCache;
+    std::array<CachedSurface, kMaxCachedSurfaces> surfaceCache{};
+    std::size_t surfaceCount = 0U;
+
+    void clearSurfaceCache() noexcept {
+        for (std::size_t i = 0U; i < surfaceCount; ++i) { surfaceCache[i] = CachedSurface{}; }
+        surfaceCount = 0U;
+    }
 
     void resetVideoProcessor() noexcept {
-        surfaceCache.clear();
+        clearSurfaceCache();
         vp.Reset();
         vpEnum.Reset();
         vpSrcW = 0U;
@@ -197,8 +205,8 @@ struct DirectDxgiPresenter::Impl {
                                                            D3D_FEATURE_LEVEL_11_0};
         D3D_FEATURE_LEVEL chosen = D3D_FEATURE_LEVEL_11_0;
         if (FAILED(rt.createDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
-                                   D3D11_CREATE_DEVICE_BGRA_SUPPORT |
-                                       D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+                                   static_cast<UINT>(D3D11_CREATE_DEVICE_BGRA_SUPPORT) |
+                                       static_cast<UINT>(D3D11_CREATE_DEVICE_VIDEO_SUPPORT),
                                    kLevels.data(), static_cast<UINT>(kLevels.size()),
                                    D3D11_SDK_VERSION, &device, &chosen, &context)) ||
             device == nullptr || context == nullptr) {
@@ -303,13 +311,15 @@ struct DirectDxgiPresenter::Impl {
             return nullptr;
         }
         if (surface.generation != cachedGeneration) {
-            surfaceCache.clear();
+            clearSurfaceCache();
             cachedGeneration = surface.generation;
         }
-        auto it = surfaceCache.find(surface.surfaceId);
-        if (it != surfaceCache.end()) { return &it->second; }
+        for (std::size_t i = 0U; i < surfaceCount; ++i) {
+            if (surfaceCache[i].surfaceId == surface.surfaceId) { return &surfaceCache[i]; }
+        }
 
         CachedSurface entry{};
+        entry.surfaceId = surface.surfaceId;
         entry.width = surface.width;
         entry.height = surface.height;
         entry.isP010 = surface.isP010;
@@ -329,8 +339,12 @@ struct DirectDxgiPresenter::Impl {
             entry.inputView == nullptr) {
             return nullptr;
         }
-        auto [inserted, _] = surfaceCache.emplace(surface.surfaceId, std::move(entry));
-        return &inserted->second;
+        const std::size_t slot =
+            (surfaceCount < kMaxCachedSurfaces)
+                ? surfaceCount++
+                : (static_cast<std::size_t>(surface.surfaceId) % kMaxCachedSurfaces);
+        surfaceCache[slot] = std::move(entry);
+        return &surfaceCache[slot];
     }
 #endif
 };
@@ -353,9 +367,10 @@ bool DirectDxgiPresenter::attach(void* parentHwnd) {
     tearingSupported_.store(tearing, std::memory_order_release);
 
     impl_->parentHwnd = hwnd;
-    impl_->childHwnd = ::CreateWindowExW(WS_EX_NOPARENTNOTIFY | WS_EX_TRANSPARENT, kChildClassName,
-                                         L"", WS_CHILD | WS_DISABLED, 0, 0, 1, 1, hwnd, nullptr,
-                                         ::GetModuleHandleW(nullptr), nullptr);
+    impl_->childHwnd = ::CreateWindowExW(
+        static_cast<DWORD>(WS_EX_NOPARENTNOTIFY) | static_cast<DWORD>(WS_EX_TRANSPARENT),
+        kChildClassName, L"", static_cast<DWORD>(WS_CHILD) | static_cast<DWORD>(WS_DISABLED), 0, 0,
+        1, 1, hwnd, nullptr, ::GetModuleHandleW(nullptr), nullptr);
     return impl_->childHwnd != nullptr;
 #else
     static_cast<void>(parentHwnd);
@@ -396,7 +411,8 @@ void DirectDxgiPresenter::setBounds(int x, int y, int width, int height) noexcep
     impl_->boundsW.store(w, std::memory_order_release);
     impl_->boundsH.store(h, std::memory_order_release);
     if (impl_->childHwnd != nullptr && w > 0 && h > 0) {
-        ::SetWindowPos(impl_->childHwnd, HWND_TOP, x, y, w, h, SWP_NOACTIVATE | SWP_NOZORDER);
+        ::SetWindowPos(impl_->childHwnd, HWND_TOP, x, y, w, h,
+                       static_cast<UINT>(SWP_NOACTIVATE) | static_cast<UINT>(SWP_NOZORDER));
     }
 #else
     static_cast<void>(x);

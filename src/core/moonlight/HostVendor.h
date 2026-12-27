@@ -66,6 +66,27 @@ struct VendorIdentity {
 
 namespace detail {
 
+inline char lowerAsciiChar(char c) noexcept {
+    return (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c;
+}
+
+inline bool containsAsciiIcase(std::string_view haystack, std::string_view needle) noexcept {
+    if (needle.empty()) { return true; }
+    if (haystack.size() < needle.size()) { return false; }
+    const std::size_t limit = haystack.size() - needle.size();
+    for (std::size_t i = 0U; i <= limit; ++i) {
+        bool match = true;
+        for (std::size_t j = 0U; j < needle.size(); ++j) {
+            if (lowerAsciiChar(haystack[i + j]) != lowerAsciiChar(needle[j])) {
+                match = false;
+                break;
+            }
+        }
+        if (match) { return true; }
+    }
+    return false;
+}
+
 inline std::string toLowerAscii(std::string_view in) {
     std::string out(in.size(), '\0');
     std::transform(in.begin(), in.end(), out.begin(),
@@ -190,7 +211,7 @@ inline VendorIdentity detectHostVendor(const ServerInfoMetadata& info,
         return out;
     }
     if (info.appVersion.rfind("7.1.431", 0) == 0U ||
-        detail::toLowerAscii(info.serverSoftware).find("sunshine") != std::string::npos) {
+        detail::containsAsciiIcase(info.serverSoftware, "sunshine")) {
         out.vendor = HostVendor::Sunshine;
         out.displayName = "Sunshine";
         out.hasWebUi = true;

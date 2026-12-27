@@ -78,7 +78,7 @@ struct VideoFeedbackAction {
 class MoonlightVideoStream {
   public:
     MoonlightVideoStream(screen::DecoderLink& decoderLink, screen::ViewerCounters& counters,
-                         std::size_t maxFrameBytes = 1024U * 1024U);
+                         std::size_t maxFrameBytes = std::size_t{1024U} * std::size_t{1024U});
 
     MoonlightVideoStream(const MoonlightVideoStream&) = delete;
     MoonlightVideoStream& operator=(const MoonlightVideoStream&) = delete;

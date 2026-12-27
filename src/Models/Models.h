@@ -158,7 +158,9 @@ struct SessionResponse {
     QList<ControllerApplyDto> controllers;
     HostFeatureGrant mouseControl;
     HostFeatureGrant keyboardControl;
+    bool keyboardGrantPresent = false;
     HostFeatureGrant clipboard;
+    bool clipboardGrantPresent = false;
     HostFeatureGrant screen;
     bool screenGrantPresent = false;
     std::optional<QString> error;
@@ -223,7 +225,9 @@ struct SessionViewDto {
     QList<SessionViewControllerDto> controllers;
     HostFeatureGrant mouseControl;
     HostFeatureGrant keyboardControl;
+    bool keyboardGrantPresent = false;
     HostFeatureGrant clipboard;
+    bool clipboardGrantPresent = false;
     HostFeatureGrant screen;
     bool screenGrantPresent = false;
     std::optional<QString> error;

@@ -80,17 +80,20 @@ class MediaSeal {
               std::size_t& innerLen) const noexcept;
 
   private:
-    // Opaque 16-byte aligned inline storage for libsodium's
-    // crypto_aead_aes256gcm_state (512 bytes, 16-byte aligned). Zero heap
-    // allocation in arm() and zero MSVC C4324 warning on x64/ARM64.
+    // Opaque inline storage for libsodium's crypto_aead_aes256gcm_state (512
+    // bytes, 16-byte aligned). Alignment is computed once in arm() via
+    // std::align so there is zero heap allocation AND no alignas() padding
+    // warning (MSVC C4324).
     static constexpr std::size_t kAesStateCapacity = 528U;
+    static constexpr std::size_t kAesStateAlign = 64U;
 
     bool armed_ = false;
     bool hasAesState_ = false;
     MediaCipher cipher_ = MediaCipher::ChaCha20Poly1305;
     std::uint32_t streamId_ = 0U;
     MediaKey key_;
-    alignas(16) std::array<std::uint8_t, kAesStateCapacity> aesState_{};
+    std::size_t aesStateOffset_ = 0U;
+    std::array<std::uint8_t, kAesStateCapacity + kAesStateAlign> aesStateStorage_{};
 };
 
 } // namespace dish::screen

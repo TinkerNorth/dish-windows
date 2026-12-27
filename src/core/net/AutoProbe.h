@@ -99,10 +99,7 @@ inline bool isLikelyLanHostname(std::string_view host) noexcept {
     // Bare hostname without dots or `.local` mDNS name is LAN.
     if (host.find('.') == std::string_view::npos) { return true; }
     constexpr std::string_view kLocal = ".local";
-    if (host.size() > kLocal.size() && host.substr(host.size() - kLocal.size()) == kLocal) {
-        return true;
-    }
-    return false;
+    return host.size() > kLocal.size() && host.substr(host.size() - kLocal.size()) == kLocal;
 }
 
 inline ParsedHostAddress parseAddressTarget(std::string_view raw) {

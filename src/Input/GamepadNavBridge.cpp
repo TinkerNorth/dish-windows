@@ -103,7 +103,8 @@ void GamepadNavBridge::processButtons(std::uint16_t xusbButtons, std::int16_t ls
         return;
     }
 
-    const std::uint16_t pressed = static_cast<std::uint16_t>(xusbButtons & ~prevButtons_);
+    const auto pressed = static_cast<std::uint16_t>(static_cast<unsigned int>(xusbButtons) &
+                                                    ~static_cast<unsigned int>(prevButtons_));
     prevButtons_ = xusbButtons;
 
     if ((pressed & kXusbLb) != 0U) { emit previousTabRequested(); }

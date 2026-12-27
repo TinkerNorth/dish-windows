@@ -124,7 +124,7 @@ std::uint16_t win32VkToUsbHid(std::uint32_t vk, bool extended) noexcept {
 
 DesktopInputCapture::DesktopInputCapture(QObject* parent) : QObject(parent) {
     escHoldTimer_.setSingleShot(true);
-    escHoldTimer_.setInterval(static_cast<int>(screen::kEscUnlockHoldUs / 1000ULL));
+    escHoldTimer_.setInterval(static_cast<int>(::dish::screen::kEscUnlockHoldUs / 1000ULL));
     QObject::connect(&escHoldTimer_, &QTimer::timeout, this, [this] {
         if (!escHeld_) { return; }
         escHeld_ = false;
@@ -166,10 +166,10 @@ void DesktopInputCapture::detachWindow() {
     }
 }
 
-void DesktopInputCapture::setMode(screen::SessionInputMode mode) {
+void DesktopInputCapture::setMode(::dish::screen::SessionInputMode mode) {
     const bool wasLocked = state_.pointerLocked;
     state_.mode = mode;
-    if (mode == screen::SessionInputMode::Desktop) {
+    if (mode == ::dish::screen::SessionInputMode::Desktop) {
         state_.pointerLocked = false;
         if (wasLocked) {
             registerRawMouse(false);
@@ -272,7 +272,7 @@ bool DesktopInputCapture::nativeEventFilter(const QByteArray& eventType, void* m
     auto* targetHwnd = reinterpret_cast<HWND>(window_->winId());
     if (msg->hwnd != targetHwnd) { return false; }
 
-    if (msg->message == WM_KILLFOCUS || msg->message == WM_ACTIVATEAPP && msg->wParam == FALSE) {
+    if (msg->message == WM_KILLFOCUS || (msg->message == WM_ACTIVATEAPP && msg->wParam == FALSE)) {
         escHoldTimer_.stop();
         escHeld_ = false;
         setPointerLocked(false);
@@ -291,44 +291,51 @@ bool DesktopInputCapture::nativeEventFilter(const QByteArray& eventType, void* m
                 const auto* raw = reinterpret_cast<const RAWINPUT*>(buf.data());
                 if (raw->header.dwType == RIM_TYPEMOUSE) {
                     const RAWMOUSE& m = raw->data.mouse;
+                    const auto btnFlags = static_cast<std::uint32_t>(m.usButtonFlags);
                     std::uint8_t nextBtns = rawButtons_;
-                    if ((m.usButtonFlags & RI_MOUSE_LEFT_BUTTON_DOWN) != 0U) {
+                    if ((btnFlags & static_cast<std::uint32_t>(RI_MOUSE_LEFT_BUTTON_DOWN)) != 0U) {
                         nextBtns |= proto7::kPtrBtnLeft;
                     }
-                    if ((m.usButtonFlags & RI_MOUSE_LEFT_BUTTON_UP) != 0U) {
-                        nextBtns &= static_cast<std::uint8_t>(~proto7::kPtrBtnLeft);
+                    if ((btnFlags & static_cast<std::uint32_t>(RI_MOUSE_LEFT_BUTTON_UP)) != 0U) {
+                        nextBtns &= static_cast<std::uint8_t>(
+                            ~static_cast<unsigned int>(proto7::kPtrBtnLeft));
                     }
-                    if ((m.usButtonFlags & RI_MOUSE_RIGHT_BUTTON_DOWN) != 0U) {
+                    if ((btnFlags & static_cast<std::uint32_t>(RI_MOUSE_RIGHT_BUTTON_DOWN)) != 0U) {
                         nextBtns |= proto7::kPtrBtnRight;
                     }
-                    if ((m.usButtonFlags & RI_MOUSE_RIGHT_BUTTON_UP) != 0U) {
-                        nextBtns &= static_cast<std::uint8_t>(~proto7::kPtrBtnRight);
+                    if ((btnFlags & static_cast<std::uint32_t>(RI_MOUSE_RIGHT_BUTTON_UP)) != 0U) {
+                        nextBtns &= static_cast<std::uint8_t>(
+                            ~static_cast<unsigned int>(proto7::kPtrBtnRight));
                     }
-                    if ((m.usButtonFlags & RI_MOUSE_MIDDLE_BUTTON_DOWN) != 0U) {
+                    if ((btnFlags & static_cast<std::uint32_t>(RI_MOUSE_MIDDLE_BUTTON_DOWN)) !=
+                        0U) {
                         nextBtns |= proto7::kPtrBtnMiddle;
                     }
-                    if ((m.usButtonFlags & RI_MOUSE_MIDDLE_BUTTON_UP) != 0U) {
-                        nextBtns &= static_cast<std::uint8_t>(~proto7::kPtrBtnMiddle);
+                    if ((btnFlags & static_cast<std::uint32_t>(RI_MOUSE_MIDDLE_BUTTON_UP)) != 0U) {
+                        nextBtns &= static_cast<std::uint8_t>(
+                            ~static_cast<unsigned int>(proto7::kPtrBtnMiddle));
                     }
-                    if ((m.usButtonFlags & RI_MOUSE_BUTTON_4_DOWN) != 0U) {
+                    if ((btnFlags & static_cast<std::uint32_t>(RI_MOUSE_BUTTON_4_DOWN)) != 0U) {
                         nextBtns |= proto7::kPtrBtnX1;
                     }
-                    if ((m.usButtonFlags & RI_MOUSE_BUTTON_4_UP) != 0U) {
-                        nextBtns &= static_cast<std::uint8_t>(~proto7::kPtrBtnX1);
+                    if ((btnFlags & static_cast<std::uint32_t>(RI_MOUSE_BUTTON_4_UP)) != 0U) {
+                        nextBtns &= static_cast<std::uint8_t>(
+                            ~static_cast<unsigned int>(proto7::kPtrBtnX1));
                     }
-                    if ((m.usButtonFlags & RI_MOUSE_BUTTON_5_DOWN) != 0U) {
+                    if ((btnFlags & static_cast<std::uint32_t>(RI_MOUSE_BUTTON_5_DOWN)) != 0U) {
                         nextBtns |= proto7::kPtrBtnX2;
                     }
-                    if ((m.usButtonFlags & RI_MOUSE_BUTTON_5_UP) != 0U) {
-                        nextBtns &= static_cast<std::uint8_t>(~proto7::kPtrBtnX2);
+                    if ((btnFlags & static_cast<std::uint32_t>(RI_MOUSE_BUTTON_5_UP)) != 0U) {
+                        nextBtns &= static_cast<std::uint8_t>(
+                            ~static_cast<unsigned int>(proto7::kPtrBtnX2));
                     }
 
                     std::int16_t wheelV = 0;
                     std::int16_t wheelH = 0;
-                    if ((m.usButtonFlags & RI_MOUSE_WHEEL) != 0U) {
+                    if ((btnFlags & static_cast<std::uint32_t>(RI_MOUSE_WHEEL)) != 0U) {
                         wheelV = static_cast<std::int16_t>(m.usButtonData);
                     }
-                    if ((m.usButtonFlags & RI_MOUSE_HWHEEL) != 0U) {
+                    if ((btnFlags & static_cast<std::uint32_t>(RI_MOUSE_HWHEEL)) != 0U) {
                         wheelH = static_cast<std::int16_t>(m.usButtonData);
                     }
 
@@ -338,8 +345,10 @@ bool DesktopInputCapture::nativeEventFilter(const QByteArray& eventType, void* m
                     rel.dx = static_cast<std::int16_t>(std::clamp<LONG>(m.lLastX, -32767L, 32767L));
                     rel.dy = static_cast<std::int16_t>(std::clamp<LONG>(m.lLastY, -32767L, 32767L));
                     rel.buttons = rawButtons_;
-                    rel.flags = proto7::kPtrRelFlagRawGameDelta |
-                                (btnChanged ? proto7::kPtrRelFlagHasButtons : 0U);
+                    rel.flags = static_cast<std::uint8_t>(
+                        static_cast<unsigned int>(proto7::kPtrRelFlagRawGameDelta) |
+                        (btnChanged ? static_cast<unsigned int>(proto7::kPtrRelFlagHasButtons)
+                                    : 0U));
                     rel.wheelV = wheelV;
                     rel.wheelH = wheelH;
                     rel.eventTimeUs = steadyNowUs();
@@ -353,13 +362,17 @@ bool DesktopInputCapture::nativeEventFilter(const QByteArray& eventType, void* m
     if (msg->message == WM_KEYDOWN || msg->message == WM_SYSKEYDOWN || msg->message == WM_KEYUP ||
         msg->message == WM_SYSKEYUP) {
         const bool down = (msg->message == WM_KEYDOWN || msg->message == WM_SYSKEYDOWN);
-        const bool repeat = down && ((msg->lParam & (1LL << 30)) != 0LL);
-        const bool extended = ((msg->lParam & (1LL << 24)) != 0LL);
+        const auto lp = static_cast<std::uintptr_t>(msg->lParam);
+        const bool repeat = down && ((lp & (std::uintptr_t{1U} << 30U)) != 0U);
+        const bool extended = ((lp & (std::uintptr_t{1U} << 24U)) != 0U);
         const auto vk = static_cast<std::uint32_t>(msg->wParam);
 
-        const bool ctrl = (::GetKeyState(VK_CONTROL) & 0x8000) != 0;
-        const bool shift = (::GetKeyState(VK_SHIFT) & 0x8000) != 0;
-        const bool alt = (::GetKeyState(VK_MENU) & 0x8000) != 0;
+        const auto keyDown = [](int vkCode) noexcept {
+            return (static_cast<std::uint16_t>(::GetKeyState(vkCode)) & 0x8000U) != 0U;
+        };
+        const bool ctrl = keyDown(VK_CONTROL);
+        const bool shift = keyDown(VK_SHIFT);
+        const bool alt = keyDown(VK_MENU);
 
         // Global Play window hotkeys:
         //   Ctrl+Shift+O       -> Command Overlay
@@ -387,24 +400,25 @@ bool DesktopInputCapture::nativeEventFilter(const QByteArray& eventType, void* m
 
         // Update HID modifier bitmask.
         std::uint8_t nextMods = 0U;
-        if ((::GetKeyState(VK_LCONTROL) & 0x8000) != 0) { nextMods |= 0x01U; }
-        if ((::GetKeyState(VK_LSHIFT) & 0x8000) != 0) { nextMods |= 0x02U; }
-        if ((::GetKeyState(VK_LMENU) & 0x8000) != 0) { nextMods |= 0x04U; }
-        if ((::GetKeyState(VK_LWIN) & 0x8000) != 0) { nextMods |= 0x08U; }
-        if ((::GetKeyState(VK_RCONTROL) & 0x8000) != 0) { nextMods |= 0x10U; }
-        if ((::GetKeyState(VK_RSHIFT) & 0x8000) != 0) { nextMods |= 0x20U; }
-        if ((::GetKeyState(VK_RMENU) & 0x8000) != 0) { nextMods |= 0x40U; }
-        if ((::GetKeyState(VK_RWIN) & 0x8000) != 0) { nextMods |= 0x80U; }
+        if (keyDown(VK_LCONTROL)) { nextMods |= 0x01U; }
+        if (keyDown(VK_LSHIFT)) { nextMods |= 0x02U; }
+        if (keyDown(VK_LMENU)) { nextMods |= 0x04U; }
+        if (keyDown(VK_LWIN)) { nextMods |= 0x08U; }
+        if (keyDown(VK_RCONTROL)) { nextMods |= 0x10U; }
+        if (keyDown(VK_RSHIFT)) { nextMods |= 0x20U; }
+        if (keyDown(VK_RMENU)) { nextMods |= 0x40U; }
+        if (keyDown(VK_RWIN)) { nextMods |= 0x80U; }
         modifiers_ = nextMods;
 
         if (keyboardCb_ &&
-            (state_.mode == screen::SessionInputMode::Desktop || state_.pointerLocked)) {
+            (state_.mode == ::dish::screen::SessionInputMode::Desktop || state_.pointerLocked)) {
             const std::uint16_t hid = win32VkToUsbHid(vk, extended);
             if (hid != 0U) {
                 proto7::KeyboardEvent ev{};
                 ev.hidUsage = hid;
-                ev.flags =
-                    (down ? proto7::kKeyFlagDown : 0U) | (repeat ? proto7::kKeyFlagAutoRepeat : 0U);
+                ev.flags = static_cast<std::uint8_t>(
+                    (down ? static_cast<unsigned int>(proto7::kKeyFlagDown) : 0U) |
+                    (repeat ? static_cast<unsigned int>(proto7::kKeyFlagAutoRepeat) : 0U));
                 ev.modifiers = modifiers_;
                 ev.seq = ++keySeq_;
                 ev.eventTimeUs = steadyNowUs();

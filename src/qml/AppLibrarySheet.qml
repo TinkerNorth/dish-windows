@@ -80,7 +80,7 @@ Popup {
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
-            cellWidth: Math.max(Tokens.s24 * 3, Math.floor(width / Math.max(2, Math.floor(width / (Tokens.s24 * 4)))))
+            cellWidth: Math.max(Tokens.s24 * 3, Math.floor(appGrid.width / Math.max(2, Math.floor(appGrid.width / (Tokens.s24 * 4)))))
             cellHeight: Tokens.s24 * 3
             model: sheet.appsModel
 
@@ -111,7 +111,7 @@ Popup {
                         Rectangle {
                             anchors.fill: parent
                             radius: Tokens.radiusTile
-                            color: tileBtn.hovered ? Theme.primaryFill : Theme.surfaceVariant
+                            color: tileBtn.hovered ? Theme.primaryFill : Theme.surfaceDim
                             border.width: tileBtn.visualFocus || Boolean(tileCell.modelData.running) ? 2 : 1
                             border.color: tileBtn.visualFocus || Boolean(tileCell.modelData.running)
                                           ? Theme.primary : Theme.outline

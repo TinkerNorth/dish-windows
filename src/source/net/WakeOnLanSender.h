@@ -18,8 +18,7 @@ class WakeOnLanSender {
     // Sends the 102-byte WoL magic packet for `macText` (e.g. "AA:BB:CC:DD:EE:FF")
     // targeting both 255.255.255.255 and the directed broadcast of `lastKnownIpv4`.
     // Returns true if at least one datagram was handed to the OS network stack.
-    static bool sendMagicPacket(std::string_view macText,
-                                std::string_view lastKnownIpv4 = {}) noexcept;
+    static bool sendMagicPacket(std::string_view macText, std::string_view lastKnownIpv4 = {});
 };
 
 } // namespace dish::source::net

@@ -213,20 +213,20 @@ NegotiatedVideoCodec selectBestCodecMode(std::uint32_t serverCodecMask, bool cli
     return makeH264();
 }
 
-std::string buildAnnounceSdp(const AnnounceConfig& cfg) {
-    const int width = std::max(cfg.width, 320);
-    const int height = std::max(cfg.height, 240);
-    const int fps = std::clamp(cfg.fps, 15, 240);
+std::string buildAnnounceSdp(const AnnounceConfig& config) {
+    const int width = std::max(config.width, 320);
+    const int height = std::max(config.height, 240);
+    const int fps = std::clamp(config.fps, 15, 240);
     const int baseRefreshX100 =
-        cfg.clientRefreshRateX100 > 0 ? cfg.clientRefreshRateX100 : (fps * 100);
-    const int refreshX100 = cfg.doubleRefresh ? (baseRefreshX100 * 2) : baseRefreshX100;
-    const int bitrate = std::clamp(cfg.bitrateKbps, 500, 250000);
-    const int packetSize = std::clamp(cfg.packetSize, 512, 1392);
-    const int channels = (cfg.audioChannels == 8) ? 8 : (cfg.audioChannels == 6 ? 6 : 2);
+        config.clientRefreshRateX100 > 0 ? config.clientRefreshRateX100 : (fps * 100);
+    const int refreshX100 = config.doubleRefresh ? (baseRefreshX100 * 2) : baseRefreshX100;
+    const int bitrate = std::clamp(config.bitrateKbps, 500, 250000);
+    const int packetSize = std::clamp(config.packetSize, 512, 1392);
+    const int channels = (config.audioChannels == 8) ? 8 : (config.audioChannels == 6 ? 6 : 2);
     const std::uint32_t chMask = surroundChannelMaskFor(channels);
     const int surroundEnable = channels > 2 ? 1 : 0;
     // encoderCscMode: 0 = Rec.601 limited, 1 = Rec.709 limited, 3 = Rec.2020 limited.
-    const int cscMode = cfg.hdr10 ? 3 : 1;
+    const int cscMode = config.hdr10 ? 3 : 1;
 
     const std::string attributes[] = {
         "v=0",
@@ -240,14 +240,14 @@ std::string buildAnnounceSdp(const AnnounceConfig& cfg) {
         "a=x-nv-video[0].timeoutLengthMs:7000",
         "a=x-nv-video[0].framesWithInvalidRefThreshold:0",
         "a=x-nv-video[0].refPicInvalidation:" +
-            std::string(cfg.enableRefPicInvalidation ? "1" : "0"),
+            std::string(config.enableRefPicInvalidation ? "1" : "0"),
         "a=x-nv-video[0].encoderCscMode:" + std::to_string(cscMode),
-        "a=x-nv-video[0].dynamicRangeMode:" + std::string(cfg.hdr10 ? "1" : "0"),
-        "a=x-nv-video[0].chromaSamplingType:" + std::string(cfg.chroma444 ? "1" : "0"),
+        "a=x-nv-video[0].dynamicRangeMode:" + std::string(config.hdr10 ? "1" : "0"),
+        "a=x-nv-video[0].chromaSamplingType:" + std::string(config.chroma444 ? "1" : "0"),
         "a=x-nv-video[0].maxNumReferenceFrames:1",
         "a=x-nv-video[0].videoEncoderSlicesPerFrame:1",
         "a=x-nv-video[0].clientRefreshRateX100:" + std::to_string(refreshX100),
-        "a=x-nv-vqos[0].bitStreamFormat:" + std::to_string(cfg.bitStreamFormat),
+        "a=x-nv-vqos[0].bitStreamFormat:" + std::to_string(config.bitStreamFormat),
         "a=x-nv-vqos[0].bw.minimumBitrateKbps:" + std::to_string(bitrate),
         "a=x-nv-vqos[0].bw.maximumBitrateKbps:" + std::to_string(bitrate),
         "a=x-ml-video.configuredBitrateKbps:" + std::to_string(bitrate),
@@ -266,7 +266,7 @@ std::string buildAnnounceSdp(const AnnounceConfig& cfg) {
         "a=x-nv-general.useReliableUdp:13",
         "a=x-nv-general.featureFlags:167",
         "a=x-ml-general.featureFlags:7",
-        "a=x-ss-general.encryptionEnabled:" + std::to_string(cfg.encryptionFlags),
+        "a=x-ss-general.encryptionEnabled:" + std::to_string(config.encryptionFlags),
         "t=0 0",
     };
 

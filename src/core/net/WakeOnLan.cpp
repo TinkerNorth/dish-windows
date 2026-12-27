@@ -35,8 +35,8 @@ std::optional<MacBytes> parseMacAddress(std::string_view text) noexcept {
     bool allZero = true;
     bool allOnes = true;
     for (std::size_t i = 0U; i < kMacAddressBytes; ++i) {
-        const auto hi = static_cast<std::uint8_t>(hexValue(hex[i * 2U]));
-        const auto lo = static_cast<std::uint8_t>(hexValue(hex[(i * 2U) + 1U]));
+        const auto hi = static_cast<unsigned int>(hexValue(hex[i * 2U]));
+        const auto lo = static_cast<unsigned int>(hexValue(hex[(i * 2U) + 1U]));
         mac[i] = static_cast<std::uint8_t>((hi << 4U) | lo);
         if (mac[i] != 0x00U) { allZero = false; }
         if (mac[i] != 0xFFU) { allOnes = false; }
@@ -51,8 +51,8 @@ std::string formatMacAddress(const MacBytes& mac) {
     out.reserve(17U);
     for (std::size_t i = 0U; i < kMacAddressBytes; ++i) {
         if (i > 0U) { out.push_back(':'); }
-        out.push_back(kHex[(mac[i] >> 4U) & 0x0FU]);
-        out.push_back(kHex[mac[i] & 0x0FU]);
+        out.push_back(kHex[(static_cast<unsigned int>(mac[i]) >> 4U) & 0x0FU]);
+        out.push_back(kHex[static_cast<unsigned int>(mac[i]) & 0x0FU]);
     }
     return out;
 }

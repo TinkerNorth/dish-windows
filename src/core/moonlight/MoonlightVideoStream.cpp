@@ -18,8 +18,8 @@ constexpr std::size_t kEncVideoHeaderBytes = 20U; // packetIndex(4 LE) + tag(16)
 // Cauchy element 1 / (x_i ^ y_j) matching standard GF(2^8) systematic RS layout.
 std::uint8_t cauchyCoeff(std::uint8_t parityRow, std::uint8_t dataCol,
                          std::uint16_t dataShards) noexcept {
-    const auto x = static_cast<std::uint8_t>(dataShards + parityRow);
-    return screen::gfInv(static_cast<std::uint8_t>(x ^ dataCol));
+    const auto x = static_cast<unsigned int>(dataShards) + static_cast<unsigned int>(parityRow);
+    return screen::gfInv(static_cast<std::uint8_t>(x ^ static_cast<unsigned int>(dataCol)));
 }
 
 bool invertSquareGf256(std::uint8_t* mat, std::size_t n) noexcept {
@@ -27,8 +27,6 @@ bool invertSquareGf256(std::uint8_t* mat, std::size_t n) noexcept {
     // (typically 1..16 lost shards per block), zero heap allocations.
     if (n == 0U || n > kVideoMaxShardsPerBlock) { return false; }
     std::array<std::uint8_t, kVideoMaxShardsPerBlock> tmpRow{};
-    std::vector<std::uint8_t>* unused = nullptr;
-    static_cast<void>(unused);
     // Stored as n x (2n) row-major in `mat`.
     const std::size_t stride = n * 2U;
     for (std::size_t col = 0U; col < n; ++col) {
@@ -60,7 +58,7 @@ bool parseVideoDatagram(const std::uint8_t* datagram, std::size_t len,
                         ParsedVideoPacket& out) noexcept {
     if (datagram == nullptr || len < kNvVideoMinDatagramBytes) { return false; }
     // Verify RTP version 2.
-    if (((datagram[0] >> 6U) & 0x03U) != 2U) { return false; }
+    if (((static_cast<unsigned int>(datagram[0]) >> 6U) & 0x03U) != 2U) { return false; }
 
     out.rtpSeq = bits::loadBe16(datagram + 2U);
     out.rtpTimestamp = bits::loadBe32(datagram + 4U);
@@ -70,7 +68,7 @@ bool parseVideoDatagram(const std::uint8_t* datagram, std::size_t len,
     out.frameIndex = bits::loadLe32(nv + 4U);
     out.flags = nv[8U];
     out.multiFecFlags = nv[10U];
-    const std::uint8_t multiBlocks = nv[11U];
+    const auto multiBlocks = static_cast<unsigned int>(nv[11U]);
     out.blockIndex = static_cast<std::uint8_t>((multiBlocks >> 4U) & 0x03U);
     out.blockCount = static_cast<std::uint8_t>(((multiBlocks >> 6U) & 0x03U) + 1U);
 
@@ -100,12 +98,13 @@ std::size_t encodeVideoDatagram(const ParsedVideoPacket& pkt, std::uint8_t* out,
     bits::storeLe32(nv + 4U, pkt.frameIndex);
     nv[8U] = pkt.flags;
     nv[10U] = pkt.multiFecFlags;
-    nv[11U] = static_cast<std::uint8_t>(
-        ((pkt.blockIndex & 0x03U) << 4U) |
-        (((pkt.blockCount > 0U ? pkt.blockCount - 1U : 0U) & 0x03U) << 6U));
+    const unsigned int blkIdx = static_cast<unsigned int>(pkt.blockIndex) & 0x03U;
+    const unsigned int blkCnt =
+        (pkt.blockCount > 0U ? static_cast<unsigned int>(pkt.blockCount - 1U) : 0U) & 0x03U;
+    nv[11U] = static_cast<std::uint8_t>((blkIdx << 4U) | (blkCnt << 6U));
     const std::uint32_t fecInfo = (static_cast<std::uint32_t>(pkt.fecPercentage) << 4U) |
-                                  (static_cast<std::uint32_t>(pkt.shardIndex & 0x3FFU) << 12U) |
-                                  (static_cast<std::uint32_t>(pkt.dataShards & 0x3FFU) << 22U);
+                                  ((static_cast<std::uint32_t>(pkt.shardIndex) & 0x3FFU) << 12U) |
+                                  ((static_cast<std::uint32_t>(pkt.dataShards) & 0x3FFU) << 22U);
     bits::storeLe32(nv + 12U, fecInfo);
     if (pkt.payloadLen > 0U && pkt.payload != nullptr) {
         std::memcpy(out + kNvVideoMinDatagramBytes, pkt.payload, pkt.payloadLen);
@@ -117,9 +116,9 @@ MoonlightVideoStream::MoonlightVideoStream(screen::DecoderLink& decoderLink,
                                            screen::ViewerCounters& counters,
                                            std::size_t maxFrameBytes)
     : decoderLink_(decoderLink), counters_(counters),
-      maxFrameBytes_(std::max<std::size_t>(maxFrameBytes, 64U * 1024U)),
+      maxFrameBytes_(std::max<std::size_t>(maxFrameBytes, std::size_t{64U} * std::size_t{1024U})),
       blockBuffer_(kVideoMaxFecBlocks * kVideoMaxShardsPerBlock * kVideoMaxShardBytes, 0U),
-      inverseMatrix_(64U * 128U, 0U) {
+      inverseMatrix_(std::size_t{64U} * std::size_t{128U}, 0U) {
     for (auto& slab : frameSlabs_) { slab.resize(maxFrameBytes_, 0U); }
 }
 

@@ -112,8 +112,8 @@ class AudioRenderFeeder {
             driftRatio_ = 1.0;
             return;
         }
-        const double waiting = static_cast<double>(buffer.waitingFrames());
-        const double target = static_cast<double>(buffer.wantedFrames());
+        const auto waiting = static_cast<double>(buffer.waitingFrames());
+        const auto target = static_cast<double>(buffer.wantedFrames());
         const double err = waiting - target;
         if (std::fabs(err) <= kDeadbandFrames && std::fabs(driftIntegral_) < 1.0) {
             driftRatio_ = 1.0;

@@ -69,8 +69,9 @@ std::optional<reducer::BatterySample> padBatteryFromPowerLevel(SDL_JoystickPower
 }
 
 reducer::BatterySample decodeHostBattery(std::uint16_t packed) noexcept {
-    return reducer::BatterySample{static_cast<std::uint8_t>(packed & 0xFFU),
-                                  static_cast<std::uint8_t>((packed >> 8U) & 0xFFU)};
+    const auto raw = static_cast<unsigned int>(packed);
+    return reducer::BatterySample{static_cast<std::uint8_t>(raw & 0xFFU),
+                                  static_cast<std::uint8_t>((raw >> 8U) & 0xFFU)};
 }
 
 std::uint16_t packHostBattery(const util::BatteryReading& reading) noexcept {

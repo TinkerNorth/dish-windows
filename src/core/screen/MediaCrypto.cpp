@@ -8,6 +8,7 @@
 #include <sodium.h>
 
 #include <cstring>
+#include <memory>
 
 namespace dish::screen {
 
@@ -15,8 +16,8 @@ namespace {
 
 static_assert(sizeof(crypto_aead_aes256gcm_state) <= 528U,
               "MediaSeal::kAesStateCapacity must hold crypto_aead_aes256gcm_state");
-static_assert(alignof(crypto_aead_aes256gcm_state) <= 16U,
-              "MediaSeal::aesState_ alignment must satisfy crypto_aead_aes256gcm_state");
+static_assert(alignof(crypto_aead_aes256gcm_state) <= 64U,
+              "MediaSeal::kAesStateAlign must satisfy crypto_aead_aes256gcm_state");
 
 void hmacSha256(const std::uint8_t* key, std::size_t keyLen, const std::uint8_t* msg,
                 std::size_t msgLen, std::uint8_t out[crypto_auth_hmacsha256_BYTES]) noexcept {
@@ -95,9 +96,17 @@ bool MediaSeal::arm(MediaCipher cipher, const MediaKey& key, std::uint32_t strea
     if (!initMediaCrypto()) { return false; }
     if (cipher == MediaCipher::Aes256Gcm) {
         if (!hasHardwareAes()) { return false; }
-        auto* state = reinterpret_cast<crypto_aead_aes256gcm_state*>(aesState_.data());
+        void* ptr = aesStateStorage_.data();
+        std::size_t space = aesStateStorage_.size();
+        void* aligned = std::align(alignof(crypto_aead_aes256gcm_state),
+                                   sizeof(crypto_aead_aes256gcm_state), ptr, space);
+        if (aligned == nullptr) { return false; }
+        aesStateOffset_ = static_cast<std::size_t>(static_cast<const std::uint8_t*>(aligned) -
+                                                   aesStateStorage_.data());
+        auto* state = static_cast<crypto_aead_aes256gcm_state*>(aligned);
         if (crypto_aead_aes256gcm_beforenm(state, key.data()) != 0) {
-            sodium_memzero(aesState_.data(), aesState_.size());
+            aesStateOffset_ = 0U;
+            sodium_memzero(aesStateStorage_.data(), aesStateStorage_.size());
             return false;
         }
         hasAesState_ = true;
@@ -113,8 +122,9 @@ void MediaSeal::disarm() noexcept {
     armed_ = false;
     hasAesState_ = false;
     streamId_ = 0U;
+    aesStateOffset_ = 0U;
     key_.wipe();
-    sodium_memzero(aesState_.data(), aesState_.size());
+    sodium_memzero(aesStateStorage_.data(), aesStateStorage_.size());
 }
 
 std::size_t MediaSeal::seal(std::uint64_t packetNumber, const std::uint8_t* inner,
@@ -131,7 +141,8 @@ std::size_t MediaSeal::seal(std::uint64_t packetNumber, const std::uint8_t* inne
     int rc = -1;
     if (cipher_ == MediaCipher::Aes256Gcm) {
         if (!hasAesState_) { return 0U; }
-        const auto* state = reinterpret_cast<const crypto_aead_aes256gcm_state*>(aesState_.data());
+        const auto* state = reinterpret_cast<const crypto_aead_aes256gcm_state*>(
+            aesStateStorage_.data() + aesStateOffset_);
         rc = crypto_aead_aes256gcm_encrypt_afternm(out + kMediaClearHeaderBytes, &ctLen, inner,
                                                    innerLen, out, kMediaClearHeaderBytes, nullptr,
                                                    nonce, state);
@@ -165,7 +176,8 @@ bool MediaSeal::open(std::uint8_t* datagram, std::size_t len, const std::uint8_t
     int rc = -1;
     if (cipher_ == MediaCipher::Aes256Gcm) {
         if (!hasAesState_) { return false; }
-        const auto* state = reinterpret_cast<const crypto_aead_aes256gcm_state*>(aesState_.data());
+        const auto* state = reinterpret_cast<const crypto_aead_aes256gcm_state*>(
+            aesStateStorage_.data() + aesStateOffset_);
         rc = crypto_aead_aes256gcm_decrypt_afternm(
             datagram + kMediaClearHeaderBytes, &ptLen, nullptr, datagram + kMediaClearHeaderBytes,
             len - kMediaClearHeaderBytes, datagram, kMediaClearHeaderBytes, nonce, state);

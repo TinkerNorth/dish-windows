@@ -92,8 +92,10 @@ Rectangle {
 
         onPositionChanged: function (mouse) {
             surface.cursorActivity();
-            if (surface.desktopModeActive && !surface.overlayActive && width > 0 && height > 0) {
-                surface.desktopPointerAbs(mouse.x / width, mouse.y / height,
+            if (surface.desktopModeActive && !surface.overlayActive
+                && surfaceMouse.width > 0 && surfaceMouse.height > 0) {
+                surface.desktopPointerAbs(mouse.x / surfaceMouse.width,
+                                          mouse.y / surfaceMouse.height,
                                           surface.buttonMask(mouse.buttons), 0, 0,
                                           true, false, false);
             }
@@ -101,22 +103,28 @@ Rectangle {
         onPressed: function (mouse) {
             surface.pointerPressed();
             surface.cursorActivity();
-            if (surface.desktopModeActive && !surface.overlayActive && width > 0 && height > 0) {
-                surface.desktopPointerAbs(mouse.x / width, mouse.y / height,
+            if (surface.desktopModeActive && !surface.overlayActive
+                && surfaceMouse.width > 0 && surfaceMouse.height > 0) {
+                surface.desktopPointerAbs(mouse.x / surfaceMouse.width,
+                                          mouse.y / surfaceMouse.height,
                                           surface.buttonMask(mouse.buttons), 0, 0,
                                           true, true, false);
             }
         }
         onReleased: function (mouse) {
-            if (surface.desktopModeActive && !surface.overlayActive && width > 0 && height > 0) {
-                surface.desktopPointerAbs(mouse.x / width, mouse.y / height,
+            if (surface.desktopModeActive && !surface.overlayActive
+                && surfaceMouse.width > 0 && surfaceMouse.height > 0) {
+                surface.desktopPointerAbs(mouse.x / surfaceMouse.width,
+                                          mouse.y / surfaceMouse.height,
                                           surface.buttonMask(mouse.buttons), 0, 0,
                                           false, true, false);
             }
         }
         onWheel: function (wheel) {
-            if (surface.desktopModeActive && !surface.overlayActive && width > 0 && height > 0) {
-                surface.desktopPointerAbs(wheel.x / width, wheel.y / height,
+            if (surface.desktopModeActive && !surface.overlayActive
+                && surfaceMouse.width > 0 && surfaceMouse.height > 0) {
+                surface.desktopPointerAbs(wheel.x / surfaceMouse.width,
+                                          wheel.y / surfaceMouse.height,
                                           surface.buttonMask(wheel.buttons),
                                           Math.round(wheel.angleDelta.y),
                                           Math.round(wheel.angleDelta.x),

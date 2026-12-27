@@ -19,8 +19,7 @@
 
 namespace dish::source::net {
 
-bool WakeOnLanSender::sendMagicPacket(std::string_view macText,
-                                      std::string_view lastKnownIpv4) noexcept {
+bool WakeOnLanSender::sendMagicPacket(std::string_view macText, std::string_view lastKnownIpv4) {
     const auto mac = dish::net::parseMacAddress(macText);
     if (!mac.has_value()) { return false; }
     const auto pkt = dish::net::buildWolMagicPacket(*mac);

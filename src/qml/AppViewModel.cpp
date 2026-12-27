@@ -102,6 +102,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <map>
 #include <optional>
 #include <set>
@@ -2408,11 +2409,12 @@ void AppViewModel::setClipboardSyncMode(const QString& mode) {
 }
 
 QString AppViewModel::sessionInputMode() const {
-    return QString::fromLatin1(dish::screen::sessionModeToken(sessionInputMode_).data());
+    const std::string_view token = dish::screen::sessionInputModeName(sessionInputMode_);
+    return QString::fromLatin1(token.data(), static_cast<qsizetype>(token.size()));
 }
 
 void AppViewModel::setSessionInputMode(const QString& mode) {
-    const auto next = dish::screen::parseSessionMode(mode.toStdString());
+    const auto next = dish::screen::parseSessionInputMode(mode.toStdString());
     if (sessionInputMode_ == next) { return; }
     sessionInputMode_ = next;
     if (next == dish::screen::SessionInputMode::Desktop && pointerLocked_) {
@@ -2475,7 +2477,8 @@ void AppViewModel::sendSpecialKey(const QString& token) {
     } else if (token == QLatin1String("win")) {
         sendCombo(0xE3U, proto7::kModLMeta);
     } else if (token == QLatin1String("ctrlAltDel")) {
-        sendCombo(0x4CU, static_cast<std::uint8_t>(proto7::kModLCtrl | proto7::kModLAlt));
+        sendCombo(0x4CU, static_cast<std::uint8_t>(static_cast<unsigned int>(proto7::kModLCtrl) |
+                                                   static_cast<unsigned int>(proto7::kModLAlt)));
     } else if (token == QLatin1String("esc")) {
         sendCombo(0x29U, 0U);
     } else if (token == QLatin1String("showDesktop")) {
@@ -2506,12 +2509,13 @@ void AppViewModel::sendDesktopPointerAbs(double normX, double normY, int buttons
     if (auto* conn = model_->wifi()->get(snap.pcId); conn != nullptr && conn->client() != nullptr) {
         proto7::PointerAbsEvent ev{};
         ev.seq = ++absPtrSeq_;
-        ev.normX = static_cast<std::uint16_t>(std::clamp(normX, 0.0, 1.0) * 65535.0 + 0.5);
-        ev.normY = static_cast<std::uint16_t>(std::clamp(normY, 0.0, 1.0) * 65535.0 + 0.5);
-        ev.buttons = static_cast<std::uint8_t>(buttons & 0x1F);
-        ev.flags = (hasMove ? proto7::kPtrAbsFlagHasMove : 0U) |
-                   (hasButtons ? proto7::kPtrAbsFlagHasButtons : 0U) |
-                   (hasScroll ? proto7::kPtrAbsFlagHasScroll : 0U);
+        ev.normX = static_cast<std::uint16_t>(std::lround(std::clamp(normX, 0.0, 1.0) * 65535.0));
+        ev.normY = static_cast<std::uint16_t>(std::lround(std::clamp(normY, 0.0, 1.0) * 65535.0));
+        ev.buttons = static_cast<std::uint8_t>(static_cast<unsigned int>(buttons) & 0x1FU);
+        ev.flags = static_cast<std::uint8_t>(
+            (hasMove ? static_cast<unsigned int>(proto7::kPtrAbsFlagHasMove) : 0U) |
+            (hasButtons ? static_cast<unsigned int>(proto7::kPtrAbsFlagHasButtons) : 0U) |
+            (hasScroll ? static_cast<unsigned int>(proto7::kPtrAbsFlagHasScroll) : 0U));
         ev.wheelV = static_cast<std::int16_t>(std::clamp(wheelV, -32768, 32767));
         ev.wheelH = static_cast<std::int16_t>(std::clamp(wheelH, -32768, 32767));
         conn->client()->sendPointerAbs(ev);

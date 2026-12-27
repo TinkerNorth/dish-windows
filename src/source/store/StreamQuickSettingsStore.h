@@ -25,8 +25,8 @@ class StreamQuickSettingsStore {
     explicit StreamQuickSettingsStore(std::unique_ptr<QSettings> settings)
         : settings_(std::move(settings)) {}
 
-    screen::StreamQuickSettings settingsFor(const QString& pcId) const {
-        screen::StreamQuickSettings s{};
+    ::dish::screen::StreamQuickSettings settingsFor(const QString& pcId) const {
+        ::dish::screen::StreamQuickSettings s{};
         if (pcId.isEmpty() || !settings_) { return s; }
         const QByteArray raw = settings_->value(QLatin1String(kKeyPrefix) + pcId).toByteArray();
         if (raw.isEmpty()) { return s; }
@@ -44,7 +44,7 @@ class StreamQuickSettingsStore {
         return s;
     }
 
-    void saveSettings(const QString& pcId, screen::StreamQuickSettings s) {
+    void saveSettings(const QString& pcId, ::dish::screen::StreamQuickSettings s) {
         if (pcId.isEmpty() || !settings_) { return; }
         s.clampInPlace();
         if (s.isAllAuto()) {

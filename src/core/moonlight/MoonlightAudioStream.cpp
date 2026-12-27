@@ -154,7 +154,8 @@ void MoonlightAudioStream::tryRecoverBlock(std::uint64_t nowUs) noexcept {
     const std::uint8_t b = audioCauchy(0U, m1);
     const std::uint8_t c = audioCauchy(1U, m0);
     const std::uint8_t d = audioCauchy(1U, m1);
-    const std::uint8_t det = static_cast<std::uint8_t>(screen::gfMul(a, d) ^ screen::gfMul(b, c));
+    const auto det = static_cast<std::uint8_t>(static_cast<unsigned int>(screen::gfMul(a, d)) ^
+                                               static_cast<unsigned int>(screen::gfMul(b, c)));
     if (det == 0U) { return; }
     const std::uint8_t invDet = screen::gfInv(det);
 
@@ -187,9 +188,10 @@ void MoonlightAudioStream::tryRecoverBlock(std::uint64_t nowUs) noexcept {
 void MoonlightAudioStream::onDatagram(const std::uint8_t* datagram, std::size_t len,
                                       std::uint64_t nowUs) noexcept {
     if (datagram == nullptr || len <= kAudioRtpHeaderBytes) { return; }
-    if (((datagram[0U] >> 6U) & 0x03U) != 2U) { return; }
+    if (((static_cast<unsigned int>(datagram[0U]) >> 6U) & 0x03U) != 2U) { return; }
 
-    const auto payloadType = static_cast<std::uint8_t>(datagram[1U] & 0x7FU);
+    const auto payloadType =
+        static_cast<std::uint8_t>(static_cast<unsigned int>(datagram[1U]) & 0x7FU);
     const std::uint16_t rtpSeq = bits::loadBe16(datagram + 2U);
 
     if (payloadType == kAudioRtpPtFec) {
@@ -224,7 +226,7 @@ void MoonlightAudioStream::onDatagram(const std::uint8_t* datagram, std::size_t 
     const std::size_t payloadLen = len - kAudioRtpHeaderBytes;
     if (payloadLen == 0U || payloadLen > kAudioMaxShardBytes) { return; }
 
-    const auto baseSeq = static_cast<std::uint16_t>(rtpSeq & ~std::uint16_t{3U});
+    const auto baseSeq = static_cast<std::uint16_t>(static_cast<unsigned int>(rtpSeq) & ~3U);
     const auto offset = static_cast<std::size_t>(rtpSeq - baseSeq);
     if (!block_.active || seqAfter16(baseSeq, block_.baseSeq)) {
         startBlock(baseSeq);

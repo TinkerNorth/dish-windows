@@ -42,7 +42,7 @@ Rectangle {
 
         Rectangle {
             radius: Tokens.radiusChip
-            color: Theme.surfaceVariant
+            color: Theme.surfaceDim
             border.width: 1
             border.color: Theme.outline
             implicitWidth: lbText.implicitWidth + Tokens.s4
@@ -112,7 +112,7 @@ Rectangle {
 
         Rectangle {
             radius: Tokens.radiusChip
-            color: Theme.surfaceVariant
+            color: Theme.surfaceDim
             border.width: 1
             border.color: Theme.outline
             implicitWidth: rbText.implicitWidth + Tokens.s4

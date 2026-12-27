@@ -367,13 +367,14 @@ FocusScope {
                 Repeater {
                     model: overlay.switchableApps
                     delegate: OverlayButton {
+                        id: switchAppBtn
                         required property var modelData
-                        readonly property string itemAppId: String(modelData.id || "")
-                        text: String(modelData.name || modelData.id || "")
-                        activeState: itemAppId.length > 0 && itemAppId === overlay.currentAppId
+                        readonly property string itemAppId: String(switchAppBtn.modelData.id || "")
+                        text: String(switchAppBtn.modelData.name || switchAppBtn.modelData.id || "")
+                        activeState: switchAppBtn.itemAppId.length > 0 && switchAppBtn.itemAppId === overlay.currentAppId
                         onClicked: {
-                            if (itemAppId.length > 0)
-                                overlay.switchAppRequested(itemAppId);
+                            if (switchAppBtn.itemAppId.length > 0)
+                                overlay.switchAppRequested(switchAppBtn.itemAppId);
                         }
                     }
                 }

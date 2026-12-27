@@ -435,7 +435,8 @@ bool MoonlightControlChannel::sealAndQueueOnRx(const std::uint8_t* plaintext, st
                 std::memcpy(slab.bytes.data(), pkt, outLen);
                 packet =
                     enet_packet_create(slab.bytes.data(), outLen,
-                                       ENET_PACKET_FLAG_RELIABLE | ENET_PACKET_FLAG_NO_ALLOCATE);
+                                       static_cast<enet_uint32>(ENET_PACKET_FLAG_RELIABLE) |
+                                           static_cast<enet_uint32>(ENET_PACKET_FLAG_NO_ALLOCATE));
                 if (packet != nullptr) {
                     packet->userData = &slab;
                     packet->freeCallback = &MoonlightControlChannel::releaseTxSlab;

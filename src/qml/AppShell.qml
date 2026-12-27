@@ -1217,6 +1217,7 @@ Item {
                 }
             }
         }
+        }
 
         // D-100 Windows Gaming Handheld 36 px dynamic-family Button Prompt Bar.
         Kit.ButtonPromptBar {

@@ -340,8 +340,8 @@ class TokensBridge : public QObject {
     qreal handheldFocusScale() const { return DishTokens::Motion::handheldFocusScale; }
     int tvFocusRing() const { return DishTokens::Size::tvFocusRing; }
     qreal tvFocusScale() const { return DishTokens::Motion::tvFocusScale; }
-    int tvFocusDuration() const { return DishTokens::Motion::tvFocus; }
-    int tvSafeMargin() const { return DishTokens::Space::tvSafeMargin; }
+    int tvFocusDuration() const { return DishTokens::Motion::fast; }
+    int tvSafeMargin() const { return DishTokens::Layout::tvSafeXAndroid; }
 
     bool reducedMotion() const { return reducedMotion_; }
     bool windowVisible() const { return windowVisible_; }

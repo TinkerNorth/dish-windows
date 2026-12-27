@@ -43,7 +43,7 @@ Rectangle {
 
         Rectangle {
             radius: Tokens.radiusPill
-            color: Theme.surfaceVariant
+            color: Theme.surfaceDim
             border.width: 1
             border.color: Theme.outline
             implicitWidth: Math.max(Tokens.s6, glyphLbl.implicitWidth + Tokens.s3)
