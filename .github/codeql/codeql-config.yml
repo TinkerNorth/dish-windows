@@ -1,0 +1,31 @@
+# Code scanning holds this repository's own code. The release build directory is in the analysis
+# and is not ours to fix: AUTOMOC writes the moc output for every QObject into it
+# (build-release/dish_core_autogen/), and that output compiles into the first-party target, so
+# the traced build hands it to CodeQL with the sources it was generated from. Everything else in
+# the directory is generated too (qmltyperegistrar, rcc, the translation catalogues, FetchContent);
+# the tree tracks no file in it.
+#
+# Listing it under paths-ignore does not keep its findings out: for a compiled language CodeQL
+# analyses whatever the build compiles. codeql.yml therefore analyses without uploading and passes
+# the results through scripts/filter-sarif.py, which reads this list and drops the results located
+# in it, so what is uploaded is first-party. The vendored enet target is kept out earlier, by
+# building it before tracing starts.
+#
+# scripts/codeql_config_test.py holds this list to the release preset's binary directory and to
+# nothing else, so it cannot grow over the client's own code.
+paths-ignore:
+  - build-release/**
+
+# One C++ quality rule is left out by exact id:
+#
+# - cpp/poorly-documented-function: flags functions over ~100 lines whose
+#   comment ratio is under 2%. CONTRIBUTING.md mandates "Prefer a test to a
+#   comment", so padding functions with narration comments to satisfy a ratio
+#   conflicts directly with this repository's rules.
+#
+# scripts/codeql_config_test.py holds this list to this exact id, never by tag,
+# severity, or kind.
+query-filters:
+  - exclude:
+      id:
+        - cpp/poorly-documented-function

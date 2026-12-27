@@ -46,30 +46,37 @@ jobs:
       - name: Set up Windows toolchain, Qt and vcpkg
         uses: ./.github/actions/setup-windows-env
 
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
       # Deliberately BEFORE CodeQL init: configure is where the vcpkg
-      # toolchain builds or restores the dependencies, and the tracer has no
-      # business watching that.
+      # toolchain builds or restores the dependencies, and pre-building
+      # vendored ENet and the Qt kit face plugin keeps third-party code out
+      # before tracing starts.
       #
-      # Two CodeQL-specific speedups that keep 100% of first-party C++ and
-      # vendored ENet traced and analysed:
+      # Two CodeQL-specific speedups that keep 100% of first-party C++ traced
+      # and analysed:
       #   * DISH_ENABLE_LTO=OFF: CodeQL traces per-TU compiles and gains
       #     nothing from /GL + /LTCG (which previously burned ~95s linking).
       #   * QT_QML_NO_CACHEGEN=TRUE: skips generating/compiling 200+
       #     auto-generated Qt .rcc/qmlcache/*.cpp files that burned ~14 min in
       #     the extractor and overflowed the 1 GB TRAP cache without covering
       #     any first-party C++ source file.
-      - name: Configure (vcpkg dependencies build untraced)
+      - name: Configure and pre-build third-party code untraced
         shell: pwsh
-        run: cmake --preset release -DDISH_ENABLE_LTO=OFF -DQT_QML_NO_CACHEGEN=TRUE
+        run: |
+          cmake --preset release -DDISH_ENABLE_LTO=OFF -DQT_QML_NO_CACHEGEN=TRUE
+          cmake --build build-release --parallel 4 --target enet dish_kit_face dish_kit_faceplugin
 
-      # init and analyze come from the same repo — bump both SHAs together.
+      # init, analyze and upload-sarif come from the same repo -- bump all three SHAs together.
       - name: Initialize CodeQL
         uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           languages: ${{ matrix.language }}
-          # security-extended without security-and-quality: the quality suite
-          # tripled the query count for maintainability findings.
-          queries: security-extended
+          queries: security-extended,security-and-quality
+          config-file: ./.github/codeql/codeql-config.yml
 
       # 4 = the windows-2022 runner's vCPU count; Ninja's cores+2 default
       # only oversubscribes it. Direct --build on the preset's binaryDir with
@@ -79,10 +86,29 @@ jobs:
         shell: pwsh
         run: cmake --build build-release --parallel 4 --target Dish
 
-      # Blocking, and the SARIF is uploaded: the repository is public, so code
-      # scanning is available and the findings land as alerts instead of only
-      # in this log.
+      # Analysed in full, uploaded filtered. AUTOMOC's output compiles into the
+      # first-party target under build-release/, so scripts/filter-sarif.py
+      # drops paths-ignore entries before upload so code scanning holds
+      # first-party code only.
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
+          category: "/language:${{ matrix.language }}"
+          upload: never
+          output: sarif-results
+
+      - name: Keep first-party results only
+        shell: pwsh
+        run: |
+          $analysed = @(Get-ChildItem -Path sarif-results -Filter *.sarif)
+          if ($analysed.Count -ne 1) {
+            throw "expected one SARIF file from the analysis, found $($analysed.Count)"
+          }
+          python scripts/filter-sarif.py .github/codeql/codeql-config.yml $analysed[0].FullName first-party.sarif
+
+      # Blocking, and the filtered first-party SARIF is uploaded to code scanning.
+      - name: Upload the first-party results
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: first-party.sarif
           category: "/language:${{ matrix.language }}"
