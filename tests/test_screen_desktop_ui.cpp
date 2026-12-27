@@ -128,8 +128,9 @@ TEST_CASE("A34 Showing here on desktop shows Stop alone with attached sound and 
     }
 }
 
-TEST_CASE("PlayPill follows D-91/D-94 status priority, 3-second auto-hide, and menu rules",
-          "[screen][pill][d94]") {
+TEST_CASE("Play overlay follows D-96 zero-chrome-at-rest, status priority, 4 s auto-hide, "
+          "sound actions, Escape precedence, and telemetry HUD formatting",
+          "[screen][pill][d94][d96]") {
     // Priority: Starting > StoppedResponding > ScreenNotAvailable > Closing > StillRunning >
     // CouldNotPlaySound > SoundOff > Idle.
     {
@@ -169,7 +170,7 @@ TEST_CASE("PlayPill follows D-91/D-94 status priority, 3-second auto-hide, and m
         in.closingApp = false;
         d = scr::derivePlayPill(in);
         CHECK(d.status == scr::PlayPillStatus::StillRunning);
-        CHECK(d.tone == scr::CardTone::Muted);
+        CHECK(d.tone == scr::CardTone::Warning);
         CHECK(d.visible);
 
         in.stillRunningTransient = false;
@@ -191,21 +192,40 @@ TEST_CASE("PlayPill follows D-91/D-94 status priority, 3-second auto-hide, and m
         CHECK(d.hideCursorInFullscreen);
     }
 
-    // Auto-hide at 3 s; stays visible while active, hovered, focused, menu open, or screen reader.
+    // D-96 zero chrome at rest: recent pointer activity does NOT reveal overlay when !overlayOpen;
+    // it only keeps the fullscreen cursor visible until 4 s elapse.
     {
         scr::PlayPillInput in{};
         in.hasFirstFrame = true;
+        in.overlayOpen = false;
         in.lastActivityMs = 1000;
-        in.nowMs = 3999;
+        in.nowMs = 2000;
+        auto d = scr::derivePlayPill(in);
+        CHECK_FALSE(d.visible);
+        CHECK_FALSE(d.hideCursorInFullscreen);
+
+        in.nowMs = 5000; // 4.0 s idle
+        d = scr::derivePlayPill(in);
+        CHECK_FALSE(d.visible);
+        CHECK(d.hideCursorInFullscreen);
+    }
+
+    // When summoned (overlayOpen == true), auto-hides at 4.0 s; paused on hover, focus, confirm,
+    // or active screen reader.
+    {
+        CHECK(scr::kPlayPillAutoHideMs == 4'000);
+        CHECK(scr::kCloseAppStillRunningTimeoutMs == 8'000);
+
+        scr::PlayPillInput in{};
+        in.hasFirstFrame = true;
+        in.overlayOpen = true;
+        in.lastActivityMs = 1000;
+        in.nowMs = 4999;
         CHECK(scr::derivePlayPill(in).visible);
 
-        in.nowMs = 4000;
+        in.nowMs = 5000;
         CHECK_FALSE(scr::derivePlayPill(in).visible);
         CHECK(scr::derivePlayPill(in).hideCursorInFullscreen);
-
-        in.menuOpen = true;
-        CHECK(scr::derivePlayPill(in).visible);
-        in.menuOpen = false;
 
         in.hovered = true;
         CHECK(scr::derivePlayPill(in).visible);
@@ -215,38 +235,93 @@ TEST_CASE("PlayPill follows D-91/D-94 status priority, 3-second auto-hide, and m
         CHECK(scr::derivePlayPill(in).visible);
         in.focused = false;
 
+        in.confirmOpen = true;
+        CHECK(scr::derivePlayPill(in).visible);
+        in.confirmOpen = false;
+
         in.screenReaderActive = true;
         CHECK(scr::derivePlayPill(in).visible);
     }
 
-    // Pill menu rules (D-94).
+    // D-96 overlay command bar sound & close rules.
     {
-        // Sound playing here with picture -> sound row omitted; Desktop -> no Close app.
+        // Sound playing here -> Mute; Desktop -> no Close app.
         const auto m1 = scr::derivePlayPillMenu(scr::AudioRoute::Picture, scr::PlaceKind::Self,
-                                                true, false, "desktop", "desktop");
-        CHECK(m1.soundAction == scr::PillSoundAction::None);
+                                                true, false, "desktop", "desktop", false);
+        CHECK(m1.soundAction == scr::PillSoundAction::Mute);
         CHECK(m1.showPictureFigures);
         CHECK_FALSE(m1.isFullScreen);
         CHECK_FALSE(m1.showCloseApp);
         CHECK(m1.showStop);
 
-        // Sound off everywhere + non-Desktop app + fullscreen -> Sound with the screen + Close app.
+        // Muted locally -> Unmute; non-Desktop -> Close app visible.
+        const auto mMuted =
+            scr::derivePlayPillMenu(scr::AudioRoute::None, scr::PlaceKind::None, true, false,
+                                    "steamBigPicture", "steamBigPicture", /*mutedLocally=*/true);
+        CHECK(mMuted.soundAction == scr::PillSoundAction::Unmute);
+        CHECK(mMuted.showCloseApp);
+
+        // Sound off everywhere (not locally muted) -> Sound with the screen.
         const auto m2 = scr::derivePlayPillMenu(scr::AudioRoute::None, scr::PlaceKind::None, true,
-                                                true, "steamBigPicture", "steamBigPicture");
+                                                true, "steamBigPicture", "steamBigPicture", false);
         CHECK(m2.soundAction == scr::PillSoundAction::SoundWithScreen);
         CHECK(m2.isFullScreen);
         CHECK(m2.showCloseApp);
 
         // Another device holds sound -> Sound here.
         const auto m3 = scr::derivePlayPillMenu(scr::AudioRoute::Device, scr::PlaceKind::Other,
-                                                true, false, "playnite", "playnite");
+                                                true, false, "playnite", "playnite", false);
         CHECK(m3.soundAction == scr::PillSoundAction::SoundHere);
         CHECK(m3.showCloseApp);
 
-        // Host sound unsupported -> disabled Sound here ("Sound not supported").
+        // Host sound unsupported -> disabled Sound not supported.
         const auto m4 = scr::derivePlayPillMenu(scr::AudioRoute::Picture, scr::PlaceKind::None,
-                                                false, false, "desktop", "desktop");
+                                                false, false, "desktop", "desktop", false);
         CHECK(m4.soundAction == scr::PillSoundAction::SoundNotSupported);
+    }
+
+    // D-96 exact Escape precedence (never stops stream or closes window).
+    {
+        CHECK(scr::resolvePlayEscape(true, true, true) == scr::PlayEscapeAction::CloseDialog);
+        CHECK(scr::resolvePlayEscape(false, true, true) == scr::PlayEscapeAction::DismissOverlay);
+        CHECK(scr::resolvePlayEscape(false, false, true) == scr::PlayEscapeAction::ExitFullScreen);
+        CHECK(scr::resolvePlayEscape(false, false, false) == scr::PlayEscapeAction::SummonOverlay);
+    }
+
+    // D-96 4-line tabular telemetry HUD formatting.
+    {
+        scr::TelemetryHudInput hud{};
+        hud.width = 1920;
+        hud.height = 1080;
+        hud.fps = 60;
+        hud.codec = "hevc";
+        hud.captureStrategy = "virtual";
+        hud.latencyUs = 14'200ULL;
+        hud.roundTripUs = 2'100ULL;
+        hud.decodeUs = 3'000ULL;
+        hud.bitsPerSecond = 24'500'000ULL;
+        hud.hasLossSample = true;
+        hud.lossPercent = 0.0;
+        hud.audio = scr::TelemetryAudioState::On;
+
+        const auto lines = scr::formatTelemetryHud(hud);
+        CHECK(lines.resolutionFps == "1920x1080 \xC2\xB7 60 fps");
+        CHECK(lines.codecStrategy == "HEVC \xC2\xB7 Virtual");
+        CHECK(lines.latency == "14 ms \xC2\xB7 RTT 2 ms \xC2\xB7 dec 3 ms");
+        CHECK(lines.bitrateLossAudio == "24.5 Mbps \xC2\xB7 0.0% loss \xC2\xB7 Sound on");
+
+        // Unmeasured sub-fields are cleanly omitted.
+        scr::TelemetryHudInput partial{};
+        partial.width = 2560;
+        partial.height = 1440;
+        partial.fps = 120;
+        partial.codec = "h264";
+        partial.latencyUs = 9'600ULL;
+        partial.audio = scr::TelemetryAudioState::Off;
+        const auto partialLines = scr::formatTelemetryHud(partial);
+        CHECK(partialLines.codecStrategy == "H.264");
+        CHECK(partialLines.latency == "10 ms");
+        CHECK(partialLines.bitrateLossAudio == "Sound off");
     }
 }
 

@@ -67,6 +67,11 @@ class ThemeBridge : public QObject {
     Q_PROPERTY(QColor playPillPrimary READ playPillPrimary NOTIFY paletteChanged)
     Q_PROPERTY(QColor playPillWarning READ playPillWarning NOTIFY paletteChanged)
     Q_PROPERTY(QColor playPillError READ playPillError NOTIFY paletteChanged)
+    Q_PROPERTY(QColor playPillActiveFill READ playPillActiveFill NOTIFY paletteChanged)
+    Q_PROPERTY(QColor playPillErrorFill READ playPillErrorFill NOTIFY paletteChanged)
+    Q_PROPERTY(QColor playTelemetrySurface READ playTelemetrySurface NOTIFY paletteChanged)
+    Q_PROPERTY(QColor playTelemetryBorder READ playTelemetryBorder NOTIFY paletteChanged)
+    Q_PROPERTY(QColor playOverlayScrim READ playOverlayScrim NOTIFY paletteChanged)
     Q_PROPERTY(QColor sessionPillFill READ sessionPillFill NOTIFY paletteChanged)
     Q_PROPERTY(QColor sessionPillText READ sessionPillText NOTIFY paletteChanged)
     Q_PROPERTY(QColor micChipLive READ micChipLive NOTIFY paletteChanged)
@@ -136,6 +141,11 @@ class ThemeBridge : public QObject {
     QColor playPillPrimary() const;
     QColor playPillWarning() const;
     QColor playPillError() const;
+    QColor playPillActiveFill() const;
+    QColor playPillErrorFill() const;
+    QColor playTelemetrySurface() const;
+    QColor playTelemetryBorder() const;
+    QColor playOverlayScrim() const;
     QColor sessionPillFill() const;
     QColor sessionPillText() const;
     QColor micChipLive() const;

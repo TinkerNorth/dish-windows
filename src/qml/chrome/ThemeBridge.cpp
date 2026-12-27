@@ -124,6 +124,25 @@ QColor ThemeBridge::playPillWarning() const {
 QColor ThemeBridge::playPillError() const {
     return dish::ui::contrastThemeActive() ? error() : QColor::fromRgba(DishTokens::kDark.error);
 }
+QColor ThemeBridge::playPillActiveFill() const {
+    return dish::ui::contrastThemeActive() ? primaryFill()
+                                           : withAlphaF(DishTokens::kDark.primary, 0.22);
+}
+QColor ThemeBridge::playPillErrorFill() const {
+    return dish::ui::contrastThemeActive() ? errorFill()
+                                           : withAlphaF(DishTokens::kDark.error, 0.20);
+}
+QColor ThemeBridge::playTelemetrySurface() const {
+    // D-96: rgba(6, 8, 24, 0.74) over live video; solid Contrast Theme surface when active.
+    return dish::ui::contrastThemeActive() ? surfaceFloating() : QColor(6, 8, 24, 189);
+}
+QColor ThemeBridge::playTelemetryBorder() const {
+    return dish::ui::contrastThemeActive() ? onSurface()
+                                           : QColor::fromRgba(DishTokens::kDark.outlineSubtle);
+}
+QColor ThemeBridge::playOverlayScrim() const {
+    return dish::ui::contrastThemeActive() ? QColor(Qt::transparent) : QColor(0, 0, 0, 174);
+}
 QColor ThemeBridge::sessionPillFill() const {
     return QColor::fromRgba(dish::ui::Theme::sessionPillFill);
 }

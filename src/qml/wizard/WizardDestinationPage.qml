@@ -26,6 +26,7 @@ ColumnLayout {
     id: page
 
     property BindingDraft draft
+    property var shellApi: null
 
     // The wizard advances only when the pairing THIS page started lands.
     signal advanceRequested()
@@ -37,8 +38,16 @@ ColumnLayout {
     readonly property string hint: page.hostCount > 0
                                    ? qsTr("Picking an unpaired host asks for its PIN.")
                                    : page.discoveryLive ? qsTr("The scan keeps running while you read.") : ""
-    readonly property bool modalOpen: pairSheet.visible || customConnectionDialog.visible
-                                    || moonlightPairDialog.visible
+    readonly property bool shellPairingOpen: Boolean(page.shellApi && page.shellApi.pairingDialogOpen)
+    readonly property bool modalOpen: page.shellPairingOpen || customConnectionDialog.visible
+
+    onShellPairingOpenChanged: {
+        if (!page.shellPairingOpen) {
+            if (page.pendingHostId.length > 0 && App.reversePairingPhase !== "approved")
+                page.pendingHostId = "";
+            page.clearSelectionIfMissing();
+        }
+    }
 
     function primaryActivated() {
         if (!page.selectedNeedsPairing)
@@ -47,9 +56,10 @@ ColumnLayout {
             page.clearSelectionIfMissing();
             return false;
         }
-        // Opens the pairing dialog; the wizard stays on this step.
+        // Opens the single shell-owned pairing dialog; the wizard stays on this step.
         page.pendingHostId = page.draft.hostId;
-        pairSheet.openFor(page.draft.hostId, page.draft.hostName);
+        if (page.shellApi)
+            page.shellApi.openSatellitePairing(page.draft.hostId, page.draft.hostName);
         return false;
     }
 
@@ -182,20 +192,11 @@ ColumnLayout {
 
         function onStateChanged() {
             page.accounting += 1;
-            if (page.visible && App.pairingActive && !pairSheet.visible) {
-                const name = App.pairingServerName;
-                const id = App.pairingServerId;
-                App.clearPairingTarget();
-                page.pendingHostId = id;
-                page.pick(id, name, true);
-                pairSheet.openFor(id, name);
-                return;
-            }
-            if (page.visible && !pairSheet.visible)
+            if (page.visible && !page.shellPairingOpen)
                 page.clearSelectionIfMissing();
         }
         function onDiscoveredChanged() {
-            if (page.visible && !pairSheet.visible)
+            if (page.visible && !page.shellPairingOpen)
                 page.clearSelectionIfMissing();
         }
         function onMoonlightHostsChanged() { page.refreshMoonlight(); }
@@ -471,22 +472,11 @@ ColumnLayout {
         }
     }
 
-    // The one shared sheet, two callers (here and Connections).
-    Pages.PairingDialog {
-        id: pairSheet
-        onClosed: {
-            if (page.pendingHostId === pairSheet.serverId
-                && App.reversePairingPhase !== "approved") {
-                page.pendingHostId = "";
-            }
-            page.clearSelectionIfMissing();
-        }
-    }
-    Pages.MoonlightPairDialog { id: moonlightPairDialog }
     Pages.CustomConnectionDialog {
         id: customConnectionDialog
         onMoonlightPairingRequested: function (hostId, hostName) {
-            moonlightPairDialog.openFor(hostId, hostName);
+            if (page.shellApi)
+                page.shellApi.openMoonlightPairing(hostId, hostName);
         }
     }
 }

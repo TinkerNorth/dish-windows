@@ -212,11 +212,11 @@ constexpr bool shouldHoldDisplayAwakeForScreen(bool showingPicture, std::uint64_
     return (nowUs - lastFrameShownUs) < kStillPictureWakeTimeoutUs;
 }
 
-// ── D-94 Desktop Play pill status, auto-hide, and menu ──────────────────────
+// ── D-96 Desktop Play overlay, status banner, telemetry HUD & Escape rules ──
 
-inline constexpr std::int64_t kPlayPillAutoHideMs = 3'000;
+inline constexpr std::int64_t kPlayPillAutoHideMs = 4'000;
 inline constexpr std::int64_t kPlayPillTransientMs = 3'000;
-inline constexpr std::int64_t kCloseAppStillRunningTimeoutMs = 10'000;
+inline constexpr std::int64_t kCloseAppStillRunningTimeoutMs = 8'000;
 
 enum class PlayPillStatus : std::uint8_t {
     Idle,
@@ -238,7 +238,9 @@ struct PlayPillInput {
     bool stillRunningTransient = false;
     bool soundFailedTransient = false;
     bool soundOffTransient = false;
+    bool overlayOpen = false;
     bool menuOpen = false;
+    bool confirmOpen = false;
     bool hovered = false;
     bool focused = false;
     bool screenReaderActive = false;
@@ -251,7 +253,7 @@ struct PlayPillDecision {
     PlayPillStatus status = PlayPillStatus::Idle;
     CardMark mark = CardMark::Dot;
     CardTone tone = CardTone::Muted;
-    bool visible = true;
+    bool visible = false;
     bool hideCursorInFullscreen = false;
 };
 
@@ -259,6 +261,8 @@ PlayPillDecision derivePlayPill(const PlayPillInput& input) noexcept;
 
 enum class PillSoundAction : std::uint8_t {
     None,
+    Mute,
+    Unmute,
     SoundWithScreen,
     SoundHere,
     SoundNotSupported,
@@ -275,7 +279,48 @@ struct PlayPillMenuDecision {
 PlayPillMenuDecision derivePlayPillMenu(AudioRoute audioRoute, PlaceKind audioOn,
                                         bool hostSoundSupported, bool isFullScreen,
                                         std::string_view currentAppId,
-                                        std::string_view currentAppKind) noexcept;
+                                        std::string_view currentAppKind,
+                                        bool mutedLocally = false) noexcept;
+
+enum class PlayEscapeAction : std::uint8_t {
+    CloseDialog,
+    DismissOverlay,
+    ExitFullScreen,
+    SummonOverlay,
+};
+
+PlayEscapeAction resolvePlayEscape(bool confirmOpen, bool overlayOpen, bool isFullScreen) noexcept;
+
+enum class TelemetryAudioState : std::uint8_t {
+    On,
+    Off,
+    Elsewhere,
+    NoSound,
+};
+
+struct TelemetryHudInput {
+    int width = 0;
+    int height = 0;
+    int fps = 0;
+    std::string codec;
+    std::string captureStrategy;
+    std::uint64_t latencyUs = kUnknownUs;
+    std::uint64_t roundTripUs = kUnknownUs;
+    std::uint64_t decodeUs = kUnknownUs;
+    std::uint64_t bitsPerSecond = 0U;
+    bool hasLossSample = false;
+    double lossPercent = 0.0;
+    TelemetryAudioState audio = TelemetryAudioState::NoSound;
+};
+
+struct TelemetryHudLines {
+    std::string resolutionFps;
+    std::string codecStrategy;
+    std::string latency;
+    std::string bitrateLossAudio;
+};
+
+TelemetryHudLines formatTelemetryHud(const TelemetryHudInput& input);
 
 // ── PC Detail Screen and sound section derivation (D-91) ────────────────────
 

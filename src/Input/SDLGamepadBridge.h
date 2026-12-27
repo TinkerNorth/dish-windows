@@ -19,6 +19,7 @@
 #include <QList>
 #include <QObject>
 #include <QString>
+#include <QTimer>
 
 #include <array>
 #include <atomic>
@@ -312,7 +313,14 @@ class SDLGamepadBridge : public QObject {
     void handleTouchpadEvent(const SDL_ControllerTouchpadEvent& ev);
     static void applyTouchFinger(TouchState& ts, const SDL_ControllerTouchpadEvent& ev);
     void pollBatteries(TimePoint now);
+    void onBatteryPollTick();
+    bool overlayBatteriesLocked() const;
     void maybeEmitCapture(int iid, int kind, int index, int value);
+
+    struct BatterySlot {
+        std::atomic<int> iid{-1};
+        std::atomic<std::uint16_t> reading{0x00FFU};
+    };
 
     GamepadInputProcessor* processor_;
     std::thread thread_;
@@ -331,6 +339,13 @@ class SDLGamepadBridge : public QObject {
     mutable thread::LatestValue<QList<Device>> devicesBox_;
     mutable thread::TrackedMutex devicesMtx_{"bridge.devices"};
     mutable QList<Device> devices_;
+
+    // Lock-free per-pad battery table written on SdlInput during pollBatteries()
+    // (zero allocations, zero Qt postEvent mutex) and polled on the GUI thread.
+    std::array<BatterySlot, kMaxPads> batterySlots_{};
+    std::atomic<std::uint64_t> batteryGeneration_{0ULL};
+    std::uint64_t seenBatteryGeneration_{0ULL};
+    QTimer batteryPollTimer_;
 
     // The GUI's inputs to the SDL thread: the setters edit their copy under inputsMtx_ and hand
     // the SDL thread an immutable one, which it adopts at the top of its next cycle.

@@ -132,13 +132,30 @@ MoonlightSession::~MoonlightSession() {
     control_->disconnect();
 }
 
+void MoonlightSession::setDirectRumbleHandler(DirectRumbleHandler h) {
+    const std::lock_guard<thread::TrackedMutex> lock(directHandlersMtx_);
+    directHandlersDraft_.rumble = std::move(h);
+    directHandlersBox_.publish(std::make_unique<const DirectHandlers>(directHandlersDraft_));
+}
+
+void MoonlightSession::setDirectRgbLedHandler(DirectRgbLedHandler h) {
+    const std::lock_guard<thread::TrackedMutex> lock(directHandlersMtx_);
+    directHandlersDraft_.rgbLed = std::move(h);
+    directHandlersBox_.publish(std::make_unique<const DirectHandlers>(directHandlersDraft_));
+}
+
+const MoonlightSession::DirectHandlers* MoonlightSession::currentDirectHandlers() noexcept {
+    if (auto next = directHandlersBox_.take()) { activeDirectHandlers_ = std::move(next); }
+    return activeDirectHandlers_.get();
+}
+
 // Mixed on THIS thread, where both rumble streams land, so the two can never interleave into a
 // torn mix. When a direct lock-free handler (SlotRouter) is installed, dispatches straight to the
 // pad mailbox on MoonlightRx with zero GUI-thread hop.
 void MoonlightSession::publishRumbleMix(std::uint16_t controllerNumber,
                                         const moonlight::BodyRumble& mixed) {
-    if (directRumbleHandler_) {
-        directRumbleHandler_(static_cast<int>(controllerNumber), mixed.strong, mixed.weak);
+    if (const DirectHandlers* h = currentDirectHandlers(); h != nullptr && h->rumble) {
+        h->rumble(static_cast<int>(controllerNumber), mixed.strong, mixed.weak);
         return;
     }
     QMetaObject::invokeMethod(
@@ -167,8 +184,8 @@ void MoonlightSession::onRumbleTriggerEvent(const moonlight::RumbleTriggerEvent&
 }
 
 void MoonlightSession::onRgbLedEvent(const moonlight::RgbLedEvent& e) {
-    if (directRgbLedHandler_) {
-        directRgbLedHandler_(static_cast<int>(e.controllerNumber), e.r, e.g, e.b);
+    if (const DirectHandlers* h = currentDirectHandlers(); h != nullptr && h->rgbLed) {
+        h->rgbLed(static_cast<int>(e.controllerNumber), e.r, e.g, e.b);
         return;
     }
     QMetaObject::invokeMethod(
@@ -713,7 +730,12 @@ void MoonlightSession::onPingTick() {
         const auto datagram = moonlight::encodeRtpPing(payload, rtpPingSeq_);
         socket->writeDatagram(reinterpret_cast<const char*>(datagram.data()),
                               static_cast<qint64>(datagram.size()), dest, port);
-        while (socket->hasPendingDatagrams()) { socket->receiveDatagram(0); }
+        constexpr int kMaxDrainPerTick = 64;
+        std::array<char, 64> discard{};
+        for (int drained = 0; drained < kMaxDrainPerTick && socket->hasPendingDatagrams();
+             ++drained) {
+            socket->readDatagram(discard.data(), static_cast<qint64>(discard.size()));
+        }
     };
     ping(videoPingSocket_, rtsp_.videoPort, rtsp_.videoPingPayload);
     ping(audioPingSocket_, rtsp_.audioPort, rtsp_.audioPingPayload);

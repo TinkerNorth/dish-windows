@@ -319,9 +319,15 @@ TEST_CASE("D-83/D-88 QML pages enforce 4-object IA, CTA grammar, loaders, and bu
     CHECK(ctrl.find("+ Add a PC") == std::string::npos);
     CHECK(ctrl.find("pushSubpage(\"pages/ConnectionsPage.qml\"") == std::string::npos);
 
-    // Place 3: PcDetailPage supports + Bind a controller, Edit/Copy address, and live telemetry.
+    // Place 3: PcDetailPage delegates pairing to AppShell's single dialog and supports
+    // + Bind a controller, Edit/Copy address, and live telemetry.
     const std::string pcDetail = readText(root / "src/qml/pages/PcDetailPage.qml");
-    CHECK(pcDetail.find("MoonlightPairDialog") != std::string::npos);
+    CHECK(pcDetail.find("openMoonlightPairing") != std::string::npos);
+    CHECK(pcDetail.find("MoonlightPairDialog {") == std::string::npos);
+    CHECK(pcDetail.find("PairingDialog {") == std::string::npos);
+    const std::string appShell = readText(root / "src/qml/AppShell.qml");
+    CHECK(appShell.find("MoonlightPairDialog {") != std::string::npos);
+    CHECK(appShell.find("PairingDialog {") != std::string::npos);
     CHECK(pcDetail.find("page.moonlightNeedsPairing") != std::string::npos);
     CHECK(pcDetail.find("qsTr(\"Pair\")") != std::string::npos);
     CHECK(pcDetail.find("qsTr(\"+ Bind a controller\")") != std::string::npos);

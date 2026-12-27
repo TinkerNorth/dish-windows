@@ -121,15 +121,6 @@ Kit.Page {
         function onStateChanged() {
             page.syncPlayCards();
             page.syncBindingCards();
-            const isActive = page.StackView.view
-                             ? page.StackView.status === StackView.Active
-                             : page.visible;
-            if (isActive && App.pairingActive && !homePairDialog.visible) {
-                const name = App.pairingServerName;
-                const id = App.pairingServerId;
-                App.clearPairingTarget();
-                homePairDialog.openFor(id, name);
-            }
         }
         function onMoonlightHostsChanged() { page.syncBindingCards(); }
         function onForwardedFeaturesChanged() { page.syncBindingCards(); }
@@ -341,10 +332,12 @@ Kit.Page {
         const destLabel = String(row.destinationLabel || "");
         const isMoon = String(row.hostKind || "satellite") === "moonlight";
         if (token === "pair") {
-            if (isMoon)
-                moonlightPairDialog.openFor(connId, destLabel);
-            else
-                homePairDialog.openFor(connId, destLabel);
+            if (page.shellApi) {
+                if (isMoon)
+                    page.shellApi.openMoonlightPairing(connId, destLabel);
+                else
+                    page.shellApi.openSatellitePairing(connId, destLabel);
+            }
         } else if (token === "reconnect") {
             if (isMoon)
                 App.connectMoonlightHost(connId, "");
@@ -449,7 +442,8 @@ Kit.Page {
         if (f === "reconnectNow" || f === "tryAgain") {
             App.reconnectConnection(pcId);
         } else if (f === "pairAgain" || f === "pairAgainTonal") {
-            homePairDialog.openFor(pcId, pcLabel);
+            if (page.shellApi)
+                page.shellApi.openSatellitePairing(pcId, pcLabel);
         } else if (f === "updateDish") {
             App.checkForUpdatesNow();
             if (page.shellApi)
@@ -704,15 +698,10 @@ Kit.Page {
                 id: savedGrid
                 Layout.fillWidth: true
                 shellApi: page.shellApi
-                satellitePairing: homePairDialog
-                moonlightPairing: moonlightPairDialog
                 availableOnly: true
             }
         }
     }
-
-    PairingDialog { id: homePairDialog }
-    MoonlightPairDialog { id: moonlightPairDialog }
 
     Kit.ConfirmDialog {
         id: unbindConfirm

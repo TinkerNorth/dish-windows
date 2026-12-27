@@ -29,6 +29,8 @@
 #include "core/moonlight/MoonlightTelemetry.h"
 #include "core/moonlight/MoonlightTouchDiffer.h"
 #include "core/moonlight/MoonlightTriggerRumble.h"
+#include "core/thread/LatestValue.h"
+#include "core/thread/TrackedMutex.h"
 
 #include <QObject>
 #include <QString>
@@ -223,8 +225,8 @@ class MoonlightSession : public QObject {
         std::function<void(int controllerNumber, std::uint16_t strong, std::uint16_t weak)>;
     using DirectRgbLedHandler =
         std::function<void(int controllerNumber, std::uint8_t r, std::uint8_t g, std::uint8_t b)>;
-    void setDirectRumbleHandler(DirectRumbleHandler h) { directRumbleHandler_ = std::move(h); }
-    void setDirectRgbLedHandler(DirectRgbLedHandler h) { directRgbLedHandler_ = std::move(h); }
+    void setDirectRumbleHandler(DirectRumbleHandler h);
+    void setDirectRgbLedHandler(DirectRgbLedHandler h);
 
   signals:
     void phaseChanged();
@@ -332,8 +334,18 @@ class MoonlightSession : public QObject {
     // Per controller number, the live mix of the host's two rumble streams. Only
     // touched on the ENet receive thread (both handlers run there), so no lock and no heap alloc.
     std::array<moonlight::RumbleMix, moonlight::kMaxPads> rumbleMix_{};
-    DirectRumbleHandler directRumbleHandler_;
-    DirectRgbLedHandler directRgbLedHandler_;
+
+    // Cold-published, lock-free-consumed direct feedback handlers (mirrors
+    // SatelliteClient::handlersBox_), eliminating the GUI <-> MoonlightRx data race.
+    struct DirectHandlers {
+        DirectRumbleHandler rumble;
+        DirectRgbLedHandler rgbLed;
+    };
+    const DirectHandlers* currentDirectHandlers() noexcept;
+    thread::TrackedMutex directHandlersMtx_{"moonlight.directHandlers"};
+    DirectHandlers directHandlersDraft_;
+    thread::LatestValue<const DirectHandlers> directHandlersBox_;
+    std::unique_ptr<const DirectHandlers> activeDirectHandlers_;
 
     moonlight::SessionState state_;
     QString pendingAppId_;

@@ -224,7 +224,7 @@ The tree:
 | Setup wizard | `wizard/SetupWizardPage.qml` plus `WizardInputPage` · `WizardDestinationPage` · `WizardTypePage` · `WizardFeelPage` · `WizardReviewPage` |
 | Binding draft | `shared/BindingDraft.qml`, the one draft type; both binding editors instantiate it |
 | Onboarding | `onboarding/OnboardingFlow.qml` · `WelcomeScreen.qml` · `HelpScreen.qml` |
-| Play window (D-94) | `ScreenPlayWindow.qml` · `ScreenPlaySurface.qml` · `PlayPill.qml` |
+| Play window (D-96) | `ScreenPlayWindow.qml` · `ScreenPlaySurface.qml` · `PlayCommandOverlay.qml` · `PlayStatusBanner.qml` · `PlayTelemetryHud.qml` |
 
 If a page needs real logic, it belongs in a tested C++ store or reducer, not in
 QML.

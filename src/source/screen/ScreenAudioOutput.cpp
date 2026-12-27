@@ -76,14 +76,14 @@ dish::screen::MixFormatInfo inspectMixFormat(const WAVEFORMATEX* fmt) noexcept {
 // Impl or signal a closed Win32 HANDLE.
 struct WatcherState {
     std::atomic<bool> endpointLost{false};
-    std::mutex wakeMtx;
+    dish::thread::TrackedMutex wakeMtx{"screen.audio.wake"};
     bool detached = false;
     HANDLE wakeEvent = nullptr;
 
     void signalEndpointLost() noexcept {
         endpointLost.store(true, std::memory_order_release);
         try {
-            const std::lock_guard<std::mutex> lock(wakeMtx);
+            const std::lock_guard<dish::thread::TrackedMutex> lock(wakeMtx);
             if (!detached && wakeEvent != nullptr) { ::SetEvent(wakeEvent); }
         } catch (...) {
             // Notification must never throw across COM RPC boundaries.
@@ -93,7 +93,7 @@ struct WatcherState {
 
     void detach() noexcept {
         try {
-            const std::lock_guard<std::mutex> lock(wakeMtx);
+            const std::lock_guard<dish::thread::TrackedMutex> lock(wakeMtx);
             detached = true;
             wakeEvent = nullptr;
         } catch (...) {
@@ -109,7 +109,7 @@ class EndpointWatcher final : public IMMNotificationClient {
         : state_(std::move(state)) {}
 
     void setActiveEndpointId(const wchar_t* id) {
-        const std::lock_guard<std::mutex> lock(mtx_);
+        const std::lock_guard<dish::thread::TrackedMutex> lock(mtx_);
         activeId_ = id != nullptr ? std::wstring(id) : std::wstring();
     }
 
@@ -157,7 +157,7 @@ class EndpointWatcher final : public IMMNotificationClient {
         if (flow != eRender || role != eConsole) { return S_OK; }
         bool changed = false;
         {
-            const std::lock_guard<std::mutex> lock(mtx_);
+            const std::lock_guard<dish::thread::TrackedMutex> lock(mtx_);
             if (!activeId_.empty()) {
                 changed = (pwstrDefaultDeviceId == nullptr || activeId_ != pwstrDefaultDeviceId);
             }
@@ -176,7 +176,7 @@ class EndpointWatcher final : public IMMNotificationClient {
 
     bool matchesActive(LPCWSTR deviceId) const {
         if (deviceId == nullptr) { return false; }
-        const std::lock_guard<std::mutex> lock(mtx_);
+        const std::lock_guard<dish::thread::TrackedMutex> lock(mtx_);
         return !activeId_.empty() && activeId_ == deviceId;
     }
 
@@ -185,7 +185,7 @@ class EndpointWatcher final : public IMMNotificationClient {
     }
 
     std::atomic<ULONG> refCount_{1UL};
-    mutable std::mutex mtx_;
+    mutable dish::thread::TrackedMutex mtx_{"screen.audio.endpoint"};
     std::wstring activeId_;
     std::shared_ptr<WatcherState> state_;
 };

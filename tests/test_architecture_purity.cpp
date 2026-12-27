@@ -21,6 +21,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <vector>
 
 namespace fs = std::filesystem;
 
@@ -125,4 +126,68 @@ TEST_CASE("Crash reporting is strictly opt-in and en_XA stays test-only (D-72, D
 
     const std::string cmakeText = readText(repoRoot() / "CMakeLists.txt");
     CHECK(cmakeText.find("dish_en_XA") == std::string::npos);
+}
+
+TEST_CASE("Hot-path subsystems contain zero raw std::mutex, QMutex, or std::condition_variable",
+          "[architecture][hotpath][locks]") {
+    const fs::path srcDir = repoRoot() / "src";
+    const std::vector<fs::path> hotDirs = {
+        srcDir / "Input",
+        srcDir / "core" / "screen",
+        srcDir / "core" / "audio",
+        srcDir / "core" / "input",
+        srcDir / "core" / "moonlight",
+        srcDir / "source" / "audio",
+        srcDir / "source" / "screen",
+        srcDir / "source" / "usb",
+    };
+    const std::vector<fs::path> hotFiles = {
+        srcDir / "SlotRouter.h",
+        srcDir / "SlotRouter.cpp",
+        srcDir / "Network" / "SatelliteClient.h",
+        srcDir / "Network" / "SatelliteClient.cpp",
+        srcDir / "Network" / "MoonlightControlChannel.h",
+        srcDir / "Network" / "MoonlightControlChannel.cpp",
+        srcDir / "Network" / "MoonlightSession.h",
+        srcDir / "Network" / "MoonlightSession.cpp",
+        srcDir / "qml" / "ScreenVideoItem.h",
+        srcDir / "qml" / "ScreenVideoItem.cpp",
+    };
+
+    auto inspectFile = [](const fs::path& file) {
+        std::ifstream in(file);
+        REQUIRE(in.good());
+        std::string line;
+        int lineNo = 0;
+        while (std::getline(in, line)) {
+            ++lineNo;
+            const auto firstNonWs = line.find_first_not_of(" \t\r");
+            if (firstNonWs == std::string::npos) { continue; }
+            if (line.compare(firstNonWs, 2, "//") == 0) { continue; }
+            INFO("hot-path file: " << file.string() << ":" << lineNo);
+            CHECK(line.find("std::mutex") == std::string::npos);
+            CHECK(line.find("QMutex") == std::string::npos);
+            CHECK(line.find("std::condition_variable") == std::string::npos);
+        }
+    };
+
+    for (const auto& dir : hotDirs) {
+        REQUIRE(fs::exists(dir));
+        for (const auto& entry : fs::recursive_directory_iterator(dir)) {
+            if (!entry.is_regular_file()) { continue; }
+            const auto ext = entry.path().extension();
+            if (ext != ".h" && ext != ".cpp") { continue; }
+            inspectFile(entry.path());
+        }
+    }
+    for (const auto& file : hotFiles) {
+        REQUIRE(fs::exists(file));
+        inspectFile(file);
+    }
+
+    // Verify ScreenVideoItem drives steady-state frames from frameSwapped via
+    // ScreenVideoWakeGate rather than per-frame QMetaObject::invokeMethod.
+    const std::string videoItemCpp = readText(srcDir / "qml" / "ScreenVideoItem.cpp");
+    CHECK(videoItemCpp.find("frameSwapped") != std::string::npos);
+    CHECK(videoItemCpp.find("wakeGate_.consumeWakeOnProduce()") != std::string::npos);
 }

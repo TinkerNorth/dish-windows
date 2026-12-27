@@ -9,8 +9,6 @@ import "../kit" as Kit
 Kit.CardGrid {
     id: page
     required property var shellApi
-    required property var satellitePairing
-    required property var moonlightPairing
     property bool availableOnly: false
     readonly property int count: cards.count
 
@@ -175,10 +173,12 @@ Kit.CardGrid {
                 App.disconnectConnection(pcId);
             }
         } else if (actionId === "pair" || actionId === "pairAgain") {
-            if (isMoonlight)
-                page.moonlightPairing.openFor(pcId, pcLabel);
-            else
-                page.satellitePairing.openFor(pcId, pcLabel);
+            if (page.shellApi) {
+                if (isMoonlight)
+                    page.shellApi.openMoonlightPairing(pcId, pcLabel);
+                else
+                    page.shellApi.openSatellitePairing(pcId, pcLabel);
+            }
         } else if (actionId === "forget") {
             page.openForgetConfirm(pcId, pcLabel, isMoonlight);
         }

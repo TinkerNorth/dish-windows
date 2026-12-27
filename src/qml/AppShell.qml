@@ -54,6 +54,26 @@ Item {
     readonly property bool hasPendingDraft: Boolean(shell._cur && shell._cur.blocksLeave === true)
     readonly property string activeLivePcName: String(shell.sessionSummary.activeLabel || "")
     readonly property bool hasActiveStream: Boolean(shell.sessionSummary.hasActiveStream)
+    readonly property bool pairingDialogOpen: shellPairDialog.visible || shellMoonlightPairDialog.visible
+    readonly property string activePairingServerId: shellPairDialog.visible
+        ? shellPairDialog.serverId
+        : (shellMoonlightPairDialog.visible ? shellMoonlightPairDialog.hostId : "")
+
+    signal pairingDialogClosed(string serverId, bool approved)
+
+    function openSatellitePairing(serverId, serverName) {
+        if (!serverId || serverId.length === 0)
+            return;
+        shellPairDialog.openFor(serverId, serverName || serverId);
+    }
+
+    function openMoonlightPairing(hostId, hostName) {
+        if (!hostId || hostId.length === 0)
+            return;
+        if (shellMoonlightPairDialog.visible && shellMoonlightPairDialog.hostId === hostId)
+            return;
+        shellMoonlightPairDialog.openFor(hostId, hostName || hostId);
+    }
 
     function consumeCustomPrefill() {
         const out = shell.pendingCustomPrefill;
@@ -355,7 +375,15 @@ Item {
 
     Connections {
         target: App
-        function onStateChanged() { shell.sessionRevision += 1; }
+        function onStateChanged() {
+            shell.sessionRevision += 1;
+            if (App.pairingActive) {
+                const name = App.pairingServerName;
+                const id = App.pairingServerId;
+                App.clearPairingTarget();
+                shell.openSatellitePairing(id, name);
+            }
+        }
         function onMoonlightHostsChanged() { shell.sessionRevision += 1; }
     }
     Connections {
@@ -1186,5 +1214,19 @@ Item {
             else if (token === "updated")
                 toastHost.show(qsTr("Updated to Dish %1.").arg(version), "success");
         }
+    }
+
+    // Single shell-owned pairing dialogs (D-96 pairing continuity): navigating
+    // between Home, Connections, PcDetailPage, or the wizard never tears down
+    // or cancels an active pairing code.
+    PairingDialog {
+        id: shellPairDialog
+        objectName: "shellPairingDialog"
+        onClosed: shell.pairingDialogClosed(shellPairDialog.serverId,
+                                            App.reversePairingPhase === "approved")
+    }
+    MoonlightPairDialog {
+        id: shellMoonlightPairDialog
+        objectName: "shellMoonlightPairingDialog"
     }
 }
