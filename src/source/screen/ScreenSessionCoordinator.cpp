@@ -980,7 +980,7 @@ void ScreenSessionCoordinator::reconcileViewerForState(const QString& pcId,
     videoHeight_ = stream.video.has_value() ? stream.video->height : 0;
     videoFps_ = stream.video.has_value() ? stream.video->fps : 0;
     videoCodec_ = stream.video.has_value() ? stream.video->codec : QString();
-    captureStrategy_ = effectiveStrategy;
+    captureStrategy_ = std::move(effectiveStrategy);
     latencyUs_ = dish::screen::kUnknownUs;
     roundTripUs_ = dish::screen::kUnknownUs;
     decodeUs_ = dish::screen::kUnknownUs;
