@@ -62,6 +62,7 @@ class ChromeBridge : public QObject {
     // hit-test correctly.
     void setChrome(FramelessWindowChrome* chrome);
     void setScreenCoordinator(dish::source::screen::ScreenSessionCoordinator* coordinator);
+    void setDesktopInputCapture(dish::source::input::DesktopInputCapture* capture);
 
     Q_INVOKABLE void setCaptionRect(const QRect& rect);
     Q_INVOKABLE void setMaximizeButtonRect(const QRect& rect);
@@ -95,8 +96,6 @@ class ChromeBridge : public QObject {
     void playCommandOverlayRequested();
     void playModeToggleRequested();
     void desktopPointerLockedChanged(bool locked);
-
-    void setDesktopInputCapture(dish::source::input::DesktopInputCapture* capture);
 
   private:
     void syncVideoItemSink();
