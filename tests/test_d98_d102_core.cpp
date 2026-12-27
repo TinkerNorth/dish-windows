@@ -25,6 +25,7 @@
 #include "core/reducer/HostDeduplication.h"
 #include "core/screen/AudioRenderFeeder.h"
 #include "core/screen/Gf256.h"
+#include "core/screen/LaneReceiver.h"
 #include "core/screen/MediaCrypto.h"
 #include "core/screen/PlaybackBuffer.h"
 #include "core/screen/ReplayWindow.h"
@@ -34,6 +35,7 @@
 #include "core/screen/SoundDecoder.h"
 #include "core/screen/StreamDiagnostics.h"
 #include "core/screen/StreamQuickSettings.h"
+#include "source/screen/ScreenVideoFrame.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <opus.h>
@@ -41,8 +43,11 @@
 #include <sodium.h>
 
 #include <array>
+#include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -569,4 +574,334 @@ TEST_CASE("Game vs Desktop mode, Handheld Mode, Wake-on-LAN, Quick Settings & Di
     const auto diag = screen::classifyStreamDiagnostic(din);
     CHECK(diag.kind == screen::StreamDiagnosticKind::NetworkStalled);
     CHECK(diag.primaryAction == screen::StreamFixAction::OpenQuickSettings);
+}
+
+TEST_CASE("Golden systematic Vandermonde RS vectors for Moonlight audio and video FEC",
+          "[p0][moonlight][fec]") {
+    // Golden GameStream / Sunshine / Apollo / OpenFEC RS(6,4) audio parity rows.
+    const auto& audioP = moonlight::audioRsParityMatrix();
+    const std::array<std::uint8_t, 4> expectedAudioRow0{0x77U, 0x40U, 0x38U, 0x0EU};
+    const std::array<std::uint8_t, 4> expectedAudioRow1{0xC7U, 0xA7U, 0x0DU, 0x6CU};
+    CHECK(audioP[0U] == expectedAudioRow0);
+    CHECK(audioP[1U] == expectedAudioRow1);
+
+    // Golden GameStream / Sunshine / Backblaze systematic Vandermonde video parity rows (k=4, m=2).
+    std::array<std::uint8_t, 8> videoP{};
+    REQUIRE(moonlight::computeVideoVandermondeParity(4U, 2U, videoP.data(), videoP.size()));
+    const std::array<std::uint8_t, 8> expectedVideo{0x1BU, 0x1CU, 0x12U, 0x14U,
+                                                    0x1CU, 0x1BU, 0x14U, 0x12U};
+    CHECK(videoP == expectedVideo);
+
+    // Full MoonlightVideoStream multi-shard loss recovery WITH 16B NV_VIDEO_PACKET
+    // preserved in FEC shards + stripped post-recovery + short tail shard zeroing.
+    screen::DecoderLink decoderLink;
+    screen::ViewerCounters counters;
+    counters.hdr10Active.store(true, std::memory_order_release);
+    moonlight::MoonlightVideoStream stream(decoderLink, counters);
+
+    constexpr std::size_t kDataShards = 6U;
+    constexpr std::size_t kParityShards = 3U;
+    constexpr std::size_t kFullPayload = 64U;
+    constexpr std::size_t kTailPayload = 40U; // shorter final shard exercises lazy tail zeroing
+
+    std::vector<std::vector<std::uint8_t>> dataDatagrams(kDataShards);
+    std::vector<std::uint8_t> expectedBitstream;
+    for (std::size_t d = 0U; d < kDataShards; ++d) {
+        const std::size_t payLen = (d + 1U == kDataShards) ? kTailPayload : kFullPayload;
+        std::vector<std::uint8_t> pay(payLen, 0U);
+        if (d == 0U) {
+            // 8-byte NV_VIDEO_FRAME_HEADER: headerType=0x01, enc100us=15 (1500 us), frameType=2
+            // (IDR).
+            pay[0U] = 0x01U;
+            pay[1U] = 15U;
+            pay[2U] = 0U;
+            pay[3U] = 2U;
+            for (std::size_t i = 8U; i < payLen; ++i) {
+                pay[i] = static_cast<std::uint8_t>(0xA0U + ((i * 7U) & 0x3FU));
+            }
+            expectedBitstream.insert(expectedBitstream.end(), pay.begin() + 8, pay.end());
+        } else {
+            for (std::size_t i = 0U; i < payLen; ++i) {
+                pay[i] = static_cast<std::uint8_t>((d * 37U + i * 13U + 3U) & 0xFFU);
+            }
+            expectedBitstream.insert(expectedBitstream.end(), pay.begin(), pay.end());
+        }
+        moonlight::ParsedVideoPacket vp{};
+        vp.rtpSeq = static_cast<std::uint16_t>(100U + d);
+        vp.frameIndex = 1U;
+        vp.blockIndex = 0U;
+        vp.blockCount = 1U;
+        vp.shardIndex = static_cast<std::uint16_t>(d);
+        vp.dataShards = static_cast<std::uint16_t>(kDataShards);
+        vp.fecPercentage = 50U;
+        vp.payload = pay.data();
+        vp.payloadLen = pay.size();
+        dataDatagrams[d].resize(moonlight::kNvVideoMinDatagramBytes + pay.size());
+        REQUIRE(moonlight::encodeVideoDatagram(vp, dataDatagrams[d].data(),
+                                               dataDatagrams[d].size()) == dataDatagrams[d].size());
+    }
+
+    // Compute systematic Vandermonde parity over [NV_VIDEO_PACKET (16B) | payload].
+    constexpr std::size_t kShardBytes = moonlight::kNvVideoPacketBytes + kFullPayload;
+    std::array<const std::uint8_t*, kDataShards> dataPtrs{};
+    std::array<std::size_t, kDataShards> dataLens{};
+    for (std::size_t d = 0U; d < kDataShards; ++d) {
+        dataPtrs[d] =
+            dataDatagrams[d].data() + moonlight::kRtpHeaderBytes + moonlight::kNvVideoReservedBytes;
+        dataLens[d] = dataDatagrams[d].size() -
+                      (moonlight::kRtpHeaderBytes + moonlight::kNvVideoReservedBytes);
+    }
+    std::array<std::vector<std::uint8_t>, kParityShards> parityPayloads;
+    std::array<std::uint8_t*, kParityShards> parityPtrs{};
+    for (std::size_t p = 0U; p < kParityShards; ++p) {
+        parityPayloads[p].assign(kShardBytes, 0U);
+        parityPtrs[p] = parityPayloads[p].data();
+    }
+    REQUIRE(moonlight::encodeVideoRsParity(dataPtrs.data(), dataLens.data(), kDataShards,
+                                           kParityShards, kShardBytes, parityPtrs.data()));
+
+    // Drop shards 0 (frame header!), 2, and 5 (short tail) -> deliver {1, 3, 4} + 3 parity shards.
+    moonlight::VideoFeedbackAction fb{};
+    for (const std::size_t keep : {std::size_t{1}, std::size_t{3}, std::size_t{4}}) {
+        stream.onDatagram(dataDatagrams[keep].data(), dataDatagrams[keep].size(), 1000ULL, fb);
+    }
+    for (std::size_t p = 0U; p < kParityShards; ++p) {
+        moonlight::ParsedVideoPacket pp{};
+        pp.rtpSeq = static_cast<std::uint16_t>(100U + kDataShards + p);
+        pp.frameIndex = 1U;
+        pp.blockIndex = 0U;
+        pp.blockCount = 1U;
+        pp.shardIndex = static_cast<std::uint16_t>(kDataShards + p);
+        pp.dataShards = static_cast<std::uint16_t>(kDataShards);
+        pp.fecPercentage = 50U;
+        pp.payload = parityPayloads[p].data();
+        pp.payloadLen = parityPayloads[p].size();
+        std::vector<std::uint8_t> pDgram(moonlight::kNvVideoMinDatagramBytes + pp.payloadLen);
+        REQUIRE(moonlight::encodeVideoDatagram(pp, pDgram.data(), pDgram.size()) == pDgram.size());
+        stream.onDatagram(pDgram.data(), pDgram.size(), 2000ULL + p * 100ULL, fb);
+    }
+
+    CHECK(stream.framesCompleted() == 1ULL);
+    CHECK(stream.framesRecoveredFec() == 1ULL);
+    CHECK(counters.encodeUs.load(std::memory_order_relaxed) == 1500U);
+
+    screen::ReadyFrame ready{};
+    REQUIRE(decoderLink.ready.pop(ready));
+    CHECK(ready.keyframe);
+    CHECK(ready.hdr10);
+    // Reconstructed tail shard is padded to kFullPayload; leading bitstream matches byte-for-byte.
+    REQUIRE(ready.len >= expectedBitstream.size());
+    CHECK(std::memcmp(ready.bytes, expectedBitstream.data(), expectedBitstream.size()) == 0);
+}
+
+TEST_CASE("MoonlightVideoStream RFI accepts recovered P-frames and escalates to IDR on timeout",
+          "[p0][moonlight][rfi]") {
+    screen::DecoderLink decoderLink;
+    screen::ViewerCounters counters;
+    moonlight::MoonlightVideoStream stream(decoderLink, counters);
+
+    auto makeSingleShardFrame = [](std::uint32_t frameIdx, std::uint8_t frameType,
+                                   std::uint16_t dataShards, std::uint16_t shardIdx) {
+        std::array<std::uint8_t, 24> pay{};
+        pay[0U] = 0x01U;
+        pay[3U] = frameType;
+        pay[8U] = 0x00U;
+        pay[9U] = 0x00U;
+        pay[10U] = 0x00U;
+        pay[11U] = 0x01U;
+        pay[12U] = static_cast<std::uint8_t>(frameIdx & 0xFFU);
+        moonlight::ParsedVideoPacket vp{};
+        vp.rtpSeq = static_cast<std::uint16_t>(frameIdx * 10U + shardIdx);
+        vp.frameIndex = frameIdx;
+        vp.blockIndex = 0U;
+        vp.blockCount = 1U;
+        vp.shardIndex = shardIdx;
+        vp.dataShards = dataShards;
+        vp.payload = pay.data();
+        vp.payloadLen = pay.size();
+        std::vector<std::uint8_t> dgram(moonlight::kNvVideoMinDatagramBytes + pay.size());
+        const std::size_t n = moonlight::encodeVideoDatagram(vp, dgram.data(), dgram.size());
+        dgram.resize(n);
+        return dgram;
+    };
+
+    moonlight::VideoFeedbackAction fb{};
+    // Frame 1: complete IDR.
+    const auto f1 = makeSingleShardFrame(1U, 2U, 1U, 0U);
+    stream.onDatagram(f1.data(), f1.size(), 10'000ULL, fb);
+    CHECK(stream.framesCompleted() == 1ULL);
+    screen::ReadyFrame rf{};
+    REQUIRE(decoderLink.ready.pop(rf));
+    decoderLink.givenBack.push(rf.slot);
+
+    // Frame 2: incomplete (1 of 2 shards), then Frame 3 (RFI P-frame, type 5) arrives 16 ms later.
+    const auto f2 = makeSingleShardFrame(2U, 1U, 2U, 0U);
+    stream.onDatagram(f2.data(), f2.size(), 26'000ULL, fb);
+    const auto f3 = makeSingleShardFrame(3U, 5U, 1U, 0U);
+    stream.onDatagram(f3.data(), f3.size(), 42'000ULL, fb);
+    CHECK(fb.invalidateRefFrames);
+    CHECK_FALSE(fb.requestIdr);
+    CHECK(fb.rfiFirstFrame == 2ULL);
+    CHECK(fb.rfiLastFrame == 2ULL);
+    // Crucial: Frame 3 (RFI P-frame) was accepted without stalling on awaitingKeyframe_!
+    CHECK(stream.framesCompleted() == 2ULL);
+    REQUIRE(decoderLink.ready.pop(rf));
+    decoderLink.givenBack.push(rf.slot);
+
+    // Sustained loss past 250 ms escalates RFI to full IDR request.
+    const auto f4 = makeSingleShardFrame(4U, 1U, 2U, 0U);
+    stream.onDatagram(f4.data(), f4.size(), 100'000ULL, fb);
+    const auto f5 = makeSingleShardFrame(5U, 1U, 2U, 0U);
+    stream.onDatagram(f5.data(), f5.size(), 120'000ULL, fb);
+    CHECK(fb.invalidateRefFrames);
+    CHECK_FALSE(fb.requestIdr);
+    const auto f6 = makeSingleShardFrame(6U, 1U, 2U, 0U);
+    stream.onDatagram(f6.data(), f6.size(), 400'000ULL, fb);
+    CHECK(fb.requestIdr);
+}
+
+TEST_CASE("PlaybackBuffer concurrent channel switch and AudioRenderFeeder Catmull-Rom startup",
+          "[p0][p2][audio]") {
+    screen::PlaybackBuffer pb;
+    pb.want(screen::PlaybackBuffer::kMinDepthFrames);
+
+    // Verify 4-tap Catmull-Rom startup window {s0, s0, s1, s2} interpolates linear ramp cleanly.
+    {
+        std::vector<std::int16_t> ramp(2400U * 2U);
+        for (std::size_t i = 0U; i < 2400U; ++i) {
+            const auto v = static_cast<std::int16_t>(500 + static_cast<std::int32_t>(i * 6U));
+            ramp[i * 2U] = v;
+            ramp[i * 2U + 1U] = v;
+        }
+        REQUIRE(pb.add(ramp.data(), 2400U) == 2400U);
+        screen::AudioRenderFeeder feeder;
+        feeder.configure(screen::MixFormatInfo{screen::MixSampleFormat::Float32, 44100U, 2U});
+        std::array<float, 441U * 2U> out{};
+        feeder.fill(pb, reinterpret_cast<std::uint8_t*>(out.data()), 441U);
+        CHECK(out[0] > 0.0F);
+        CHECK(out[2] > out[0]);
+        CHECK(out[4] > out[2]);
+    }
+
+    // Concurrent multi-threaded channel-layout switching (2 <-> 6 <-> 8) stress test.
+    screen::PlaybackBuffer livePb;
+    livePb.want(screen::PlaybackBuffer::kMinDepthFrames);
+    std::atomic<bool> done{false};
+
+    std::thread producer([&] {
+        const std::array<std::uint32_t, 4> layouts{2U, 6U, 8U, 2U};
+        std::vector<std::int16_t> block(240U * 8U, 0);
+        for (int iter = 0; iter < 400; ++iter) {
+            const std::uint32_t ch = layouts[static_cast<std::size_t>(iter / 50) % layouts.size()];
+            livePb.setChannels(ch);
+            for (std::size_t f = 0U; f < 240U; ++f) {
+                for (std::uint32_t c = 0U; c < ch; ++c) {
+                    block[(f * ch) + c] =
+                        static_cast<std::int16_t>(1000 * static_cast<int>(c + 1U));
+                }
+            }
+            livePb.add(block.data(), 240U);
+        }
+        done.store(true, std::memory_order_release);
+    });
+
+    screen::AudioRenderFeeder feeder;
+    feeder.configure(screen::MixFormatInfo{screen::MixSampleFormat::Float32, 48000U, 2U});
+    std::array<float, 480U * 2U> out{};
+    bool anyBadFloat = false;
+    while (!done.load(std::memory_order_acquire)) {
+        feeder.fill(livePb, reinterpret_cast<std::uint8_t*>(out.data()), 480U);
+        for (const float s : out) {
+            if (!std::isfinite(s) || s < -1.5F || s > 1.5F) { anyBadFloat = true; }
+        }
+    }
+    producer.join();
+    CHECK_FALSE(anyBadFloat);
+}
+
+TEST_CASE("Zero-alloc encodeRtpPingInto, Seqlock cursor snapshot, and surround LaneReceiver",
+          "[p1][moonlight][screen]") {
+    // P1-2: encodeRtpPingInto session (20 B) and legacy (4 B) forms.
+    std::array<std::uint8_t, moonlight::kRtpPingMaxBytes> ping{};
+    CHECK(moonlight::encodeRtpPingInto("0123456789ABCDEF", 42U, ping.data(), ping.size()) == 20U);
+    CHECK(std::memcmp(ping.data(), "0123456789ABCDEF", 16U) == 0);
+    CHECK(ping[16U] == 42U);
+    CHECK(moonlight::encodeRtpPingInto("", 1U, ping.data(), ping.size()) == 4U);
+    CHECK(std::memcmp(ping.data(), "PING", 4U) == 0);
+    CHECK(moonlight::encodeRtpPingInto("0123456789ABCDEF", 1U, ping.data(), 10U) == 0U);
+
+    // P1-5: ScreenVideoSink seqlock CursorOverlaySnapshot is tear-free under concurrent writes.
+    source::screen::ScreenVideoSink sink;
+    std::atomic<bool> stopWriter{false};
+    std::thread writer([&] {
+        for (std::uint32_t n = 1U; n <= 20'000U; ++n) {
+            source::screen::ScreenVideoSink::CursorOverlaySnapshot c{};
+            c.visible = true;
+            c.x = static_cast<std::int16_t>(n & 0x3FFFU);
+            c.y = static_cast<std::int16_t>(-(static_cast<int>(n & 0x3FFFU)));
+            c.shapeGen = static_cast<std::uint16_t>(n & 0xFFFFU);
+            c.isStandardShape = true;
+            c.standardShapeId = static_cast<std::uint8_t>((n % 11U) + 1U);
+            sink.updateCursor(c);
+        }
+        stopWriter.store(true, std::memory_order_release);
+    });
+    bool anyTorn = false;
+    while (!stopWriter.load(std::memory_order_acquire)) {
+        const auto s = sink.cursorSnapshot();
+        if (s.visible && s.y != static_cast<std::int16_t>(-s.x)) { anyTorn = true; }
+    }
+    writer.join();
+    CHECK_FALSE(anyTorn);
+    CHECK(sink.cursorEpoch() >= 2U);
+
+    // P1-6: LaneReceiver propagates negotiated 5.1 / 7.1 audioChannels from StreamOffer.
+    REQUIRE(screen::initMediaCrypto());
+    screen::StreamKeys keys{};
+    std::memset(keys.up.data(), 0x11, keys.up.size());
+    std::memset(keys.down.data(), 0x22, keys.down.size());
+    for (const std::uint8_t ch : {std::uint8_t{6U}, std::uint8_t{8U}}) {
+        screen::StreamOffer offer{};
+        offer.streamId = 9U;
+        offer.cipher = screen::MediaCipher::ChaCha20Poly1305;
+        offer.audioChannels = ch;
+        screen::DecoderLink decLink;
+        screen::SoundLink sndLink;
+        screen::ViewerCounters ctrs;
+        screen::LanePort port{};
+        screen::LaneReceiver rx(offer, keys, decLink, sndLink, ctrs, port);
+        REQUIRE(rx.isArmed());
+
+        screen::MediaSeal hostSeal;
+        REQUIRE(hostSeal.arm(offer.cipher, keys.down, offer.streamId));
+        const std::array<std::uint8_t, 8> opus{0xFC, 1, 2, 3, 4, 5, 6, 7};
+        std::array<std::uint8_t, screen::kAudioHeaderBytes + 8U> inner{};
+        inner[0U] = screen::kKindAudio;
+        inner[1U] = 0U;
+        bits::storeBe16(inner.data() + 2U, static_cast<std::uint16_t>(opus.size()));
+        bits::storeBe32(inner.data() + 4U, 1U);
+        bits::storeBe32(inner.data() + 8U, 5000U);
+        bits::storeBe32(inner.data() + 12U, 0U);
+        std::memcpy(inner.data() + screen::kAudioHeaderBytes, opus.data(), opus.size());
+        std::array<std::uint8_t, 128> wire{};
+        const std::size_t wireLen = hostSeal.seal(1ULL, inner.data(), inner.size(), wire.data());
+        REQUIRE(wireLen > 0U);
+        rx.onDatagram(wire.data(), wireLen, 5000ULL);
+        screen::SoundPacket outPkt{};
+        REQUIRE(sndLink.packets.tryPop(outPkt));
+        CHECK(outPkt.channels == ch);
+    }
+
+    // P2: SoundDecoder OPUS_RESET_STATE works cleanly across 2 / 6 / 8 channels.
+    screen::PlaybackBuffer resetBuf;
+    screen::SoundDecoder sd(resetBuf);
+    REQUIRE(sd.isReady());
+    REQUIRE(sd.supportsSurround());
+    sd.setChannels(6U);
+    sd.forget();
+    sd.setChannels(8U);
+    sd.forget();
+    sd.setChannels(2U);
+    sd.forget();
+    CHECK(sd.channels() == 2U);
 }

@@ -33,9 +33,14 @@ inline constexpr std::size_t kAudioRsParityShards = 2U;
 inline constexpr std::size_t kAudioRsTotalShards = kAudioRsDataShards + kAudioRsParityShards;
 inline constexpr std::size_t kAudioMaxShardBytes = 1024U;
 
-// Cauchy parity matrix rows for RS(6,4) over GF(2^8):
-//   parity[r][d] = gfInverse((4 + r) ^ d)
+// Systematic Vandermonde RS(6,4) parity matrix rows over GF(2^8) (poly 0x11D,
+// alpha = 2; Luigi Rizzo / OpenFEC / GameStream / Sunshine / Apollo layout):
+//   Row 0: {0x77, 0x40, 0x38, 0x0e}
+//   Row 1: {0xc7, 0xa7, 0x0d, 0x6c}
 // Exposed so clean-room encoders/tests produce matching RS(6,4) parity blocks.
+const std::array<std::array<std::uint8_t, kAudioRsDataShards>, kAudioRsParityShards>&
+audioRsParityMatrix() noexcept;
+
 void encodeAudioRsParity(const std::array<const std::uint8_t*, kAudioRsDataShards>& data,
                          const std::array<std::size_t, kAudioRsDataShards>& dataLens,
                          std::size_t shardBytes, std::uint8_t* parity0Out,

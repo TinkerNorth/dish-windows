@@ -302,6 +302,15 @@ ApplicationWindow {
     }
 
     Connections {
+        target: App
+        function onVirtualKeyboardToggleRequested() {
+            if (playWindow.visible) {
+                virtualKeyboard.keyboardOpen = !virtualKeyboard.keyboardOpen;
+            }
+        }
+    }
+
+    Connections {
         target: App.gamepadNav
         function onCommandOverlayChordPressed() {
             if (playWindow.visible) {

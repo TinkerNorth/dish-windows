@@ -44,10 +44,9 @@ class SoundDecoder {
     SoundDecoder(const SoundDecoder&) = delete;
     SoundDecoder& operator=(const SoundDecoder&) = delete;
 
-    bool isReady() const noexcept { return decoder_ != nullptr && fresh_ != nullptr; }
+    bool isReady() const noexcept { return decoder_ != nullptr; }
     bool supportsSurround() const noexcept {
-        return msDecoder51_ != nullptr && msFresh51_ != nullptr && msDecoder71_ != nullptr &&
-               msFresh71_ != nullptr;
+        return msDecoder51_ != nullptr && msDecoder71_ != nullptr;
     }
 
     // Switches active channel layout (2, 6, or 8) with zero heap allocations.
@@ -75,11 +74,8 @@ class SoundDecoder {
 
     PlaybackBuffer& buffer_;
     std::unique_ptr<::OpusDecoder, OpusDecoderDeleter> decoder_;
-    std::unique_ptr<::OpusDecoder, OpusDecoderDeleter> fresh_;
     std::unique_ptr<::OpusMSDecoder, OpusMSDecoderDeleter> msDecoder51_;
-    std::unique_ptr<::OpusMSDecoder, OpusMSDecoderDeleter> msFresh51_;
     std::unique_ptr<::OpusMSDecoder, OpusMSDecoderDeleter> msDecoder71_;
-    std::unique_ptr<::OpusMSDecoder, OpusMSDecoderDeleter> msFresh71_;
 
     std::uint8_t channels_ = kSoundChannels;
     std::uint32_t next_ = 0U;

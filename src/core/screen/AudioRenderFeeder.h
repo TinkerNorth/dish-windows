@@ -69,23 +69,21 @@ class AudioRenderFeeder {
             return;
         }
 
-        const std::uint32_t inCh = buffer.channels();
-        if (inCh != lastInChannels_) {
-            phase_ = 0.0;
-            for (auto& tap : history_) { tap.fill(0.0F); }
-            haveHistory_ = false;
-            lastInChannels_ = inCh;
-        }
+        // Apply any pending flush/channel change before simulating resampler
+        // demand so `haveHistory_` is accurate ahead of `buffer.take()`.
+        buffer.applyPendingFlush();
+        const std::uint32_t latchedCh = buffer.consumerChannels();
+        if (latchedCh != lastInChannels_) { resetHistory(latchedCh); }
 
         updateDriftController(buffer, outFrames);
 
         const bool unityRate =
             (info_.sampleRate == kSoundRateHz) && (std::fabs(driftRatio_ - 1.0) < 1e-6);
         if (unityRate && !haveHistory_) {
-            fillDirect(buffer, dst, outFrames, inCh);
+            fillDirect(buffer, dst, outFrames);
             return;
         }
-        fillResampled(buffer, dst, outFrames, inCh);
+        fillResampled(buffer, dst, outFrames);
     }
 
   private:
@@ -232,17 +230,25 @@ class AudioRenderFeeder {
         }
     }
 
+    void resetHistory(std::uint32_t nextChannels) noexcept {
+        phase_ = 0.0;
+        for (auto& tap : history_) { tap.fill(0.0F); }
+        haveHistory_ = false;
+        lastInChannels_ = nextChannels;
+    }
+
     void writeSilence(std::uint8_t* dst, std::uint32_t frameIdx) const noexcept {
         constexpr Frame kSilent{};
         writeFrame(dst, frameIdx, kSilent, kSoundChannels);
     }
 
-    void fillDirect(PlaybackBuffer& buffer, std::uint8_t* dst, std::uint32_t outFrames,
-                    std::uint32_t inCh) noexcept {
+    void fillDirect(PlaybackBuffer& buffer, std::uint8_t* dst, std::uint32_t outFrames) noexcept {
         std::uint32_t offset = 0U;
         while (offset < outFrames) {
             const std::uint32_t chunk = std::min(outFrames - offset, kScratchFrames);
-            const std::uint32_t got = buffer.take(scratch_.data(), chunk);
+            std::uint32_t inCh = lastInChannels_;
+            const std::uint32_t got = buffer.take(scratch_.data(), chunk, &inCh);
+            if (inCh != lastInChannels_) { resetHistory(inCh); }
             for (std::uint32_t i = 0U; i < got; ++i) {
                 writeFrame(dst, offset + i, decodeFrame(i, inCh), inCh);
             }
@@ -251,8 +257,8 @@ class AudioRenderFeeder {
         }
     }
 
-    void fillResampled(PlaybackBuffer& buffer, std::uint8_t* dst, std::uint32_t outFrames,
-                       std::uint32_t inCh) noexcept {
+    void fillResampled(PlaybackBuffer& buffer, std::uint8_t* dst,
+                       std::uint32_t outFrames) noexcept {
         const double step =
             (static_cast<double>(kSoundRateHz) / static_cast<double>(info_.sampleRate)) *
             driftRatio_;
@@ -270,7 +276,8 @@ class AudioRenderFeeder {
                 double nextPhase = simPhase;
                 bool nextHaveHistory = simHaveHistory;
                 if (!nextHaveHistory) {
-                    frameNeeds += 2U;
+                    // Seed Catmull-Rom 4-tap window as {s0, s0, s1, s2} (3 frames).
+                    frameNeeds += 3U;
                     nextHaveHistory = true;
                 }
                 while (nextPhase >= 1.0) {
@@ -288,21 +295,36 @@ class AudioRenderFeeder {
                 break;
             }
 
-            if (neededIn > 0U) { static_cast<void>(buffer.take(scratch_.data(), neededIn)); }
+            std::uint32_t inCh = lastInChannels_;
+            std::uint32_t got = 0U;
+            if (neededIn > 0U) { got = buffer.take(scratch_.data(), neededIn, &inCh); }
+            if (inCh != lastInChannels_) { resetHistory(inCh); }
+            if (neededIn > 0U && got == 0U) {
+                resetHistory(inCh);
+                for (std::uint32_t i = 0U; i < blockOut; ++i) { writeSilence(dst, outOffset + i); }
+                outOffset += blockOut;
+                continue;
+            }
+
+            const auto safeDecode = [&](std::uint32_t idx) noexcept -> Frame {
+                if (neededIn == 0U) { return Frame{}; }
+                return decodeFrame(std::min(idx, neededIn - 1U), inCh);
+            };
 
             std::uint32_t srcIdx = 0U;
             for (std::uint32_t i = 0U; i < blockOut; ++i) {
                 if (!haveHistory_) {
-                    const Frame s0 = decodeFrame(srcIdx++, inCh);
-                    const Frame s1 = decodeFrame(srcIdx++, inCh);
+                    const Frame s0 = safeDecode(srcIdx++);
+                    const Frame s1 = safeDecode(srcIdx++);
+                    const Frame s2 = safeDecode(srcIdx++);
                     history_[0] = s0;
                     history_[1] = s0;
                     history_[2] = s1;
-                    history_[3] = s1;
+                    history_[3] = s2;
                     haveHistory_ = true;
                 }
                 while (phase_ >= 1.0) {
-                    const Frame next = decodeFrame(srcIdx++, inCh);
+                    const Frame next = safeDecode(srcIdx++);
                     history_[0] = history_[1];
                     history_[1] = history_[2];
                     history_[2] = history_[3];

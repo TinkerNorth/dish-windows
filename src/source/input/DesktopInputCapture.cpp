@@ -132,6 +132,12 @@ DesktopInputCapture::DesktopInputCapture(QObject* parent) : QObject(parent) {
         releaseAllKeys();
         emit commandOverlayRequested();
     });
+    relFlushTimer_.setSingleShot(true);
+    relFlushTimer_.setInterval(1);
+    QObject::connect(&relFlushTimer_, &QTimer::timeout, this, [this] {
+        if (pendingRelDx_ == 0 && pendingRelDy_ == 0) { return; }
+        flushPendingRelative(rawButtons_, 0, 0, false, steadyNowUs());
+    });
 }
 
 DesktopInputCapture::~DesktopInputCapture() { detachWindow(); }
@@ -155,6 +161,10 @@ void DesktopInputCapture::attachWindow(QWindow* window) {
 
 void DesktopInputCapture::detachWindow() {
     escHoldTimer_.stop();
+    relFlushTimer_.stop();
+    pendingRelDx_ = 0;
+    pendingRelDy_ = 0;
+    hasRelFlush_ = false;
     escHeld_ = false;
     setPointerLocked(false);
     releaseAllKeys();
@@ -181,10 +191,46 @@ void DesktopInputCapture::setMode(::dish::screen::SessionInputMode mode) {
 
 void DesktopInputCapture::setPointerLocked(bool locked) {
     if (!state_.setPointerLocked(locked)) { return; }
+    if (!state_.pointerLocked) {
+        relFlushTimer_.stop();
+        if (pendingRelDx_ != 0 || pendingRelDy_ != 0) {
+            flushPendingRelative(rawButtons_, 0, 0, false, steadyNowUs());
+        }
+        hasRelFlush_ = false;
+    }
     registerRawMouse(state_.pointerLocked);
     applyWin32ClipCursor(state_.pointerLocked);
     if (!state_.pointerLocked) { releaseAllKeys(); }
     emit pointerLockedChanged(state_.pointerLocked);
+}
+
+void DesktopInputCapture::flushPendingRelative(std::uint8_t buttons, std::int16_t wheelV,
+                                               std::int16_t wheelH, bool btnChanged,
+                                               std::uint32_t nowUs) {
+    relFlushTimer_.stop();
+    if (!pointerRelCb_) {
+        pendingRelDx_ = 0;
+        pendingRelDy_ = 0;
+        return;
+    }
+    const std::int32_t dx = pendingRelDx_;
+    const std::int32_t dy = pendingRelDy_;
+    pendingRelDx_ = 0;
+    pendingRelDy_ = 0;
+    lastRelFlushUs_ = nowUs;
+    hasRelFlush_ = true;
+
+    proto7::PointerRelEvent rel{};
+    rel.dx = static_cast<std::int16_t>(std::clamp<std::int32_t>(dx, -32767, 32767));
+    rel.dy = static_cast<std::int16_t>(std::clamp<std::int32_t>(dy, -32767, 32767));
+    rel.buttons = buttons;
+    rel.flags = static_cast<std::uint8_t>(
+        static_cast<unsigned int>(proto7::kPtrRelFlagRawGameDelta) |
+        (btnChanged ? static_cast<unsigned int>(proto7::kPtrRelFlagHasButtons) : 0U));
+    rel.wheelV = wheelV;
+    rel.wheelH = wheelH;
+    rel.eventTimeUs = nowUs;
+    pointerRelCb_(rel);
 }
 
 void DesktopInputCapture::releaseAllKeys() {
@@ -341,18 +387,30 @@ bool DesktopInputCapture::nativeEventFilter(const QByteArray& eventType, void* m
 
                     const bool btnChanged = (nextBtns != rawButtons_);
                     rawButtons_ = nextBtns;
-                    proto7::PointerRelEvent rel{};
-                    rel.dx = static_cast<std::int16_t>(std::clamp<LONG>(m.lLastX, -32767L, 32767L));
-                    rel.dy = static_cast<std::int16_t>(std::clamp<LONG>(m.lLastY, -32767L, 32767L));
-                    rel.buttons = rawButtons_;
-                    rel.flags = static_cast<std::uint8_t>(
-                        static_cast<unsigned int>(proto7::kPtrRelFlagRawGameDelta) |
-                        (btnChanged ? static_cast<unsigned int>(proto7::kPtrRelFlagHasButtons)
-                                    : 0U));
-                    rel.wheelV = wheelV;
-                    rel.wheelH = wheelH;
-                    rel.eventTimeUs = steadyNowUs();
-                    pointerRelCb_(rel);
+                    const bool isAbsolute = (static_cast<unsigned int>(m.usFlags) &
+                                             static_cast<unsigned int>(MOUSE_MOVE_ABSOLUTE)) != 0U;
+                    if (isAbsolute) {
+                        const double normX =
+                            std::clamp(static_cast<double>(m.lLastX) / 65535.0, 0.0, 1.0);
+                        const double normY =
+                            std::clamp(static_cast<double>(m.lLastY) / 65535.0, 0.0, 1.0);
+                        emitAbsolutePointer(normX, normY, rawButtons_, wheelV, wheelH, true,
+                                            btnChanged, wheelV != 0 || wheelH != 0);
+                    } else {
+                        // Coalesce high-polling (2-8 kHz) relative deltas to <= 1 kHz,
+                        // flushing immediately on any button edge or wheel event.
+                        pendingRelDx_ = std::clamp<std::int32_t>(
+                            pendingRelDx_ + static_cast<std::int32_t>(m.lLastX), -32767, 32767);
+                        pendingRelDy_ = std::clamp<std::int32_t>(
+                            pendingRelDy_ + static_cast<std::int32_t>(m.lLastY), -32767, 32767);
+                        const std::uint32_t nowUs = steadyNowUs();
+                        const bool due = !hasRelFlush_ || ((nowUs - lastRelFlushUs_) >= 1000U);
+                        if (btnChanged || wheelV != 0 || wheelH != 0 || due) {
+                            flushPendingRelative(rawButtons_, wheelV, wheelH, btnChanged, nowUs);
+                        } else if (!relFlushTimer_.isActive()) {
+                            relFlushTimer_.start();
+                        }
+                    }
                 }
             }
         }
@@ -412,6 +470,9 @@ bool DesktopInputCapture::nativeEventFilter(const QByteArray& eventType, void* m
 
         if (keyboardCb_ &&
             (state_.mode == ::dish::screen::SessionInputMode::Desktop || state_.pointerLocked)) {
+            if (state_.pointerLocked && (pendingRelDx_ != 0 || pendingRelDy_ != 0)) {
+                flushPendingRelative(rawButtons_, 0, 0, false, steadyNowUs());
+            }
             const std::uint16_t hid = win32VkToUsbHid(vk, extended);
             if (hid != 0U) {
                 proto7::KeyboardEvent ev{};

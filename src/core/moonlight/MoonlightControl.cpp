@@ -439,19 +439,33 @@ std::vector<std::uint8_t> encodePeriodicPing() {
     return out;
 }
 
-std::vector<std::uint8_t> encodeRtpPing(const std::string& pingPayload, std::uint32_t seq) {
+std::size_t encodeRtpPingInto(std::string_view pingPayload, std::uint32_t seq, std::uint8_t* out,
+                              std::size_t capacity) noexcept {
+    if (out == nullptr) { return 0U; }
     // A host that handed out a payload matches the ping by it, so a payload of
     // an unexpected length is sent padded or cut to the 16 bytes the form has
     // room for rather than dropped for the legacy 4-byte ping, which that host
     // would answer by never learning our media address. Only an absent payload
     // means the legacy form.
     if (!pingPayload.empty()) {
-        std::vector<std::uint8_t> out(20, 0);
-        std::memcpy(out.data(), pingPayload.data(), std::min<std::size_t>(16, pingPayload.size()));
-        bits::storeLe32(out.data() + 16, seq);
-        return out;
+        if (capacity < kRtpPingMaxBytes) { return 0U; }
+        std::memset(out, 0, kRtpPingMaxBytes);
+        std::memcpy(out, pingPayload.data(), std::min<std::size_t>(16U, pingPayload.size()));
+        bits::storeLe32(out + 16U, seq);
+        return kRtpPingMaxBytes;
     }
-    return {'P', 'I', 'N', 'G'};
+    if (capacity < 4U) { return 0U; }
+    out[0U] = 'P';
+    out[1U] = 'I';
+    out[2U] = 'N';
+    out[3U] = 'G';
+    return 4U;
+}
+
+std::vector<std::uint8_t> encodeRtpPing(const std::string& pingPayload, std::uint32_t seq) {
+    std::array<std::uint8_t, kRtpPingMaxBytes> scratch{};
+    const std::size_t len = encodeRtpPingInto(pingPayload, seq, scratch.data(), scratch.size());
+    return {scratch.begin(), scratch.begin() + static_cast<std::ptrdiff_t>(len)};
 }
 
 std::size_t encodeTermination(std::uint8_t* out) noexcept {

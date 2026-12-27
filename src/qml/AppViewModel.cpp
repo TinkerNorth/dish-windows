@@ -10,18 +10,22 @@
 #include "Input/GamepadInputProcessor.h"
 #include "Input/JoystickMapping.h"
 #include "Input/SDLGamepadBridge.h"
+#include "Network/MoonlightControlChannel.h"
 #include "Network/MoonlightManager.h"
+#include "Network/MoonlightSession.h"
 #include "Network/SatelliteClient.h"
 #include "Network/WifiConnection.h"
 #include "core/model/Protocol7Wire.h"
 #include "core/moonlight/HostVendor.h"
 #include "core/moonlight/MoonlightBindingReattach.h"
+#include "core/moonlight/MoonlightControl.h"
 #include "core/net/AutoProbe.h"
 #include "core/reducer/HandheldMode.h"
 #include "core/reducer/HostDeduplication.h"
 #include "core/screen/StreamDiagnostics.h"
 #include "core/screen/StreamQuickSettings.h"
 #include "source/net/WakeOnLanSender.h"
+#include "source/screen/ScreenVideoDecoder.h"
 #include "Network/WifiConnectionManager.h"
 #include "composer/CatalogComposer.h"
 #include "composer/ConnectionCoordinator.h"
@@ -560,6 +564,23 @@ AppViewModel::AppViewModel(dish::AppModel* model, QObject* parent)
                          moonlightAppTitles_ = titles;
                          emit moonlightAppsChanged(id);
                      });
+    QObject::connect(model_->moonlight(), &net::MoonlightManager::sessionPhaseChanged, this,
+                     [this](const QString& id) {
+                         if (moonlightPlayOpen_ && id == moonlightPlayHostId_) {
+                             const auto phase = model_->moonlight()->sessionPhase(id);
+                             if (!phase.has_value() || *phase == moonlight::SessionPhase::Closed ||
+                                 *phase == moonlight::SessionPhase::Failed ||
+                                 *phase == moonlight::SessionPhase::Idle) {
+                                 moonlightPlayOpen_ = false;
+                                 moonlightPlayHostId_.clear();
+                                 reconcileGamepadUiPoll();
+                             }
+                             emit screenStateChanged();
+                         }
+                     });
+    QObject::connect(model_->moonlight(), &net::MoonlightManager::mediaSinkChanged, this, [this] {
+        if (moonlightPlayOpen_) { emit screenStateChanged(); }
+    });
 
     // The settings stores republish through StateSource Observables, not Qt
     // signals, so subscribe to turn a republish into our Qt NOTIFY.
@@ -644,12 +665,24 @@ AppViewModel::AppViewModel(dish::AppModel* model, QObject* parent)
 
     gamepadNav_.setLayoutPreference(uiPrefs_.layoutPreference());
     QObject::connect(&gamepadNav_, &dish::input::GamepadNavBridge::handheldModeChanged, this,
-                     &AppViewModel::handheldModeChanged);
+                     [this] {
+                         reconcileGamepadUiPoll();
+                         emit handheldModeChanged();
+                     });
     QObject::connect(&gamepadNav_, &dish::input::GamepadNavBridge::layoutPreferenceChanged, this,
                      &AppViewModel::layoutPreferenceChanged);
     QObject::connect(&gamepadNav_, &dish::input::GamepadNavBridge::modeToggleChordPressed, this,
                      &AppViewModel::toggleSessionInputMode);
+    gamepadUiPollTimer_ = new QTimer(this);
+    gamepadUiPollTimer_->setInterval(16); // ~60 Hz GUI-thread Seqlock poll (zero hot-path locks)
+    QObject::connect(gamepadUiPollTimer_, &QTimer::timeout, this,
+                     &AppViewModel::onGamepadUiPollTick);
+    QObject::connect(this, &AppViewModel::stateChanged, this,
+                     &AppViewModel::reconcileGamepadUiPoll);
+    QObject::connect(this, &AppViewModel::screenStateChanged, this,
+                     &AppViewModel::reconcileGamepadUiPoll);
     refreshHandheldDetection();
+    reconcileGamepadUiPoll();
 
     // WifiConnection::idFor(server) is already the stable id the sheet knows, so
     // the rejected-PIN forward is verbatim.
@@ -2326,11 +2359,14 @@ void AppViewModel::savePlayWindowGeometry(int x, int y, int width, int height) {
 }
 
 bool AppViewModel::playWindowOpen() const {
+    if (moonlightPlayOpen_) { return true; }
     const auto* screen = model_->screenCoordinator();
     return screen != nullptr && screen->playWindowOpen();
 }
 
-bool AppViewModel::hasActiveScreenOrSound() const { return model_->hasActiveScreenOrSound(); }
+bool AppViewModel::hasActiveScreenOrSound() const {
+    return model_->hasActiveScreenOrSound() || moonlightPlayOpen_;
+}
 
 bool AppViewModel::playTelemetryHudEnabled() const { return uiPrefs_.playTelemetryHudEnabled(); }
 
@@ -2398,6 +2434,76 @@ void AppViewModel::refreshHandheldDetection() {
         }
     }
     gamepadNav_.updateDetection(in);
+    reconcileGamepadUiPoll();
+}
+
+void AppViewModel::reconcileGamepadUiPoll() {
+    if (gamepadUiPollTimer_ == nullptr) { return; }
+    const bool hasPads = !model_->state().slotList.isEmpty();
+    const bool needPoll = hasPads && (handheldMode() || playWindowOpen());
+    if (needPoll && !gamepadUiPollTimer_->isActive()) {
+        lastGamepadPollUs_ = 0ULL;
+        gamepadUiPollTimer_->start();
+    } else if (!needPoll && gamepadUiPollTimer_->isActive()) {
+        gamepadUiPollTimer_->stop();
+        lastGamepadPollUs_ = 0ULL;
+    }
+}
+
+void AppViewModel::onGamepadUiPollTick() {
+    const auto& slotList = model_->state().slotList;
+    if (slotList.isEmpty()) {
+        reconcileGamepadUiPoll();
+        return;
+    }
+    const auto* proc = model_->processor();
+    if (proc == nullptr) { return; }
+    const auto insp = proc->inspect(slotList.first().id.toStdString());
+    if (!insp.wire.has_value()) { return; }
+
+    const auto nowUs =
+        static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
+                                       std::chrono::steady_clock::now().time_since_epoch())
+                                       .count());
+    const auto& w = *insp.wire;
+    const bool playOpen = playWindowOpen();
+    gamepadNav_.setStreamingUnobstructedGameMode(
+        playOpen && sessionInputMode_ == dish::screen::SessionInputMode::Game);
+    gamepadNav_.processButtons(w.wButtons, w.lx, w.ly, nowUs);
+
+    if (playOpen && sessionInputMode_ == dish::screen::SessionInputMode::Desktop) {
+        const double dtSec =
+            (lastGamepadPollUs_ > 0ULL && nowUs > lastGamepadPollUs_)
+                ? std::clamp(static_cast<double>(nowUs - lastGamepadPollUs_) * 1e-6, 0.001, 0.05)
+                : 0.016;
+        const auto btns = static_cast<unsigned int>(w.wButtons);
+        dish::screen::VirtualMouseInput vmIn{};
+        vmIn.rsX = w.rx;
+        vmIn.rsY = w.ry;
+        vmIn.lsY = w.ly;
+        vmIn.btnA = (btns & moonlight::kBtnA) != 0U;
+        vmIn.btnB = (btns & moonlight::kBtnB) != 0U;
+        vmIn.btnX = (btns & moonlight::kBtnX) != 0U;
+        vmIn.btnY = (btns & moonlight::kBtnY) != 0U;
+        vmIn.btnLb = (btns & moonlight::kBtnLeftButton) != 0U;
+        vmIn.btnRb = (btns & moonlight::kBtnRightButton) != 0U;
+        vmIn.rt = w.rt;
+        const auto out =
+            virtualMouse_.step(vmIn, dtSec, static_cast<std::uint32_t>(nowUs & 0xFFFFFFFFULL));
+        if (out.emitPointerAbs) {
+            const auto flags = static_cast<unsigned int>(out.pointerAbs.flags);
+            sendDesktopPointerAbs(
+                static_cast<double>(out.pointerAbs.normX) / 65535.0,
+                static_cast<double>(out.pointerAbs.normY) / 65535.0,
+                static_cast<int>(out.pointerAbs.buttons), static_cast<int>(out.pointerAbs.wheelV),
+                static_cast<int>(out.pointerAbs.wheelH),
+                (flags & static_cast<unsigned int>(proto7::kPtrAbsFlagHasMove)) != 0U,
+                (flags & static_cast<unsigned int>(proto7::kPtrAbsFlagHasButtons)) != 0U,
+                (flags & static_cast<unsigned int>(proto7::kPtrAbsFlagHasScroll)) != 0U);
+        }
+        if (out.toggleOsk) { emit virtualKeyboardToggleRequested(); }
+    }
+    lastGamepadPollUs_ = nowUs;
 }
 
 QString AppViewModel::clipboardSyncMode() const { return uiPrefs_.clipboardSyncMode(); }
@@ -2454,46 +2560,90 @@ void AppViewModel::setPointerLocked(bool locked) {
 }
 
 void AppViewModel::sendSpecialKey(const QString& token) {
+    std::uint16_t hid = 0U;
+    std::uint8_t mods = 0U;
+    if (token == QLatin1String("altTab")) {
+        hid = 0x2BU;
+        mods = proto7::kModLAlt;
+    } else if (token == QLatin1String("win")) {
+        hid = 0xE3U;
+        mods = proto7::kModLMeta;
+    } else if (token == QLatin1String("ctrlAltDel")) {
+        hid = 0x4CU;
+        mods = static_cast<std::uint8_t>(static_cast<unsigned int>(proto7::kModLCtrl) |
+                                         static_cast<unsigned int>(proto7::kModLAlt));
+    } else if (token == QLatin1String("esc")) {
+        hid = 0x29U;
+    } else if (token == QLatin1String("showDesktop")) {
+        hid = 0x07U;
+        mods = proto7::kModLMeta;
+    } else {
+        return;
+    }
+
+    if (moonlightPlayOpen_) {
+        if (auto ctrl = model_->moonlight()->activeMediaControlChannel();
+            ctrl != nullptr && ctrl->isConnected()) {
+            const std::uint16_t vk = moonlight::usbHidToWin32Vk(hid);
+            if (vk != 0U) {
+                unsigned int mlMods = 0U;
+                const auto m = static_cast<unsigned int>(mods);
+                if ((m & static_cast<unsigned int>(proto7::kModLCtrl)) != 0U) {
+                    mlMods |= static_cast<unsigned int>(moonlight::kModCtrl);
+                }
+                if ((m & static_cast<unsigned int>(proto7::kModLAlt)) != 0U) {
+                    mlMods |= static_cast<unsigned int>(moonlight::kModAlt);
+                }
+                if ((m & static_cast<unsigned int>(proto7::kModLMeta)) != 0U) {
+                    mlMods |= static_cast<unsigned int>(moonlight::kModMeta);
+                }
+                ctrl->sendKeyboardEvent(true, vk, static_cast<std::uint8_t>(mlMods), 0U);
+                ctrl->sendKeyboardEvent(false, vk, 0U, 0U);
+            }
+        }
+        return;
+    }
+
     const auto* screen = model_->screenCoordinator();
     if (screen == nullptr) { return; }
     const auto snap = screen->playWindowSnapshot();
     if (!snap.open || snap.pcId.isEmpty()) { return; }
     auto* conn = model_->wifi()->get(snap.pcId);
     if (conn == nullptr || conn->client() == nullptr) { return; }
-    auto sendCombo = [&](std::uint16_t hid, std::uint8_t mods) {
-        proto7::KeyboardEvent down{};
-        down.seq = ++kbdSeq_;
-        down.hidUsage = hid;
-        down.modifiers = mods;
-        down.flags = proto7::kKeyFlagDown;
-        conn->client()->sendKeyboard(down);
-        proto7::KeyboardEvent up = down;
-        up.seq = ++kbdSeq_;
-        up.flags = 0U;
-        conn->client()->sendKeyboard(up);
-    };
-    if (token == QLatin1String("altTab")) {
-        sendCombo(0x2BU, proto7::kModLAlt);
-    } else if (token == QLatin1String("win")) {
-        sendCombo(0xE3U, proto7::kModLMeta);
-    } else if (token == QLatin1String("ctrlAltDel")) {
-        sendCombo(0x4CU, static_cast<std::uint8_t>(static_cast<unsigned int>(proto7::kModLCtrl) |
-                                                   static_cast<unsigned int>(proto7::kModLAlt)));
-    } else if (token == QLatin1String("esc")) {
-        sendCombo(0x29U, 0U);
-    } else if (token == QLatin1String("showDesktop")) {
-        sendCombo(0x07U, proto7::kModLMeta);
-    }
+    proto7::KeyboardEvent down{};
+    down.seq = ++kbdSeq_;
+    down.hidUsage = hid;
+    down.modifiers = mods;
+    down.flags = proto7::kKeyFlagDown;
+    conn->client()->sendKeyboard(down);
+    proto7::KeyboardEvent up = down;
+    up.seq = ++kbdSeq_;
+    up.flags = 0U;
+    conn->client()->sendKeyboard(up);
 }
 
 void AppViewModel::sendVirtualKeyboardText(const QString& text) {
     if (text.isEmpty()) { return; }
+    const QByteArray utf8 = text.toUtf8();
+    if (moonlightPlayOpen_) {
+        if (auto ctrl = model_->moonlight()->activeMediaControlChannel();
+            ctrl != nullptr && ctrl->isConnected()) {
+            std::size_t off = 0U;
+            const auto total = static_cast<std::size_t>(utf8.size());
+            while (off < total) {
+                const std::size_t chunk = std::min(total - off, moonlight::kUtf8TextMaxBytes);
+                ctrl->sendUtf8Text(reinterpret_cast<const std::uint8_t*>(utf8.constData() + off),
+                                   chunk);
+                off += chunk;
+            }
+        }
+        return;
+    }
     const auto* screen = model_->screenCoordinator();
     if (screen == nullptr) { return; }
     const auto snap = screen->playWindowSnapshot();
     if (!snap.open || snap.pcId.isEmpty()) { return; }
     if (auto* conn = model_->wifi()->get(snap.pcId); conn != nullptr && conn->client() != nullptr) {
-        const QByteArray utf8 = text.toUtf8();
         conn->client()->sendText(++kbdSeq_, reinterpret_cast<const std::uint8_t*>(utf8.constData()),
                                  static_cast<std::size_t>(utf8.size()));
     }
@@ -2502,6 +2652,41 @@ void AppViewModel::sendVirtualKeyboardText(const QString& text) {
 void AppViewModel::sendDesktopPointerAbs(double normX, double normY, int buttons, int wheelV,
                                          int wheelH, bool hasMove, bool hasButtons,
                                          bool hasScroll) {
+    const auto clampedBtns = static_cast<std::uint8_t>(static_cast<unsigned int>(buttons) & 0x1FU);
+    const auto wv = static_cast<std::int16_t>(std::clamp(wheelV, -32768, 32767));
+    const auto wh = static_cast<std::int16_t>(std::clamp(wheelH, -32768, 32767));
+    if (moonlightPlayOpen_) {
+        if (auto ctrl = model_->moonlight()->activeMediaControlChannel();
+            ctrl != nullptr && ctrl->isConnected()) {
+            if (hasMove) {
+                const auto mx =
+                    static_cast<std::int16_t>(std::lround(std::clamp(normX, 0.0, 1.0) * 32767.0));
+                const auto my =
+                    static_cast<std::int16_t>(std::lround(std::clamp(normY, 0.0, 1.0) * 32767.0));
+                ctrl->sendMouseMoveAbs(mx, my, 32767, 32767);
+            }
+            if (hasButtons) {
+                constexpr std::array<std::pair<std::uint8_t, std::uint8_t>, 5> kBtnMap{{
+                    {proto7::kPtrBtnLeft, moonlight::kMouseBtnLeft},
+                    {proto7::kPtrBtnRight, moonlight::kMouseBtnRight},
+                    {proto7::kPtrBtnMiddle, moonlight::kMouseBtnMiddle},
+                    {proto7::kPtrBtnX1, moonlight::kMouseBtnX1},
+                    {proto7::kPtrBtnX2, moonlight::kMouseBtnX2},
+                }};
+                for (const auto& [p7Bit, mlBtn] : kBtnMap) {
+                    const bool wasDown = (static_cast<unsigned int>(mlAbsButtons_) & p7Bit) != 0U;
+                    const bool isDown = (static_cast<unsigned int>(clampedBtns) & p7Bit) != 0U;
+                    if (wasDown != isDown) { ctrl->sendMouseButton(isDown, mlBtn); }
+                }
+                mlAbsButtons_ = clampedBtns;
+            }
+            if (hasScroll) {
+                if (wv != 0) { ctrl->sendMouseScrollV(wv); }
+                if (wh != 0) { ctrl->sendMouseScrollH(wh); }
+            }
+        }
+        return;
+    }
     const auto* screen = model_->screenCoordinator();
     if (screen == nullptr) { return; }
     const auto snap = screen->playWindowSnapshot();
@@ -2511,13 +2696,13 @@ void AppViewModel::sendDesktopPointerAbs(double normX, double normY, int buttons
         ev.seq = ++absPtrSeq_;
         ev.normX = static_cast<std::uint16_t>(std::lround(std::clamp(normX, 0.0, 1.0) * 65535.0));
         ev.normY = static_cast<std::uint16_t>(std::lround(std::clamp(normY, 0.0, 1.0) * 65535.0));
-        ev.buttons = static_cast<std::uint8_t>(static_cast<unsigned int>(buttons) & 0x1FU);
+        ev.buttons = clampedBtns;
         ev.flags = static_cast<std::uint8_t>(
             (hasMove ? static_cast<unsigned int>(proto7::kPtrAbsFlagHasMove) : 0U) |
             (hasButtons ? static_cast<unsigned int>(proto7::kPtrAbsFlagHasButtons) : 0U) |
             (hasScroll ? static_cast<unsigned int>(proto7::kPtrAbsFlagHasScroll) : 0U));
-        ev.wheelV = static_cast<std::int16_t>(std::clamp(wheelV, -32768, 32767));
-        ev.wheelH = static_cast<std::int16_t>(std::clamp(wheelH, -32768, 32767));
+        ev.wheelV = wv;
+        ev.wheelH = wh;
         conn->client()->sendPointerAbs(ev);
     }
 }
@@ -2662,6 +2847,10 @@ void AppViewModel::resetStreamQuickSettings(const QString& pcId) {
 }
 
 QString AppViewModel::activeFramePacingMode() const {
+    if (moonlightPlayOpen_ && !moonlightPlayHostId_.isEmpty()) {
+        return QString::fromStdString(
+            quickSettingsStore_.settingsFor(moonlightPlayHostId_).pacingMode);
+    }
     const auto* screen = model_->screenCoordinator();
     if (screen == nullptr) { return QStringLiteral("auto"); }
     const auto snap = screen->playWindowSnapshot();
@@ -2798,6 +2987,106 @@ QString AppViewModel::resolvePlayEscapeAction(bool confirmOpen, bool overlayOpen
 
 QVariantMap AppViewModel::playWindowState() const {
     QVariantMap out;
+    if (moonlightPlayOpen_ && !moonlightPlayHostId_.isEmpty()) {
+        out[QStringLiteral("open")] = true;
+        out[QStringLiteral("pcId")] = moonlightPlayHostId_;
+        QString pcLabel = moonlightPlayHostId_;
+        if (const auto info = model_->moonlight()->rememberedHostInfo(moonlightPlayHostId_);
+            info.has_value()) {
+            pcLabel = info->name.isEmpty() ? info->ip : info->name;
+        }
+        out[QStringLiteral("pcLabel")] = pcLabel;
+        out[QStringLiteral("appId")] = moonlightPlayAppId_;
+        out[QStringLiteral("appKind")] = QStringLiteral("game");
+        out[QStringLiteral("appName")] =
+            moonlightPlayAppName_.isEmpty() ? pcLabel : moonlightPlayAppName_;
+
+        const auto* session = model_->moonlight()->activeMediaSession();
+        const auto phase = model_->moonlight()->sessionPhase(moonlightPlayHostId_);
+        const bool isLive = phase.has_value() && (*phase == moonlight::SessionPhase::Streaming ||
+                                                  *phase == moonlight::SessionPhase::Faltering);
+        const auto* sink = model_->moonlight()->activeMediaVideoSink();
+        const bool hasFrame = sink != nullptr && sink->hasFrame();
+        const int vidW = hasFrame ? static_cast<int>(sink->videoWidth())
+                                  : (session != nullptr ? session->activeAnnounce().width : 0);
+        const int vidH = hasFrame ? static_cast<int>(sink->videoHeight())
+                                  : (session != nullptr ? session->activeAnnounce().height : 0);
+        const int vidFps = session != nullptr ? session->activeAnnounce().fps : 60;
+        const bool hdrActive =
+            hasFrame ? sink->isHdr10() : (session != nullptr && session->activeAnnounce().hdr10);
+        const std::uint32_t decodeUs =
+            (session != nullptr && session->mediaCounters() != nullptr)
+                ? session->mediaCounters()->decodeUs.load(std::memory_order_relaxed)
+                : 0U;
+        const QString codec = session != nullptr
+                                  ? QString::fromStdString(session->activeVideoCodec())
+                                  : QStringLiteral("h264");
+
+        out[QStringLiteral("appStarting")] = !isLive || !hasFrame;
+        out[QStringLiteral("hasFirstFrame")] = hasFrame;
+        out[QStringLiteral("viewerStalled")] =
+            phase.has_value() && *phase == moonlight::SessionPhase::Faltering;
+        out[QStringLiteral("cannotCapture")] = false;
+        out[QStringLiteral("closingApp")] = false;
+        out[QStringLiteral("stillRunningTransient")] = false;
+        out[QStringLiteral("appStillRunning")] = false;
+        out[QStringLiteral("stillRunningAppId")] = QString();
+        out[QStringLiteral("stillRunningAppName")] = QString();
+        out[QStringLiteral("soundFailedTransient")] = false;
+        out[QStringLiteral("soundOffTransient")] = false;
+        out[QStringLiteral("mutedLocally")] = moonlightSoundMuted_;
+        out[QStringLiteral("hostSoundSupported")] = true;
+        const QString soundTok =
+            moonlightSoundMuted_ ? QStringLiteral("unmute") : QStringLiteral("mute");
+        out[QStringLiteral("pillSoundAction")] = soundTok;
+        out[QStringLiteral("soundAction")] = soundTok;
+        out[QStringLiteral("showCloseApp")] = true;
+        out[QStringLiteral("pictureFigures")] = QString::fromStdString(
+            dish::screen::formatPictureFigures(vidW, vidH, vidFps, decodeUs));
+        out[QStringLiteral("hdrActive")] = hdrActive;
+
+        dish::screen::TelemetryHudInput hudIn{};
+        hudIn.width = vidW;
+        hudIn.height = vidH;
+        hudIn.fps = vidFps;
+        hudIn.codec = codec.toStdString();
+        hudIn.captureStrategy = "gamestream";
+        hudIn.decodeUs = decodeUs;
+        hudIn.latencyUs = decodeUs;
+        hudIn.audio = moonlightSoundMuted_ ? dish::screen::TelemetryAudioState::Muted
+                                           : dish::screen::TelemetryAudioState::On;
+        const auto hudLines = dish::screen::formatTelemetryHud(hudIn);
+
+        out[QStringLiteral("videoWidth")] = vidW;
+        out[QStringLiteral("videoHeight")] = vidH;
+        out[QStringLiteral("videoFps")] = vidFps;
+        out[QStringLiteral("codec")] = codec;
+        out[QStringLiteral("captureStrategy")] = QStringLiteral("gamestream");
+        out[QStringLiteral("latencyUs")] = static_cast<qulonglong>(decodeUs);
+        out[QStringLiteral("roundTripUs")] = static_cast<qulonglong>(0ULL);
+        out[QStringLiteral("decodeUs")] = static_cast<qulonglong>(decodeUs);
+        out[QStringLiteral("bitsPerSecond")] = static_cast<qulonglong>(0ULL);
+        out[QStringLiteral("hasLossSample")] = false;
+        out[QStringLiteral("lossPercent")] = 0.0;
+        out[QStringLiteral("audioTelemetryState")] =
+            moonlightSoundMuted_ ? QStringLiteral("muted") : QStringLiteral("on");
+        out[QStringLiteral("telemetryLine1")] = QString::fromStdString(hudLines.resolutionFps);
+        out[QStringLiteral("telemetryLine2")] = QString::fromStdString(hudLines.codecStrategy);
+        out[QStringLiteral("telemetryLine3")] = QString::fromStdString(hudLines.latency);
+        out[QStringLiteral("telemetryLine4")] = QString::fromStdString(hudLines.bitrateLossAudio);
+        out[QStringLiteral("telemetryCompact")] =
+            QStringLiteral("%1 · %2").arg(QString::fromStdString(hudLines.resolutionFps),
+                                          QString::fromStdString(hudLines.latency));
+        out[QStringLiteral("telemetryHudMode")] = uiPrefs_.telemetryHudMode();
+        out[QStringLiteral("sessionInputMode")] = sessionInputMode();
+        out[QStringLiteral("pointerLocked")] = pointerLocked_;
+        out[QStringLiteral("framePacingMode")] = activeFramePacingMode();
+        out[QStringLiteral("switchableApps")] = QVariantList{};
+        out[QStringLiteral("canSyncClipboard")] =
+            uiPrefs_.clipboardSyncMode() != QLatin1String("off");
+        return out;
+    }
+
     const auto* screen = model_->screenCoordinator();
     if (screen == nullptr) {
         out[QStringLiteral("open")] = false;
@@ -3145,9 +3434,65 @@ QVariantMap AppViewModel::pcScreenDetail(const QString& pcId) const {
 
 void AppViewModel::playScreenApp(const QString& pcId, const QString& appId) {
     if (isMoonlightHost(pcId)) {
-        connectMoonlightHost(pcId, appId);
+        if (auto* screen = model_->screenCoordinator();
+            screen != nullptr && screen->playWindowOpen()) {
+            screen->closePlayWindow();
+        }
+        const auto qs = quickSettingsStore_.settingsFor(pcId);
+        int width = 1920;
+        int height = 1080;
+        int fps = 60;
+        if (const auto* screen = QGuiApplication::primaryScreen(); screen != nullptr) {
+            const QSize px = screen->size();
+            const qreal dpr = screen->devicePixelRatio();
+            width = std::clamp(static_cast<int>(std::lround(px.width() * dpr)), 1280, 3840);
+            height = std::clamp(static_cast<int>(std::lround(px.height() * dpr)), 720, 2160);
+            const int hz = static_cast<int>(std::lround(screen->refreshRate()));
+            if (hz >= 30 && hz <= 240) { fps = hz; }
+        }
+        if (qs.maxHeight > 0 && qs.maxHeight < height) {
+            height = qs.maxHeight;
+            width = (height * 16) / 9;
+        }
+        if (qs.maxFps > 0) { fps = std::min(fps, qs.maxFps); }
+        const bool displayHdr = source::screen::probeDisplayHdr10(nullptr).hdrActive;
+
+        net::MoonlightStreamOptions opts{};
+        opts.decodeMedia = true;
+        opts.width = width;
+        opts.height = height;
+        opts.fps = fps;
+        opts.bitrateKbps = qs.maxBitrateKbps > 0
+                               ? qs.maxBitrateKbps
+                               : (height >= 2160 ? 60000 : (height >= 1440 ? 35000 : 20000));
+        opts.audioChannels = qs.resolvedAudioChannels(2);
+        opts.hdr10 = (qs.hdr == "on") || (qs.hdr == "auto" && displayHdr);
+        opts.preferredCodec = qs.codec;
+
+        QString appTitle;
+        if (moonlightAppsHostId_ == pcId) {
+            const qsizetype idx = moonlightAppIds_.indexOf(appId);
+            if (idx >= 0 && idx < moonlightAppTitles_.size()) {
+                appTitle = moonlightAppTitles_[idx];
+            }
+        }
+        if (appTitle.isEmpty()) { appTitle = model_->moonlight()->runningAppName(pcId); }
+        if (appTitle.isEmpty()) { appTitle = appId; }
+
+        moonlightPlayOpen_ = true;
+        moonlightPlayHostId_ = pcId;
+        moonlightPlayAppId_ = appId;
+        moonlightPlayAppName_ = appTitle;
+        moonlightSoundMuted_ = false;
+        mlAbsButtons_ = 0U;
+
+        model_->moonlight()->connectHostWithOptions(pcId, appId, opts);
+        reconcileGamepadUiPoll();
+        emit screenStateChanged();
+        emit raisePlayWindowRequested();
         return;
     }
+    if (moonlightPlayOpen_) { closePlayWindow(); }
     if (auto* screen = model_->screenCoordinator(); screen != nullptr) {
         screen->playApp(pcId, appId);
     }
@@ -3165,6 +3510,12 @@ void AppViewModel::showScreenOnCast(const QString& pcId, const QString& targetId
 
 void AppViewModel::stopScreenPicture(const QString& pcId) {
     if (isMoonlightHost(pcId)) {
+        if (moonlightPlayHostId_ == pcId) {
+            moonlightPlayOpen_ = false;
+            moonlightPlayHostId_.clear();
+            reconcileGamepadUiPoll();
+            emit screenStateChanged();
+        }
         disconnectMoonlightHost(pcId);
         return;
     }
@@ -3174,30 +3525,63 @@ void AppViewModel::stopScreenPicture(const QString& pcId) {
 }
 
 void AppViewModel::closePlayWindow() {
+    if (moonlightPlayOpen_) {
+        const QString hostId = moonlightPlayHostId_;
+        moonlightPlayOpen_ = false;
+        moonlightPlayHostId_.clear();
+        moonlightPlayAppId_.clear();
+        moonlightPlayAppName_.clear();
+        if (!hostId.isEmpty()) { model_->moonlight()->disconnectHost(hostId); }
+        reconcileGamepadUiPoll();
+        emit screenStateChanged();
+    }
     if (auto* screen = model_->screenCoordinator(); screen != nullptr) {
         screen->closePlayWindow();
     }
 }
 
 void AppViewModel::setScreenSoundHere(const QString& pcId, bool on) {
+    if (isMoonlightHost(pcId)) {
+        moonlightSoundMuted_ = !on;
+        model_->moonlight()->setActiveMediaSoundEnabled(on);
+        emit screenStateChanged();
+        return;
+    }
     if (auto* screen = model_->screenCoordinator(); screen != nullptr) {
         screen->setSoundHere(pcId, on);
     }
 }
 
 void AppViewModel::setScreenSoundWithScreen(const QString& pcId) {
+    if (isMoonlightHost(pcId)) {
+        moonlightSoundMuted_ = false;
+        model_->moonlight()->setActiveMediaSoundEnabled(true);
+        emit screenStateChanged();
+        return;
+    }
     if (auto* screen = model_->screenCoordinator(); screen != nullptr) {
         screen->setSoundWithScreen(pcId);
     }
 }
 
 void AppViewModel::setScreenSoundOff(const QString& pcId) {
+    if (isMoonlightHost(pcId)) {
+        moonlightSoundMuted_ = true;
+        model_->moonlight()->setActiveMediaSoundEnabled(false);
+        emit screenStateChanged();
+        return;
+    }
     if (auto* screen = model_->screenCoordinator(); screen != nullptr) {
         screen->setSoundOff(pcId);
     }
 }
 
 void AppViewModel::closeScreenApp(const QString& pcId, const QString& appId, bool force) {
+    if (isMoonlightHost(pcId)) {
+        closePlayWindow();
+        model_->moonlight()->cancelHostApp(pcId);
+        return;
+    }
     if (auto* screen = model_->screenCoordinator(); screen != nullptr) {
         screen->closeApp(pcId, appId, force);
     }

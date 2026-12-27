@@ -69,6 +69,8 @@ class DesktopInputCapture : public QObject, public QAbstractNativeEventFilter {
   private:
     void applyWin32ClipCursor(bool lock);
     void registerRawMouse(bool enable);
+    void flushPendingRelative(std::uint8_t buttons, std::int16_t wheelV, std::int16_t wheelH,
+                              bool btnChanged, std::uint32_t nowUs);
     static std::uint32_t steadyNowUs() noexcept;
 
     QWindow* window_ = nullptr;
@@ -78,8 +80,13 @@ class DesktopInputCapture : public QObject, public QAbstractNativeEventFilter {
     std::uint8_t rawButtons_ = 0U;
     std::uint16_t keySeq_ = 0U;
     std::uint16_t absSeq_ = 0U;
+    std::int32_t pendingRelDx_ = 0;
+    std::int32_t pendingRelDy_ = 0;
+    std::uint32_t lastRelFlushUs_ = 0U;
+    bool hasRelFlush_ = false;
     bool escHeld_ = false;
     QTimer escHoldTimer_;
+    QTimer relFlushTimer_;
 
     KeyboardCallback keyboardCb_;
     PointerRelCallback pointerRelCb_;

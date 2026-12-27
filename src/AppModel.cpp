@@ -183,6 +183,8 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
         republishRouting();
         reconcileHighRateSession();
     });
+    QObject::connect(&moonlight_, &net::MoonlightManager::mediaSinkChanged, this,
+                     [this] { reconcileHighRateSession(); });
     // Overflow fallback only (fires exclusively if >32 simultaneous live Moonlight hosts exhaust
     // direct GraceEpoch feedback slots; normal hosts dispatch directly on MoonlightRx).
     QObject::connect(

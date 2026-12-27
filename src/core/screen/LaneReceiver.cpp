@@ -24,6 +24,8 @@ LaneReceiver::LaneReceiver(const StreamOffer& offer, const StreamKeys& keys, Dec
                            SoundLink& sound, ViewerCounters& counters, const LanePort& port)
     : decoder_(decoder), sound_(sound), counters_(counters), port_(port),
       frames_(offer.maxFrameBytes), hasPicture_(offer.maxFrameBytes != 0U),
+      audioChannels_((offer.audioChannels == 6U || offer.audioChannels == 8U) ? offer.audioChannels
+                                                                              : kSoundChannels),
       reportEveryFrames_(std::max(offer.reportEveryFrames, 1U)),
       frameIntervalUs_(offer.fps > 0U ? (1'000'000ULL / offer.fps) : 16'667ULL),
       lateThresholdUs_(std::max(frameIntervalUs_, kLateMinUs)) {
@@ -174,7 +176,7 @@ void LaneReceiver::onAudio(const std::uint8_t* inner, std::size_t len,
     slot->sendTimeUs = audio.sendTimeUs;
     slot->primaryBytes = static_cast<std::uint16_t>(audio.primaryBytes);
     slot->previousBytes = static_cast<std::uint16_t>(audio.previousBytes);
-    slot->channels = kSoundChannels;
+    slot->channels = audioChannels_;
     slot->pcm16 = audio.pcm16;
     std::memcpy(slot->bytes.data(), audio.primary, audio.primaryBytes);
     if (audio.previousBytes > 0U && audio.previous != nullptr) {

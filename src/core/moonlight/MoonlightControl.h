@@ -30,6 +30,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace dish::moonlight {
@@ -359,6 +360,9 @@ std::vector<std::uint8_t> encodeTermination();
 // the client's address from it and gates media startup on its arrival. With a
 // 16-char X-SS-Ping-Payload from SETUP it is the 20-byte session-id form
 // [payload 16][seq u32 LE]; otherwise the 4-byte legacy "PING".
+inline constexpr std::size_t kRtpPingMaxBytes = 20;
+std::size_t encodeRtpPingInto(std::string_view pingPayload, std::uint32_t seq, std::uint8_t* out,
+                              std::size_t capacity) noexcept;
 std::vector<std::uint8_t> encodeRtpPing(const std::string& pingPayload, std::uint32_t seq);
 
 // ── Host -> client events (decode of a decrypted control plaintext) ──────────

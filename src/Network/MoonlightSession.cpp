@@ -131,9 +131,11 @@ MoonlightSession::~MoonlightSession() {
     // resume, which is what the other two clients leave it for.
     if (worker_.joinable()) { worker_.join(); }
     if (pingTimer_ != nullptr) { pingTimer_->stop(); }
-    if (mediaReceiver_ != nullptr) { mediaReceiver_->stop(); }
     streaming_->store(false, std::memory_order_release);
+    // Disconnect ENet control (joining MoonlightRx) strictly BEFORE tearing down
+    // mediaReceiver_ so onHdrModeEvent() can never race mediaReceiver_ teardown.
     control_->disconnect();
+    closeMediaSockets();
 }
 
 void MoonlightSession::setDirectRumbleHandler(DirectRumbleHandler h) {
@@ -145,6 +147,18 @@ void MoonlightSession::setDirectRumbleHandler(DirectRumbleHandler h) {
 void MoonlightSession::setDirectRgbLedHandler(DirectRgbLedHandler h) {
     const std::lock_guard<thread::TrackedMutex> lock(directHandlersMtx_);
     directHandlersDraft_.rgbLed = std::move(h);
+    directHandlersBox_.publish(std::make_unique<const DirectHandlers>(directHandlersDraft_));
+}
+
+void MoonlightSession::setDirectAdaptiveTriggersHandler(DirectAdaptiveTriggersHandler h) {
+    const std::lock_guard<thread::TrackedMutex> lock(directHandlersMtx_);
+    directHandlersDraft_.adaptiveTriggers = std::move(h);
+    directHandlersBox_.publish(std::make_unique<const DirectHandlers>(directHandlersDraft_));
+}
+
+void MoonlightSession::setDirectPlayerLedsHandler(DirectPlayerLedsHandler h) {
+    const std::lock_guard<thread::TrackedMutex> lock(directHandlersMtx_);
+    directHandlersDraft_.playerLeds = std::move(h);
     directHandlersBox_.publish(std::make_unique<const DirectHandlers>(directHandlersDraft_));
 }
 
@@ -198,6 +212,10 @@ void MoonlightSession::onRgbLedEvent(const moonlight::RgbLedEvent& e) {
 }
 
 void MoonlightSession::onAdaptiveTriggersEvent(const moonlight::AdaptiveTriggersEvent& e) {
+    if (const DirectHandlers* h = currentDirectHandlers(); h != nullptr && h->adaptiveTriggers) {
+        h->adaptiveTriggers(static_cast<int>(e.controllerNumber), e.left, e.right);
+        return;
+    }
     QByteArray left(reinterpret_cast<const char*>(e.left.data()),
                     static_cast<qsizetype>(e.left.size()));
     QByteArray right(reinterpret_cast<const char*>(e.right.data()),
@@ -211,6 +229,10 @@ void MoonlightSession::onAdaptiveTriggersEvent(const moonlight::AdaptiveTriggers
 }
 
 void MoonlightSession::onPlayerLedsEvent(const moonlight::PlayerLedsEvent& e) {
+    if (const DirectHandlers* h = currentDirectHandlers(); h != nullptr && h->playerLeds) {
+        h->playerLeds(static_cast<int>(e.controllerNumber), e.ledMask);
+        return;
+    }
     QMetaObject::invokeMethod(
         this,
         [this, ctrl = static_cast<int>(e.controllerNumber), mask = static_cast<int>(e.ledMask)] {
@@ -293,9 +315,9 @@ void MoonlightSession::runEffects(const std::vector<moonlight::SessionEffect>& e
             beginRtspAndControl();
             break;
         case moonlight::SessionEffect::StartPinging:
-            // Normally already running since SETUP named the ports; this is the
-            // start for the path that never heard them named first.
-            startPinging();
+            // Skip GUI QUdpSocket ping fallback whenever native mediaReceiver_
+            // owns the media UDP sockets so GUI sockets never hijack NAT routing.
+            if (mediaReceiver_ == nullptr || !mediaReceiver_->isRunning()) { startPinging(); }
             break;
         case moonlight::SessionEffect::StopPinging:
             if (pingTimer_ != nullptr) { pingTimer_->stop(); }
@@ -305,9 +327,10 @@ void MoonlightSession::runEffects(const std::vector<moonlight::SessionEffect>& e
             break;
         case moonlight::SessionEffect::Teardown:
             if (pingTimer_ != nullptr) { pingTimer_->stop(); }
-            closeMediaSockets();
             streaming_->store(false, std::memory_order_release);
+            // Join MoonlightRx strictly BEFORE stopping mediaReceiver_.
             control_->disconnect();
+            closeMediaSockets();
             qCInfo(lcMoonlightSession) << host_.ip << "tearing our end of the session down";
             break;
         case moonlight::SessionEffect::CancelOnHost:
@@ -326,6 +349,7 @@ void MoonlightSession::runEffects(const std::vector<moonlight::SessionEffect>& e
 }
 
 void MoonlightSession::startPinging() {
+    if (mediaReceiver_ != nullptr && mediaReceiver_->isRunning()) { return; }
     if (pingTimer_ == nullptr) {
         pingTimer_ = new QTimer(this);
         pingTimer_->setInterval(500);
@@ -365,11 +389,15 @@ void MoonlightSession::onRtspNamedPorts(const RtspHandshakeResult& rtsp) {
     mediaCfg.decodeMedia = streamOptions_.decodeMedia;
     if (!mediaReceiver_->start(mediaCfg, control_, streamOptions_.externalVideoSink)) {
         startPinging();
+    } else if (streamOptions_.decodeMedia) {
+        emit mediaReceiverChanged();
     }
 }
 
 void MoonlightSession::closeMediaSockets() {
+    const bool hadMedia = mediaReceiver_ != nullptr && mediaReceiver_->isRunning();
     if (mediaReceiver_ != nullptr) { mediaReceiver_->stop(); }
+    if (hadMedia) { emit mediaReceiverChanged(); }
     for (QUdpSocket** socket : {&videoPingSocket_, &audioPingSocket_}) {
         if (*socket == nullptr) { continue; }
         (*socket)->close();
@@ -867,11 +895,12 @@ void MoonlightSession::onRtspFinished(bool rtspOk, bool controlOk,
 }
 
 void MoonlightSession::onPingTick() {
-    // Sunshine and Wolf both learn the client's media address from these
-    // datagrams and will not start (or will time out) a stream whose ports never
-    // saw one, so they are re-sent every tick rather than only once. Failing this
-    // ends the session ten seconds after PLAY with `Initial Ping Timeout`. We
-    // never decode media: anything the host sends back is drained and dropped.
+    // Never steal NAT routing or discard media packets while native
+    // MoonlightMediaReceiver is running its own zero-lock UDP media loops.
+    if (mediaReceiver_ != nullptr && mediaReceiver_->isRunning()) {
+        if (pingTimer_ != nullptr) { pingTimer_->stop(); }
+        return;
+    }
     if (rtsp_.videoPort == 0 && rtsp_.audioPort == 0) { return; }
 
     const QHostAddress dest(host_.ip);

@@ -113,6 +113,7 @@ class ScreenVideoItem : public QQuickItem {
     void updateMetadata(bool hasFrame, int width, int height, bool zeroCopy, bool hdr10);
     void syncCursorFromSink();
     void syncDirectPresenter();
+    void onDirectFallback();
 
     source::screen::ScreenVideoSink* sink_ = nullptr;
     bool hasFrame_ = false;
@@ -145,7 +146,9 @@ class ScreenVideoItem : public QQuickItem {
     dish::screen::DisplayHdrState displayHdrState_;
     std::unique_ptr<QAbstractNativeEventFilter> displayChangeFilter_;
     std::unique_ptr<DirectDxgiPresenter> directPresenter_;
+    std::atomic<bool> directWanted_{false};
     std::atomic<bool> directPresentAllowed_{false};
+    bool directFallbackActive_ = false;
 };
 
 } // namespace dish::qml

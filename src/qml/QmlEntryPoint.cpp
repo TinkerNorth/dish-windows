@@ -5,8 +5,11 @@
 
 #include "AppModel.h"
 #include "Input/GamepadNavBridge.h"
+#include "Network/MoonlightControlChannel.h"
+#include "Network/MoonlightManager.h"
 #include "Network/SatelliteClient.h"
 #include "Network/WifiConnection.h"
+#include "core/moonlight/MoonlightControl.h"
 #include "source/input/DesktopInputCapture.h"
 #include "source/screen/ScreenSessionCoordinator.h"
 #include "qml/AppViewModel.h"
@@ -45,8 +48,10 @@
 #include <qqml.h>
 
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <mutex>
+#include <utility>
 
 Q_IMPORT_QML_PLUGIN(DishKitFacePlugin)
 
@@ -395,41 +400,128 @@ int runQmlApp(dish::AppModel& model, const StartupOptions& options) {
     }
 
     auto* desktopCapture = new dish::source::input::DesktopInputCapture(qApp);
-    desktopCapture->setKeyboardCallback([&model](const dish::proto7::KeyboardEvent& ev) {
-        const auto snap = model.screenCoordinator() != nullptr
-                              ? model.screenCoordinator()->playWindowSnapshot()
-                              : dish::source::screen::PlayWindowSnapshot{};
-        if (!snap.open || snap.pcId.isEmpty()) { return; }
-        if (auto* conn = model.wifi()->get(snap.pcId);
-            conn != nullptr && conn->client() != nullptr) {
-            conn->client()->sendKeyboard(ev);
+    auto mlModsFromHid = [](std::uint8_t hidMods) noexcept -> std::uint8_t {
+        const auto m = static_cast<unsigned int>(hidMods);
+        unsigned int out = 0U;
+        if ((m & (static_cast<unsigned int>(dish::proto7::kModLShift) |
+                  static_cast<unsigned int>(dish::proto7::kModRShift))) != 0U) {
+            out |= static_cast<unsigned int>(dish::moonlight::kModShift);
         }
-    });
-    desktopCapture->setPointerRelCallback([&model](const dish::proto7::PointerRelEvent& ev) {
-        const auto snap = model.screenCoordinator() != nullptr
-                              ? model.screenCoordinator()->playWindowSnapshot()
-                              : dish::source::screen::PlayWindowSnapshot{};
-        if (!snap.open || snap.pcId.isEmpty()) { return; }
-        if (auto* conn = model.wifi()->get(snap.pcId);
-            conn != nullptr && conn->client() != nullptr) {
-            conn->client()->sendPointerRel(ev);
+        if ((m & (static_cast<unsigned int>(dish::proto7::kModLCtrl) |
+                  static_cast<unsigned int>(dish::proto7::kModRCtrl))) != 0U) {
+            out |= static_cast<unsigned int>(dish::moonlight::kModCtrl);
         }
-    });
-    desktopCapture->setPointerAbsCallback([&model](const dish::proto7::PointerAbsEvent& ev) {
-        const auto snap = model.screenCoordinator() != nullptr
-                              ? model.screenCoordinator()->playWindowSnapshot()
-                              : dish::source::screen::PlayWindowSnapshot{};
-        if (!snap.open || snap.pcId.isEmpty()) { return; }
-        if (auto* conn = model.wifi()->get(snap.pcId);
-            conn != nullptr && conn->client() != nullptr) {
-            conn->client()->sendPointerAbs(ev);
+        if ((m & (static_cast<unsigned int>(dish::proto7::kModLAlt) |
+                  static_cast<unsigned int>(dish::proto7::kModRAlt))) != 0U) {
+            out |= static_cast<unsigned int>(dish::moonlight::kModAlt);
         }
-    });
+        if ((m & (static_cast<unsigned int>(dish::proto7::kModLMeta) |
+                  static_cast<unsigned int>(dish::proto7::kModRMeta))) != 0U) {
+            out |= static_cast<unsigned int>(dish::moonlight::kModMeta);
+        }
+        return static_cast<std::uint8_t>(out);
+    };
+    auto forwardMlButtons = [](dish::net::MoonlightControlChannel& ctrl, std::uint8_t prevBtns,
+                               std::uint8_t nextBtns) noexcept {
+        constexpr std::array<std::pair<std::uint8_t, std::uint8_t>, 5> kBtnMap{{
+            {dish::proto7::kPtrBtnLeft, dish::moonlight::kMouseBtnLeft},
+            {dish::proto7::kPtrBtnRight, dish::moonlight::kMouseBtnRight},
+            {dish::proto7::kPtrBtnMiddle, dish::moonlight::kMouseBtnMiddle},
+            {dish::proto7::kPtrBtnX1, dish::moonlight::kMouseBtnX1},
+            {dish::proto7::kPtrBtnX2, dish::moonlight::kMouseBtnX2},
+        }};
+        for (const auto& [p7Bit, mlBtn] : kBtnMap) {
+            const bool wasDown = (static_cast<unsigned int>(prevBtns) & p7Bit) != 0U;
+            const bool isDown = (static_cast<unsigned int>(nextBtns) & p7Bit) != 0U;
+            if (wasDown != isDown) { ctrl.sendMouseButton(isDown, mlBtn); }
+        }
+    };
+    auto mlPrevRelBtns = std::make_shared<std::uint8_t>(0U);
+    auto mlPrevAbsBtns = std::make_shared<std::uint8_t>(0U);
+
+    desktopCapture->setKeyboardCallback(
+        [&model, mlModsFromHid](const dish::proto7::KeyboardEvent& ev) {
+            if (auto ctrl = model.moonlight()->activeMediaControlChannel();
+                ctrl != nullptr && ctrl->isConnected()) {
+                const std::uint16_t vk = dish::moonlight::usbHidToWin32Vk(ev.hidUsage);
+                if (vk != 0U) {
+                    const bool down = (static_cast<unsigned int>(ev.flags) &
+                                       static_cast<unsigned int>(dish::proto7::kKeyFlagDown)) != 0U;
+                    ctrl->sendKeyboardEvent(down, vk, mlModsFromHid(ev.modifiers), 0U);
+                }
+                return;
+            }
+            const auto snap = model.screenCoordinator() != nullptr
+                                  ? model.screenCoordinator()->playWindowSnapshot()
+                                  : dish::source::screen::PlayWindowSnapshot{};
+            if (!snap.open || snap.pcId.isEmpty()) { return; }
+            if (auto* conn = model.wifi()->get(snap.pcId);
+                conn != nullptr && conn->client() != nullptr) {
+                conn->client()->sendKeyboard(ev);
+            }
+        });
+    desktopCapture->setPointerRelCallback(
+        [&model, forwardMlButtons, mlPrevRelBtns](const dish::proto7::PointerRelEvent& ev) {
+            if (auto ctrl = model.moonlight()->activeMediaControlChannel();
+                ctrl != nullptr && ctrl->isConnected()) {
+                if (ev.dx != 0 || ev.dy != 0) { ctrl->sendMouseMoveRel(ev.dx, ev.dy); }
+                if ((static_cast<unsigned int>(ev.flags) &
+                     static_cast<unsigned int>(dish::proto7::kPtrRelFlagHasButtons)) != 0U) {
+                    forwardMlButtons(*ctrl, *mlPrevRelBtns, ev.buttons);
+                    *mlPrevRelBtns = ev.buttons;
+                }
+                if (ev.wheelV != 0) { ctrl->sendMouseScrollV(ev.wheelV); }
+                if (ev.wheelH != 0) { ctrl->sendMouseScrollH(ev.wheelH); }
+                return;
+            }
+            const auto snap = model.screenCoordinator() != nullptr
+                                  ? model.screenCoordinator()->playWindowSnapshot()
+                                  : dish::source::screen::PlayWindowSnapshot{};
+            if (!snap.open || snap.pcId.isEmpty()) { return; }
+            if (auto* conn = model.wifi()->get(snap.pcId);
+                conn != nullptr && conn->client() != nullptr) {
+                conn->client()->sendPointerRel(ev);
+            }
+        });
+    desktopCapture->setPointerAbsCallback(
+        [&model, forwardMlButtons, mlPrevAbsBtns](const dish::proto7::PointerAbsEvent& ev) {
+            if (auto ctrl = model.moonlight()->activeMediaControlChannel();
+                ctrl != nullptr && ctrl->isConnected()) {
+                if ((static_cast<unsigned int>(ev.flags) &
+                     static_cast<unsigned int>(dish::proto7::kPtrAbsFlagHasMove)) != 0U) {
+                    const auto mx = static_cast<std::int16_t>(
+                        std::clamp<int>(static_cast<int>(ev.normX) / 2, 0, 32767));
+                    const auto my = static_cast<std::int16_t>(
+                        std::clamp<int>(static_cast<int>(ev.normY) / 2, 0, 32767));
+                    ctrl->sendMouseMoveAbs(mx, my, 32767, 32767);
+                }
+                if ((static_cast<unsigned int>(ev.flags) &
+                     static_cast<unsigned int>(dish::proto7::kPtrAbsFlagHasButtons)) != 0U) {
+                    forwardMlButtons(*ctrl, *mlPrevAbsBtns, ev.buttons);
+                    *mlPrevAbsBtns = ev.buttons;
+                }
+                if ((static_cast<unsigned int>(ev.flags) &
+                     static_cast<unsigned int>(dish::proto7::kPtrAbsFlagHasScroll)) != 0U) {
+                    if (ev.wheelV != 0) { ctrl->sendMouseScrollV(ev.wheelV); }
+                    if (ev.wheelH != 0) { ctrl->sendMouseScrollH(ev.wheelH); }
+                }
+                return;
+            }
+            const auto snap = model.screenCoordinator() != nullptr
+                                  ? model.screenCoordinator()->playWindowSnapshot()
+                                  : dish::source::screen::PlayWindowSnapshot{};
+            if (!snap.open || snap.pcId.isEmpty()) { return; }
+            if (auto* conn = model.wifi()->get(snap.pcId);
+                conn != nullptr && conn->client() != nullptr) {
+                conn->client()->sendPointerAbs(ev);
+            }
+        });
 
     resolveStartupAppearance(model);
     const ChromeBridges bridges = registerChromeSingletons();
     if (bridges.chrome != nullptr) {
         bridges.chrome->setScreenCoordinator(model.screenCoordinator());
+        bridges.chrome->setMoonlightManager(model.moonlight());
         bridges.chrome->setDesktopInputCapture(desktopCapture);
         QObject::connect(bridges.chrome, &dish::chrome::ChromeBridge::desktopPointerLockedChanged,
                          &appVm, &dish::qml::AppViewModel::setPointerLocked);

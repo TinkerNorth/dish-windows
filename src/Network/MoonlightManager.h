@@ -45,10 +45,15 @@ namespace dish::repository {
 class MoonlightHostRepository;
 }
 
+namespace dish::source::screen {
+class ScreenVideoSink;
+}
+
 namespace dish::net {
 
 class MoonlightControlChannel;
 class MoonlightSession;
+struct MoonlightStreamOptions;
 
 // Lock-free per-pad hot route shared between MoonlightManager (GUI mutations) and SlotRouter
 // (SdlInput / UsbReader hot reads). Holds shared_ptrs to the control channel, motion gate, and
@@ -218,6 +223,18 @@ class MoonlightManager : public QObject {
     // launches the host's remembered pick, then the first app the host listed,
     // then the host's default.
     void connectHost(const QString& id, const QString& appId);
+    // Launch (or resume) an app with explicit Play Window stream options
+    // (`decodeMedia = true`, resolution/FPS/bitrate/codec/HDR/surround).
+    void connectHostWithOptions(const QString& id, const QString& appId,
+                                const MoonlightStreamOptions& options);
+
+    // Active media Play session accessors (used by ChromeBridge / Play window /
+    // DesktopInputCapture when streaming video/audio from a Moonlight host).
+    QString activeMediaHostId() const { return activeMediaHostId_; }
+    MoonlightSession* activeMediaSession() const;
+    source::screen::ScreenVideoSink* activeMediaVideoSink() const;
+    std::shared_ptr<MoonlightControlChannel> activeMediaControlChannel() const;
+    void setActiveMediaSoundEnabled(bool on);
 
     // GET /applist on a paired host; the reply arrives as appListReady.
     void refreshApps(const QString& id);
@@ -353,9 +370,17 @@ class MoonlightManager : public QObject {
     using DirectRgbLedHandler =
         std::function<void(std::size_t participant, const std::string& hostId, int controllerNumber,
                            std::uint8_t r, std::uint8_t g, std::uint8_t b)>;
+    using DirectAdaptiveTriggersHandler = std::function<void(
+        std::size_t participant, const std::string& hostId, int controllerNumber,
+        const std::array<std::uint8_t, 11>& left, const std::array<std::uint8_t, 11>& right)>;
+    using DirectPlayerLedsHandler =
+        std::function<void(std::size_t participant, const std::string& hostId, int controllerNumber,
+                           std::uint8_t mask)>;
     // GUI thread: installs direct MoonlightRx feedback handlers (SlotRouter).
     void setDirectRumbleHandler(DirectRumbleHandler handler);
     void setDirectRgbLedHandler(DirectRgbLedHandler handler);
+    void setDirectAdaptiveTriggersHandler(DirectAdaptiveTriggersHandler handler);
+    void setDirectPlayerLedsHandler(DirectPlayerLedsHandler handler);
 
     // The pad's Motion switch: whether the user lets a slot's motion reach its host. Asked on the
     // main thread when the slot is bound and again by refreshMotionSwitches, and kept with the
@@ -390,6 +415,7 @@ class MoonlightManager : public QObject {
                                   const QByteArray& leftBlock, const QByteArray& rightBlock);
     void playerLedsReceived(const QString& id, int controllerNumber, int ledMask);
     void hdrModeChanged(const QString& id, bool enabled);
+    void mediaSinkChanged();
 
   private:
     // forgetHost in order. Each step is what makes the next one safe, so they are named rather than
@@ -545,7 +571,10 @@ class MoonlightManager : public QObject {
     TouchpadPick touchpadPick_;
     DirectRumbleHandler directRumbleHandler_;
     DirectRgbLedHandler directRgbLedHandler_;
+    DirectAdaptiveTriggersHandler directAdaptiveTriggersHandler_;
+    DirectPlayerLedsHandler directPlayerLedsHandler_;
     QHash<QString, std::size_t> feedbackParticipants_;
+    QString activeMediaHostId_;
 };
 
 } // namespace dish::net

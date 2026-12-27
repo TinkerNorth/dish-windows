@@ -23,9 +23,20 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <cstring>
 #include <optional>
 #include <utility>
 #include <vector>
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace dish::input {
 
@@ -80,6 +91,41 @@ std::uint16_t packHostBattery(const util::BatteryReading& reading) noexcept {
 }
 
 constexpr std::chrono::seconds kBatteryPollInterval{30};
+constexpr std::chrono::milliseconds kSdlFeedbackMinCadence{12};
+
+#ifdef _WIN32
+struct RawXInputVibration {
+    WORD wLeftMotorSpeed = 0U;
+    WORD wRightMotorSpeed = 0U;
+};
+using XInputSetStateFn = DWORD(WINAPI*)(DWORD, RawXInputVibration*);
+
+XInputSetStateFn resolveXInputSetState() noexcept {
+    static const XInputSetStateFn kFn = []() noexcept -> XInputSetStateFn {
+        HMODULE mod = ::LoadLibraryExW(L"xinput1_4.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if (mod == nullptr) {
+            mod = ::LoadLibraryExW(L"xinput9_1_0.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        }
+        if (mod == nullptr) { return nullptr; }
+        const FARPROC raw = ::GetProcAddress(mod, "XInputSetState");
+        if (raw == nullptr) { return nullptr; }
+        XInputSetStateFn fn = nullptr;
+        std::memcpy(static_cast<void*>(&fn), static_cast<const void*>(&raw), sizeof(fn));
+        return fn;
+    }();
+    return kFn;
+}
+
+bool tryDirectXInputRumble(int userIndex, std::uint16_t strong, std::uint16_t weak) noexcept {
+    if (userIndex < 0 || userIndex >= 4) { return false; }
+    const XInputSetStateFn fn = resolveXInputSetState();
+    if (fn == nullptr) { return false; }
+    RawXInputVibration vib{strong, weak};
+    return fn(static_cast<DWORD>(userIndex), &vib) == ERROR_SUCCESS;
+}
+#else
+bool tryDirectXInputRumble(int, std::uint16_t, std::uint16_t) noexcept { return false; }
+#endif
 
 QString padIdentity(SDL_Joystick* js) {
     char guid[64] = {0};
@@ -284,8 +330,13 @@ void SDLGamepadBridge::detachFeedbackTarget(const Pad& pad) noexcept {
     target.kind = PadKind::Free;
     target.gc = nullptr;
     target.js = nullptr;
+    target.xinputUserIndex = -1;
     target.parser = usbparse::HidParser::None;
     target.effectState = {};
+    target.hasLastRumble = false;
+    target.deferredRumble = false;
+    target.hasLastLed = false;
+    target.deferredLed = false;
 }
 
 void SDLGamepadBridge::registerPad(Pad& pad) {
@@ -297,8 +348,13 @@ void SDLGamepadBridge::registerPad(Pad& pad) {
         target.kind = pad.kind;
         target.gc = pad.gc;
         target.js = pad.js;
+        target.xinputUserIndex = pad.xinputUserIndex;
         target.parser = pad.device.parser;
         target.effectState = {};
+        target.hasLastRumble = false;
+        target.deferredRumble = false;
+        target.hasLastLed = false;
+        target.deferredLed = false;
         target.active.store(true, std::memory_order_release);
     }
     processor_->setDeadzones(pad.id, {kDefaultStickFlat, kDefaultTriggerFlat});
@@ -360,6 +416,17 @@ void SDLGamepadBridge::onControllerAdded(const SDL_Event& ev) {
     d.bluetooth = devPath != nullptr && dish::input::isBluetoothHidDevicePath(devPath);
     d.bluetoothLink = devPath != nullptr ? dish::input::bluetoothLinkOfHidPath(devPath)
                                          : dish::input::BluetoothLink::None;
+    // On Windows with SDL_HINT_JOYSTICK_RAWINPUT=0, SDL's XInput driver exposes
+    // no HID path and reports the exact XInput dwUserIndex (0..3) via player index.
+    // Recording it lets feedbackThread_ call XInputSetState directly without ever
+    // acquiring SDL2's global SDL_joystick_lock.
+    pad->xinputUserIndex = -1;
+#ifdef _WIN32
+    if (devPath == nullptr) {
+        const int xIdx = SDL_GameControllerGetPlayerIndex(gc);
+        if (xIdx >= 0 && xIdx < 4) { pad->xinputUserIndex = xIdx; }
+    }
+#endif
     d.parser = resolvedFamily(d.vendorId, d.productId);
     d.identity = padIdentity(js);
     pad->shadow.seed(gc);
@@ -593,34 +660,41 @@ void SDLGamepadBridge::stopFeedbackWorker() {
 
 void SDLGamepadBridge::feedbackLoop() {
     const thread::ScopedThreadRole role(thread::ThreadRole::Other);
+    bool hasDeferred = false;
     while (feedbackRunning_.load(std::memory_order_acquire)) {
         if (!feedbackPending_.exchange(false, std::memory_order_seq_cst)) {
+            const std::uint32_t sleepMs = hasDeferred ? 12U : 50U;
             feedbackWake_.sleepUnlessFor(
                 [this] {
                     return !feedbackRunning_.load(std::memory_order_acquire) ||
                            feedbackPending_.load(std::memory_order_acquire);
                 },
-                50U);
+                sleepMs);
             feedbackPending_.store(false, std::memory_order_seq_cst);
         }
-        drainFeedbackWorker();
+        hasDeferred = drainFeedbackWorker();
     }
     // Final flush so bench give-back rumbles posted just before stop() land
     // before SdlInput tears down the handles.
-    drainFeedbackWorker();
+    static_cast<void>(drainFeedbackWorker());
     SDL_TLSCleanup();
 }
 
-void SDLGamepadBridge::drainFeedbackWorker() {
+bool SDLGamepadBridge::drainFeedbackWorker() {
+    const TimePoint now = std::chrono::steady_clock::now();
+    bool anyDeferred = false;
     for (std::size_t idx = 0U; idx < mailboxes_.size(); ++idx) {
-        if (const auto taken = mailboxes_[idx].take()) {
-            const thread::GraceGuard<thread::GraceEpoch<1>> guard(feedbackEpoch_, 0U);
-            FeedbackTarget& target = feedbackTargets_[idx];
-            if (target.active.load(std::memory_order_acquire)) {
-                applyFeedbackTarget(target, *taken);
-            }
+        const auto taken = mailboxes_[idx].take();
+        const thread::GraceGuard<thread::GraceEpoch<1>> guard(feedbackEpoch_, 0U);
+        FeedbackTarget& target = feedbackTargets_[idx];
+        if (!target.active.load(std::memory_order_acquire)) { continue; }
+        if (taken.has_value()) {
+            if (applyFeedbackTarget(target, *taken, now)) { anyDeferred = true; }
+        } else if (target.deferredRumble || target.deferredLed) {
+            if (flushDeferredTarget(target, now)) { anyDeferred = true; }
         }
     }
+    return anyDeferred;
 }
 
 void SDLGamepadBridge::runLoop() {
@@ -922,18 +996,18 @@ void SDLGamepadBridge::postMicLed(GamepadInputProcessor::DeviceIndex device, std
     }
 }
 
-void SDLGamepadBridge::applyFeedbackTarget(FeedbackTarget& target,
-                                           const OutputMailbox::Taken& taken) {
+bool SDLGamepadBridge::applyFeedbackTarget(FeedbackTarget& target,
+                                           const OutputMailbox::Taken& taken, TimePoint now) {
     switch (target.kind) {
     case PadKind::Controller:
-        applyControllerTarget(target, taken);
-        return;
+        return applyControllerTarget(target, taken, now);
     case PadKind::Joystick:
         applyJoystickTarget(target, taken);
-        return;
+        return false;
     case PadKind::Free:
-        return;
+        return false;
     }
+    return false;
 }
 
 void SDLGamepadBridge::applyJoystickTarget(FeedbackTarget& target,
@@ -941,22 +1015,119 @@ void SDLGamepadBridge::applyJoystickTarget(FeedbackTarget& target,
     const bool wantsRumble = (taken.kinds & output::kRumble) != 0;
     if (!wantsRumble || target.js == nullptr) { return; }
     const OutputState& s = taken.state;
+    if (target.hasLastRumble && target.lastStrong == s.strong && target.lastWeak == s.weak &&
+        s.durationMs == 0U) {
+        return;
+    }
+    target.hasLastRumble = true;
+    target.lastStrong = s.strong;
+    target.lastWeak = s.weak;
     SDL_JoystickRumble(target.js, s.strong, s.weak, s.durationMs);
 }
 
-void SDLGamepadBridge::applyControllerTarget(FeedbackTarget& target,
-                                             const OutputMailbox::Taken& taken) {
-    if (target.gc == nullptr) { return; }
+bool SDLGamepadBridge::flushDeferredTarget(FeedbackTarget& target, TimePoint now) {
+    if (target.kind != PadKind::Controller || target.gc == nullptr) {
+        target.deferredRumble = false;
+        target.deferredLed = false;
+        return false;
+    }
+    bool stillDeferred = false;
+    if (target.deferredRumble) {
+        if (now - target.lastRumbleAt >= kSdlFeedbackMinCadence) {
+            target.deferredRumble = false;
+            target.hasLastRumble = true;
+            target.lastStrong = target.deferredStrong;
+            target.lastWeak = target.deferredWeak;
+            target.lastRumbleAt = now;
+            if (!tryDirectXInputRumble(target.xinputUserIndex, target.deferredStrong,
+                                       target.deferredWeak)) {
+                SDL_GameControllerRumble(target.gc, target.deferredStrong, target.deferredWeak,
+                                         target.deferredDurationMs);
+            }
+        } else {
+            stillDeferred = true;
+        }
+    }
+    if (target.deferredLed) {
+        if (now - target.lastLedAt >= kSdlFeedbackMinCadence) {
+            target.deferredLed = false;
+            target.hasLastLed = true;
+            target.lastR = target.deferredR;
+            target.lastG = target.deferredG;
+            target.lastB = target.deferredB;
+            target.lastLedAt = now;
+            SDL_GameControllerSetLED(target.gc, target.deferredR, target.deferredG,
+                                     target.deferredB);
+        } else {
+            stillDeferred = true;
+        }
+    }
+    return stillDeferred;
+}
+
+bool SDLGamepadBridge::applyControllerTarget(FeedbackTarget& target,
+                                             const OutputMailbox::Taken& taken, TimePoint now) {
+    if (target.gc == nullptr) { return false; }
+    bool anyDeferred = false;
     const OutputState& s = taken.state;
     if ((taken.kinds & output::kRumble) != 0) {
-        SDL_GameControllerRumble(target.gc, s.strong, s.weak, s.durationMs);
+        const bool isZero = (s.strong == 0U && s.weak == 0U);
+        const bool wasZero =
+            !target.hasLastRumble || (target.lastStrong == 0U && target.lastWeak == 0U);
+        const bool unchanged =
+            target.hasLastRumble && target.lastStrong == s.strong && target.lastWeak == s.weak;
+        if (unchanged && (isZero || s.durationMs == 0U)) {
+            target.deferredRumble = false;
+        } else if (target.xinputUserIndex >= 0 &&
+                   tryDirectXInputRumble(target.xinputUserIndex, s.strong, s.weak)) {
+            // Direct XInput bypasses SDL_joystick_lock completely.
+            target.deferredRumble = false;
+            target.hasLastRumble = true;
+            target.lastStrong = s.strong;
+            target.lastWeak = s.weak;
+            target.lastRumbleAt = now;
+        } else if (!isZero && !wasZero && target.hasLastRumble &&
+                   (now - target.lastRumbleAt) < kSdlFeedbackMinCadence) {
+            // Coalesce high-frequency non-zero -> non-zero SDL rumble updates
+            // to minimize SDL_joystick_lock contention with 2 kHz SdlInput.
+            target.deferredRumble = true;
+            target.deferredStrong = s.strong;
+            target.deferredWeak = s.weak;
+            target.deferredDurationMs = s.durationMs;
+            anyDeferred = true;
+        } else {
+            target.deferredRumble = false;
+            target.hasLastRumble = true;
+            target.lastStrong = s.strong;
+            target.lastWeak = s.weak;
+            target.lastRumbleAt = now;
+            SDL_GameControllerRumble(target.gc, s.strong, s.weak, s.durationMs);
+        }
     }
     if ((taken.kinds & output::kTriggerRumble) != 0) {
         SDL_GameControllerRumbleTriggers(target.gc, s.leftTriggerMotor, s.rightTriggerMotor,
                                          s.triggerRumbleMs);
     }
     if ((taken.kinds & output::kLightbar) != 0) {
-        SDL_GameControllerSetLED(target.gc, s.r, s.g, s.b);
+        const bool unchanged =
+            target.hasLastLed && target.lastR == s.r && target.lastG == s.g && target.lastB == s.b;
+        if (unchanged) {
+            target.deferredLed = false;
+        } else if (target.hasLastLed && (now - target.lastLedAt) < kSdlFeedbackMinCadence) {
+            target.deferredLed = true;
+            target.deferredR = s.r;
+            target.deferredG = s.g;
+            target.deferredB = s.b;
+            anyDeferred = true;
+        } else {
+            target.deferredLed = false;
+            target.hasLastLed = true;
+            target.lastR = s.r;
+            target.lastG = s.g;
+            target.lastB = s.b;
+            target.lastLedAt = now;
+            SDL_GameControllerSetLED(target.gc, s.r, s.g, s.b);
+        }
     }
     const usbparse::HidParser parser = target.parser;
     std::array<std::uint8_t, usbout::kMaxOutputReportBytes> report{};
@@ -979,6 +1150,7 @@ void SDLGamepadBridge::applyControllerTarget(FeedbackTarget& target,
                                                        report.data(), report.size()),
                          report);
     }
+    return anyDeferred;
 }
 
 void SDLGamepadBridge::sendEffectTarget(

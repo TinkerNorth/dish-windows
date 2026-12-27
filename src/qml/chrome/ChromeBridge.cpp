@@ -3,6 +3,7 @@
 
 #include "qml/chrome/ChromeBridge.h"
 
+#include "Network/MoonlightManager.h"
 #include "qml/ScreenVideoItem.h"
 #include "qml/chrome/FramelessWindowChrome.h"
 #include "source/input/DesktopInputCapture.h"
@@ -105,6 +106,16 @@ void ChromeBridge::setScreenCoordinator(
     syncVideoItemSink();
 }
 
+void ChromeBridge::setMoonlightManager(dish::net::MoonlightManager* moonlight) {
+    if (m_moonlight == moonlight) { return; }
+    m_moonlight = moonlight;
+    if (m_moonlight != nullptr) {
+        QObject::connect(m_moonlight, &dish::net::MoonlightManager::mediaSinkChanged, this,
+                         &ChromeBridge::syncVideoItemSink);
+    }
+    syncVideoItemSink();
+}
+
 void ChromeBridge::setCaptionRect(const QRect& rect) {
     m_caption = rect;
     if (m_chrome != nullptr) { m_chrome->setCaptionRect(rect); }
@@ -184,8 +195,12 @@ void ChromeBridge::attachScreenVideoItem(QObject* item) {
 
 void ChromeBridge::syncVideoItemSink() {
     if (m_videoItem == nullptr) { return; }
-    m_videoItem->setSink(m_screenCoordinator != nullptr ? m_screenCoordinator->videoSink()
-                                                        : nullptr);
+    dish::source::screen::ScreenVideoSink* sink = nullptr;
+    if (m_moonlight != nullptr) { sink = m_moonlight->activeMediaVideoSink(); }
+    if (sink == nullptr && m_screenCoordinator != nullptr) {
+        sink = m_screenCoordinator->videoSink();
+    }
+    m_videoItem->setSink(sink);
 }
 
 void ChromeBridge::setDesktopInputCapture(dish::source::input::DesktopInputCapture* capture) {

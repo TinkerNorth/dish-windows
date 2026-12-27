@@ -58,9 +58,8 @@ void OpusMSDecoderDeleter::operator()(::OpusMSDecoder* decoder) const noexcept {
 }
 
 SoundDecoder::SoundDecoder(PlaybackBuffer& buffer) noexcept
-    : buffer_(buffer), decoder_(makeOpusDecoder()), fresh_(makeOpusDecoder()),
-      msDecoder51_(makeOpusMsDecoder51()), msFresh51_(makeOpusMsDecoder51()),
-      msDecoder71_(makeOpusMsDecoder71()), msFresh71_(makeOpusMsDecoder71()) {
+    : buffer_(buffer), decoder_(makeOpusDecoder()), msDecoder51_(makeOpusMsDecoder51()),
+      msDecoder71_(makeOpusMsDecoder71()) {
     buffer_.setChannels(channels_);
     buffer_.want(depth_);
 }
@@ -111,20 +110,17 @@ void SoundDecoder::forget() noexcept {
 }
 
 void SoundDecoder::startOver() noexcept {
-    if (channels_ == 6U && msDecoder51_ != nullptr && msFresh51_ != nullptr) {
-        std::memcpy(
-            msDecoder51_.get(), msFresh51_.get(),
-            static_cast<std::size_t>(opus_multistream_decoder_get_size(kStreams51, kCoupled51)));
+    if (channels_ == 6U && msDecoder51_ != nullptr) {
+        static_cast<void>(opus_multistream_decoder_ctl(msDecoder51_.get(), OPUS_RESET_STATE));
         return;
     }
-    if (channels_ == 8U && msDecoder71_ != nullptr && msFresh71_ != nullptr) {
-        std::memcpy(
-            msDecoder71_.get(), msFresh71_.get(),
-            static_cast<std::size_t>(opus_multistream_decoder_get_size(kStreams71, kCoupled71)));
+    if (channels_ == 8U && msDecoder71_ != nullptr) {
+        static_cast<void>(opus_multistream_decoder_ctl(msDecoder71_.get(), OPUS_RESET_STATE));
         return;
     }
-    std::memcpy(decoder_.get(), fresh_.get(),
-                static_cast<std::size_t>(opus_decoder_get_size(static_cast<int>(kSoundChannels))));
+    if (decoder_ != nullptr) {
+        static_cast<void>(opus_decoder_ctl(decoder_.get(), OPUS_RESET_STATE));
+    }
 }
 
 void SoundDecoder::decode(const std::uint8_t* packet, std::size_t len, bool pcm16) noexcept {

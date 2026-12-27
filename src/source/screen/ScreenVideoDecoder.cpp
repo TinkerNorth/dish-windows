@@ -1708,10 +1708,10 @@ struct ScreenVideoDecoder::CodecSession {
             srcBox.back = 1U;
 
             // GPU-to-GPU copy into our ring so the MFT's internal DPB surface
-            // pool is released immediately after this call.
+            // pool is released immediately after this call. IDXGIKeyedMutex::ReleaseSync
+            // already issues the required GPU flush/fence across shared devices.
             d3dContext->CopySubresourceRegion(slot.texture.Get(), 0U, 0U, 0U, 0U, srcTex.Get(),
                                               subresource, &srcBox);
-            d3dContext->Flush();
             slot.keyedMutex->ReleaseSync(1ULL);
             lastPublishedSlot = slotIdx;
 

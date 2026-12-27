@@ -1041,6 +1041,7 @@ class AppViewModel : public QObject {
     void pointerLockedChanged();
     void streamQuickSettingsChanged(const QString& pcId);
     void raisePlayWindowRequested();
+    void virtualKeyboardToggleRequested();
     void quitScreenStopFinished();
 
   private:
@@ -1205,12 +1206,23 @@ class AppViewModel : public QObject {
     source::UiPreferenceStore uiPrefs_;
     source::StreamQuickSettingsStore quickSettingsStore_;
     dish::input::GamepadNavBridge gamepadNav_;
+    dish::screen::ControllerVirtualMouse virtualMouse_;
+    QTimer* gamepadUiPollTimer_ = nullptr;
+    std::uint64_t lastGamepadPollUs_ = 0ULL;
     bool forceHandheld_ = false;
     dish::screen::SessionInputMode sessionInputMode_ = dish::screen::SessionInputMode::Game;
     bool pointerLocked_ = false;
     std::uint16_t kbdSeq_ = 0U;
     std::uint16_t absPtrSeq_ = 0U;
+    std::uint8_t mlAbsButtons_ = 0U;
+    bool moonlightPlayOpen_ = false;
+    QString moonlightPlayHostId_;
+    QString moonlightPlayAppId_;
+    QString moonlightPlayAppName_;
+    bool moonlightSoundMuted_ = false;
     void refreshHandheldDetection();
+    void reconcileGamepadUiPoll();
+    void onGamepadUiPollTick();
     QString macAddressForPc(const QString& pcId) const;
 
     // The last /applist to arrive, keyed by the host it came from, so the picker

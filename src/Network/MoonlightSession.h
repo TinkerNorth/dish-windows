@@ -162,6 +162,11 @@ class MoonlightSession : public QObject {
 
     // Returns the active media receiver's video sink when streaming media.
     source::screen::ScreenVideoSink* mediaVideoSink() noexcept;
+    const screen::ViewerCounters* mediaCounters() const noexcept {
+        return mediaReceiver_ != nullptr ? &mediaReceiver_->counters() : nullptr;
+    }
+    const moonlight::AnnounceConfig& activeAnnounce() const noexcept { return activeAnnounce_; }
+    const std::string& activeVideoCodec() const noexcept { return activeVideoCodec_; }
     void setMediaSoundEnabled(bool on) noexcept;
 
     // Graceful teardown: TERMINATION + ENet disconnect + /cancel.
@@ -250,13 +255,20 @@ class MoonlightSession : public QObject {
     std::shared_ptr<std::atomic<bool>> streamingFlag() const { return streaming_; }
 
     // Direct lock-free feedback sinks invoked straight on MoonlightRx (zero GUI-thread hop).
-    // When installed, rumble and RGB LED bypass QMetaObject::invokeMethod entirely.
+    // When installed, rumble, RGB LED, adaptive triggers, and player LEDs bypass
+    // QMetaObject::invokeMethod and QByteArray allocations entirely.
     using DirectRumbleHandler =
         std::function<void(int controllerNumber, std::uint16_t strong, std::uint16_t weak)>;
     using DirectRgbLedHandler =
         std::function<void(int controllerNumber, std::uint8_t r, std::uint8_t g, std::uint8_t b)>;
+    using DirectAdaptiveTriggersHandler =
+        std::function<void(int controllerNumber, const std::array<std::uint8_t, 11>& left,
+                           const std::array<std::uint8_t, 11>& right)>;
+    using DirectPlayerLedsHandler = std::function<void(int controllerNumber, std::uint8_t ledMask)>;
     void setDirectRumbleHandler(DirectRumbleHandler h);
     void setDirectRgbLedHandler(DirectRgbLedHandler h);
+    void setDirectAdaptiveTriggersHandler(DirectAdaptiveTriggersHandler h);
+    void setDirectPlayerLedsHandler(DirectPlayerLedsHandler h);
 
   signals:
     void phaseChanged();
@@ -289,6 +301,7 @@ class MoonlightSession : public QObject {
                                   const QByteArray& rightBlock);
     void playerLedsReceived(int controllerNumber, int ledMask);
     void hdrModeChanged(bool enabled);
+    void mediaReceiverChanged();
     void motionRequested(int controllerNumber, int rateHz, int motionType);
     void serverInfoUpdated(const dish::models::MoonlightHost& updatedHost);
 
@@ -378,6 +391,8 @@ class MoonlightSession : public QObject {
     struct DirectHandlers {
         DirectRumbleHandler rumble;
         DirectRgbLedHandler rgbLed;
+        DirectAdaptiveTriggersHandler adaptiveTriggers;
+        DirectPlayerLedsHandler playerLeds;
     };
     const DirectHandlers* currentDirectHandlers() noexcept;
     thread::TrackedMutex directHandlersMtx_{"moonlight.directHandlers"};

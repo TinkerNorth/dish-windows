@@ -9,6 +9,7 @@
 #pragma once
 
 #include "core/thread/GraceEpoch.h"
+#include "core/thread/Seqlock.h"
 #include "core/thread/TrackedMutex.h"
 
 #include <array>
@@ -230,33 +231,20 @@ class ScreenVideoSink {
     };
 
     void updateCursor(const CursorOverlaySnapshot& cursor) noexcept {
-        cursorVisible_.store(cursor.visible, std::memory_order_relaxed);
-        cursorX_.store(cursor.x, std::memory_order_relaxed);
-        cursorY_.store(cursor.y, std::memory_order_relaxed);
-        cursorShapeGen_.store(cursor.shapeGen, std::memory_order_relaxed);
-        cursorIsStandard_.store(cursor.isStandardShape, std::memory_order_relaxed);
-        cursorStandardId_.store(cursor.standardShapeId, std::memory_order_relaxed);
-        cursorHotspotX_.store(cursor.hotspotX, std::memory_order_relaxed);
-        cursorHotspotY_.store(cursor.hotspotY, std::memory_order_relaxed);
-        cursorEpoch_.fetch_add(1U, std::memory_order_release);
+        cursorSeq_.beginWrite();
+        cursorWords_.store(cursor);
+        cursorSeq_.endWrite();
     }
 
     CursorOverlaySnapshot cursorSnapshot() const noexcept {
         CursorOverlaySnapshot snap{};
-        snap.visible = cursorVisible_.load(std::memory_order_relaxed);
-        snap.x = cursorX_.load(std::memory_order_relaxed);
-        snap.y = cursorY_.load(std::memory_order_relaxed);
-        snap.shapeGen = cursorShapeGen_.load(std::memory_order_relaxed);
-        snap.isStandardShape = cursorIsStandard_.load(std::memory_order_relaxed);
-        snap.standardShapeId = cursorStandardId_.load(std::memory_order_relaxed);
-        snap.hotspotX = cursorHotspotX_.load(std::memory_order_relaxed);
-        snap.hotspotY = cursorHotspotY_.load(std::memory_order_relaxed);
+        for (int attempt = 0; attempt < 8; ++attempt) {
+            if (cursorSeq_.read([&] { snap = cursorWords_.load(); })) { return snap; }
+        }
         return snap;
     }
 
-    std::uint32_t cursorEpoch() const noexcept {
-        return cursorEpoch_.load(std::memory_order_acquire);
-    }
+    std::uint32_t cursorEpoch() const noexcept { return cursorSeq_.generation(); }
 
   private:
     static constexpr std::uint8_t kIndexMask = 0x03U;
@@ -315,15 +303,8 @@ class ScreenVideoSink {
     std::atomic<bool> hdr10_{false};
     std::atomic<bool> sharedD3D11Allowed_{true};
     std::atomic<std::uint64_t> callbackErrors_{0U};
-    std::atomic<bool> cursorVisible_{false};
-    std::atomic<std::int16_t> cursorX_{0};
-    std::atomic<std::int16_t> cursorY_{0};
-    std::atomic<std::uint16_t> cursorShapeGen_{0U};
-    std::atomic<bool> cursorIsStandard_{false};
-    std::atomic<std::uint8_t> cursorStandardId_{0U};
-    std::atomic<std::uint8_t> cursorHotspotX_{0U};
-    std::atomic<std::uint8_t> cursorHotspotY_{0U};
-    std::atomic<std::uint32_t> cursorEpoch_{0U};
+    dish::thread::Seqlock cursorSeq_;
+    dish::thread::AtomicWords<CursorOverlaySnapshot> cursorWords_;
 };
 
 // Lock-free Dekker wake gate between MediaDecode (producer) and Qt's vsync

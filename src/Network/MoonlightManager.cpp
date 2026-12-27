@@ -663,6 +663,12 @@ void MoonlightManager::rememberProvenTrust(const QString& id) {
 void MoonlightManager::onSessionPhaseChanged(const QString& id, MoonlightSession* session) {
     if (session->phase() == moonlight::SessionPhase::RtspHandshake) { rememberProvenTrust(id); }
     if (session->phase() == moonlight::SessionPhase::Streaming) { forgetTouchFramesOn(session); }
+    if (id == activeMediaHostId_ && (session->phase() == moonlight::SessionPhase::Closed ||
+                                     session->phase() == moonlight::SessionPhase::Failed ||
+                                     session->phase() == moonlight::SessionPhase::Idle)) {
+        activeMediaHostId_.clear();
+        emit mediaSinkChanged();
+    }
     emit sessionPhaseChanged(id);
     emit hostsChanged();
 }
@@ -817,6 +823,9 @@ void MoonlightManager::wireSession(const QString& id, MoonlightSession* session)
                      [this, id](int n, int mask) { emit playerLedsReceived(id, n, mask); });
     QObject::connect(session, &MoonlightSession::hdrModeChanged, this,
                      [this, id](bool enabled) { emit hdrModeChanged(id, enabled); });
+    QObject::connect(session, &MoonlightSession::mediaReceiverChanged, this, [this, id] {
+        if (id == activeMediaHostId_) { emit mediaSinkChanged(); }
+    });
     QObject::connect(session, &MoonlightSession::serverInfoUpdated, this,
                      [this, id](const models::MoonlightHost& updated) {
                          for (const auto& remembered : repo_->hosts()) {
@@ -877,6 +886,8 @@ void MoonlightManager::installDirectHandlersOn(const QString& id, MoonlightSessi
     if (!participant.has_value()) {
         session->setDirectRumbleHandler({});
         session->setDirectRgbLedHandler({});
+        session->setDirectAdaptiveTriggersHandler({});
+        session->setDirectPlayerLedsHandler({});
         return;
     }
     const std::size_t slot = *participant;
@@ -897,6 +908,22 @@ void MoonlightManager::installDirectHandlersOn(const QString& id, MoonlightSessi
     } else {
         session->setDirectRgbLedHandler({});
     }
+    if (directAdaptiveTriggersHandler_) {
+        session->setDirectAdaptiveTriggersHandler(
+            [fn = directAdaptiveTriggersHandler_, slot, hostId](
+                int n, const std::array<std::uint8_t, 11>& left,
+                const std::array<std::uint8_t, 11>& right) { fn(slot, *hostId, n, left, right); });
+    } else {
+        session->setDirectAdaptiveTriggersHandler({});
+    }
+    if (directPlayerLedsHandler_) {
+        session->setDirectPlayerLedsHandler(
+            [fn = directPlayerLedsHandler_, slot, hostId](int n, std::uint8_t mask) {
+                fn(slot, *hostId, n, mask);
+            });
+    } else {
+        session->setDirectPlayerLedsHandler({});
+    }
 }
 
 void MoonlightManager::setDirectRumbleHandler(DirectRumbleHandler handler) {
@@ -908,6 +935,20 @@ void MoonlightManager::setDirectRumbleHandler(DirectRumbleHandler handler) {
 
 void MoonlightManager::setDirectRgbLedHandler(DirectRgbLedHandler handler) {
     directRgbLedHandler_ = std::move(handler);
+    for (auto it = sessions_.cbegin(); it != sessions_.cend(); ++it) {
+        installDirectHandlersOn(it.key(), it.value());
+    }
+}
+
+void MoonlightManager::setDirectAdaptiveTriggersHandler(DirectAdaptiveTriggersHandler handler) {
+    directAdaptiveTriggersHandler_ = std::move(handler);
+    for (auto it = sessions_.cbegin(); it != sessions_.cend(); ++it) {
+        installDirectHandlersOn(it.key(), it.value());
+    }
+}
+
+void MoonlightManager::setDirectPlayerLedsHandler(DirectPlayerLedsHandler handler) {
+    directPlayerLedsHandler_ = std::move(handler);
     for (auto it = sessions_.cbegin(); it != sessions_.cend(); ++it) {
         installDirectHandlersOn(it.key(), it.value());
     }
@@ -1072,6 +1113,56 @@ void MoonlightManager::connectHost(const QString& id, const QString& appId) {
     launchPick(session, *host);
 }
 
+void MoonlightManager::connectHostWithOptions(const QString& id, const QString& appId,
+                                              const MoonlightStreamOptions& options) {
+    const auto host = hostById(id);
+    if (!host.has_value()) {
+        qCWarning(lcMoonlightManager) << "connectWithOptions:" << id << "resolves to no host";
+        return;
+    }
+    auto* session = ensureSession(*host);
+    if (session == nullptr) {
+        qCWarning(lcMoonlightManager)
+            << "connectWithOptions:" << id << "has no session to launch on";
+        return;
+    }
+    QString effectiveAppId = appId;
+    if (effectiveAppId.isEmpty()) { effectiveAppId = appToLaunch(*host); }
+    if (options.decodeMedia) {
+        if (!activeMediaHostId_.isEmpty() && activeMediaHostId_ != id) {
+            if (auto* prev = sessions_.value(activeMediaHostId_, nullptr); prev != nullptr) {
+                prev->quit();
+            }
+        }
+        activeMediaHostId_ = id;
+    }
+    session->launchWithOptions(effectiveAppId, options);
+    if (options.decodeMedia) { emit mediaSinkChanged(); }
+}
+
+MoonlightSession* MoonlightManager::activeMediaSession() const {
+    if (activeMediaHostId_.isEmpty()) { return nullptr; }
+    return sessions_.value(activeMediaHostId_, nullptr);
+}
+
+source::screen::ScreenVideoSink* MoonlightManager::activeMediaVideoSink() const {
+    auto* session = activeMediaSession();
+    return session != nullptr ? session->mediaVideoSink() : nullptr;
+}
+
+std::shared_ptr<MoonlightControlChannel> MoonlightManager::activeMediaControlChannel() const {
+    if (activeMediaHostId_.isEmpty()) { return nullptr; }
+    auto* session = sessions_.value(activeMediaHostId_, nullptr);
+    return session != nullptr ? session->controlChannel() : nullptr;
+}
+
+void MoonlightManager::setActiveMediaSoundEnabled(bool on) {
+    if (activeMediaHostId_.isEmpty()) { return; }
+    if (auto* session = sessions_.value(activeMediaHostId_, nullptr); session != nullptr) {
+        session->setMediaSoundEnabled(on);
+    }
+}
+
 void MoonlightManager::refreshApps(const QString& id) {
     const auto host = hostById(id);
     if (!host.has_value()) {
@@ -1145,6 +1236,10 @@ void MoonlightManager::disconnectHost(const QString& id) {
     if (session != nullptr) {
         qCInfo(lcMoonlightManager) << "disconnect:" << id;
         session->quit();
+        if (activeMediaHostId_ == id) {
+            activeMediaHostId_.clear();
+            emit mediaSinkChanged();
+        }
         return;
     }
     qCDebug(lcMoonlightManager) << "disconnect:" << id

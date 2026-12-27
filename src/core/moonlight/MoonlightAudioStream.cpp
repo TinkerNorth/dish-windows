@@ -13,8 +13,73 @@ namespace dish::moonlight {
 
 namespace {
 
-std::uint8_t audioCauchy(std::size_t parityRow, std::size_t dataCol) noexcept {
-    return screen::gfInv(static_cast<std::uint8_t>((kAudioRsDataShards + parityRow) ^ dataCol));
+// Clean-room derivation of the systematic Vandermonde RS(6,4) parity matrix
+// over GF(2^8) (primitive polynomial 0x11D, generator alpha = 2):
+//   V[0] = [1, 0, 0, 0]
+//   V[r][c] = alpha^((r - 1) * c)  for r = 1..5, c = 0..3
+//   G = V * V_top^{-1}; parity rows = G[4..5][0..3].
+// Yields Row 0 = {0x77, 0x40, 0x38, 0x0e}, Row 1 = {0xc7, 0xa7, 0x0d, 0x6c}.
+using AudioParityMatrix =
+    std::array<std::array<std::uint8_t, kAudioRsDataShards>, kAudioRsParityShards>;
+
+std::uint8_t gfAlphaPow(std::size_t exp) noexcept {
+    std::uint8_t val = 1U;
+    const std::size_t reduced = exp % 255U;
+    for (std::size_t i = 0U; i < reduced; ++i) { val = screen::gfMul(val, 2U); }
+    return val;
+}
+
+AudioParityMatrix buildAudioVandermondeParity() noexcept {
+    constexpr std::size_t k = kAudioRsDataShards;
+    constexpr std::size_t n = kAudioRsTotalShards;
+
+    std::array<std::array<std::uint8_t, k>, n> vand{};
+    vand[0U][0U] = 1U;
+    for (std::size_t r = 1U; r < n; ++r) {
+        for (std::size_t c = 0U; c < k; ++c) { vand[r][c] = gfAlphaPow((r - 1U) * c); }
+    }
+
+    // Invert top k x k submatrix via Gauss-Jordan over GF(2^8).
+    std::array<std::array<std::uint8_t, k * 2U>, k> aug{};
+    for (std::size_t r = 0U; r < k; ++r) {
+        for (std::size_t c = 0U; c < k; ++c) { aug[r][c] = vand[r][c]; }
+        aug[r][k + r] = 1U;
+    }
+    for (std::size_t col = 0U; col < k; ++col) {
+        std::size_t pivot = col;
+        while (pivot < k && aug[pivot][col] == 0U) { ++pivot; }
+        if (pivot != col && pivot < k) { std::swap(aug[col], aug[pivot]); }
+        const std::uint8_t invPivot = screen::gfInv(aug[col][col]);
+        for (std::size_t j = 0U; j < k * 2U; ++j) {
+            aug[col][j] = screen::gfMul(aug[col][j], invPivot);
+        }
+        for (std::size_t r = 0U; r < k; ++r) {
+            if (r == col) { continue; }
+            const std::uint8_t factor = aug[r][col];
+            if (factor == 0U) { continue; }
+            for (std::size_t j = 0U; j < k * 2U; ++j) {
+                aug[r][j] = static_cast<std::uint8_t>(
+                    static_cast<unsigned int>(aug[r][j]) ^
+                    static_cast<unsigned int>(screen::gfMul(factor, aug[col][j])));
+            }
+        }
+    }
+
+    AudioParityMatrix parity{};
+    for (std::size_t p = 0U; p < kAudioRsParityShards; ++p) {
+        for (std::size_t c = 0U; c < k; ++c) {
+            unsigned int acc = 0U;
+            for (std::size_t t = 0U; t < k; ++t) {
+                acc ^= static_cast<unsigned int>(screen::gfMul(vand[k + p][t], aug[t][k + c]));
+            }
+            parity[p][c] = static_cast<std::uint8_t>(acc);
+        }
+    }
+    return parity;
+}
+
+std::uint8_t audioParityCoeff(std::size_t parityRow, std::size_t dataCol) noexcept {
+    return audioRsParityMatrix()[parityRow][dataCol];
 }
 
 bool seqAfter16(std::uint16_t a, std::uint16_t b) noexcept {
@@ -22,6 +87,12 @@ bool seqAfter16(std::uint16_t a, std::uint16_t b) noexcept {
 }
 
 } // namespace
+
+const std::array<std::array<std::uint8_t, kAudioRsDataShards>, kAudioRsParityShards>&
+audioRsParityMatrix() noexcept {
+    static const AudioParityMatrix kMatrix = buildAudioVandermondeParity();
+    return kMatrix;
+}
 
 void encodeAudioRsParity(const std::array<const std::uint8_t*, kAudioRsDataShards>& data,
                          const std::array<std::size_t, kAudioRsDataShards>& dataLens,
@@ -38,8 +109,8 @@ void encodeAudioRsParity(const std::array<const std::uint8_t*, kAudioRsDataShard
         std::memset(padded.data(), 0, shardBytes);
         const std::size_t copyLen = std::min(dataLens[d], shardBytes);
         if (data[d] != nullptr && copyLen > 0U) { std::memcpy(padded.data(), data[d], copyLen); }
-        screen::gfAddScaled(parity0Out, padded.data(), shardBytes, audioCauchy(0U, d));
-        screen::gfAddScaled(parity1Out, padded.data(), shardBytes, audioCauchy(1U, d));
+        screen::gfAddScaled(parity0Out, padded.data(), shardBytes, audioParityCoeff(0U, d));
+        screen::gfAddScaled(parity1Out, padded.data(), shardBytes, audioParityCoeff(1U, d));
     }
 }
 
@@ -113,6 +184,14 @@ void MoonlightAudioStream::tryRecoverBlock(std::uint64_t nowUs) noexcept {
     if (parityCount < missingCount) { return; }
 
     const std::size_t shardLen = block_.shardBytes;
+    // Lazily zero short shard tails only on packet loss (avoiding per-packet memset).
+    for (std::size_t s = 0U; s < kAudioRsTotalShards; ++s) {
+        if (block_.present[s] && block_.lengths[s] < shardLen) {
+            std::memset(block_.shards[s].data() + block_.lengths[s], 0,
+                        shardLen - block_.lengths[s]);
+        }
+    }
+
     if (missingCount == 1U) {
         const std::size_t m0 = missing[0U];
         const std::size_t p0 = parities[0U];
@@ -120,9 +199,9 @@ void MoonlightAudioStream::tryRecoverBlock(std::uint64_t nowUs) noexcept {
         std::memcpy(dst, block_.shards[kAudioRsDataShards + p0].data(), shardLen);
         for (std::size_t d = 0U; d < kAudioRsDataShards; ++d) {
             if (d == m0) { continue; }
-            screen::gfAddScaled(dst, block_.shards[d].data(), shardLen, audioCauchy(p0, d));
+            screen::gfAddScaled(dst, block_.shards[d].data(), shardLen, audioParityCoeff(p0, d));
         }
-        const std::uint8_t inv = screen::gfInv(audioCauchy(p0, m0));
+        const std::uint8_t inv = screen::gfInv(audioParityCoeff(p0, m0));
         if (inv != 1U) {
             for (std::size_t i = 0U; i < shardLen; ++i) { dst[i] = screen::gfMul(dst[i], inv); }
         }
@@ -146,14 +225,16 @@ void MoonlightAudioStream::tryRecoverBlock(std::uint64_t nowUs) noexcept {
 
     for (std::size_t d = 0U; d < kAudioRsDataShards; ++d) {
         if (d == m0 || d == m1) { continue; }
-        screen::gfAddScaled(rhs0.data(), block_.shards[d].data(), shardLen, audioCauchy(0U, d));
-        screen::gfAddScaled(rhs1.data(), block_.shards[d].data(), shardLen, audioCauchy(1U, d));
+        screen::gfAddScaled(rhs0.data(), block_.shards[d].data(), shardLen,
+                            audioParityCoeff(0U, d));
+        screen::gfAddScaled(rhs1.data(), block_.shards[d].data(), shardLen,
+                            audioParityCoeff(1U, d));
     }
 
-    const std::uint8_t a = audioCauchy(0U, m0);
-    const std::uint8_t b = audioCauchy(0U, m1);
-    const std::uint8_t c = audioCauchy(1U, m0);
-    const std::uint8_t d = audioCauchy(1U, m1);
+    const std::uint8_t a = audioParityCoeff(0U, m0);
+    const std::uint8_t b = audioParityCoeff(0U, m1);
+    const std::uint8_t c = audioParityCoeff(1U, m0);
+    const std::uint8_t d = audioParityCoeff(1U, m1);
     const auto det = static_cast<std::uint8_t>(static_cast<unsigned int>(screen::gfMul(a, d)) ^
                                                static_cast<unsigned int>(screen::gfMul(b, c)));
     if (det == 0U) { return; }
@@ -211,7 +292,6 @@ void MoonlightAudioStream::onDatagram(const std::uint8_t* datagram, std::size_t 
         }
         const std::size_t slotIdx = kAudioRsDataShards + shardIdx;
         if (!block_.present[slotIdx]) {
-            std::memset(block_.shards[slotIdx].data(), 0, kAudioMaxShardBytes);
             std::memcpy(block_.shards[slotIdx].data(), parity, parityLen);
             block_.present[slotIdx] = true;
             block_.lengths[slotIdx] = static_cast<std::uint16_t>(parityLen);
@@ -235,7 +315,6 @@ void MoonlightAudioStream::onDatagram(const std::uint8_t* datagram, std::size_t 
     }
 
     if (!block_.present[offset]) {
-        std::memset(block_.shards[offset].data(), 0, kAudioMaxShardBytes);
         std::memcpy(block_.shards[offset].data(), payload, payloadLen);
         block_.present[offset] = true;
         block_.lengths[offset] = static_cast<std::uint16_t>(payloadLen);

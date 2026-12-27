@@ -3,16 +3,21 @@
 //
 // Low-latency direct DXGI Flip-Model swapchain presenter for unobstructed Play
 // windows on Windows 10/11:
+//   - Dedicated MMCSS "Games" present thread owning all D3D11/DXGI resources
+//     (woken directly by ScreenVideoSink::publish() via WorkerWake, bypassing
+//     Qt's VSync/render/GUI threads completely)
 //   - DXGI_SWAP_EFFECT_FLIP_DISCARD, BufferCount = 2
 //   - DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT + ALLOW_TEARING
 //   - IDXGISwapChain2::SetMaximumFrameLatency(1)
-//   - Present(0, DXGI_PRESENT_ALLOW_TEARING) in Lowest Latency mode
+//   - Present(0, DXGI_PRESENT_ALLOW_TEARING) in Auto / Lowest Latency mode
 //   - Hardware ID3D11VideoProcessorBlt from shared NV12/P010 decoder textures
-//     (zero CPU readback, zero Qt scene-graph double queueing)
-//   - HDR10 DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020 when HDR10 is active
+//     with cached per-backbuffer output views (zero per-frame COM allocs) and
+//     explicit ID3D11VideoContext1 HDR10/SDR color-space configuration
+//   - Automatic device-lost recovery and zero-occlusion fallback to QRhi on
+//     CpuNv12 / software decode frames
 //
-// Also exposes a helper to clamp Qt's own D3D11 swapchain/device maximum frame
-// latency to 1 when Qt Quick renders overlays (Command Overlay / Telemetry HUD).
+// Zero raw mutexes or condition variables; coordinates strictly with atomics
+// and dish::thread::WorkerWake.
 
 #pragma once
 
@@ -20,6 +25,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <memory>
 
 class QQuickWindow;
@@ -40,18 +46,32 @@ bool configureQtD3D11LowLatency(QQuickWindow* window) noexcept;
 
 class DirectDxgiPresenter {
   public:
+    using MetadataCallback =
+        std::function<void(bool hasFrame, int width, int height, bool zeroCopy, bool hdr10)>;
+    using FallbackCallback = std::function<void()>;
+
     DirectDxgiPresenter();
     ~DirectDxgiPresenter();
 
     DirectDxgiPresenter(const DirectDxgiPresenter&) = delete;
     DirectDxgiPresenter& operator=(const DirectDxgiPresenter&) = delete;
 
-    // Attaches/detaches the child DXGI presentation HWND to `parentHwnd`.
-    bool attach(void* parentHwnd);
-    void detach() noexcept;
+    // Cold path (set once before attach): callbacks posted when video metadata
+    // changes or when a non-shared/failing frame falls back to QRhi.
+    void setCallbacks(MetadataCallback onMetadata, FallbackCallback onFallback);
 
-    // Controls child HWND visibility (hidden whenever Qt Quick overlays are open
-    // or when falling back to QRhi CPU/software decode).
+    // Cold path (GUI thread): binds the ScreenVideoSink consumed by the
+    // dedicated present thread while direct presentation is active.
+    void setSink(source::screen::ScreenVideoSink* sink) noexcept;
+
+    // Attaches/detaches the child DXGI presentation HWND to `parentHwnd` and
+    // starts/stops the dedicated MMCSS present thread.
+    bool attach(void* parentHwnd);
+    void detach();
+
+    // Enables or pauses direct presentation on the dedicated present thread.
+    // Pausing synchronously hides the child HWND and waits for any in-progress
+    // sink consumer tick to exit so QRhi can safely resume consuming the sink.
     void setActive(bool active) noexcept;
     bool isActive() const noexcept { return active_.load(std::memory_order_acquire); }
     bool isTearingSupported() const noexcept {
@@ -60,21 +80,28 @@ class DirectDxgiPresenter {
 
     // Updates child HWND bounds in parent client physical pixels.
     void setBounds(int x, int y, int width, int height) noexcept;
+    void setDisplayHdrActive(bool active) noexcept {
+        displayHdrActive_.store(active, std::memory_order_release);
+    }
     void setFramePacing(FramePacingMode mode) noexcept {
         pacingMode_.store(mode, std::memory_order_release);
     }
 
-    // Presents a shared D3D11 NV12/P010 video surface directly onto the flip
-    // swapchain. Returns true if presented directly; returns false if the caller
-    // should fall back to QRhi Nv12MaterialShader.
-    bool presentSharedFrame(const source::screen::SharedVideoSurface& surface,
-                            bool displayHdrActive) noexcept;
+    // Hot path (MediaDecode thread via ScreenVideoSink::publish): wakes the
+    // dedicated present thread directly with zero locks and zero allocations.
+    void notifyFrameAvailable() noexcept;
+
+    // Consumes a fallback frame (e.g. CpuNv12) handed off by the present thread
+    // before disengaging so QRhi renders it without losing a single frame.
+    bool takeFallbackFrame(source::screen::PresentedVideoFrame& out,
+                           std::uint64_t& serialOut) noexcept;
 
   private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
     std::atomic<bool> active_{false};
     std::atomic<bool> tearingSupported_{false};
+    std::atomic<bool> displayHdrActive_{false};
     std::atomic<FramePacingMode> pacingMode_{FramePacingMode::Auto};
 };
 

@@ -51,15 +51,14 @@ Rectangle {
             const s = video.cursorStandardShape;
             if (s === 2) return Qt.IBeamCursor;
             if (s === 3) return Qt.PointingHandCursor;
-            if (s === 4) return Qt.CrossCursor;
-            if (s === 5) return Qt.WaitCursor;
-            if (s === 6) return Qt.SizeHorCursor;
-            if (s === 7) return Qt.SizeVerCursor;
-            if (s === 8) return Qt.SizeFDiagCursor;
-            if (s === 9) return Qt.SizeBDiagCursor;
+            if (s === 4) return Qt.WaitCursor;
+            if (s === 5) return Qt.CrossCursor;
+            if (s === 6) return Qt.SizeVerCursor;
+            if (s === 7) return Qt.SizeHorCursor;
+            if (s === 8) return Qt.SizeBDiagCursor;
+            if (s === 9) return Qt.SizeFDiagCursor;
             if (s === 10) return Qt.SizeAllCursor;
             if (s === 11) return Qt.ForbiddenCursor;
-            if (s === 12) return Qt.BusyCursor;
         }
         return Qt.ArrowCursor;
     }

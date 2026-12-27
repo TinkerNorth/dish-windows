@@ -209,7 +209,7 @@ class SDLGamepadBridge : public QObject {
     void wakeIfIdle() noexcept;
     void markMailboxWork() noexcept;
     void feedbackLoop();
-    void drainFeedbackWorker();
+    bool drainFeedbackWorker();
     void stopFeedbackWorker();
     void refreshCachedHostBattery() noexcept;
 
@@ -250,6 +250,7 @@ class SDLGamepadBridge : public QObject {
         PadKind kind = PadKind::Free;
         SDL_GameController* gc = nullptr;
         SDL_Joystick* js = nullptr;
+        int xinputUserIndex = -1;
         std::string id;
         std::optional<GamepadInputProcessor::DeviceIndex> index;
         Device device;
@@ -296,11 +297,33 @@ class SDLGamepadBridge : public QObject {
         PadKind kind = PadKind::Free;
         SDL_GameController* gc = nullptr;
         SDL_Joystick* js = nullptr;
+        int xinputUserIndex = -1;
         usbparse::HidParser parser = usbparse::HidParser::None;
         usbout::FeedbackState effectState{};
+        // Feedback-thread-only dedup & cadence limiter state (minimizes SDL_joystick_lock hold).
+        bool hasLastRumble = false;
+        std::uint16_t lastStrong = 0U;
+        std::uint16_t lastWeak = 0U;
+        TimePoint lastRumbleAt{};
+        bool deferredRumble = false;
+        std::uint16_t deferredStrong = 0U;
+        std::uint16_t deferredWeak = 0U;
+        std::uint16_t deferredDurationMs = 0U;
+        bool hasLastLed = false;
+        std::uint8_t lastR = 0U;
+        std::uint8_t lastG = 0U;
+        std::uint8_t lastB = 0U;
+        TimePoint lastLedAt{};
+        bool deferredLed = false;
+        std::uint8_t deferredR = 0U;
+        std::uint8_t deferredG = 0U;
+        std::uint8_t deferredB = 0U;
     };
-    static void applyFeedbackTarget(FeedbackTarget& target, const OutputMailbox::Taken& taken);
-    static void applyControllerTarget(FeedbackTarget& target, const OutputMailbox::Taken& taken);
+    static bool applyFeedbackTarget(FeedbackTarget& target, const OutputMailbox::Taken& taken,
+                                    TimePoint now);
+    static bool applyControllerTarget(FeedbackTarget& target, const OutputMailbox::Taken& taken,
+                                      TimePoint now);
+    static bool flushDeferredTarget(FeedbackTarget& target, TimePoint now);
     static void applyJoystickTarget(FeedbackTarget& target, const OutputMailbox::Taken& taken);
     static void
     sendEffectTarget(FeedbackTarget& target, std::size_t reportBytes,
@@ -376,7 +399,6 @@ class SDLGamepadBridge : public QObject {
     std::atomic<bool> highRateActive_{false};
     std::atomic<bool> routedActive_{false};
     std::atomic<bool> idleSleeping_{false};
-    std::atomic<bool> mailboxPending_{false};
     std::atomic<bool> suppressionPending_{false};
     std::atomic<bool> highRatePumping_{false};
     std::atomic<std::uint64_t> pumpCycles_{0};

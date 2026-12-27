@@ -43,8 +43,8 @@ bool MoonlightMediaReceiver::start(const MoonlightMediaConfig& config,
     }
 
     if (config_.decodeMedia && videoHost_.valid()) {
+        counters_.hdr10Active.store(config_.hdr10, std::memory_order_release);
         videoStream_ = std::make_unique<moonlight::MoonlightVideoStream>(decoderLink_, counters_);
-        videoStream_->setHdr10Active(config_.hdr10);
         if (config_.encryptVideo) {
             static_cast<void>(videoStream_->armEncryption(config_.rikey, config_.rikeyId));
         }
@@ -132,8 +132,7 @@ void MoonlightMediaReceiver::setSoundEnabled(bool on) noexcept {
 }
 
 void MoonlightMediaReceiver::setHdr10Active(bool hdr10) noexcept {
-    counters_.hdr10Active.store(hdr10, std::memory_order_relaxed);
-    if (videoStream_ != nullptr) { videoStream_->setHdr10Active(hdr10); }
+    counters_.hdr10Active.store(hdr10, std::memory_order_release);
 }
 
 void MoonlightMediaReceiver::videoRxLoop() {
@@ -141,19 +140,22 @@ void MoonlightMediaReceiver::videoRxLoop() {
     const source::ScopedThreadPriority priority(thread::ThreadRole::MediaReceive);
 
     source::screen::DatagramBatch batch;
+    std::array<std::uint8_t, moonlight::kRtpPingMaxBytes> pingBuf{};
     std::uint64_t nextPingUs = 0ULL;
     std::uint32_t pingSeq = 0U;
 
     while (!stopping_.load(std::memory_order_seq_cst)) {
         const std::uint64_t nowUs = clock_.nowUs();
         if (nowUs >= nextPingUs) {
-            const auto ping = moonlight::encodeRtpPing(config_.videoPingPayload, ++pingSeq);
-            videoSock_.sendTo(videoHost_, ping.data(), ping.size());
+            const std::size_t pingLen = moonlight::encodeRtpPingInto(
+                config_.videoPingPayload, ++pingSeq, pingBuf.data(), pingBuf.size());
+            if (pingLen > 0U) { videoSock_.sendTo(videoHost_, pingBuf.data(), pingLen); }
             nextPingUs = nowUs + kPingIntervalUs;
         }
 
         const std::size_t count = videoSock_.receiveBatch(batch);
         for (std::size_t i = 0U; i < count; ++i) {
+            if (!(batch.sender(i) == videoHost_)) { continue; }
             if (videoStream_ == nullptr) { continue; }
             moonlight::VideoFeedbackAction fb{};
             videoStream_->onDatagram(batch.bytes(i), batch.length(i), clock_.nowUs(), fb);
@@ -164,6 +166,17 @@ void MoonlightMediaReceiver::videoRxLoop() {
                 } else if (fb.requestIdr) {
                     control_->sendRequestIdrFrame();
                 }
+            }
+        }
+
+        // Drain decoder telemetry feedback so decoderLink_.decoded never stalls.
+        screen::DecodedFrame decoded{};
+        while (decoderLink_.decoded.tryPop(decoded)) {
+            if (decoded.shown) {
+                counters_.framesShown.fetch_add(1ULL, std::memory_order_relaxed);
+                counters_.decodeUs.store(static_cast<std::uint32_t>(decoded.decode10us) * 10U,
+                                         std::memory_order_relaxed);
+                counters_.pipelineUs.store(decoded.pipelineUs, std::memory_order_relaxed);
             }
         }
         if (videoStream_ != nullptr) { videoStream_->reclaimDecoderSlots(); }
@@ -179,19 +192,22 @@ void MoonlightMediaReceiver::audioRxLoop() {
     const source::ScopedThreadPriority priority(thread::ThreadRole::MediaReceive);
 
     source::screen::DatagramBatch batch;
+    std::array<std::uint8_t, moonlight::kRtpPingMaxBytes> pingBuf{};
     std::uint64_t nextPingUs = 0ULL;
     std::uint32_t pingSeq = 0U;
 
     while (!stopping_.load(std::memory_order_seq_cst)) {
         const std::uint64_t nowUs = clock_.nowUs();
         if (nowUs >= nextPingUs) {
-            const auto ping = moonlight::encodeRtpPing(config_.audioPingPayload, ++pingSeq);
-            audioSock_.sendTo(audioHost_, ping.data(), ping.size());
+            const std::size_t pingLen = moonlight::encodeRtpPingInto(
+                config_.audioPingPayload, ++pingSeq, pingBuf.data(), pingBuf.size());
+            if (pingLen > 0U) { audioSock_.sendTo(audioHost_, pingBuf.data(), pingLen); }
             nextPingUs = nowUs + kPingIntervalUs;
         }
 
         const std::size_t count = audioSock_.receiveBatch(batch);
         for (std::size_t i = 0U; i < count; ++i) {
+            if (!(batch.sender(i) == audioHost_)) { continue; }
             if (audioStream_ != nullptr) {
                 audioStream_->onDatagram(batch.bytes(i), batch.length(i), clock_.nowUs());
             }
