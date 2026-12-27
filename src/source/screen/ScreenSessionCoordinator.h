@@ -13,6 +13,7 @@
 
 #include "Models/Models.h"
 #include "core/screen/ScreenDecisions.h"
+#include "core/screen/ScreenTelemetry.h"
 #include "source/screen/ScreenMediaControls.h"
 #include "source/screen/ScreenViewer.h"
 
@@ -89,6 +90,7 @@ struct PlayWindowSnapshot {
     std::uint64_t bitsPerSecond = 0U;
     bool hasLossSample = false;
     double lossPercent = 0.0;
+    bool hdrActive = false;
 };
 
 struct AutoBindResult {
@@ -125,6 +127,7 @@ class ScreenSessionCoordinator : public QObject {
     bool isVisibleInSession(const QString& pcId) const;
     PcScreenSnapshot snapshotFor(const QString& pcId) const;
     PlayWindowSnapshot playWindowSnapshot() const;
+    dish::screen::ScreenTelemetrySnapshot telemetrySnapshot() const;
 
     bool playWindowOpen() const noexcept { return playWindowOpen_; }
     bool hasActiveScreenOrSound() const noexcept {
@@ -257,6 +260,7 @@ class ScreenSessionCoordinator : public QObject {
     void emitOrDeferSoundNotice(const QString& pcId, dish::screen::SoundEndingNotice notice);
     bool expireLocalEndings(std::int64_t curMs);
     void clearPcLiveState(const QString& pcId, bool clearPending);
+    void publishViewerMetadata(const QString& pcId, const models::ScreenStateDto& state);
 
     net::WifiConnectionManager* wifi_ = nullptr;
     net::ConnectionStore* store_ = nullptr;
@@ -304,6 +308,7 @@ class ScreenSessionCoordinator : public QObject {
     std::deque<LossSample> lossHistory_;
     std::int64_t lastTelemetryEmitMs_ = 0;
     bool mutedLocally_ = false;
+    bool hdrActive_ = false;
     bool viewerStalled_ = false;
     bool cannotCapture_ = false;
     std::uint64_t lastSinkFrameUs_ = 0ULL;

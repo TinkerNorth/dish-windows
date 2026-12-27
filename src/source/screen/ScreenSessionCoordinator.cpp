@@ -255,10 +255,18 @@ PlayWindowSnapshot ScreenSessionCoordinator::playWindowSnapshot() const {
     snap.bitsPerSecond = bitsPerSecond_;
     snap.hasLossSample = hasLossSample_;
     snap.lossPercent = lossPercent_;
+    snap.hdrActive = hdrActive_;
 
     if (wifi_ != nullptr) {
         if (const auto* conn = wifi_->get(playWindowPcId_); conn != nullptr) {
             snap.hostSoundSupported = conn->hostSoundSupported();
+            if (!snap.hdrActive) {
+                const auto& screenCaps = conn->hostScreenCapabilities();
+                snap.hdrActive =
+                    screenCaps.hdr10Supported &&
+                    screenCaps.hdrMode.compare(QLatin1String("sdr"), Qt::CaseInsensitive) != 0 &&
+                    ScreenVideoDecoder::supportsHevcMain10();
+            }
         }
     }
 
@@ -304,6 +312,11 @@ QString ScreenSessionCoordinator::soundAlonePcId() const {
     if (!activeHasPicture_ && activeHasSound_ && !activeViewerPcId_.isEmpty()) {
         return activeViewerPcId_;
     }
+    return {};
+}
+
+dish::screen::ScreenTelemetrySnapshot ScreenSessionCoordinator::telemetrySnapshot() const {
+    if (viewer_ != nullptr) { return viewer_->telemetrySnapshot(); }
     return {};
 }
 
@@ -501,6 +514,9 @@ std::optional<models::ViewerDto> ScreenSessionCoordinator::buildViewerDto() {
             if (hz >= 30 && hz <= 360) { dto.display.refreshHz = hz; }
         }
     }
+    const DisplayHdrCapabilities displayHdr = probeDisplayHdr10(nullptr);
+    dto.display.hdr10 = displayHdr.hdrActive;
+    dto.display.maxLuminanceNits = displayHdr.maxLuminanceNits;
 
     dto.audio.codecs = QStringList{QStringLiteral("opus")};
     dto.audio.maxChannels = static_cast<int>(dish::screen::kSoundChannels);
@@ -833,11 +849,13 @@ void ScreenSessionCoordinator::reconcileViewerForState(const QString& pcId,
     if (awaitingRestartPcId_ == pcId && stream.id == awaitingRestartOldStreamId_) { return; }
     if (awaitingRestartPcId_ == pcId) { clearAwaitingRestart(); }
 
-    // Already open on this exact stream.id: just toggle sound and update window flags.
+    // Already open on this exact stream.id: refresh metadata, sound, and window flags.
     if (activeViewerPcId_ == pcId && activeStreamId_ == stream.id) {
+        publishViewerMetadata(pcId, state);
         viewer_->setSound(serverWantsSound);
         activeHasPicture_ = serverWantsPic;
         activeHasSound_ = serverWantsSound;
+        if (stream.video.has_value()) { hdrActive_ = stream.video->isHdr10(); }
         if (serverWantsPic) {
             playWindowOpen_ = true;
             playWindowPcId_ = pcId;
@@ -888,10 +906,23 @@ void ScreenSessionCoordinator::reconcileViewerForState(const QString& pcId,
     offer.fps = stream.video.has_value() && stream.video->fps > 0
                     ? static_cast<std::uint32_t>(stream.video->fps)
                     : 60U;
+    offer.hdr10 = serverWantsPic && stream.video.has_value() && stream.video->isHdr10();
 
     const std::string videoCodec =
         (serverWantsPic && stream.video.has_value()) ? stream.video->codec.toStdString() : "";
-    const std::string strategy = stream.captureStrategy.toStdString();
+    QString effectiveStrategy = stream.captureStrategy;
+    if (effectiveStrategy.isEmpty() && stream.video.has_value() &&
+        !stream.video->displayMode.isEmpty()) {
+        effectiveStrategy = stream.video->displayMode;
+    }
+    if (effectiveStrategy.isEmpty() && stream.telemetry.has_value()) {
+        if (!stream.telemetry->strategyActive.isEmpty()) {
+            effectiveStrategy = stream.telemetry->strategyActive;
+        } else if (!stream.telemetry->displayMode.isEmpty()) {
+            effectiveStrategy = stream.telemetry->displayMode;
+        }
+    }
+    const std::string strategy = effectiveStrategy.toStdString();
     // Always arm a paused SoundDecodeLoop (WASAPI stays closed until setSound(true))
     // so a video-only stream can gain sound later on the same stream.id.
     const bool wantSoundLoop = true;
@@ -949,7 +980,7 @@ void ScreenSessionCoordinator::reconcileViewerForState(const QString& pcId,
     videoHeight_ = stream.video.has_value() ? stream.video->height : 0;
     videoFps_ = stream.video.has_value() ? stream.video->fps : 0;
     videoCodec_ = stream.video.has_value() ? stream.video->codec : QString();
-    captureStrategy_ = stream.captureStrategy;
+    captureStrategy_ = effectiveStrategy;
     latencyUs_ = dish::screen::kUnknownUs;
     roundTripUs_ = dish::screen::kUnknownUs;
     decodeUs_ = dish::screen::kUnknownUs;
@@ -959,6 +990,8 @@ void ScreenSessionCoordinator::reconcileViewerForState(const QString& pcId,
     lossHistory_.clear();
     lastTelemetryEmitMs_ = 0;
     if (serverWantsSound) { mutedLocally_ = false; }
+    hdrActive_ = offer.hdr10;
+    publishViewerMetadata(pcId, state);
 
     if (serverWantsPic) {
         playWindowOpen_ = true;
@@ -996,6 +1029,7 @@ void ScreenSessionCoordinator::stopActiveViewer(bool closePlayWin) {
     lossHistory_.clear();
     lastTelemetryEmitMs_ = 0;
     mutedLocally_ = false;
+    hdrActive_ = false;
     lastSinkFrameUs_ = 0ULL;
     lastFrameShownUs_ = 0ULL;
     if (closePlayWin) {
@@ -1609,6 +1643,10 @@ void ScreenSessionCoordinator::onViewerPollTick() {
             }
         }
     }
+    if (hdrActive_ != reading.hdr10Active && reading.framesShown > 0U) {
+        hdrActive_ = reading.hdr10Active;
+        stateMoved = true;
+    }
 
     const bool stalled =
         reading.phase == ViewerPhase::Stalled || reading.phase == ViewerPhase::Silent;
@@ -1879,6 +1917,98 @@ bool ScreenSessionCoordinator::expireLocalEndings(std::int64_t curMs) {
         }
     }
     return expired;
+}
+
+void ScreenSessionCoordinator::publishViewerMetadata(const QString& pcId,
+                                                     const models::ScreenStateDto& state) {
+    if (!viewer_) { return; }
+    StreamDescriptorMetadata meta{};
+    const auto* conn = wifi_ != nullptr ? wifi_->get(pcId) : nullptr;
+    if (conn != nullptr) {
+        const auto& scr = conn->hostScreenCapabilities();
+        const auto& snd = conn->hostSoundCapabilities();
+        meta.strategyActive =
+            dish::screen::parseHostDisplayStrategy(scr.strategyActive.toStdString());
+        if (meta.strategyActive == dish::screen::HostDisplayStrategy::Unknown) {
+            meta.strategyActive =
+                dish::screen::parseHostDisplayStrategy(scr.strategyConfigured.toStdString());
+        }
+        meta.soundStrategyActive =
+            dish::screen::parseHostSoundStrategy(snd.strategyActive.toStdString());
+        if (meta.soundStrategyActive == dish::screen::HostSoundStrategy::Unknown) {
+            meta.soundStrategyActive =
+                dish::screen::parseHostSoundStrategy(snd.strategyConfigured.toStdString());
+        }
+        meta.softwareEncoder = scr.softwareEncoder;
+        meta.encoderBackend = scr.encoderName.toStdString();
+        if (scr.hdrActive.has_value()) {
+            meta.hdr = *scr.hdrActive ? dish::screen::ScreenHdrProfile::Hdr10
+                                      : dish::screen::ScreenHdrProfile::Sdr;
+        }
+    }
+    if (state.stream.has_value()) {
+        const auto& stream = *state.stream;
+        if (stream.video.has_value()) {
+            meta.codec = dish::screen::parseScreenCodec(stream.video->codec.toStdString());
+            if (!stream.video->hdr.isEmpty()) {
+                meta.hdr = dish::screen::parseScreenHdrProfile(stream.video->hdr.toStdString());
+            } else if (stream.video->isHdr10()) {
+                meta.hdr = dish::screen::ScreenHdrProfile::Hdr10;
+            } else if (meta.hdr == dish::screen::ScreenHdrProfile::Unknown) {
+                meta.hdr = dish::screen::ScreenHdrProfile::Sdr;
+            }
+            if (!stream.video->displayMode.isEmpty()) {
+                meta.displayMode =
+                    dish::screen::parseHostDisplayStrategy(stream.video->displayMode.toStdString());
+            }
+            if (stream.video->virtualRefreshHz > 0) {
+                meta.virtualRefreshHz = static_cast<std::uint32_t>(stream.video->virtualRefreshHz);
+            }
+        }
+        if (stream.audio.has_value() && !stream.audio->soundStrategy.isEmpty()) {
+            const auto parsed =
+                dish::screen::parseHostSoundStrategy(stream.audio->soundStrategy.toStdString());
+            if (parsed != dish::screen::HostSoundStrategy::Unknown) {
+                meta.soundStrategyActive = parsed;
+            }
+        }
+        if (stream.telemetry.has_value()) {
+            const auto& t = *stream.telemetry;
+            if (!t.codec.isEmpty()) {
+                const auto c = dish::screen::parseScreenCodec(t.codec.toStdString());
+                if (c != dish::screen::ScreenCodec::Unknown) { meta.codec = c; }
+            }
+            if (!t.hdr.isEmpty()) {
+                const auto h = dish::screen::parseScreenHdrProfile(t.hdr.toStdString());
+                if (h != dish::screen::ScreenHdrProfile::Unknown) { meta.hdr = h; }
+            }
+            if (!t.displayMode.isEmpty()) {
+                const auto dm = dish::screen::parseHostDisplayStrategy(t.displayMode.toStdString());
+                if (dm != dish::screen::HostDisplayStrategy::Unknown) { meta.displayMode = dm; }
+            }
+            if (!t.strategyActive.isEmpty()) {
+                const auto st =
+                    dish::screen::parseHostDisplayStrategy(t.strategyActive.toStdString());
+                if (st != dish::screen::HostDisplayStrategy::Unknown) { meta.strategyActive = st; }
+            }
+            if (!t.soundStrategyActive.isEmpty()) {
+                const auto ss =
+                    dish::screen::parseHostSoundStrategy(t.soundStrategyActive.toStdString());
+                if (ss != dish::screen::HostSoundStrategy::Unknown) {
+                    meta.soundStrategyActive = ss;
+                }
+            }
+            if (!t.encoderName.isEmpty()) { meta.encoderBackend = t.encoderName.toStdString(); }
+            if (t.hasSoftwareEncoder) { meta.softwareEncoder = t.softwareEncoder; }
+        }
+    }
+    if (meta.displayMode == dish::screen::HostDisplayStrategy::Unknown) {
+        meta.displayMode = meta.strategyActive;
+    }
+    if (meta.strategyActive == dish::screen::HostDisplayStrategy::Unknown) {
+        meta.strategyActive = meta.displayMode;
+    }
+    viewer_->setStreamMetadata(meta);
 }
 
 } // namespace dish::source::screen

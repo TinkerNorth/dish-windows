@@ -117,20 +117,26 @@ TEST_CASE("ScreenVideoSink keeps only the newest frame and notifies on publish a
     second.kind = scr::PresentedVideoFrame::Kind::CpuNv12;
     second.frameNumber = 2U;
     second.presentedUs = 2000ULL;
-    second.cpu = std::make_shared<scr::CpuVideoFrame>();
+    auto secondCpu = std::make_shared<scr::CpuVideoFrame>();
+    secondCpu->isP010 = true;
+    secondCpu->isHdr10 = true;
+    second.cpu = std::move(secondCpu);
     CHECK(sink.publish(second));
     CHECK(sink.lastFrameUs() == 2000ULL);
+    CHECK(sink.isHdr10());
     CHECK(callbacks == 2);
 
     scr::PresentedVideoFrame taken{};
     std::uint64_t serial = 0U;
     REQUIRE(sink.takePending(taken, serial));
     CHECK(taken.frameNumber == 2U);
+    CHECK(taken.isHdr10());
     CHECK(serial == 2U);
     CHECK_FALSE(sink.takePending(taken, serial));
 
     sink.clear();
     CHECK_FALSE(sink.hasFrame());
+    CHECK_FALSE(sink.isHdr10());
     CHECK(sink.lastFrameUs() == 0ULL);
     REQUIRE(sink.takePending(taken, serial));
     CHECK(taken.kind == scr::PresentedVideoFrame::Kind::Empty);
@@ -207,6 +213,8 @@ TEST_CASE("ScreenVideoPresenter preserves live textures on rebuild failure, reta
         std::vector<std::shared_ptr<FakeMutex>> allMutexes;
         TextureRaw boundY = nullptr;
         TextureRaw boundUv = nullptr;
+        bool boundIsP010 = false;
+        bool boundIsHdr10 = false;
         bool attached = false;
         int nextTexId = 1;
         bool d3d11Supported = true;
@@ -274,10 +282,12 @@ TEST_CASE("ScreenVideoPresenter preserves live textures on rebuild failure, reta
             return true;
         }
 
-        void bindMaterial(TextureRaw yTex, TextureRaw uvTex, bool,
+        void bindMaterial(TextureRaw yTex, TextureRaw uvTex, bool isP010, bool isHdr10,
                           const std::shared_ptr<const scr::CpuVideoFrame>&) {
             boundY = yTex;
             boundUv = uvTex;
+            boundIsP010 = isP010;
+            boundIsHdr10 = isHdr10;
         }
 
         void setVideoAttached(bool a) { attached = a; }
@@ -336,9 +346,16 @@ TEST_CASE("ScreenVideoPresenter preserves live textures on rebuild failure, reta
         CHECK(backend.allMutexes[0]->held);
         CHECK(backend.unsupportedCount == 1);
 
-        // 4. Present shared slot 4 (gen 1, same ring): acquires slot 4 THEN releases slot 1!
-        REQUIRE(presenter.applyFrame(makeSharedFrame(4U, 1U, 1920U, 1080U)));
+        // 4. Present shared slot 4 (gen 1, same ring, P010 HDR10): acquires slot 4 THEN releases
+        // slot 1!
+        auto hdrFrame = makeSharedFrame(4U, 1U, 1920U, 1080U);
+        hdrFrame.gpu.isP010 = true;
+        hdrFrame.gpu.isHdr10 = true;
+        REQUIRE(presenter.applyFrame(hdrFrame));
         CHECK(backend.boundPointersAreLive());
+        CHECK(presenter.isHdr10());
+        CHECK(backend.boundIsP010);
+        CHECK(backend.boundIsHdr10);
         CHECK_FALSE(backend.allMutexes[0]->held);
         CHECK(backend.allMutexes[0]->releases == 1);
         CHECK(backend.allMutexes.back()->held);
@@ -347,6 +364,9 @@ TEST_CASE("ScreenVideoPresenter preserves live textures on rebuild failure, reta
         REQUIRE(presenter.applyFrame(makeCpuFrame(1280U, 720U)));
         CHECK(backend.boundPointersAreLive());
         CHECK_FALSE(presenter.zeroCopy());
+        CHECK_FALSE(presenter.isHdr10());
+        CHECK_FALSE(backend.boundIsP010);
+        CHECK_FALSE(backend.boundIsHdr10);
         CHECK(presenter.cachedSharedCount() == 0U);
         for (const auto& m : backend.allMutexes) { CHECK_FALSE(m->held); }
 
@@ -388,9 +408,17 @@ TEST_CASE("probeViewerVideoCapabilities opens native Media Foundation decoders a
 
     // Inbox Microsoft H.264 decoder MFT is always present on standard Windows.
     CHECK(foundH264);
-    // HEVC is advertised if and only if Media Foundation can open an HEVC MFT.
+    // HEVC is advertised if and only if Media Foundation can open an HEVC MFT,
+    // and hdr10 is advertised only when D3D11 HEVC Main10 + P010 are supported.
     CHECK(foundHevc == scr::ScreenVideoDecoder::supportsHevc());
-    if (foundHevc) { CHECK(caps.front().codec == QStringLiteral("hevc")); }
+    if (foundHevc) {
+        CHECK(caps.front().codec == QStringLiteral("hevc"));
+        CHECK(caps.front().hdr10 == scr::ScreenVideoDecoder::supportsHevcMain10());
+    }
+
+    // DXGI output HDR probe is always safe even on headless/CI adapters.
+    const scr::DisplayHdrCapabilities dispHdr = scr::probeDisplayHdr10(nullptr);
+    CHECK(dispHdr.maxLuminanceNits >= 0);
 }
 
 TEST_CASE("ScreenVideoDecoder decodes an H.264 Annex-B IDR frame via Media Foundation",

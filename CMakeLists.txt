@@ -226,6 +226,8 @@ set(DISH_CORE_SOURCES
     src/core/screen/SoundDecoder.cpp
     src/core/screen/ScreenDecisions.h
     src/core/screen/ScreenDecisions.cpp
+    src/core/screen/ScreenTelemetry.h
+    src/core/screen/HdrColorMath.h
     src/core/model/Protocol.h
     src/core/model/IdentityKey.h
     src/core/net/Tofu.h

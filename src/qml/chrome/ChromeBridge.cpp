@@ -6,7 +6,10 @@
 #include "qml/ScreenVideoItem.h"
 #include "qml/chrome/FramelessWindowChrome.h"
 #include "source/screen/ScreenSessionCoordinator.h"
+#include "source/screen/ScreenVideoDecoder.h"
 
+#include <QColorSpace>
+#include <QSurfaceFormat>
 #include <QWindow>
 
 #ifdef Q_OS_WIN
@@ -129,6 +132,19 @@ void ChromeBridge::setLeftClientRect(const QRect& rect) {
 void ChromeBridge::setUpdatePillRect(const QRect& rect) {
     m_updatePill = rect;
     if (m_chrome != nullptr) { m_chrome->setUpdatePillRect(rect); }
+}
+
+void ChromeBridge::preparePlayWindowFormat(QWindow* window, bool hdr10) {
+    if (window == nullptr || window->handle() != nullptr) { return; }
+    if (!hdr10) { return; }
+    if (!dish::source::screen::probeDisplayHdr10(nullptr).hdrActive) { return; }
+    QSurfaceFormat fmt = window->format();
+    fmt.setRedBufferSize(10);
+    fmt.setGreenBufferSize(10);
+    fmt.setBlueBufferSize(10);
+    fmt.setAlphaBufferSize(2);
+    fmt.setColorSpace(QColorSpace(QColorSpace::Bt2100Pq));
+    window->setFormat(fmt);
 }
 
 void ChromeBridge::applyPlayWindowChrome(QWindow* window) {

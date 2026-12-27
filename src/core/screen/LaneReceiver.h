@@ -27,6 +27,7 @@ struct StreamOffer {
     std::uint32_t maxFrameBytes = 0; // 0 for sound-only stream
     std::uint32_t reportEveryFrames = 1;
     std::uint32_t fps = 60; // used to compute M8 late-path threshold (max(1/fps, 10 ms))
+    bool hdr10 = false;     // true when negotiated stream is 10-bit PQ BT.2020 HDR10
 };
 
 struct LanePort {
@@ -73,6 +74,8 @@ class LaneReceiver {
     void onProbe(const std::uint8_t* inner, std::size_t len, std::size_t datagramBytes) noexcept;
     void onPong(const std::uint8_t* inner, std::size_t len, std::uint64_t nowUs) noexcept;
     void onEnd(const std::uint8_t* inner, std::size_t len) noexcept;
+    void onCursor(const std::uint8_t* inner, std::size_t len) noexcept;
+    void updateLossCounter() noexcept;
 
     void handOverReady() noexcept;
     void takeFromDecoder() noexcept;
@@ -106,11 +109,15 @@ class LaneReceiver {
     WindowedMinimum delayWindow_;
     bool hasDelayOrigin_ = false;
     std::uint32_t delayOrigin_ = 0U;
+    bool hasPrevTransit_ = false;
+    std::uint32_t prevTransitDiff_ = 0U;
+    std::uint64_t jitterQ4_ = 0ULL;
     bool pathLate_ = false;
 
     std::uint64_t nextPacket_ = 0ULL;
     std::uint32_t nextPing_ = 1U;
     std::uint32_t received_ = 0U;
+    std::uint64_t totalReceived_ = 0ULL;
 
     bool hasEcho_ = false;
     std::uint32_t echoSendTimeUs_ = 0U;
@@ -134,6 +141,7 @@ class LaneReceiver {
     std::array<std::uint64_t, kBuckets> bucketBytes_{};
     std::array<std::uint64_t, kBuckets> bucketShown_{};
     std::array<std::uint64_t, kBuckets> bucketHighest_{};
+    std::array<std::uint64_t, kBuckets> bucketReceivedSnap_{};
 
     std::array<std::uint8_t, kMediaInnerMaxBytes> inner_{};
     std::array<std::uint8_t, kMediaDatagramMaxBytes> outgoing_{};

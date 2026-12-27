@@ -14,6 +14,7 @@
 
 #include "core/screen/LaneReceiver.h"
 #include "core/screen/PlaybackBuffer.h"
+#include "core/screen/ScreenTelemetry.h"
 #include "core/screen/StreamClock.h"
 #include "core/screen/ViewerIdentity.h"
 #include "core/screen/ViewerLink.h"
@@ -47,6 +48,7 @@ struct ViewerReading {
     std::uint64_t framesShown = 0U;
     std::uint64_t framesLost = 0U;
     std::uint64_t framesRepaired = 0U;
+    std::uint64_t framesDropped = 0U;
     std::uint64_t roundTripUs = dish::screen::kUnknownUs;
     std::uint64_t latencyUs = dish::screen::kUnknownUs;
     std::uint64_t decodeUs = dish::screen::kUnknownUs;
@@ -55,6 +57,25 @@ struct ViewerReading {
     std::uint64_t lastFrameUs = 0U;
     std::string codec;
     std::string captureStrategy;
+    std::uint32_t captureUs = 0U;
+    std::uint32_t encodeUs = 0U;
+    std::uint32_t hostQueueUs = 0U;
+    std::uint32_t pipelineUs = 0U;
+    std::uint32_t jitterUs = 0U;
+    std::uint16_t decode10us = 0U;
+    std::int32_t lossPerMillion = dish::screen::kLossUnmeasured;
+    bool hdr10Active = false;
+};
+
+struct StreamDescriptorMetadata {
+    dish::screen::ScreenCodec codec = dish::screen::ScreenCodec::Unknown;
+    dish::screen::ScreenHdrProfile hdr = dish::screen::ScreenHdrProfile::Unknown;
+    dish::screen::HostDisplayStrategy displayMode = dish::screen::HostDisplayStrategy::Unknown;
+    dish::screen::HostDisplayStrategy strategyActive = dish::screen::HostDisplayStrategy::Unknown;
+    dish::screen::HostSoundStrategy soundStrategyActive = dish::screen::HostSoundStrategy::Unknown;
+    std::uint32_t virtualRefreshHz = 0U;
+    bool softwareEncoder = false;
+    std::string encoderBackend;
 };
 
 class ScreenViewer {
@@ -84,7 +105,11 @@ class ScreenViewer {
               const std::string& captureStrategy = {});
 
     void setSound(bool on);
+    void setStreamMetadata(const StreamDescriptorMetadata& meta) noexcept;
     ViewerReading read();
+    // Lock-free telemetry snapshot combining live wire/decoder atomics with
+    // cached stream/host metadata. Zero mutexes on the hot path.
+    dish::screen::ScreenTelemetrySnapshot telemetrySnapshot() const;
     // Stops the active stream while keeping the UDP socket and ViewerIdentity
     // alive for subsequent streams in this session.
     void stopStream();
@@ -105,16 +130,19 @@ class ScreenViewer {
                ScreenAudioOutput::SystemStoppedCallback onAudioSystemStopped,
                const std::string& captureStrategy);
     void replaceWith(std::shared_ptr<Stream> next);
-    static ViewerPhase phaseOf(const Stream& stream) noexcept;
+    ViewerPhase phaseOf(const Stream& stream) const noexcept;
 
     ScreenMediaSocket socket_;
     ScreenVideoSink videoSink_;
+    dish::screen::ScreenTelemetryMailbox telemetryMeta_;
+    dish::screen::ViewerCounters liveCounters_;
+    std::atomic<bool> streamActive_{false};
     dish::thread::TrackedMutex turn_{"screen.viewer.turn"};
     dish::screen::ViewerIdentity identity_;
     std::map<std::string, VideoDecoderLadder> ladders_;
     bool closed_ = false;
 
-    dish::thread::TrackedMutex guard_{"screen.viewer.stream"};
+    mutable dish::thread::TrackedMutex guard_{"screen.viewer.stream"};
     std::shared_ptr<Stream> stream_;
     bool soundOn_ = false;
 };

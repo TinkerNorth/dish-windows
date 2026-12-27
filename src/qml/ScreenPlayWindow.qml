@@ -131,6 +131,7 @@ ApplicationWindow {
             closeAppConfirm.close();
         if (forceCloseConfirm.visible)
             forceCloseConfirm.close();
+        ChromeBridge.preparePlayWindowFormat(playWindow, Boolean(playWindow.stateMap.hdrActive));
         playWindow.showNormal();
         playWindow.raise();
         playWindow.requestActivate();

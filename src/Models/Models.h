@@ -240,6 +240,91 @@ struct SessionViewDto {
 struct HostCapabilityDto {
     bool supported = false;
     std::optional<bool> available;
+
+    bool operator==(const HostCapabilityDto&) const = default;
+};
+
+// D-95 additive strategy option reported under `capabilities.host.screen.strategies[]`
+// and `capabilities.host.sound.strategies[]`.
+struct HostStrategyOptionDto {
+    QString id;
+    bool supported = false;
+    bool available = false;
+    std::optional<QString> reason;
+
+    bool operator==(const HostStrategyOptionDto&) const = default;
+    static HostStrategyOptionDto fromJson(const QJsonObject& obj);
+};
+
+// D-95 additive virtual display driver inventory reported under
+// `capabilities.host.screen.virtualDisplayDriver`.
+struct HostVirtualDisplayDriverDto {
+    QString
+        id; // "satellite"|"sudovda"|"mttvdd"|"kwin"|"mutter"|"hyprland"|"sway"|"gamescope"|"cgvirtualdisplay"|"none"
+    bool installed = false;
+    std::optional<QString> version;
+    std::optional<QString> bundledVersion;
+    QString versionState; // "current"|"outdated"|"newer"|"unknown"
+    bool inDriverEncode = false;
+    int maxRefreshHz = 0;
+
+    bool operator==(const HostVirtualDisplayDriverDto&) const = default;
+    static HostVirtualDisplayDriverDto fromJson(const QJsonObject& obj);
+};
+
+// D-95 additive display inventory item under `capabilities.host.screen.displays[]`.
+struct HostDisplayDto {
+    QString id;
+    QString label;
+    int width = 0;
+    int height = 0;
+    int refreshHz = 0;
+    bool hdr10 = false;
+    bool primary = false;
+    bool isVirtual = false;
+
+    bool operator==(const HostDisplayDto&) const = default;
+    static HostDisplayDto fromJson(const QJsonObject& obj);
+};
+
+// D-95 additive screen capabilities under `capabilities.host.screen`.
+struct HostScreenCapabilitiesDto {
+    bool supported = false;
+    std::optional<bool> available;
+    QString
+        strategyConfigured; // "auto"|"virtual_driver_encode"|"virtual_capture"|"physical_mirror"
+    QString strategyActive;
+    QList<HostStrategyOptionDto> strategies;
+    std::optional<HostVirtualDisplayDriverDto> virtualDisplayDriver;
+    QString hdrMode; // "auto"|"sdr"|"hdr10"
+    bool hdr10Supported = false;
+    std::optional<bool> hdrActive;
+    bool matchClientMode = false;
+    QString refreshMultiplier; // "1x"|"2x"|"4x"|"max"
+    bool blankPhysicalSupported = false;
+    bool blankPhysicalEnabled = false;
+    QString encoderName;
+    bool softwareEncoder = false;
+    QList<HostDisplayDto> displays;
+    bool hasStrategyMetadata = false;
+
+    bool operator==(const HostScreenCapabilitiesDto&) const = default;
+    static HostScreenCapabilitiesDto fromJson(const QJsonObject& obj);
+};
+
+// D-95 additive sound capabilities under `capabilities.host.sound`.
+struct HostSoundCapabilitiesDto {
+    bool supported = false;
+    std::optional<bool> available;
+    QString strategyConfigured; // "auto"|"virtual_sink"|"loopback_shared"
+    QString strategyActive;
+    QList<HostStrategyOptionDto> strategies;
+    std::optional<bool> virtualAudioActive;
+    double periodMs = 0.0;
+    bool hasStrategyMetadata = false;
+
+    bool operator==(const HostSoundCapabilitiesDto&) const = default;
+    static HostSoundCapabilitiesDto fromJson(const QJsonObject& obj);
 };
 
 // One entry of the additive `backends[]` array: the host's full backend option
@@ -280,9 +365,11 @@ struct CapabilitiesDto {
     HostCapabilityDto hostMouseControl;
     HostCapabilityDto hostKeyboardControl;
     HostCapabilityDto hostRumble;
-    // Protocol 6: PC screen and sound capabilities.
+    // Protocol 6: PC screen and sound capabilities (plus D-95 strategy details).
     HostCapabilityDto hostScreen;
     HostCapabilityDto hostSound;
+    HostScreenCapabilitiesDto hostScreenDetail;
+    HostSoundCapabilitiesDto hostSoundDetail;
     bool hasHostScreen = false;
     bool hasHostSound = false;
     // Additive; empty on satellites that predate the array.
@@ -601,6 +688,18 @@ struct StreamVideoDto {
     int width = 0;
     int height = 0;
     int fps = 0;
+    // Additive D-95 stream descriptor fields (empty/defaults on older Satellites).
+    QString hdr;         // "sdr" | "hdr10"
+    int bitDepth = 8;    // 8 | 10
+    QString colorSpace;  // "bt709" | "bt2020pq"
+    QString displayMode; // "virtual_driver_encode"|"virtual_capture"|"physical_mirror"
+    int virtualRefreshHz = 0;
+    bool cursorChannel = false;
+
+    bool isHdr10() const {
+        return hdr.compare(QLatin1String("hdr10"), Qt::CaseInsensitive) == 0 || bitDepth == 10 ||
+               colorSpace.compare(QLatin1String("bt2020pq"), Qt::CaseInsensitive) == 0;
+    }
 
     bool operator==(const StreamVideoDto&) const = default;
     static StreamVideoDto fromJson(const QJsonObject& obj);
@@ -611,9 +710,35 @@ struct StreamAudioDto {
     int channels = 2;
     int sampleRate = 48000;
     int frameUs = 5000;
+    QString soundStrategy; // additive D-95: "virtual_sink" | "loopback_shared"
 
     bool operator==(const StreamAudioDto&) const = default;
     static StreamAudioDto fromJson(const QJsonObject& obj);
+};
+
+// D-95 additive live per-stage telemetry snapshot under GET /api/screen stream.telemetry.
+struct StreamTelemetryDto {
+    std::uint32_t captureUs = 0U;
+    std::uint32_t encodeUs = 0U;
+    std::uint32_t hostQueueUs = 0U;
+    std::uint32_t networkRttUs = 0U;
+    std::uint32_t clientDecodeUs = 0U;
+    std::uint32_t clientPipelineUs = 0U;
+    int fps = 0;
+    std::uint64_t bitrateBps = 0ULL;
+    std::uint64_t targetBitrateBps = 0ULL;
+    std::optional<std::uint32_t> lossPerMillion;
+    QString codec;
+    QString hdr;
+    QString displayMode;
+    QString strategyActive;
+    QString soundStrategyActive;
+    QString encoderName;
+    bool softwareEncoder = false;
+    bool hasSoftwareEncoder = false;
+
+    bool operator==(const StreamTelemetryDto&) const = default;
+    static StreamTelemetryDto fromJson(const QJsonObject& obj);
 };
 
 struct ScreenStreamDto {
@@ -627,6 +752,7 @@ struct ScreenStreamDto {
     std::optional<StreamAudioDto> audio;
     int reportEveryFrames = 1;
     std::uint32_t maxFrameBytes = 4'194'304U;
+    std::optional<StreamTelemetryDto> telemetry;
 
     bool operator==(const ScreenStreamDto&) const = default;
     static ScreenStreamDto fromJson(const QJsonObject& obj);
@@ -691,6 +817,7 @@ struct ViewerVideoDto {
     int maxWidth = 0;
     int maxHeight = 0;
     int maxFps = 0;
+    bool hdr10 = false;
 
     QJsonObject toJson() const;
 };
@@ -699,6 +826,8 @@ struct ViewerDisplayDto {
     int width = 0;
     int height = 0;
     int refreshHz = 60;
+    bool hdr10 = false;
+    int maxLuminanceNits = 0;
 
     QJsonObject toJson() const;
 };
@@ -718,6 +847,7 @@ struct ViewerDto {
     ViewerAudioDto audio;
     QStringList aead;
     QString link; // "wifi" | "ethernet" | "usb"
+    bool cursor = false;
 
     QJsonObject toJson() const;
 };

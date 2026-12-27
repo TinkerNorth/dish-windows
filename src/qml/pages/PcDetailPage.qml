@@ -308,6 +308,20 @@ Kit.Page {
         return String(app.id || "");
     }
 
+    function hostPipelineSummary() {
+        const parts = [];
+        const disp = String(page.screenDetail.hostPipelineDisplay || "");
+        if (disp === "virtualDisplay") parts.push(qsTr("Virtual display"));
+        else if (disp === "physicalMonitor") parts.push(qsTr("Physical monitor"));
+        const hdr = String(page.screenDetail.hostPipelineHdr || "");
+        if (hdr === "hdr10") parts.push(qsTr("HDR10"));
+        else if (hdr === "sdr") parts.push(qsTr("SDR"));
+        const snd = String(page.screenDetail.hostPipelineSound || "");
+        if (snd === "virtualSound") parts.push(qsTr("Virtual sound"));
+        else if (snd === "sharedSpeakers") parts.push(qsTr("Shared speakers"));
+        return parts.join(" · ");
+    }
+
     function openBindControllerForPc() {
         if (!page.shellApi)
             return;
@@ -1003,7 +1017,41 @@ Kit.Page {
                         }
                     }
 
-                    // 5. Picture live tabular figures (shown while displaying here)
+                    // 5. Host pipeline (D-95, read-only; omitted on older Satellites)
+                    ColumnLayout {
+                        visible: Boolean(page.screenDetail.showFullControls)
+                                 && Boolean(page.screenDetail.hostPipelineVisible)
+                                 && page.hostPipelineSummary().length > 0
+                        Layout.fillWidth: true
+                        spacing: Tokens.s1
+
+                        Label {
+                            text: qsTr("Host pipeline")
+                            font.pixelSize: Tokens.textDetail
+                            color: Theme.muted
+                            Layout.fillWidth: true
+                        }
+
+                        Label {
+                            text: page.hostPipelineSummary()
+                            font.pixelSize: Tokens.textBody
+                            font.weight: Font.DemiBold
+                            color: Theme.onSurface
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+
+                        Label {
+                            visible: Boolean(page.screenDetail.hostPipelineSoftwareEncoder)
+                            text: qsTr("Using software encoding on the PC.")
+                            font.pixelSize: Tokens.textDetail
+                            color: Theme.mutedStrong
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                    }
+
+                    // 6. Picture live tabular figures (shown while displaying here)
                     ColumnLayout {
                         visible: Boolean(page.screenDetail.showFullControls)
                                  && Boolean(page.screenDetail.showingHere)

@@ -60,6 +60,7 @@ class TestScreenVideoItem : public QQuickItem {
     Q_PROPERTY(int videoWidth READ videoWidth NOTIFY frameChanged)
     Q_PROPERTY(int videoHeight READ videoHeight NOTIFY frameChanged)
     Q_PROPERTY(bool zeroCopyActive READ zeroCopyActive CONSTANT)
+    Q_PROPERTY(bool hdr10Active READ hdr10Active CONSTANT)
 
   public:
     explicit TestScreenVideoItem(QQuickItem* parent = nullptr) : QQuickItem(parent) {}
@@ -73,6 +74,7 @@ class TestScreenVideoItem : public QQuickItem {
     int videoWidth() const { return hasFrame_ ? 1920 : 0; }
     int videoHeight() const { return hasFrame_ ? 1080 : 0; }
     bool zeroCopyActive() const { return false; }
+    bool hdr10Active() const { return false; }
 
   signals:
     void frameChanged();
@@ -101,6 +103,7 @@ class TestChromeBridge final : public QObject {
     }
 
     Q_INVOKABLE void refreshScreenReaderState() {}
+    Q_INVOKABLE void preparePlayWindowFormat(QObject* /*window*/, bool /*hdr10*/) {}
     Q_INVOKABLE void applyPlayWindowChrome(QObject* /*window*/) {}
     Q_INVOKABLE void attachScreenVideoItem(QObject* /*item*/) {}
 
@@ -545,6 +548,7 @@ class QmlFlowApp final : public QObject {
         out[QStringLiteral("pillSoundAction")] = soundTok;
         out[QStringLiteral("soundAction")] = soundTok;
         out[QStringLiteral("showCloseApp")] = playAppKind_ != QLatin1String("desktop");
+        out[QStringLiteral("hdrActive")] = false;
 
         dish::screen::TelemetryHudInput hud{};
         hud.width = 1920;

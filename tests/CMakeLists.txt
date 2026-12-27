@@ -308,6 +308,7 @@ set(DISH_TEST_SOURCES
     test_screen_control_plane.cpp
     test_screen_windows_media.cpp
     test_critical_flows.cpp
+    test_screen_thread_a.cpp
     test_performance_invariants.cpp
     test_architecture_purity.cpp)
 

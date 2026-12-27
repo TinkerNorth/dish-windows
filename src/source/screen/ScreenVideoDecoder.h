@@ -56,8 +56,20 @@ struct VideoDecoderLadder {
 // Runtime probe: attempts to open Windows Media Foundation HEVC and H.264
 // decoders down the D3D11 hardware -> software ladder before populating
 // `viewer.video[]` (HEVC preferred over H.264 only when an HEVC MFT is
-// actually installed and usable on this PC).
+// actually installed and usable on this PC). Advertises `hdr10: true` on HEVC
+// only when D3D11/DXVA hardware decode supports HEVC Main10 and P010 surfaces.
 std::vector<models::ViewerVideoDto> probeViewerVideoCapabilities();
+
+// Output display HDR10 status queried via DXGI IDXGIOutput6::GetDesc1
+// (DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020).
+struct DisplayHdrCapabilities {
+    bool hdrActive = false;
+    int maxLuminanceNits = 0;
+};
+
+// Queries Windows HDR output state for the monitor containing `hwnd` (or the
+// primary monitor when `hwnd == nullptr`). Loads dxgi.dll from System32.
+DisplayHdrCapabilities probeDisplayHdr10(void* hwnd = nullptr) noexcept;
 
 // Dedicated decode thread (ThreadRole::MediaDecode) feeding completed Annex-B
 // frames from DecoderLink, driving dish::screen::DecoderLoad (M6 BEHIND, M7
@@ -68,20 +80,21 @@ class ScreenVideoDecoder {
     ScreenVideoDecoder(std::string codec, dish::screen::DecoderLink& link,
                        dish::screen::ViewerCounters& counters,
                        const dish::screen::StreamClock& clock, ScreenVideoSink& sink,
-                       VideoDecoderLadder& ladder);
+                       VideoDecoderLadder& ladder, bool initialHdr10 = false);
     ~ScreenVideoDecoder();
 
     ScreenVideoDecoder(const ScreenVideoDecoder&) = delete;
     ScreenVideoDecoder& operator=(const ScreenVideoDecoder&) = delete;
 
-    // Cached fast probe: true only when Windows Media Foundation can open and
-    // configure an HEVC decoder MFT on this PC.
+    // Cached fast probes: true only when Windows Media Foundation can open and
+    // configure an HEVC decoder MFT (and D3D11 HEVC Main10 + P010) on this PC.
     static bool supportsHevc() noexcept;
+    static bool supportsHevcMain10() noexcept;
 
     void start(void* laneContext, void (*laneHasNews)(void* laneContext));
     void stop();
     void wake() noexcept {
-        if (wake_) { wake_->notify(); }
+        if (wake_ != nullptr) { wake_->notify(); }
     }
 
     VideoDecoderBackend activeBackend() const noexcept {
@@ -110,6 +123,7 @@ class ScreenVideoDecoder {
     std::uint32_t sleepMs() const noexcept;
 
     std::string codec_;
+    bool initialHdr10_ = false;
     dish::screen::DecoderLink& link_;
     dish::screen::ViewerCounters& counters_;
     const dish::screen::StreamClock& clock_;
@@ -117,7 +131,7 @@ class ScreenVideoDecoder {
     VideoDecoderLadder& ladder_;
 
     std::unique_ptr<CodecSession> session_;
-    std::shared_ptr<dish::thread::WorkerWake> wake_{std::make_shared<dish::thread::WorkerWake>()};
+    std::shared_ptr<dish::thread::WorkerWake> wake_;
     std::atomic<bool> stopping_{false};
     std::atomic<VideoDecoderBackend> activeBackend_{VideoDecoderBackend::MediaFoundationSoftware};
 

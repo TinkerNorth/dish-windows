@@ -70,8 +70,10 @@ class ChromeBridge : public QObject {
     // no carve-out, and the caption strip behaves exactly as it always did.
     Q_INVOKABLE void setUpdatePillRect(const QRect& rect);
 
-    // D-94 Play window dark chrome (DWMWA_USE_IMMERSIVE_DARK_MODE + rounded
-    // corners + no backdrop), screen-reader probe, and ScreenVideoItem sink seam.
+    // D-94 / D-95 Play window dark chrome (DWMWA_USE_IMMERSIVE_DARK_MODE +
+    // rounded corners + no backdrop), pre-show HDR10 surface format request,
+    // screen-reader probe, and ScreenVideoItem sink seam.
+    Q_INVOKABLE void preparePlayWindowFormat(QWindow* window, bool hdr10);
     Q_INVOKABLE void applyPlayWindowChrome(QWindow* window);
     Q_INVOKABLE void refreshScreenReaderState();
     Q_INVOKABLE void attachScreenVideoItem(QObject* item);

@@ -26,6 +26,20 @@ std::uint32_t u32Or(const QJsonObject& obj, const char* key, std::uint32_t fallb
     return static_cast<std::uint32_t>(d);
 }
 
+std::uint64_t u64Or(const QJsonObject& obj, const char* key, std::uint64_t fallback) {
+    const auto v = obj.value(QLatin1String(key));
+    if (!v.isDouble()) { return fallback; }
+    const double d = v.toDouble();
+    if (d < 0.0 || d > 9007199254740992.0) { return fallback; }
+    return static_cast<std::uint64_t>(d);
+}
+
+double doubleOr(const QJsonObject& obj, const char* key, double fallback) {
+    const auto v = obj.value(QLatin1String(key));
+    if (v.isDouble()) { return v.toDouble(fallback); }
+    return fallback;
+}
+
 bool boolOr(const QJsonObject& obj, const char* key, bool fallback) {
     const auto v = obj.value(QLatin1String(key));
     if (v.isBool()) { return v.toBool(fallback); }
@@ -273,17 +287,131 @@ void readHostBlock(const QJsonObject& obj, CapabilitiesDto& c) {
     c.hostRumble = hostCapabilityFromJson(ho.value(QLatin1String("rumble")).toObject());
     const auto screenVal = ho.value(QLatin1String("screen"));
     if (screenVal.isObject()) {
+        const auto screenObj = screenVal.toObject();
         c.hasHostScreen = true;
-        c.hostScreen = hostCapabilityFromJson(screenVal.toObject());
+        c.hostScreen = hostCapabilityFromJson(screenObj);
+        c.hostScreenDetail = HostScreenCapabilitiesDto::fromJson(screenObj);
     }
     const auto soundVal = ho.value(QLatin1String("sound"));
     if (soundVal.isObject()) {
+        const auto soundObj = soundVal.toObject();
         c.hasHostSound = true;
-        c.hostSound = hostCapabilityFromJson(soundVal.toObject());
+        c.hostSound = hostCapabilityFromJson(soundObj);
+        c.hostSoundDetail = HostSoundCapabilitiesDto::fromJson(soundObj);
     }
 }
 
 } // namespace
+
+HostStrategyOptionDto HostStrategyOptionDto::fromJson(const QJsonObject& obj) {
+    HostStrategyOptionDto s;
+    s.id = optString(obj, "id");
+    s.supported = boolOr(obj, "supported", false);
+    s.available = boolOr(obj, "available", false);
+    setIfNonEmpty(s.reason, obj, "reason");
+    return s;
+}
+
+HostVirtualDisplayDriverDto HostVirtualDisplayDriverDto::fromJson(const QJsonObject& obj) {
+    HostVirtualDisplayDriverDto d;
+    d.id = optString(obj, "id");
+    d.installed = boolOr(obj, "installed", false);
+    setIfNonEmpty(d.version, obj, "version");
+    setIfNonEmpty(d.bundledVersion, obj, "bundledVersion");
+    d.versionState = optString(obj, "versionState");
+    d.inDriverEncode = boolOr(obj, "inDriverEncode", false);
+    d.maxRefreshHz = intOr(obj, "maxRefreshHz", 0);
+    return d;
+}
+
+HostDisplayDto HostDisplayDto::fromJson(const QJsonObject& obj) {
+    HostDisplayDto d;
+    d.id = optString(obj, "id");
+    d.label = optString(obj, "label");
+    d.width = intOr(obj, "width", 0);
+    d.height = intOr(obj, "height", 0);
+    d.refreshHz = intOr(obj, "refreshHz", 0);
+    d.hdr10 = boolOr(obj, "hdr10", false);
+    d.primary = boolOr(obj, "primary", false);
+    d.isVirtual = boolOr(obj, "virtual", false);
+    return d;
+}
+
+HostScreenCapabilitiesDto HostScreenCapabilitiesDto::fromJson(const QJsonObject& obj) {
+    HostScreenCapabilitiesDto d;
+    d.supported = boolOr(obj, "supported", false);
+    const auto avail = obj.value(QLatin1String("available"));
+    if (avail.isBool()) { d.available = avail.toBool(); }
+
+    d.strategyConfigured = optString(obj, "strategyConfigured");
+    if (d.strategyConfigured.isEmpty()) {
+        d.strategyConfigured = optString(obj, "displayStrategy");
+    }
+    d.strategyActive = optString(obj, "strategyActive");
+    if (d.strategyActive.isEmpty()) { d.strategyActive = optString(obj, "activeDisplayMode"); }
+
+    for (const auto& v : obj.value(QLatin1String("strategies")).toArray()) {
+        if (v.isObject()) { d.strategies.append(HostStrategyOptionDto::fromJson(v.toObject())); }
+    }
+    const auto vddVal = obj.value(QLatin1String("virtualDisplayDriver"));
+    if (vddVal.isObject()) {
+        d.virtualDisplayDriver = HostVirtualDisplayDriverDto::fromJson(vddVal.toObject());
+    } else if (obj.value(QLatin1String("driverInstalled")).isBool()) {
+        HostVirtualDisplayDriverDto vdd;
+        vdd.installed = obj.value(QLatin1String("driverInstalled")).toBool();
+        d.virtualDisplayDriver = vdd;
+    }
+
+    d.hdrMode = optString(obj, "hdrMode");
+    d.hdr10Supported = boolOr(obj, "hdr10Supported", false);
+    const auto hdrActVal = obj.value(QLatin1String("hdrActive"));
+    if (hdrActVal.isBool()) { d.hdrActive = hdrActVal.toBool(); }
+    d.matchClientMode = boolOr(obj, "matchClientMode", false);
+    d.refreshMultiplier = optString(obj, "refreshMultiplier");
+    d.blankPhysicalSupported = boolOr(obj, "blankPhysicalSupported", false);
+    d.blankPhysicalEnabled = boolOr(obj, "blankPhysicalEnabled", false);
+    d.encoderName = optString(obj, "encoderName");
+    if (d.encoderName.isEmpty()) { d.encoderName = optString(obj, "encoderBackend"); }
+    d.softwareEncoder = boolOr(obj, "softwareEncoder", false);
+
+    for (const auto& v : obj.value(QLatin1String("displays")).toArray()) {
+        if (v.isObject()) { d.displays.append(HostDisplayDto::fromJson(v.toObject())); }
+    }
+
+    d.hasStrategyMetadata =
+        !d.strategyConfigured.isEmpty() || !d.strategyActive.isEmpty() || !d.strategies.isEmpty() ||
+        d.virtualDisplayDriver.has_value() || !d.hdrMode.isEmpty() || d.hdrActive.has_value() ||
+        !d.encoderName.isEmpty() || obj.contains(QLatin1String("softwareEncoder")) ||
+        obj.contains(QLatin1String("hdr10Supported"));
+    return d;
+}
+
+HostSoundCapabilitiesDto HostSoundCapabilitiesDto::fromJson(const QJsonObject& obj) {
+    HostSoundCapabilitiesDto d;
+    d.supported = boolOr(obj, "supported", false);
+    const auto avail = obj.value(QLatin1String("available"));
+    if (avail.isBool()) { d.available = avail.toBool(); }
+
+    d.strategyConfigured = optString(obj, "strategyConfigured");
+    if (d.strategyConfigured.isEmpty()) { d.strategyConfigured = optString(obj, "soundStrategy"); }
+    d.strategyActive = optString(obj, "strategyActive");
+    const auto virtAudio = obj.value(QLatin1String("virtualAudioActive"));
+    if (virtAudio.isBool()) {
+        d.virtualAudioActive = virtAudio.toBool();
+        if (d.strategyActive.isEmpty()) {
+            d.strategyActive = *d.virtualAudioActive ? QStringLiteral("virtual_sink")
+                                                     : QStringLiteral("loopback_shared");
+        }
+    }
+    for (const auto& v : obj.value(QLatin1String("strategies")).toArray()) {
+        if (v.isObject()) { d.strategies.append(HostStrategyOptionDto::fromJson(v.toObject())); }
+    }
+    d.periodMs = doubleOr(obj, "periodMs", 0.0);
+    d.hasStrategyMetadata = !d.strategyConfigured.isEmpty() || !d.strategyActive.isEmpty() ||
+                            !d.strategies.isEmpty() || d.virtualAudioActive.has_value() ||
+                            obj.contains(QLatin1String("periodMs"));
+    return d;
+}
 
 CapabilitiesDto CapabilitiesDto::fromJson(const QJsonObject& obj) {
     CapabilitiesDto c;
@@ -498,6 +626,12 @@ StreamVideoDto StreamVideoDto::fromJson(const QJsonObject& obj) {
     v.width = intOr(obj, "width", 0);
     v.height = intOr(obj, "height", 0);
     v.fps = intOr(obj, "fps", 0);
+    v.hdr = optString(obj, "hdr");
+    v.bitDepth = intOr(obj, "bitDepth", 8);
+    v.colorSpace = optString(obj, "colorSpace");
+    v.displayMode = optString(obj, "displayMode");
+    v.virtualRefreshHz = intOr(obj, "virtualRefreshHz", 0);
+    v.cursorChannel = boolOr(obj, "cursorChannel", false);
     return v;
 }
 
@@ -507,7 +641,39 @@ StreamAudioDto StreamAudioDto::fromJson(const QJsonObject& obj) {
     a.channels = intOr(obj, "channels", 2);
     a.sampleRate = intOr(obj, "sampleRate", 48000);
     a.frameUs = intOr(obj, "frameUs", 5000);
+    a.soundStrategy = optString(obj, "soundStrategy");
     return a;
+}
+
+StreamTelemetryDto StreamTelemetryDto::fromJson(const QJsonObject& obj) {
+    StreamTelemetryDto t;
+    t.captureUs = u32Or(obj, "captureUs", 0U);
+    t.encodeUs = u32Or(obj, "encodeUs", 0U);
+    t.hostQueueUs = u32Or(obj, "hostQueueUs", 0U);
+    t.networkRttUs = u32Or(obj, "networkRttUs", 0U);
+    t.clientDecodeUs = u32Or(obj, "clientDecodeUs", 0U);
+    t.clientPipelineUs = u32Or(obj, "clientPipelineUs", 0U);
+    t.fps = intOr(obj, "fps", 0);
+    t.bitrateBps = u64Or(obj, "bitrateBps", 0ULL);
+    t.targetBitrateBps = u64Or(obj, "targetBitrateBps", 0ULL);
+    const auto lossVal = obj.value(QLatin1String("lossPerMillion"));
+    if (lossVal.isDouble()) {
+        const double d = lossVal.toDouble();
+        if (d >= 0.0 && d <= 1'000'000.0) { t.lossPerMillion = static_cast<std::uint32_t>(d); }
+    }
+    t.codec = optString(obj, "codec");
+    t.hdr = optString(obj, "hdr");
+    t.displayMode = optString(obj, "displayMode");
+    t.strategyActive = optString(obj, "strategyActive");
+    t.soundStrategyActive = optString(obj, "soundStrategyActive");
+    t.encoderName = optString(obj, "encoderName");
+    if (t.encoderName.isEmpty()) { t.encoderName = optString(obj, "encoderBackend"); }
+    const auto swVal = obj.value(QLatin1String("softwareEncoder"));
+    if (swVal.isBool()) {
+        t.softwareEncoder = swVal.toBool();
+        t.hasSoftwareEncoder = true;
+    }
+    return t;
 }
 
 ScreenStreamDto ScreenStreamDto::fromJson(const QJsonObject& obj) {
@@ -524,6 +690,8 @@ ScreenStreamDto ScreenStreamDto::fromJson(const QJsonObject& obj) {
     if (audioVal.isObject()) { s.audio = StreamAudioDto::fromJson(audioVal.toObject()); }
     s.reportEveryFrames = intOr(obj, "reportEveryFrames", 1);
     s.maxFrameBytes = u32Or(obj, "maxFrameBytes", 4'194'304U);
+    const auto telVal = obj.value(QLatin1String("telemetry"));
+    if (telVal.isObject()) { s.telemetry = StreamTelemetryDto::fromJson(telVal.toObject()); }
     return s;
 }
 
@@ -581,19 +749,20 @@ CastTargetsDto CastTargetsDto::fromJson(const QJsonObject& obj) {
 
 QJsonObject ViewerVideoDto::toJson() const {
     return QJsonObject{
-        {"codec", codec},
-        {"maxWidth", maxWidth},
-        {"maxHeight", maxHeight},
-        {"maxFps", maxFps},
+        {"codec", codec},   {"maxWidth", maxWidth}, {"maxHeight", maxHeight},
+        {"maxFps", maxFps}, {"hdr10", hdr10},
     };
 }
 
 QJsonObject ViewerDisplayDto::toJson() const {
-    return QJsonObject{
+    QJsonObject o{
         {"width", width},
         {"height", height},
         {"refreshHz", refreshHz},
+        {"hdr10", hdr10},
     };
+    if (maxLuminanceNits > 0) { o.insert(QStringLiteral("maxLuminanceNits"), maxLuminanceNits); }
+    return o;
 }
 
 QJsonObject ViewerAudioDto::toJson() const {
@@ -610,7 +779,7 @@ QJsonObject ViewerDto::toJson() const {
     for (const auto& v : video) { videoArr.append(v.toJson()); }
     QJsonArray aeadArr;
     for (const auto& a : aead) { aeadArr.append(a); }
-    return QJsonObject{
+    QJsonObject o{
         {"port", port},
         {"salt", salt},
         {"video", videoArr},
@@ -619,6 +788,8 @@ QJsonObject ViewerDto::toJson() const {
         {"aead", aeadArr},
         {"link", link},
     };
+    if (cursor) { o.insert(QStringLiteral("cursor"), true); }
+    return o;
 }
 
 QJsonObject ScreenPostDto::toJson() const {

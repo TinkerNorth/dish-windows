@@ -19,6 +19,7 @@
 #include "core/screen/LaneReceiver.h"
 #include "core/screen/MediaCrypto.h"
 #include "core/screen/PlaybackBuffer.h"
+#include "core/screen/ScreenTelemetry.h"
 #include "core/screen/ScreenWire.h"
 #include "core/screen/SoundDecoder.h"
 #include "core/screen/StreamClock.h"
@@ -687,6 +688,11 @@ TEST_CASE("lock law 8: ScreenMediaSocket and LaneReceiver take zero TrackedMutex
     dish::screen::LaneReceiver lane(offer, keys, decoderLink, soundLink, counters, port);
     REQUIRE(lane.isArmed());
 
+    dish::screen::ScreenTelemetryMailbox telemetryMailbox;
+    dish::source::screen::ScreenVideoSink videoSink;
+    std::atomic<std::uint64_t> sinkNotifies{0U};
+    videoSink.setFrameReadyCallback([&] { sinkNotifies.fetch_add(1U, std::memory_order_relaxed); });
+
     lockstats::reset();
     std::atomic<bool> stopRx{false};
     std::thread rxThread([&] {
@@ -700,18 +706,36 @@ TEST_CASE("lock law 8: ScreenMediaSocket and LaneReceiver take zero TrackedMutex
                 lane.onDatagram(batch.bytes(i), batch.length(i), nowUs);
             }
             lane.settle(clock.nowUs());
-            // Return any completed slots immediately so the store never stalls.
+            // Return any completed slots immediately so the store never stalls,
+            // exercising lock-free telemetry mailbox and video sink on the hot path.
             dish::screen::ReadyFrame ready;
             while (decoderLink.ready.tryPop(ready)) {
                 decoderLink.givenBack.tryPush(ready.slot);
                 decoderLink.decoded.tryPush(
                     dish::screen::DecodedFrame{ready.frame, clock.nowUs(), true});
+                dish::screen::ScreenTelemetryPod pod{};
+                pod.captureUs = counters.captureUs.load(std::memory_order_relaxed);
+                pod.encodeUs = counters.encodeUs.load(std::memory_order_relaxed);
+                pod.hostQueueUs = counters.hostQueueUs.load(std::memory_order_relaxed);
+                pod.hdrActive = ready.hdr10 ? 1U : 0U;
+                telemetryMailbox.publish(pod);
+                static_cast<void>(telemetryMailbox.readPod());
+
+                dish::source::screen::PresentedVideoFrame vf{};
+                vf.kind = dish::source::screen::PresentedVideoFrame::Kind::Empty;
+                vf.frameNumber = ready.frame;
+                vf.presentedUs = clock.nowUs();
+                static_cast<void>(videoSink.publish(vf));
+                dish::source::screen::PresentedVideoFrame outVf{};
+                std::uint64_t serial = 0U;
+                static_cast<void>(videoSink.takePending(outVf, serial));
             }
             receiverSock.wait(2'000ULL);
         }
     });
 
-    // Send a PROBE followed by 30 single-shard video frames over real loopback UDP.
+    // Send a PROBE, a D-95 0x07 CURSOR packet, and 30 single-shard HDR10 video
+    // frames with capture10us/encode10us over real loopback UDP.
     std::array<std::uint8_t, dish::screen::kMediaDatagramMaxBytes> wire{};
     std::array<std::uint8_t, dish::screen::kProbeMinBytes> probe{};
     probe[0] = dish::screen::kKindProbe;
@@ -722,10 +746,25 @@ TEST_CASE("lock law 8: ScreenMediaSocket and LaneReceiver take zero TrackedMutex
     REQUIRE(wireLen > 0U);
     REQUIRE(senderSock.sendTo(receiverAddr, wire.data(), wireLen));
 
+    std::array<std::uint8_t, dish::screen::kCursorHeaderBytes> cursorPlain{};
+    dish::screen::CursorHeader curHdr{};
+    curHdr.visible = true;
+    curHdr.x = 640;
+    curHdr.y = 360;
+    const std::size_t curPlainLen = dish::screen::encodeCursor(cursorPlain.data(), curHdr);
+    REQUIRE(curPlainLen == dish::screen::kCursorHeaderBytes);
+    wireLen = hostDownSeal.seal(hostPktNum++, cursorPlain.data(), curPlainLen, wire.data());
+    REQUIRE(wireLen > 0U);
+    REQUIRE(senderSock.sendTo(receiverAddr, wire.data(), wireLen));
+
     std::array<std::uint8_t, 128> inner{};
     for (std::uint32_t frame = 1U; frame <= 30U; ++frame) {
         dish::screen::VideoHeader hdr{};
         hdr.keyframe = (frame == 1U);
+        hdr.hdr10 = true;
+        hdr.capture10us = 180U;
+        hdr.encode10us = 340U;
+        hdr.captureAgeUs = 7'000U;
         hdr.frame = frame;
         hdr.refFrame = frame == 1U ? 0U : (frame - 1U);
         hdr.frameBytes = 32U;
@@ -754,6 +793,14 @@ TEST_CASE("lock law 8: ScreenMediaSocket and LaneReceiver take zero TrackedMutex
 
     CHECK(sink.frameWakes.load(std::memory_order_relaxed) >= 10U);
     CHECK(sink.sentUp.load(std::memory_order_relaxed) >= 1U);
+    CHECK(counters.captureUs.load(std::memory_order_relaxed) == 1'800U);
+    CHECK(counters.encodeUs.load(std::memory_order_relaxed) == 3'400U);
+    CHECK(counters.hostQueueUs.load(std::memory_order_relaxed) == 1'800U);
+    CHECK(counters.hdr10Active.load(std::memory_order_relaxed));
+    CHECK(counters.cursorVisible.load(std::memory_order_relaxed));
+    CHECK(counters.cursorX.load(std::memory_order_relaxed) == 640);
+    CHECK(counters.cursorY.load(std::memory_order_relaxed) == 360);
+    CHECK(sinkNotifies.load(std::memory_order_relaxed) >= 10U);
 
     const lockstats::Snapshot snap = lockstats::snapshot();
     REQUIRE(snap.overflows == 0U);
