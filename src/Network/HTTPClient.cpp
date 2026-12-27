@@ -140,7 +140,11 @@ void HTTPClient::putSession(const QString& ip, int port, const QString& deviceId
                             SessionCb cb) {
     const QString url = QStringLiteral("https://%1:%2/api/connections").arg(ip).arg(port);
     QJsonObject hostFeatures{{"mouseControl", mouseControl}};
-    if (requestScreen) { hostFeatures.insert(QStringLiteral("screen"), true); }
+    if (requestScreen) {
+        hostFeatures.insert(QStringLiteral("screen"), true);
+        hostFeatures.insert(QStringLiteral("keyboardControl"), true);
+        hostFeatures.insert(QStringLiteral("clipboard"), true);
+    }
     const QJsonObject obj{
         {"deviceId", deviceId},
         {"deviceName", deviceName},
@@ -362,6 +366,52 @@ void HTTPClient::getScreenTargets(const QString& ip, int port, const QString& de
         targets.pinMismatch = r.pinMismatch;
         cb(targets);
     });
+}
+
+void HTTPClient::getHostProbe(const QString& ip, int port, int timeoutMs, RawCb cb) {
+    const QString url = QStringLiteral("https://%1:%2/api/host").arg(ip).arg(port);
+    perform(
+        url, "GET", {}, {}, {}, {}, {},
+        [cb = std::move(cb)](const RawReply& r) {
+            const bool timedOut = r.failure == reducer::TransportFailure::TimedOut;
+            cb(r.status, timedOut, r.body);
+        },
+        timeoutMs);
+}
+
+void HTTPClient::getScreenLibrary(const QString& ip, int port, const QString& deviceId,
+                                  const QString& hmacProof, const QString& acceptLanguage,
+                                  RawCb cb) {
+    const QString url = QStringLiteral("https://%1:%2/api/screen/library").arg(ip).arg(port);
+    perform(url, "GET", {}, deviceId, hmacProof, acceptLanguage, {},
+            [cb = std::move(cb)](const RawReply& r) {
+                const bool timedOut = r.failure == reducer::TransportFailure::TimedOut;
+                cb(r.status, timedOut, r.body);
+            });
+}
+
+void HTTPClient::getScreenAppArt(const QString& ip, int port, const QString& appId,
+                                 const QString& deviceId, const QString& hmacProof,
+                                 const QString& ifNoneMatch, RawCb cb) {
+    const QString url = QStringLiteral("https://%1:%2/api/screen/apps/%3/art")
+                            .arg(ip)
+                            .arg(port)
+                            .arg(QString::fromUtf8(QUrl::toPercentEncoding(appId)));
+    perform(url, "GET", {}, deviceId, hmacProof, {}, ifNoneMatch,
+            [cb = std::move(cb)](const RawReply& r) {
+                const bool timedOut = r.failure == reducer::TransportFailure::TimedOut;
+                cb(r.status, timedOut, r.body);
+            });
+}
+
+void HTTPClient::postHostSleep(const QString& ip, int port, const QString& deviceId,
+                               const QString& hmacProof, AckCb cb) {
+    const QString url = QStringLiteral("https://%1:%2/api/host/sleep").arg(ip).arg(port);
+    perform(url, "POST", "{}", deviceId, hmacProof, {}, {},
+            [cb = std::move(cb)](const RawReply& r) {
+                const auto code = models::SessionResponse::fromJson(parseObject(r.body)).code;
+                cb(r.status, r.reachable, code.value_or(QString()));
+            });
 }
 
 } // namespace dish::net

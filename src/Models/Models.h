@@ -157,6 +157,8 @@ struct SessionResponse {
     int supportedProtocolMin = 0;
     QList<ControllerApplyDto> controllers;
     HostFeatureGrant mouseControl;
+    HostFeatureGrant keyboardControl;
+    HostFeatureGrant clipboard;
     HostFeatureGrant screen;
     bool screenGrantPresent = false;
     std::optional<QString> error;
@@ -220,6 +222,8 @@ struct SessionViewDto {
     int maxControllers = 16;
     QList<SessionViewControllerDto> controllers;
     HostFeatureGrant mouseControl;
+    HostFeatureGrant keyboardControl;
+    HostFeatureGrant clipboard;
     HostFeatureGrant screen;
     bool screenGrantPresent = false;
     std::optional<QString> error;
@@ -364,7 +368,14 @@ struct CapabilitiesDto {
     HostCapabilityDto hostCatalog;
     HostCapabilityDto hostMouseControl;
     HostCapabilityDto hostKeyboardControl;
+    HostCapabilityDto hostClipboard;
+    HostCapabilityDto hostTouchPen;
     HostCapabilityDto hostRumble;
+    bool hostSleepSupported = false;
+    bool hostSleepAllowed = false;
+    bool hostGamestreamEnabled = false;
+    QString macAddress;
+    QStringList macAddresses;
     // Protocol 6: PC screen and sound capabilities (plus D-95 strategy details).
     HostCapabilityDto hostScreen;
     HostCapabilityDto hostSound;
@@ -633,6 +644,8 @@ struct RememberedWifi {
     // Optional non-IP hostname for manual connections so reconnects can
     // re-resolve if the host's IP changes (e.g. DHCP or Tailscale MagicDNS).
     QString hostname;
+    // Auto-learned primary LAN NIC MAC address for zero-config Wake-on-LAN (D-101).
+    QString macAddress;
 
     DiscoveredServer toDiscovered() const;
     QJsonObject toJson() const;
@@ -651,6 +664,15 @@ struct ScreenAppDto {
     bool running = false;
     bool closing = false;
     QString closeState; // "" | "closing" | "stillRunning"
+    // Protocol 7 additive library & artwork metadata (D-99).
+    QString source;   // "system" | "steam" | "playnite" | "heroic" | "lutris" | "custom"
+    QString category; // "desktop" | "launcher" | "game"
+    int steamAppId = 0;
+    bool hasArt = false;
+    QString artEtag;
+    bool stillRunning = false;
+    bool closable = true;
+    QString sessionModeHint; // "game" | "desktop"
 
     bool operator==(const ScreenAppDto&) const = default;
     QJsonObject toJson() const;
@@ -770,6 +792,9 @@ struct EndedViewingDto {
 
 struct ScreenStateDto {
     std::uint32_t epoch = 0;
+    QString sessionMode; // Protocol 7: "game" | "desktop"
+    QString onGameExit;  // Protocol 7: "stop" | "desktop" | "launcher"
+    bool cursorSeparate = false;
     QList<ScreenAppDto> apps;
     std::optional<CurrentAppDto> app;
     ScreenPlaceDto video;

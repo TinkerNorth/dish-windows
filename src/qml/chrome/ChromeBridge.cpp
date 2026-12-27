@@ -5,6 +5,7 @@
 
 #include "qml/ScreenVideoItem.h"
 #include "qml/chrome/FramelessWindowChrome.h"
+#include "source/input/DesktopInputCapture.h"
 #include "source/screen/ScreenSessionCoordinator.h"
 #include "source/screen/ScreenVideoDecoder.h"
 
@@ -185,6 +186,47 @@ void ChromeBridge::syncVideoItemSink() {
     if (m_videoItem == nullptr) { return; }
     m_videoItem->setSink(m_screenCoordinator != nullptr ? m_screenCoordinator->videoSink()
                                                         : nullptr);
+}
+
+void ChromeBridge::setDesktopInputCapture(dish::source::input::DesktopInputCapture* capture) {
+    if (m_desktopCapture == capture) { return; }
+    m_desktopCapture = capture;
+    if (m_desktopCapture == nullptr) { return; }
+    QObject::connect(m_desktopCapture,
+                     &dish::source::input::DesktopInputCapture::pointerLockedChanged, this,
+                     &ChromeBridge::desktopPointerLockedChanged);
+    QObject::connect(m_desktopCapture,
+                     &dish::source::input::DesktopInputCapture::commandOverlayRequested, this,
+                     &ChromeBridge::playCommandOverlayRequested);
+    QObject::connect(m_desktopCapture,
+                     &dish::source::input::DesktopInputCapture::modeToggleRequested, this,
+                     &ChromeBridge::playModeToggleRequested);
+}
+
+void ChromeBridge::attachDesktopInputWindow(QWindow* window) {
+    if (m_desktopCapture == nullptr) { return; }
+    if (window != nullptr) {
+        m_desktopCapture->attachWindow(window);
+    } else {
+        m_desktopCapture->detachWindow();
+    }
+}
+
+void ChromeBridge::setDesktopInputMode(const QString& mode) {
+    if (m_desktopCapture == nullptr) { return; }
+    m_desktopCapture->setMode(mode == QLatin1String("desktop")
+                                  ? dish::screen::SessionInputMode::Desktop
+                                  : dish::screen::SessionInputMode::Game);
+}
+
+void ChromeBridge::setDesktopPointerLocked(bool locked) {
+    if (m_desktopCapture == nullptr) { return; }
+    m_desktopCapture->setPointerLocked(locked);
+}
+
+void ChromeBridge::releaseDesktopKeys() {
+    if (m_desktopCapture == nullptr) { return; }
+    m_desktopCapture->releaseAllKeys();
 }
 
 } // namespace dish::chrome

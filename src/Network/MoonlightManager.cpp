@@ -10,6 +10,7 @@
 #include "core/reducer/ForegroundDiscovery.h"
 #include "repository/MoonlightHostRepository.h"
 #include "source/connection/NvstreamDiscovery.h"
+#include "source/connection/PunktfunkDiscovery.h"
 
 #include <QFutureWatcher>
 #include <QHostAddress>
@@ -118,6 +119,11 @@ QList<MoonlightHostRow> mergeMoonlightRows(const QList<models::MoonlightHost>& r
         r.phaseToken = phaseTokensById.value(r.id, QStringLiteral("idle"));
         r.appName = h.lastAppName;
         r.deviceType = h.deviceType;
+        r.vendorToken = h.vendorToken;
+        r.macAddress = h.macAddress;
+        r.maxControllers = h.maxControllers;
+        r.supportsOtpPairing = h.supportsOtpPairing;
+        r.viewOnlyPermission = h.viewOnlyPermission;
         return r;
     };
 
@@ -299,7 +305,23 @@ void MoonlightManager::startDiscovery() {
                          applyDiscoverySweep(found);
                      });
     watcher->setFuture(QtConcurrent::run([cancelToken] {
-        return NvstreamDiscovery::discover(NvstreamDiscovery::kDefaultTimeoutMs, cancelToken.get());
+        // Discover both _nvstream._tcp and _punktfunk._udp concurrently in one sweep.
+        auto nvFuture = QtConcurrent::run([cancelToken] {
+            return NvstreamDiscovery::discover(NvstreamDiscovery::kDefaultTimeoutMs,
+                                               cancelToken.get());
+        });
+        const auto punktfunkFound =
+            PunktfunkDiscovery::discover(PunktfunkDiscovery::kDefaultTimeoutMs, cancelToken.get());
+        QList<models::MoonlightHost> merged = punktfunkFound;
+        QSet<QString> seenIps;
+        for (const auto& h : merged) { seenIps.insert(h.ip); }
+        for (const auto& h : nvFuture.result()) {
+            if (!seenIps.contains(h.ip)) {
+                seenIps.insert(h.ip);
+                merged.append(h);
+            }
+        }
+        return merged;
     }));
 }
 
@@ -787,6 +809,35 @@ void MoonlightManager::wireSession(const QString& id, MoonlightSession* session)
     QObject::connect(
         session, &MoonlightSession::rgbLedReceived, this,
         [this, id](int n, int r, int g, int b) { emit rgbLedReceived(id, n, r, g, b); });
+    QObject::connect(session, &MoonlightSession::adaptiveTriggersReceived, this,
+                     [this, id](int n, const QByteArray& left, const QByteArray& right) {
+                         emit adaptiveTriggersReceived(id, n, left, right);
+                     });
+    QObject::connect(session, &MoonlightSession::playerLedsReceived, this,
+                     [this, id](int n, int mask) { emit playerLedsReceived(id, n, mask); });
+    QObject::connect(session, &MoonlightSession::hdrModeChanged, this,
+                     [this, id](bool enabled) { emit hdrModeChanged(id, enabled); });
+    QObject::connect(session, &MoonlightSession::serverInfoUpdated, this,
+                     [this, id](const models::MoonlightHost& updated) {
+                         if (auto remembered = repo_->host(id); remembered.has_value()) {
+                             models::MoonlightHost next = *remembered;
+                             if (!updated.macAddress.isEmpty()) {
+                                 next.macAddress = updated.macAddress;
+                             }
+                             if (!updated.vendorToken.isEmpty()) {
+                                 next.vendorToken = updated.vendorToken;
+                             }
+                             next.codecModeSupport = updated.codecModeSupport;
+                             next.maxControllers = updated.maxControllers;
+                             next.supportsOtpPairing = updated.supportsOtpPairing;
+                             next.supportsVirtualDisplay = updated.supportsVirtualDisplay;
+                             next.supportsDoubleRefresh = updated.supportsDoubleRefresh;
+                             next.supportsClipboard = updated.supportsClipboard;
+                             next.viewOnlyPermission = updated.viewOnlyPermission;
+                             repo_->saveHost(next);
+                         }
+                         emit hostsChanged();
+                     });
     QObject::connect(
         session, &MoonlightSession::appListReady, this,
         [this, id](const QStringList& ids, const QStringList& titles, bool ok, bool unauthorized) {
@@ -932,6 +983,29 @@ void MoonlightManager::pairHost(const QString& id, const QString& pin) {
         probe.pairingRefused = false;
     }
     session->pair(pin);
+    emit hostsChanged();
+}
+
+void MoonlightManager::pairHostWithOtp(const QString& id, const QString& otp,
+                                       const QString& passphrase) {
+    const auto host = hostById(id);
+    if (!host.has_value()) {
+        emit pairingFinished(id, false);
+        return;
+    }
+    auto* session = ensureSession(*host);
+    if (session == nullptr) {
+        emit pairingFinished(id, false);
+        return;
+    }
+    const bool identityMoved = clearForNewPairing(id, session);
+    {
+        auto& probe = probes_[id];
+        probe.uniqueIdChanged = probe.uniqueIdChanged && !identityMoved;
+        probe.pairingActive = true;
+        probe.pairingRefused = false;
+    }
+    session->pairWithOtp(otp, passphrase);
     emit hostsChanged();
 }
 

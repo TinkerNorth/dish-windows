@@ -24,10 +24,10 @@ using dish::reducer::settleRejected;
 
 namespace proto = dish::proto;
 
-TEST_CASE("the client offers 6 and still speaks 1", "[protocol][negotiation]") {
+TEST_CASE("the client offers 7 and still speaks 1", "[protocol][negotiation]") {
     // Guards the rest of this file: every expectation below is written against
     // this range, so a bump has to come here first.
-    CHECK(proto::kProtocolVersion == 6);
+    CHECK(proto::kProtocolVersion == 7);
     CHECK(proto::kProtocolVersionMin == 1);
     CHECK(proto::settledSpeaksV2(2));
     CHECK_FALSE(proto::settledSpeaksV2(1));
@@ -35,6 +35,8 @@ TEST_CASE("the client offers 6 and still speaks 1", "[protocol][negotiation]") {
     CHECK_FALSE(proto::settledCarriesExtendedButtons(3));
     CHECK(proto::settledSpeaksScreen(6));
     CHECK_FALSE(proto::settledSpeaksScreen(5));
+    CHECK(proto::settledSpeaksV7(7));
+    CHECK_FALSE(proto::settledSpeaksV7(6));
 }
 
 TEST_CASE("a protocol 3 satellite settles the session at 3, where INPUT carries no word",

@@ -64,6 +64,7 @@ enum class CodecKind : std::uint8_t {
     Unknown,
     H264,
     Hevc,
+    Av1,
 };
 
 #ifdef _WIN32
@@ -75,6 +76,7 @@ constexpr int kSwMaxHeight = 1080;
 constexpr int kSwMaxFps = 60;
 
 CodecKind codecKindFromName(const std::string& codec) noexcept {
+    if (codec == "av1") { return CodecKind::Av1; }
     if (codec == "hevc") { return CodecKind::Hevc; }
     if (codec == "h264") { return CodecKind::H264; }
     return CodecKind::Unknown;
@@ -105,6 +107,8 @@ constexpr GUID kMfVideoFormatH264 = {
     0x34363248UL, 0x0000U, 0x0010U, {0x80U, 0x00U, 0x00U, 0xaaU, 0x00U, 0x38U, 0x9bU, 0x71U}};
 constexpr GUID kMfVideoFormatHevc = {
     0x43564548UL, 0x0000U, 0x0010U, {0x80U, 0x00U, 0x00U, 0xaaU, 0x00U, 0x38U, 0x9bU, 0x71U}};
+constexpr GUID kMfVideoFormatAv1 = {
+    0x31305641UL, 0x0000U, 0x0010U, {0x80U, 0x00U, 0x00U, 0xaaU, 0x00U, 0x38U, 0x9bU, 0x71U}};
 constexpr GUID kMfVideoFormatNv12 = {
     0x3231564eUL, 0x0000U, 0x0010U, {0x80U, 0x00U, 0x00U, 0xaaU, 0x00U, 0x38U, 0x9bU, 0x71U}};
 constexpr GUID kMfVideoFormatP010 = {
@@ -157,6 +161,14 @@ constexpr GUID kProfileHevcVldMain = {
     0x5b11d51bUL, 0x2f4cU, 0x4452U, {0xbcU, 0xc3U, 0x09U, 0xf2U, 0xa1U, 0x16U, 0x0cU, 0xc0U}};
 constexpr GUID kProfileHevcVldMain10 = {
     0x107af0e0UL, 0xef1aU, 0x4d19U, {0xabU, 0xa8U, 0x67U, 0xa1U, 0x63U, 0x07U, 0x3dU, 0x13U}};
+constexpr GUID kProfileHevcVldMain444 = {
+    0x4008018fUL, 0xf537U, 0x4b36U, {0x98U, 0xcfU, 0x61U, 0xafU, 0x8aU, 0x2cU, 0x1aU, 0x33U}};
+constexpr GUID kProfileHevcVldMain444_10 = {
+    0x06742b72UL, 0x969eU, 0x4f78U, {0x83U, 0x0fU, 0x94U, 0x9bU, 0x9eU, 0x1cU, 0xeeU, 0x8eU}};
+constexpr GUID kProfileAv1VldProfile0 = {
+    0xb8be4ccbUL, 0xcf53U, 0x46baU, {0x8dU, 0x59U, 0xd6U, 0xb8U, 0xa6U, 0xdaU, 0x5dU, 0x2aU}};
+constexpr GUID kProfileAv1VldProfile1 = {
+    0x6936ff0fUL, 0x45b1U, 0x4163U, {0x9cU, 0xc1U, 0x64U, 0x6eU, 0xf6U, 0x94U, 0x61U, 0x08U}};
 
 using MfStartupFn = HRESULT(WINAPI*)(ULONG version, DWORD flags);
 using MfShutdownFn = HRESULT(WINAPI*)();
@@ -293,43 +305,8 @@ void unpackMfSize(UINT64 packed, std::uint32_t& highOut, std::uint32_t& lowOut) 
 }
 
 const GUID& subtypeForCodec(CodecKind codec) noexcept {
+    if (codec == CodecKind::Av1) { return kMfVideoFormatAv1; }
     return codec == CodecKind::Hevc ? kMfVideoFormatHevc : kMfVideoFormatH264;
-}
-
-// Fast Annex-B start-code scan to mark IDR / parameter-set access units as
-// Media Foundation clean points.
-bool isAnnexBKeyframe(const std::uint8_t* bytes, std::size_t len, CodecKind codec) noexcept {
-    if (bytes == nullptr || len < 5U) { return false; }
-    std::size_t i = 0U;
-    while (i + 3U < len) {
-        std::size_t scLen = 0U;
-        if (bytes[i] == 0U && bytes[i + 1U] == 0U) {
-            if (bytes[i + 2U] == 1U) {
-                scLen = 3U;
-            } else if (i + 4U < len && bytes[i + 2U] == 0U && bytes[i + 3U] == 1U) {
-                scLen = 4U;
-            }
-        }
-        if (scLen == 0U) {
-            ++i;
-            continue;
-        }
-        const std::size_t nalIdx = i + scLen;
-        if (nalIdx >= len) { break; }
-        const auto hdr = static_cast<unsigned int>(bytes[nalIdx]);
-        if (codec == CodecKind::H264) {
-            const auto nalType = static_cast<std::uint8_t>(hdr & 0x1FU);
-            if (nalType == 5U || nalType == 7U) { return true; }
-        } else if (codec == CodecKind::Hevc) {
-            const auto nalType = static_cast<std::uint8_t>((hdr >> 1U) & 0x3FU);
-            if (nalType == 19U || nalType == 20U || nalType == 21U || nalType == 32U ||
-                nalType == 33U) {
-                return true;
-            }
-        }
-        i = nalIdx + 1U;
-    }
-    return false;
 }
 
 bool d3d11DeviceSupportsCodec(ID3D11Device* device, CodecKind codec) noexcept {
@@ -348,6 +325,59 @@ bool d3d11DeviceSupportsCodec(ID3D11Device* device, CodecKind codec) noexcept {
         }
         if (codec == CodecKind::Hevc && (::IsEqualGUID(profile, kProfileHevcVldMain) != FALSE ||
                                          ::IsEqualGUID(profile, kProfileHevcVldMain10) != FALSE)) {
+            return true;
+        }
+        if (codec == CodecKind::Av1 && (::IsEqualGUID(profile, kProfileAv1VldProfile0) != FALSE ||
+                                        ::IsEqualGUID(profile, kProfileAv1VldProfile1) != FALSE)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool d3d11DeviceSupportsAv1Main10(ID3D11Device* device) noexcept {
+    if (device == nullptr) { return false; }
+    Microsoft::WRL::ComPtr<ID3D11VideoDevice> videoDevice;
+    if (FAILED(device->QueryInterface(IID_PPV_ARGS(&videoDevice))) || videoDevice == nullptr) {
+        return false;
+    }
+    bool hasProfile0 = false;
+    const UINT count = videoDevice->GetVideoDecoderProfileCount();
+    for (UINT i = 0U; i < count; ++i) {
+        GUID profile{};
+        if (FAILED(videoDevice->GetVideoDecoderProfile(i, &profile))) { continue; }
+        if (::IsEqualGUID(profile, kProfileAv1VldProfile0) != FALSE) {
+            hasProfile0 = true;
+            break;
+        }
+    }
+    if (!hasProfile0) { return false; }
+    BOOL decoderP010 = FALSE;
+    if (FAILED(videoDevice->CheckVideoDecoderFormat(&kProfileAv1VldProfile0, DXGI_FORMAT_P010,
+                                                    &decoderP010)) ||
+        decoderP010 == FALSE) {
+        return false;
+    }
+    UINT formatSupport = 0U;
+    constexpr UINT kRequiredSupport = static_cast<UINT>(D3D11_FORMAT_SUPPORT_TEXTURE2D) |
+                                      static_cast<UINT>(D3D11_FORMAT_SUPPORT_SHADER_SAMPLE);
+    return SUCCEEDED(device->CheckFormatSupport(DXGI_FORMAT_P010, &formatSupport)) &&
+           (formatSupport & kRequiredSupport) == kRequiredSupport;
+}
+
+bool d3d11DeviceSupportsYuv444(ID3D11Device* device) noexcept {
+    if (device == nullptr) { return false; }
+    Microsoft::WRL::ComPtr<ID3D11VideoDevice> videoDevice;
+    if (FAILED(device->QueryInterface(IID_PPV_ARGS(&videoDevice))) || videoDevice == nullptr) {
+        return false;
+    }
+    const UINT count = videoDevice->GetVideoDecoderProfileCount();
+    for (UINT i = 0U; i < count; ++i) {
+        GUID profile{};
+        if (FAILED(videoDevice->GetVideoDecoderProfile(i, &profile))) { continue; }
+        if (::IsEqualGUID(profile, kProfileHevcVldMain444) != FALSE ||
+            ::IsEqualGUID(profile, kProfileHevcVldMain444_10) != FALSE ||
+            ::IsEqualGUID(profile, kProfileAv1VldProfile1) != FALSE) {
             return true;
         }
     }
@@ -832,6 +862,56 @@ std::optional<VideoDecoderBackend> cachedHevcBackend() noexcept {
 bool cachedHevcMain10Supported() noexcept {
     static const bool kHevcMain10 = tryProbeHevcMain10();
     return kHevcMain10;
+}
+
+std::optional<VideoDecoderBackend> cachedAv1Backend() noexcept {
+    // Only advertise AV1 when D3D11 hardware AV1 decoding is available so
+    // software AV1 never stalls low-latency streaming.
+    static const std::optional<VideoDecoderBackend> kAv1Backend =
+        []() -> std::optional<VideoDecoderBackend> {
+        if (tryProbeCodecStep(CodecKind::Av1, VideoDecoderBackend::MediaFoundationD3D11)) {
+            return VideoDecoderBackend::MediaFoundationD3D11;
+        }
+        return std::nullopt;
+    }();
+    return kAv1Backend;
+}
+
+bool cachedAv1Main10Supported() noexcept {
+    static const bool kAv1Main10 = []() noexcept -> bool {
+        try {
+            const ScopedComMf comMf;
+            if (!comMf.ok()) { return false; }
+            Microsoft::WRL::ComPtr<ID3D11Device> device;
+            Microsoft::WRL::ComPtr<ID3D11DeviceContext> context;
+            Microsoft::WRL::ComPtr<IMFDXGIDeviceManager> dxgiManager;
+            if (!createVideoD3D11Device(device, context, dxgiManager)) { return false; }
+            if (!d3d11DeviceSupportsAv1Main10(device.Get())) { return false; }
+            OpenedMft opened{};
+            if (!openMediaFoundationMft(CodecKind::Av1, dxgiManager.Get(), /*preferP010=*/true,
+                                        opened)) {
+                return false;
+            }
+            shutdownMft(opened.mft, opened.activate);
+            return true;
+        } catch (...) { return false; }
+    }();
+    return kAv1Main10;
+}
+
+bool cachedYuv444Supported() noexcept {
+    static const bool kYuv444 = []() noexcept -> bool {
+        try {
+            const ScopedComMf comMf;
+            if (!comMf.ok()) { return false; }
+            Microsoft::WRL::ComPtr<ID3D11Device> device;
+            Microsoft::WRL::ComPtr<ID3D11DeviceContext> context;
+            Microsoft::WRL::ComPtr<IMFDXGIDeviceManager> dxgiManager;
+            if (!createVideoD3D11Device(device, context, dxgiManager)) { return false; }
+            return d3d11DeviceSupportsYuv444(device.Get());
+        } catch (...) { return false; }
+    }();
+    return kYuv444;
 }
 
 // Lock-free async event state shared between Media Foundation callback threads
@@ -1719,6 +1799,30 @@ bool ScreenVideoDecoder::supportsHevcMain10() noexcept {
 #endif
 }
 
+bool ScreenVideoDecoder::supportsAv1() noexcept {
+#ifdef _WIN32
+    return cachedAv1Backend().has_value();
+#else
+    return false;
+#endif
+}
+
+bool ScreenVideoDecoder::supportsAv1Main10() noexcept {
+#ifdef _WIN32
+    return cachedAv1Main10Supported();
+#else
+    return false;
+#endif
+}
+
+bool ScreenVideoDecoder::supportsYuv444() noexcept {
+#ifdef _WIN32
+    return cachedYuv444Supported();
+#else
+    return false;
+#endif
+}
+
 DisplayHdrCapabilities probeDisplayHdr10(void* hwnd) noexcept {
     DisplayHdrCapabilities caps{};
 #ifdef _WIN32
@@ -1786,8 +1890,8 @@ std::vector<models::ViewerVideoDto> probeViewerVideoCapabilities() {
         out.push_back(std::move(cap));
     };
 
-    // HEVC is advertised first ONLY when a usable HEVC decoder MFT is present;
-    // hdr10 is true strictly when D3D11/DXVA HEVC Main10 + P010 is supported.
+    // Advertise hardware AV1 first when supported, then HEVC, then H.264.
+    appendIfSupported("av1", cachedAv1Backend(), ScreenVideoDecoder::supportsAv1Main10());
     appendIfSupported("hevc", cachedHevcBackend(), ScreenVideoDecoder::supportsHevcMain10());
     appendIfSupported("h264", probeCodecBackend(CodecKind::H264), false);
 #endif
@@ -1993,10 +2097,9 @@ void ScreenVideoDecoder::feedReadyFrames() noexcept {
                         inSample->SetSampleTime(static_cast<LONGLONG>(ready.frame) *
                                                 kFrameTimeScale100ns);
                         inSample->SetSampleDuration(kFrameTimeScale100ns);
-                        inSample->SetUINT32(
-                            kMfSampleExtensionCleanPoint,
-                            isAnnexBKeyframe(ready.bytes, ready.len, session_->codecKind) ? 1U
-                                                                                          : 0U);
+                        // Use wire-flagged keyframe bit directly in O(1) instead of scanning
+                        // every P-frame Annex-B NAL unit on MediaDecode.
+                        inSample->SetUINT32(kMfSampleExtensionCleanPoint, ready.keyframe ? 1U : 0U);
                         builtOk = true;
                     }
                 }

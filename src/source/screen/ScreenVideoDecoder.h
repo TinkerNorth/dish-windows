@@ -87,9 +87,12 @@ class ScreenVideoDecoder {
     ScreenVideoDecoder& operator=(const ScreenVideoDecoder&) = delete;
 
     // Cached fast probes: true only when Windows Media Foundation can open and
-    // configure an HEVC decoder MFT (and D3D11 HEVC Main10 + P010) on this PC.
+    // configure the corresponding hardware/software decoder MFT on this PC.
     static bool supportsHevc() noexcept;
     static bool supportsHevcMain10() noexcept;
+    static bool supportsAv1() noexcept;
+    static bool supportsAv1Main10() noexcept;
+    static bool supportsYuv444() noexcept;
 
     void start(void* laneContext, void (*laneHasNews)(void* laneContext));
     void stop();

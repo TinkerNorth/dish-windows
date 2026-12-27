@@ -13,8 +13,10 @@
 #include "core/input/OutputMailbox.h"
 #include "core/input/UsbOutputReports.h"
 #include "core/input/PumpPacing.h"
+#include "core/thread/GraceEpoch.h"
 #include "core/thread/LatestValue.h"
 #include "core/thread/TrackedMutex.h"
+#include "core/thread/WorkerWake.h"
 
 #include <QList>
 #include <QObject>
@@ -206,6 +208,10 @@ class SDLGamepadBridge : public QObject {
     int nonSuppressedOpenPads() const;
     void wakeIfIdle() noexcept;
     void markMailboxWork() noexcept;
+    void feedbackLoop();
+    void drainFeedbackWorker();
+    void stopFeedbackWorker();
+    void refreshCachedHostBattery() noexcept;
 
     static constexpr int kPeepBatch = 32;
     static constexpr std::chrono::seconds kBatterySweepInterval{1};
@@ -283,16 +289,23 @@ class SDLGamepadBridge : public QObject {
     // Hands the GUI a fresh device list and tells it so.
     void publishDevices();
 
-    // Every open pad's mailbox, applied with SDL's calls (rumble, SetLED, SendEffect) on the SDL
-    // thread. Called once per pump cycle.
-    void drainMailboxes();
-    // Through the handle the pad's kind has: a raw joystick has no game-controller handle.
-    void applyOutput(Pad& pad, const OutputMailbox::Taken& taken);
-    void applyControllerOutput(Pad& pad, const OutputMailbox::Taken& taken);
-    static void applyJoystickOutput(Pad& pad, const OutputMailbox::Taken& taken);
-    // Build one effect kind's DualSense report and hand its body to SDL_GameControllerSendEffect.
-    static void sendEffect(Pad& pad, std::size_t reportBytes,
-                           const std::array<std::uint8_t, usbout::kMaxOutputReportBytes>& report);
+    // Every open pad's mailbox, applied off the 2 kHz SdlInput hot path on
+    // SdlFeedbackWorker under GraceEpoch protection.
+    struct FeedbackTarget {
+        std::atomic<bool> active{false};
+        PadKind kind = PadKind::Free;
+        SDL_GameController* gc = nullptr;
+        SDL_Joystick* js = nullptr;
+        usbparse::HidParser parser = usbparse::HidParser::None;
+        usbout::FeedbackState effectState{};
+    };
+    static void applyFeedbackTarget(FeedbackTarget& target, const OutputMailbox::Taken& taken);
+    static void applyControllerTarget(FeedbackTarget& target, const OutputMailbox::Taken& taken);
+    static void applyJoystickTarget(FeedbackTarget& target, const OutputMailbox::Taken& taken);
+    static void
+    sendEffectTarget(FeedbackTarget& target, std::size_t reportBytes,
+                     const std::array<std::uint8_t, usbout::kMaxOutputReportBytes>& report);
+    void detachFeedbackTarget(const Pad& pad) noexcept;
     void rebuildState(Pad& pad);
     // RAW-joystick twin of rebuildState: reads an open SDL_Joystick's current
     // raw axis/button/hat state, runs the SDL-free JoystickMapping default
@@ -345,6 +358,9 @@ class SDLGamepadBridge : public QObject {
     std::array<BatterySlot, kMaxPads> batterySlots_{};
     std::atomic<std::uint64_t> batteryGeneration_{0ULL};
     std::uint64_t seenBatteryGeneration_{0ULL};
+    // Cached host battery updated on the GUI 1 Hz timer so SdlInput never
+    // invokes blocking ACPI GetSystemPowerStatus IOCTLs.
+    std::atomic<std::uint16_t> cachedHostBattery_{0x00FFU};
     QTimer batteryPollTimer_;
 
     // The GUI's inputs to the SDL thread: the setters edit their copy under inputsMtx_ and hand
@@ -366,9 +382,16 @@ class SDLGamepadBridge : public QObject {
     std::atomic<std::uint64_t> pumpCycles_{0};
     PumpWake idleWake_;
 
-    // One mailbox per processor device index: written by whoever routes feedback to the device,
-    // taken by the SDL thread, which alone may call SDL on a pad it might also close.
+    // One mailbox and feedback target per processor device index: producers
+    // post lock-free and wake feedbackThread_, which applies blocking SDL HID
+    // writes under feedbackEpoch_ so 2 kHz SdlInput never blocks on rumble/LED.
     std::array<OutputMailbox, GamepadInputProcessor::kMaxDevices> mailboxes_;
+    std::array<FeedbackTarget, GamepadInputProcessor::kMaxDevices> feedbackTargets_{};
+    thread::GraceEpoch<1> feedbackEpoch_;
+    thread::WorkerWake feedbackWake_;
+    std::atomic<bool> feedbackRunning_{false};
+    std::atomic<bool> feedbackPending_{false};
+    std::thread feedbackThread_;
 };
 
 } // namespace dish::input

@@ -162,6 +162,7 @@ void ScreenMediaSocket::close() noexcept {
 #endif
     localPort_ = 0U;
     wakePending_.store(false, std::memory_order_release);
+    wakeGen_.store(0ULL, std::memory_order_release);
 }
 
 bool ScreenMediaSocket::isOpen() const noexcept {
@@ -330,7 +331,8 @@ bool ScreenMediaSocket::wait(std::uint64_t waitUs) noexcept {
 void ScreenMediaSocket::wake() noexcept {
 #ifdef _WIN32
     if (wakeSock_ == INVALID_SOCKET) { return; }
-    if (wakePending_.exchange(true, std::memory_order_acq_rel)) { return; }
+    wakeGen_.fetch_add(1ULL, std::memory_order_seq_cst);
+    if (wakePending_.exchange(true, std::memory_order_seq_cst)) { return; }
     const char byte = 1;
     if (::send(wakeSock_, &byte, 1, 0) == SOCKET_ERROR) {
         wakePending_.store(false, std::memory_order_release);
@@ -387,9 +389,18 @@ void ScreenMediaSocket::closeWakeSocket() noexcept {
 void ScreenMediaSocket::drainWakeSocket() noexcept {
 #ifdef _WIN32
     if (wakeSock_ == INVALID_SOCKET) { return; }
+    const std::uint64_t genBefore = wakeGen_.load(std::memory_order_seq_cst);
     std::array<char, 64> drain{};
     while (::recv(wakeSock_, drain.data(), static_cast<int>(drain.size()), 0) > 0) {}
     wakePending_.store(false, std::memory_order_seq_cst);
+    if (wakeGen_.load(std::memory_order_seq_cst) != genBefore) {
+        if (!wakePending_.exchange(true, std::memory_order_seq_cst)) {
+            const char byte = 1;
+            if (::send(wakeSock_, &byte, 1, 0) == SOCKET_ERROR) {
+                wakePending_.store(false, std::memory_order_release);
+            }
+        }
+    }
 #endif
 }
 

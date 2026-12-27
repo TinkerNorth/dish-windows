@@ -158,11 +158,10 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
                      &AppModel::onWifiEvent);
     // ConnectionHub rolls the binding back on a rejected descriptor, so without
     // this the user watches their bind undo itself with no reason given.
-    QObject::connect(wifi_, &net::WifiConnectionManager::slotRegistrationFailed, this,
-                     [this](const QString&) {
-                         emit errorMessage(
-                             tr("The satellite wouldn’t accept that controller — binding undone."));
-                     });
+    QObject::connect(
+        wifi_, &net::WifiConnectionManager::slotRegistrationFailed, this, [this](const QString&) {
+            emit errorMessage(tr("The satellite wouldn’t accept that controller. Binding undone."));
+        });
     // The toast for this already fires from onWifiEvent; this is the typed edge
     // the pairing sheet needs to stay open and mark the field inline.
     QObject::connect(wifi_, &net::WifiConnectionManager::pairingFailed, this,
@@ -203,6 +202,29 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
             actuateLightbar(slotId, static_cast<std::uint8_t>(r), static_cast<std::uint8_t>(g),
                             static_cast<std::uint8_t>(b));
         });
+    QObject::connect(&moonlight_, &net::MoonlightManager::adaptiveTriggersReceived, this,
+                     [this](const QString& hostId, int controllerNumber,
+                            const QByteArray& leftBlock, const QByteArray& rightBlock) {
+                         const QString slotId =
+                             moonlight_.slotForController(hostId, controllerNumber);
+                         if (slotId.isEmpty()) { return; }
+                         std::array<std::uint8_t, proto::kTriggerEffectBlockBytes> left{};
+                         std::array<std::uint8_t, proto::kTriggerEffectBlockBytes> right{};
+                         if (leftBlock.size() >= static_cast<qsizetype>(left.size())) {
+                             std::memcpy(left.data(), leftBlock.constData(), left.size());
+                         }
+                         if (rightBlock.size() >= static_cast<qsizetype>(right.size())) {
+                             std::memcpy(right.data(), rightBlock.constData(), right.size());
+                         }
+                         actuateTriggerEffects(slotId, left, right);
+                     });
+    QObject::connect(&moonlight_, &net::MoonlightManager::playerLedsReceived, this,
+                     [this](const QString& hostId, int controllerNumber, int ledMask) {
+                         const QString slotId =
+                             moonlight_.slotForController(hostId, controllerNumber);
+                         if (slotId.isEmpty()) { return; }
+                         actuatePlayerLeds(slotId, static_cast<std::uint8_t>(ledMask & 0xFF));
+                     });
 
     // A pad's Motion switch, for the slots bound to a Moonlight host: read when a slot binds and
     // again whenever the store moves, whoever moved it.
@@ -279,6 +301,8 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
         QObject::connect(screenCoordinator_,
                          &source::screen::ScreenSessionCoordinator::soundAloneChanged, this,
                          &AppModel::republishTrayContext);
+        QObject::connect(screenCoordinator_, &source::screen::ScreenSessionCoordinator::changed,
+                         this, &AppModel::reconcileHighRateSession);
     }
     QObject::connect(backgroundCoordinator_,
                      &composer::BackgroundCoordinator::toggleMicMuteRequested, this,
@@ -847,6 +871,8 @@ void AppModel::onSleepEffect(reducer::SleepEffect effect) {
         break;
     case reducer::SleepEffect::Reconnect:
         sleeping_ = false;
+        // D-100: fast < 1.5 s reconnect after Windows Modern Standby / handheld resume.
+        wifi_->autoReconnectAll();
         reconcileForegroundDiscovery(/*forceRescan=*/true);
         reconcileInputRateTimer();
         reconcileHighRateSession();
@@ -873,7 +899,7 @@ void AppModel::onUsbNotice(const reducer::UsbController& c, reducer::UsbNotice n
     QString msg;
     switch (notice) {
     case reducer::UsbNotice::SwitchToDirectFailed:
-        msg = tr("Couldn’t switch %1 to Direct mode — keeping it on Standard.").arg(name);
+        msg = tr("Couldn’t switch %1 to Direct mode. Keeping it on Standard.").arg(name);
         break;
     case reducer::UsbNotice::NeedsReplug:
         msg = tr("%1 needs to be unplugged and reconnected.").arg(name);
@@ -1021,7 +1047,10 @@ void AppModel::reconcileInputRateTimer() {
 
 void AppModel::reconcileHighRateSession() {
     const bool awake = started_ && !sleeping_;
-    const bool streaming = streamingSlotCount_.value() > 0 || moonlight_.hasActiveSession();
+    const bool screenOrSound =
+        screenCoordinator_ != nullptr && screenCoordinator_->hasActiveScreenOrSound();
+    const bool streaming =
+        streamingSlotCount_.value() > 0 || moonlight_.hasActiveSession() || screenOrSound;
     const bool benchActive = bench_ != nullptr && bench_->anyRunning();
     const bool wantHighResTimer =
         awake && (streaming || inputInspectionActive_ || inputCaptureActive_ || benchActive);
@@ -1901,8 +1930,8 @@ void AppModel::applyBindingPresence() {
     // whatever it reaches must be free to call back into this model.
     for (const auto& label : notices) {
         emit errorMessage(label.isEmpty()
-                              ? tr("Controller disconnected — its binding was removed.")
-                              : tr("Controller disconnected — unbound from %1.").arg(label));
+                              ? tr("Controller disconnected. Binding removed.")
+                              : tr("Controller disconnected. Unbound from %1.").arg(label));
     }
 }
 

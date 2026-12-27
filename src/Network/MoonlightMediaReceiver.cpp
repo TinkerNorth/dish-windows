@@ -1,0 +1,221 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+#include "Network/MoonlightMediaReceiver.h"
+
+#include "core/moonlight/MoonlightControl.h"
+#include "source/system/ThreadPriority.h"
+
+#include <algorithm>
+#include <cstring>
+
+namespace dish::net {
+
+namespace {
+
+constexpr std::uint64_t kPingIntervalUs = 500'000ULL;
+constexpr std::uint32_t kSoundIdleSleepMs = 50U;
+
+} // namespace
+
+MoonlightMediaReceiver::MoonlightMediaReceiver() = default;
+
+MoonlightMediaReceiver::~MoonlightMediaReceiver() { stop(); }
+
+bool MoonlightMediaReceiver::start(const MoonlightMediaConfig& config,
+                                   std::shared_ptr<MoonlightControlChannel> control,
+                                   source::screen::ScreenVideoSink* externalVideoSink) {
+    stop();
+    config_ = config;
+    control_ = std::move(control);
+    activeVideoSink_ = externalVideoSink != nullptr ? externalVideoSink : &ownedVideoSink_;
+    counters_.reset();
+
+    videoHost_ =
+        source::screen::ScreenMediaSocket::parseIpv4(config_.hostIp.c_str(), config_.videoPort);
+    audioHost_ =
+        source::screen::ScreenMediaSocket::parseIpv4(config_.hostIp.c_str(), config_.audioPort);
+
+    if (videoHost_.valid() && !videoSock_.open()) { return false; }
+    if (audioHost_.valid() && !audioSock_.open()) {
+        videoSock_.close();
+        return false;
+    }
+
+    if (config_.decodeMedia && videoHost_.valid()) {
+        videoStream_ = std::make_unique<moonlight::MoonlightVideoStream>(decoderLink_, counters_);
+        videoStream_->setHdr10Active(config_.hdr10);
+        if (config_.encryptVideo) {
+            static_cast<void>(videoStream_->armEncryption(config_.rikey, config_.rikeyId));
+        }
+        videoDecoder_ = std::make_unique<source::screen::ScreenVideoDecoder>(
+            config_.videoCodec, decoderLink_, counters_, clock_, *activeVideoSink_, decoderLadder_,
+            config_.hdr10);
+        videoStream_->setFrameReadyCallback(videoDecoder_.get(), [](void* ctx) noexcept {
+            static_cast<source::screen::ScreenVideoDecoder*>(ctx)->wake();
+        });
+        videoDecoder_->start(
+            this, [](void* ctx) { static_cast<MoonlightMediaReceiver*>(ctx)->videoSock_.wake(); });
+    }
+
+    if (config_.decodeMedia && audioHost_.valid()) {
+        audioStream_ =
+            std::make_unique<moonlight::MoonlightAudioStream>(soundLink_, config_.audioChannels);
+        if (config_.encryptAudio) {
+            static_cast<void>(audioStream_->armEncryption(config_.rikey, config_.rikeyId));
+        }
+        audioStream_->setSoundReadyCallback(this, [](void* ctx) noexcept {
+            static_cast<MoonlightMediaReceiver*>(ctx)->soundWake_.notify();
+        });
+        playbackBuffer_.setChannels(config_.audioChannels);
+        soundDecoder_ = std::make_unique<screen::SoundDecoder>(playbackBuffer_);
+        soundDecoder_->setChannels(config_.audioChannels);
+        audioOutput_ = std::make_unique<source::screen::ScreenAudioOutput>(playbackBuffer_);
+        if (audioOutput_->start()) { audioOutput_->setPlaying(soundOn_.load()); }
+    }
+
+    stopping_.store(false, std::memory_order_release);
+    running_.store(true, std::memory_order_release);
+
+    if (videoHost_.valid()) {
+        videoSock_.attachHostQos(videoHost_);
+        videoThread_ = std::thread([this] { videoRxLoop(); });
+    }
+    if (audioHost_.valid()) {
+        audioSock_.attachHostQos(audioHost_);
+        audioThread_ = std::thread([this] { audioRxLoop(); });
+    }
+    if (soundDecoder_ != nullptr) {
+        soundThread_ = std::thread([this] { soundDecodeLoop(); });
+    }
+    return true;
+}
+
+void MoonlightMediaReceiver::stop() noexcept {
+    stopping_.store(true, std::memory_order_seq_cst);
+    running_.store(false, std::memory_order_release);
+    videoSock_.wake();
+    audioSock_.wake();
+    soundWake_.notify();
+
+    if (videoThread_.joinable()) { videoThread_.join(); }
+    if (audioThread_.joinable()) { audioThread_.join(); }
+    if (soundThread_.joinable()) { soundThread_.join(); }
+
+    if (videoDecoder_ != nullptr) {
+        videoDecoder_->stop();
+        videoDecoder_.reset();
+    }
+    if (audioOutput_ != nullptr) {
+        audioOutput_->stop();
+        audioOutput_.reset();
+    }
+    soundDecoder_.reset();
+    videoStream_.reset();
+    audioStream_.reset();
+
+    videoSock_.detachHostQos();
+    audioSock_.detachHostQos();
+    videoSock_.close();
+    audioSock_.close();
+    if (activeVideoSink_ != nullptr) { activeVideoSink_->clear(); }
+    control_.reset();
+}
+
+void MoonlightMediaReceiver::setSoundEnabled(bool on) noexcept {
+    soundOn_.store(on, std::memory_order_release);
+    if (audioOutput_ != nullptr) { audioOutput_->setPlaying(on); }
+    soundWake_.notify();
+}
+
+void MoonlightMediaReceiver::setHdr10Active(bool hdr10) noexcept {
+    counters_.hdr10Active.store(hdr10, std::memory_order_relaxed);
+    if (videoStream_ != nullptr) { videoStream_->setHdr10Active(hdr10); }
+}
+
+void MoonlightMediaReceiver::videoRxLoop() {
+    const thread::ScopedThreadRole role(thread::ThreadRole::MediaReceive);
+    const source::ScopedThreadPriority priority(thread::ThreadRole::MediaReceive);
+
+    source::screen::DatagramBatch batch;
+    std::uint64_t nextPingUs = 0ULL;
+    std::uint32_t pingSeq = 0U;
+
+    while (!stopping_.load(std::memory_order_seq_cst)) {
+        const std::uint64_t nowUs = clock_.nowUs();
+        if (nowUs >= nextPingUs) {
+            const auto ping = moonlight::encodeRtpPing(config_.videoPingPayload, ++pingSeq);
+            videoSock_.sendTo(videoHost_, ping.data(), ping.size());
+            nextPingUs = nowUs + kPingIntervalUs;
+        }
+
+        const std::size_t count = videoSock_.receiveBatch(batch);
+        for (std::size_t i = 0U; i < count; ++i) {
+            if (videoStream_ == nullptr) { continue; }
+            moonlight::VideoFeedbackAction fb{};
+            videoStream_->onDatagram(batch.bytes(i), batch.length(i), clock_.nowUs(), fb);
+            if (control_ != nullptr && control_->isConnected()) {
+                if (fb.sendFecStatus) { control_->sendFrameFecStatus(fb.fecStatus); }
+                if (fb.invalidateRefFrames) {
+                    control_->sendInvalidateRefFrames(fb.rfiFirstFrame, fb.rfiLastFrame);
+                } else if (fb.requestIdr) {
+                    control_->sendRequestIdrFrame();
+                }
+            }
+        }
+        if (videoStream_ != nullptr) { videoStream_->reclaimDecoderSlots(); }
+        if (stopping_.load(std::memory_order_seq_cst)) { break; }
+        const std::uint64_t afterUs = clock_.nowUs();
+        const std::uint64_t waitUs = nextPingUs > afterUs ? (nextPingUs - afterUs) : 0ULL;
+        videoSock_.wait(std::min<std::uint64_t>(waitUs, 10'000ULL));
+    }
+}
+
+void MoonlightMediaReceiver::audioRxLoop() {
+    const thread::ScopedThreadRole role(thread::ThreadRole::MediaReceive);
+    const source::ScopedThreadPriority priority(thread::ThreadRole::MediaReceive);
+
+    source::screen::DatagramBatch batch;
+    std::uint64_t nextPingUs = 0ULL;
+    std::uint32_t pingSeq = 0U;
+
+    while (!stopping_.load(std::memory_order_seq_cst)) {
+        const std::uint64_t nowUs = clock_.nowUs();
+        if (nowUs >= nextPingUs) {
+            const auto ping = moonlight::encodeRtpPing(config_.audioPingPayload, ++pingSeq);
+            audioSock_.sendTo(audioHost_, ping.data(), ping.size());
+            nextPingUs = nowUs + kPingIntervalUs;
+        }
+
+        const std::size_t count = audioSock_.receiveBatch(batch);
+        for (std::size_t i = 0U; i < count; ++i) {
+            if (audioStream_ != nullptr) {
+                audioStream_->onDatagram(batch.bytes(i), batch.length(i), clock_.nowUs());
+            }
+        }
+        if (stopping_.load(std::memory_order_seq_cst)) { break; }
+        const std::uint64_t afterUs = clock_.nowUs();
+        const std::uint64_t waitUs = nextPingUs > afterUs ? (nextPingUs - afterUs) : 0ULL;
+        audioSock_.wait(std::min<std::uint64_t>(waitUs, 10'000ULL));
+    }
+}
+
+void MoonlightMediaReceiver::soundDecodeLoop() {
+    const thread::ScopedThreadRole role(thread::ThreadRole::MediaAudio);
+    const source::ScopedThreadPriority priority(thread::ThreadRole::MediaAudio);
+
+    while (!stopping_.load(std::memory_order_seq_cst)) {
+        const bool isOn = soundOn_.load(std::memory_order_acquire);
+        screen::SoundPacket pkt{};
+        while (soundLink_.packets.tryPop(pkt)) {
+            if (isOn && soundDecoder_ != nullptr) { soundDecoder_->take(pkt); }
+        }
+        soundWake_.sleepUnlessFor(
+            [this] {
+                return stopping_.load(std::memory_order_seq_cst) || !soundLink_.packets.empty();
+            },
+            kSoundIdleSleepMs);
+    }
+}
+
+} // namespace dish::net

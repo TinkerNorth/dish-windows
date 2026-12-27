@@ -91,7 +91,7 @@ Kit.Page {
     readonly property string headerTitle: page.pcLabel
     readonly property string headerSub: {
         const ip = String(page.detail.ip || "");
-        const kindWord = page.isMoonlight ? qsTr("Moonlight") : qsTr("Satellite");
+        const kindWord = String(page.detail.vendorDisplayName || (page.isMoonlight ? qsTr("Sunshine") : qsTr("Satellite")));
         const lat = page.liveLatencyText.length > 0
             ? page.liveLatencyText
             : String(page.detail.latencyText || "");
@@ -209,9 +209,9 @@ Kit.Page {
     function mouseControlLabel() {
         const status = String(page.detail.mouseControlStatus || "unknown");
         if (status === "granted")
-            return qsTr("On — allowed by this PC");
+            return qsTr("On · allowed by this PC");
         if (status === "disabledByHost")
-            return qsTr("Off on this PC — enable “Allow mouse control” in Satellite.");
+            return qsTr("Off on this PC. Enable “Allow mouse control” in Satellite.");
         if (status === "notSupported")
             return qsTr("Mouse control is not supported on this PC.");
         if (status === "backendUnavailable")
@@ -485,7 +485,9 @@ Kit.Page {
                             }
                             Label {
                                 text: page.isMoonlight
-                                      ? qsTr("Moonlight host · %1").arg(String(page.detail.ip || ""))
+                                      ? qsTr("%1 · %2")
+                                          .arg(String(page.detail.vendorDisplayName || qsTr("Sunshine")))
+                                          .arg(String(page.detail.ip || ""))
                                       : (Number(page.detail.settledProtocol || 0) > 0
                                          ? qsTr("Protocol v%1 · %2")
                                              .arg(Number(page.detail.settledProtocol))
@@ -506,6 +508,27 @@ Kit.Page {
                         Layout.fillWidth: bodyColumn.width < Math.round(560 * Tokens.textScale)
                         Layout.alignment: Qt.AlignVCenter
                         spacing: Tokens.s3
+
+                        Kit.DishButton {
+                            visible: !page.isLive && Boolean(page.detail.canWake)
+                            text: qsTr("Wake PC")
+                            variant: Kit.DishButton.Outline
+                            onClicked: App.wakePc(page.pcId)
+                        }
+
+                        Kit.DishButton {
+                            visible: page.isLive && Boolean(page.detail.hostSleepAllowed)
+                            text: qsTr("Put PC to sleep")
+                            variant: Kit.DishButton.Outline
+                            onClicked: App.putPcToSleep(page.pcId)
+                        }
+
+                        Kit.DishButton {
+                            visible: String(page.detail.webUiUrl || "").length > 0
+                            text: qsTr("Open web UI")
+                            variant: Kit.DishButton.Outline
+                            onClicked: App.openPcWebUi(page.pcId)
+                        }
 
                         Kit.DishButton {
                             visible: page.moonlightNeedsPairing || page.isUnpairedSatellite

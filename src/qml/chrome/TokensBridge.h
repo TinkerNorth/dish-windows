@@ -152,6 +152,16 @@ class TokensBridge : public QObject {
     Q_PROPERTY(int stackBreakpoint READ stackBreakpoint CONSTANT)
     Q_PROPERTY(int wideBreakpoint READ wideBreakpoint CONSTANT)
 
+    // ── Handheld & TV tokens (D-100, backed by DishTokens::Size/Layout/Motion) ─
+    Q_PROPERTY(int handheldNavBar READ handheldNavBar CONSTANT)
+    Q_PROPERTY(int handheldPromptBar READ handheldPromptBar CONSTANT)
+    Q_PROPERTY(int handheldDrawerWidth READ handheldDrawerWidth CONSTANT)
+    Q_PROPERTY(qreal handheldFocusScale READ handheldFocusScale CONSTANT)
+    Q_PROPERTY(int tvFocusRing READ tvFocusRing CONSTANT)
+    Q_PROPERTY(qreal tvFocusScale READ tvFocusScale CONSTANT)
+    Q_PROPERTY(int tvFocusDuration READ tvFocusDuration CONSTANT)
+    Q_PROPERTY(int tvSafeMargin READ tvSafeMargin CONSTANT)
+
     // The OS "animate controls inside windows" preference, inverted.
     Q_PROPERTY(bool reducedMotion READ reducedMotion NOTIFY reducedMotionChanged)
     // True while the main window is shown on screen (neither minimized nor hidden in tray);
@@ -323,6 +333,15 @@ class TokensBridge : public QObject {
     int narrowBreakpoint() const { return 860; }
     int stackBreakpoint() const { return 760; }
     int wideBreakpoint() const { return DishTokens::Layout::windowDefaultWidth; }
+
+    int handheldNavBar() const { return DishTokens::Size::handheldNavBar; }
+    int handheldPromptBar() const { return DishTokens::Size::handheldPromptBar; }
+    int handheldDrawerWidth() const { return DishTokens::Layout::handheldDrawerWidth; }
+    qreal handheldFocusScale() const { return DishTokens::Motion::handheldFocusScale; }
+    int tvFocusRing() const { return DishTokens::Size::tvFocusRing; }
+    qreal tvFocusScale() const { return DishTokens::Motion::tvFocusScale; }
+    int tvFocusDuration() const { return DishTokens::Motion::tvFocus; }
+    int tvSafeMargin() const { return DishTokens::Space::tvSafeMargin; }
 
     bool reducedMotion() const { return reducedMotion_; }
     bool windowVisible() const { return windowVisible_; }

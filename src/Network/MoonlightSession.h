@@ -21,10 +21,13 @@
 #include "Network/MoonlightControlChannel.h"
 #include "Network/MoonlightHost.h"
 #include "Network/MoonlightHttpClient.h"
+#include "Network/MoonlightMediaReceiver.h"
 #include "Network/MoonlightRtspClient.h"
+#include "core/moonlight/HostVendor.h"
 #include "core/moonlight/MoonlightControl.h"
 #include "core/moonlight/MoonlightIdentity.h"
 #include "core/moonlight/MoonlightPadSlots.h"
+#include "core/moonlight/MoonlightRtsp.h"
 #include "core/moonlight/MoonlightSessionMachine.h"
 #include "core/moonlight/MoonlightTelemetry.h"
 #include "core/moonlight/MoonlightTouchDiffer.h"
@@ -63,6 +66,22 @@ constexpr int kDefaultRtspPort = 48010;
 // back to kDefaultRtspPort rather than failing.
 int rtspPortFromSessionUrl(const QString& sessionUrl);
 QString rtspTargetFor(const QString& hostIp, const QString& sessionUrl);
+
+struct MoonlightStreamOptions {
+    bool decodeMedia = false; // true for first-class Play Window streaming; false for pad-only
+    int width = 1920;
+    int height = 1080;
+    int fps = 60;
+    int bitrateKbps = 20000;
+    int audioChannels = 2; // 2, 6, or 8
+    bool hdr10 = false;
+    bool chroma444 = false;
+    bool virtualDisplay = true;
+    bool doubleRefresh = false;
+    int scaleFactor = 100;
+    std::string preferredCodec = "auto";
+    source::screen::ScreenVideoSink* externalVideoSink = nullptr;
+};
 
 class MoonlightSession : public QObject {
     Q_OBJECT
@@ -130,9 +149,20 @@ class MoonlightSession : public QObject {
     // what the host presents next, which is what pairing again means.
     void clearServerCertMismatch() { serverCertMismatch_ = false; }
 
-    // Launch (or resume) an app and bring the control stream up. `appId` comes
-    // from /applist; empty launches the default "Desktop".
+    // Launch (or resume) an app and bring the control + media streams up.
     void launch(const QString& appId);
+    void launchWithOptions(const QString& appId, const MoonlightStreamOptions& options);
+
+    // Apollo OTP pairing (/pair?phrase=otppair&otp=<otp>&passphrase=<hash>).
+    void pairWithOtp(const QString& otp, const QString& passphrase);
+
+    // Fetches box-art image bytes for `appId` from /appasset.
+    using ArtworkCallback = std::function<void(const QByteArray& imageBytes, bool ok)>;
+    void fetchAppArtwork(const QString& appId, ArtworkCallback cb);
+
+    // Returns the active media receiver's video sink when streaming media.
+    source::screen::ScreenVideoSink* mediaVideoSink() noexcept;
+    void setMediaSoundEnabled(bool on) noexcept;
 
     // Graceful teardown: TERMINATION + ENet disconnect + /cancel.
     void quit();
@@ -255,7 +285,12 @@ class MoonlightSession : public QObject {
     // given and does no folding of its own.
     void rumbleReceived(int controllerNumber, int lowFreq, int highFreq);
     void rgbLedReceived(int controllerNumber, int r, int g, int b);
+    void adaptiveTriggersReceived(int controllerNumber, const QByteArray& leftBlock,
+                                  const QByteArray& rightBlock);
+    void playerLedsReceived(int controllerNumber, int ledMask);
+    void hdrModeChanged(bool enabled);
     void motionRequested(int controllerNumber, int rateHz, int motionType);
+    void serverInfoUpdated(const dish::models::MoonlightHost& updatedHost);
 
   private:
     // Test-only seam. It feeds the reducer the world signals a live host would
@@ -282,6 +317,9 @@ class MoonlightSession : public QObject {
     void onRumbleEvent(const moonlight::RumbleEvent& e);
     void onRumbleTriggerEvent(const moonlight::RumbleTriggerEvent& e);
     void onRgbLedEvent(const moonlight::RgbLedEvent& e);
+    void onAdaptiveTriggersEvent(const moonlight::AdaptiveTriggersEvent& e);
+    void onPlayerLedsEvent(const moonlight::PlayerLedsEvent& e);
+    void onHdrModeEvent(const moonlight::HdrModeEvent& e);
     void onMotionRequestEvent(const moonlight::MotionRequestEvent& e);
     void onControlDisconnect(bool terminated);
     void sendPendingArrivals();
@@ -367,11 +405,12 @@ class MoonlightSession : public QObject {
     };
     std::map<std::uint8_t, PadArrival> arrivals_;
 
-    // The negotiated media ports + the SETUP ping payloads, for onPingTick.
+    // The negotiated media ports + the SETUP ping payloads, for native receiver.
     RtspHandshakeResult rtsp_;
-    // ONE LONG-LIVED SOCKET PER STREAM. The host learns where to send RTP from
-    // the source address of these datagrams, so a throwaway socket per ping
-    // names a new port every time and closes the one it just learned.
+    MoonlightStreamOptions streamOptions_{};
+    moonlight::AnnounceConfig activeAnnounce_{};
+    std::string activeVideoCodec_ = "h264";
+    std::unique_ptr<MoonlightMediaReceiver> mediaReceiver_;
     QUdpSocket* videoPingSocket_ = nullptr;
     QUdpSocket* audioPingSocket_ = nullptr;
     std::uint32_t rtpPingSeq_ = 0;

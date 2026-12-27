@@ -11,7 +11,17 @@
 #include "Input/JoystickMapping.h"
 #include "Input/SDLGamepadBridge.h"
 #include "Network/MoonlightManager.h"
+#include "Network/SatelliteClient.h"
+#include "Network/WifiConnection.h"
+#include "core/model/Protocol7Wire.h"
+#include "core/moonlight/HostVendor.h"
 #include "core/moonlight/MoonlightBindingReattach.h"
+#include "core/net/AutoProbe.h"
+#include "core/reducer/HandheldMode.h"
+#include "core/reducer/HostDeduplication.h"
+#include "core/screen/StreamDiagnostics.h"
+#include "core/screen/StreamQuickSettings.h"
+#include "source/net/WakeOnLanSender.h"
 #include "Network/WifiConnectionManager.h"
 #include "composer/CatalogComposer.h"
 #include "composer/ConnectionCoordinator.h"
@@ -631,6 +641,15 @@ AppViewModel::AppViewModel(dish::AppModel* model, QObject* parent)
         false);
     if (!uiPrefs_.deviceName().isEmpty()) { model_->wifi()->setDeviceName(uiPrefs_.deviceName()); }
 
+    gamepadNav_.setLayoutPreference(uiPrefs_.layoutPreference());
+    QObject::connect(&gamepadNav_, &dish::input::GamepadNavBridge::handheldModeChanged, this,
+                     &AppViewModel::handheldModeChanged);
+    QObject::connect(&gamepadNav_, &dish::input::GamepadNavBridge::layoutPreferenceChanged, this,
+                     &AppViewModel::layoutPreferenceChanged);
+    QObject::connect(&gamepadNav_, &dish::input::GamepadNavBridge::modeToggleChordPressed, this,
+                     &AppViewModel::toggleSessionInputMode);
+    refreshHandheldDetection();
+
     // WifiConnection::idFor(server) is already the stable id the sheet knows, so
     // the rejected-PIN forward is verbatim.
     QObject::connect(model_, &dish::AppModel::pairingFailed, this,
@@ -819,6 +838,7 @@ void AppViewModel::onStateChanged() {
     // And a pad that has just appeared may already carry a standing Moonlight binding, which is
     // what starts its session.
     reattachMoonlightBindings();
+    refreshHandheldDetection();
 
     emit stateChanged();
 }
@@ -2314,9 +2334,456 @@ bool AppViewModel::hasActiveScreenOrSound() const { return model_->hasActiveScre
 bool AppViewModel::playTelemetryHudEnabled() const { return uiPrefs_.playTelemetryHudEnabled(); }
 
 void AppViewModel::setPlayTelemetryHudEnabled(bool enabled) {
-    if (uiPrefs_.playTelemetryHudEnabled() == enabled) { return; }
-    uiPrefs_.setPlayTelemetryHudEnabled(enabled);
-    emit playTelemetryHudEnabledChanged();
+    setTelemetryHudMode(enabled ? QStringLiteral("full") : QStringLiteral("off"));
+}
+
+QString AppViewModel::telemetryHudMode() const { return uiPrefs_.telemetryHudMode(); }
+
+void AppViewModel::setTelemetryHudMode(const QString& mode) {
+    const QString prev = uiPrefs_.telemetryHudMode();
+    const bool prevEnabled = uiPrefs_.playTelemetryHudEnabled();
+    uiPrefs_.setTelemetryHudMode(mode);
+    if (uiPrefs_.telemetryHudMode() != prev) { emit telemetryHudModeChanged(); }
+    if (uiPrefs_.playTelemetryHudEnabled() != prevEnabled) {
+        emit playTelemetryHudEnabledChanged();
+    }
+    emit screenStateChanged();
+}
+
+QString AppViewModel::layoutPreference() const { return uiPrefs_.layoutPreference(); }
+
+void AppViewModel::setLayoutPreference(const QString& pref) {
+    const QString prev = uiPrefs_.layoutPreference();
+    uiPrefs_.setLayoutPreference(pref);
+    gamepadNav_.setLayoutPreference(uiPrefs_.layoutPreference());
+    refreshHandheldDetection();
+    if (uiPrefs_.layoutPreference() != prev) { emit layoutPreferenceChanged(); }
+}
+
+bool AppViewModel::handheldMode() const { return gamepadNav_.handheldMode(); }
+
+void AppViewModel::setForceHandheld(bool force) {
+    if (forceHandheld_ == force) { return; }
+    forceHandheld_ = force;
+    refreshHandheldDetection();
+}
+
+void AppViewModel::refreshHandheldDetection() {
+    reducer::HandheldDetectionInputs in{};
+    in.userPreference = reducer::parseLayoutPreference(uiPrefs_.layoutPreference().toStdString());
+    in.cliForceHandheld = forceHandheld_;
+    in.dmiProductName = model_->machine().model.toStdString();
+    for (const auto& s : model_->state().slotList) {
+        if (reducer::isHostBuiltInPad(s.vendorId, s.productId)) {
+            in.hasBuiltInPad = true;
+            gamepadNav_.setActiveControllerIdentity(s.vendorId, s.productId);
+            break;
+        }
+    }
+    if (!in.hasBuiltInPad && !model_->state().slotList.isEmpty()) {
+        const auto& first = model_->state().slotList.first();
+        gamepadNav_.setActiveControllerIdentity(first.vendorId, first.productId);
+    }
+    if (const auto* screen = QGuiApplication::primaryScreen(); screen != nullptr) {
+        const QSize px = screen->size();
+        const qreal dpr = screen->devicePixelRatio();
+        in.primaryScreenWidthPx = static_cast<int>(px.width() * dpr);
+        in.primaryScreenHeightPx = static_cast<int>(px.height() * dpr);
+        const QSizeF physMm = screen->physicalSize();
+        if (physMm.width() > 10.0 && physMm.height() > 10.0) {
+            const double diagMm =
+                std::sqrt(physMm.width() * physMm.width() + physMm.height() * physMm.height());
+            in.primaryScreenDiagonalInches = diagMm / 25.4;
+        }
+    }
+    gamepadNav_.updateDetection(in);
+}
+
+QString AppViewModel::clipboardSyncMode() const { return uiPrefs_.clipboardSyncMode(); }
+
+void AppViewModel::setClipboardSyncMode(const QString& mode) {
+    const QString prev = uiPrefs_.clipboardSyncMode();
+    uiPrefs_.setClipboardSyncMode(mode);
+    if (uiPrefs_.clipboardSyncMode() != prev) { emit clipboardSyncModeChanged(); }
+}
+
+QString AppViewModel::sessionInputMode() const {
+    return QString::fromLatin1(dish::screen::sessionModeToken(sessionInputMode_).data());
+}
+
+void AppViewModel::setSessionInputMode(const QString& mode) {
+    const auto next = dish::screen::parseSessionMode(mode.toStdString());
+    if (sessionInputMode_ == next) { return; }
+    sessionInputMode_ = next;
+    if (next == dish::screen::SessionInputMode::Desktop && pointerLocked_) {
+        pointerLocked_ = false;
+        emit pointerLockedChanged();
+    }
+    // Notify active Satellite host over Protocol 7 UDP 0x0020 (MSG_SESSION_MODE).
+    if (const auto* screen = model_->screenCoordinator(); screen != nullptr) {
+        const auto snap = screen->playWindowSnapshot();
+        if (snap.open && !snap.pcId.isEmpty()) {
+            if (auto* conn = model_->wifi()->get(snap.pcId);
+                conn != nullptr && conn->client() != nullptr) {
+                proto7::SessionModeMessage msg{};
+                msg.mode = next == dish::screen::SessionInputMode::Game
+                               ? proto7::SessionModeWire::Game
+                               : proto7::SessionModeWire::Desktop;
+                msg.reason = proto7::SessionModeReason::UserOverride;
+                conn->client()->sendSessionMode(msg);
+            }
+        }
+    }
+    emit sessionInputModeChanged();
+    emit screenStateChanged();
+}
+
+void AppViewModel::toggleSessionInputMode() {
+    setSessionInputMode(sessionInputMode_ == dish::screen::SessionInputMode::Game
+                            ? QStringLiteral("desktop")
+                            : QStringLiteral("game"));
+}
+
+void AppViewModel::setPointerLocked(bool locked) {
+    if (pointerLocked_ == locked) { return; }
+    pointerLocked_ = locked;
+    emit pointerLockedChanged();
+    emit screenStateChanged();
+}
+
+void AppViewModel::sendSpecialKey(const QString& token) {
+    const auto* screen = model_->screenCoordinator();
+    if (screen == nullptr) { return; }
+    const auto snap = screen->playWindowSnapshot();
+    if (!snap.open || snap.pcId.isEmpty()) { return; }
+    auto* conn = model_->wifi()->get(snap.pcId);
+    if (conn == nullptr || conn->client() == nullptr) { return; }
+    auto sendCombo = [&](std::uint16_t hid, std::uint8_t mods) {
+        proto7::KeyboardEvent down{};
+        down.seq = ++kbdSeq_;
+        down.hidUsage = hid;
+        down.modifiers = mods;
+        down.flags = proto7::kKeyFlagDown;
+        conn->client()->sendKeyboard(down);
+        proto7::KeyboardEvent up = down;
+        up.seq = ++kbdSeq_;
+        up.flags = 0U;
+        conn->client()->sendKeyboard(up);
+    };
+    if (token == QLatin1String("altTab")) {
+        sendCombo(0x2BU, proto7::kModLAlt);
+    } else if (token == QLatin1String("win")) {
+        sendCombo(0xE3U, proto7::kModLMeta);
+    } else if (token == QLatin1String("ctrlAltDel")) {
+        sendCombo(0x4CU, static_cast<std::uint8_t>(proto7::kModLCtrl | proto7::kModLAlt));
+    } else if (token == QLatin1String("esc")) {
+        sendCombo(0x29U, 0U);
+    } else if (token == QLatin1String("showDesktop")) {
+        sendCombo(0x07U, proto7::kModLMeta);
+    }
+}
+
+void AppViewModel::sendVirtualKeyboardText(const QString& text) {
+    if (text.isEmpty()) { return; }
+    const auto* screen = model_->screenCoordinator();
+    if (screen == nullptr) { return; }
+    const auto snap = screen->playWindowSnapshot();
+    if (!snap.open || snap.pcId.isEmpty()) { return; }
+    if (auto* conn = model_->wifi()->get(snap.pcId); conn != nullptr && conn->client() != nullptr) {
+        const QByteArray utf8 = text.toUtf8();
+        conn->client()->sendText(++kbdSeq_, reinterpret_cast<const std::uint8_t*>(utf8.constData()),
+                                 static_cast<std::size_t>(utf8.size()));
+    }
+}
+
+void AppViewModel::sendDesktopPointerAbs(double normX, double normY, int buttons, int wheelV,
+                                         int wheelH, bool hasMove, bool hasButtons,
+                                         bool hasScroll) {
+    const auto* screen = model_->screenCoordinator();
+    if (screen == nullptr) { return; }
+    const auto snap = screen->playWindowSnapshot();
+    if (!snap.open || snap.pcId.isEmpty()) { return; }
+    if (auto* conn = model_->wifi()->get(snap.pcId); conn != nullptr && conn->client() != nullptr) {
+        proto7::PointerAbsEvent ev{};
+        ev.seq = ++absPtrSeq_;
+        ev.normX = static_cast<std::uint16_t>(std::clamp(normX, 0.0, 1.0) * 65535.0 + 0.5);
+        ev.normY = static_cast<std::uint16_t>(std::clamp(normY, 0.0, 1.0) * 65535.0 + 0.5);
+        ev.buttons = static_cast<std::uint8_t>(buttons & 0x1F);
+        ev.flags = (hasMove ? proto7::kPtrAbsFlagHasMove : 0U) |
+                   (hasButtons ? proto7::kPtrAbsFlagHasButtons : 0U) |
+                   (hasScroll ? proto7::kPtrAbsFlagHasScroll : 0U);
+        ev.wheelV = static_cast<std::int16_t>(std::clamp(wheelV, -32768, 32767));
+        ev.wheelH = static_cast<std::int16_t>(std::clamp(wheelH, -32768, 32767));
+        conn->client()->sendPointerAbs(ev);
+    }
+}
+
+void AppViewModel::syncClipboardNow() {
+    const QClipboard* cb = QGuiApplication::clipboard();
+    if (cb == nullptr) { return; }
+    const QString text = cb->text();
+    if (text.isEmpty()) { return; }
+    const auto* screen = model_->screenCoordinator();
+    if (screen == nullptr) { return; }
+    const auto snap = screen->playWindowSnapshot();
+    if (!snap.open || snap.pcId.isEmpty()) { return; }
+    if (auto* conn = model_->wifi()->get(snap.pcId); conn != nullptr && conn->client() != nullptr) {
+        const QByteArray utf8 = text.toUtf8();
+        const std::size_t chunkBytes =
+            std::min<std::size_t>(static_cast<std::size_t>(utf8.size()),
+                                  static_cast<std::size_t>(proto::kClipboardMaxChunkBytes));
+        proto7::ClipboardChunk chunk{};
+        chunk.transferId = ++kbdSeq_;
+        chunk.chunkIdx = 0U;
+        chunk.chunkTotal = 1U;
+        chunk.bytes = reinterpret_cast<const std::uint8_t*>(utf8.constData());
+        chunk.length = chunkBytes;
+        conn->client()->sendClipboardChunk(chunk);
+    }
+}
+
+QVariantList AppViewModel::allAppsForPc(const QString& pcId) const {
+    if (pcId.isEmpty()) { return {}; }
+    if (isMoonlightHost(pcId)) {
+        if (moonlightAppsHostId_ == pcId) {
+            QVariantList out;
+            for (int i = 0; i < moonlightAppIds_.size() && i < moonlightAppTitles_.size(); ++i) {
+                QVariantMap row;
+                row[QStringLiteral("id")] = moonlightAppIds_.at(i);
+                row[QStringLiteral("name")] = moonlightAppTitles_.at(i);
+                row[QStringLiteral("kind")] = QStringLiteral("game");
+                row[QStringLiteral("running")] = false;
+                row[QStringLiteral("hasArt")] = false;
+                out.append(row);
+            }
+            return out;
+        }
+        return {};
+    }
+    const QVariantMap detail = pcScreenDetail(pcId);
+    return detail.value(QStringLiteral("apps")).toList();
+}
+
+QString AppViewModel::macAddressForPc(const QString& pcId) const {
+    if (pcId.isEmpty()) { return {}; }
+    for (const auto& rem : model_->wifi()->remembered()) {
+        if (rem.id == pcId && !rem.macAddress.isEmpty()) { return rem.macAddress; }
+    }
+    if (const auto moon = model_->moonlight()->rememberedHostInfo(pcId);
+        moon.has_value() && !moon->macAddress.isEmpty()) {
+        return moon->macAddress;
+    }
+    for (const auto& row : model_->moonlight()->hostRows()) {
+        if (row.id == pcId && !row.macAddress.isEmpty()) { return row.macAddress; }
+    }
+    return {};
+}
+
+bool AppViewModel::canWakePc(const QString& pcId) const {
+    return dish::net::parseMacAddress(macAddressForPc(pcId).toStdString()).has_value();
+}
+
+bool AppViewModel::wakePc(const QString& pcId) {
+    const QString mac = macAddressForPc(pcId);
+    if (mac.isEmpty()) { return false; }
+    QString lastIp;
+    for (const auto& rem : model_->wifi()->remembered()) {
+        if (rem.id == pcId) {
+            lastIp = rem.ip;
+            break;
+        }
+    }
+    if (lastIp.isEmpty()) {
+        if (const auto moon = model_->moonlight()->rememberedHostInfo(pcId); moon.has_value()) {
+            lastIp = moon->ip;
+        }
+    }
+    const bool sent = dish::source::net::WakeOnLanSender::sendMagicPacket(mac.toStdString(),
+                                                                          lastIp.toStdString());
+    if (sent) {
+        if (isMoonlightHost(pcId)) {
+            model_->moonlight()->probeHost(pcId);
+        } else {
+            reconnectConnection(pcId);
+        }
+    }
+    return sent;
+}
+
+void AppViewModel::putPcToSleep(const QString& pcId) {
+    if (pcId.isEmpty() || isMoonlightHost(pcId)) { return; }
+    model_->wifi()->requestHostSleep(pcId, [this](int httpStatus, bool reachable, const QString&) {
+        if (!reachable || httpStatus < 200 || httpStatus >= 300) {
+            emit errorMessage(tr("Could not put the PC to sleep."));
+        }
+    });
+}
+
+QVariantMap AppViewModel::streamQuickSettings(const QString& pcId) const {
+    const auto s = quickSettingsStore_.settingsFor(pcId);
+    QVariantMap out;
+    out[QStringLiteral("maxWidth")] = s.maxWidth;
+    out[QStringLiteral("maxHeight")] = s.maxHeight;
+    out[QStringLiteral("maxFps")] = s.maxFps;
+    out[QStringLiteral("maxBitrateKbps")] = s.maxBitrateKbps;
+    out[QStringLiteral("hdr")] = QString::fromStdString(s.hdr);
+    out[QStringLiteral("pacingMode")] = QString::fromStdString(s.pacingMode);
+    out[QStringLiteral("codec")] = QString::fromStdString(s.codec);
+    out[QStringLiteral("audioChannels")] = s.audioChannels;
+    out[QStringLiteral("isAllAuto")] = s.isAllAuto();
+    return out;
+}
+
+void AppViewModel::saveStreamQuickSettings(const QString& pcId, const QVariantMap& values) {
+    dish::screen::StreamQuickSettings s{};
+    s.maxWidth = values.value(QStringLiteral("maxWidth"), 0).toInt();
+    s.maxHeight = values.value(QStringLiteral("maxHeight"), 0).toInt();
+    s.maxFps = values.value(QStringLiteral("maxFps"), 0).toInt();
+    s.maxBitrateKbps = values.value(QStringLiteral("maxBitrateKbps"), 0).toInt();
+    s.hdr = values.value(QStringLiteral("hdr"), QStringLiteral("auto")).toString().toStdString();
+    s.pacingMode =
+        values.value(QStringLiteral("pacingMode"), QStringLiteral("auto")).toString().toStdString();
+    s.codec =
+        values.value(QStringLiteral("codec"), QStringLiteral("auto")).toString().toStdString();
+    s.audioChannels = values.value(QStringLiteral("audioChannels"), 0).toInt();
+    quickSettingsStore_.saveSettings(pcId, s);
+    emit streamQuickSettingsChanged(pcId);
+    emit screenStateChanged();
+}
+
+void AppViewModel::resetStreamQuickSettings(const QString& pcId) {
+    quickSettingsStore_.resetSettings(pcId);
+    emit streamQuickSettingsChanged(pcId);
+    emit screenStateChanged();
+}
+
+QString AppViewModel::activeFramePacingMode() const {
+    const auto* screen = model_->screenCoordinator();
+    if (screen == nullptr) { return QStringLiteral("auto"); }
+    const auto snap = screen->playWindowSnapshot();
+    if (!snap.open || snap.pcId.isEmpty()) { return QStringLiteral("auto"); }
+    return QString::fromStdString(quickSettingsStore_.settingsFor(snap.pcId).pacingMode);
+}
+
+QString AppViewModel::pcWebUiUrl(const QString& pcId) const {
+    for (const auto& row : model_->moonlight()->hostRows()) {
+        if (row.id == pcId && !row.ip.isEmpty()) {
+            return QStringLiteral("https://%1:47990").arg(row.ip);
+        }
+    }
+    return {};
+}
+
+void AppViewModel::openPcWebUi(const QString& pcId) {
+    const QString url = pcWebUiUrl(pcId);
+    if (!url.isEmpty()) { openExternalUrl(url); }
+}
+
+void AppViewModel::pairMoonlightHostWithOtp(const QString& id, const QString& otp,
+                                            const QString& passphrase) {
+    model_->moonlight()->pairHostWithOtp(id, otp, passphrase);
+}
+
+bool AppViewModel::addCustomConnectionAuto(const QString& address, const QString& name,
+                                           const QString& protocolOverride, int udpPort) {
+    const auto parsed = dish::net::parseAddressTarget(address.toStdString());
+    if (!parsed.valid) {
+        emit customConnectionFinished(false, QStringLiteral("auto"), QString(), QString(), false,
+                                      tr("Enter an IP address or host name."));
+        return false;
+    }
+
+    auto overrideEnum = dish::net::ExplicitProtocolChoice::Auto;
+    if (protocolOverride == QLatin1String("satellite")) {
+        overrideEnum = dish::net::ExplicitProtocolChoice::Satellite;
+    } else if (protocolOverride == QLatin1String("moonlight") ||
+               protocolOverride == QLatin1String("gamestream")) {
+        overrideEnum = dish::net::ExplicitProtocolChoice::GameStream;
+    } else if (protocolOverride == QLatin1String("punktfunk")) {
+        overrideEnum = dish::net::ExplicitProtocolChoice::Punktfunk;
+    }
+
+    const auto plan = dish::net::buildAutoProbePlan(parsed, overrideEnum);
+    if (plan.size() == 1U) {
+        const auto kind = plan.front().protocol;
+        if (kind == dish::net::HostProtocolKind::GameStream ||
+            kind == dish::net::HostProtocolKind::Punktfunk) {
+            return addCustomConnection(QStringLiteral("moonlight"), address, name, udpPort);
+        }
+        return addCustomConnection(QStringLiteral("satellite"), address, name, udpPort);
+    }
+
+    // Parallel < 800 ms LAN (or 2500 ms WAN) auto-probe across Satellite + GameStream/Punktfunk.
+    cancelCustomConnection();
+    const std::uint64_t gen = ++customConnGeneration_;
+    customConnectionBusy_ = true;
+    emit customConnectionChanged();
+
+    struct ParallelProbeState {
+        bool satDone = false;
+        bool moonDone = false;
+        bool finished = false;
+        net::WifiConnectionManager::CustomSatelliteResult satRes;
+        net::MoonlightManager::CustomMoonlightResult moonRes;
+    };
+    auto st = std::make_shared<ParallelProbeState>();
+
+    auto settle = [this, gen, st]() {
+        if (gen != customConnGeneration_ || st->finished) { return; }
+        // Satellite always wins immediately on success (priority 1).
+        if (st->satDone && st->satRes.ok) {
+            st->finished = true;
+            model_->moonlight()->cancelCustomProbe();
+            customConnectionBusy_ = false;
+            emit customConnectionChanged();
+            emit customConnectionFinished(true, QStringLiteral("satellite"), st->satRes.serverId,
+                                          st->satRes.serverLabel, st->satRes.needsPairing,
+                                          QString());
+            return;
+        }
+        // If Satellite already failed and GameStream succeeded, pick GameStream immediately.
+        if (st->satDone && !st->satRes.ok && st->moonDone && st->moonRes.ok) {
+            st->finished = true;
+            customConnectionBusy_ = false;
+            emit customConnectionChanged();
+            emit customConnectionFinished(true, QStringLiteral("moonlight"), st->moonRes.hostId,
+                                          st->moonRes.hostLabel, st->moonRes.needsPairing,
+                                          QString());
+            return;
+        }
+        if (st->satDone && st->moonDone) {
+            st->finished = true;
+            customConnectionBusy_ = false;
+            emit customConnectionChanged();
+            if (st->moonRes.ok) {
+                emit customConnectionFinished(true, QStringLiteral("moonlight"), st->moonRes.hostId,
+                                              st->moonRes.hostLabel, st->moonRes.needsPairing,
+                                              QString());
+            } else {
+                emit customConnectionFinished(
+                    false, QStringLiteral("auto"), QString(), QString(), false,
+                    tr("Could not reach Dish Satellite, Sunshine, Apollo, or Punktfunk at that "
+                       "address."));
+            }
+        }
+    };
+
+    model_->wifi()->connectCustomAddress(
+        address, name,
+        [st, settle](const net::WifiConnectionManager::CustomSatelliteResult& res) {
+            st->satDone = true;
+            st->satRes = res;
+            settle();
+        },
+        udpPort);
+
+    model_->moonlight()->probeCustomHost(
+        address, name, [st, settle](const net::MoonlightManager::CustomMoonlightResult& res) {
+            st->moonDone = true;
+            st->moonRes = res;
+            settle();
+        });
+    return true;
 }
 
 QString AppViewModel::resolvePlayEscapeAction(bool confirmOpen, bool overlayOpen,
@@ -2400,6 +2867,14 @@ QVariantMap AppViewModel::playWindowState() const {
     out[QStringLiteral("telemetryLine2")] = QString::fromStdString(hudLines.codecStrategy);
     out[QStringLiteral("telemetryLine3")] = QString::fromStdString(hudLines.latency);
     out[QStringLiteral("telemetryLine4")] = QString::fromStdString(hudLines.bitrateLossAudio);
+    out[QStringLiteral("telemetryCompact")] = QStringLiteral("%1 · %2").arg(
+        QString::fromStdString(hudLines.resolutionFps), QString::fromStdString(hudLines.latency));
+    out[QStringLiteral("telemetryHudMode")] = uiPrefs_.telemetryHudMode();
+    out[QStringLiteral("sessionInputMode")] = sessionInputMode();
+    out[QStringLiteral("pointerLocked")] = pointerLocked_;
+    out[QStringLiteral("framePacingMode")] = activeFramePacingMode();
+    out[QStringLiteral("switchableApps")] = allAppsForPc(snap.pcId);
+    out[QStringLiteral("canSyncClipboard")] = uiPrefs_.clipboardSyncMode() != QLatin1String("off");
     return out;
 }
 
@@ -2474,9 +2949,98 @@ QVariantList AppViewModel::playCards() const {
         card[QStringLiteral("currentAppId")] = currentAppId;
         card[QStringLiteral("videoOn")] =
             snap.hasLiveState ? snap.liveState.video.on : QStringLiteral("none");
+        card[QStringLiteral("protocolKind")] = QStringLiteral("satellite");
+        card[QStringLiteral("vendorToken")] = QStringLiteral("satellite");
+        card[QStringLiteral("vendorDisplayName")] = QStringLiteral("Dish Satellite");
+        card[QStringLiteral("canWake")] = canWakePc(pcId);
         card[QStringLiteral("apps")] = buildAppRows(
             appsSrc, currentAppId, decision.pictureSelectedApp, closingAppId, stillRunningAppId);
         card[QStringLiteral("contextMenuItems")] = menuItems;
+        out.append(card);
+    }
+
+    // D-98: Promote paired/discovered Sunshine, Apollo, Vibepollo, Wolf, and
+    // Punktfunk hosts to first-class Play Cards on Home (deduplicated against
+    // Satellite PCs sharing the same LAN IP or MAC address).
+    QSet<QString> satIps;
+    QSet<QString> satMacs;
+    for (const auto& r : satRows) {
+        if (!r.ip.empty()) { satIps.insert(QString::fromStdString(r.ip)); }
+        const QString mac = macAddressForPc(QString::fromStdString(r.id)).toUpper();
+        if (!mac.isEmpty()) { satMacs.insert(mac); }
+    }
+    for (const auto& row : model_->moonlight()->hostRows()) {
+        if (!row.paired) { continue; }
+        const QString mac = row.macAddress.toUpper();
+        if ((!row.ip.isEmpty() && satIps.contains(row.ip)) ||
+            (!mac.isEmpty() && satMacs.contains(mac))) {
+            continue;
+        }
+        const QString sessionToken = moonlightSessionState(row.id, QString());
+        const bool isLive = isMoonlightRowLive(sessionToken, row);
+        const auto vendorEnum =
+            dish::moonlight::parseVendorWireToken(row.vendorToken.toStdString());
+        const QString vendorDisplay =
+            QString::fromUtf8(dish::moonlight::vendorDisplayName(vendorEnum).data());
+
+        QVariantList appRows;
+        if (!row.appName.isEmpty()) {
+            QVariantMap appRow;
+            appRow[QStringLiteral("id")] = row.appName;
+            appRow[QStringLiteral("name")] = row.appName;
+            appRow[QStringLiteral("kind")] = QStringLiteral("game");
+            appRow[QStringLiteral("running")] = isLive;
+            appRow[QStringLiteral("selected")] = isLive;
+            appRow[QStringLiteral("closing")] = false;
+            appRow[QStringLiteral("stillRunning")] = false;
+            appRow[QStringLiteral("closable")] = isLive;
+            appRows.append(appRow);
+        }
+        QVariantMap desktopRow;
+        desktopRow[QStringLiteral("id")] = QStringLiteral("desktop");
+        desktopRow[QStringLiteral("name")] = tr("Desktop");
+        desktopRow[QStringLiteral("kind")] = QStringLiteral("desktop");
+        desktopRow[QStringLiteral("running")] = false;
+        desktopRow[QStringLiteral("selected")] = false;
+        desktopRow[QStringLiteral("closing")] = false;
+        desktopRow[QStringLiteral("stillRunning")] = false;
+        desktopRow[QStringLiteral("closable")] = false;
+        appRows.append(desktopRow);
+
+        QVariantMap card;
+        card[QStringLiteral("id")] = row.id;
+        card[QStringLiteral("label")] = row.name.isEmpty() ? row.ip : row.name;
+        card[QStringLiteral("ip")] = row.ip;
+        card[QStringLiteral("udpPort")] = 47989;
+        card[QStringLiteral("protocolKind")] = QStringLiteral("moonlight");
+        card[QStringLiteral("vendorToken")] =
+            row.vendorToken.isEmpty() ? QStringLiteral("sunshine") : row.vendorToken;
+        card[QStringLiteral("vendorDisplayName")] = vendorDisplay;
+        card[QStringLiteral("status")] =
+            isLive ? QStringLiteral("showingHere")
+                   : (row.discovered ? QStringLiteral("ready") : QStringLiteral("offline"));
+        card[QStringLiteral("mark")] =
+            isLive ? QStringLiteral("live")
+                   : (row.discovered ? QStringLiteral("ready") : QStringLiteral("offline"));
+        card[QStringLiteral("tone")] =
+            isLive ? QStringLiteral("success")
+                   : (row.discovered ? QStringLiteral("primary") : QStringLiteral("muted"));
+        card[QStringLiteral("fix")] = QString();
+        card[QStringLiteral("castTargetName")] = QString();
+        card[QStringLiteral("tilesEnabled")] = true;
+        card[QStringLiteral("showSoundHere")] = false;
+        card[QStringLiteral("soundHereOn")] = false;
+        card[QStringLiteral("soundHereEnabled")] = false;
+        card[QStringLiteral("soundNotSupported")] = false;
+        card[QStringLiteral("soundOff")] = false;
+        card[QStringLiteral("showStop")] = isLive;
+        card[QStringLiteral("stopEnabled")] = isLive;
+        card[QStringLiteral("pictureSelectedApp")] = isLive;
+        card[QStringLiteral("currentAppId")] = isLive ? row.appName : QString();
+        card[QStringLiteral("videoOn")] = isLive ? QStringLiteral("self") : QStringLiteral("none");
+        card[QStringLiteral("canWake")] = canWakePc(row.id);
+        card[QStringLiteral("apps")] = appRows;
+        card[QStringLiteral("contextMenuItems")] = QVariantList{};
         out.append(card);
     }
     return out;
@@ -2576,6 +3140,10 @@ QVariantMap AppViewModel::pcScreenDetail(const QString& pcId) const {
 }
 
 void AppViewModel::playScreenApp(const QString& pcId, const QString& appId) {
+    if (isMoonlightHost(pcId)) {
+        connectMoonlightHost(pcId, appId);
+        return;
+    }
     if (auto* screen = model_->screenCoordinator(); screen != nullptr) {
         screen->playApp(pcId, appId);
     }
@@ -2592,6 +3160,10 @@ void AppViewModel::showScreenOnCast(const QString& pcId, const QString& targetId
 }
 
 void AppViewModel::stopScreenPicture(const QString& pcId) {
+    if (isMoonlightHost(pcId)) {
+        disconnectMoonlightHost(pcId);
+        return;
+    }
     if (auto* screen = model_->screenCoordinator(); screen != nullptr) {
         screen->stopPicture(pcId);
     }
@@ -3840,6 +4412,18 @@ QVariantMap AppViewModel::pcDetail(const QString& pcId) const {
         m[QStringLiteral("discovered")] = row.discovered;
         m[QStringLiteral("paired")] = row.paired;
         m[QStringLiteral("boundControllers")] = boundList;
+        const auto vendorEnum =
+            dish::moonlight::parseVendorWireToken(row.vendorToken.toStdString());
+        m[QStringLiteral("vendorToken")] =
+            row.vendorToken.isEmpty() ? QStringLiteral("sunshine") : row.vendorToken;
+        m[QStringLiteral("vendorDisplayName")] =
+            QString::fromUtf8(dish::moonlight::vendorDisplayName(vendorEnum).data());
+        m[QStringLiteral("webUiUrl")] = pcWebUiUrl(row.id);
+        m[QStringLiteral("macAddress")] = macAddressForPc(row.id);
+        m[QStringLiteral("canWake")] = canWakePc(row.id);
+        m[QStringLiteral("supportsOtpPairing")] = row.supportsOtpPairing;
+        m[QStringLiteral("viewOnlyPermission")] = row.viewOnlyPermission;
+        m[QStringLiteral("hostSleepAllowed")] = false;
         return m;
     }
 
@@ -3915,6 +4499,14 @@ QVariantMap AppViewModel::pcDetail(const QString& pcId) const {
                                       r.live != reducer::UiLinkState::Found &&
                                       model_->wifi()->hasPersistedPairing(pcId);
         m[QStringLiteral("boundControllers")] = boundList;
+        m[QStringLiteral("vendorToken")] = QStringLiteral("satellite");
+        m[QStringLiteral("vendorDisplayName")] = QStringLiteral("Dish Satellite");
+        m[QStringLiteral("webUiUrl")] = QString();
+        m[QStringLiteral("macAddress")] = macAddressForPc(pcId);
+        m[QStringLiteral("canWake")] = canWakePc(pcId);
+        m[QStringLiteral("supportsOtpPairing")] = false;
+        m[QStringLiteral("viewOnlyPermission")] = false;
+        m[QStringLiteral("hostSleepAllowed")] = false;
         return m;
     }
 

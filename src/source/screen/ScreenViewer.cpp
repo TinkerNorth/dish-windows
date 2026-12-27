@@ -29,10 +29,10 @@ class MediaReceiveLoop {
                      const dish::screen::StreamOffer& offer, const dish::screen::StreamKeys& keys,
                      const dish::screen::StreamClock& clock, dish::screen::DecoderLink& frames,
                      dish::screen::SoundLink& packets, dish::screen::ViewerCounters& counters,
-                     void* wakeContext, void (*frameReady)(void*) noexcept,
-                     void (*soundReady)(void*) noexcept)
-        : socket_(socket), host_(host), clock_(clock), wakeContext_(wakeContext),
-          frameReady_(frameReady), soundReady_(soundReady) {
+                     ScreenVideoSink& videoSink, void* wakeContext,
+                     void (*frameReady)(void*) noexcept, void (*soundReady)(void*) noexcept)
+        : socket_(socket), host_(host), clock_(clock), counters_(counters), videoSink_(videoSink),
+          wakeContext_(wakeContext), frameReady_(frameReady), soundReady_(soundReady) {
         dish::screen::LanePort port{};
         port.context = this;
         port.send = [](void* self, const std::uint8_t* datagram, std::size_t len) noexcept {
@@ -84,6 +84,7 @@ class MediaReceiveLoop {
                 lane_->onDatagram(batch_.bytes(i), batch_.length(i), nowUs);
             }
             lane_->settle(clock_.nowUs());
+            syncCursorToSink();
             const std::uint64_t nextUs = lane_->deadlineUs();
             if (stopping_.load(std::memory_order_seq_cst)) { break; }
             const std::uint64_t afterUs = clock_.nowUs();
@@ -93,9 +94,41 @@ class MediaReceiveLoop {
         }
     }
 
+    void syncCursorToSink() noexcept {
+        constexpr auto kRelaxed = std::memory_order_relaxed;
+        const bool vis = counters_.cursorVisible.load(kRelaxed);
+        const std::int16_t cx = counters_.cursorX.load(kRelaxed);
+        const std::int16_t cy = counters_.cursorY.load(kRelaxed);
+        const std::uint16_t gen = counters_.cursorShapeGen.load(kRelaxed);
+        const bool isStd = counters_.cursorIsStandardShape.load(kRelaxed);
+        const std::uint8_t stdId = counters_.cursorStandardShape.load(kRelaxed);
+        if (vis == lastCurVis_ && cx == lastCurX_ && cy == lastCurY_ && gen == lastCurGen_ &&
+            isStd == lastCurIsStd_ && stdId == lastCurStdId_) {
+            return;
+        }
+        lastCurVis_ = vis;
+        lastCurX_ = cx;
+        lastCurY_ = cy;
+        lastCurGen_ = gen;
+        lastCurIsStd_ = isStd;
+        lastCurStdId_ = stdId;
+        ScreenVideoSink::CursorOverlaySnapshot snap{};
+        snap.visible = vis;
+        snap.x = cx;
+        snap.y = cy;
+        snap.shapeGen = gen;
+        snap.isStandardShape = isStd;
+        snap.standardShapeId = stdId;
+        snap.hotspotX = counters_.cursorHotspotX.load(kRelaxed);
+        snap.hotspotY = counters_.cursorHotspotY.load(kRelaxed);
+        videoSink_.updateCursor(snap);
+    }
+
     ScreenMediaSocket& socket_;
     MediaEndpoint host_{};
     const dish::screen::StreamClock& clock_;
+    dish::screen::ViewerCounters& counters_;
+    ScreenVideoSink& videoSink_;
     void* wakeContext_ = nullptr;
     void (*frameReady_)(void*) noexcept = nullptr;
     void (*soundReady_)(void*) noexcept = nullptr;
@@ -103,6 +136,12 @@ class MediaReceiveLoop {
     DatagramBatch batch_;
     std::atomic<bool> stopping_{false};
     std::thread thread_;
+    bool lastCurVis_ = false;
+    std::int16_t lastCurX_ = 0;
+    std::int16_t lastCurY_ = 0;
+    std::uint16_t lastCurGen_ = 0U;
+    bool lastCurIsStd_ = false;
+    std::uint8_t lastCurStdId_ = 0U;
 };
 
 class SoundDecodeLoop {
@@ -283,9 +322,9 @@ ScreenViewer::makeStream(const dish::screen::StreamOffer& offer,
         if (st->sound) { st->sound->wake(); }
     };
 
-    raw->receiver =
-        std::make_unique<MediaReceiveLoop>(socket_, host, offer, keys, raw->clock, raw->frames,
-                                           raw->packets, liveCounters_, raw, wakeFrame, wakeSound);
+    raw->receiver = std::make_unique<MediaReceiveLoop>(socket_, host, offer, keys, raw->clock,
+                                                       raw->frames, raw->packets, liveCounters_,
+                                                       videoSink_, raw, wakeFrame, wakeSound);
 
     if (wantPicture && !videoCodec.empty()) {
         VideoDecoderLadder& ladder = ladders_[videoCodec];

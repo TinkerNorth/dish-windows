@@ -51,6 +51,8 @@ ApplicationWindow {
     readonly property bool isFullScreen: playWindow.visibility === Window.FullScreen
     readonly property bool anyConfirmOpen: closeAppConfirm.visible || forceCloseConfirm.visible
     readonly property bool overlayVisible: commandOverlay.overlayOpen
+                                           || quickSettingsDrawer.drawerOpen
+                                           || virtualKeyboard.keyboardOpen
 
     property int priorVisibility: Window.Windowed
     property bool geometryReady: false
@@ -132,10 +134,15 @@ ApplicationWindow {
         if (forceCloseConfirm.visible)
             forceCloseConfirm.close();
         ChromeBridge.preparePlayWindowFormat(playWindow, Boolean(playWindow.stateMap.hdrActive));
-        playWindow.showNormal();
+        if (App.handheldMode)
+            playWindow.showFullScreen();
+        else
+            playWindow.showNormal();
         playWindow.raise();
         playWindow.requestActivate();
         ChromeBridge.applyPlayWindowChrome(playWindow);
+        ChromeBridge.attachDesktopInputWindow(playWindow);
+        ChromeBridge.setDesktopInputMode(App.sessionInputMode);
         playWindow.geometryReady = true;
         App.setPlayWindowState(playWindow.visible, playWindow.visibility === Window.Minimized);
     }
@@ -168,6 +175,14 @@ ApplicationWindow {
     }
 
     function handleEscapeKey() {
+        if (quickSettingsDrawer.drawerOpen) {
+            quickSettingsDrawer.drawerOpen = false;
+            return;
+        }
+        if (virtualKeyboard.keyboardOpen) {
+            virtualKeyboard.keyboardOpen = false;
+            return;
+        }
         const action = App.resolvePlayEscapeAction(
             playWindow.anyConfirmOpen, commandOverlay.overlayOpen, playWindow.isFullScreen);
         if (action === "closeDialog") {
@@ -206,6 +221,10 @@ ApplicationWindow {
             cursorHideTimer.stop();
             playWindow.persistGeometry();
             commandOverlay.dismiss();
+            quickSettingsDrawer.drawerOpen = false;
+            virtualKeyboard.keyboardOpen = false;
+            ChromeBridge.releaseDesktopKeys();
+            ChromeBridge.attachDesktopInputWindow(null);
             if (closeAppConfirm.visible)
                 closeAppConfirm.close();
             if (forceCloseConfirm.visible)
@@ -264,6 +283,34 @@ ApplicationWindow {
         target: App
         function onScreenStateChanged() { playWindow.syncPlayOpenState(); }
         function onRaisePlayWindowRequested() { playWindow.bringToFront(); }
+        function onSessionInputModeChanged() {
+            ChromeBridge.setDesktopInputMode(App.sessionInputMode);
+        }
+        function onPointerLockedChanged() {
+            ChromeBridge.setDesktopPointerLocked(App.pointerLocked);
+        }
+    }
+
+    Connections {
+        target: ChromeBridge
+        function onPlayCommandOverlayRequested() {
+            if (!commandOverlay.overlayOpen)
+                commandOverlay.summon(true);
+            else
+                commandOverlay.dismiss();
+        }
+    }
+
+    Connections {
+        target: App.gamepadNav
+        function onCommandOverlayChordPressed() {
+            if (playWindow.visible) {
+                if (!commandOverlay.overlayOpen)
+                    commandOverlay.summon(true);
+                else
+                    commandOverlay.dismiss();
+            }
+        }
     }
 
     Component.onCompleted: playWindow.syncPlayOpenState()
@@ -302,12 +349,23 @@ ApplicationWindow {
             id: surface
             objectName: "playSurface"
             anchors.fill: parent
-            hideCursor: playWindow.isFullScreen
-                        && playWindow.cursorIdle
-                        && !commandOverlay.overlayOpen
-                        && !playWindow.anyConfirmOpen
+            overlayActive: playWindow.overlayVisible
+                           || playWindow.anyConfirmOpen
+                           || telemetryHud.visible
+                           || statusBanner.visible
+            desktopModeActive: App.sessionInputMode === "desktop"
+            framePacingMode: String(playWindow.stateMap.framePacingMode || "auto")
+            hideCursor: (playWindow.isFullScreen
+                         && playWindow.cursorIdle
+                         && !playWindow.overlayVisible
+                         && !playWindow.anyConfirmOpen)
+                        || App.pointerLocked
             onCursorActivity: playWindow.noteCursorActivity()
             onPointerPressed: rootItem.forceActiveFocus(Qt.MouseFocusReason)
+            onDesktopPointerAbs: function (normX, normY, buttons, wheelV, wheelH, hasMove, hasButtons, hasScroll) {
+                App.sendDesktopPointerAbs(normX, normY, buttons, wheelV, wheelH,
+                                          hasMove, hasButtons, hasScroll);
+            }
             onPictureSingleClicked: {
                 if (commandOverlay.overlayOpen)
                     commandOverlay.dismiss();
@@ -317,7 +375,7 @@ ApplicationWindow {
             onToggleFullscreenRequested: playWindow.toggleFullscreen()
         }
 
-        // Opt-in 2 Hz telemetry HUD (strictly pointer-passthrough & non-focusable).
+        // Opt-in 2 Hz telemetry HUD (Off | Compact | Full; pointer-passthrough).
         PlayTelemetryHud {
             id: telemetryHud
             objectName: "playTelemetryHud"
@@ -326,6 +384,7 @@ ApplicationWindow {
             anchors.top: parent.top
             anchors.topMargin: commandOverlay.overlayOpen ? (Tokens.s8 + Tokens.s24) : Tokens.s8
             hudEnabled: App.playTelemetryHudEnabled
+            hudMode: App.telemetryHudMode
             overlayVisible: commandOverlay.overlayOpen
             stateMap: playWindow.stateMap
 
@@ -374,8 +433,15 @@ ApplicationWindow {
             appStillRunning: Boolean(playWindow.stateMap.appStillRunning)
                              || Boolean(playWindow.stateMap.stillRunningTransient)
             telemetryEnabled: App.playTelemetryHudEnabled
+            telemetryMode: App.telemetryHudMode
+            sessionInputMode: App.sessionInputMode
+            pointerLocked: App.pointerLocked
+            canSyncClipboard: Boolean(playWindow.stateMap.canSyncClipboard)
+            switchableApps: playWindow.stateMap.switchableApps || []
+            currentAppId: playWindow.appId
             isFullScreen: playWindow.isFullScreen
-            confirmOpen: playWindow.anyConfirmOpen
+            confirmOpen: playWindow.anyConfirmOpen || quickSettingsDrawer.drawerOpen
+                         || virtualKeyboard.keyboardOpen
             screenReaderActive: ChromeBridge.screenReaderActive
 
             onDismissed: rootItem.forceActiveFocus(Qt.OtherFocusReason)
@@ -386,7 +452,13 @@ ApplicationWindow {
             onCloseAppRequested: closeAppConfirm.open()
             onForceCloseRequested: forceCloseConfirm.open()
             onToggleTelemetryRequested: {
-                App.setPlayTelemetryHudEnabled(!App.playTelemetryHudEnabled);
+                const cur = App.telemetryHudMode;
+                if (cur === "off")
+                    App.setTelemetryHudMode("compact");
+                else if (cur === "compact")
+                    App.setTelemetryHudMode("full");
+                else
+                    App.setTelemetryHudMode("off");
                 commandOverlay.restartAutoHide();
             }
             onSoundActionRequested: {
@@ -397,6 +469,61 @@ ApplicationWindow {
                 playWindow.toggleFullscreen();
                 commandOverlay.restartAutoHide();
             }
+            onToggleInputModeRequested: {
+                App.toggleSessionInputMode();
+                commandOverlay.restartAutoHide();
+            }
+            onTogglePointerLockRequested: {
+                App.setPointerLocked(!App.pointerLocked);
+                commandOverlay.dismiss();
+            }
+            onOpenQuickSettingsRequested: {
+                quickSettingsDrawer.drawerOpen = !quickSettingsDrawer.drawerOpen;
+                virtualKeyboard.keyboardOpen = false;
+            }
+            onOpenVirtualKeyboardRequested: {
+                virtualKeyboard.keyboardOpen = !virtualKeyboard.keyboardOpen;
+                quickSettingsDrawer.drawerOpen = false;
+            }
+            onSyncClipboardRequested: {
+                App.syncClipboardNow();
+                commandOverlay.restartAutoHide();
+            }
+            onSpecialKeyRequested: function (keyToken) {
+                App.sendSpecialKey(keyToken);
+                commandOverlay.restartAutoHide();
+            }
+            onSwitchAppRequested: function (targetAppId) {
+                if (playWindow.pcId.length > 0 && targetAppId.length > 0)
+                    App.playScreenApp(playWindow.pcId, targetAppId);
+                commandOverlay.dismiss();
+            }
+        }
+
+        PlayQuickSettingsDrawer {
+            id: quickSettingsDrawer
+            objectName: "playQuickSettingsDrawer"
+            anchors.right: parent.right
+            anchors.rightMargin: Tokens.s6
+            anchors.top: parent.top
+            anchors.topMargin: Tokens.s24 + Tokens.s4
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: Tokens.s24 + Tokens.s8
+            pcId: playWindow.pcId
+            onCloseRequested: quickSettingsDrawer.drawerOpen = false
+        }
+
+        PlayVirtualKeyboard {
+            id: virtualKeyboard
+            objectName: "playVirtualKeyboard"
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: Tokens.s24 + Tokens.s8
+            width: Math.min(Tokens.contentMaxReading, parent.width - Tokens.s12)
+            height: Tokens.s24 * 6
+            onTextSubmitted: function (text) { App.sendVirtualKeyboardText(text); }
+            onSpecialKeyPressed: function (keyToken) { App.sendSpecialKey(keyToken); }
+            onCloseRequested: virtualKeyboard.keyboardOpen = false
         }
     }
 

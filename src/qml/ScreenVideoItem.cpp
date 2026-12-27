@@ -6,6 +6,7 @@
 #include "UI/DishTokens.h"
 #include "core/screen/AspectFit.h"
 #include "core/screen/HdrColorMath.h"
+#include "qml/DirectDxgiPresenter.h"
 #include "source/screen/ScreenVideoDecoder.h"
 #include "source/screen/ScreenVideoPresenter.h"
 
@@ -560,7 +561,8 @@ class DisplayChangeEventFilter final : public QAbstractNativeEventFilter {
 
 } // namespace
 
-ScreenVideoItem::ScreenVideoItem(QQuickItem* parent) : QQuickItem(parent) {
+ScreenVideoItem::ScreenVideoItem(QQuickItem* parent)
+    : QQuickItem(parent), directPresenter_(std::make_unique<DirectDxgiPresenter>()) {
     setFlag(ItemHasContents, true);
     displayChangeFilter_ = std::make_unique<DisplayChangeEventFilter>(this);
     if (auto* app = QCoreApplication::instance(); app != nullptr) {
@@ -570,6 +572,7 @@ ScreenVideoItem::ScreenVideoItem(QQuickItem* parent) : QQuickItem(parent) {
 }
 
 ScreenVideoItem::~ScreenVideoItem() {
+    if (directPresenter_ != nullptr) { directPresenter_->detach(); }
     if (displayChangeFilter_ != nullptr) {
         if (auto* app = QCoreApplication::instance(); app != nullptr) {
             app->removeNativeEventFilter(displayChangeFilter_.get());
@@ -627,6 +630,8 @@ void ScreenVideoItem::reconnectWindowSignals(QQuickWindow* win) {
     QObject::disconnect(windowVisibleConn_);
     QObject::disconnect(windowScreenConn_);
     if (win == nullptr) {
+        if (directPresenter_ != nullptr) { directPresenter_->detach(); }
+        directPresentAllowed_.store(false, std::memory_order_release);
         wakeGate_.resetArmed(true);
         return;
     }
@@ -635,14 +640,18 @@ void ScreenVideoItem::reconnectWindowSignals(QQuickWindow* win) {
     windowVisibleConn_ = QObject::connect(win, &QWindow::visibleChanged, this, [this](bool vis) {
         if (vis) {
             refreshDisplayHdr();
+            syncDirectPresenter();
             kickIfStreamingVisible();
         } else {
+            if (directPresenter_ != nullptr) { directPresenter_->setActive(false); }
+            directPresentAllowed_.store(false, std::memory_order_release);
             wakeGate_.resetArmed(true);
         }
     });
     windowScreenConn_ =
         QObject::connect(win, &QWindow::screenChanged, this, &ScreenVideoItem::refreshDisplayHdr);
     refreshDisplayHdr();
+    syncDirectPresenter();
     kickIfStreamingVisible();
 }
 
@@ -666,11 +675,53 @@ void ScreenVideoItem::itemChange(ItemChange change, const ItemChangeData& value)
     } else if (change == ItemVisibleHasChanged) {
         if (value.boolValue) {
             refreshDisplayHdr();
+            syncDirectPresenter();
             kickIfStreamingVisible();
         } else {
+            if (directPresenter_ != nullptr) { directPresenter_->setActive(false); }
+            directPresentAllowed_.store(false, std::memory_order_release);
             wakeGate_.resetArmed(true);
         }
     }
+}
+
+void ScreenVideoItem::geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry) {
+    QQuickItem::geometryChange(newGeometry, oldGeometry);
+    syncDirectPresenter();
+}
+
+void ScreenVideoItem::syncDirectPresenter() {
+    if (directPresenter_ == nullptr) { return; }
+    QQuickWindow* win = window();
+    const bool allowDirect = isStreamingVisible() && !overlayActive_ && win != nullptr &&
+                             win->handle() != nullptr &&
+                             (framePacingMode_ == QLatin1String("lowest_latency") ||
+                              framePacingMode_ == QLatin1String("auto"));
+    if (!allowDirect) {
+        directPresentAllowed_.store(false, std::memory_order_release);
+        directPresenter_->setActive(false);
+        return;
+    }
+    FramePacingMode mode = FramePacingMode::Auto;
+    if (framePacingMode_ == QLatin1String("lowest_latency")) {
+        mode = FramePacingMode::LowestLatency;
+    } else if (framePacingMode_ == QLatin1String("balanced")) {
+        mode = FramePacingMode::Balanced;
+    } else if (framePacingMode_ == QLatin1String("smooth")) {
+        mode = FramePacingMode::Smooth;
+    }
+    directPresenter_->setFramePacing(mode);
+    if (!directPresenter_->attach(reinterpret_cast<void*>(win->winId()))) {
+        directPresentAllowed_.store(false, std::memory_order_release);
+        return;
+    }
+    const qreal dpr = win->effectiveDevicePixelRatio();
+    const QPointF origin = mapToScene(QPointF(0.0, 0.0));
+    directPresenter_->setBounds(static_cast<int>(origin.x() * dpr),
+                                static_cast<int>(origin.y() * dpr), static_cast<int>(width() * dpr),
+                                static_cast<int>(height() * dpr));
+    directPresenter_->setActive(true);
+    directPresentAllowed_.store(true, std::memory_order_release);
 }
 
 void ScreenVideoItem::requestFrameRepaint() {
@@ -683,15 +734,51 @@ void ScreenVideoItem::requestFrameRepaint() {
     }
 }
 
+void ScreenVideoItem::setOverlayActive(bool active) {
+    if (overlayActive_ == active) { return; }
+    overlayActive_ = active;
+    syncDirectPresenter();
+    emit overlayActiveChanged();
+    update();
+}
+
+void ScreenVideoItem::setFramePacingMode(const QString& mode) {
+    if (framePacingMode_ == mode) { return; }
+    framePacingMode_ = mode;
+    syncDirectPresenter();
+    emit framePacingModeChanged();
+    update();
+}
+
+void ScreenVideoItem::syncCursorFromSink() {
+    if (sink_ == nullptr) { return; }
+    const std::uint32_t epoch = sink_->cursorEpoch();
+    if (epoch == lastCursorEpoch_) { return; }
+    lastCursorEpoch_ = epoch;
+    const auto snap = sink_->cursorSnapshot();
+    const int shape = snap.isStandardShape ? static_cast<int>(snap.standardShapeId) : 0;
+    if (cursorVisible_ == snap.visible && cursorX_ == snap.x && cursorY_ == snap.y &&
+        cursorStandardShape_ == shape) {
+        return;
+    }
+    cursorVisible_ = snap.visible;
+    cursorX_ = snap.x;
+    cursorY_ = snap.y;
+    cursorStandardShape_ = shape;
+    emit cursorChanged();
+}
+
 void ScreenVideoItem::onScheduledUpdate() {
     if (!isStreamingVisible()) {
         wakeGate_.resetArmed(true);
         return;
     }
+    syncCursorFromSink();
     update();
 }
 
 void ScreenVideoItem::onFrameSwapped() {
+    syncCursorFromSink();
     if (wakeGate_.onVsyncTick(isStreamingVisible(),
                               [this] { return sink_ != nullptr && sink_->hasPending(); })) {
         update();
@@ -728,6 +815,7 @@ QSGNode* ScreenVideoItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*
     }
 
     if (QQuickWindow* win = window(); win != nullptr) {
+        if (!lowLatencyConfigured_) { lowLatencyConfigured_ = configureQtD3D11LowLatency(win); }
         if (const QSGRendererInterface* rif = win->rendererInterface();
             rif != nullptr && rif->graphicsApi() != QSGRendererInterface::Direct3D11) {
             sink_->setSharedD3D11Allowed(false);
@@ -738,6 +826,25 @@ QSGNode* ScreenVideoItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*
     std::uint64_t serial = 0U;
     if (sink_->takePending(frame, serial) && serial != lastSerial_) {
         lastSerial_ = serial;
+        // Fast path: when unobstructed on D3D11, present directly via DXGI
+        // Flip-Model swapchain (ALLOW_TEARING + Waitable + MaxFrameLatency 1).
+        if (frame.kind == source::screen::PresentedVideoFrame::Kind::SharedD3D11 &&
+            directPresentAllowed_.load(std::memory_order_acquire) && directPresenter_ != nullptr &&
+            directPresenter_->presentSharedFrame(frame.gpu, displayHdrState_.isActive())) {
+            const int w = static_cast<int>(frame.gpu.width);
+            const int h = static_cast<int>(frame.gpu.height);
+            const bool hdr10 = frame.gpu.isHdr10;
+            if (node->consumeMetadataChange(true, w, h, true, hdr10)) {
+                QPointer<ScreenVideoItem> self(this);
+                QMetaObject::invokeMethod(
+                    this,
+                    [self, w, h, hdr10] {
+                        if (self != nullptr) { self->updateMetadata(true, w, h, true, hdr10); }
+                    },
+                    Qt::QueuedConnection);
+            }
+            return node;
+        }
         bool hasPic = false;
         int w = 0;
         int h = 0;

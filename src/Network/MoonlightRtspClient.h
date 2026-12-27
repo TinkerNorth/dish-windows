@@ -30,8 +30,9 @@
 #include <string>
 
 namespace dish::moonlight {
+struct AnnounceConfig;
 struct RtspResponse;
-}
+} // namespace dish::moonlight
 
 namespace dish::net {
 
@@ -55,6 +56,7 @@ class MoonlightRtspClient {
     // Runs the full handshake. The display mode rides the ANNOUNCE SDP. Returns
     // the negotiated ports on success, nullopt on the first step that fails.
     std::optional<RtspHandshakeResult> handshake(int width, int height, int fps);
+    std::optional<RtspHandshakeResult> handshake(const moonlight::AnnounceConfig& config);
 
     // The step the handshake died on, as it appears in the log ("SETUP video
     // (CSeq 4)"). A host that hangs up mid-handshake reaches us as a bare write

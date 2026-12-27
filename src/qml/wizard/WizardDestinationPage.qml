@@ -133,7 +133,7 @@ ColumnLayout {
                    ? Math.max(0, cap - App.hostBoundSlotCount(connectionId)
                                      - App.hostOtherSlotCount(connectionId)) : 0;
         if (free <= 0)
-            return qsTr("0 slots free — one pad will be unbound");
+            return qsTr("0 slots free · one pad will be unbound");
         return qsTr("%n slots free", "", free);
     }
 

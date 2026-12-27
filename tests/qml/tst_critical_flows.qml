@@ -337,5 +337,64 @@ Item {
             leaveBtn.clicked();
             compare(App.leaveStreamCalls, 1);
         }
+
+        function test_d99_d101_mode_toggle_quick_settings_hud_cycle_and_handheld_shell() {
+            // 1. Handheld Mode shows 48 px top nav bar + 36 px bottom prompt bar.
+            const shell = createTemporaryObject(shellComponent, root);
+            verify(shell !== null);
+            waitForRendering(shell);
+            const navBar = root.findObject(shell, "handheldNavBar");
+            const promptBar = root.findObject(shell, "handheldPromptBar");
+            verify(navBar !== null);
+            verify(promptBar !== null);
+            compare(navBar.visible, false);
+            compare(promptBar.visible, false);
+
+            App.setLayoutPreference("handheld");
+            tryVerify(function () { return App.handheldMode && navBar.visible && promptBar.visible; });
+            compare(navBar.implicitHeight, Tokens.handheldNavBar);
+            compare(promptBar.implicitHeight, Tokens.handheldPromptBar);
+
+            App.setLayoutPreference("desktop");
+            tryVerify(function () { return !App.handheldMode && !navBar.visible; });
+
+            // 2. Play window: 3-mode HUD cycle (off -> compact -> full -> off),
+            //    Game <-> Desktop mode toggle, and Quick Settings drawer.
+            const win = createTemporaryObject(playWindowComponent, root);
+            verify(win !== null);
+            App.testOpenPlayWindow("steam", "Steam Big Picture", false);
+            tryVerify(function () { return win.visible; });
+
+            win.handleEscapeKey();
+            tryVerify(function () { return win.overlayVisible; });
+
+            const telemetryBtn = root.findObject(win.contentItem, "playOverlayTelemetryButton");
+            verify(telemetryBtn !== null);
+            compare(App.telemetryHudMode, "off");
+            telemetryBtn.clicked();
+            compare(App.telemetryHudMode, "compact");
+            telemetryBtn.clicked();
+            compare(App.telemetryHudMode, "full");
+            telemetryBtn.clicked();
+            compare(App.telemetryHudMode, "off");
+
+            const modeBtn = root.findObject(win.contentItem, "playOverlayModeButton");
+            verify(modeBtn !== null);
+            compare(App.sessionInputMode, "game");
+            modeBtn.clicked();
+            compare(App.sessionInputMode, "desktop");
+            modeBtn.clicked();
+            compare(App.sessionInputMode, "game");
+
+            const qsBtn = root.findObject(win.contentItem, "playOverlayQuickSettingsButton");
+            const qsDrawer = root.findObject(win.contentItem, "playQuickSettingsDrawer");
+            verify(qsBtn !== null);
+            verify(qsDrawer !== null);
+            compare(qsDrawer.drawerOpen, false);
+            qsBtn.clicked();
+            compare(qsDrawer.drawerOpen, true);
+            win.handleEscapeKey();
+            compare(qsDrawer.drawerOpen, false);
+        }
     }
 }

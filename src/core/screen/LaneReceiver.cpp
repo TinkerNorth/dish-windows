@@ -141,6 +141,7 @@ void LaneReceiver::onVideo(const std::uint8_t* inner, std::size_t len,
     echo(header.sendTimeUs, nowUs);
     counters_.cannotCapture.store(false, kRelaxed);
     counters_.hdr10Active.store(header.hdr10, kRelaxed);
+    counters_.chroma444Active.store(header.chroma444, kRelaxed);
     const std::uint32_t capUs = static_cast<std::uint32_t>(header.capture10us) * 10U;
     const std::uint32_t encUs = static_cast<std::uint32_t>(header.encode10us) * 10U;
     counters_.captureUs.store(capUs, kRelaxed);
@@ -173,6 +174,8 @@ void LaneReceiver::onAudio(const std::uint8_t* inner, std::size_t len,
     slot->sendTimeUs = audio.sendTimeUs;
     slot->primaryBytes = static_cast<std::uint16_t>(audio.primaryBytes);
     slot->previousBytes = static_cast<std::uint16_t>(audio.previousBytes);
+    slot->channels = kSoundChannels;
+    slot->pcm16 = audio.pcm16;
     std::memcpy(slot->bytes.data(), audio.primary, audio.primaryBytes);
     if (audio.previousBytes > 0U && audio.previous != nullptr) {
         std::memcpy(slot->bytes.data() + audio.primaryBytes, audio.previous, audio.previousBytes);
@@ -221,6 +224,14 @@ void LaneReceiver::onCursor(const std::uint8_t* inner, std::size_t len) noexcept
     counters_.cursorX.store(cursor.x, kRelaxed);
     counters_.cursorY.store(cursor.y, kRelaxed);
     counters_.cursorShapeGen.store(cursor.shapeGen, kRelaxed);
+    counters_.cursorIsStandardShape.store(cursor.hasStandardShape, kRelaxed);
+    if (cursor.hasStandardShape) {
+        counters_.cursorStandardShape.store(cursor.standardShapeId, kRelaxed);
+    }
+    counters_.cursorHotspotX.store(
+        static_cast<std::uint8_t>(std::min<std::uint16_t>(cursor.hotspotX, 255U)), kRelaxed);
+    counters_.cursorHotspotY.store(
+        static_cast<std::uint8_t>(std::min<std::uint16_t>(cursor.hotspotY, 255U)), kRelaxed);
 }
 
 void LaneReceiver::updateLossCounter() noexcept {

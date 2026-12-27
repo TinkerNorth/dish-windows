@@ -22,6 +22,7 @@ namespace dish::qml {
 struct StartupOptions {
     QString initialDeepLink;
     bool startInBackground = false;
+    bool forceHandheld = false;
     dish::source::SingleInstanceGuard* singleInstance = nullptr;
 };
 

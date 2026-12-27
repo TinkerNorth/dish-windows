@@ -24,7 +24,7 @@ Kit.Page {
     id: deadzonePage
 
     readonly property string headerTitle: qsTr("Dead zones & motion")
-    readonly property string headerSub: qsTr("Per-device tuning — applied live")
+    readonly property string headerSub: qsTr("Per-device tuning · applied live")
 
     readonly property real stickRange: 32767
     readonly property real triggerRange: 255
@@ -264,7 +264,7 @@ Kit.Page {
                         Layout.topMargin: Tokens.s2
                         Layout.bottomMargin: Tokens.s2
                         visible: !deviceCard.hasGyro
-                        text: qsTr("Motion forwarding unavailable — this device has no gyroscope.")
+                        text: qsTr("Motion forwarding unavailable. This device has no gyroscope.")
                         color: Theme.mutedStrong
                         font.pixelSize: Tokens.textDetail
                         wrapMode: Text.WordWrap

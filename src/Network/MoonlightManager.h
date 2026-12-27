@@ -98,11 +98,19 @@ struct MoonlightHostRow {
     // both without a second lookup.
     QString appName;
     int deviceType = models::kMoonlightDeviceAuto;
+    QString vendorToken;
+    QString macAddress;
+    int maxControllers = 4;
+    bool supportsOtpPairing = false;
+    bool viewOnlyPermission = false;
 
     bool operator==(const MoonlightHostRow& o) const {
         return id == o.id && name == o.name && ip == o.ip && paired == o.paired &&
                discovered == o.discovered && phaseToken == o.phaseToken && appName == o.appName &&
-               deviceType == o.deviceType;
+               deviceType == o.deviceType && vendorToken == o.vendorToken &&
+               macAddress == o.macAddress && maxControllers == o.maxControllers &&
+               supportsOtpPairing == o.supportsOtpPairing &&
+               viewOnlyPermission == o.viewOnlyPermission;
     }
 };
 
@@ -196,10 +204,9 @@ class MoonlightManager : public QObject {
     void setCustomProbeEffectsForTest(HostResolveFn resolveFn, PlainServerInfoProbeFn probeFn);
 
     // Run PIN pairing against the host; pairingFinished(id, ok) reports the end.
-    // A pairing already in flight for this host is cancelled first, so the "new
-    // code" action restarts the exchange rather than racing a second one against
-    // it.
     void pairHost(const QString& id, const QString& pin);
+    // Run Apollo OTP pairing against the host.
+    void pairHostWithOtp(const QString& id, const QString& otp, const QString& passphrase);
 
     // Abandon a pairing the user backed out of. Phase 1 parks on the host until a
     // human types the PIN, so without this a cancelled dialog leaves a request
@@ -379,6 +386,10 @@ class MoonlightManager : public QObject {
     // Host -> client, forwarded for a future binding to route to a local pad.
     void rumbleReceived(const QString& id, int controllerNumber, int lowFreq, int highFreq);
     void rgbLedReceived(const QString& id, int controllerNumber, int r, int g, int b);
+    void adaptiveTriggersReceived(const QString& id, int controllerNumber,
+                                  const QByteArray& leftBlock, const QByteArray& rightBlock);
+    void playerLedsReceived(const QString& id, int controllerNumber, int ledMask);
+    void hdrModeChanged(const QString& id, bool enabled);
 
   private:
     // forgetHost in order. Each step is what makes the next one safe, so they are named rather than

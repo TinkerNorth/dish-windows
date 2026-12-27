@@ -173,7 +173,7 @@ Item {
                 ]
 
                 function markText(ok) {
-                    return capRow.pending ? "—" : ok ? "✓" : "✕";
+                    return capRow.pending ? "-" : ok ? "✓" : "✕";
                 }
 
                 function markColor(ok) {

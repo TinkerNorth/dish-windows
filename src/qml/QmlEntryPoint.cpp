@@ -4,6 +4,10 @@
 #include "qml/QmlEntryPoint.h"
 
 #include "AppModel.h"
+#include "Input/GamepadNavBridge.h"
+#include "Network/SatelliteClient.h"
+#include "Network/WifiConnection.h"
+#include "source/input/DesktopInputCapture.h"
 #include "source/screen/ScreenSessionCoordinator.h"
 #include "qml/AppViewModel.h"
 #include "qml/ConnectionListModel.h"
@@ -230,6 +234,9 @@ void registerListModelTypes() {
     qmlRegisterUncreatableType<dish::qml::ConnectionListModel>(
         "Dish.Chrome", 1, 0, "ConnectionListModel",
         QStringLiteral("ConnectionListModel is owned by AppViewModel"));
+    qmlRegisterUncreatableType<dish::input::GamepadNavBridge>(
+        "Dish.Chrome", 1, 0, "GamepadNavBridge",
+        QStringLiteral("GamepadNavBridge is owned by AppViewModel"));
     qmlRegisterType<dish::qml::ScreenVideoItem>("Dish.Chrome", 1, 0, "ScreenVideoItem");
 }
 
@@ -379,6 +386,7 @@ int runQmlApp(dish::AppModel& model, const StartupOptions& options) {
     // Declared before the engine so it outlives it.
     dish::qml::AppViewModel appVm(&model);
     appVm.setStartInBackground(options.startInBackground);
+    appVm.setForceHandheld(options.forceHandheld);
     if (!options.initialDeepLink.isEmpty()) { appVm.setInitialDeepLink(options.initialDeepLink); }
     if (options.singleInstance != nullptr) {
         QObject::connect(options.singleInstance,
@@ -386,10 +394,49 @@ int runQmlApp(dish::AppModel& model, const StartupOptions& options) {
                          &dish::qml::AppViewModel::handleActivation);
     }
 
+    auto* desktopCapture = new dish::source::input::DesktopInputCapture(qApp);
+    qApp->installNativeEventFilter(desktopCapture);
+    desktopCapture->setKeyboardCallback([&model, &appVm](const dish::proto7::KeyboardEvent& ev) {
+        const auto snap = model.screenCoordinator() != nullptr
+                              ? model.screenCoordinator()->playWindowSnapshot()
+                              : dish::source::screen::PlayWindowSnapshot{};
+        if (!snap.open || snap.pcId.isEmpty()) { return; }
+        if (auto* conn = model.wifi()->get(snap.pcId);
+            conn != nullptr && conn->client() != nullptr) {
+            conn->client()->sendKeyboard(ev);
+        }
+        static_cast<void>(appVm);
+    });
+    desktopCapture->setPointerRelCallback([&model](const dish::proto7::PointerRelEvent& ev) {
+        const auto snap = model.screenCoordinator() != nullptr
+                              ? model.screenCoordinator()->playWindowSnapshot()
+                              : dish::source::screen::PlayWindowSnapshot{};
+        if (!snap.open || snap.pcId.isEmpty()) { return; }
+        if (auto* conn = model.wifi()->get(snap.pcId);
+            conn != nullptr && conn->client() != nullptr) {
+            conn->client()->sendPointerRel(ev);
+        }
+    });
+    desktopCapture->setPointerAbsCallback([&model](const dish::proto7::PointerAbsEvent& ev) {
+        const auto snap = model.screenCoordinator() != nullptr
+                              ? model.screenCoordinator()->playWindowSnapshot()
+                              : dish::source::screen::PlayWindowSnapshot{};
+        if (!snap.open || snap.pcId.isEmpty()) { return; }
+        if (auto* conn = model.wifi()->get(snap.pcId);
+            conn != nullptr && conn->client() != nullptr) {
+            conn->client()->sendPointerAbs(ev);
+        }
+    });
+
     resolveStartupAppearance(model);
     const ChromeBridges bridges = registerChromeSingletons();
     if (bridges.chrome != nullptr) {
         bridges.chrome->setScreenCoordinator(model.screenCoordinator());
+        bridges.chrome->setDesktopInputCapture(desktopCapture);
+        QObject::connect(bridges.chrome, &dish::chrome::ChromeBridge::desktopPointerLockedChanged,
+                         &appVm, &dish::qml::AppViewModel::setPointerLocked);
+        QObject::connect(bridges.chrome, &dish::chrome::ChromeBridge::playModeToggleRequested,
+                         &appVm, &dish::qml::AppViewModel::toggleSessionInputMode);
     }
     registerAppSingleton(appVm);
 

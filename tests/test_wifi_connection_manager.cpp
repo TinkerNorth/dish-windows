@@ -92,7 +92,7 @@ const QString kIpv6Msg = QStringLiteral("Satellite can only be reached over IPv4
                                         "(%1) is IPv6. Scan again to find its IPv4 address.");
 const QString kNonLocalMsg = QStringLiteral("Refusing to connect to a non-local address (%1).");
 const QString kUnreachableMsg =
-    QStringLiteral("Server unreachable — check it's powered on and on the same Wi-Fi.");
+    QStringLiteral("PC unreachable. Check that it is powered on and on the same network.");
 const QString kVersionMsg =
     QStringLiteral("This app and the satellite speak different protocol versions.");
 const QString kIdentityChangedMsg =

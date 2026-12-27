@@ -33,6 +33,19 @@ std::array<std::uint8_t, 16> controlIv(std::uint32_t seq) {
     return iv;
 }
 
+std::array<std::uint8_t, 12> videoIv(std::uint32_t rikeyId, std::uint32_t packetIndex) noexcept {
+    std::array<std::uint8_t, 12> iv{};
+    bits::storeLe32(iv.data() + 0, packetIndex);
+    bits::storeLe32(iv.data() + 4, rikeyId);
+    return iv;
+}
+
+std::array<std::uint8_t, 16> audioIv(std::uint32_t rikeyId, std::uint16_t rtpSeq) noexcept {
+    std::array<std::uint8_t, 16> iv{};
+    bits::storeBe32(iv.data() + 0, rikeyId + static_cast<std::uint32_t>(rtpSeq));
+    return iv;
+}
+
 PkeyPtr loadPrivateKey(const std::string& pem) {
     BioPtr bio(BIO_new_mem_buf(pem.data(), static_cast<int>(pem.size())), &BIO_free);
     if (!bio) { return {nullptr, &EVP_PKEY_free}; }
@@ -327,6 +340,148 @@ const std::uint8_t* ControlOpener::open(const std::uint8_t* packet, std::size_t 
     if (EVP_DecryptFinal_ex(ctx, buffer_.data() + outBytes, &finalBytes) != 1) { return nullptr; }
     *outLen = static_cast<std::size_t>(outBytes) + static_cast<std::size_t>(finalBytes);
     return buffer_.data();
+}
+
+VideoAesGcmOpener::VideoAesGcmOpener(const std::array<std::uint8_t, kAesKey128>& key,
+                                     std::uint32_t rikeyId)
+    : rikeyId_(rikeyId) {
+    EVP_CIPHER_CTX* ctx = EVP_CIPHER_CTX_new();
+    if (ctx == nullptr) { return; }
+    const auto iv = videoIv(rikeyId_, 0U);
+    if (EVP_DecryptInit_ex(ctx, EVP_aes_128_gcm(), nullptr, nullptr, nullptr) != 1 ||
+        EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_IVLEN, static_cast<int>(iv.size()), nullptr) !=
+            1 ||
+        EVP_DecryptInit_ex(ctx, nullptr, nullptr, key.data(), iv.data()) != 1) {
+        EVP_CIPHER_CTX_free(ctx);
+        return;
+    }
+    EVP_CIPHER_CTX_set_padding(ctx, 0);
+    ctx_ = ctx;
+    buffer_.resize(2048U);
+}
+
+VideoAesGcmOpener::~VideoAesGcmOpener() {
+    if (ctx_ != nullptr) { EVP_CIPHER_CTX_free(static_cast<EVP_CIPHER_CTX*>(ctx_)); }
+}
+
+const std::uint8_t* VideoAesGcmOpener::open(std::uint32_t packetIndex, const std::uint8_t* tag,
+                                            const std::uint8_t* ciphertext, std::size_t len,
+                                            std::size_t* outLen) noexcept {
+    if (ctx_ == nullptr || tag == nullptr || ciphertext == nullptr || outLen == nullptr ||
+        len > buffer_.size()) {
+        return nullptr;
+    }
+    auto* ctx = static_cast<EVP_CIPHER_CTX*>(ctx_);
+    const auto iv = videoIv(rikeyId_, packetIndex);
+    if (EVP_DecryptInit_ex(ctx, nullptr, nullptr, nullptr, iv.data()) != 1) { return nullptr; }
+    int outBytes = 0;
+    if (len > 0U &&
+        EVP_DecryptUpdate(ctx, buffer_.data(), &outBytes, ciphertext, static_cast<int>(len)) != 1) {
+        return nullptr;
+    }
+    if (EVP_CIPHER_CTX_ctrl(ctx, EVP_CTRL_GCM_SET_TAG, static_cast<int>(kGcmTagSize),
+                            const_cast<std::uint8_t*>(tag)) != 1) {
+        return nullptr;
+    }
+    int finalBytes = 0;
+    if (EVP_DecryptFinal_ex(ctx, buffer_.data() + outBytes, &finalBytes) != 1) { return nullptr; }
+    *outLen = static_cast<std::size_t>(outBytes) + static_cast<std::size_t>(finalBytes);
+    return buffer_.data();
+}
+
+std::optional<Bytes> sealVideoPacket(const std::array<std::uint8_t, kAesKey128>& key,
+                                     std::uint32_t rikeyId, std::uint32_t packetIndex,
+                                     const std::uint8_t* plaintext, std::size_t len,
+                                     std::array<std::uint8_t, kGcmTagSize>& tagOut) {
+    CipherCtx ctx = newCipherCtx();
+    if (!ctx) { return std::nullopt; }
+    const auto iv = videoIv(rikeyId, packetIndex);
+    if (EVP_EncryptInit_ex(ctx.get(), EVP_aes_128_gcm(), nullptr, nullptr, nullptr) != 1 ||
+        EVP_CIPHER_CTX_ctrl(ctx.get(), EVP_CTRL_GCM_SET_IVLEN, static_cast<int>(iv.size()),
+                            nullptr) != 1 ||
+        EVP_EncryptInit_ex(ctx.get(), nullptr, nullptr, key.data(), iv.data()) != 1) {
+        return std::nullopt;
+    }
+    EVP_CIPHER_CTX_set_padding(ctx.get(), 0);
+    Bytes cipher(len);
+    int outLen = 0;
+    if (len > 0U && EVP_EncryptUpdate(ctx.get(), cipher.data(), &outLen, plaintext,
+                                      static_cast<int>(len)) != 1) {
+        return std::nullopt;
+    }
+    int finalLen = 0;
+    if (EVP_EncryptFinal_ex(ctx.get(), cipher.data() + outLen, &finalLen) != 1) {
+        return std::nullopt;
+    }
+    if (EVP_CIPHER_CTX_ctrl(ctx.get(), EVP_CTRL_GCM_GET_TAG, static_cast<int>(kGcmTagSize),
+                            tagOut.data()) != 1) {
+        return std::nullopt;
+    }
+    cipher.resize(static_cast<std::size_t>(outLen) + static_cast<std::size_t>(finalLen));
+    return cipher;
+}
+
+AudioAesCbcOpener::AudioAesCbcOpener(const std::array<std::uint8_t, kAesKey128>& key,
+                                     std::uint32_t rikeyId)
+    : rikeyId_(rikeyId) {
+    EVP_CIPHER_CTX* ctx = EVP_CIPHER_CTX_new();
+    if (ctx == nullptr) { return; }
+    const auto iv = audioIv(rikeyId_, 0U);
+    if (EVP_DecryptInit_ex(ctx, EVP_aes_128_cbc(), nullptr, key.data(), iv.data()) != 1) {
+        EVP_CIPHER_CTX_free(ctx);
+        return;
+    }
+    EVP_CIPHER_CTX_set_padding(ctx, 1);
+    ctx_ = ctx;
+    buffer_.resize(2048U);
+}
+
+AudioAesCbcOpener::~AudioAesCbcOpener() {
+    if (ctx_ != nullptr) { EVP_CIPHER_CTX_free(static_cast<EVP_CIPHER_CTX*>(ctx_)); }
+}
+
+const std::uint8_t* AudioAesCbcOpener::open(std::uint16_t rtpSeq, const std::uint8_t* ciphertext,
+                                            std::size_t len, std::size_t* outLen) noexcept {
+    if (ctx_ == nullptr || ciphertext == nullptr || outLen == nullptr || len == 0U ||
+        (len % kAesBlock) != 0U || len + kAesBlock > buffer_.size()) {
+        return nullptr;
+    }
+    auto* ctx = static_cast<EVP_CIPHER_CTX*>(ctx_);
+    const auto iv = audioIv(rikeyId_, rtpSeq);
+    if (EVP_DecryptInit_ex(ctx, nullptr, nullptr, nullptr, iv.data()) != 1) { return nullptr; }
+    EVP_CIPHER_CTX_set_padding(ctx, 1);
+    int outBytes = 0;
+    if (EVP_DecryptUpdate(ctx, buffer_.data(), &outBytes, ciphertext, static_cast<int>(len)) != 1) {
+        return nullptr;
+    }
+    int finalBytes = 0;
+    if (EVP_DecryptFinal_ex(ctx, buffer_.data() + outBytes, &finalBytes) != 1) { return nullptr; }
+    *outLen = static_cast<std::size_t>(outBytes) + static_cast<std::size_t>(finalBytes);
+    return buffer_.data();
+}
+
+std::optional<Bytes> sealAudioPacket(const std::array<std::uint8_t, kAesKey128>& key,
+                                     std::uint32_t rikeyId, std::uint16_t rtpSeq,
+                                     const std::uint8_t* plaintext, std::size_t len) {
+    CipherCtx ctx = newCipherCtx();
+    if (!ctx) { return std::nullopt; }
+    const auto iv = audioIv(rikeyId, rtpSeq);
+    if (EVP_EncryptInit_ex(ctx.get(), EVP_aes_128_cbc(), nullptr, key.data(), iv.data()) != 1) {
+        return std::nullopt;
+    }
+    EVP_CIPHER_CTX_set_padding(ctx.get(), 1);
+    Bytes cipher(len + kAesBlock);
+    int outLen = 0;
+    if (len > 0U && EVP_EncryptUpdate(ctx.get(), cipher.data(), &outLen, plaintext,
+                                      static_cast<int>(len)) != 1) {
+        return std::nullopt;
+    }
+    int finalLen = 0;
+    if (EVP_EncryptFinal_ex(ctx.get(), cipher.data() + outLen, &finalLen) != 1) {
+        return std::nullopt;
+    }
+    cipher.resize(static_cast<std::size_t>(outLen) + static_cast<std::size_t>(finalLen));
+    return cipher;
 }
 
 std::optional<Bytes> rsaSign(const std::string& privateKeyPem, const std::uint8_t* msg,

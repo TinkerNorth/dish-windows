@@ -16,6 +16,16 @@ QJsonObject MoonlightHost::toJson() const {
     obj[QStringLiteral("lastAppId")] = lastAppId;
     obj[QStringLiteral("lastAppName")] = lastAppName;
     obj[QStringLiteral("deviceType")] = deviceType;
+    if (!macAddress.isEmpty()) { obj[QStringLiteral("macAddress")] = macAddress; }
+    if (!vendorToken.isEmpty()) { obj[QStringLiteral("vendorToken")] = vendorToken; }
+    if (codecModeSupport != 0U) {
+        obj[QStringLiteral("codecModeSupport")] = static_cast<qint64>(codecModeSupport);
+    }
+    obj[QStringLiteral("maxControllers")] = maxControllers;
+    obj[QStringLiteral("supportsOtpPairing")] = supportsOtpPairing;
+    obj[QStringLiteral("supportsVirtualDisplay")] = supportsVirtualDisplay;
+    obj[QStringLiteral("supportsDoubleRefresh")] = supportsDoubleRefresh;
+    obj[QStringLiteral("supportsClipboard")] = supportsClipboard;
     return obj;
 }
 
@@ -31,6 +41,15 @@ MoonlightHost MoonlightHost::fromJson(const QJsonObject& obj) {
     h.lastAppName = obj.value(QStringLiteral("lastAppName")).toString();
     h.deviceType =
         migrateDevicePick(obj.value(QStringLiteral("deviceType")).toInt(kMoonlightDeviceAuto));
+    h.macAddress = obj.value(QStringLiteral("macAddress")).toString();
+    h.vendorToken = obj.value(QStringLiteral("vendorToken")).toString();
+    h.codecModeSupport =
+        static_cast<std::uint32_t>(obj.value(QStringLiteral("codecModeSupport")).toInteger(0));
+    h.maxControllers = obj.value(QStringLiteral("maxControllers")).toInt(4);
+    h.supportsOtpPairing = obj.value(QStringLiteral("supportsOtpPairing")).toBool(false);
+    h.supportsVirtualDisplay = obj.value(QStringLiteral("supportsVirtualDisplay")).toBool(false);
+    h.supportsDoubleRefresh = obj.value(QStringLiteral("supportsDoubleRefresh")).toBool(false);
+    h.supportsClipboard = obj.value(QStringLiteral("supportsClipboard")).toBool(false);
     return h;
 }
 

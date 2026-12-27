@@ -33,9 +33,12 @@
 #include "source/store/LightbarEnabledStore.h"
 #include "source/store/OnboardingPreferenceStore.h"
 #include "source/store/PadTestOutcomeStore.h"
+#include "source/store/StreamQuickSettingsStore.h"
 #include "source/store/ThemePreferenceStore.h"
 #include "source/store/UiPreferenceStore.h"
 #include "source/store/UpdatePreferenceStore.h"
+#include "Input/GamepadNavBridge.h"
+#include "core/screen/SessionInputMode.h"
 
 #include <QDateTime>
 #include <QFutureWatcher>
@@ -272,12 +275,22 @@ class AppViewModel : public QObject {
     Q_PROPERTY(QVariantMap inputSnapshot READ inputSnapshot NOTIFY inputSnapshotChanged)
     Q_PROPERTY(QVariantMap stickTest READ stickTest NOTIFY stickTestChanged)
 
-    // ── Protocol 6: Play surface, screen, and sound (D-91 / D-94 / D-96) ─────
+    // ── Protocol 6 & 7: Play surface, screen, sound, modes & handheld (D-91..D-101)
     Q_PROPERTY(bool playWindowOpen READ playWindowOpen NOTIFY screenStateChanged)
     Q_PROPERTY(QVariantMap playWindowState READ playWindowState NOTIFY screenStateChanged)
     Q_PROPERTY(bool hasActiveScreenOrSound READ hasActiveScreenOrSound NOTIFY screenStateChanged)
     Q_PROPERTY(bool playTelemetryHudEnabled READ playTelemetryHudEnabled WRITE
                    setPlayTelemetryHudEnabled NOTIFY playTelemetryHudEnabledChanged)
+    Q_PROPERTY(QString telemetryHudMode READ telemetryHudMode WRITE setTelemetryHudMode NOTIFY
+                   telemetryHudModeChanged)
+    Q_PROPERTY(QString layoutPreference READ layoutPreference WRITE setLayoutPreference NOTIFY
+                   layoutPreferenceChanged)
+    Q_PROPERTY(bool handheldMode READ handheldMode NOTIFY handheldModeChanged)
+    Q_PROPERTY(dish::input::GamepadNavBridge* gamepadNav READ gamepadNav CONSTANT)
+    Q_PROPERTY(QString clipboardSyncMode READ clipboardSyncMode WRITE setClipboardSyncMode NOTIFY
+                   clipboardSyncModeChanged)
+    Q_PROPERTY(QString sessionInputMode READ sessionInputMode NOTIFY sessionInputModeChanged)
+    Q_PROPERTY(bool pointerLocked READ pointerLocked NOTIFY pointerLockedChanged)
 
   public:
     explicit AppViewModel(dish::AppModel* model, QObject* parent = nullptr);
@@ -336,6 +349,42 @@ class AppViewModel : public QObject {
     bool hasActiveScreenOrSound() const;
     bool playTelemetryHudEnabled() const;
     Q_INVOKABLE void setPlayTelemetryHudEnabled(bool enabled);
+    QString telemetryHudMode() const;
+    Q_INVOKABLE void setTelemetryHudMode(const QString& mode);
+    QString layoutPreference() const;
+    Q_INVOKABLE void setLayoutPreference(const QString& pref);
+    bool handheldMode() const;
+    void setForceHandheld(bool force);
+    dish::input::GamepadNavBridge* gamepadNav() { return &gamepadNav_; }
+    QString clipboardSyncMode() const;
+    Q_INVOKABLE void setClipboardSyncMode(const QString& mode);
+    QString sessionInputMode() const;
+    Q_INVOKABLE void setSessionInputMode(const QString& mode);
+    Q_INVOKABLE void toggleSessionInputMode();
+    bool pointerLocked() const { return pointerLocked_; }
+    Q_INVOKABLE void setPointerLocked(bool locked);
+    Q_INVOKABLE void sendSpecialKey(const QString& token);
+    Q_INVOKABLE void sendVirtualKeyboardText(const QString& text);
+    Q_INVOKABLE void sendDesktopPointerAbs(double normX, double normY, int buttons, int wheelV,
+                                           int wheelH, bool hasMove, bool hasButtons,
+                                           bool hasScroll);
+    Q_INVOKABLE void syncClipboardNow();
+    Q_INVOKABLE QVariantList allAppsForPc(const QString& pcId) const;
+    Q_INVOKABLE bool canWakePc(const QString& pcId) const;
+    Q_INVOKABLE bool wakePc(const QString& pcId);
+    Q_INVOKABLE void putPcToSleep(const QString& pcId);
+    Q_INVOKABLE QVariantMap streamQuickSettings(const QString& pcId) const;
+    Q_INVOKABLE void saveStreamQuickSettings(const QString& pcId, const QVariantMap& values);
+    Q_INVOKABLE void resetStreamQuickSettings(const QString& pcId);
+    Q_INVOKABLE QString activeFramePacingMode() const;
+    Q_INVOKABLE QString pcWebUiUrl(const QString& pcId) const;
+    Q_INVOKABLE void openPcWebUi(const QString& pcId);
+    Q_INVOKABLE void pairMoonlightHostWithOtp(const QString& id, const QString& otp,
+                                              const QString& passphrase);
+    Q_INVOKABLE bool
+    addCustomConnectionAuto(const QString& address, const QString& name = QString(),
+                            const QString& protocolOverride = QStringLiteral("auto"),
+                            int udpPort = dish::models::kDefaultUdpPort);
     Q_INVOKABLE QString resolvePlayEscapeAction(bool confirmOpen, bool overlayOpen,
                                                 bool isFullScreen) const;
     Q_INVOKABLE QVariantList playCards() const;
@@ -984,6 +1033,13 @@ class AppViewModel : public QObject {
     void controllerCaptureChanged();
     void screenStateChanged();
     void playTelemetryHudEnabledChanged();
+    void telemetryHudModeChanged();
+    void layoutPreferenceChanged();
+    void handheldModeChanged();
+    void clipboardSyncModeChanged();
+    void sessionInputModeChanged();
+    void pointerLockedChanged();
+    void streamQuickSettingsChanged(const QString& pcId);
     void raisePlayWindowRequested();
     void quitScreenStopFinished();
 
@@ -1147,6 +1203,15 @@ class AppViewModel : public QObject {
 
     // Shell-only state, so the store lives here rather than on AppModel.
     source::UiPreferenceStore uiPrefs_;
+    source::StreamQuickSettingsStore quickSettingsStore_;
+    dish::input::GamepadNavBridge gamepadNav_;
+    bool forceHandheld_ = false;
+    dish::screen::SessionInputMode sessionInputMode_ = dish::screen::SessionInputMode::Game;
+    bool pointerLocked_ = false;
+    std::uint16_t kbdSeq_ = 0U;
+    std::uint16_t absPtrSeq_ = 0U;
+    void refreshHandheldDetection();
+    QString macAddressForPc(const QString& pcId) const;
 
     // The last /applist to arrive, keyed by the host it came from, so the picker
     // never renders one host's apps under another's name.

@@ -4,6 +4,7 @@
 #include "core/screen/SoundDecoder.h"
 
 #include <opus.h>
+#include <opus_multistream.h>
 
 #include <algorithm>
 #include <cstring>
@@ -14,10 +15,36 @@ namespace {
 
 constexpr std::size_t kJoinFrames = 48U; // 1 ms linear crossfade at 48 kHz
 
+// RFC 7845 Channel Mapping Family 1 streams decoded directly into Windows
+// WASAPI channel order with zero post-decode shuffle pass:
+//   5.1: streams 0..1 = [FL, FR], 2..3 = [RL, RR], 4 = FC, 5 = LFE
+//        WASAPI order [FL, FR, FC, LFE, RL, RR] -> {0, 1, 4, 5, 2, 3}
+//   7.1: streams 0..1 = [FL, FR], 2..3 = [SL, SR], 4..5 = [RL, RR], 6 = FC, 7 = LFE
+//        WASAPI order [FL, FR, FC, LFE, RL, RR, SL, SR] -> {0, 1, 6, 7, 4, 5, 2, 3}
+constexpr int kStreams51 = 4;
+constexpr int kCoupled51 = 2;
+constexpr std::array<unsigned char, 6> kWasapiMapping51 = {0U, 1U, 4U, 5U, 2U, 3U};
+
+constexpr int kStreams71 = 5;
+constexpr int kCoupled71 = 3;
+constexpr std::array<unsigned char, 8> kWasapiMapping71 = {0U, 1U, 6U, 7U, 4U, 5U, 2U, 3U};
+
 ::OpusDecoder* makeOpusDecoder() noexcept {
     int error = OPUS_OK;
     return opus_decoder_create(static_cast<opus_int32>(kSoundRateHz),
                                static_cast<int>(kSoundChannels), &error);
+}
+
+::OpusMSDecoder* makeOpusMsDecoder51() noexcept {
+    int error = OPUS_OK;
+    return opus_multistream_decoder_create(static_cast<opus_int32>(kSoundRateHz), 6, kStreams51,
+                                           kCoupled51, kWasapiMapping51.data(), &error);
+}
+
+::OpusMSDecoder* makeOpusMsDecoder71() noexcept {
+    int error = OPUS_OK;
+    return opus_multistream_decoder_create(static_cast<opus_int32>(kSoundRateHz), 8, kStreams71,
+                                           kCoupled71, kWasapiMapping71.data(), &error);
 }
 
 } // namespace
@@ -26,15 +53,31 @@ void OpusDecoderDeleter::operator()(::OpusDecoder* decoder) const noexcept {
     if (decoder != nullptr) { opus_decoder_destroy(decoder); }
 }
 
+void OpusMSDecoderDeleter::operator()(::OpusMSDecoder* decoder) const noexcept {
+    if (decoder != nullptr) { opus_multistream_decoder_destroy(decoder); }
+}
+
 SoundDecoder::SoundDecoder(PlaybackBuffer& buffer) noexcept
-    : buffer_(buffer), decoder_(makeOpusDecoder()), fresh_(makeOpusDecoder()) {
+    : buffer_(buffer), decoder_(makeOpusDecoder()), fresh_(makeOpusDecoder()),
+      msDecoder51_(makeOpusMsDecoder51()), msFresh51_(makeOpusMsDecoder51()),
+      msDecoder71_(makeOpusMsDecoder71()), msFresh71_(makeOpusMsDecoder71()) {
+    buffer_.setChannels(channels_);
     buffer_.want(depth_);
 }
 
 SoundDecoder::~SoundDecoder() = default;
 
+void SoundDecoder::setChannels(std::uint8_t channels) noexcept {
+    const auto normalized = static_cast<std::uint8_t>(PlaybackBuffer::normalizeChannels(channels));
+    if (normalized == channels_) { return; }
+    channels_ = normalized;
+    buffer_.setChannels(channels_);
+    forget();
+}
+
 void SoundDecoder::take(const SoundPacket& packet) noexcept {
     if (!isReady() || packet.seq == 0U || packet.primaryBytes == 0U) { return; }
+    if (packet.channels != 0U && packet.channels != channels_) { setChannels(packet.channels); }
     if (next_ != 0U && packet.seq != next_ && !isNewer32(packet.seq, next_)) { return; }
 
     const std::uint32_t asked = buffer_.mostAskedFrames() + kSoundPacketFrames;
@@ -48,15 +91,15 @@ void SoundDecoder::take(const SoundPacket& packet) noexcept {
     } else if (missing != 0U) {
         const std::uint32_t copied = packet.previousBytes != 0U ? 1U : 0U;
         for (std::uint32_t i = copied; i < missing; ++i) {
-            decode(nullptr, 0U);
+            decode(nullptr, 0U, packet.pcm16);
             ++concealed_;
         }
         if (copied != 0U) {
-            decode(primary + packet.primaryBytes, packet.previousBytes);
+            decode(primary + packet.primaryBytes, packet.previousBytes, packet.pcm16);
             ++recovered_;
         }
     }
-    decode(primary, packet.primaryBytes);
+    decode(primary, packet.primaryBytes, packet.pcm16);
     next_ = packet.seq + 1U;
 }
 
@@ -68,13 +111,47 @@ void SoundDecoder::forget() noexcept {
 }
 
 void SoundDecoder::startOver() noexcept {
+    if (channels_ == 6U && msDecoder51_ != nullptr && msFresh51_ != nullptr) {
+        std::memcpy(
+            msDecoder51_.get(), msFresh51_.get(),
+            static_cast<std::size_t>(opus_multistream_decoder_get_size(kStreams51, kCoupled51)));
+        return;
+    }
+    if (channels_ == 8U && msDecoder71_ != nullptr && msFresh71_ != nullptr) {
+        std::memcpy(
+            msDecoder71_.get(), msFresh71_.get(),
+            static_cast<std::size_t>(opus_multistream_decoder_get_size(kStreams71, kCoupled71)));
+        return;
+    }
     std::memcpy(decoder_.get(), fresh_.get(),
                 static_cast<std::size_t>(opus_decoder_get_size(static_cast<int>(kSoundChannels))));
 }
 
-void SoundDecoder::decode(const std::uint8_t* packet, std::size_t len) noexcept {
-    const int frames = opus_decode(decoder_.get(), packet, static_cast<opus_int32>(len),
-                                   samples_.data(), static_cast<int>(kSoundPacketFrames), 0);
+void SoundDecoder::decode(const std::uint8_t* packet, std::size_t len, bool pcm16) noexcept {
+    if (pcm16) {
+        const std::size_t expectedBytes =
+            static_cast<std::size_t>(kSoundPacketFrames) * channels_ * sizeof(std::int16_t);
+        if (packet == nullptr || len < expectedBytes) {
+            std::memset(samples_.data(), 0, expectedBytes);
+            add(samples_);
+            return;
+        }
+        std::memcpy(samples_.data(), packet, expectedBytes);
+        add(samples_);
+        return;
+    }
+
+    int frames = 0;
+    if (channels_ == 6U && msDecoder51_ != nullptr) {
+        frames = opus_multistream_decode(msDecoder51_.get(), packet, static_cast<opus_int32>(len),
+                                         samples_.data(), static_cast<int>(kSoundPacketFrames), 0);
+    } else if (channels_ == 8U && msDecoder71_ != nullptr) {
+        frames = opus_multistream_decode(msDecoder71_.get(), packet, static_cast<opus_int32>(len),
+                                         samples_.data(), static_cast<int>(kSoundPacketFrames), 0);
+    } else {
+        frames = opus_decode(decoder_.get(), packet, static_cast<opus_int32>(len), samples_.data(),
+                             static_cast<int>(kSoundPacketFrames), 0);
+    }
     if (frames == static_cast<int>(kSoundPacketFrames)) { add(samples_); }
 }
 
@@ -87,8 +164,9 @@ void SoundDecoder::add(Samples& samples) noexcept {
     }
     if (hasSkipped_) {
         hasSkipped_ = false;
-        for (std::size_t i = 0; i < kJoinFrames * kSoundChannels; ++i) {
-            const auto in = static_cast<std::int32_t>(i / kSoundChannels);
+        const std::size_t ch = channels_;
+        for (std::size_t i = 0; i < kJoinFrames * ch; ++i) {
+            const auto in = static_cast<std::int32_t>(i / ch);
             const auto whole = static_cast<std::int32_t>(kJoinFrames);
             const std::int32_t mixed = (samples[i] * in) + (skippedSamples_[i] * (whole - in));
             samples[i] = static_cast<std::int16_t>(mixed / whole);

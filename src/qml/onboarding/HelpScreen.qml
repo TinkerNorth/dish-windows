@@ -48,7 +48,7 @@ Kit.Page {
         ListElement {
             kind: "faq"
             heading: QT_TR_NOOP("What’s the best setup for low latency?")
-            answer: QT_TR_NOOP("Both PCs on the same router, wired Ethernet where you can, 5 GHz Wi-Fi otherwise. Dish needs this PC and the host PC on the same local network — it sends input as small UDP packets, so a fast LAN keeps the delay tiny.")
+            answer: QT_TR_NOOP("Both PCs on the same router, wired Ethernet where you can, 5 GHz Wi-Fi otherwise. Dish needs this PC and the remote PC on the same local network. It sends input as small UDP packets, so a fast LAN keeps the delay tiny.")
         }
         ListElement {
             kind: "faq"

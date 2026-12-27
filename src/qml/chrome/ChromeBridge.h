@@ -21,6 +21,10 @@ namespace dish::qml {
 class ScreenVideoItem;
 } // namespace dish::qml
 
+namespace dish::source::input {
+class DesktopInputCapture;
+} // namespace dish::source::input
+
 namespace dish::chrome {
 
 class FramelessWindowChrome;
@@ -77,6 +81,10 @@ class ChromeBridge : public QObject {
     Q_INVOKABLE void applyPlayWindowChrome(QWindow* window);
     Q_INVOKABLE void refreshScreenReaderState();
     Q_INVOKABLE void attachScreenVideoItem(QObject* item);
+    Q_INVOKABLE void attachDesktopInputWindow(QWindow* window);
+    Q_INVOKABLE void setDesktopInputMode(const QString& mode);
+    Q_INVOKABLE void setDesktopPointerLocked(bool locked);
+    Q_INVOKABLE void releaseDesktopKeys();
 
   signals:
     void micaActiveChanged();
@@ -84,12 +92,18 @@ class ChromeBridge : public QObject {
     void maximizeHoveredChanged();
     void screenReaderActiveChanged();
     void navigateBackRequested();
+    void playCommandOverlayRequested();
+    void playModeToggleRequested();
+    void desktopPointerLockedChanged(bool locked);
+
+    void setDesktopInputCapture(dish::source::input::DesktopInputCapture* capture);
 
   private:
     void syncVideoItemSink();
 
     FramelessWindowChrome* m_chrome = nullptr;
     dish::source::screen::ScreenSessionCoordinator* m_screenCoordinator = nullptr;
+    dish::source::input::DesktopInputCapture* m_desktopCapture = nullptr;
     QPointer<dish::qml::ScreenVideoItem> m_videoItem;
     bool m_micaActive = false;
     bool m_dark = true; // app defaults to the dark palette

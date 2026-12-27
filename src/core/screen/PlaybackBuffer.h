@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// Lock-free SPSC 48 kHz stereo int16 PCM ring buffer between MediaAudio decode
-// and the WASAPI IAudioClient3 render callback. Explicit cache-line padding
-// avoids alignas(64) / MSVC C4324.
+// Lock-free SPSC 48 kHz multi-channel (2.0 / 5.1 / 7.1) int16 PCM ring buffer
+// between MediaAudio decode and the WASAPI IAudioClient3 render callback.
+// Explicit cache-line padding avoids alignas(64) / MSVC C4324.
 
 #pragma once
 
@@ -20,14 +20,27 @@ namespace dish::screen {
 
 class PlaybackBuffer {
   public:
-    // 4096 stereo frames (~85.3 ms at 48 kHz); power of two for bitmask indexing.
+    // 4096 frames (~85.3 ms at 48 kHz); power of two for bitmask indexing.
     static constexpr std::uint32_t kCapacityFrames = 4096U;
-    static constexpr std::uint32_t kMinDepthFrames = 720U;  // 15 ms
+    static constexpr std::uint32_t kMinDepthFrames = 432U;  // 9 ms (8-10 ms target)
     static constexpr std::uint32_t kMaxDepthFrames = 1200U; // 25 ms
+    static constexpr std::uint32_t kMaxChannels = kSoundMaxChannels;
 
     PlaybackBuffer() noexcept = default;
     PlaybackBuffer(const PlaybackBuffer&) = delete;
     PlaybackBuffer& operator=(const PlaybackBuffer&) = delete;
+
+    // Configures active channel count (2, 6, or 8) on stream setup/change.
+    // Flushes any queued samples when the channel layout changes.
+    void setChannels(std::uint32_t channels) noexcept {
+        const std::uint32_t normalized = normalizeChannels(channels);
+        const std::uint32_t prev = channels_.exchange(normalized, std::memory_order_acq_rel);
+        if (prev != normalized) { requestFlush(); }
+    }
+
+    std::uint32_t channels() const noexcept { return channels_.load(std::memory_order_acquire); }
+
+    bool isPriming() const noexcept { return priming_.load(std::memory_order_relaxed); }
 
     // Producer-side flush request: records the current write position so the
     // consumer discards everything queued up to this point and re-primes on its
@@ -85,10 +98,11 @@ class PlaybackBuffer {
         return mostAskedFrames_.load(std::memory_order_relaxed);
     }
 
-    // Producer (SoundDecoder thread): appends `frames` interleaved stereo int16 samples.
-    // Returns frames written (drops tail if ring is full; never blocks).
+    // Producer (SoundDecoder thread): appends `frames` interleaved int16 samples
+    // using the current channel count (`channels()`). Never blocks.
     std::uint32_t add(const std::int16_t* interleaved, std::uint32_t frames) noexcept {
         if (interleaved == nullptr || frames == 0U) { return 0U; }
+        const std::uint32_t ch = channels_.load(std::memory_order_acquire);
         const std::uint64_t h = head_.value.load(std::memory_order_relaxed);
         const std::uint64_t t = tail_.value.load(std::memory_order_acquire);
         const std::uint64_t used = h >= t ? (h - t) : 0ULL;
@@ -99,37 +113,34 @@ class PlaybackBuffer {
         const auto start = static_cast<std::uint32_t>(h & kMask);
         const std::uint32_t first = std::min(toWrite, kCapacityFrames - start);
         const std::uint32_t second = toWrite - first;
-        std::memcpy(samples_.data() + (static_cast<std::size_t>(start) * kSoundChannels),
-                    interleaved,
-                    static_cast<std::size_t>(first) * kSoundChannels * sizeof(std::int16_t));
+        std::memcpy(samples_.data() + (static_cast<std::size_t>(start) * ch), interleaved,
+                    static_cast<std::size_t>(first) * ch * sizeof(std::int16_t));
         if (second > 0U) {
-            std::memcpy(samples_.data(),
-                        interleaved + (static_cast<std::size_t>(first) * kSoundChannels),
-                        static_cast<std::size_t>(second) * kSoundChannels * sizeof(std::int16_t));
+            std::memcpy(samples_.data(), interleaved + (static_cast<std::size_t>(first) * ch),
+                        static_cast<std::size_t>(second) * ch * sizeof(std::int16_t));
         }
         head_.value.store(h + toWrite, std::memory_order_release);
         return toWrite;
     }
 
-    // Consumer (WASAPI render thread): reads `frames` interleaved stereo int16 samples.
-    // Zero-fills any shortfall or priming silence; returns count of real audio frames read.
+    // Consumer (WASAPI render thread): reads `frames` interleaved int16 samples
+    // at `channels()` channels per frame. Zero-fills shortfall or priming silence.
     std::uint32_t take(std::int16_t* dst, std::uint32_t frames) noexcept {
         if (dst == nullptr || frames == 0U) { return 0U; }
         recordAsked(frames);
         applyPendingFlush();
 
+        const std::uint32_t ch = channels_.load(std::memory_order_acquire);
         const std::uint64_t h = head_.value.load(std::memory_order_acquire);
         const std::uint64_t t = tail_.value.load(std::memory_order_relaxed);
         const std::uint64_t available = h >= t ? (h - t) : 0ULL;
 
-        bool priming = priming_.load(std::memory_order_relaxed);
+        const bool priming = priming_.load(std::memory_order_relaxed);
         if (priming) {
             const std::uint32_t target =
                 std::max(wantedFrames_.load(std::memory_order_relaxed), frames);
             if (available < target) {
-                std::memset(dst, 0,
-                            static_cast<std::size_t>(frames) * kSoundChannels *
-                                sizeof(std::int16_t));
+                std::memset(dst, 0, static_cast<std::size_t>(frames) * ch * sizeof(std::int16_t));
                 return 0U;
             }
             priming_.store(false, std::memory_order_relaxed);
@@ -140,24 +151,29 @@ class PlaybackBuffer {
             const auto start = static_cast<std::uint32_t>(t & kMask);
             const std::uint32_t first = std::min(toRead, kCapacityFrames - start);
             const std::uint32_t second = toRead - first;
-            std::memcpy(dst, samples_.data() + (static_cast<std::size_t>(start) * kSoundChannels),
-                        static_cast<std::size_t>(first) * kSoundChannels * sizeof(std::int16_t));
+            std::memcpy(dst, samples_.data() + (static_cast<std::size_t>(start) * ch),
+                        static_cast<std::size_t>(first) * ch * sizeof(std::int16_t));
             if (second > 0U) {
-                std::memcpy(
-                    dst + (static_cast<std::size_t>(first) * kSoundChannels), samples_.data(),
-                    static_cast<std::size_t>(second) * kSoundChannels * sizeof(std::int16_t));
+                std::memcpy(dst + (static_cast<std::size_t>(first) * ch), samples_.data(),
+                            static_cast<std::size_t>(second) * ch * sizeof(std::int16_t));
             }
             tail_.value.store(t + toRead, std::memory_order_release);
         }
 
         if (toRead < frames) {
             const std::uint32_t missing = frames - toRead;
-            std::memset(dst + (static_cast<std::size_t>(toRead) * kSoundChannels), 0,
-                        static_cast<std::size_t>(missing) * kSoundChannels * sizeof(std::int16_t));
+            std::memset(dst + (static_cast<std::size_t>(toRead) * ch), 0,
+                        static_cast<std::size_t>(missing) * ch * sizeof(std::int16_t));
             priming_.store(true, std::memory_order_relaxed);
             timesDry_.fetch_add(1U, std::memory_order_relaxed);
         }
         return toRead;
+    }
+
+    static constexpr std::uint32_t normalizeChannels(std::uint32_t channels) noexcept {
+        if (channels == 6U) { return 6U; }
+        if (channels == 8U) { return 8U; }
+        return kSoundChannels;
     }
 
   private:
@@ -176,12 +192,13 @@ class PlaybackBuffer {
                !mostAskedFrames_.compare_exchange_weak(prev, frames, std::memory_order_relaxed)) {}
     }
 
-    std::array<std::int16_t, static_cast<std::size_t>(kCapacityFrames) * kSoundChannels> samples_{};
+    std::array<std::int16_t, static_cast<std::size_t>(kCapacityFrames) * kMaxChannels> samples_{};
     Position head_{};
     Position tail_{};
     std::atomic<std::uint64_t> flushTarget_{0ULL};
     std::atomic<std::uint64_t> flushGen_{0ULL};
     std::uint64_t seenFlushGen_ = 0ULL;
+    std::atomic<std::uint32_t> channels_{kSoundChannels};
     std::atomic<std::uint32_t> wantedFrames_{kMinDepthFrames};
     std::atomic<std::uint32_t> timesDry_{0U};
     std::atomic<std::uint32_t> mostAskedFrames_{0U};

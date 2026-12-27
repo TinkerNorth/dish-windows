@@ -11,7 +11,10 @@
 #include <QtGlobal>
 
 #include <sodium.h>
+#ifdef _WIN32
+#include <mswsock.h>
 #include <windows.h>
+#endif
 
 #include <array>
 #include <chrono>
@@ -38,6 +41,34 @@ constexpr int kSendBufferBytes = 256 * 1024;
 // How long the receive thread waits for a datagram before it looks at its stop flag again.
 constexpr int kReceivePollMs = 100;
 
+#ifdef _WIN32
+#ifndef SIO_UDP_CONNRESET
+constexpr DWORD kSioUdpConnReset = _WSAIOW(IOC_VENDOR, 12);
+#else
+constexpr DWORD kSioUdpConnReset = SIO_UDP_CONNRESET;
+#endif
+
+struct QosVersionAbi {
+    USHORT majorVersion = 1U;
+    USHORT minorVersion = 0U;
+};
+using QosFlowId = ULONG;
+constexpr int kQosTrafficTypeControl = 5;
+constexpr DWORD kQosNonAdaptiveFlow = 0x00000002UL;
+using QosCreateHandleFn = BOOL(WINAPI*)(QosVersionAbi*, PHANDLE);
+using QosAddSocketToFlowFn = BOOL(WINAPI*)(HANDLE, SOCKET, PSOCKADDR, int, DWORD, QosFlowId*);
+using QosRemoveSocketFromFlowFn = BOOL(WINAPI*)(HANDLE, SOCKET, QosFlowId, DWORD);
+using QosCloseHandleFn = BOOL(WINAPI*)(HANDLE);
+
+template <typename Fn> Fn loadQwaveProc(HMODULE mod, const char* sym) noexcept {
+    const FARPROC raw = ::GetProcAddress(mod, sym);
+    if (raw == nullptr) { return nullptr; }
+    Fn fn = nullptr;
+    std::memcpy(static_cast<void*>(&fn), static_cast<const void*>(&raw), sizeof(fn));
+    return fn;
+}
+#endif
+
 std::int64_t nowSteadyUs() {
     return std::chrono::duration_cast<std::chrono::microseconds>(
                std::chrono::steady_clock::now().time_since_epoch())
@@ -53,7 +84,15 @@ SatelliteClient::SatelliteClient() {
     }
 }
 
-SatelliteClient::~SatelliteClient() { closeSocket(); }
+SatelliteClient::~SatelliteClient() {
+    closeSocket();
+#ifdef _WIN32
+    if (qwaveModule_ != nullptr) {
+        ::FreeLibrary(static_cast<HMODULE>(qwaveModule_));
+        qwaveModule_ = nullptr;
+    }
+#endif
+}
 
 bool SatelliteClient::openSocket(const std::string& ip, int port) {
     const SOCKET s = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
@@ -74,6 +113,15 @@ bool SatelliteClient::openSocket(const std::string& ip, int port) {
     const int sendBuffer = kSendBufferBytes;
     ::setsockopt(s, SOL_SOCKET, SO_SNDBUF, reinterpret_cast<const char*>(&sendBuffer),
                  sizeof(sendBuffer));
+    ::setsockopt(s, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&sendBuffer),
+                 sizeof(sendBuffer));
+#ifdef _WIN32
+    // Prevent ICMP Port Unreachable responses from poisoning subsequent recvfrom calls.
+    BOOL connReset = FALSE;
+    DWORD bytesReturned = 0UL;
+    ::WSAIoctl(s, kSioUdpConnReset, &connReset, sizeof(connReset), nullptr, 0UL, &bytesReturned,
+               nullptr, nullptr);
+#endif
 
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
@@ -85,6 +133,32 @@ bool SatelliteClient::openSocket(const std::string& ip, int port) {
 
     closeSocket();
     dest_ = addr;
+#ifdef _WIN32
+    if (qwaveModule_ == nullptr) {
+        qwaveModule_ = ::LoadLibraryExW(L"qwave.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    }
+    if (qwaveModule_ != nullptr) {
+        auto* const mod = static_cast<HMODULE>(qwaveModule_);
+        const auto createHandle = loadQwaveProc<QosCreateHandleFn>(mod, "QOSCreateHandle");
+        const auto addFlow = loadQwaveProc<QosAddSocketToFlowFn>(mod, "QOSAddSocketToFlow");
+        const auto closeHandle = loadQwaveProc<QosCloseHandleFn>(mod, "QOSCloseHandle");
+        if (createHandle != nullptr && addFlow != nullptr && closeHandle != nullptr) {
+            QosVersionAbi ver{};
+            HANDLE h = nullptr;
+            if (createHandle(&ver, &h) != FALSE && h != nullptr) {
+                QosFlowId flowId = 0UL;
+                sockaddr_in qosDest = dest_;
+                if (addFlow(h, s, reinterpret_cast<PSOCKADDR>(&qosDest), kQosTrafficTypeControl,
+                            kQosNonAdaptiveFlow, &flowId) != FALSE) {
+                    qosHandle_ = h;
+                    qosFlowId_ = static_cast<std::uint32_t>(flowId);
+                } else {
+                    closeHandle(h);
+                }
+            }
+        }
+    }
+#endif
     // Drain any stale queued entries from a previous socket while txThread_ is stopped.
     TxPacket stale;
     while (txQueue_->pop(stale)) {}
@@ -100,6 +174,22 @@ void SatelliteClient::closeSocket() {
     stopReceiveLoop();
     stopTxLoop();
     const SOCKET s = sock_.exchange(INVALID_SOCKET, std::memory_order_acq_rel);
+#ifdef _WIN32
+    if (qosHandle_ != nullptr && qwaveModule_ != nullptr) {
+        auto* const mod = static_cast<HMODULE>(qwaveModule_);
+        if (qosFlowId_ != 0U && s != INVALID_SOCKET) {
+            const auto removeFlow =
+                loadQwaveProc<QosRemoveSocketFromFlowFn>(mod, "QOSRemoveSocketFromFlow");
+            if (removeFlow != nullptr) {
+                removeFlow(qosHandle_, s, static_cast<QosFlowId>(qosFlowId_), 0UL);
+            }
+        }
+        const auto closeHandle = loadQwaveProc<QosCloseHandleFn>(mod, "QOSCloseHandle");
+        if (closeHandle != nullptr) { closeHandle(qosHandle_); }
+    }
+    qosHandle_ = nullptr;
+    qosFlowId_ = 0U;
+#endif
     if (s != INVALID_SOCKET) { ::closesocket(s); }
     latestAck_.store(0, std::memory_order_release);
     screenHeartbeatEpoch_.store(0, std::memory_order_release);
@@ -636,6 +726,99 @@ void SatelliteClient::onScreenState(const std::uint8_t* body, std::size_t bodyLe
     callHandler(handlers_->screenState, msg);
 }
 
+void SatelliteClient::onClipboard(const std::uint8_t* body, std::size_t bodyLen) {
+    callHandler(handlers_->clipboard, proto7::decodeClipboardChunk(body, bodyLen));
+}
+
+void SatelliteClient::onSessionMode(const std::uint8_t* body, std::size_t bodyLen) {
+    callHandler(handlers_->sessionMode, proto7::decodeSessionMode(body, bodyLen));
+}
+
+bool SatelliteClient::sendSessionPointerV7(const reducer::TouchpadForward& f, std::int16_t scrollH,
+                                           std::uint32_t eventTimeUs) {
+    if (!proto::settledSpeaksV7(settledProtocolVersion_.load(std::memory_order_relaxed))) {
+        return sendSessionPointer(f);
+    }
+    const auto payload = proto7::encodeSessionPointerV7(f, scrollH, eventTimeUs);
+    return sendEncrypted(kMsgPointer, payload.data(), payload.size());
+}
+
+bool SatelliteClient::sendKeyboard(const proto7::KeyboardEvent& ev) {
+    if (!proto::settledSpeaksV7(settledProtocolVersion_.load(std::memory_order_relaxed))) {
+        return false;
+    }
+    const auto payload = proto7::encodeKeyboard(ev);
+    return sendEncrypted(kMsgKeyboard, payload.data(), payload.size());
+}
+
+bool SatelliteClient::sendText(std::uint16_t seq, const std::uint8_t* utf8, std::size_t utf8Len) {
+    if (!proto::settledSpeaksV7(settledProtocolVersion_.load(std::memory_order_relaxed))) {
+        return false;
+    }
+    std::array<std::uint8_t, static_cast<std::size_t>(proto::kTextHeaderBytes) +
+                                 static_cast<std::size_t>(proto::kTextMaxUtf8Bytes)>
+        buf{};
+    const std::size_t n = proto7::encodeText(seq, utf8, utf8Len, buf.data(), buf.size());
+    return n > 0U && sendEncrypted(kMsgText, buf.data(), n);
+}
+
+bool SatelliteClient::sendPointerAbs(const proto7::PointerAbsEvent& ev) {
+    if (!proto::settledSpeaksV7(settledProtocolVersion_.load(std::memory_order_relaxed))) {
+        return false;
+    }
+    const auto payload = proto7::encodePointerAbs(ev);
+    return sendEncrypted(kMsgPointerAbs, payload.data(), payload.size());
+}
+
+bool SatelliteClient::sendPointerRel(const proto7::PointerRelEvent& ev) {
+    if (!proto::settledSpeaksV7(settledProtocolVersion_.load(std::memory_order_relaxed))) {
+        return false;
+    }
+    const auto payload = proto7::encodePointerRel(ev);
+    return sendEncrypted(kMsgPointerRel, payload.data(), payload.size());
+}
+
+bool SatelliteClient::sendTouch(const proto7::TouchContact* contacts, std::size_t count,
+                                std::uint8_t displayTarget) {
+    if (!proto::settledSpeaksV7(settledProtocolVersion_.load(std::memory_order_relaxed))) {
+        return false;
+    }
+    std::array<std::uint8_t, static_cast<std::size_t>(proto::kTouchHeaderBytes) +
+                                 (static_cast<std::size_t>(proto::kTouchMaxContacts) *
+                                  static_cast<std::size_t>(proto::kTouchContactBytes))>
+        buf{};
+    const std::size_t n =
+        proto7::encodeTouch(contacts, count, displayTarget, buf.data(), buf.size());
+    return n > 0U && sendEncrypted(kMsgTouch, buf.data(), n);
+}
+
+bool SatelliteClient::sendPen(const proto7::PenEvent& ev) {
+    if (!proto::settledSpeaksV7(settledProtocolVersion_.load(std::memory_order_relaxed))) {
+        return false;
+    }
+    const auto payload = proto7::encodePen(ev);
+    return sendEncrypted(kMsgPen, payload.data(), payload.size());
+}
+
+bool SatelliteClient::sendClipboardChunk(const proto7::ClipboardChunk& chunk) {
+    if (!proto::settledSpeaksV7(settledProtocolVersion_.load(std::memory_order_relaxed))) {
+        return false;
+    }
+    std::array<std::uint8_t, static_cast<std::size_t>(proto::kClipboardHeaderBytes) +
+                                 static_cast<std::size_t>(proto::kClipboardMaxChunkBytes)>
+        buf{};
+    const std::size_t n = proto7::encodeClipboardChunk(chunk, buf.data(), buf.size());
+    return n > 0U && sendEncrypted(kMsgClipboard, buf.data(), n);
+}
+
+bool SatelliteClient::sendSessionMode(const proto7::SessionModeMessage& msg) {
+    if (!proto::settledSpeaksV7(settledProtocolVersion_.load(std::memory_order_relaxed))) {
+        return false;
+    }
+    const auto payload = proto7::encodeSessionMode(msg);
+    return sendEncrypted(kMsgSessionMode, payload.data(), payload.size());
+}
+
 void SatelliteClient::dispatchIncoming(std::uint16_t msgType, const std::uint8_t* body,
                                        std::size_t bodyLen) {
     if (auto next = handlersBox_.take()) { handlers_ = std::move(next); }
@@ -677,6 +860,12 @@ void SatelliteClient::dispatchIncoming(std::uint16_t msgType, const std::uint8_t
         return;
     case kMsgScreenState:
         onScreenState(body, bodyLen);
+        return;
+    case kMsgClipboard:
+        onClipboard(body, bodyLen);
+        return;
+    case kMsgSessionMode:
+        onSessionMode(body, bodyLen);
         return;
     default:
         return;
@@ -748,6 +937,14 @@ void SatelliteClient::setPointerRefusedHandler(PointerRefusedHandler handler) {
 
 void SatelliteClient::setScreenStateHandler(ScreenStateHandler handler) {
     editHandlers([&handler](Handlers& h) { h.screenState = std::move(handler); });
+}
+
+void SatelliteClient::setClipboardHandler(ClipboardHandler handler) {
+    editHandlers([&handler](Handlers& h) { h.clipboard = std::move(handler); });
+}
+
+void SatelliteClient::setSessionModeHandler(SessionModeHandler handler) {
+    editHandlers([&handler](Handlers& h) { h.sessionMode = std::move(handler); });
 }
 
 void SatelliteClient::setScreenHeartbeatEpoch(bool carryEpoch, std::uint32_t epoch) {

@@ -21,6 +21,12 @@ Kit.Page {
 
     // Order is load-bearing: an option's index IS its App.themeMode value.
     readonly property var themeOptions: [qsTr("Light"), qsTr("Dark"), qsTr("System")]
+    readonly property var layoutOptions: [qsTr("Auto"), qsTr("Desktop"), qsTr("Handheld")]
+    readonly property var layoutTokens: ["auto", "desktop", "handheld"]
+    readonly property var telemetryHudOptions: [qsTr("Off"), qsTr("Compact"), qsTr("Full")]
+    readonly property var telemetryHudTokens: ["off", "compact", "full"]
+    readonly property var clipboardSyncOptions: [qsTr("Off"), qsTr("Manual"), qsTr("Auto")]
+    readonly property var clipboardSyncTokens: ["off", "manual", "auto"]
     readonly property var scaleOptions: [qsTr("100%"), qsTr("110%"), qsTr("125%"), qsTr("150%")]
     readonly property var scaleValues: [1.0, 1.1, 1.25, 1.5]
     readonly property string lightbarOn: qsTr("Follow game")
@@ -288,6 +294,102 @@ Kit.Page {
                                 const idx = settingsPage.scaleOptions.indexOf(option);
                                 if (idx >= 0)
                                     App.setUiScale(settingsPage.scaleValues[idx]);
+                            }
+                        }
+                    }
+                }
+
+                Kit.Card {
+                    Layout.fillWidth: true
+                    contentItem: ColumnLayout {
+                        spacing: Tokens.s0
+
+                        Label {
+                            text: qsTr("Layout")
+                            color: Theme.onSurface
+                            font.pixelSize: Tokens.textBase
+                            font.weight: Font.DemiBold
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            Layout.topMargin: Tokens.s1
+                            text: qsTr("Auto switches to Handheld layout on Windows gaming handhelds with built-in controls.")
+                            color: Theme.muted
+                            font.pixelSize: Tokens.textDetail
+                            wrapMode: Text.WordWrap
+                        }
+                        Kit.SegmentedControl {
+                            Layout.topMargin: Tokens.s5
+                            options: settingsPage.layoutOptions
+                            value: settingsPage.layoutOptions[Math.max(0, settingsPage.layoutTokens.indexOf(App.layoutPreference))]
+                            onPicked: (option) => {
+                                const idx = settingsPage.layoutOptions.indexOf(option);
+                                if (idx >= 0)
+                                    App.setLayoutPreference(settingsPage.layoutTokens[idx]);
+                            }
+                        }
+                    }
+                }
+
+                Kit.Card {
+                    Layout.fillWidth: true
+                    contentItem: ColumnLayout {
+                        spacing: Tokens.s0
+
+                        Label {
+                            text: qsTr("Stream telemetry overlay")
+                            color: Theme.onSurface
+                            font.pixelSize: Tokens.textBase
+                            font.weight: Font.DemiBold
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            Layout.topMargin: Tokens.s1
+                            text: qsTr("Show compact or full live stream stats over the Play window.")
+                            color: Theme.muted
+                            font.pixelSize: Tokens.textDetail
+                            wrapMode: Text.WordWrap
+                        }
+                        Kit.SegmentedControl {
+                            Layout.topMargin: Tokens.s5
+                            options: settingsPage.telemetryHudOptions
+                            value: settingsPage.telemetryHudOptions[Math.max(0, settingsPage.telemetryHudTokens.indexOf(App.telemetryHudMode))]
+                            onPicked: (option) => {
+                                const idx = settingsPage.telemetryHudOptions.indexOf(option);
+                                if (idx >= 0)
+                                    App.setTelemetryHudMode(settingsPage.telemetryHudTokens[idx]);
+                            }
+                        }
+                    }
+                }
+
+                Kit.Card {
+                    Layout.fillWidth: true
+                    contentItem: ColumnLayout {
+                        spacing: Tokens.s0
+
+                        Label {
+                            text: qsTr("Desktop mode clipboard sync")
+                            color: Theme.onSurface
+                            font.pixelSize: Tokens.textBase
+                            font.weight: Font.DemiBold
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            Layout.topMargin: Tokens.s1
+                            text: qsTr("Off by default. Choose Manual to send clipboard text on demand, or Auto during Desktop mode.")
+                            color: Theme.muted
+                            font.pixelSize: Tokens.textDetail
+                            wrapMode: Text.WordWrap
+                        }
+                        Kit.SegmentedControl {
+                            Layout.topMargin: Tokens.s5
+                            options: settingsPage.clipboardSyncOptions
+                            value: settingsPage.clipboardSyncOptions[Math.max(0, settingsPage.clipboardSyncTokens.indexOf(App.clipboardSyncMode))]
+                            onPicked: (option) => {
+                                const idx = settingsPage.clipboardSyncOptions.indexOf(option);
+                                if (idx >= 0)
+                                    App.setClipboardSyncMode(settingsPage.clipboardSyncTokens[idx]);
                             }
                         }
                     }
@@ -800,7 +902,7 @@ Kit.Page {
                     Layout.fillWidth: true
                     contentItem: Kit.LabeledSwitch {
                         label: qsTr("Share crash reports")
-                        description: qsTr("Off by default. When turned on, Dish shares anonymized crash logs and stack traces with TinkerNorth to help fix bugs — no gameplay or controller input is included.")
+                        description: qsTr("Off by default. When turned on, Dish shares anonymized crash logs and stack traces with TinkerNorth to help fix bugs. No gameplay or controller input is included.")
                         checked: App.crashReportingEnabled
                         onToggled: (checked) => App.setCrashReportingEnabled(checked)
                     }

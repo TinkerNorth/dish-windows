@@ -148,6 +148,8 @@ TEST_CASE("Hot-path subsystems contain zero raw std::mutex, QMutex, or std::cond
         srcDir / "Network" / "SatelliteClient.cpp",
         srcDir / "Network" / "MoonlightControlChannel.h",
         srcDir / "Network" / "MoonlightControlChannel.cpp",
+        srcDir / "Network" / "MoonlightMediaReceiver.h",
+        srcDir / "Network" / "MoonlightMediaReceiver.cpp",
         srcDir / "Network" / "MoonlightSession.h",
         srcDir / "Network" / "MoonlightSession.cpp",
         srcDir / "qml" / "ScreenVideoItem.h",
@@ -190,4 +192,29 @@ TEST_CASE("Hot-path subsystems contain zero raw std::mutex, QMutex, or std::cond
     const std::string videoItemCpp = readText(srcDir / "qml" / "ScreenVideoItem.cpp");
     CHECK(videoItemCpp.find("frameSwapped") != std::string::npos);
     CHECK(videoItemCpp.find("wakeGate_.consumeWakeOnProduce()") != std::string::npos);
+}
+
+TEST_CASE("Zero em-dashes in user-facing QML strings (D-102 copy hygiene)",
+          "[architecture][copy]") {
+    const fs::path qmlDir = repoRoot() / "src" / "qml";
+    REQUIRE(fs::exists(qmlDir));
+    const std::string emDash = "\xE2\x80\x94";
+    for (const auto& entry : fs::recursive_directory_iterator(qmlDir)) {
+        if (!entry.is_regular_file() || entry.path().extension() != ".qml") { continue; }
+        std::ifstream in(entry.path());
+        REQUIRE(in.good());
+        std::string line;
+        int lineNo = 0;
+        while (std::getline(in, line)) {
+            ++lineNo;
+            const auto firstNonWs = line.find_first_not_of(" \t\r");
+            if (firstNonWs == std::string::npos) { continue; }
+            if (line.compare(firstNonWs, 2, "//") == 0) { continue; }
+            const auto commentPos = line.find("//");
+            const std::string codePart =
+                commentPos == std::string::npos ? line : line.substr(0, commentPos);
+            INFO("QML file: " << entry.path().string() << ":" << lineNo);
+            CHECK(codePart.find(emDash) == std::string::npos);
+        }
+    }
 }

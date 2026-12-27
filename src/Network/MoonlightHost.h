@@ -58,6 +58,16 @@ struct MoonlightHost {
     // binding, and this is what a fresh binding on this host starts from, so a
     // record written before the move keeps the answer its user gave.
     int deviceType = kMoonlightDeviceAuto;
+    // D-98 / D-101 learned vendor identity, WoL MAC, and capabilities.
+    QString macAddress;
+    QString vendorToken; // "apollo" | "vibepollo" | "sunshine" | "wolf" | "punktfunk" | "moonlight"
+    std::uint32_t codecModeSupport = 0U;
+    int maxControllers = 4;
+    bool supportsOtpPairing = false;
+    bool supportsVirtualDisplay = false;
+    bool supportsDoubleRefresh = false;
+    bool supportsClipboard = false;
+    bool viewOnlyPermission = false;
 
     // THE ADDRESS, ALWAYS, and deliberately not the uniqueid. A host is added
     // before it has ever been asked its identity, so an id derived from the

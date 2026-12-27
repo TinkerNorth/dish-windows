@@ -97,7 +97,7 @@ reducer::RestReply restReplyOf(const models::SessionResponse& resp, bool pinMism
 
 QString unreachableMsg() {
     return WifiConnectionManager::tr(
-        "Server unreachable — check it's powered on and on the same Wi-Fi.");
+        "PC unreachable. Check that it is powered on and on the same network.");
 }
 QString unreachableMsgFor(reducer::TransportFailure failure) {
     switch (failure) {
@@ -1787,6 +1787,16 @@ bool WifiConnectionManager::fetchScreenTargets(const QString& id, HTTPClient::Sc
     if (!creds.has_value()) { return false; }
     const models::DiscoveredServer server = conn->server();
     http_->getScreenTargets(server.ip, server.httpPort, deviceId_, creds->proof, std::move(cb));
+    return true;
+}
+
+bool WifiConnectionManager::requestHostSleep(const QString& id, HTTPClient::AckCb cb) {
+    const WifiConnection* conn = connections_.value(id, nullptr);
+    if (conn == nullptr || conn->state() != SessionState::Live) { return false; }
+    const auto creds = credentialsFor(id);
+    if (!creds.has_value()) { return false; }
+    const models::DiscoveredServer server = conn->server();
+    http_->postHostSleep(server.ip, server.httpPort, deviceId_, creds->proof, std::move(cb));
     return true;
 }
 

@@ -25,6 +25,7 @@
 
 #include <sodium.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdio>
 #include <string>
@@ -105,6 +106,10 @@ int runMain(int argc, char* argv[]) {
     const QString initialDeepLink =
         parsedDeepLink.has_value() ? QString::fromStdString(*parsedDeepLink) : QString();
     const bool startInBackground = dish::net::hasBackgroundArg(launchArgs);
+    const bool forceHandheld =
+        std::any_of(launchArgs.begin(), launchArgs.end(), [](const std::string& arg) {
+            return arg == "--handheld" || arg == "/handheld";
+        });
 
     // QGuiApplication, not QApplication: no QWidget is ever constructed, so the widgets module
     // stays out of the process. Constructed before SingleInstanceGuard so QLocalServer/Socket
@@ -150,6 +155,7 @@ int runMain(int argc, char* argv[]) {
     dish::qml::StartupOptions options;
     options.initialDeepLink = initialDeepLink;
     options.startInBackground = startInBackground;
+    options.forceHandheld = forceHandheld;
     options.singleInstance = &singleInstance;
     return dish::qml::runQmlApp(model, options);
 }

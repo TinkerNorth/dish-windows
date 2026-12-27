@@ -25,6 +25,12 @@ FocusScope {
     property bool showCloseApp: false
     property bool appStillRunning: false
     property bool telemetryEnabled: false
+    property string telemetryMode: "off" // off | compact | full
+    property string sessionInputMode: "game" // game | desktop
+    property bool pointerLocked: false
+    property bool canSyncClipboard: false
+    property var switchableApps: []
+    property string currentAppId: ""
     property bool isFullScreen: false
     property bool confirmOpen: false
     property bool screenReaderActive: false
@@ -63,6 +69,13 @@ FocusScope {
     signal toggleTelemetryRequested()
     signal soundActionRequested()
     signal toggleFullscreenRequested()
+    signal toggleInputModeRequested()
+    signal togglePointerLockRequested()
+    signal openQuickSettingsRequested()
+    signal openVirtualKeyboardRequested()
+    signal syncClipboardRequested()
+    signal specialKeyRequested(string keyToken)
+    signal switchAppRequested(string appId)
 
     function summon(focusBar) {
         overlay.overlayOpen = true;
@@ -232,6 +245,23 @@ FocusScope {
                 Layout.alignment: Qt.AlignVCenter
             }
 
+            // Quiet top-bar mode & sound status indicators when relevant.
+            OverlayButton {
+                id: modeSwitchBtn
+                objectName: "playOverlayModeButton"
+                text: overlay.sessionInputMode === "desktop" ? qsTr("Desktop mode") : qsTr("Game mode")
+                activeState: overlay.sessionInputMode === "desktop"
+                onClicked: overlay.toggleInputModeRequested()
+            }
+
+            OverlayButton {
+                id: topSoundIndicator
+                visible: overlay.soundAction === "unmute" || overlay.soundAction === "soundWithScreen"
+                         || overlay.soundAction === "soundHere"
+                text: overlay.soundButtonLabel
+                onClicked: overlay.soundActionRequested()
+            }
+
             AbstractButton {
                 id: closeOverlayBtn
                 implicitWidth: Tokens.minTouch
@@ -289,9 +319,9 @@ FocusScope {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: Tokens.s8
         anchors.horizontalCenter: parent.horizontalCenter
-        width: Math.min(commandFlow.implicitWidth + Tokens.s6,
+        width: Math.min(commandCol.implicitWidth + Tokens.s6,
                         Math.max(Tokens.cardMinWidth, parent.width - Tokens.s16))
-        height: commandFlow.implicitHeight + Tokens.s4
+        height: commandCol.implicitHeight + Tokens.s4
         radius: Tokens.radiusFloating
         color: Theme.playPillSurface
         border.width: Theme.contrastThemeActive ? 2 : 1
@@ -313,68 +343,152 @@ FocusScope {
             shadowColor: Theme.shadowOverlayColor
         }
 
-        Flow {
-            id: commandFlow
+        ColumnLayout {
+            id: commandCol
             anchors.centerIn: parent
             width: Math.min(implicitWidth, Math.max(0, commandBar.width - Tokens.s6))
             spacing: Tokens.s2
 
-            OverlayButton {
-                id: resumeBtn
-                objectName: "playOverlayResumeButton"
-                text: qsTr("Resume")
-                onClicked: overlay.dismiss()
+            // D-99 horizontal Switch app strip (shown when multiple apps exist).
+            Flow {
+                id: switchAppStrip
+                visible: overlay.switchableApps && overlay.switchableApps.length > 1
+                Layout.fillWidth: true
+                spacing: Tokens.s2
+
+                Text {
+                    text: qsTr("Switch app")
+                    font.pixelSize: Tokens.textCaption
+                    color: Theme.playPillMuted
+                    height: Tokens.minTouch
+                    verticalAlignment: Text.AlignVCenter
+                }
+
+                Repeater {
+                    model: overlay.switchableApps
+                    delegate: OverlayButton {
+                        required property var modelData
+                        readonly property string itemAppId: String(modelData.id || "")
+                        text: String(modelData.name || modelData.id || "")
+                        activeState: itemAppId.length > 0 && itemAppId === overlay.currentAppId
+                        onClicked: {
+                            if (itemAppId.length > 0)
+                                overlay.switchAppRequested(itemAppId);
+                        }
+                    }
+                }
             }
 
-            OverlayButton {
-                id: leaveStreamBtn
-                objectName: "playOverlayLeaveStreamButton"
-                text: qsTr("Leave stream")
-                onClicked: overlay.leaveStreamRequested()
-            }
+            Flow {
+                id: commandFlow
+                Layout.fillWidth: true
+                spacing: Tokens.s2
 
-            OverlayButton {
-                id: closeAppBtn
-                objectName: "playOverlayCloseAppButton"
-                visible: overlay.showCloseApp && !overlay.appStillRunning
-                text: qsTr("Close app")
-                onClicked: overlay.closeAppRequested()
-            }
+                OverlayButton {
+                    id: resumeBtn
+                    objectName: "playOverlayResumeButton"
+                    text: qsTr("Resume")
+                    onClicked: overlay.dismiss()
+                }
 
-            OverlayButton {
-                id: forceCloseBtn
-                objectName: "playOverlayForceCloseButton"
-                visible: overlay.showCloseApp && overlay.appStillRunning
-                text: qsTr("Force close")
-                destructive: true
-                onClicked: overlay.forceCloseRequested()
-            }
+                OverlayButton {
+                    id: leaveStreamBtn
+                    objectName: "playOverlayLeaveStreamButton"
+                    text: qsTr("Leave stream")
+                    onClicked: overlay.leaveStreamRequested()
+                }
 
-            OverlayButton {
-                id: telemetryBtn
-                objectName: "playOverlayTelemetryButton"
-                text: qsTr("Telemetry")
-                activeState: overlay.telemetryEnabled
-                Accessible.checkable: true
-                Accessible.checked: overlay.telemetryEnabled
-                onClicked: overlay.toggleTelemetryRequested()
-            }
+                OverlayButton {
+                    id: closeAppBtn
+                    objectName: "playOverlayCloseAppButton"
+                    visible: overlay.showCloseApp && !overlay.appStillRunning
+                    text: qsTr("Close app")
+                    onClicked: overlay.closeAppRequested()
+                }
 
-            OverlayButton {
-                id: soundBtn
-                objectName: "playOverlaySoundButton"
-                visible: overlay.soundAction !== "none"
-                enabled: overlay.soundAction !== "soundNotSupported"
-                text: overlay.soundButtonLabel
-                onClicked: overlay.soundActionRequested()
-            }
+                OverlayButton {
+                    id: forceCloseBtn
+                    objectName: "playOverlayForceCloseButton"
+                    visible: overlay.showCloseApp && overlay.appStillRunning
+                    text: qsTr("Force close")
+                    destructive: true
+                    onClicked: overlay.forceCloseRequested()
+                }
 
-            OverlayButton {
-                id: fullscreenBtn
-                objectName: "playOverlayFullscreenButton"
-                text: overlay.isFullScreen ? qsTr("Exit full screen") : qsTr("Full screen")
-                shortcutHint: "F11"
-                onClicked: overlay.toggleFullscreenRequested()
+                OverlayButton {
+                    id: quickSettingsBtn
+                    objectName: "playOverlayQuickSettingsButton"
+                    text: qsTr("Quick settings")
+                    onClicked: overlay.openQuickSettingsRequested()
+                }
+
+                OverlayButton {
+                    id: telemetryBtn
+                    objectName: "playOverlayTelemetryButton"
+                    text: overlay.telemetryMode === "compact" ? qsTr("Stats: Compact")
+                        : overlay.telemetryMode === "full" ? qsTr("Stats: Full")
+                        : qsTr("Telemetry")
+                    activeState: overlay.telemetryEnabled || overlay.telemetryMode !== "off"
+                    Accessible.checkable: true
+                    Accessible.checked: overlay.telemetryEnabled || overlay.telemetryMode !== "off"
+                    onClicked: overlay.toggleTelemetryRequested()
+                }
+
+                OverlayButton {
+                    id: soundBtn
+                    objectName: "playOverlaySoundButton"
+                    visible: overlay.soundAction !== "none"
+                    enabled: overlay.soundAction !== "soundNotSupported"
+                    text: overlay.soundButtonLabel
+                    onClicked: overlay.soundActionRequested()
+                }
+
+                OverlayButton {
+                    id: pointerLockBtn
+                    objectName: "playOverlayPointerLockButton"
+                    visible: overlay.sessionInputMode === "game"
+                    text: overlay.pointerLocked ? qsTr("Unlock pointer") : qsTr("Lock pointer")
+                    activeState: overlay.pointerLocked
+                    onClicked: overlay.togglePointerLockRequested()
+                }
+
+                OverlayButton {
+                    id: oskBtn
+                    objectName: "playOverlayKeyboardButton"
+                    visible: overlay.sessionInputMode === "desktop"
+                    text: qsTr("Keyboard")
+                    onClicked: overlay.openVirtualKeyboardRequested()
+                }
+
+                OverlayButton {
+                    id: clipBtn
+                    objectName: "playOverlayClipboardButton"
+                    visible: overlay.sessionInputMode === "desktop" && overlay.canSyncClipboard
+                    text: qsTr("Send clipboard")
+                    onClicked: overlay.syncClipboardRequested()
+                }
+
+                OverlayButton {
+                    id: altTabBtn
+                    visible: overlay.sessionInputMode === "desktop"
+                    text: qsTr("Alt+Tab")
+                    onClicked: overlay.specialKeyRequested("altTab")
+                }
+
+                OverlayButton {
+                    id: winKeyBtn
+                    visible: overlay.sessionInputMode === "desktop"
+                    text: qsTr("Win")
+                    onClicked: overlay.specialKeyRequested("win")
+                }
+
+                OverlayButton {
+                    id: fullscreenBtn
+                    objectName: "playOverlayFullscreenButton"
+                    text: overlay.isFullScreen ? qsTr("Exit full screen") : qsTr("Full screen")
+                    shortcutHint: "F11"
+                    onClicked: overlay.toggleFullscreenRequested()
+                }
             }
         }
     }
