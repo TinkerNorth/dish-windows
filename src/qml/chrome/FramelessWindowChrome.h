@@ -67,6 +67,7 @@ class FramelessWindowChrome : public QObject, public QAbstractNativeEventFilter 
   private:
     // Distinct-until-changed, so a stream of WM_NCMOUSEMOVE emits once.
     void setMaximizeButtonHovered(bool hovered);
+    HitTestInput buildHitTestInput(Point cursor, Rect window, bool maximized) const;
 
     // Owned by the engine, and it dies first. This filter outlives the window on
     // purpose and still receives every message the process pumps during teardown,

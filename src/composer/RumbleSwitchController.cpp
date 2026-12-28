@@ -5,16 +5,6 @@
 
 namespace dish::composer {
 
-namespace {
-
-bool wasOn(const source::RumbleEnabledMap& seen, const QString& slotId) {
-    const auto it = seen.find(slotId);
-    if (it == seen.end()) { return source::RumbleEnabledStore::kDefaultEnabled; }
-    return it->second;
-}
-
-} // namespace
-
 RumbleSwitchController::RumbleSwitchController(
     const arch::Observable<source::RumbleEnabledMap>& switches, StopMotors stopMotors)
     : arch::Controller<source::RumbleEnabledMap>(switches), stopMotors_(std::move(stopMotors)),
@@ -22,8 +12,10 @@ RumbleSwitchController::RumbleSwitchController(
 
 void RumbleSwitchController::apply(const source::RumbleEnabledMap& switches) {
     for (const auto& [slotId, on] : switches) {
-        const bool switchedOff = !on && wasOn(seen_, slotId);
-        if (switchedOff) { stopMotors_(slotId); }
+        const auto it = seen_.find(slotId);
+        const bool prevOn =
+            it == seen_.end() ? source::RumbleEnabledStore::kDefaultEnabled : it->second;
+        if (!on && prevOn) { stopMotors_(slotId); }
     }
     seen_ = switches;
 }

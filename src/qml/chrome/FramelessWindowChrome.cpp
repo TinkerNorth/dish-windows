@@ -116,6 +116,73 @@ void openNativeSystemMenu(HWND target, int screenX, int screenY) {
     if (picked != 0U) { ::PostMessageW(target, WM_SYSCOMMAND, static_cast<WPARAM>(picked), 0); }
 }
 
+qintptr toWin32HitTest(HitRegion region) {
+    switch (region) {
+    case HitRegion::Caption:
+        return HTCAPTION;
+    // Only HTMAXBUTTON pops the Win11 Snap Layouts flyout over a custom
+    // maximize button; HTCLIENT and plain HTCAPTION never will.
+    case HitRegion::MaximizeButton:
+        return HTMAXBUTTON;
+    case HitRegion::Left:
+        return HTLEFT;
+    case HitRegion::Right:
+        return HTRIGHT;
+    case HitRegion::Top:
+        return HTTOP;
+    case HitRegion::Bottom:
+        return HTBOTTOM;
+    case HitRegion::TopLeft:
+        return HTTOPLEFT;
+    case HitRegion::TopRight:
+        return HTTOPRIGHT;
+    case HitRegion::BottomLeft:
+        return HTBOTTOMLEFT;
+    case HitRegion::BottomRight:
+        return HTBOTTOMRIGHT;
+    case HitRegion::Client:
+    default:
+        return HTCLIENT;
+    }
+}
+
+bool handleNcCalcSize(HWND target, const MSG& msg, qintptr& result) {
+    // 0 with wParam==TRUE means the whole window is client area, so the OS
+    // draws no title bar while the extended frame keeps shadow and snap.
+    // When maximized, Windows extends a WS_THICKFRAME window past the
+    // monitor work area by the sizing frame on all four edges; clamp/inset
+    // rgrc[0] back to the visible work area so none of the UI clips off-screen.
+    if (msg.wParam != TRUE) { return false; }
+    if (::IsZoomed(target) != FALSE) {
+        auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(msg.lParam);
+        if (params != nullptr) {
+            RECT& r = params->rgrc[0];
+            const Rect proposed{static_cast<int>(r.left), static_cast<int>(r.top),
+                                static_cast<int>(r.right), static_cast<int>(r.bottom)};
+            Rect workArea{0, 0, 0, 0};
+            HMONITOR monitor = ::MonitorFromWindow(target, MONITOR_DEFAULTTONEAREST);
+            if (monitor != nullptr) {
+                MONITORINFO mi{};
+                mi.cbSize = sizeof(mi);
+                if (::GetMonitorInfoW(monitor, &mi) != FALSE) {
+                    workArea =
+                        Rect{static_cast<int>(mi.rcWork.left), static_cast<int>(mi.rcWork.top),
+                             static_cast<int>(mi.rcWork.right), static_cast<int>(mi.rcWork.bottom)};
+                }
+            }
+            const int frameX = resizeFrameThickness(target, SM_CXSIZEFRAME);
+            const int frameY = resizeFrameThickness(target, SM_CYSIZEFRAME);
+            const Rect adjusted = adjustMaximizedClientRect(proposed, workArea, frameX, frameY);
+            r.left = adjusted.left;
+            r.top = adjusted.top;
+            r.right = adjusted.right;
+            r.bottom = adjusted.bottom;
+        }
+    }
+    result = 0;
+    return true;
+}
+
 } // namespace
 
 FramelessWindowChrome::FramelessWindowChrome(QWindow* window, QObject* parent)
@@ -192,6 +259,24 @@ void FramelessWindowChrome::setMaximizeButtonHovered(bool hovered) {
     emit maximizeButtonHoveredChanged(hovered);
 }
 
+HitTestInput FramelessWindowChrome::buildHitTestInput(Point cursor, Rect window,
+                                                      bool maximized) const {
+    const qreal dpr = m_window != nullptr ? m_window->devicePixelRatio() : 1.0;
+    HitTestInput in{};
+    in.cursor = cursor;
+    in.window = window;
+    in.caption = toPhysical(m_captionRect, dpr);
+    in.maximizeButton = toPhysical(m_maximizeButtonRect, dpr);
+    in.minimizeButton = toPhysical(m_minimizeButtonRect, dpr);
+    in.closeButton = toPhysical(m_closeButtonRect, dpr);
+    in.leftClient = toPhysical(m_leftClientRect, dpr);
+    in.updatePill = toPhysical(m_updatePillRect, dpr);
+    // 8 logical px grab band, matching the Win11 default resize frame.
+    in.resizeBorder = static_cast<int>(8 * dpr);
+    in.maximized = maximized;
+    return in;
+}
+
 bool FramelessWindowChrome::nativeEventFilter(const QByteArray& eventType, void* message,
                                               qintptr* result) {
     if (eventType != QByteArrayLiteral("windows_generic_MSG")) { return false; }
@@ -214,112 +299,20 @@ bool FramelessWindowChrome::nativeEventFilter(const QByteArray& eventType, void*
     const bool canAnswer = result != nullptr;
 
     switch (msg->message) {
-    case WM_NCCALCSIZE: {
-        if (!canAnswer) { return false; }
-        // 0 with wParam==TRUE means the whole window is client area, so the OS
-        // draws no title bar while the extended frame keeps shadow and snap.
-        // When maximized, Windows extends a WS_THICKFRAME window past the
-        // monitor work area by the sizing frame on all four edges; clamp/inset
-        // rgrc[0] back to the visible work area so none of the UI clips off-screen.
-        if (msg->wParam == TRUE) {
-            if (::IsZoomed(target) != FALSE) {
-                auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(msg->lParam);
-                if (params != nullptr) {
-                    RECT& r = params->rgrc[0];
-                    const Rect proposed{static_cast<int>(r.left), static_cast<int>(r.top),
-                                        static_cast<int>(r.right), static_cast<int>(r.bottom)};
-                    Rect workArea{0, 0, 0, 0};
-                    HMONITOR monitor = ::MonitorFromWindow(target, MONITOR_DEFAULTTONEAREST);
-                    if (monitor != nullptr) {
-                        MONITORINFO mi{};
-                        mi.cbSize = sizeof(mi);
-                        if (::GetMonitorInfoW(monitor, &mi) != FALSE) {
-                            workArea = Rect{static_cast<int>(mi.rcWork.left),
-                                            static_cast<int>(mi.rcWork.top),
-                                            static_cast<int>(mi.rcWork.right),
-                                            static_cast<int>(mi.rcWork.bottom)};
-                        }
-                    }
-                    const int frameX = resizeFrameThickness(target, SM_CXSIZEFRAME);
-                    const int frameY = resizeFrameThickness(target, SM_CYSIZEFRAME);
-                    const Rect adjusted =
-                        adjustMaximizedClientRect(proposed, workArea, frameX, frameY);
-                    r.left = adjusted.left;
-                    r.top = adjusted.top;
-                    r.right = adjusted.right;
-                    r.bottom = adjusted.bottom;
-                }
-            }
-            *result = 0;
-            return true;
-        }
-        return false;
-    }
+    case WM_NCCALCSIZE:
+        return canAnswer && handleNcCalcSize(target, *msg, *result);
     case WM_NCHITTEST: {
         if (!canAnswer) { return false; }
         RECT clientRc{};
         ::GetClientRect(target, &clientRc);
         POINT clientOrigin{0, 0};
         ::ClientToScreen(target, &clientOrigin);
-
-        const int gx = GET_X_LPARAM(msg->lParam);
-        const int gy = GET_Y_LPARAM(msg->lParam);
-
-        const qreal dpr = m_window != nullptr ? m_window->devicePixelRatio() : 1.0;
-        const bool maximized = ::IsZoomed(target) != FALSE;
-
-        HitTestInput in{};
-        in.cursor =
-            Point{gx - static_cast<int>(clientOrigin.x), gy - static_cast<int>(clientOrigin.y)};
-        in.window = Rect{0, 0, static_cast<int>(clientRc.right - clientRc.left),
-                         static_cast<int>(clientRc.bottom - clientRc.top)};
-        in.caption = toPhysical(m_captionRect, dpr);
-        in.maximizeButton = toPhysical(m_maximizeButtonRect, dpr);
-        in.minimizeButton = toPhysical(m_minimizeButtonRect, dpr);
-        in.closeButton = toPhysical(m_closeButtonRect, dpr);
-        in.leftClient = toPhysical(m_leftClientRect, dpr);
-        in.updatePill = toPhysical(m_updatePillRect, dpr);
-        // 8 logical px grab band, matching the Win11 default resize frame.
-        in.resizeBorder = static_cast<int>(8 * dpr);
-        in.maximized = maximized;
-
-        switch (hitTest(in)) {
-        case HitRegion::Caption:
-            *result = HTCAPTION;
-            break;
-        // Only HTMAXBUTTON pops the Win11 Snap Layouts flyout over a custom
-        // maximize button; HTCLIENT and plain HTCAPTION never will.
-        case HitRegion::MaximizeButton:
-            *result = HTMAXBUTTON;
-            break;
-        case HitRegion::Left:
-            *result = HTLEFT;
-            break;
-        case HitRegion::Right:
-            *result = HTRIGHT;
-            break;
-        case HitRegion::Top:
-            *result = HTTOP;
-            break;
-        case HitRegion::Bottom:
-            *result = HTBOTTOM;
-            break;
-        case HitRegion::TopLeft:
-            *result = HTTOPLEFT;
-            break;
-        case HitRegion::TopRight:
-            *result = HTTOPRIGHT;
-            break;
-        case HitRegion::BottomLeft:
-            *result = HTBOTTOMLEFT;
-            break;
-        case HitRegion::BottomRight:
-            *result = HTBOTTOMRIGHT;
-            break;
-        case HitRegion::Client:
-            *result = HTCLIENT;
-            break;
-        }
+        const Point cursor{GET_X_LPARAM(msg->lParam) - static_cast<int>(clientOrigin.x),
+                           GET_Y_LPARAM(msg->lParam) - static_cast<int>(clientOrigin.y)};
+        const Rect window{0, 0, static_cast<int>(clientRc.right - clientRc.left),
+                          static_cast<int>(clientRc.bottom - clientRc.top)};
+        *result =
+            toWin32HitTest(hitTest(buildHitTestInput(cursor, window, ::IsZoomed(target) != FALSE)));
         return true;
     }
     // Answering HTMAXBUTTON above costs the button its press for everyone else:

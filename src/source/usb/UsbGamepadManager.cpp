@@ -871,23 +871,21 @@ bool UsbGamepadManager::applyPlayerLeds(const DirectTarget& target, std::uint8_t
 }
 
 bool UsbGamepadManager::applyTriggerEffects(
-    int vendorId, int productId, const std::uint8_t left[input::usbout::kTriggerEffectBlockBytes],
-    const std::uint8_t right[input::usbout::kTriggerEffectBlockBytes]) {
+    int vendorId, int productId,
+    const std::array<std::uint8_t, input::usbout::kTriggerEffectBlockBytes>& left,
+    const std::array<std::uint8_t, input::usbout::kTriggerEffectBlockBytes>& right) {
     const auto target = directTarget(vendorId, productId);
     return target.has_value() && applyTriggerEffects(*target, left, right);
 }
 
 bool UsbGamepadManager::applyTriggerEffects(
-    const DirectTarget& target, const std::uint8_t left[input::usbout::kTriggerEffectBlockBytes],
-    const std::uint8_t right[input::usbout::kTriggerEffectBlockBytes]) {
+    const DirectTarget& target,
+    const std::array<std::uint8_t, input::usbout::kTriggerEffectBlockBytes>& left,
+    const std::array<std::uint8_t, input::usbout::kTriggerEffectBlockBytes>& right) {
     if (target.worker == nullptr || !input::usbout::parserHasTriggerEffects(target.parser)) {
         return false;
     }
-    std::array<std::uint8_t, input::usbout::kTriggerEffectBlockBytes> l{};
-    std::array<std::uint8_t, input::usbout::kTriggerEffectBlockBytes> r{};
-    std::copy_n(left, l.size(), l.begin());
-    std::copy_n(right, r.size(), r.begin());
-    target.worker->postTriggerEffects(l, r);
+    target.worker->postTriggerEffects(left, right);
     return true;
 }
 

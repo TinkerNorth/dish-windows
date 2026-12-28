@@ -19,6 +19,10 @@
 namespace dish::qml {
 
 struct AppArtworkProviderContext {
+    AppArtworkProviderContext(dish::AppModel* m,
+                              std::shared_ptr<source::library::AppArtworkCache> c)
+        : model(m), cache(std::move(c)) {}
+
     std::mutex mutex;
     dish::AppModel* model = nullptr;
     std::shared_ptr<source::library::AppArtworkCache> cache;
@@ -301,9 +305,7 @@ class AppArtworkResponse final : public QQuickImageResponse {
 
 AppArtworkImageProvider::AppArtworkImageProvider(
     dish::AppModel* model, std::shared_ptr<source::library::AppArtworkCache> cache)
-    : ctx_(std::make_shared<AppArtworkProviderContext>()) {
-    ctx_->model = model;
-    ctx_->cache = std::move(cache);
+    : ctx_(std::make_shared<AppArtworkProviderContext>(model, std::move(cache))) {
     if (model != nullptr) {
         const std::weak_ptr<AppArtworkProviderContext> weakCtx(ctx_);
         modelDestroyedConn_ = QObject::connect(

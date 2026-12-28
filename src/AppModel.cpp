@@ -493,8 +493,8 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
     // Before the first scan and before the SDL thread starts: a pad that attaches reads the
     // database in force then, and keeps that model while it stays.
     refreshPadModels();
-    usbGateway_->setModelResolver(&padModels_);
-    bridge_->setModelResolver(&padModels_);
+    usbGateway_->setModelResolver(padModels_);
+    bridge_->setModelResolver(padModels_);
     controllerDbSub_ = controllerDbStore_->state().subscribe(
         [this](const source::controllerdb::ControllerDbStatus&) { refreshPadModels(); },
         /*emitCurrent=*/false);
@@ -2131,7 +2131,7 @@ void AppModel::refreshPadModels() {
     const bool sameDatabase = padModelsActive_ != nullptr && active == padModelsActive_;
     if (sameDatabase) { return; }
     padModelsActive_ = active;
-    padModels_.install(active, controllerDbStore_->fallbackFor(active));
+    padModels_->install(active, controllerDbStore_->fallbackFor(active));
 }
 
 // A Direct slot is matched once its hub has answered, which is what names its endpoints; until

@@ -57,17 +57,6 @@ struct DisplayMode {
 // so the size asked for here never reaches their desktop.
 DisplayMode requestedDisplayMode() { return DisplayMode{}; }
 
-constexpr std::uint32_t kSpeakerFrontLeft = 0x1;
-constexpr std::uint32_t kSpeakerFrontRight = 0x2;
-constexpr std::uint32_t kStereoChannelCount = 2;
-
-constexpr std::uint32_t surroundAudioInfo(std::uint32_t channelMask, std::uint32_t channelCount) {
-    return (channelMask << 16U) | channelCount;
-}
-
-constexpr std::uint32_t kStereoAudio =
-    surroundAudioInfo(kSpeakerFrontLeft | kSpeakerFrontRight, kStereoChannelCount);
-
 } // namespace
 
 int rtspPortFromSessionUrl(const QString& sessionUrl) {
@@ -812,8 +801,7 @@ void MoonlightSession::onSessionRefused(const MoonlightXmlResponse& r, bool resu
 // The host answers a launch and a resume the same way, so this is the one reply reader for both.
 void MoonlightSession::requestResume() {
     const int audioCh = streamOptions_.decodeMedia ? streamOptions_.audioChannels : 2;
-    const std::uint32_t surroundInfo =
-        streamOptions_.decodeMedia ? moonlight::surroundAudioInfoFor(audioCh) : kStereoAudio;
+    const std::uint32_t surroundInfo = moonlight::surroundAudioInfoFor(audioCh);
     std::map<QString, QString> query{
         {QStringLiteral("uniqueid"), uniqueId_},
         {QStringLiteral("rikey"),

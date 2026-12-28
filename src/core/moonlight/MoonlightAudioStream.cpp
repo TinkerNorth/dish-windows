@@ -283,7 +283,7 @@ void MoonlightAudioStream::onDatagram(const std::uint8_t* datagram, std::size_t 
         const std::uint16_t baseSeq = bits::loadBe16(fecHdr + 2U);
         const std::uint8_t* parity = fecHdr + kAudioFecHeaderBytes;
         const std::size_t parityLen = len - (kAudioRtpHeaderBytes + kAudioFecHeaderBytes);
-        if (parityLen == 0U || parityLen > kAudioMaxShardBytes) { return; }
+        if (parityLen > kAudioMaxShardBytes) { return; }
 
         if (!block_.active || seqAfter16(baseSeq, block_.baseSeq)) {
             startBlock(baseSeq);
@@ -304,7 +304,7 @@ void MoonlightAudioStream::onDatagram(const std::uint8_t* datagram, std::size_t 
     if (payloadType != kAudioRtpPtOpus) { return; }
     const std::uint8_t* payload = datagram + kAudioRtpHeaderBytes;
     const std::size_t payloadLen = len - kAudioRtpHeaderBytes;
-    if (payloadLen == 0U || payloadLen > kAudioMaxShardBytes) { return; }
+    if (payloadLen > kAudioMaxShardBytes) { return; }
 
     const auto baseSeq = static_cast<std::uint16_t>(static_cast<unsigned int>(rtpSeq) & ~3U);
     const auto offset = static_cast<std::size_t>(rtpSeq - baseSeq);

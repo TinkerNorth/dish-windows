@@ -2043,8 +2043,9 @@ void ScreenVideoDecoder::feedReadyFrames() noexcept {
 
         Microsoft::WRL::ComPtr<IMFSample> inSample;
         bool builtOk = false;
-        if (ready.bytes != nullptr && ready.len > 0U &&
-            ready.len <= static_cast<std::size_t>(std::numeric_limits<DWORD>::max())) {
+        static_assert(sizeof(ready.len) <= sizeof(DWORD),
+                      "ReadyFrame::len must fit in Media Foundation DWORD length");
+        if (ready.bytes != nullptr && ready.len > 0U) {
             const auto cbLen = static_cast<DWORD>(ready.len);
             Microsoft::WRL::ComPtr<IMFMediaBuffer> inBuf;
             if (session_->acquireInputSample(rt, cbLen, inSample, inBuf) && inSample != nullptr &&

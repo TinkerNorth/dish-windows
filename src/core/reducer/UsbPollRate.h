@@ -10,6 +10,7 @@
 
 #include "core/Bits.h"
 
+#include <algorithm>
 #include <cstdint>
 
 namespace dish::reducer {
@@ -24,9 +25,7 @@ inline int computeUsbPollRateHz(int epInterval, int epMaxPacketSize) {
     const bool isHighSpeed = epMaxPacketSize > kMaxFsInterruptPacket;
     std::int64_t periodMicros = 0;
     if (isHighSpeed) {
-        int exp = epInterval - 1;
-        if (exp < 0) { exp = 0; }
-        if (exp > 15) { exp = 15; }
+        const int exp = std::min(epInterval - 1, 15);
         periodMicros = bits::pow2(static_cast<unsigned>(exp)) * 125;
     } else {
         periodMicros = static_cast<std::int64_t>(epInterval) * 1000;

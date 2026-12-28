@@ -218,8 +218,7 @@ TEST_CASE("LaneReceiver propagates D-95 stage timings, HDR10, hostQueueUs, and 0
     streamSalt.fill(0xA5U);
 
     scr::StreamKeys keys{};
-    REQUIRE(
-        identity.deriveOnce(offer.streamId, pairingKey.data(), streamSalt, identity.tag(), keys));
+    REQUIRE(identity.deriveOnce(offer.streamId, pairingKey, streamSalt, identity.tag(), keys));
 
     scr::MediaSeal downSeal;
     REQUIRE(downSeal.arm(offer.cipher, keys.down, offer.streamId));

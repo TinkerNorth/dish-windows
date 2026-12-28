@@ -969,7 +969,7 @@ double AppViewModel::uiScale() const { return uiPrefs_.uiScale(); }
 void AppViewModel::setUiScale(double scale) {
     const double before = uiPrefs_.uiScale();
     uiPrefs_.setUiScale(scale);
-    if (uiPrefs_.uiScale() != before) { emit uiScaleChanged(); }
+    if (std::abs(uiPrefs_.uiScale() - before) >= 0.001) { emit uiScaleChanged(); }
 }
 
 QString AppViewModel::deviceName() const {

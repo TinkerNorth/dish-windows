@@ -286,7 +286,7 @@ bool ScreenViewer::open(const dish::screen::StreamOffer& offer,
     const Lock turn(turn_);
     dish::screen::StreamKeys keys;
     if (closed_ || !host.valid() ||
-        !identity_.deriveOnce(offer.streamId, pairingKey.data(), streamSalt, offeredTag, keys)) {
+        !identity_.deriveOnce(offer.streamId, pairingKey, streamSalt, offeredTag, keys)) {
         return false;
     }
 

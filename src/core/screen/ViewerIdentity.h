@@ -8,6 +8,7 @@
 
 #include "core/screen/MediaCrypto.h"
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <unordered_set>
@@ -31,7 +32,8 @@ class ViewerIdentity {
 
     // Derives media keys for `streamId` ONLY when `offeredTag == tag_` and this
     // viewer has never opened `streamId` before.
-    bool deriveOnce(std::uint32_t streamId, const std::uint8_t pairingKey[kMediaKeyBytes],
+    bool deriveOnce(std::uint32_t streamId,
+                    const std::array<std::uint8_t, kMediaKeyBytes>& pairingKey,
                     const StreamSalt& streamSalt, const ViewerTag& offeredTag,
                     StreamKeys& out) noexcept;
 

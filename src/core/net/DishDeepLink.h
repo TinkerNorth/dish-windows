@@ -95,10 +95,12 @@ inline int hexDigitValue(char ch) noexcept {
 inline std::optional<std::string> percentDecode(std::string_view input, bool plusAsSpace) {
     std::string out;
     out.reserve(input.size());
-    for (std::size_t i = 0; i < input.size(); ++i) {
+    std::size_t i = 0;
+    while (i < input.size()) {
         const char ch = input[i];
         if (ch == '+') {
             out.push_back(plusAsSpace ? ' ' : '+');
+            ++i;
             continue;
         }
         if (ch == '%') {
@@ -110,12 +112,13 @@ inline std::optional<std::string> percentDecode(std::string_view input, bool plu
                                                          static_cast<unsigned int>(lo));
             if (byte < 0x20U || byte == 0x7FU) { return std::nullopt; }
             out.push_back(static_cast<char>(byte));
-            i += 2;
+            i += 3;
             continue;
         }
         const auto u = static_cast<unsigned char>(ch);
         if (u < 0x20U || u == 0x7FU) { return std::nullopt; }
         out.push_back(ch);
+        ++i;
     }
     return out;
 }
