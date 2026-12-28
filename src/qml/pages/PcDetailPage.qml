@@ -26,6 +26,7 @@ Kit.Page {
     property int screenRevision: 0
     property int latencyRevision: 0
     property int telemetryRevision: 0
+    property int streamSettingsRevision: 0
     property string editAddressError: ""
     property bool showOnPickerOpen: false
     property string pendingCloseAppId: ""
@@ -39,6 +40,11 @@ Kit.Page {
         void page.revision;
         void page.screenRevision;
         return !page.isMoonlight ? App.pcScreenDetail(page.pcId) : ({ visible: false });
+    }
+    readonly property var pcStreamSettings: {
+        void page.revision;
+        void page.streamSettingsRevision;
+        return page.pcId.length > 0 ? App.perPcStreamSettings(page.pcId) : ({});
     }
     readonly property var telemetry: {
         void page.revision;
@@ -157,7 +163,9 @@ Kit.Page {
 
     Component.onCompleted: {
         page.syncBoundControllers();
+        App.refreshDisplayProbe();
         if (page.isMoonlight && page.pcId.length > 0) {
+            page.moonlightAppsList = App.moonlightAppsFor(page.pcId);
             App.probeMoonlightHost(page.pcId);
             if (Boolean(page.detail.paired))
                 App.refreshMoonlightApps(page.pcId);
@@ -195,8 +203,9 @@ Kit.Page {
         }
         function onMoonlightAppsChanged(id) {
             if (id === page.pcId)
-                page.moonlightAppsList = App.moonlightApps();
+                page.moonlightAppsList = App.moonlightAppsFor(page.pcId);
         }
+        function onStreamSettingsChanged() { page.streamSettingsRevision += 1; }
         function onTelemetryChanged() { page.telemetryRevision += 1; }
     }
 
@@ -736,11 +745,27 @@ Kit.Page {
                         Layout.fillWidth: true
                         spacing: Tokens.s3
 
-                        Label {
-                            text: qsTr("Apps")
-                            font.pixelSize: Tokens.textDetail
-                            color: Theme.muted
+                        RowLayout {
                             Layout.fillWidth: true
+                            spacing: Tokens.s3
+
+                            Label {
+                                text: qsTr("Apps")
+                                font.pixelSize: Tokens.textDetail
+                                color: Theme.muted
+                                Layout.fillWidth: true
+                            }
+
+                            Kit.DishButton {
+                                objectName: "pcDetailAllAppsButton"
+                                text: qsTr("All apps")
+                                variant: Kit.DishButton.Outline
+                                size: Kit.DishButton.Small
+                                onClicked: {
+                                    if (page.shellApi)
+                                        page.shellApi.openAppLibrary(page.pcId, page.pcLabel);
+                                }
+                            }
                         }
 
                         Repeater {
@@ -1254,6 +1279,15 @@ Kit.Page {
                     spacing: Tokens.s3
 
                     Kit.DishButton {
+                        text: qsTr("All apps")
+                        variant: Kit.DishButton.Outline
+                        size: Kit.DishButton.Small
+                        onClicked: {
+                            if (page.shellApi)
+                                page.shellApi.openAppLibrary(page.pcId, page.pcLabel);
+                        }
+                    }
+                    Kit.DishButton {
                         text: qsTr("Refresh apps")
                         variant: Kit.DishButton.Outline
                         size: Kit.DishButton.Small
@@ -1285,26 +1319,66 @@ Kit.Page {
 
                     Repeater {
                         model: page.moonlightAppsList
-                        delegate: Kit.RowButton {
-                            id: appOpt
+                        delegate: RowLayout {
+                            id: appOptRow
                             required property var modelData
                             Layout.fillWidth: true
-                            title: String(appOpt.modelData.title || "")
-                            subtitle: String(appOpt.modelData.title || "") === String(page.detail.moonlightAppName || "")
-                                      ? qsTr("Selected") : qsTr("Use for new sessions")
-                            onClicked: App.setMoonlightApp(page.pcId, String(appOpt.modelData.id || ""),
-                                                           String(appOpt.modelData.title || ""))
+                            spacing: Tokens.s3
+
+                            Kit.RowButton {
+                                Layout.fillWidth: true
+                                title: String(appOptRow.modelData.title || "")
+                                subtitle: String(appOptRow.modelData.title || "") === String(page.detail.moonlightAppName || "")
+                                          ? qsTr("Selected") : qsTr("Use for new sessions")
+                                onClicked: App.setMoonlightApp(page.pcId, String(appOptRow.modelData.id || ""),
+                                                               String(appOptRow.modelData.title || ""))
+                            }
+
+                            Kit.DishButton {
+                                text: qsTr("Play")
+                                variant: Kit.DishButton.Primary
+                                size: Kit.DishButton.Small
+                                onClicked: App.playScreenApp(page.pcId, String(appOptRow.modelData.id || ""))
+                            }
                         }
                     }
 
                     Label {
                         visible: page.moonlightAppsList.length === 0
-                        text: qsTr("Refresh to load apps from this Moonlight host.")
+                        text: qsTr("Refresh to load apps from this PC.")
                         font.pixelSize: Tokens.textDetail
                         color: Theme.muted
                         wrapMode: Text.WordWrap
                         Layout.fillWidth: true
                     }
+                }
+            }
+        }
+
+        // ── Stream quality (D-103 per-PC sparse overrides) ──────────────────
+        ColumnLayout {
+            visible: Boolean(page.detail.paired) || Boolean(page.detail.remembered)
+            Layout.fillWidth: true
+            spacing: Tokens.s4
+
+            Kit.SectionHeader {
+                label: qsTr("Stream quality")
+            }
+
+            Kit.Card {
+                Layout.fillWidth: true
+                contentItem: StreamSettingsEditor {
+                    id: perPcStreamEditor
+                    objectName: "perPcStreamSettingsEditor"
+                    tier: "pc"
+                    isMoonlight: page.isMoonlight
+                    compact: bodyColumn.width < Math.round(520 * Tokens.textScale)
+                    settingsMap: page.pcStreamSettings
+                    autoDisplaySummary: App.autoDisplaySummary
+                    onSaveRequested: function (nextOverrides) {
+                        App.savePerPcStreamSettings(page.pcId, nextOverrides);
+                    }
+                    onResetRequested: App.resetPerPcStreamSettings(page.pcId)
                 }
             }
         }

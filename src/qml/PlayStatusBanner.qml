@@ -28,6 +28,8 @@ Item {
     property string stillRunningAppName: ""
     property bool soundFailedTransient: false
     property bool soundOffTransient: false
+    property bool applyingSettings: false
+    property bool switchingSettings: false
 
     signal forceCloseRequested()
     signal dismissStillRunningRequested()
@@ -42,6 +44,10 @@ Item {
             return "screenNotAvailable";
         if (banner.closingApp)
             return "closing";
+        if (banner.switchingSettings)
+            return "switchingSettings";
+        if (banner.applyingSettings)
+            return "applyingSettings";
         if (banner.appStillRunning)
             return "stillRunning";
         if (banner.soundFailedTransient)
@@ -71,6 +77,10 @@ Item {
             return qsTr("Screen not available");
         if (banner.statusKey === "closing")
             return qsTr("Closing…");
+        if (banner.statusKey === "switchingSettings")
+            return qsTr("Switching…");
+        if (banner.statusKey === "applyingSettings")
+            return qsTr("Applying…");
         if (banner.statusKey === "stillRunning")
             return qsTr("%1 is still running.").arg(banner.effectiveAppName);
         if (banner.statusKey === "couldNotPlaySound")
@@ -81,7 +91,10 @@ Item {
     }
 
     readonly property string statusMarkToken: {
-        if (banner.statusKey === "starting" || banner.statusKey === "closing")
+        if (banner.statusKey === "starting"
+                || banner.statusKey === "closing"
+                || banner.statusKey === "applyingSettings"
+                || banner.statusKey === "switchingSettings")
             return "connecting";
         if (banner.statusKey === "stoppedResponding"
                 || banner.statusKey === "screenNotAvailable"

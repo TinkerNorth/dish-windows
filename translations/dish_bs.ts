@@ -2,6 +2,193 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="bs_BA" sourcelanguage="en_US">
 <context>
+    <name>AppLibraryPage</name>
+    <message>
+        <source>All apps</source>
+        <translation>Sve aplikacije</translation>
+    </message>
+    <message>
+        <source>PC</source>
+        <translation>Računar</translation>
+    </message>
+    <message>
+        <source>Scanning library…</source>
+        <translation>Skeniranje biblioteke…</translation>
+    </message>
+    <message>
+        <source>Play</source>
+        <translation>Igraj</translation>
+    </message>
+    <message>
+        <source>Close settings</source>
+        <translation>Zatvori postavke</translation>
+    </message>
+    <message>
+        <source>Game settings</source>
+        <translation>Postavke igre</translation>
+    </message>
+    <message>
+        <source>Filter</source>
+        <translation>Filter</translation>
+    </message>
+    <message>
+        <source>Default</source>
+        <translation>Zadano</translation>
+    </message>
+    <message>
+        <source>Recently played</source>
+        <translation>Nedavno igrano</translation>
+    </message>
+    <message>
+        <source>Most played</source>
+        <translation>Najviše igrano</translation>
+    </message>
+    <message>
+        <source>Name (A to Z)</source>
+        <translation>Naziv (A do Z)</translation>
+    </message>
+    <message>
+        <source>All</source>
+        <translation>Sve</translation>
+    </message>
+    <message>
+        <source>Installed</source>
+        <translation>Instalirano</translation>
+    </message>
+    <message>
+        <source>Running</source>
+        <translation>Pokrenuto</translation>
+    </message>
+    <message>
+        <source>Custom settings</source>
+        <translation>Prilagođene postavke</translation>
+    </message>
+    <message>
+        <source>Steam</source>
+        <translation>Steam</translation>
+    </message>
+    <message>
+        <source>Epic</source>
+        <translation>Epic</translation>
+    </message>
+    <message>
+        <source>GOG</source>
+        <translation>GOG</translation>
+    </message>
+    <message>
+        <source>Xbox</source>
+        <translation>Xbox</translation>
+    </message>
+    <message>
+        <source>Battle.net</source>
+        <translation>Battle.net</translation>
+    </message>
+    <message>
+        <source>EA</source>
+        <translation>EA</translation>
+    </message>
+    <message>
+        <source>Ubisoft</source>
+        <translation>Ubisoft</translation>
+    </message>
+    <message>
+        <source>Playnite</source>
+        <translation>Playnite</translation>
+    </message>
+    <message>
+        <source>Moonlight</source>
+        <translation>Moonlight</translation>
+    </message>
+    <message>
+        <source>Custom</source>
+        <translation>Prilagođeno</translation>
+    </message>
+    <message>
+        <source>Close app</source>
+        <translation>Zatvori aplikaciju</translation>
+    </message>
+    <message>
+        <source>Force close</source>
+        <translation>Prisilno zatvori</translation>
+    </message>
+    <message>
+        <source>HDR</source>
+        <translation>HDR</translation>
+    </message>
+    <message>
+        <source>Search library</source>
+        <translation>Pretraži biblioteku</translation>
+    </message>
+    <message>
+        <source>Refresh library</source>
+        <translation>Osvježi biblioteku</translation>
+    </message>
+    <message>
+        <source>Desktop and launchers</source>
+        <translation>Radna površina i pokretači</translation>
+    </message>
+    <message>
+        <source>Games and apps</source>
+        <translation>Igre i aplikacije</translation>
+    </message>
+    <message>
+        <source>No matching apps</source>
+        <translation>Nema odgovarajućih aplikacija</translation>
+    </message>
+    <message>
+        <source>No apps found on %1</source>
+        <translation>Nije pronađena nijedna aplikacija na %1</translation>
+    </message>
+    <message>
+        <source>Try clearing your search or choosing another filter.</source>
+        <translation>Pokušajte očistiti pretragu ili odabrati drugi filter.</translation>
+    </message>
+    <message>
+        <source>Refresh the library or check Satellite on this PC.</source>
+        <translation>Osvježite biblioteku ili provjerite Satellite na ovom računaru.</translation>
+    </message>
+    <message>
+        <source>Clear filters</source>
+        <translation>Očisti filtere</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Zatvori</translation>
+    </message>
+    <message>
+        <source>Last played %1</source>
+        <translation>Posljednji put igrano %1</translation>
+    </message>
+    <message>
+        <source>Playtime %1</source>
+        <translation>Vrijeme igranja %1</translation>
+    </message>
+    <message>
+        <source>Install size %1</source>
+        <translation>Veličina instalacije %1</translation>
+    </message>
+    <message>
+        <source>Close %1?</source>
+        <translation>Zatvoriti %1?</translation>
+    </message>
+    <message>
+        <source>The PC asks the app to close. Anything not saved in the app may be lost.</source>
+        <translation>Računar traži od aplikacije da se zatvori. Sve što nije sačuvano u aplikaciji može biti izgubljeno.</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Otkaži</translation>
+    </message>
+    <message>
+        <source>Force close %1?</source>
+        <translation>Prisilno zatvoriti %1?</translation>
+    </message>
+    <message>
+        <source>Unsaved progress in %1 will be lost.</source>
+        <translation>Nesačuvani napredak u %1 će biti izgubljen.</translation>
+    </message>
+</context>
+<context>
     <name>AppLibrarySheet</name>
     <message>
         <source>PC</source>
@@ -177,6 +364,18 @@
     <message>
         <source>Add a controller (Ctrl+N)</source>
         <translation>Dodaj kontroler (Ctrl+N)</translation>
+    </message>
+    <message>
+        <source>All apps</source>
+        <translation>Sve aplikacije</translation>
+    </message>
+    <message>
+        <source>Select</source>
+        <translation>Odaberi</translation>
+    </message>
+    <message>
+        <source>Scan</source>
+        <translation>Skeniraj</translation>
     </message>
 </context>
 <context>
@@ -4898,10 +5097,6 @@
         <translation>Koristi za nove sesije</translation>
     </message>
     <message>
-        <source>Refresh to load apps from this Moonlight host.</source>
-        <translation>Osvježite da učitate aplikacije sa ovog Moonlight domaćina.</translation>
-    </message>
-    <message>
         <source>Forget %1</source>
         <translation>Zaboravi %1</translation>
     </message>
@@ -5317,6 +5512,18 @@
         <source>Open web UI</source>
         <translation>Otvori web sučelje</translation>
     </message>
+    <message>
+        <source>All apps</source>
+        <translation>Sve aplikacije</translation>
+    </message>
+    <message>
+        <source>Refresh to load apps from this PC.</source>
+        <translation>Osvježite da učitate aplikacije sa ovog računara.</translation>
+    </message>
+    <message>
+        <source>Stream quality</source>
+        <translation>Kvalitet prijenosa</translation>
+    </message>
 </context>
 <context>
     <name>PlayCard</name>
@@ -5487,28 +5694,8 @@
         <translation>Gotovo</translation>
     </message>
     <message>
-        <source>Resolution and frame rate</source>
-        <translation>Rezolucija i broj sličica</translation>
-    </message>
-    <message>
         <source>Auto</source>
         <translation>Automatski</translation>
-    </message>
-    <message>
-        <source>1080p 60</source>
-        <translation>1080p 60</translation>
-    </message>
-    <message>
-        <source>1080p 120</source>
-        <translation>1080p 120</translation>
-    </message>
-    <message>
-        <source>1440p 120</source>
-        <translation>1440p 120</translation>
-    </message>
-    <message>
-        <source>4K 60</source>
-        <translation>4K 60</translation>
     </message>
     <message>
         <source>Bitrate limit</source>
@@ -5555,10 +5742,6 @@
         <translation>Uravnoteženo</translation>
     </message>
     <message>
-        <source>Smoothest</source>
-        <translation>Najglađe</translation>
-    </message>
-    <message>
         <source>Video codec</source>
         <translation>Video kodek</translation>
     </message>
@@ -5589,6 +5772,134 @@
     <message>
         <source>7.1 surround</source>
         <translation>7.1 surround</translation>
+    </message>
+    <message>
+        <source>This session</source>
+        <translation>Ova sesija</translation>
+    </message>
+    <message>
+        <source>Resolution</source>
+        <translation>Rezolucija</translation>
+    </message>
+    <message>
+        <source>720p</source>
+        <translation>720p</translation>
+    </message>
+    <message>
+        <source>1080p</source>
+        <translation>1080p</translation>
+    </message>
+    <message>
+        <source>1440p</source>
+        <translation>1440p</translation>
+    </message>
+    <message>
+        <source>4K</source>
+        <translation>4K</translation>
+    </message>
+    <message>
+        <source>Native display</source>
+        <translation>Izvorna rezolucija ekrana</translation>
+    </message>
+    <message>
+        <source>Frame rate</source>
+        <translation>Brzina sličica</translation>
+    </message>
+    <message>
+        <source>30 Hz</source>
+        <translation>30 Hz</translation>
+    </message>
+    <message>
+        <source>60 Hz</source>
+        <translation>60 Hz</translation>
+    </message>
+    <message>
+        <source>90 Hz</source>
+        <translation>90 Hz</translation>
+    </message>
+    <message>
+        <source>120 Hz</source>
+        <translation>120 Hz</translation>
+    </message>
+    <message>
+        <source>144 Hz</source>
+        <translation>144 Hz</translation>
+    </message>
+    <message>
+        <source>165 Hz</source>
+        <translation>165 Hz</translation>
+    </message>
+    <message>
+        <source>240 Hz</source>
+        <translation>240 Hz</translation>
+    </message>
+    <message>
+        <source>200 Mbps</source>
+        <translation>200 Mbps</translation>
+    </message>
+    <message>
+        <source>Smooth</source>
+        <translation>Glatko</translation>
+    </message>
+    <message>
+        <source>PyroWave</source>
+        <translation>PyroWave</translation>
+    </message>
+    <message>
+        <source>Color detail</source>
+        <translation>Detalji boja</translation>
+    </message>
+    <message>
+        <source>4:2:0</source>
+        <translation>4:2:0</translation>
+    </message>
+    <message>
+        <source>4:4:4</source>
+        <translation>4:4:4</translation>
+    </message>
+    <message>
+        <source>Display strategy</source>
+        <translation>Strategija ekrana</translation>
+    </message>
+    <message>
+        <source>Virtual display</source>
+        <translation>Virtuelni ekran</translation>
+    </message>
+    <message>
+        <source>Physical display</source>
+        <translation>Fizički ekran</translation>
+    </message>
+    <message>
+        <source>Input mode</source>
+        <translation>Režim unosa</translation>
+    </message>
+    <message>
+        <source>Game</source>
+        <translation>Igra</translation>
+    </message>
+    <message>
+        <source>Desktop</source>
+        <translation>Radna površina</translation>
+    </message>
+    <message>
+        <source>Changes apply to this session immediately.</source>
+        <translation>Promjene se odmah primjenjuju na ovu sesiju.</translation>
+    </message>
+    <message>
+        <source>Save for this game</source>
+        <translation>Sačuvaj za ovu igru</translation>
+    </message>
+    <message>
+        <source>Saved for this game.</source>
+        <translation>Sačuvano za ovu igru.</translation>
+    </message>
+    <message>
+        <source>Save for this PC</source>
+        <translation>Sačuvaj za ovaj računar</translation>
+    </message>
+    <message>
+        <source>Saved for this PC.</source>
+        <translation>Sačuvano za ovaj računar.</translation>
     </message>
 </context>
 <context>
@@ -5632,6 +5943,14 @@
     <message>
         <source>Dismiss</source>
         <translation>Odbaci</translation>
+    </message>
+    <message>
+        <source>Switching…</source>
+        <translation>Prebacivanje…</translation>
+    </message>
+    <message>
+        <source>Applying…</source>
+        <translation>Primjena…</translation>
     </message>
 </context>
 <context>
@@ -6447,6 +6766,10 @@
         <source>Off by default. When turned on, Dish shares anonymized crash logs and stack traces with TinkerNorth to help fix bugs. No gameplay or controller input is included.</source>
         <translation>Isključeno po zadanim postavkama. Kada je uključeno, Dish dijeli anonimizirane izvještaje o rušenju i tragove steka s TinkerNorthom radi ispravljanja grešaka. Ne uključuje podatke o igranju ili unosu kontrolera.</translation>
     </message>
+    <message>
+        <source>Streaming</source>
+        <translation>Striming</translation>
+    </message>
 </context>
 <context>
     <name>SetupWizardPage</name>
@@ -6691,6 +7014,173 @@
     <message>
         <source>%1 · %2</source>
         <translation>%1 · %2</translation>
+    </message>
+</context>
+<context>
+    <name>StreamSettingsEditor</name>
+    <message>
+        <source>720p</source>
+        <translation>720p</translation>
+    </message>
+    <message>
+        <source>1080p</source>
+        <translation>1080p</translation>
+    </message>
+    <message>
+        <source>1440p</source>
+        <translation>1440p</translation>
+    </message>
+    <message>
+        <source>4K</source>
+        <translation>4K</translation>
+    </message>
+    <message>
+        <source>Native display</source>
+        <translation>Izvorna rezolucija ekrana</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation>Automatski</translation>
+    </message>
+    <message>
+        <source>%1 Hz</source>
+        <translation>%1 Hz</translation>
+    </message>
+    <message>
+        <source>On</source>
+        <translation>Uključeno</translation>
+    </message>
+    <message>
+        <source>Off</source>
+        <translation>Isključeno</translation>
+    </message>
+    <message>
+        <source>%1 Mbps</source>
+        <translation>%1 Mbps</translation>
+    </message>
+    <message>
+        <source>Lowest latency</source>
+        <translation>Najmanje kašnjenje</translation>
+    </message>
+    <message>
+        <source>Balanced</source>
+        <translation>Uravnoteženo</translation>
+    </message>
+    <message>
+        <source>Smooth</source>
+        <translation>Glatko</translation>
+    </message>
+    <message>
+        <source>AV1</source>
+        <translation>AV1</translation>
+    </message>
+    <message>
+        <source>HEVC</source>
+        <translation>HEVC</translation>
+    </message>
+    <message>
+        <source>H.264</source>
+        <translation>H.264</translation>
+    </message>
+    <message>
+        <source>PyroWave</source>
+        <translation>PyroWave</translation>
+    </message>
+    <message>
+        <source>4:2:0</source>
+        <translation>4:2:0</translation>
+    </message>
+    <message>
+        <source>4:4:4</source>
+        <translation>4:4:4</translation>
+    </message>
+    <message>
+        <source>Stereo</source>
+        <translation>Stereo</translation>
+    </message>
+    <message>
+        <source>5.1 surround</source>
+        <translation>5.1 surround</translation>
+    </message>
+    <message>
+        <source>7.1 surround</source>
+        <translation>7.1 surround</translation>
+    </message>
+    <message>
+        <source>Virtual display</source>
+        <translation>Virtuelni ekran</translation>
+    </message>
+    <message>
+        <source>Physical display</source>
+        <translation>Fizički ekran</translation>
+    </message>
+    <message>
+        <source>Game</source>
+        <translation>Igra</translation>
+    </message>
+    <message>
+        <source>Desktop</source>
+        <translation>Radna površina</translation>
+    </message>
+    <message>
+        <source>Default (%1)</source>
+        <translation>Zadano (%1)</translation>
+    </message>
+    <message>
+        <source>Custom</source>
+        <translation>Prilagođeno</translation>
+    </message>
+    <message>
+        <source>Auto (match display)</source>
+        <translation>Automatski (prilagodi ekranu)</translation>
+    </message>
+    <message>
+        <source>Auto matches the Play window display, refresh rate, HDR, and audio channels automatically.</source>
+        <translation>Automatski usklađuje rezoluciju prozora za igru, brzinu osvježavanja, HDR i audio kanale.</translation>
+    </message>
+    <message>
+        <source>Reset to default</source>
+        <translation>Vrati na zadano</translation>
+    </message>
+    <message>
+        <source>Resolution</source>
+        <translation>Rezolucija</translation>
+    </message>
+    <message>
+        <source>Frame rate</source>
+        <translation>Brzina sličica</translation>
+    </message>
+    <message>
+        <source>HDR</source>
+        <translation>HDR</translation>
+    </message>
+    <message>
+        <source>Bitrate limit</source>
+        <translation>Ograničenje protoka</translation>
+    </message>
+    <message>
+        <source>Frame pacing</source>
+        <translation>Usklađivanje sličica</translation>
+    </message>
+    <message>
+        <source>Video codec</source>
+        <translation>Video kodek</translation>
+    </message>
+    <message>
+        <source>Color detail</source>
+        <translation>Detalji boja</translation>
+    </message>
+    <message>
+        <source>Sound format</source>
+        <translation>Format zvuka</translation>
+    </message>
+    <message>
+        <source>Display strategy</source>
+        <translation>Strategija ekrana</translation>
+    </message>
+    <message>
+        <source>Input mode</source>
+        <translation>Režim unosa</translation>
     </message>
 </context>
 <context>
@@ -7925,10 +8415,6 @@
     <message>
         <source>Could not reach Dish Satellite, Sunshine, Apollo, or Punktfunk at that address.</source>
         <translation>Nije moguće dosegnuti Dish Satellite, Sunshine, Apollo ili Punktfunk na toj adresi.</translation>
-    </message>
-    <message>
-        <source>Desktop</source>
-        <translation>Radna površina</translation>
     </message>
 </context>
 <context>

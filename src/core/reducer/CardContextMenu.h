@@ -372,4 +372,54 @@ inline std::vector<PlayMenuItem> derivePlayContextMenu(const PlayMenuState& stat
     return items;
 }
 
+enum class LibraryAppContextAction : std::uint8_t {
+    Play,
+    GameSettings,
+    CloseApp,
+    ForceClose,
+};
+
+struct LibraryAppMenuItem {
+    LibraryAppContextAction action = LibraryAppContextAction::Play;
+    CardMenuGroup group = CardMenuGroup::Primary;
+    bool destructive = false;
+
+    bool operator==(const LibraryAppMenuItem&) const = default;
+};
+
+struct LibraryAppMenuState {
+    bool running = false;
+    bool closable = true;
+    bool stillRunning = false;
+    bool isDesktop = false;
+};
+
+// Derives the ordered D-49 / D-104 context menu for a game/app poster card in
+// AppLibraryPage:
+//   Group 1: Play
+//   Group 2: Game settings
+//   Group 3: Close app / Force close (when running and closable, destructive)
+// Unavailable actions are omitted rather than dimmed, and total <= 5.
+inline std::vector<LibraryAppMenuItem>
+deriveLibraryAppContextMenu(const LibraryAppMenuState& state) {
+    std::vector<LibraryAppMenuItem> items;
+    items.reserve(kMaxCardContextMenuItems);
+
+    items.push_back(
+        LibraryAppMenuItem{LibraryAppContextAction::Play, CardMenuGroup::Primary, false});
+    items.push_back(
+        LibraryAppMenuItem{LibraryAppContextAction::GameSettings, CardMenuGroup::Action, false});
+
+    if (state.running && !state.isDesktop) {
+        if (state.stillRunning) {
+            items.push_back(LibraryAppMenuItem{LibraryAppContextAction::ForceClose,
+                                               CardMenuGroup::Destructive, true});
+        } else if (state.closable) {
+            items.push_back(LibraryAppMenuItem{LibraryAppContextAction::CloseApp,
+                                               CardMenuGroup::Destructive, true});
+        }
+    }
+    return items;
+}
+
 } // namespace dish::reducer

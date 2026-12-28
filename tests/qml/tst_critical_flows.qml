@@ -396,5 +396,115 @@ Item {
             win.handleEscapeKey();
             compare(qsDrawer.drawerOpen, false);
         }
+
+        function test_d103_d104_global_settings_rich_library_per_game_drawer_and_live_overlay() {
+            const shell = createTemporaryObject(shellComponent, root);
+            verify(shell !== null);
+            waitForRendering(shell);
+
+            // 1. SettingsPage hosts Global Streaming defaults with live Auto display summary.
+            shell.selectDestination(3);
+            tryVerify(function () { return shell.currentIndex === 3 && shell.settingsVisited; });
+            const globalEditor = root.findObject(shell, "globalStreamSettingsEditor");
+            verify(globalEditor !== null);
+            verify(globalEditor.autoDisplaySummary.indexOf("144 Hz") >= 0);
+
+            App.saveGlobalStreamSettings({ refreshRateHz: 120, hdr: "on" });
+            tryVerify(function () { return globalEditor.hasOverrides === true; });
+            const globalResetBtn = root.findObject(globalEditor, "streamSettingsResetButton");
+            verify(globalResetBtn !== null);
+            globalResetBtn.clicked();
+            tryVerify(function () { return globalEditor.hasOverrides === false; });
+
+            // 2. Full-page AppLibraryPage navigation, search, filter chips, and 340 px
+            //    trailing Per-Game Detail & Settings Drawer.
+            shell.openAppLibrary("mid:den-1", "Den PC");
+            tryVerify(function () { return shell.backVisible && shell.headerTitle === "All apps"; });
+
+            const cpCard = root.findObject(shell, "libraryPosterCard_steam:1091500");
+            const balCard = root.findObject(shell, "libraryPosterCard_gog:balatro");
+            verify(cpCard !== null);
+            verify(balCard !== null);
+
+            // Filter by Running chip hides non-running Cyberpunk 2077, keeps Balatro.
+            const runningChip = root.findObject(shell, "libraryFilterChip_running");
+            verify(runningChip !== null);
+            runningChip.clicked();
+            tryVerify(function () {
+                return root.findObject(shell, "libraryPosterCard_gog:balatro") !== null
+                       && root.findObject(shell, "libraryPosterCard_steam:1091500") === null;
+            });
+
+            const allChip = root.findObject(shell, "libraryFilterChip_all");
+            verify(allChip !== null);
+            allChip.clicked();
+            tryVerify(function () {
+                return root.findObject(shell, "libraryPosterCard_steam:1091500") !== null;
+            });
+
+            // Open trailing 340 px Game Detail & Settings Drawer for Cyberpunk 2077.
+            const cpGear = root.findObject(shell, "posterGearBtn_steam:1091500");
+            verify(cpGear !== null);
+            cpGear.clicked();
+            const inspector = root.findObject(shell, "gameInspectorDrawer");
+            verify(inspector !== null);
+            tryVerify(function () { return inspector.visible; });
+            tryVerify(function () { return Math.round(inspector.width) === Tokens.desktopInspectorWidth; });
+
+            const perGameEditor = root.findObject(inspector, "perGameStreamSettingsEditor");
+            verify(perGameEditor !== null);
+            compare(perGameEditor.hasOverrides, false);
+            App.savePerGameStreamSettings("mid:den-1", "steam:1091500", { refreshRateHz: 144 });
+            tryVerify(function () { return perGameEditor.hasOverrides === true; });
+
+            const playBtn = root.findObject(inspector, "gameInspectorPlayButton");
+            verify(playBtn !== null);
+            playBtn.clicked();
+            compare(App.playAppCalls, 1);
+            compare(App.lastPlayedAppId, "steam:1091500");
+
+            const closeInspectorBtn = root.findObject(inspector, "gameInspectorCloseButton");
+            verify(closeInspectorBtn !== null);
+            closeInspectorBtn.clicked();
+            tryVerify(function () { return !inspector.visible; });
+
+            // 3. Live Overlay Quick Settings (144/240 Hz, Display strategy, Save for this game/PC)
+            //    and PlayStatusBanner Applying… / Switching… states.
+            const win = createTemporaryObject(playWindowComponent, root);
+            verify(win !== null);
+            App.testOpenPlayWindow("steam:1091500", "Cyberpunk 2077", false);
+            tryVerify(function () { return win.visible; });
+
+            const banner = root.findObject(win.contentItem, "playStatusBanner");
+            verify(banner !== null);
+            App.testSetSettingsTransition(true, false);
+            tryVerify(function () { return banner.statusKey === "applyingSettings"; });
+            App.testSetSettingsTransition(false, true);
+            tryVerify(function () { return banner.statusKey === "switchingSettings"; });
+            App.testSetSettingsTransition(false, false);
+            tryVerify(function () { return !banner.hasStatus; });
+
+            win.handleEscapeKey();
+            tryVerify(function () { return win.overlayVisible; });
+            const qsBtn = root.findObject(win.contentItem, "playOverlayQuickSettingsButton");
+            const qsDrawer = root.findObject(win.contentItem, "playQuickSettingsDrawer");
+            verify(qsBtn !== null && qsDrawer !== null);
+            qsBtn.clicked();
+            tryVerify(function () { return qsDrawer.drawerOpen; });
+
+            const fps240 = root.findObject(qsDrawer, "quickSettingsFps240");
+            const dispVirt = root.findObject(qsDrawer, "quickSettingsDisplayVirtual");
+            const saveGame = root.findObject(qsDrawer, "quickSettingsSaveGame");
+            const savePc = root.findObject(qsDrawer, "quickSettingsSavePc");
+            verify(fps240 !== null && dispVirt !== null && saveGame !== null && savePc !== null);
+
+            fps240.clicked();
+            dispVirt.clicked();
+            verify(App.liveApplyCalls >= 2);
+            saveGame.clicked();
+            compare(App.promoteToGameCalls, 1);
+            savePc.clicked();
+            compare(App.promoteToPcCalls, 1);
+        }
     }
 }

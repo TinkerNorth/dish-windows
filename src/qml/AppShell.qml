@@ -254,6 +254,11 @@ Item {
                          { pcId: pcId || "", scrollToScreen: Boolean(scrollToScreen) });
     }
 
+    function openAppLibrary(pcId, title) {
+        shell.pushDetail("pages/AppLibraryPage.qml", qsTr("All apps"),
+                         { pcId: pcId || "", pcLabel: title || qsTr("PC") });
+    }
+
     function openControllerDetail(slotId, title) {
         shell.pushDetail("pages/ControllerPage.qml", title || qsTr("Controller"), { slotId: slotId || "" });
     }
@@ -390,13 +395,25 @@ Item {
         function onBackPressed() {
             if (!App.handheldMode || shell.modalDialogOpen)
                 return;
+            if (shell._cur && typeof shell._cur.handleGamepadBack === "function"
+                    && shell._cur.handleGamepadBack())
+                return;
             if (shell.backVisible)
                 shell.requestNavigation(function () { contentStack.pop(); });
         }
         function onSecondaryPressed() {
             if (!App.handheldMode || shell.modalDialogOpen)
                 return;
+            if (shell._cur && typeof shell._cur.handleGamepadSecondary === "function"
+                    && shell._cur.handleGamepadSecondary())
+                return;
             App.rescanAll();
+        }
+        function onTertiaryPressed() {
+            if (!App.handheldMode || shell.modalDialogOpen)
+                return;
+            if (shell._cur && typeof shell._cur.handleGamepadTertiary === "function")
+                shell._cur.handleGamepadTertiary();
         }
     }
 
@@ -1226,8 +1243,16 @@ Item {
             visible: App.handheldMode
             Layout.fillWidth: true
             confirmGlyph: App.gamepadNav ? App.gamepadNav.confirmGlyph : "A"
+            confirmLabel: shell._cur && shell._cur.promptConfirmLabel !== undefined
+                          ? shell._cur.promptConfirmLabel : qsTr("Select")
             backGlyph: App.gamepadNav ? App.gamepadNav.backGlyph : "B"
             secondaryGlyph: App.gamepadNav ? App.gamepadNav.secondaryGlyph : "X"
+            secondaryLabel: shell._cur && shell._cur.promptSecondaryLabel !== undefined
+                            ? shell._cur.promptSecondaryLabel : qsTr("Scan")
+            tertiaryGlyph: App.gamepadNav ? App.gamepadNav.tertiaryGlyph : "Y"
+            tertiaryLabel: shell._cur && shell._cur.promptTertiaryLabel !== undefined
+                           ? shell._cur.promptTertiaryLabel : ""
+            showTertiary: Boolean(shell._cur && shell._cur.promptShowTertiary === true)
             showBack: shell.backVisible
         }
     }

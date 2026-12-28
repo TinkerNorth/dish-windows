@@ -187,12 +187,16 @@ struct DirectDxgiPresenter::Impl {
     Microsoft::WRL::ComPtr<ID3D11VideoProcessorEnumerator> vpEnum;
     Microsoft::WRL::ComPtr<ID3D11VideoProcessor> vp;
     Microsoft::WRL::ComPtr<IDXGISwapChain3> swapChain;
+    Microsoft::WRL::ComPtr<IDXGISwapChain4> swapChain4;
     HANDLE frameWaitable = nullptr;
 
     std::uint32_t swapW = 0U;
     std::uint32_t swapH = 0U;
     bool swapHdr10 = false;
     bool swapTearing = false;
+    std::uint64_t lastHdrMetaEpoch = 0ULL;
+    bool hasLastHdrMetaEpoch = false;
+    bool lastHdrMetaApplied = false;
     std::uint32_t vpSrcW = 0U;
     std::uint32_t vpSrcH = 0U;
     std::uint32_t vpDstW = 0U;
@@ -232,10 +236,14 @@ struct DirectDxgiPresenter::Impl {
             ::CloseHandle(frameWaitable);
             frameWaitable = nullptr;
         }
+        swapChain4.Reset();
         swapChain.Reset();
         swapW = 0U;
         swapH = 0U;
         swapHdr10 = false;
+        lastHdrMetaEpoch = 0ULL;
+        hasLastHdrMetaEpoch = false;
+        lastHdrMetaApplied = false;
     }
 
     void resetAllD3D11() noexcept {
@@ -348,15 +356,70 @@ struct DirectDxgiPresenter::Impl {
         }
         factory->MakeWindowAssociation(childHwnd, DXGI_MWA_NO_ALT_ENTER);
         if (FAILED(sc1.As(&swapChain)) || swapChain == nullptr) { return false; }
+        static_cast<void>(swapChain.As(&swapChain4));
 
         swapChain->SetMaximumFrameLatency(1U);
         frameWaitable = swapChain->GetFrameLatencyWaitableObject();
         swapChain->SetColorSpace1(hdr10 ? DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020
                                         : DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
+        if (!hdr10 && swapChain4 != nullptr) {
+            swapChain4->SetHDRMetaData(DXGI_HDR_METADATA_TYPE_NONE, 0U, nullptr);
+        }
         swapW = width;
         swapH = height;
         swapHdr10 = hdr10;
+        lastHdrMetaEpoch = 0ULL;
+        hasLastHdrMetaEpoch = false;
+        lastHdrMetaApplied = false;
         return true;
+    }
+
+    void syncHdrMetadataOnThread(const source::screen::ScreenVideoSink* videoSink,
+                                 bool useHdr10) noexcept {
+        if (swapChain4 == nullptr) { return; }
+        if (!useHdr10) {
+            if (lastHdrMetaApplied) {
+                swapChain4->SetHDRMetaData(DXGI_HDR_METADATA_TYPE_NONE, 0U, nullptr);
+                lastHdrMetaApplied = false;
+                lastHdrMetaEpoch = 0ULL;
+                hasLastHdrMetaEpoch = false;
+            }
+            return;
+        }
+        if (videoSink == nullptr) { return; }
+        const auto currentEpoch = static_cast<std::uint64_t>(videoSink->hdrMetadataEpoch());
+        if (hasLastHdrMetaEpoch && currentEpoch == lastHdrMetaEpoch) { return; }
+
+        dish::screen::Hdr10MasteringMetadata meta{};
+        std::uint64_t readEpoch = 0ULL;
+        if (!videoSink->tryReadHdrMetadata(meta, readEpoch)) {
+            // Writer contended the seqlock: do not advance lastHdrMetaEpoch so
+            // the next frame retries cleanly with an atomic snapshot.
+            return;
+        }
+        if (hasLastHdrMetaEpoch && readEpoch == lastHdrMetaEpoch) { return; }
+        if (meta.valid) {
+            DXGI_HDR_METADATA_HDR10 dxgiMeta{};
+            dxgiMeta.RedPrimary[0] = meta.redPrimaryX;
+            dxgiMeta.RedPrimary[1] = meta.redPrimaryY;
+            dxgiMeta.GreenPrimary[0] = meta.greenPrimaryX;
+            dxgiMeta.GreenPrimary[1] = meta.greenPrimaryY;
+            dxgiMeta.BluePrimary[0] = meta.bluePrimaryX;
+            dxgiMeta.BluePrimary[1] = meta.bluePrimaryY;
+            dxgiMeta.WhitePoint[0] = meta.whitePointX;
+            dxgiMeta.WhitePoint[1] = meta.whitePointY;
+            dxgiMeta.MaxMasteringLuminance = static_cast<UINT>(meta.maxDisplayLuminance);
+            dxgiMeta.MinMasteringLuminance = static_cast<UINT>(meta.minDisplayLuminance);
+            dxgiMeta.MaxContentLightLevel = meta.maxContentLightLevel;
+            dxgiMeta.MaxFrameAverageLightLevel = meta.maxFrameAverageLightLevel;
+            swapChain4->SetHDRMetaData(DXGI_HDR_METADATA_TYPE_HDR10, sizeof(dxgiMeta), &dxgiMeta);
+            lastHdrMetaApplied = true;
+        } else if (lastHdrMetaApplied) {
+            swapChain4->SetHDRMetaData(DXGI_HDR_METADATA_TYPE_NONE, 0U, nullptr);
+            lastHdrMetaApplied = false;
+        }
+        lastHdrMetaEpoch = readEpoch;
+        hasLastHdrMetaEpoch = true;
     }
 
     bool ensureVideoProcessorOnThread(std::uint32_t srcW, std::uint32_t srcH, std::uint32_t dstW,
@@ -455,6 +518,7 @@ struct DirectDxgiPresenter::Impl {
     }
 
     bool presentSharedOnThread(const source::screen::SharedVideoSurface& surface,
+                               const source::screen::ScreenVideoSink* videoSink,
                                bool displayHdrActive, FramePacingMode mode,
                                std::atomic<bool>& tearingSupportedOut) noexcept {
         const int w = boundsW.load(std::memory_order_acquire);
@@ -471,6 +535,7 @@ struct DirectDxgiPresenter::Impl {
             !ensureVideoProcessorOnThread(surface.width, surface.height, dstW, dstH)) {
             return false;
         }
+        syncHdrMetadataOnThread(videoSink, useHdr10);
         CachedSurface* cached = openSurfaceOnThread(surface);
         if (cached == nullptr) { return false; }
 
@@ -641,7 +706,7 @@ struct DirectDxgiPresenter::Impl {
 
             if (frame.kind == source::screen::PresentedVideoFrame::Kind::SharedD3D11) {
                 const bool presented = presentSharedOnThread(
-                    frame.gpu, displayHdrFlag.load(std::memory_order_acquire),
+                    frame.gpu, s, displayHdrFlag.load(std::memory_order_acquire),
                     pacingFlag.load(std::memory_order_acquire), tearingSupportedOut);
                 if (presented) {
                     showChildAsync(activeFlag);

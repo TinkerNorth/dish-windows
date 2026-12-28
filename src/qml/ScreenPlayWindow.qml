@@ -143,6 +143,7 @@ ApplicationWindow {
         ChromeBridge.applyPlayWindowChrome(playWindow);
         ChromeBridge.attachDesktopInputWindow(playWindow);
         ChromeBridge.setDesktopInputMode(App.sessionInputMode);
+        App.refreshDisplayProbe();
         playWindow.geometryReady = true;
         App.setPlayWindowState(playWindow.visible, playWindow.visibility === Window.Minimized);
     }
@@ -267,6 +268,12 @@ ApplicationWindow {
     onActiveChanged: {
         if (playWindow.active)
             ChromeBridge.refreshScreenReaderState();
+    }
+    onScreenChanged: {
+        if (playWindow.visible) {
+            ChromeBridge.applyPlayWindowChrome(playWindow);
+            App.refreshDisplayProbe();
+        }
     }
 
     // Closing the Play window (Close button or Alt+F4) performs Leave stream:
@@ -423,6 +430,8 @@ ApplicationWindow {
             stillRunningAppName: playWindow.stillRunningAppName
             soundFailedTransient: Boolean(playWindow.stateMap.soundFailedTransient)
             soundOffTransient: Boolean(playWindow.stateMap.soundOffTransient)
+            applyingSettings: Boolean(playWindow.stateMap.applyingSettings)
+            switchingSettings: Boolean(playWindow.stateMap.switchingSettings)
 
             onForceCloseRequested: forceCloseConfirm.open()
             onDismissStillRunningRequested: {
@@ -519,6 +528,7 @@ ApplicationWindow {
             anchors.bottom: parent.bottom
             anchors.bottomMargin: Tokens.s24 + Tokens.s8
             pcId: playWindow.pcId
+            appId: playWindow.appId
             onCloseRequested: quickSettingsDrawer.drawerOpen = false
         }
 

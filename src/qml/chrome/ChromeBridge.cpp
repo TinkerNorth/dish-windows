@@ -7,6 +7,7 @@
 #include "qml/ScreenVideoItem.h"
 #include "qml/chrome/FramelessWindowChrome.h"
 #include "source/input/DesktopInputCapture.h"
+#include "source/screen/DisplayProbe.h"
 #include "source/screen/ScreenSessionCoordinator.h"
 #include "source/screen/ScreenVideoDecoder.h"
 
@@ -149,7 +150,7 @@ void ChromeBridge::setUpdatePillRect(const QRect& rect) {
 void ChromeBridge::preparePlayWindowFormat(QWindow* window, bool hdr10) {
     if (window == nullptr || window->handle() != nullptr) { return; }
     if (!hdr10) { return; }
-    if (!dish::source::screen::probeDisplayHdr10(nullptr).hdrActive) { return; }
+    if (!dish::source::screen::probeDisplayForWindow(window).hdrActive) { return; }
     QSurfaceFormat fmt = window->format();
     fmt.setRedBufferSize(10);
     fmt.setGreenBufferSize(10);
@@ -164,6 +165,9 @@ void ChromeBridge::applyPlayWindowChrome(QWindow* window) {
     if (window == nullptr || window->handle() == nullptr) { return; }
     auto* const hwnd = reinterpret_cast<HWND>(window->winId());
     if (hwnd == nullptr) { return; }
+    if (m_screenCoordinator != nullptr) {
+        m_screenCoordinator->setTargetPlayWindow(static_cast<void*>(hwnd));
+    }
     const BOOL darkMode = TRUE;
     ::DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &darkMode, sizeof(darkMode));
     const DWORD corner = DWMWCP_ROUND;

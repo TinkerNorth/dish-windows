@@ -7,7 +7,6 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Dish.Chrome
-import ".." as RootQml
 import "../kit" as Kit
 
 Kit.Page {
@@ -548,6 +547,12 @@ Kit.Page {
                                                                true);
                                 }
                             }
+                            onAllAppsRequested: {
+                                if (page.shellApi) {
+                                    page.shellApi.openAppLibrary(String(pCell.modelData.id || ""),
+                                                                 String(pCell.modelData.label || ""));
+                                }
+                            }
                             onAppClicked: function (appId) {
                                 App.playScreenApp(String(pCell.modelData.id || ""), appId);
                             }
@@ -583,13 +588,6 @@ Kit.Page {
                         }
                     }
                 }
-            }
-        }
-
-        RootQml.AppLibrarySheet {
-            id: appLibrarySheet
-            onLaunchAppRequested: function (pcId, appId) {
-                App.playScreenApp(pcId, appId);
             }
         }
 

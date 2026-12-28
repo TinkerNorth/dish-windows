@@ -72,6 +72,7 @@ struct MoonlightStreamOptions {
     int width = 1920;
     int height = 1080;
     int fps = 60;
+    int refreshRateX100 = 0; // exact fractional refresh Hz * 100 when > 0
     int bitrateKbps = 20000;
     int audioChannels = 2; // 2, 6, or 8
     bool hdr10 = false;
@@ -152,6 +153,10 @@ class MoonlightSession : public QObject {
     // Launch (or resume) an app and bring the control + media streams up.
     void launch(const QString& appId);
     void launchWithOptions(const QString& appId, const MoonlightStreamOptions& options);
+    // Live mid-stream quality/HDR/refresh reconfigure via graceful /resume +
+    // RTSP ANNOUNCE (keeps the game running on host and Play window mounted).
+    void reconfigureStream(const QString& appId, const MoonlightStreamOptions& options);
+    const QList<MoonlightApp>& cachedApps() const { return cachedApps_; }
 
     // Apollo OTP pairing (/pair?phrase=otppair&otp=<otp>&passphrase=<hash>).
     void pairWithOtp(const QString& otp, const QString& passphrase);
@@ -278,6 +283,7 @@ class MoonlightSession : public QObject {
     // refusal that means something else: a host that does not know this client.
     void appListReady(const QStringList& appIds, const QStringList& appTitles, bool ok,
                       bool unauthorized);
+    void appsDetailReady(const QList<dish::net::MoonlightApp>& apps, bool ok, bool unauthorized);
     // `answered` false means the probe did not reach the host at all. It carries
     // NO PairStatus, deliberately: the plaintext reply reports 0 to every caller
     // on a live Sunshine host, so a parameter holding it is a parameter somebody
@@ -426,6 +432,7 @@ class MoonlightSession : public QObject {
     moonlight::AnnounceConfig activeAnnounce_{};
     std::string activeVideoCodec_ = "h264";
     std::unique_ptr<MoonlightMediaReceiver> mediaReceiver_;
+    QList<MoonlightApp> cachedApps_;
     QUdpSocket* videoPingSocket_ = nullptr;
     QUdpSocket* audioPingSocket_ = nullptr;
     std::uint32_t rtpPingSeq_ = 0;

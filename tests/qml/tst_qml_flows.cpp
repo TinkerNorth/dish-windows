@@ -8,7 +8,10 @@
 
 #include "Input/GamepadNavBridge.h"
 #include "UI/Theme.h"
+#include "core/library/GameLibraryFilter.h"
+#include "core/reducer/CardContextMenu.h"
 #include "core/screen/ScreenDecisions.h"
+#include "core/screen/StreamQuickSettings.h"
 #include "qml/ConnectionListModel.h"
 #include "qml/SlotListModel.h"
 #include "qml/chrome/ThemeBridge.h"
@@ -290,6 +293,9 @@ class QmlFlowApp final : public QObject {
                    clipboardSyncModeChanged)
     Q_PROPERTY(QString sessionInputMode READ sessionInputMode NOTIFY sessionInputModeChanged)
     Q_PROPERTY(bool pointerLocked READ pointerLocked NOTIFY pointerLockedChanged)
+    Q_PROPERTY(QString autoDisplaySummary READ autoDisplaySummary NOTIFY displayProbeChanged)
+    Q_PROPERTY(
+        QVariantMap globalStreamSettings READ globalStreamSettings NOTIFY streamSettingsChanged)
 
     // Test-observable action counters.
     Q_PROPERTY(int leaveStreamCalls READ leaveStreamCalls NOTIFY actionLogChanged)
@@ -300,6 +306,11 @@ class QmlFlowApp final : public QObject {
     Q_PROPERTY(QString lastForceCloseAppId READ lastForceCloseAppId NOTIFY actionLogChanged)
     Q_PROPERTY(int reverseRequestCount READ reverseRequestCount NOTIFY actionLogChanged)
     Q_PROPERTY(int reverseCancelCount READ reverseCancelCount NOTIFY actionLogChanged)
+    Q_PROPERTY(int playAppCalls READ playAppCalls NOTIFY actionLogChanged)
+    Q_PROPERTY(QString lastPlayedAppId READ lastPlayedAppId NOTIFY actionLogChanged)
+    Q_PROPERTY(int liveApplyCalls READ liveApplyCalls NOTIFY actionLogChanged)
+    Q_PROPERTY(int promoteToGameCalls READ promoteToGameCalls NOTIFY actionLogChanged)
+    Q_PROPERTY(int promoteToPcCalls READ promoteToPcCalls NOTIFY actionLogChanged)
 
   public:
     explicit QmlFlowApp(QObject* parent = nullptr) : QObject(parent) { testReset(); }
@@ -327,6 +338,8 @@ class QmlFlowApp final : public QObject {
         playAppStarting_ = false;
         playClosingApp_ = false;
         playStillRunning_ = false;
+        playApplyingSettings_ = false;
+        playSwitchingSettings_ = false;
         playMutedLocally_ = false;
         playTelemetryHudEnabled_ = false;
         telemetryHudMode_ = QStringLiteral("off");
@@ -336,6 +349,10 @@ class QmlFlowApp final : public QObject {
         sessionInputMode_ = QStringLiteral("game");
         pointerLocked_ = false;
         quickSettings_.clear();
+        globalOverrides_.clear();
+        perPcOverrides_.clear();
+        perGameOverrides_.clear();
+        liveOverrides_.clear();
 
         leaveStreamCalls_ = 0;
         closeAppCalls_ = 0;
@@ -345,12 +362,20 @@ class QmlFlowApp final : public QObject {
         lastForceCloseAppId_.clear();
         reverseRequestCount_ = 0;
         reverseCancelCount_ = 0;
+        playAppCalls_ = 0;
+        lastPlayedAppId_.clear();
+        liveApplyCalls_ = 0;
+        promoteToGameCalls_ = 0;
+        promoteToPcCalls_ = 0;
 
         rebuildModels();
         emit stateChanged();
         emit discoveredChanged();
         emit reversePairingChanged();
         emit screenStateChanged();
+        emit streamSettingsChanged();
+        emit displayProbeChanged();
+        emit appLibraryChanged(QStringLiteral("mid:den-1"));
         emit playTelemetryHudEnabledChanged();
         emit telemetryHudModeChanged();
         emit layoutPreferenceChanged();
@@ -416,6 +441,12 @@ class QmlFlowApp final : public QObject {
     Q_INVOKABLE void testSetStillRunning(bool stillRunning) {
         playClosingApp_ = false;
         playStillRunning_ = stillRunning;
+        emit screenStateChanged();
+    }
+
+    Q_INVOKABLE void testSetSettingsTransition(bool applying, bool switching) {
+        playApplyingSettings_ = applying;
+        playSwitchingSettings_ = switching;
         emit screenStateChanged();
     }
 
@@ -621,30 +652,293 @@ class QmlFlowApp final : public QObject {
     Q_INVOKABLE void sendVirtualKeyboardText(const QString&) {}
     Q_INVOKABLE void sendDesktopPointerAbs(double, double, int, int, int, bool, bool, bool) {}
     Q_INVOKABLE void syncClipboardNow() {}
-    Q_INVOKABLE QVariantList allAppsForPc(const QString&) const { return {}; }
+    Q_INVOKABLE QVariantList allAppsForPc(const QString& pcId) const {
+        const QVariantMap lib =
+            appLibraryView(pcId, QString(), QStringLiteral("all"), QStringLiteral("default"));
+        QVariantList out = lib.value(QStringLiteral("pinnedTop")).toList();
+        out.append(lib.value(QStringLiteral("posters")).toList());
+        return out;
+    }
     Q_INVOKABLE bool canWakePc(const QString&) const { return false; }
     Q_INVOKABLE bool wakePc(const QString&) { return true; }
     Q_INVOKABLE void putPcToSleep(const QString&) {}
-    Q_INVOKABLE QVariantMap streamQuickSettings(const QString&) const {
-        if (!quickSettings_.isEmpty()) { return quickSettings_; }
-        return {{QStringLiteral("maxWidth"), 0},
-                {QStringLiteral("maxHeight"), 0},
-                {QStringLiteral("maxFps"), 0},
-                {QStringLiteral("maxBitrateKbps"), 0},
-                {QStringLiteral("hdr"), QStringLiteral("auto")},
-                {QStringLiteral("pacingMode"), QStringLiteral("auto")},
-                {QStringLiteral("codec"), QStringLiteral("auto")},
-                {QStringLiteral("audioChannels"), 0},
-                {QStringLiteral("isAllAuto"), true}};
+    Q_INVOKABLE QVariantMap streamQuickSettings(const QString& pcId) const {
+        return liveStreamSettings(pcId, playAppId_);
     }
     Q_INVOKABLE void saveStreamQuickSettings(const QString& pcId, const QVariantMap& values) {
-        quickSettings_ = values;
-        emit streamQuickSettingsChanged(pcId);
+        applyLiveStreamSettings(pcId, playAppId_, values);
     }
     Q_INVOKABLE void resetStreamQuickSettings(const QString& pcId) {
-        quickSettings_.clear();
+        liveOverrides_.clear();
+        perPcOverrides_.remove(pcId);
         emit streamQuickSettingsChanged(pcId);
+        emit streamSettingsChanged();
     }
+    QString autoDisplaySummary() const {
+        return QStringLiteral("3840\u00D72160 \u00B7 144 Hz \u00B7 HDR10");
+    }
+    Q_INVOKABLE void refreshDisplayProbe() { emit displayProbeChanged(); }
+    QVariantMap globalStreamSettings() const {
+        QVariantMap m = baseResolvedSettings(globalOverrides_);
+        m[QStringLiteral("overrides")] = globalOverrides_;
+        m[QStringLiteral("hasOverrides")] = !globalOverrides_.isEmpty();
+        m[QStringLiteral("autoDisplaySummary")] = autoDisplaySummary();
+        return m;
+    }
+    Q_INVOKABLE void saveGlobalStreamSettings(const QVariantMap& values) {
+        globalOverrides_ = values;
+        emit streamSettingsChanged();
+    }
+    Q_INVOKABLE void resetGlobalStreamSettings() {
+        globalOverrides_.clear();
+        emit streamSettingsChanged();
+    }
+    Q_INVOKABLE QVariantMap perPcStreamSettings(const QString& pcId) const {
+        const QVariantMap pcOv = perPcOverrides_.value(pcId);
+        QVariantMap merged = globalOverrides_;
+        for (auto it = pcOv.cbegin(); it != pcOv.cend(); ++it) {
+            merged.insert(it.key(), it.value());
+        }
+        QVariantMap m = baseResolvedSettings(merged);
+        m[QStringLiteral("overrides")] = pcOv;
+        m[QStringLiteral("inherited")] = baseResolvedSettings(globalOverrides_);
+        m[QStringLiteral("hasOverrides")] = !pcOv.isEmpty();
+        m[QStringLiteral("autoDisplaySummary")] = autoDisplaySummary();
+        return m;
+    }
+    Q_INVOKABLE void savePerPcStreamSettings(const QString& pcId, const QVariantMap& values) {
+        if (values.isEmpty()) {
+            perPcOverrides_.remove(pcId);
+        } else {
+            perPcOverrides_.insert(pcId, values);
+        }
+        emit streamQuickSettingsChanged(pcId);
+        emit streamSettingsChanged();
+    }
+    Q_INVOKABLE void resetPerPcStreamSettings(const QString& pcId) {
+        perPcOverrides_.remove(pcId);
+        emit streamQuickSettingsChanged(pcId);
+        emit streamSettingsChanged();
+    }
+    Q_INVOKABLE QVariantMap perGameStreamSettings(const QString& pcId, const QString& appId) const {
+        const QVariantMap pcOv = perPcOverrides_.value(pcId);
+        QVariantMap parentMerged = globalOverrides_;
+        for (auto it = pcOv.cbegin(); it != pcOv.cend(); ++it) {
+            parentMerged.insert(it.key(), it.value());
+        }
+        const QString key = pcId + QLatin1Char('/') + appId;
+        const QVariantMap gameOv = perGameOverrides_.value(key);
+        QVariantMap allMerged = parentMerged;
+        for (auto it = gameOv.cbegin(); it != gameOv.cend(); ++it) {
+            allMerged.insert(it.key(), it.value());
+        }
+        QVariantMap m = baseResolvedSettings(allMerged);
+        m[QStringLiteral("overrides")] = gameOv;
+        m[QStringLiteral("inherited")] = baseResolvedSettings(parentMerged);
+        m[QStringLiteral("hasOverrides")] = !gameOv.isEmpty();
+        m[QStringLiteral("autoDisplaySummary")] = autoDisplaySummary();
+        return m;
+    }
+    Q_INVOKABLE void savePerGameStreamSettings(const QString& pcId, const QString& appId,
+                                               const QVariantMap& values) {
+        const QString key = pcId + QLatin1Char('/') + appId;
+        if (values.isEmpty()) {
+            perGameOverrides_.remove(key);
+        } else {
+            perGameOverrides_.insert(key, values);
+        }
+        emit streamSettingsChanged();
+        emit appLibraryChanged(pcId);
+    }
+    Q_INVOKABLE void resetPerGameStreamSettings(const QString& pcId, const QString& appId) {
+        perGameOverrides_.remove(pcId + QLatin1Char('/') + appId);
+        emit streamSettingsChanged();
+        emit appLibraryChanged(pcId);
+    }
+    Q_INVOKABLE QVariantMap liveStreamSettings(const QString& pcId, const QString& appId) const {
+        QVariantMap merged = globalOverrides_;
+        for (auto it = perPcOverrides_.value(pcId).cbegin();
+             it != perPcOverrides_.value(pcId).cend(); ++it) {
+            merged.insert(it.key(), it.value());
+        }
+        const QString key = pcId + QLatin1Char('/') + appId;
+        for (auto it = perGameOverrides_.value(key).cbegin();
+             it != perGameOverrides_.value(key).cend(); ++it) {
+            merged.insert(it.key(), it.value());
+        }
+        for (auto it = liveOverrides_.cbegin(); it != liveOverrides_.cend(); ++it) {
+            merged.insert(it.key(), it.value());
+        }
+        QVariantMap m = baseResolvedSettings(merged);
+        m[QStringLiteral("hasLiveOverrides")] = !liveOverrides_.isEmpty();
+        m[QStringLiteral("isMoonlight")] = false;
+        m[QStringLiteral("autoDisplaySummary")] = autoDisplaySummary();
+        return m;
+    }
+    Q_INVOKABLE void applyLiveStreamSettings(const QString& pcId, const QString&,
+                                             const QVariantMap& values) {
+        if (values.isEmpty()) {
+            liveOverrides_.clear();
+        } else {
+            for (auto it = values.cbegin(); it != values.cend(); ++it) {
+                liveOverrides_.insert(it.key(), it.value());
+            }
+        }
+        quickSettings_ = liveOverrides_;
+        ++liveApplyCalls_;
+        emit streamQuickSettingsChanged(pcId);
+        emit streamSettingsChanged();
+        emit actionLogChanged();
+    }
+    Q_INVOKABLE void promoteLiveSettingsToGame(const QString& pcId, const QString& appId) {
+        const QString key = pcId + QLatin1Char('/') + appId;
+        QVariantMap existing = perGameOverrides_.value(key);
+        for (auto it = liveOverrides_.cbegin(); it != liveOverrides_.cend(); ++it) {
+            existing.insert(it.key(), it.value());
+        }
+        perGameOverrides_.insert(key, existing);
+        liveOverrides_.clear();
+        ++promoteToGameCalls_;
+        emit streamSettingsChanged();
+        emit appLibraryChanged(pcId);
+        emit actionLogChanged();
+    }
+    Q_INVOKABLE void promoteLiveSettingsToPc(const QString& pcId) {
+        QVariantMap existing = perPcOverrides_.value(pcId);
+        for (auto it = liveOverrides_.cbegin(); it != liveOverrides_.cend(); ++it) {
+            existing.insert(it.key(), it.value());
+        }
+        perPcOverrides_.insert(pcId, existing);
+        liveOverrides_.clear();
+        ++promoteToPcCalls_;
+        emit streamQuickSettingsChanged(pcId);
+        emit streamSettingsChanged();
+        emit actionLogChanged();
+    }
+    Q_INVOKABLE void refreshAppLibrary(const QString& pcId) { emit appLibraryChanged(pcId); }
+    Q_INVOKABLE bool isAppLibraryScanning(const QString&) const { return false; }
+    Q_INVOKABLE QVariantMap appLibraryView(const QString& pcId, const QString& searchQuery,
+                                           const QString& filterChip,
+                                           const QString& sortMode) const {
+        std::vector<dish::library::LibraryAppEntry> entries;
+        dish::library::LibraryAppEntry desk;
+        desk.id = "desktop";
+        desk.name = "Desktop";
+        desk.kind = "desktop";
+        desk.category = "desktop";
+        desk.source = "system";
+        desk.closable = false;
+        entries.push_back(desk);
+
+        dish::library::LibraryAppEntry cp;
+        cp.id = "steam:1091500";
+        cp.name = "Cyberpunk 2077";
+        cp.kind = "game";
+        cp.category = "game";
+        cp.source = "steam";
+        cp.hdrSupported = true;
+        cp.releaseYear = 2020;
+        cp.playtimeMinutes = 600U;
+        cp.lastPlayedEpochSec = 1'760'000'000LL;
+        cp.sizeOnDiskBytes = 70ULL * 1024ULL * 1024ULL * 1024ULL;
+        cp.genres = {"RPG", "Action"};
+        cp.hasCustomSettings =
+            !perGameOverrides_.value(pcId + QStringLiteral("/steam:1091500")).isEmpty();
+        entries.push_back(cp);
+
+        dish::library::LibraryAppEntry bal;
+        bal.id = "gog:balatro";
+        bal.name = "Balatro";
+        bal.kind = "game";
+        bal.category = "game";
+        bal.source = "gog";
+        bal.running = true;
+        bal.playtimeMinutes = 120U;
+        bal.hasCustomSettings =
+            !perGameOverrides_.value(pcId + QStringLiteral("/gog:balatro")).isEmpty();
+        entries.push_back(bal);
+
+        const auto filtered = dish::library::filterAndSortLibrary(
+            entries, searchQuery.trimmed().toStdString(), filterChip.toStdString(),
+            dish::library::parseLibrarySortMode(sortMode.toStdString()));
+
+        auto toMap = [&](const dish::library::LibraryAppEntry& e) {
+            const bool isDesk = e.category == "desktop";
+            QVariantMap m;
+            m[QStringLiteral("id")] = QString::fromStdString(e.id);
+            m[QStringLiteral("name")] = QString::fromStdString(e.name);
+            m[QStringLiteral("kind")] = QString::fromStdString(e.kind);
+            m[QStringLiteral("glyph")] =
+                isDesk ? QStringLiteral("app-desktop") : QStringLiteral("app-generic");
+            m[QStringLiteral("source")] = QString::fromStdString(e.source);
+            m[QStringLiteral("category")] = QString::fromStdString(e.category);
+            m[QStringLiteral("running")] = e.running;
+            m[QStringLiteral("closing")] = false;
+            m[QStringLiteral("stillRunning")] = false;
+            m[QStringLiteral("closable")] = !isDesk;
+            m[QStringLiteral("canClose")] = !isDesk && e.running;
+            m[QStringLiteral("canForceClose")] = false;
+            m[QStringLiteral("isDesktop")] = isDesk;
+            m[QStringLiteral("hdrSupported")] = e.hdrSupported;
+            m[QStringLiteral("hasCustomSettings")] = e.hasCustomSettings;
+            m[QStringLiteral("releaseYear")] = e.releaseYear;
+            m[QStringLiteral("playtimeText")] =
+                QString::fromStdString(dish::library::formatPlaytimeMinutes(e.playtimeMinutes));
+            m[QStringLiteral("sizeText")] =
+                QString::fromStdString(dish::library::formatInstallSizeBytes(e.sizeOnDiskBytes));
+            m[QStringLiteral("lastPlayedText")] =
+                e.lastPlayedEpochSec > 0 ? QStringLiteral("2026-12-20") : QString();
+            QStringList gs;
+            for (const auto& g : e.genres) { gs.append(QString::fromStdString(g)); }
+            m[QStringLiteral("genres")] = gs;
+            m[QStringLiteral("artCoverUrl")] = QString();
+            m[QStringLiteral("artHeroUrl")] = QString();
+            m[QStringLiteral("artLogoUrl")] = QString();
+            m[QStringLiteral("fallbackMonogram")] =
+                QString::fromStdString(dish::library::deterministicFallbackMonogram(e.name));
+            m[QStringLiteral("fallbackAccentIndex")] =
+                dish::library::deterministicFallbackAccentIndex(e.id);
+            return m;
+        };
+
+        QVariantList pinned;
+        for (const auto& e : filtered.pinnedTop) { pinned.append(toMap(e)); }
+        QVariantList posters;
+        for (const auto& e : filtered.posters) { posters.append(toMap(e)); }
+        QStringList srcs;
+        for (const auto& s : dish::library::collectAvailableSourceChips(entries)) {
+            srcs.append(QString::fromStdString(s));
+        }
+        return {{QStringLiteral("scanning"), false},
+                {QStringLiteral("totalCount"), static_cast<int>(entries.size())},
+                {QStringLiteral("availableSources"), srcs},
+                {QStringLiteral("pinnedTop"), pinned},
+                {QStringLiteral("posters"), posters}};
+    }
+    Q_INVOKABLE QVariantList libraryAppContextMenuItems(bool running, bool closable,
+                                                        bool stillRunning, bool isDesktop) const {
+        dish::reducer::LibraryAppMenuState st;
+        st.running = running;
+        st.closable = closable;
+        st.stillRunning = stillRunning;
+        st.isDesktop = isDesktop;
+        QVariantList out;
+        for (const auto& item : dish::reducer::deriveLibraryAppContextMenu(st)) {
+            QString tok = QStringLiteral("play");
+            if (item.action == dish::reducer::LibraryAppContextAction::GameSettings) {
+                tok = QStringLiteral("gameSettings");
+            } else if (item.action == dish::reducer::LibraryAppContextAction::CloseApp) {
+                tok = QStringLiteral("closeApp");
+            } else if (item.action == dish::reducer::LibraryAppContextAction::ForceClose) {
+                tok = QStringLiteral("forceClose");
+            }
+            out.append(QVariantMap{{QStringLiteral("id"), tok},
+                                   {QStringLiteral("group"), static_cast<int>(item.group)},
+                                   {QStringLiteral("destructive"), item.destructive}});
+        }
+        return out;
+    }
+    Q_INVOKABLE QVariantList moonlightAppsFor(const QString&) const { return {}; }
     Q_INVOKABLE QString activeFramePacingMode() const {
         return quickSettings_.value(QStringLiteral("pacingMode"), QStringLiteral("auto"))
             .toString();
@@ -690,6 +984,8 @@ class QmlFlowApp final : public QObject {
         out[QStringLiteral("stillRunningAppName")] = playStillRunning_ ? playAppName_ : QString();
         out[QStringLiteral("soundFailedTransient")] = false;
         out[QStringLiteral("soundOffTransient")] = false;
+        out[QStringLiteral("applyingSettings")] = playApplyingSettings_;
+        out[QStringLiteral("switchingSettings")] = playSwitchingSettings_;
         out[QStringLiteral("mutedLocally")] = playMutedLocally_;
         out[QStringLiteral("hostSoundSupported")] = true;
         const QString soundTok =
@@ -737,6 +1033,11 @@ class QmlFlowApp final : public QObject {
     QString lastForceCloseAppId() const { return lastForceCloseAppId_; }
     int reverseRequestCount() const { return reverseRequestCount_; }
     int reverseCancelCount() const { return reverseCancelCount_; }
+    int playAppCalls() const { return playAppCalls_; }
+    QString lastPlayedAppId() const { return lastPlayedAppId_; }
+    int liveApplyCalls() const { return liveApplyCalls_; }
+    int promoteToGameCalls() const { return promoteToGameCalls_; }
+    int promoteToPcCalls() const { return promoteToPcCalls_; }
 
     // ── QML-invoked methods ─────────────────────────────────────────────────
     Q_INVOKABLE void requestReversePairing(const QString& serverId) {
@@ -997,7 +1298,11 @@ class QmlFlowApp final : public QObject {
     Q_INVOKABLE void applyBinding(const QString&, const QString&, int, const QString&, bool, bool,
                                   int, bool, bool) {}
     Q_INVOKABLE QVariantMap takePendingDeepLink() { return {}; }
-    Q_INVOKABLE void playScreenApp(const QString&, const QString&) {}
+    Q_INVOKABLE void playScreenApp(const QString&, const QString& appId) {
+        ++playAppCalls_;
+        lastPlayedAppId_ = appId;
+        emit actionLogChanged();
+    }
     Q_INVOKABLE void showScreenHere(const QString&) {}
     Q_INVOKABLE void showScreenOnCast(const QString&, const QString&) {}
     Q_INVOKABLE void stopScreenPicture(const QString&) {}
@@ -1072,10 +1377,33 @@ class QmlFlowApp final : public QObject {
     void sessionInputModeChanged();
     void pointerLockedChanged();
     void streamQuickSettingsChanged(const QString& pcId);
+    void streamSettingsChanged();
+    void displayProbeChanged();
+    void appLibraryChanged(const QString& pcId);
     void raisePlayWindowRequested();
     void actionLogChanged();
 
   private:
+    static QVariantMap baseResolvedSettings(const QVariantMap& overrides) {
+        QVariantMap m;
+        m[QStringLiteral("resolution")] =
+            overrides.value(QStringLiteral("resolution"), QStringLiteral("auto"));
+        m[QStringLiteral("refreshRateHz")] = overrides.value(QStringLiteral("refreshRateHz"), 0);
+        m[QStringLiteral("hdr")] = overrides.value(QStringLiteral("hdr"), QStringLiteral("auto"));
+        m[QStringLiteral("maxBitrateKbps")] = overrides.value(QStringLiteral("maxBitrateKbps"), 0);
+        m[QStringLiteral("pacingMode")] =
+            overrides.value(QStringLiteral("pacingMode"), QStringLiteral("auto"));
+        m[QStringLiteral("codec")] =
+            overrides.value(QStringLiteral("codec"), QStringLiteral("auto"));
+        m[QStringLiteral("chroma")] =
+            overrides.value(QStringLiteral("chroma"), QStringLiteral("auto"));
+        m[QStringLiteral("audioChannels")] = overrides.value(QStringLiteral("audioChannels"), 0);
+        m[QStringLiteral("displayStrategy")] =
+            overrides.value(QStringLiteral("displayStrategy"), QStringLiteral("auto"));
+        m[QStringLiteral("sessionMode")] =
+            overrides.value(QStringLiteral("sessionMode"), QStringLiteral("auto"));
+        return m;
+    }
     void rebuildModels() {
         std::vector<dish::composer::ConnectionRow> rows;
         dish::composer::ConnectionRow den;
@@ -1126,6 +1454,8 @@ class QmlFlowApp final : public QObject {
     bool playAppStarting_ = false;
     bool playClosingApp_ = false;
     bool playStillRunning_ = false;
+    bool playApplyingSettings_ = false;
+    bool playSwitchingSettings_ = false;
     bool playMutedLocally_ = false;
     bool playTelemetryHudEnabled_ = false;
     QString telemetryHudMode_ = QStringLiteral("off");
@@ -1136,6 +1466,10 @@ class QmlFlowApp final : public QObject {
     QString sessionInputMode_ = QStringLiteral("game");
     bool pointerLocked_ = false;
     QVariantMap quickSettings_;
+    QVariantMap globalOverrides_;
+    QHash<QString, QVariantMap> perPcOverrides_;
+    QHash<QString, QVariantMap> perGameOverrides_;
+    QVariantMap liveOverrides_;
 
     int leaveStreamCalls_ = 0;
     int closeAppCalls_ = 0;
@@ -1145,6 +1479,11 @@ class QmlFlowApp final : public QObject {
     QString lastForceCloseAppId_;
     int reverseRequestCount_ = 0;
     int reverseCancelCount_ = 0;
+    int playAppCalls_ = 0;
+    QString lastPlayedAppId_;
+    int liveApplyCalls_ = 0;
+    int promoteToGameCalls_ = 0;
+    int promoteToPcCalls_ = 0;
 };
 
 class QuickFlowSetup final : public QObject {
@@ -1202,6 +1541,7 @@ class QuickFlowSetup final : public QObject {
             {"UpdatePill", "UpdatePill.qml"},
             {"UpdatePopover", "UpdatePopover.qml"},
             {"BindingDraft", "shared/BindingDraft.qml"},
+            {"StreamSettingsEditor", "shared/StreamSettingsEditor.qml"},
             {"LinkVocabulary", "shared/LinkVocabulary.qml"},
             {"ControllerDbVocabulary", "shared/ControllerDbVocabulary.qml"},
             {"MoonlightVocabulary", "shared/MoonlightVocabulary.qml"},
@@ -1212,6 +1552,7 @@ class QuickFlowSetup final : public QObject {
             {"ConnectionsPage", "pages/ConnectionsPage.qml"},
             {"SettingsPage", "pages/SettingsPage.qml"},
             {"PcDetailPage", "pages/PcDetailPage.qml"},
+            {"AppLibraryPage", "pages/AppLibraryPage.qml"},
             {"ControllerPage", "pages/ControllerPage.qml"},
             {"EditBindingPage", "pages/EditBindingPage.qml"},
             {"DeadzoneSettingsPage", "pages/DeadzoneSettingsPage.qml"},
@@ -1257,6 +1598,7 @@ class QuickFlowSetup final : public QObject {
         engine->setImportPathList(importPaths);
         engine->addImageProvider(QStringLiteral("brand"), new DummyImageProvider);
         engine->addImageProvider(QStringLiteral("ui"), new DummyImageProvider);
+        engine->addImageProvider(QStringLiteral("app-art"), new DummyImageProvider);
     }
 
   private:

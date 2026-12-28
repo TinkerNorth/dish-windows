@@ -132,7 +132,16 @@ void MoonlightMediaReceiver::setSoundEnabled(bool on) noexcept {
 }
 
 void MoonlightMediaReceiver::setHdr10Active(bool hdr10) noexcept {
+    setHdrMode(hdr10, screen::Hdr10MasteringMetadata{});
+}
+
+void MoonlightMediaReceiver::setHdrMode(bool hdr10,
+                                        const screen::Hdr10MasteringMetadata& metadata) noexcept {
     counters_.hdr10Active.store(hdr10, std::memory_order_release);
+    if (videoDecoder_ != nullptr) { videoDecoder_->setHostHdr10(hdr10); }
+    if (activeVideoSink_ != nullptr) {
+        activeVideoSink_->setHdrMetadata(hdr10 ? metadata : screen::Hdr10MasteringMetadata{});
+    }
 }
 
 void MoonlightMediaReceiver::videoRxLoop() {

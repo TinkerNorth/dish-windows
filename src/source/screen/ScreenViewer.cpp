@@ -71,6 +71,9 @@ class MediaReceiveLoop {
     }
 
     void wake() noexcept { socket_.wake(); }
+    void setTargetFps(std::uint32_t fps) noexcept {
+        if (lane_) { lane_->setTargetFps(fps); }
+    }
 
   private:
     void run() noexcept {
@@ -355,6 +358,12 @@ void ScreenViewer::setSound(bool on) {
     if (stream_ && stream_->sound) { stream_->sound->setOn(on); }
 }
 
+void ScreenViewer::updateTargetFps(std::uint32_t fps) {
+    if (fps == 0U) { return; }
+    const std::shared_ptr<Stream> stream = current();
+    if (stream && stream->receiver) { stream->receiver->setTargetFps(fps); }
+}
+
 void ScreenViewer::setStreamMetadata(const StreamDescriptorMetadata& meta) noexcept {
     dish::screen::ScreenTelemetryPod pod{};
     pod.codec = meta.codec;
@@ -472,8 +481,11 @@ dish::screen::ScreenTelemetrySnapshot ScreenViewer::telemetrySnapshot() const {
         if (wireHdr) {
             pod.hdrActive = 1U;
             pod.hdr = dish::screen::ScreenHdrProfile::Hdr10;
-        } else if (pod.hdr == dish::screen::ScreenHdrProfile::Unknown && pod.videoWidth > 0U) {
-            pod.hdr = dish::screen::ScreenHdrProfile::Sdr;
+        } else {
+            pod.hdrActive = 0U;
+            if (pod.videoWidth > 0U || pod.hdr == dish::screen::ScreenHdrProfile::Hdr10) {
+                pod.hdr = dish::screen::ScreenHdrProfile::Sdr;
+            }
         }
     }
     return dish::screen::ScreenTelemetrySnapshot::fromPod(pod);

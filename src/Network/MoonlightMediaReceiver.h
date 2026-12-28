@@ -64,6 +64,7 @@ class MoonlightMediaReceiver {
     bool isRunning() const noexcept { return running_.load(std::memory_order_acquire); }
     void setSoundEnabled(bool on) noexcept;
     void setHdr10Active(bool hdr10) noexcept;
+    void setHdrMode(bool hdr10, const screen::Hdr10MasteringMetadata& metadata) noexcept;
 
     source::screen::ScreenVideoSink* videoSink() noexcept { return activeVideoSink_; }
     const screen::ViewerCounters& counters() const noexcept { return counters_; }

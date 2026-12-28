@@ -16,6 +16,7 @@
 #include "core/screen/WindowedMinimum.h"
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 
@@ -55,6 +56,15 @@ class LaneReceiver {
     bool isEnded() const noexcept { return ended_; }
     bool isPathLate() const noexcept { return pathLate_; }
 
+    // Lock-free live FPS update when Fast Path 2 changes refresh rate on the
+    // active stream without resetting stream.id. Updates frameIntervalUs_ and
+    // lateThresholdUs_ on the MediaReceive thread.
+    void setTargetFps(std::uint32_t fps) noexcept {
+        targetFps_.store(fps, std::memory_order_release);
+    }
+    std::uint64_t frameIntervalUs() const noexcept { return frameIntervalUs_; }
+    std::uint64_t lateThresholdUs() const noexcept { return lateThresholdUs_; }
+
     // Processes one sealed datagram in place on the MediaReceive thread.
     void onDatagram(std::uint8_t* datagram, std::size_t len, std::uint64_t nowUs) noexcept;
 
@@ -69,6 +79,7 @@ class LaneReceiver {
     static constexpr std::uint64_t kBucketUs = 100'000ULL;
 
     void echo(std::uint32_t sendTimeUs, std::uint64_t nowUs) noexcept;
+    void syncTargetFps() noexcept;
     void onVideo(const std::uint8_t* inner, std::size_t len, std::uint64_t nowUs) noexcept;
     void onAudio(const std::uint8_t* inner, std::size_t len, std::uint64_t nowUs) noexcept;
     void onIdle(const std::uint8_t* inner, std::size_t len, std::uint64_t nowUs) noexcept;
@@ -98,6 +109,8 @@ class LaneReceiver {
     bool hasPicture_ = false;
     std::uint8_t audioChannels_ = kSoundChannels;
     std::uint32_t reportEveryFrames_ = 1U;
+    std::atomic<std::uint32_t> targetFps_{60U};
+    std::uint32_t appliedFps_ = 60U;
     std::uint64_t frameIntervalUs_ = 16'667ULL;
     std::uint64_t lateThresholdUs_ = 16'667ULL;
 

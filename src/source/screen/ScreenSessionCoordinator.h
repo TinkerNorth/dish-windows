@@ -14,6 +14,7 @@
 #include "Models/Models.h"
 #include "core/screen/ScreenDecisions.h"
 #include "core/screen/ScreenTelemetry.h"
+#include "core/screen/StreamQuickSettings.h"
 #include "source/screen/ScreenMediaControls.h"
 #include "source/screen/ScreenViewer.h"
 
@@ -75,6 +76,8 @@ struct PlayWindowSnapshot {
     QString stillRunningAppName;
     bool soundFailedTransient = false;
     bool soundOffTransient = false;
+    bool applyingSettings = false;
+    bool switchingSettings = false;
     bool mutedLocally = false;
     dish::screen::PlaceKind audioOn = dish::screen::PlaceKind::None;
     dish::screen::AudioRoute audioRoute = dish::screen::AudioRoute::None;
@@ -103,6 +106,8 @@ class ScreenSessionCoordinator : public QObject {
   public:
     using DisplayAwakeCallback = std::function<void(bool awake)>;
     using AutoBindCallback = std::function<AutoBindResult(const QString& pcId)>;
+    using SettingsResolver = std::function<dish::screen::ResolvedStreamSettings(
+        const QString& pcId, const QString& appId, const dish::screen::DisplayProbeInfo& display)>;
 
     ScreenSessionCoordinator(net::WifiConnectionManager* wifi, net::ConnectionStore* store,
                              QObject* parent = nullptr);
@@ -113,6 +118,9 @@ class ScreenSessionCoordinator : public QObject {
 
     void setDisplayAwakeCallback(DisplayAwakeCallback cb) { displayAwakeCb_ = std::move(cb); }
     void setAutoBindCallback(AutoBindCallback cb) { autoBindCb_ = std::move(cb); }
+    void setSettingsResolver(SettingsResolver fn) { settingsResolver_ = std::move(fn); }
+    void setTargetPlayWindow(void* hwnd) noexcept { targetPlayHwnd_ = hwnd; }
+    void* targetPlayWindow() const noexcept { return targetPlayHwnd_; }
 
     // Binds Windows SMTC to the application's top-level HWND. Passing nullptr
     // detaches cleanly.
@@ -163,6 +171,12 @@ class ScreenSessionCoordinator : public QObject {
     // Enables 2 s Cast-target polling ONLY while the Show on picker is open.
     void setTargetPickerOpen(const QString& pcId, bool open);
 
+    // D-103 live mid-stream Quick Settings application via POST /api/screen
+    // { keep, quickSettings } (Fast Path 1/2/3).
+    void applyLiveQuickSettings(const QString& pcId,
+                                const dish::screen::ResolvedStreamSettings& resolved,
+                                dish::screen::LiveApplyPath path);
+
     // Best-effort graceful stop of picture & sound on application quit. When
     // `onDone` is supplied, invokes it once the stop POST finishes or a bounded
     // quit-flush timeout elapses.
@@ -209,6 +223,7 @@ class ScreenSessionCoordinator : public QObject {
         ShowOnCast,
         StopPicture,
         SoundToggle,
+        ApplyQuickSettings,
         ReconcileOrphan,
         SwitchAway,
     };
@@ -266,6 +281,8 @@ class ScreenSessionCoordinator : public QObject {
     net::ConnectionStore* store_ = nullptr;
     DisplayAwakeCallback displayAwakeCb_;
     AutoBindCallback autoBindCb_;
+    SettingsResolver settingsResolver_;
+    void* targetPlayHwnd_ = nullptr;
 
     QHash<QString, PcEntry> entries_;
     std::unique_ptr<ScreenViewer> viewer_;
@@ -318,6 +335,8 @@ class ScreenSessionCoordinator : public QObject {
     std::int64_t stillRunningUntilMs_ = 0;
     std::int64_t soundFailedUntilMs_ = 0;
     std::int64_t soundOffUntilMs_ = 0;
+    std::int64_t applyingSettingsUntilMs_ = 0;
+    std::int64_t switchingSettingsUntilMs_ = 0;
 
     QString awaitingRestartPcId_;
     std::uint32_t awaitingRestartOldStreamId_ = 0U;

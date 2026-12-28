@@ -85,6 +85,9 @@ void TokensBridge::refreshSystemPreferences() {
         osTextScale_ = nextScale;
         emit textScaleChanged();
     }
+    emit artColorsChanged();
 }
+
+void TokensBridge::refreshArtColors() { emit artColorsChanged(); }
 
 } // namespace dish::chrome
