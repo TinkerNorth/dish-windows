@@ -48,6 +48,9 @@ Item {
 
     property string currentTitle: destinations[0].label
     property var pendingCustomPrefill: null
+    property string pendingRelayHost: ""
+    property string pendingRelayCode: ""
+    property string pendingRelayName: ""
     property bool modalDialogOpen: false
     readonly property Window hostWindow: Window.window
     readonly property Item hostOverlay: Overlay.overlay
@@ -60,6 +63,35 @@ Item {
         : (shellMoonlightPairDialog.visible ? shellMoonlightPairDialog.hostId : "")
 
     signal pairingDialogClosed(string serverId, bool approved)
+
+    // Centralized Back unwinding for keyboard, gamepad B, and mouse back.
+    function handleBack() {
+        if (sessionPopover.opened) {
+            sessionPopover.close();
+            return true;
+        }
+        if (shellPairDialog.visible) {
+            shellPairDialog.close();
+            return true;
+        }
+        if (shellMoonlightPairDialog.visible) {
+            shellMoonlightPairDialog.close();
+            return true;
+        }
+        if (pairRelayDialog.visible) {
+            pairRelayDialog.close();
+            return true;
+        }
+        if (shell._cur && typeof shell._cur.handleGamepadBack === "function"
+                && shell._cur.handleGamepadBack()) {
+            return true;
+        }
+        if (shell.backVisible) {
+            shell.requestNavigation(function () { contentStack.pop(); });
+            return true;
+        }
+        return false;
+    }
 
     function openSatellitePairing(serverId, serverName) {
         if (!serverId || serverId.length === 0)
@@ -154,6 +186,13 @@ Item {
                 shell.selectDestination(2);
                 if (shell._cur && typeof shell._cur.applyPendingCustomPrefill === "function")
                     shell._cur.applyPendingCustomPrefill();
+            } else if (target === "pairRelay") {
+                // Zero-auto-mutation: always prompt explicit confirmation before relaying.
+                shell.pendingRelayHost = String(route.host || "");
+                shell.pendingRelayCode = String(route.code || "");
+                shell.pendingRelayName = String(route.name || "");
+                if (shell.pendingRelayHost.length > 0 && shell.pendingRelayCode.length > 0)
+                    pairRelayDialog.open();
             }
         });
     }
@@ -186,15 +225,18 @@ Item {
     }
 
     function cyclePane(delta) {
-        const panes = shell.hasFocusableHeaderControl()
-                      ? ["rail", "header", "content"]
-                      : ["rail", "content"];
+        const panes = [];
+        if (rail.visible)
+            panes.push("rail");
+        if (shell.hasFocusableHeaderControl())
+            panes.push("header");
+        panes.push("content");
         let currentPane = "content";
-        if (shell.railFocused)
+        if (rail.visible && shell.railFocused)
             currentPane = "rail";
         else if (shell.headerFocused)
             currentPane = "header";
-        const idx = panes.indexOf(currentPane);
+        const idx = Math.max(0, panes.indexOf(currentPane));
         const nextIdx = (idx + delta + panes.length) % panes.length;
         const target = panes[nextIdx];
         if (target === "rail") {
@@ -372,45 +414,39 @@ Item {
 
     Connections {
         target: ChromeBridge
-        function onNavigateBackRequested() {
-            if (shell.backVisible)
-                shell.requestNavigation(function () { contentStack.pop(); });
-        }
+        function onNavigateBackRequested() { shell.handleBack(); }
     }
 
     Connections {
         target: App.gamepadNav
         function onPreviousTabRequested() {
-            if (!App.handheldMode || shell.modalDialogOpen)
+            if (!App.handheldMode || shell.modalDialogOpen || App.playWindowOpen)
                 return;
             const prev = (shell.currentIndex - 1 + shell.destinations.length) % shell.destinations.length;
             shell.requestNavigation(function () { shell.selectDestination(prev); });
         }
         function onNextTabRequested() {
-            if (!App.handheldMode || shell.modalDialogOpen)
+            if (!App.handheldMode || shell.modalDialogOpen || App.playWindowOpen)
                 return;
             const next = (shell.currentIndex + 1) % shell.destinations.length;
             shell.requestNavigation(function () { shell.selectDestination(next); });
         }
         function onBackPressed() {
-            if (!App.handheldMode || shell.modalDialogOpen)
+            if (!App.handheldMode || App.playWindowOpen)
                 return;
-            if (shell._cur && typeof shell._cur.handleGamepadBack === "function"
-                    && shell._cur.handleGamepadBack())
-                return;
-            if (shell.backVisible)
-                shell.requestNavigation(function () { contentStack.pop(); });
+            shell.handleBack();
         }
         function onSecondaryPressed() {
-            if (!App.handheldMode || shell.modalDialogOpen)
+            if (!App.handheldMode || shell.modalDialogOpen || App.playWindowOpen)
                 return;
             if (shell._cur && typeof shell._cur.handleGamepadSecondary === "function"
                     && shell._cur.handleGamepadSecondary())
                 return;
-            App.rescanAll();
+            if (shell.currentIndex === 2 && contentStack.depth <= 1)
+                App.rescanAll();
         }
         function onTertiaryPressed() {
-            if (!App.handheldMode || shell.modalDialogOpen)
+            if (!App.handheldMode || shell.modalDialogOpen || App.playWindowOpen)
                 return;
             if (shell._cur && typeof shell._cur.handleGamepadTertiary === "function")
                 shell._cur.handleGamepadTertiary();
@@ -1248,7 +1284,8 @@ Item {
             backGlyph: App.gamepadNav ? App.gamepadNav.backGlyph : "B"
             secondaryGlyph: App.gamepadNav ? App.gamepadNav.secondaryGlyph : "X"
             secondaryLabel: shell._cur && shell._cur.promptSecondaryLabel !== undefined
-                            ? shell._cur.promptSecondaryLabel : qsTr("Scan")
+                            ? shell._cur.promptSecondaryLabel
+                            : (shell.currentIndex === 2 && contentStack.depth <= 1 ? qsTr("Scan") : "")
             tertiaryGlyph: App.gamepadNav ? App.gamepadNav.tertiaryGlyph : "Y"
             tertiaryLabel: shell._cur && shell._cur.promptTertiaryLabel !== undefined
                            ? shell._cur.promptTertiaryLabel : ""
@@ -1265,7 +1302,9 @@ Item {
             const cur = shell._cur;
             const key = "footer";
             const f = cur && cur[key] ? cur[key] : null;
-            return (f && f.visible) ? f.height : 0;
+            const footerH = (f && f.visible) ? f.height : 0;
+            const promptH = handheldPromptBar.visible ? handheldPromptBar.height : 0;
+            return footerH + promptH;
         }
     }
     Connections {
@@ -1309,10 +1348,46 @@ Item {
         id: shellPairDialog
         objectName: "shellPairingDialog"
         onClosed: shell.pairingDialogClosed(shellPairDialog.serverId,
-                                            App.reversePairingPhase === "approved")
+                                            shellPairDialog.pairingSucceeded
+                                            || App.reversePairingPhase === "approved")
     }
     MoonlightPairDialog {
         id: shellMoonlightPairDialog
         objectName: "shellMoonlightPairingDialog"
+    }
+
+    Kit.ContentDialog {
+        id: pairRelayDialog
+        objectName: "pairRelayDialog"
+        eyebrow: qsTr("Pair relay")
+        heading: shell.pendingRelayName.length > 0
+                 ? qsTr("Connect to %1?").arg(shell.pendingRelayName)
+                 : qsTr("Pair with %1?").arg(shell.pendingRelayHost)
+        acceptText: qsTr("Confirm pairing")
+        rejectText: qsTr("Cancel")
+        onAccepted: {
+            const host = shell.pendingRelayHost;
+            const code = shell.pendingRelayCode;
+            const name = shell.pendingRelayName;
+            pairRelayDialog.close();
+            if (!App.submitPairRelay(host, code, name)) {
+                shell.toast(qsTr("Could not start pairing for %1.").arg(host), "error");
+            }
+        }
+        onClosed: {
+            shell.pendingRelayHost = "";
+            shell.pendingRelayCode = "";
+            shell.pendingRelayName = "";
+        }
+        body: [
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("A Dish link asked to pair this PC with %1 using code %2. Confirm only if you started this pairing.")
+                          .arg(shell.pendingRelayHost).arg(shell.pendingRelayCode)
+                color: Theme.muted
+                font.pixelSize: Tokens.textSummary
+                wrapMode: Text.WordWrap
+            }
+        ]
     }
 }

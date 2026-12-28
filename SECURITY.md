@@ -48,7 +48,7 @@ regardless.
 ### Scope
 
 In scope: this repository, the release artifacts attached to its GitHub
-Releases, the wire protocol (protocol 4; the single source of truth is
+Releases, the wire protocol (protocol 8; the single source of truth is
 [`satellite/docs/contract.md`](https://github.com/TinkerNorth/satellite/blob/main/docs/contract.md),
 and [`docs/contract.md`](docs/contract.md) maps it onto this client), and the
 pairing flow.

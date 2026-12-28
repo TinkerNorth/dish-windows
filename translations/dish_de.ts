@@ -187,24 +187,17 @@
         <source>Unsaved progress in %1 will be lost.</source>
         <translation>Nicht gespeicherter Fortschritt in %1 geht verloren.</translation>
     </message>
-</context>
-<context>
-    <name>AppLibrarySheet</name>
     <message>
-        <source>PC</source>
-        <translation>PC</translation>
+        <source>Favorites</source>
+        <translation>Favoriten</translation>
     </message>
     <message>
-        <source>All apps</source>
-        <translation>Alle Apps</translation>
+        <source>Remove from favorites</source>
+        <translation>Aus Favoriten entfernen</translation>
     </message>
     <message>
-        <source>Close</source>
-        <translation>Schließen</translation>
-    </message>
-    <message>
-        <source>Running</source>
-        <translation>Läuft</translation>
+        <source>Add to favorites</source>
+        <translation>Zu Favoriten hinzufügen</translation>
     </message>
 </context>
 <context>
@@ -375,6 +368,34 @@
     <message>
         <source>Scan</source>
         <translation>Suchen</translation>
+    </message>
+    <message>
+        <source>Pair relay</source>
+        <translation>Kopplungsweiterleitung</translation>
+    </message>
+    <message>
+        <source>Connect to %1?</source>
+        <translation>Mit %1 verbinden?</translation>
+    </message>
+    <message>
+        <source>Pair with %1?</source>
+        <translation>Mit %1 koppeln?</translation>
+    </message>
+    <message>
+        <source>Confirm pairing</source>
+        <translation>Kopplung bestätigen</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Abbrechen</translation>
+    </message>
+    <message>
+        <source>Could not start pairing for %1.</source>
+        <translation>Kopplung für %1 konnte nicht gestartet werden.</translation>
+    </message>
+    <message>
+        <source>A Dish link asked to pair this PC with %1 using code %2. Confirm only if you started this pairing.</source>
+        <translation>Ein Dish-Link möchte diesen PC mit dem Code %2 mit %1 koppeln. Bestätigen Sie nur, wenn Sie diese Kopplung gestartet haben.</translation>
     </message>
 </context>
 <context>
@@ -804,6 +825,81 @@
     <message>
         <source>Supported</source>
         <translation>Unterstützt</translation>
+    </message>
+</context>
+<context>
+    <name>CastingLiveCard</name>
+    <message>
+        <source>PC</source>
+        <translation>PC</translation>
+    </message>
+    <message>
+        <source>Off</source>
+        <translation>Aus</translation>
+    </message>
+    <message>
+        <source>Intro</source>
+        <translation>Intro</translation>
+    </message>
+    <message>
+        <source>Always</source>
+        <translation>Immer</translation>
+    </message>
+    <message>
+        <source>Casting %1 to %2</source>
+        <translation>%1 wird an %2 übertragen</translation>
+    </message>
+    <message>
+        <source>Playing on %1</source>
+        <translation>Wiedergabe auf %1</translation>
+    </message>
+    <message>
+        <source>Playing on TV</source>
+        <translation>Wiedergabe auf dem TV</translation>
+    </message>
+    <message>
+        <source>Change TV</source>
+        <translation>TV wechseln</translation>
+    </message>
+    <message>
+        <source>Desktop</source>
+        <translation>Desktop</translation>
+    </message>
+    <message>
+        <source>%1 / %2 controllers</source>
+        <translation>%1 / %2 Controller</translation>
+    </message>
+    <message>
+        <source>Sound</source>
+        <translation>Ton</translation>
+    </message>
+    <message>
+        <source>TV speakers</source>
+        <translation>TV-Lautsprecher</translation>
+    </message>
+    <message>
+        <source>Private listening</source>
+        <translation>Privates Hören</translation>
+    </message>
+    <message>
+        <source>Telemetry HUD on TV</source>
+        <translation>Telemetrie-HUD auf dem TV</translation>
+    </message>
+    <message>
+        <source>Switch game</source>
+        <translation>Spiel wechseln</translation>
+    </message>
+    <message>
+        <source>Pull to this device</source>
+        <translation>Auf dieses Gerät holen</translation>
+    </message>
+    <message>
+        <source>Stop TV stream</source>
+        <translation>TV-Stream stoppen</translation>
+    </message>
+    <message>
+        <source>Close %1</source>
+        <translation>%1 schließen</translation>
     </message>
 </context>
 <context>
@@ -3058,10 +3154,6 @@
         <translation>Mein Controller trennt sich immer wieder mitten im Spiel.</translation>
     </message>
     <message>
-        <source>Motion needs three things: a Satellite connection, a controller with a gyroscope (DualSense, DualShock 4, Switch Pro), and a PlayStation-style controller type on the slot. Switch the emulated type to PlayStation to enable the motion channel.</source>
-        <translation>Bewegung braucht drei Dinge: eine Satellite-Verbindung, einen Controller mit Gyroskop (DualSense, DualShock 4, Switch Pro) und einen Controller-Typ im PlayStation-Stil auf dem Slot. Stelle den emulierten Typ auf PlayStation um, um den Bewegungskanal zu aktivieren.</translation>
-    </message>
-    <message>
         <source>ABOUT DISH</source>
         <translation>ÜBER DISH</translation>
     </message>
@@ -3102,10 +3194,6 @@
         <translation>Was ist Bewegung und was ist das Touchpad?</translation>
     </message>
     <message>
-        <source>Motion is a controller’s gyroscope used as aim assist, forwarded as the gyro inside a PlayStation pad. The touchpad forwards a DualSense / DualShock 4 touchpad. Both need a PlayStation-style controller and a Satellite connection.</source>
-        <translation>Bewegung ist das Gyroskop eines Controllers als Zielhilfe, weitergeleitet als das Gyro in einem PlayStation-Pad. Das Touchpad leitet ein DualSense- / DualShock-4-Touchpad weiter. Beides braucht einen Controller im PlayStation-Stil und eine Satellite-Verbindung.</translation>
-    </message>
-    <message>
         <source>What’s the best setup for low latency?</source>
         <translation>Was ist das beste Setup für niedrige Latenz?</translation>
     </message>
@@ -3130,16 +3218,24 @@
         <translation>Bewegung (Gyro-Zielen) funktioniert nicht.</translation>
     </message>
     <message>
-        <source>Almost nothing. Dish doesn’t send gameplay or controller input anywhere except the host PC on your local network. Anonymous crash reports are on by default and can be turned off (Settings → Diagnostics). See the privacy policy for the full list.</source>
-        <translation>Fast nichts. Dish sendet Spielgeschehen und Controller-Eingaben nirgendwohin außer an den Host-PC in deinem lokalen Netzwerk. Anonyme Absturzberichte sind standardmäßig aktiviert und lassen sich abschalten (Einstellungen → Diagnose). Die vollständige Liste findest du in der Datenschutzerklärung.</translation>
-    </message>
-    <message>
         <source>Satellite is a small, free, open-source program that runs on the host PC. It receives input from Dish over Wi-Fi and presents itself to that PC’s games as a regular controller. Without Satellite, games can’t see your controller. Install it from dish.tinkernorth.com/downloads/satellite.</source>
         <translation>Satellite ist ein kleines, kostenloses Open-Source-Programm, das auf dem Host-PC läuft. Es empfängt Eingaben von Dish über WLAN und meldet sich bei den Spielen dieses PCs als ganz normaler Controller an. Ohne Satellite können Spiele deinen Controller nicht sehen. Installiere es von dish.tinkernorth.com/downloads/satellite.</translation>
     </message>
     <message>
         <source>Both PCs on the same router, wired Ethernet where you can, 5 GHz Wi-Fi otherwise. Dish needs this PC and the remote PC on the same local network. It sends input as small UDP packets, so a fast LAN keeps the delay tiny.</source>
         <translation>Beide PCs am selben Router, möglichst per Ethernet-Kabel, sonst per 5-GHz-WLAN. Dish benötigt diesen PC und den entfernten PC im selben lokalen Netzwerk. Eingaben werden als kleine UDP-Pakete gesendet, sodass ein schnelles LAN die Verzögerung winzig hält.</translation>
+    </message>
+    <message>
+        <source>Motion is a controller’s gyroscope used as aim assist, forwarded as the gyro inside a PlayStation pad. The touchpad forwards a DualSense or DualShock touchpad. Both need a PlayStation-style controller and a Satellite connection.</source>
+        <translation>Bewegung ist das Gyroskop eines Controllers zur Zielhilfe, weitergeleitet als Gyroskop eines PlayStation-Controllers. Das Touchpad leitet ein DualSense- oder DualShock-Touchpad weiter. Beides erfordert einen PlayStation-Controller und eine Satellite-Verbindung.</translation>
+    </message>
+    <message>
+        <source>Motion needs three things: a Satellite connection, a controller with a gyroscope (DualSense, DualShock, Switch Pro), and a PlayStation-style controller type on the slot. Switch the emulated type to PlayStation to enable the motion channel.</source>
+        <translation>Für Bewegung sind drei Dinge nötig: eine Satellite-Verbindung, ein Controller mit Gyroskop (DualSense, DualShock, Switch Pro) und der emulierte Typ PlayStation im Slot. Stellen Sie den emulierten Typ auf PlayStation um, um den Bewegungskanal zu aktivieren.</translation>
+    </message>
+    <message>
+        <source>Almost nothing. Dish doesn’t send gameplay or controller input anywhere except the host PC on your local network. Anonymous crash reports are off by default and can be turned on in Settings › Diagnostics and support. See the privacy policy for the full list.</source>
+        <translation>Fast nichts. Dish sendet weder Spielinhalte noch Controller-Eingaben irgendwohin außer an den Host-PC in Ihrem lokalen Netzwerk. Anonyme Absturzberichte sind standardmäßig aus und können unter Einstellungen › Diagnose und Support aktiviert werden. Siehe Datenschutzrichtlinie für die vollständige Liste.</translation>
     </message>
 </context>
 <context>
@@ -3503,6 +3599,26 @@
     <message>
         <source>Wake PC</source>
         <translation>PC aufwecken</translation>
+    </message>
+    <message>
+        <source>Desktop</source>
+        <translation>Desktop</translation>
+    </message>
+    <message>
+        <source>This PC</source>
+        <translation>Dieser PC</translation>
+    </message>
+    <message>
+        <source>Close app</source>
+        <translation>App schließen</translation>
+    </message>
+    <message>
+        <source>Close %1?</source>
+        <translation>%1 schließen?</translation>
+    </message>
+    <message>
+        <source>The PC asks the app to close. Anything not saved in the app may be lost.</source>
+        <translation>Der PC fordert die App zum Schließen auf. Ungespeicherte Daten in der App gehen möglicherweise verloren.</translation>
     </message>
 </context>
 <context>
@@ -4720,10 +4836,6 @@
         <translation>Abbrechen</translation>
     </message>
     <message>
-        <source>Done</source>
-        <translation>Fertig</translation>
-    </message>
-    <message>
         <source>New code</source>
         <translation>Neuer Code</translation>
     </message>
@@ -4789,6 +4901,128 @@
     <message>
         <source>Auto</source>
         <translation>Automatisch</translation>
+    </message>
+</context>
+<context>
+    <name>MultiStreamJoinDialog</name>
+    <message>
+        <source>PC</source>
+        <translation>PC</translation>
+    </message>
+    <message>
+        <source>Active session</source>
+        <translation>Aktive Sitzung</translation>
+    </message>
+    <message>
+        <source>%1 is watching %2</source>
+        <translation>%1 sieht sich %2 an</translation>
+    </message>
+    <message>
+        <source>%1 is active on another device</source>
+        <translation>%1 ist auf einem anderen Gerät aktiv</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Abbrechen</translation>
+    </message>
+    <message>
+        <source>Choose how to open %1 without interrupting other viewers.</source>
+        <translation>Wählen Sie, wie %1 geöffnet werden soll, ohne andere Zuschauer zu unterbrechen.</translation>
+    </message>
+    <message>
+        <source>Watch or play together</source>
+        <translation>Zusammen ansehen oder spielen</translation>
+    </message>
+    <message>
+        <source>Join the active screen on %1 so everyone sees the same picture.</source>
+        <translation>Dem aktiven Bildschirm auf %1 beitreten, damit alle dasselbe Bild sehen.</translation>
+    </message>
+    <message>
+        <source>My own virtual screen</source>
+        <translation>Mein eigener virtueller Bildschirm</translation>
+    </message>
+    <message>
+        <source>Create a private virtual display on %1 for this device.</source>
+        <translation>Erstellt einen privaten virtuellen Bildschirm auf %1 für dieses Gerät.</translation>
+    </message>
+    <message>
+        <source>Windows shares active window focus across displays when using virtual screens.</source>
+        <translation>Windows teilt den aktiven Fensterfokus bei virtuellen Bildschirmen über alle Anzeigen hinweg.</translation>
+    </message>
+    <message>
+        <source>Take over</source>
+        <translation>Übernehmen</translation>
+    </message>
+    <message>
+        <source>Move the active session to this PC and end the other device&apos;s picture.</source>
+        <translation>Die aktive Sitzung auf diesen PC übernehmen und das Bild auf dem anderen Gerät beenden.</translation>
+    </message>
+</context>
+<context>
+    <name>MultiStreamRosterDrawer</name>
+    <message>
+        <source>Interactive</source>
+        <translation>Interaktiv</translation>
+    </message>
+    <message>
+        <source>Gamepad only</source>
+        <translation>Nur Gamepad</translation>
+    </message>
+    <message>
+        <source>View only</source>
+        <translation>Nur Ansicht</translation>
+    </message>
+    <message>
+        <source>Viewers</source>
+        <translation>Zuschauer</translation>
+    </message>
+    <message>
+        <source>%1 of %2</source>
+        <translation>%1 von %2</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Schließen</translation>
+    </message>
+    <message>
+        <source>Guest input paused</source>
+        <translation>Gasteingaben pausiert</translation>
+    </message>
+    <message>
+        <source>Pause guest input</source>
+        <translation>Gasteingaben pausieren</translation>
+    </message>
+    <message>
+        <source>Resume</source>
+        <translation>Fortsetzen</translation>
+    </message>
+    <message>
+        <source>Pause</source>
+        <translation>Pausieren</translation>
+    </message>
+    <message>
+        <source>Your access: %1</source>
+        <translation>Ihr Zugriff: %1</translation>
+    </message>
+    <message>
+        <source>Device</source>
+        <translation>Gerät</translation>
+    </message>
+    <message>
+        <source>%1 (This PC)</source>
+        <translation>%1 (Dieser PC)</translation>
+    </message>
+    <message>
+        <source>Paused</source>
+        <translation>Pausiert</translation>
+    </message>
+    <message>
+        <source>Remove viewer</source>
+        <translation>Zuschauer entfernen</translation>
+    </message>
+    <message>
+        <source>Only this PC is viewing right now.</source>
+        <translation>Derzeit sieht nur dieser PC zu.</translation>
     </message>
 </context>
 <context>
@@ -4888,6 +5122,10 @@
     <message>
         <source>No approval. The code expired.</source>
         <translation>Keine Bestätigung. Der Code ist abgelaufen.</translation>
+    </message>
+    <message>
+        <source>Too many failed attempts. Wait a moment or check the new PIN on %1.</source>
+        <translation>Zu viele Fehlversuche. Warten Sie einen Moment oder prüfen Sie die neue PIN auf %1.</translation>
     </message>
 </context>
 <context>
@@ -5702,20 +5940,20 @@
         <translation>Änderungen gelten sofort für diese Sitzung.</translation>
     </message>
     <message>
-        <source>Save for this game</source>
-        <translation>Für dieses Spiel speichern</translation>
+        <source>Save audio for this game</source>
+        <translation>Ton für dieses Spiel speichern</translation>
     </message>
     <message>
-        <source>Saved for this game.</source>
-        <translation>Für dieses Spiel gespeichert.</translation>
+        <source>Saved audio settings for this game.</source>
+        <translation>Toneinstellungen für dieses Spiel gespeichert.</translation>
     </message>
     <message>
-        <source>Save for this PC</source>
-        <translation>Für diesen PC speichern</translation>
+        <source>Save audio for this PC</source>
+        <translation>Ton für diesen PC speichern</translation>
     </message>
     <message>
-        <source>Saved for this PC.</source>
-        <translation>Für diesen PC gespeichert.</translation>
+        <source>Saved audio settings for this PC.</source>
+        <translation>Toneinstellungen für diesen PC gespeichert.</translation>
     </message>
 </context>
 <context>
@@ -5767,6 +6005,10 @@
     <message>
         <source>Stop</source>
         <translation>Stoppen</translation>
+    </message>
+    <message>
+        <source>Play on: %1</source>
+        <translation>Wiedergeben auf: %1</translation>
     </message>
 </context>
 <context>
@@ -5874,6 +6116,132 @@
     <message>
         <source>Audio stream</source>
         <translation>Audiostream</translation>
+    </message>
+    <message>
+        <source>Muted</source>
+        <translation>Stummgeschaltet</translation>
+    </message>
+    <message>
+        <source>High packet loss detected. Lowering bitrate can steady the picture.</source>
+        <translation>Hoher Paketverlust erkannt. Eine niedrigere Bitrate kann das Bild stabilisieren.</translation>
+    </message>
+    <message>
+        <source>Picture stalled. Reconnect or lower bitrate in Quick settings.</source>
+        <translation>Bild hängt. Verbinden Sie sich erneut oder senken Sie die Bitrate in den Schnelleinstellungen.</translation>
+    </message>
+    <message>
+        <source>The PC cannot capture this display right now.</source>
+        <translation>Der PC kann diese Anzeige derzeit nicht erfassen.</translation>
+    </message>
+    <message>
+        <source>Open Quick settings</source>
+        <translation>Schnelleinstellungen öffnen</translation>
+    </message>
+    <message>
+        <source>Reconnect</source>
+        <translation>Erneut verbinden</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n viewers</source>
+        <translation>
+            <numerusform>%n Zuschauer</numerusform>
+            <numerusform>%n Zuschauer</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Move screen to…</source>
+        <translation>Bildschirm verschieben nach…</translation>
+    </message>
+    <message>
+        <source>Viewers</source>
+        <translation>Zuschauer</translation>
+    </message>
+    <message>
+        <source>Ctrl+Alt+Del</source>
+        <translation>Strg+Alt+Entf</translation>
+    </message>
+    <message>
+        <source>Esc</source>
+        <translation>Esc</translation>
+    </message>
+    <message>
+        <source>Show desktop</source>
+        <translation>Desktop anzeigen</translation>
+    </message>
+    <message>
+        <source>Alt+F4</source>
+        <translation>Alt+F4</translation>
+    </message>
+    <message>
+        <source>Task Manager</source>
+        <translation>Task-Manager</translation>
+    </message>
+    <message>
+        <source>Send Guide</source>
+        <translation>Guide senden</translation>
+    </message>
+</context>
+<context>
+    <name>PlayDestinationSheet</name>
+    <message>
+        <source>PC</source>
+        <translation>PC</translation>
+    </message>
+    <message>
+        <source>Play destination</source>
+        <translation>Wiedergabeziel</translation>
+    </message>
+    <message>
+        <source>Play %1 on</source>
+        <translation>%1 wiedergeben auf</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Schließen</translation>
+    </message>
+    <message>
+        <source>This PC</source>
+        <translation>Dieser PC</translation>
+    </message>
+    <message>
+        <source>Open the Play window on this display.</source>
+        <translation>Wiedergabefenster auf dieser Anzeige öffnen.</translation>
+    </message>
+    <message>
+        <source>Selected</source>
+        <translation>Ausgewählt</translation>
+    </message>
+    <message>
+        <source>TV casting requires Dish Satellite on %1. Sunshine and Moonlight hosts stream directly to this PC.</source>
+        <translation>TV-Übertragung erfordert Dish Satellite auf %1. Sunshine- und Moonlight-Hosts streamen direkt auf diesen PC.</translation>
+    </message>
+    <message>
+        <source>TVs and Cast devices</source>
+        <translation>TVs und Cast-Geräte</translation>
+    </message>
+    <message>
+        <source>Dish on TV · %1</source>
+        <translation>Dish auf TV · %1</translation>
+    </message>
+    <message>
+        <source>Dish on TV · direct low-latency stream</source>
+        <translation>Dish auf TV · direkter Stream mit niedriger Latenz</translation>
+    </message>
+    <message>
+        <source>Chromecast · %1</source>
+        <translation>Chromecast · %1</translation>
+    </message>
+    <message>
+        <source>Chromecast</source>
+        <translation>Chromecast</translation>
+    </message>
+    <message>
+        <source>Dish on TV (Recommended)</source>
+        <translation>Dish auf TV (Empfohlen)</translation>
+    </message>
+    <message>
+        <source>Looking for Dish TV and Chromecast receivers on your local network…</source>
+        <translation>Suche nach Dish-TV- und Chromecast-Empfängern im lokalen Netzwerk…</translation>
     </message>
 </context>
 <context>
@@ -6103,30 +6471,6 @@
         <translation>Auto wählt eine feste Zielbitrate für Auflösung, Bildrate, HDR und Codec. Änderungen gelten beim Neuverbinden.</translation>
     </message>
     <message>
-        <source>Auto adapts between 2 and %1 Mbps (starting near %2 Mbps for %3x%4 at %5 Hz). It lowers during congestion and caps at 150 Mbps.</source>
-        <translation>Auto passt sich zwischen 2 und %1 Mbit/s an (Start bei etwa %2 Mbit/s für %3x%4 mit %5 Hz). Senkt bei Überlastung ab und begrenzt bei 150 Mbit/s.</translation>
-    </message>
-    <message>
-        <source>20 Mbps upper cap. Fits 720p to 1080p at 60 Hz on busy Wi-Fi. Still adapts down to 2 Mbps during congestion.</source>
-        <translation>20 Mbit/s Obergrenze. Passt für 720p bis 1080p mit 60 Hz in ausgelastetem WLAN. Passt bei Überlastung weiterhin bis 2 Mbit/s nach unten an.</translation>
-    </message>
-    <message>
-        <source>50 Mbps upper cap. Fits 1080p at 120 Hz or 1440p at 60 Hz on strong Wi-Fi. Still adapts down to 2 Mbps during congestion.</source>
-        <translation>50 Mbit/s Obergrenze. Passt für 1080p mit 120 Hz oder 1440p mit 60 Hz in starkem WLAN. Passt bei Überlastung weiterhin bis 2 Mbit/s nach unten an.</translation>
-    </message>
-    <message>
-        <source>100 Mbps upper cap. Fits 1440p at 120 to 144 Hz or 4K at 60 Hz over fast Wi-Fi or Ethernet. Still adapts down to 2 Mbps during congestion.</source>
-        <translation>100 Mbit/s Obergrenze. Passt für 1440p mit 120 bis 144 Hz oder 4K mit 60 Hz über schnelles WLAN oder Ethernet. Passt bei Überlastung weiterhin bis 2 Mbit/s nach unten an.</translation>
-    </message>
-    <message>
-        <source>150 Mbps upper cap. Matches Auto&apos;s maximum ceiling for 4K at 120 Hz or HDR over Gigabit Ethernet. Still adapts down to 2 Mbps during congestion.</source>
-        <translation>150 Mbit/s Obergrenze. Entspricht der maximalen Auto-Grenze für 4K mit 120 Hz oder HDR über Gigabit-Ethernet. Passt bei Überlastung weiterhin bis 2 Mbit/s nach unten an.</translation>
-    </message>
-    <message>
-        <source>200 Mbps upper cap. Raises the ceiling above Auto&apos;s 150 Mbps limit for 4K at 120 to 240 Hz, HDR, or 4:4:4 over wired LAN. Still adapts down to 2 Mbps during congestion.</source>
-        <translation>200 Mbit/s Obergrenze. Hebt die Grenze über das Auto-Limit von 150 Mbit/s für 4K mit 120 bis 240 Hz, HDR oder 4:4:4 über Kabel-LAN an. Passt bei Überlastung weiterhin bis 2 Mbit/s nach unten an.</translation>
-    </message>
-    <message>
         <source>Hide bitrate guide</source>
         <translation>Bitraten-Übersicht ausblenden</translation>
     </message>
@@ -6135,28 +6479,132 @@
         <translation>Was jede Bitrate bedeutet</translation>
     </message>
     <message>
-        <source>Auto: Adapts live from 2 to 150 Mbps based on resolution, frame rate, codec, and network headroom (Moonlight picks a fixed target).</source>
-        <translation>Auto: Passt sich live zwischen 2 und 150 Mbit/s an Auflösung, Bildrate, Codec und Netzwerkkapazität an (Moonlight wählt ein festes Ziel).</translation>
+        <source>Adapts smoothly between 2 and 150 Mbps on Satellite based on display mode and Wi-Fi quality. On Moonlight hosts, picks a fixed target for the chosen mode.</source>
+        <translation>Passt sich bei Satellite je nach Anzeigemodus und WLAN-Qualität stufenlos zwischen 2 und 150 Mbit/s an. Bei Moonlight-Hosts wird ein festes Ziel für den gewählten Modus gewählt.</translation>
     </message>
     <message>
-        <source>20 Mbps: Busy Wi-Fi cap for 720p to 1080p at 60 Hz.</source>
-        <translation>20 Mbit/s: Obergrenze für ausgelastetes WLAN bei 720p bis 1080p mit 60 Hz.</translation>
+        <source>Very tight links or 720p at 30 fps over distant Wi-Fi or mobile hotspots.</source>
+        <translation>Sehr knappe Verbindungen oder 720p mit 30 fps über schwaches WLAN oder mobile Hotspots.</translation>
     </message>
     <message>
-        <source>50 Mbps: Strong Wi-Fi cap for 1080p at 120 Hz or 1440p at 60 Hz.</source>
-        <translation>50 Mbit/s: Obergrenze für starkes WLAN bei 1080p mit 120 Hz oder 1440p mit 60 Hz.</translation>
+        <source>Light 720p at 60 fps or low-bandwidth 1080p at 30 fps.</source>
+        <translation>Leichtes 720p mit 60 fps oder 1080p mit 30 fps bei geringer Bandbreite.</translation>
     </message>
     <message>
-        <source>100 Mbps: Fast Wi-Fi or Ethernet cap for 1440p at 120 to 144 Hz or 4K at 60 Hz.</source>
-        <translation>100 Mbit/s: Obergrenze für schnelles WLAN oder Ethernet bei 1440p mit 120 bis 144 Hz oder 4K mit 60 Hz.</translation>
+        <source>Everyday 1080p at 60 fps on crowded 5 GHz Wi-Fi.</source>
+        <translation>Alltagstaugliches 1080p mit 60 fps in stark ausgelastetem 5-GHz-WLAN.</translation>
     </message>
     <message>
-        <source>150 Mbps: Matches Auto&apos;s upper ceiling for 4K at 120 Hz or HDR on Gigabit Ethernet.</source>
-        <translation>150 Mbit/s: Entspricht der Auto-Obergrenze für 4K mit 120 Hz oder HDR über Gigabit-Ethernet.</translation>
+        <source>Sharp 1080p at 60 to 120 fps or balanced 1440p at 60 fps.</source>
+        <translation>Scharfes 1080p mit 60 bis 120 fps oder ausgewogenes 1440p mit 60 fps.</translation>
     </message>
     <message>
-        <source>200 Mbps: Raises the cap above Auto&apos;s 150 Mbps ceiling for 4K at 120 to 240 Hz, HDR, or 4:4:4 over wired LAN.</source>
-        <translation>200 Mbit/s: Hebt das Limit über die Auto-Grenze von 150 Mbit/s für 4K mit 120 bis 240 Hz, HDR oder 4:4:4 über Kabel-LAN an.</translation>
+        <source>Crisp 1440p at 120 fps or everyday 4K at 60 fps SDR.</source>
+        <translation>Klares 1440p mit 120 fps oder alltagstaugliches 4K mit 60 fps SDR.</translation>
+    </message>
+    <message>
+        <source>High-detail 4K at 60 fps HDR10 on strong 5 or 6 GHz Wi-Fi.</source>
+        <translation>Detailreiches 4K mit 60 fps HDR10 in starkem 5- oder 6-GHz-WLAN.</translation>
+    </message>
+    <message>
+        <source>Fast-motion 4K at 60 to 120 fps HDR10 on Wi-Fi 6E/7 or Ethernet.</source>
+        <translation>Bewegungsreiches 4K mit 60 bis 120 fps HDR10 über Wi-Fi 6E/7 oder Ethernet.</translation>
+    </message>
+    <message>
+        <source>Matches Satellite Auto ceiling. Reference 4K at 120 fps on wired gigabit Ethernet.</source>
+        <translation>Entspricht der Satellite-Auto-Obergrenze. Referenz-4K mit 120 fps über Gigabit-Ethernet.</translation>
+    </message>
+    <message>
+        <source>Lifts cap above Auto for 4K high-refresh HDR10 on wired Ethernet.</source>
+        <translation>Hebt das Limit über Auto hinaus für 4K mit hoher Bildwiederholrate und HDR10 über Ethernet.</translation>
+    </message>
+    <message>
+        <source>Maximum wired LAN ceiling for 4K or 5K at 120 Hz and 4:4:4 desktop text.</source>
+        <translation>Maximale kabelgebundene LAN-Obergrenze für 4K oder 5K mit 120 Hz und 4:4:4-Desktoptext.</translation>
+    </message>
+    <message>
+        <source>Saved custom cap of %1 Mbps. Still adapts down during congestion on Satellite.</source>
+        <translation>Gespeichertes benutzerdefiniertes Limit von %1 Mbit/s. Regelt bei Überlastung unter Satellite weiterhin herunter.</translation>
+    </message>
+    <message>
+        <source>5 Mbps</source>
+        <translation>5 Mbit/s</translation>
+    </message>
+    <message>
+        <source>10 Mbps</source>
+        <translation>10 Mbit/s</translation>
+    </message>
+    <message>
+        <source>35 Mbps</source>
+        <translation>35 Mbit/s</translation>
+    </message>
+    <message>
+        <source>80 Mbps</source>
+        <translation>80 Mbit/s</translation>
+    </message>
+    <message>
+        <source>250 Mbps</source>
+        <translation>250 Mbit/s</translation>
+    </message>
+    <message>
+        <source>%1 Mbps (Saved)</source>
+        <translation>%1 Mbit/s (Gespeichert)</translation>
+    </message>
+    <message>
+        <source>Auto: Adapts smoothly between 2 and 150 Mbps on Satellite based on display mode and Wi-Fi quality. On Moonlight hosts, picks a fixed target for the chosen mode.</source>
+        <translation>Auto: Passt sich bei Satellite je nach Anzeigemodus und WLAN-Qualität stufenlos zwischen 2 und 150 Mbit/s an. Bei Moonlight-Hosts wird ein festes Ziel für den gewählten Modus gewählt.</translation>
+    </message>
+    <message>
+        <source>5 Mbps: Very tight links or 720p at 30 fps over distant Wi-Fi or mobile hotspots.</source>
+        <translation>5 Mbit/s: Sehr knappe Verbindungen oder 720p mit 30 fps über schwaches WLAN oder mobile Hotspots.</translation>
+    </message>
+    <message>
+        <source>10 Mbps: Light 720p at 60 fps or low-bandwidth 1080p at 30 fps.</source>
+        <translation>10 Mbit/s: Leichtes 720p mit 60 fps oder 1080p mit 30 fps bei geringer Bandbreite.</translation>
+    </message>
+    <message>
+        <source>20 Mbps: Everyday 1080p at 60 fps on crowded 5 GHz Wi-Fi.</source>
+        <translation>20 Mbit/s: Alltagstaugliches 1080p mit 60 fps in stark ausgelastetem 5-GHz-WLAN.</translation>
+    </message>
+    <message>
+        <source>35 Mbps: Sharp 1080p at 60 to 120 fps or balanced 1440p at 60 fps.</source>
+        <translation>35 Mbit/s: Scharfes 1080p mit 60 bis 120 fps oder ausgewogenes 1440p mit 60 fps.</translation>
+    </message>
+    <message>
+        <source>50 Mbps: Crisp 1440p at 120 fps or everyday 4K at 60 fps SDR.</source>
+        <translation>50 Mbit/s: Klares 1440p mit 120 fps oder alltagstaugliches 4K mit 60 fps SDR.</translation>
+    </message>
+    <message>
+        <source>80 Mbps: High-detail 4K at 60 fps HDR10 on strong 5 or 6 GHz Wi-Fi.</source>
+        <translation>80 Mbit/s: Detailreiches 4K mit 60 fps HDR10 in starkem 5- oder 6-GHz-WLAN.</translation>
+    </message>
+    <message>
+        <source>100 Mbps: Fast-motion 4K at 60 to 120 fps HDR10 on Wi-Fi 6E/7 or Ethernet.</source>
+        <translation>100 Mbit/s: Bewegungsreiches 4K mit 60 bis 120 fps HDR10 über Wi-Fi 6E/7 oder Ethernet.</translation>
+    </message>
+    <message>
+        <source>150 Mbps: Matches Satellite Auto ceiling. Reference 4K at 120 fps on wired gigabit Ethernet.</source>
+        <translation>150 Mbit/s: Entspricht der Satellite-Auto-Obergrenze. Referenz-4K mit 120 fps über Gigabit-Ethernet.</translation>
+    </message>
+    <message>
+        <source>200 Mbps: Lifts cap above Auto for 4K high-refresh HDR10 on wired Ethernet.</source>
+        <translation>200 Mbit/s: Hebt das Limit über Auto hinaus für 4K mit hoher Bildwiederholrate und HDR10 über Ethernet.</translation>
+    </message>
+    <message>
+        <source>250 Mbps: Maximum wired LAN ceiling for 4K or 5K at 120 Hz and 4:4:4 desktop text.</source>
+        <translation>250 Mbit/s: Maximale kabelgebundene LAN-Obergrenze für 4K oder 5K mit 120 Hz und 4:4:4-Desktoptext.</translation>
+    </message>
+    <message>
+        <source>PC sound capture</source>
+        <translation>PC-Tonaufnahme</translation>
+    </message>
+    <message>
+        <source>Virtual</source>
+        <translation>Virtuell</translation>
+    </message>
+    <message>
+        <source>Shared</source>
+        <translation>Geteilt</translation>
     </message>
 </context>
 <context>
@@ -6243,6 +6691,38 @@
     <message>
         <source>Win</source>
         <translation>Win</translation>
+    </message>
+    <message>
+        <source>Tab</source>
+        <translation>Tab</translation>
+    </message>
+    <message>
+        <source>Enter</source>
+        <translation>Eingabe</translation>
+    </message>
+    <message>
+        <source>Ctrl</source>
+        <translation>Strg</translation>
+    </message>
+    <message>
+        <source>Alt</source>
+        <translation>Alt</translation>
+    </message>
+    <message>
+        <source>Left arrow</source>
+        <translation>Pfeil nach links</translation>
+    </message>
+    <message>
+        <source>Up arrow</source>
+        <translation>Pfeil nach oben</translation>
+    </message>
+    <message>
+        <source>Down arrow</source>
+        <translation>Pfeil nach unten</translation>
+    </message>
+    <message>
+        <source>Right arrow</source>
+        <translation>Pfeil nach rechts</translation>
     </message>
 </context>
 <context>
@@ -7027,6 +7507,14 @@
         <source>Streaming</source>
         <translation>Streaming</translation>
     </message>
+    <message>
+        <source>Swap virtual mouse sticks</source>
+        <translation>Sticks der virtuellen Maus tauschen</translation>
+    </message>
+    <message>
+        <source>By default in Desktop mode, the right stick moves the cursor and the left stick scrolls. Turn this on to swap them.</source>
+        <translation>Standardmäßig bewegt im Desktop-Modus der rechte Stick den Cursor und der linke scrollt. Aktivieren Sie dies zum Tauschen.</translation>
+    </message>
 </context>
 <context>
     <name>SetupWizardPage</name>
@@ -7441,30 +7929,6 @@
         <translation>Auto wählt eine feste Zielbitrate für Auflösung, Bildrate, HDR und Codec. Änderungen gelten beim Neuverbinden.</translation>
     </message>
     <message>
-        <source>Auto adapts between 2 and %1 Mbps (starting near %2 Mbps for %3x%4 at %5 Hz). It lowers during congestion and caps at 150 Mbps.</source>
-        <translation>Auto passt sich zwischen 2 und %1 Mbit/s an (Start bei etwa %2 Mbit/s für %3x%4 mit %5 Hz). Senkt bei Überlastung ab und begrenzt bei 150 Mbit/s.</translation>
-    </message>
-    <message>
-        <source>20 Mbps upper cap. Fits 720p to 1080p at 60 Hz on busy Wi-Fi. Still adapts down to 2 Mbps during congestion.</source>
-        <translation>20 Mbit/s Obergrenze. Passt für 720p bis 1080p mit 60 Hz in ausgelastetem WLAN. Passt bei Überlastung weiterhin bis 2 Mbit/s nach unten an.</translation>
-    </message>
-    <message>
-        <source>50 Mbps upper cap. Fits 1080p at 120 Hz or 1440p at 60 Hz on strong Wi-Fi. Still adapts down to 2 Mbps during congestion.</source>
-        <translation>50 Mbit/s Obergrenze. Passt für 1080p mit 120 Hz oder 1440p mit 60 Hz in starkem WLAN. Passt bei Überlastung weiterhin bis 2 Mbit/s nach unten an.</translation>
-    </message>
-    <message>
-        <source>100 Mbps upper cap. Fits 1440p at 120 to 144 Hz or 4K at 60 Hz over fast Wi-Fi or Ethernet. Still adapts down to 2 Mbps during congestion.</source>
-        <translation>100 Mbit/s Obergrenze. Passt für 1440p mit 120 bis 144 Hz oder 4K mit 60 Hz über schnelles WLAN oder Ethernet. Passt bei Überlastung weiterhin bis 2 Mbit/s nach unten an.</translation>
-    </message>
-    <message>
-        <source>150 Mbps upper cap. Matches Auto&apos;s maximum ceiling for 4K at 120 Hz or HDR over Gigabit Ethernet. Still adapts down to 2 Mbps during congestion.</source>
-        <translation>150 Mbit/s Obergrenze. Entspricht der maximalen Auto-Grenze für 4K mit 120 Hz oder HDR über Gigabit-Ethernet. Passt bei Überlastung weiterhin bis 2 Mbit/s nach unten an.</translation>
-    </message>
-    <message>
-        <source>200 Mbps upper cap. Raises the ceiling above Auto&apos;s 150 Mbps limit for 4K at 120 to 240 Hz, HDR, or 4:4:4 over wired LAN. Still adapts down to 2 Mbps during congestion.</source>
-        <translation>200 Mbit/s Obergrenze. Hebt die Grenze über das Auto-Limit von 150 Mbit/s für 4K mit 120 bis 240 Hz, HDR oder 4:4:4 über Kabel-LAN an. Passt bei Überlastung weiterhin bis 2 Mbit/s nach unten an.</translation>
-    </message>
-    <message>
         <source>Hide bitrate guide</source>
         <translation>Bitraten-Übersicht ausblenden</translation>
     </message>
@@ -7473,28 +7937,116 @@
         <translation>Was jede Bitrate bedeutet</translation>
     </message>
     <message>
-        <source>Auto: Adapts live from 2 to 150 Mbps based on resolution, frame rate, codec, and network headroom (Moonlight picks a fixed target).</source>
-        <translation>Auto: Passt sich live zwischen 2 und 150 Mbit/s an Auflösung, Bildrate, Codec und Netzwerkkapazität an (Moonlight wählt ein festes Ziel).</translation>
+        <source>Adapts smoothly between 2 and 150 Mbps on Satellite based on display mode and Wi-Fi quality. On Moonlight hosts, picks a fixed target for the chosen mode.</source>
+        <translation>Passt sich bei Satellite je nach Anzeigemodus und WLAN-Qualität stufenlos zwischen 2 und 150 Mbit/s an. Bei Moonlight-Hosts wird ein festes Ziel für den gewählten Modus gewählt.</translation>
     </message>
     <message>
-        <source>20 Mbps: Busy Wi-Fi cap for 720p to 1080p at 60 Hz.</source>
-        <translation>20 Mbit/s: Obergrenze für ausgelastetes WLAN bei 720p bis 1080p mit 60 Hz.</translation>
+        <source>Very tight links or 720p at 30 fps over distant Wi-Fi or mobile hotspots.</source>
+        <translation>Sehr knappe Verbindungen oder 720p mit 30 fps über schwaches WLAN oder mobile Hotspots.</translation>
     </message>
     <message>
-        <source>50 Mbps: Strong Wi-Fi cap for 1080p at 120 Hz or 1440p at 60 Hz.</source>
-        <translation>50 Mbit/s: Obergrenze für starkes WLAN bei 1080p mit 120 Hz oder 1440p mit 60 Hz.</translation>
+        <source>Light 720p at 60 fps or low-bandwidth 1080p at 30 fps.</source>
+        <translation>Leichtes 720p mit 60 fps oder 1080p mit 30 fps bei geringer Bandbreite.</translation>
     </message>
     <message>
-        <source>100 Mbps: Fast Wi-Fi or Ethernet cap for 1440p at 120 to 144 Hz or 4K at 60 Hz.</source>
-        <translation>100 Mbit/s: Obergrenze für schnelles WLAN oder Ethernet bei 1440p mit 120 bis 144 Hz oder 4K mit 60 Hz.</translation>
+        <source>Everyday 1080p at 60 fps on crowded 5 GHz Wi-Fi.</source>
+        <translation>Alltagstaugliches 1080p mit 60 fps in stark ausgelastetem 5-GHz-WLAN.</translation>
     </message>
     <message>
-        <source>150 Mbps: Matches Auto&apos;s upper ceiling for 4K at 120 Hz or HDR on Gigabit Ethernet.</source>
-        <translation>150 Mbit/s: Entspricht der Auto-Obergrenze für 4K mit 120 Hz oder HDR über Gigabit-Ethernet.</translation>
+        <source>Sharp 1080p at 60 to 120 fps or balanced 1440p at 60 fps.</source>
+        <translation>Scharfes 1080p mit 60 bis 120 fps oder ausgewogenes 1440p mit 60 fps.</translation>
     </message>
     <message>
-        <source>200 Mbps: Raises the cap above Auto&apos;s 150 Mbps ceiling for 4K at 120 to 240 Hz, HDR, or 4:4:4 over wired LAN.</source>
-        <translation>200 Mbit/s: Hebt das Limit über die Auto-Grenze von 150 Mbit/s für 4K mit 120 bis 240 Hz, HDR oder 4:4:4 über Kabel-LAN an.</translation>
+        <source>Crisp 1440p at 120 fps or everyday 4K at 60 fps SDR.</source>
+        <translation>Klares 1440p mit 120 fps oder alltagstaugliches 4K mit 60 fps SDR.</translation>
+    </message>
+    <message>
+        <source>High-detail 4K at 60 fps HDR10 on strong 5 or 6 GHz Wi-Fi.</source>
+        <translation>Detailreiches 4K mit 60 fps HDR10 in starkem 5- oder 6-GHz-WLAN.</translation>
+    </message>
+    <message>
+        <source>Fast-motion 4K at 60 to 120 fps HDR10 on Wi-Fi 6E/7 or Ethernet.</source>
+        <translation>Bewegungsreiches 4K mit 60 bis 120 fps HDR10 über Wi-Fi 6E/7 oder Ethernet.</translation>
+    </message>
+    <message>
+        <source>Matches Satellite Auto ceiling. Reference 4K at 120 fps on wired gigabit Ethernet.</source>
+        <translation>Entspricht der Satellite-Auto-Obergrenze. Referenz-4K mit 120 fps über Gigabit-Ethernet.</translation>
+    </message>
+    <message>
+        <source>Lifts cap above Auto for 4K high-refresh HDR10 on wired Ethernet.</source>
+        <translation>Hebt das Limit über Auto hinaus für 4K mit hoher Bildwiederholrate und HDR10 über Ethernet.</translation>
+    </message>
+    <message>
+        <source>Maximum wired LAN ceiling for 4K or 5K at 120 Hz and 4:4:4 desktop text.</source>
+        <translation>Maximale kabelgebundene LAN-Obergrenze für 4K oder 5K mit 120 Hz und 4:4:4-Desktoptext.</translation>
+    </message>
+    <message>
+        <source>Saved custom cap of %1 Mbps. Still adapts down during congestion on Satellite.</source>
+        <translation>Gespeichertes benutzerdefiniertes Limit von %1 Mbit/s. Regelt bei Überlastung unter Satellite weiterhin herunter.</translation>
+    </message>
+    <message>
+        <source>%1 Mbps (Saved)</source>
+        <translation>%1 Mbit/s (Gespeichert)</translation>
+    </message>
+    <message>
+        <source>Virtual audio device</source>
+        <translation>Virtuelles Audiogerät</translation>
+    </message>
+    <message>
+        <source>Shared with PC speakers</source>
+        <translation>Mit PC-Lautsprechern geteilt</translation>
+    </message>
+    <message>
+        <source>Auto: Adapts smoothly between 2 and 150 Mbps on Satellite based on display mode and Wi-Fi quality. On Moonlight hosts, picks a fixed target for the chosen mode.</source>
+        <translation>Auto: Passt sich bei Satellite je nach Anzeigemodus und WLAN-Qualität stufenlos zwischen 2 und 150 Mbit/s an. Bei Moonlight-Hosts wird ein festes Ziel für den gewählten Modus gewählt.</translation>
+    </message>
+    <message>
+        <source>5 Mbps: Very tight links or 720p at 30 fps over distant Wi-Fi or mobile hotspots.</source>
+        <translation>5 Mbit/s: Sehr knappe Verbindungen oder 720p mit 30 fps über schwaches WLAN oder mobile Hotspots.</translation>
+    </message>
+    <message>
+        <source>10 Mbps: Light 720p at 60 fps or low-bandwidth 1080p at 30 fps.</source>
+        <translation>10 Mbit/s: Leichtes 720p mit 60 fps oder 1080p mit 30 fps bei geringer Bandbreite.</translation>
+    </message>
+    <message>
+        <source>20 Mbps: Everyday 1080p at 60 fps on crowded 5 GHz Wi-Fi.</source>
+        <translation>20 Mbit/s: Alltagstaugliches 1080p mit 60 fps in stark ausgelastetem 5-GHz-WLAN.</translation>
+    </message>
+    <message>
+        <source>35 Mbps: Sharp 1080p at 60 to 120 fps or balanced 1440p at 60 fps.</source>
+        <translation>35 Mbit/s: Scharfes 1080p mit 60 bis 120 fps oder ausgewogenes 1440p mit 60 fps.</translation>
+    </message>
+    <message>
+        <source>50 Mbps: Crisp 1440p at 120 fps or everyday 4K at 60 fps SDR.</source>
+        <translation>50 Mbit/s: Klares 1440p mit 120 fps oder alltagstaugliches 4K mit 60 fps SDR.</translation>
+    </message>
+    <message>
+        <source>80 Mbps: High-detail 4K at 60 fps HDR10 on strong 5 or 6 GHz Wi-Fi.</source>
+        <translation>80 Mbit/s: Detailreiches 4K mit 60 fps HDR10 in starkem 5- oder 6-GHz-WLAN.</translation>
+    </message>
+    <message>
+        <source>100 Mbps: Fast-motion 4K at 60 to 120 fps HDR10 on Wi-Fi 6E/7 or Ethernet.</source>
+        <translation>100 Mbit/s: Bewegungsreiches 4K mit 60 bis 120 fps HDR10 über Wi-Fi 6E/7 oder Ethernet.</translation>
+    </message>
+    <message>
+        <source>150 Mbps: Matches Satellite Auto ceiling. Reference 4K at 120 fps on wired gigabit Ethernet.</source>
+        <translation>150 Mbit/s: Entspricht der Satellite-Auto-Obergrenze. Referenz-4K mit 120 fps über Gigabit-Ethernet.</translation>
+    </message>
+    <message>
+        <source>200 Mbps: Lifts cap above Auto for 4K high-refresh HDR10 on wired Ethernet.</source>
+        <translation>200 Mbit/s: Hebt das Limit über Auto hinaus für 4K mit hoher Bildwiederholrate und HDR10 über Ethernet.</translation>
+    </message>
+    <message>
+        <source>250 Mbps: Maximum wired LAN ceiling for 4K or 5K at 120 Hz and 4:4:4 desktop text.</source>
+        <translation>250 Mbit/s: Maximale kabelgebundene LAN-Obergrenze für 4K oder 5K mit 120 Hz und 4:4:4-Desktoptext.</translation>
+    </message>
+    <message>
+        <source>PC sound capture</source>
+        <translation>PC-Tonaufnahme</translation>
+    </message>
+    <message>
+        <source>Virtual audio device keeps PC speakers quiet; Shared plays on both.</source>
+        <translation>Virtuelles Audiogerät hält PC-Lautsprecher stumm; Geteilt spielt auf beiden ab.</translation>
     </message>
 </context>
 <context>
@@ -7582,44 +8134,24 @@
         <translation>Willkommen</translation>
     </message>
     <message>
-        <source>Back</source>
-        <translation>Zurück</translation>
-    </message>
-    <message>
         <source>Skip</source>
         <translation>Überspringen</translation>
-    </message>
-    <message>
-        <source>Next</source>
-        <translation>Weiter</translation>
-    </message>
-    <message>
-        <source>Finish</source>
-        <translation>Fertig</translation>
     </message>
     <message>
         <source>Play your PC anywhere on your network</source>
         <translation>Spiele deinen PC überall in deinem Netzwerk</translation>
     </message>
     <message>
-        <source>Dish streams your PC screen, sound, and controllers over your local network with Dish Satellite, Sunshine, Apollo, Vibepollo, Wolf, or Punktfunk.</source>
-        <translation>Dish streamt Bildschirm, Ton und Controller deines PCs über dein lokales Netzwerk mit Dish Satellite, Sunshine, Apollo, Vibepollo, Wolf oder Punktfunk.</translation>
-    </message>
-    <message>
         <source>Download Dish Satellite</source>
         <translation>Dish Satellite herunterladen</translation>
     </message>
     <message>
-        <source>Ready</source>
-        <translation>Bereit</translation>
+        <source>Dish streams your PC screen, sound, and controllers over your local network with Dish Satellite, Sunshine, Apollo, Vibepollo, Wolf, or Punktfunk. Nearby PCs are discovered automatically.</source>
+        <translation>Dish überträgt Bildschirm, Ton und Controller Ihres PCs über Ihr lokales Netzwerk mit Dish Satellite, Sunshine, Apollo, Vibepollo, Wolf oder Punktfunk. PCs in der Nähe werden automatisch gefunden.</translation>
     </message>
     <message>
-        <source>Plug in a controller or pick a PC</source>
-        <translation>Schließe einen Controller an oder wähle einen PC</translation>
-    </message>
-    <message>
-        <source>Dish discovers nearby PCs automatically. Start setup now, or skip straight to Home and add PCs anytime.</source>
-        <translation>Dish findet PCs in der Nähe automatisch. Starte die Einrichtung jetzt oder springe direkt zur Startseite und füge PCs jederzeit hinzu.</translation>
+        <source>Get started</source>
+        <translation>Loslegen</translation>
     </message>
 </context>
 <context>
@@ -8506,6 +9038,21 @@
     </message>
 </context>
 <context>
+    <name>dish::models::InputPolicy</name>
+    <message>
+        <source>Interactive</source>
+        <translation>Interaktiv</translation>
+    </message>
+    <message>
+        <source>Gamepad only</source>
+        <translation>Nur Gamepad</translation>
+    </message>
+    <message>
+        <source>View only</source>
+        <translation>Nur Ansicht</translation>
+    </message>
+</context>
+<context>
     <name>dish::net::MoonlightManager</name>
     <message>
         <source>Could not reach a Moonlight host at %1:%2. Check the address and try again.</source>
@@ -8612,6 +9159,14 @@
     <message>
         <source>PC unreachable. Check that it is powered on and on the same network.</source>
         <translation>PC nicht erreichbar. Prüfe, ob er eingeschaltet und im selben Netzwerk ist.</translation>
+    </message>
+    <message>
+        <source>Too many pairing attempts. Generate a fresh code on your PC and try again in %1 seconds.</source>
+        <translation>Zu viele Kopplungsversuche. Erzeugen Sie einen neuen Code auf Ihrem PC und versuchen Sie es in %1 Sekunden erneut.</translation>
+    </message>
+    <message>
+        <source>Too many pairing attempts. Generate a fresh code on your PC and try again.</source>
+        <translation>Zu viele Kopplungsversuche. Erzeugen Sie einen neuen Code auf Ihrem PC und versuchen Sie es erneut.</translation>
     </message>
 </context>
 <context>
@@ -8723,6 +9278,18 @@
     <message>
         <source>Could not reach Dish Satellite, Sunshine, Apollo, or Punktfunk at that address.</source>
         <translation>Dish Satellite, Sunshine, Apollo oder Punktfunk konnten unter dieser Adresse nicht erreicht werden.</translation>
+    </message>
+    <message>
+        <source>Applies on next launch.</source>
+        <translation>Wird beim nächsten Start angewendet.</translation>
+    </message>
+    <message>
+        <source>This PC</source>
+        <translation>Dieser PC</translation>
+    </message>
+    <message>
+        <source>Another device</source>
+        <translation>Anderes Gerät</translation>
     </message>
 </context>
 <context>
@@ -8843,6 +9410,22 @@
     <message>
         <source>Stop playing the sound</source>
         <translation>Tonwiedergabe stoppen</translation>
+    </message>
+    <message>
+        <source>Dish · Sound on %1</source>
+        <translation>Dish · Ton auf %1</translation>
+    </message>
+    <message numerus="yes">
+        <source>Dish · %n PCs connected</source>
+        <extracomment>The tray item&apos;s tooltip when PCs are online; %n is the count.</extracomment>
+        <translation>
+            <numerusform>Dish · %n PC verbunden</numerusform>
+            <numerusform>Dish · %n PCs verbunden</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Dish · Scanning for PCs…</source>
+        <translation>Dish · Suche nach PCs…</translation>
     </message>
 </context>
 </TS>

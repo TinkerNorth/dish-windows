@@ -241,6 +241,14 @@ class GamepadInputProcessor {
     void publishBattery(const DeviceId& id, const BatterySample& sample);
     void publishTouchpad(const DeviceId& id, const TouchpadSample& sample);
 
+    // Pauses forwarding of controller reports/motion/touchpad to remote PCs
+    // while an interactive Play overlay/drawer/dialog is open so gamepad
+    // navigation never bleeds into the running game. Wait-free relaxed atomic.
+    void setRemoteGamepadPaused(bool paused) noexcept;
+    bool isRemoteGamepadPaused() const noexcept {
+        return pauseRemoteGamepad_.load(std::memory_order_relaxed);
+    }
+
     // Sends a neutral report to the report sender for every device, whatever it last sent; each
     // device's latch then holds the zeros, so its next report goes out unless it is neutral too.
     void zeroAndSendAll();
@@ -322,6 +330,7 @@ class GamepadInputProcessor {
     std::atomic<int> telEvents_{0};
     std::atomic<int> telSends_{0};
     std::atomic<std::uint64_t> telTotalSent_{0};
+    std::atomic<bool> pauseRemoteGamepad_{false};
 };
 
 std::int16_t scaleAxis(float v, float maxMagnitude);

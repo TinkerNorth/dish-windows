@@ -39,22 +39,30 @@ ColumnLayout {
         if (kbps <= 0) {
             if (editor.isMoonlight)
                 return qsTr("Auto picks a fixed target bitrate for your resolution, frame rate, HDR, and codec. Changes apply on reconnect.");
-            return qsTr("Auto adapts between 2 and %1 Mbps (starting near %2 Mbps for %3x%4 at %5 Hz). It lowers during congestion and caps at 150 Mbps.")
-                .arg(editor.autoBitrateCeilingMbps)
-                .arg(editor.autoBitrateStartMbps)
-                .arg(editor.effectiveWidth)
-                .arg(editor.effectiveHeight)
-                .arg(editor.effectiveFps);
+            return qsTr("Adapts smoothly between 2 and 150 Mbps on Satellite based on display mode and Wi-Fi quality. On Moonlight hosts, picks a fixed target for the chosen mode.");
         }
-        if (kbps <= 20000)
-            return qsTr("20 Mbps upper cap. Fits 720p to 1080p at 60 Hz on busy Wi-Fi. Still adapts down to 2 Mbps during congestion.");
-        if (kbps <= 50000)
-            return qsTr("50 Mbps upper cap. Fits 1080p at 120 Hz or 1440p at 60 Hz on strong Wi-Fi. Still adapts down to 2 Mbps during congestion.");
-        if (kbps <= 100000)
-            return qsTr("100 Mbps upper cap. Fits 1440p at 120 to 144 Hz or 4K at 60 Hz over fast Wi-Fi or Ethernet. Still adapts down to 2 Mbps during congestion.");
-        if (kbps <= 150000)
-            return qsTr("150 Mbps upper cap. Matches Auto's maximum ceiling for 4K at 120 Hz or HDR over Gigabit Ethernet. Still adapts down to 2 Mbps during congestion.");
-        return qsTr("200 Mbps upper cap. Raises the ceiling above Auto's 150 Mbps limit for 4K at 120 to 240 Hz, HDR, or 4:4:4 over wired LAN. Still adapts down to 2 Mbps during congestion.");
+        if (kbps === 5000)
+            return qsTr("Very tight links or 720p at 30 fps over distant Wi-Fi or mobile hotspots.");
+        if (kbps === 10000)
+            return qsTr("Light 720p at 60 fps or low-bandwidth 1080p at 30 fps.");
+        if (kbps === 20000)
+            return qsTr("Everyday 1080p at 60 fps on crowded 5 GHz Wi-Fi.");
+        if (kbps === 35000)
+            return qsTr("Sharp 1080p at 60 to 120 fps or balanced 1440p at 60 fps.");
+        if (kbps === 50000)
+            return qsTr("Crisp 1440p at 120 fps or everyday 4K at 60 fps SDR.");
+        if (kbps === 80000)
+            return qsTr("High-detail 4K at 60 fps HDR10 on strong 5 or 6 GHz Wi-Fi.");
+        if (kbps === 100000)
+            return qsTr("Fast-motion 4K at 60 to 120 fps HDR10 on Wi-Fi 6E/7 or Ethernet.");
+        if (kbps === 150000)
+            return qsTr("Matches Satellite Auto ceiling. Reference 4K at 120 fps on wired gigabit Ethernet.");
+        if (kbps === 200000)
+            return qsTr("Lifts cap above Auto for 4K high-refresh HDR10 on wired Ethernet.");
+        if (kbps === 250000)
+            return qsTr("Maximum wired LAN ceiling for 4K or 5K at 120 Hz and 4:4:4 desktop text.");
+        return qsTr("Saved custom cap of %1 Mbps. Still adapts down during congestion on Satellite.")
+            .arg(Math.round(kbps / 1000));
     }
 
     readonly property bool isInheritedTier: editor.tier !== "global"
@@ -72,7 +80,14 @@ ColumnLayout {
     readonly property var resolutionTokens: ["auto", "720p", "1080p", "1440p", "4k", "native"]
     readonly property var refreshRateValues: [0, 30, 60, 90, 120, 144, 165, 240]
     readonly property var hdrTokens: ["auto", "on", "off"]
-    readonly property var bitrateValues: [0, 20000, 50000, 100000, 150000, 200000]
+    readonly property var canonicalBitrateValues: [0, 5000, 10000, 20000, 35000, 50000, 80000, 100000, 150000, 200000, 250000]
+    readonly property var bitrateValues: {
+        const list = editor.canonicalBitrateValues.slice();
+        const cur = editor.hasOverride("maxBitrateKbps") ? Number(editor.overridesMap.maxBitrateKbps) : 0;
+        if (cur > 0 && list.indexOf(cur) === -1)
+            list.push(cur);
+        return list;
+    }
     readonly property var pacingTokens: ["auto", "lowest_latency", "balanced", "smooth"]
     readonly property var codecTokens: {
         const list = ["auto"];
@@ -87,6 +102,7 @@ ColumnLayout {
         ? ["auto", "420", "444"]
         : ["auto", "420"]
     readonly property var audioChannelValues: [0, 2, 6, 8]
+    readonly property var soundStrategyTokens: ["auto", "virtual_sink", "loopback_shared"]
     readonly property var displayStrategyTokens: ["auto", "virtual", "physical"]
     readonly property var sessionModeTokens: ["auto", "game", "desktop"]
 
@@ -136,7 +152,10 @@ ColumnLayout {
     function bitrateLabel(kbps) {
         const n = Number(kbps || 0);
         if (n <= 0) return qsTr("Auto");
-        return qsTr("%1 Mbps").arg(Math.round(n / 1000));
+        const mbps = Math.round(n / 1000);
+        if (editor.canonicalBitrateValues.indexOf(n) === -1)
+            return qsTr("%1 Mbps (Saved)").arg(mbps);
+        return qsTr("%1 Mbps").arg(mbps);
     }
 
     function pacingLabel(tok) {
@@ -168,6 +187,13 @@ ColumnLayout {
         if (n === 2) return qsTr("Stereo");
         if (n === 6) return qsTr("5.1 surround");
         if (n === 8) return qsTr("7.1 surround");
+        return qsTr("Auto");
+    }
+
+    function soundStrategyLabel(tok) {
+        const t = String(tok || "auto").toLowerCase();
+        if (t === "virtual_sink") return qsTr("Virtual audio device");
+        if (t === "loopback_shared") return qsTr("Shared with PC speakers");
         return qsTr("Auto");
     }
 
@@ -456,42 +482,77 @@ ColumnLayout {
             spacing: Tokens.s2
 
             Label {
-                text: qsTr("Auto: Adapts live from 2 to 150 Mbps based on resolution, frame rate, codec, and network headroom (Moonlight picks a fixed target).")
+                text: qsTr("Auto: Adapts smoothly between 2 and 150 Mbps on Satellite based on display mode and Wi-Fi quality. On Moonlight hosts, picks a fixed target for the chosen mode.")
                 color: Theme.onSurface
                 font.pixelSize: Tokens.textDetail
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }
             Label {
-                text: qsTr("20 Mbps: Busy Wi-Fi cap for 720p to 1080p at 60 Hz.")
+                text: qsTr("5 Mbps: Very tight links or 720p at 30 fps over distant Wi-Fi or mobile hotspots.")
                 color: Theme.muted
                 font.pixelSize: Tokens.textDetail
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }
             Label {
-                text: qsTr("50 Mbps: Strong Wi-Fi cap for 1080p at 120 Hz or 1440p at 60 Hz.")
+                text: qsTr("10 Mbps: Light 720p at 60 fps or low-bandwidth 1080p at 30 fps.")
                 color: Theme.muted
                 font.pixelSize: Tokens.textDetail
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }
             Label {
-                text: qsTr("100 Mbps: Fast Wi-Fi or Ethernet cap for 1440p at 120 to 144 Hz or 4K at 60 Hz.")
+                text: qsTr("20 Mbps: Everyday 1080p at 60 fps on crowded 5 GHz Wi-Fi.")
                 color: Theme.muted
                 font.pixelSize: Tokens.textDetail
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }
             Label {
-                text: qsTr("150 Mbps: Matches Auto's upper ceiling for 4K at 120 Hz or HDR on Gigabit Ethernet.")
+                text: qsTr("35 Mbps: Sharp 1080p at 60 to 120 fps or balanced 1440p at 60 fps.")
                 color: Theme.muted
                 font.pixelSize: Tokens.textDetail
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }
             Label {
-                text: qsTr("200 Mbps: Raises the cap above Auto's 150 Mbps ceiling for 4K at 120 to 240 Hz, HDR, or 4:4:4 over wired LAN.")
+                text: qsTr("50 Mbps: Crisp 1440p at 120 fps or everyday 4K at 60 fps SDR.")
+                color: Theme.muted
+                font.pixelSize: Tokens.textDetail
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label {
+                text: qsTr("80 Mbps: High-detail 4K at 60 fps HDR10 on strong 5 or 6 GHz Wi-Fi.")
+                color: Theme.muted
+                font.pixelSize: Tokens.textDetail
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label {
+                text: qsTr("100 Mbps: Fast-motion 4K at 60 to 120 fps HDR10 on Wi-Fi 6E/7 or Ethernet.")
+                color: Theme.muted
+                font.pixelSize: Tokens.textDetail
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label {
+                text: qsTr("150 Mbps: Matches Satellite Auto ceiling. Reference 4K at 120 fps on wired gigabit Ethernet.")
+                color: Theme.muted
+                font.pixelSize: Tokens.textDetail
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label {
+                text: qsTr("200 Mbps: Lifts cap above Auto for 4K high-refresh HDR10 on wired Ethernet.")
+                color: Theme.muted
+                font.pixelSize: Tokens.textDetail
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label {
+                text: qsTr("250 Mbps: Maximum wired LAN ceiling for 4K or 5K at 120 Hz and 4:4:4 desktop text.")
                 color: Theme.muted
                 font.pixelSize: Tokens.textDetail
                 wrapMode: Text.WordWrap
@@ -563,7 +624,26 @@ ColumnLayout {
         }
     }
 
-    // 9. Display strategy
+    // 9. PC sound capture (11th knob, Satellite Fast Path 1)
+    SettingKnobRow {
+        objectName: "streamKnobSoundStrategy"
+        visible: !editor.isMoonlight
+        labelText: qsTr("PC sound capture")
+        hintText: qsTr("Virtual audio device keeps PC speakers quiet; Shared plays on both.")
+        isCustom: editor.hasOverride("soundStrategy")
+        comboOptions: editor.buildStringOptions(
+            editor.soundStrategyTokens, editor.soundStrategyLabel,
+            editor.inheritedMap.soundStrategy)
+        comboValue: editor.currentStringValue(
+            "soundStrategy", editor.soundStrategyLabel, editor.inheritedMap.soundStrategy, "auto")
+        onOptionPicked: function (opt) {
+            editor.pickStringOption(
+                "soundStrategy", opt, editor.soundStrategyTokens, editor.soundStrategyLabel,
+                editor.inheritedMap.soundStrategy);
+        }
+    }
+
+    // 10. Display strategy
     SettingKnobRow {
         objectName: "streamKnobDisplayStrategy"
         labelText: qsTr("Display strategy")

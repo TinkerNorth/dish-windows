@@ -115,7 +115,7 @@ class ScreenVideoDecoder {
   private:
     struct CodecSession;
 
-    enum class Ending : std::uint8_t { Failed, Stopped };
+    enum class Ending : std::uint8_t { Failed, Stopped, DeviceRemoved };
 
     void run() noexcept;
     bool openStep(std::uint32_t step);
@@ -156,6 +156,7 @@ class ScreenVideoDecoder {
     std::uint64_t startedUs_ = 0U;
     std::uint64_t startAtUs_ = 0U;
     std::uint64_t pauseUs_ = 0U;
+    std::uint32_t tdrRecoveryAttempts_ = 0U;
 
     std::thread thread_;
 };

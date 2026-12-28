@@ -10,6 +10,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <optional>
@@ -120,6 +121,18 @@ inline constexpr std::string_view liveApplyPathName(LiveApplyPath path) noexcept
         break;
     }
     return "none";
+}
+
+// Canonical 11-stop bitrate ladder (D-105): Auto (0) plus 10 explicit caps in kbps.
+inline constexpr std::array<int, 11> kCanonicalBitrateLadderKbps{
+    0, 5000, 10000, 20000, 35000, 50000, 80000, 100000, 150000, 200000, 250000,
+};
+
+inline constexpr bool isCanonicalBitrateKbps(int kbps) noexcept {
+    for (const int stop : kCanonicalBitrateLadderKbps) {
+        if (stop == kbps) { return true; }
+    }
+    return false;
 }
 
 inline bool isValidResolutionToken(std::string_view v) noexcept {

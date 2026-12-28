@@ -21,7 +21,9 @@ FocusScope {
 
     property string pcLabel: ""
     property string displayAppName: ""
-    property string soundAction: "mute" // mute | unmute | soundWithScreen | soundHere | soundNotSupported
+    property string soundAction: "mute" // mute | unmute | soundWithScreen | soundHere | soundNotSupported | audioStream
+    property string pillSoundAction: ""
+    property bool mutedLocally: false
     property bool showCloseApp: false
     property bool appStillRunning: false
     property bool telemetryEnabled: false
@@ -29,6 +31,12 @@ FocusScope {
     property string sessionInputMode: "game" // game | desktop
     property bool pointerLocked: false
     property bool canSyncClipboard: false
+    property bool canMoveDestination: false
+    property bool multiStream: false
+    property string myInputPolicyLabel: ""
+    property int activeViewerCount: 1
+    property string diagnosticCode: ""
+    property int diagnosticAction: 0
     property var switchableApps: []
     property string currentAppId: ""
     property bool isFullScreen: false
@@ -64,6 +72,40 @@ FocusScope {
         return qsTr("Mute");
     }
 
+    readonly property string effectiveSoundToken: overlay.soundAction === "audioStream" && overlay.pillSoundAction.length > 0
+        ? overlay.pillSoundAction
+        : overlay.soundAction
+
+    readonly property bool showTopSoundIndicator: overlay.mutedLocally
+        || overlay.effectiveSoundToken === "unmute"
+        || overlay.effectiveSoundToken === "soundWithScreen"
+        || overlay.effectiveSoundToken === "soundHere"
+
+    readonly property string topSoundIndicatorLabel: overlay.mutedLocally
+        ? qsTr("Muted")
+        : overlay.effectiveSoundToken === "unmute" ? qsTr("Unmute")
+        : overlay.effectiveSoundToken === "soundWithScreen" ? qsTr("Sound with the screen")
+        : overlay.effectiveSoundToken === "soundHere" ? qsTr("Sound here")
+        : overlay.soundButtonLabel
+
+    readonly property string diagnosticMessage: {
+        if (overlay.diagnosticCode === "high_packet_loss")
+            return qsTr("High packet loss detected. Lowering bitrate can steady the picture.");
+        if (overlay.diagnosticCode === "stream_stalled")
+            return qsTr("Picture stalled. Reconnect or lower bitrate in Quick settings.");
+        if (overlay.diagnosticCode === "cannot_capture")
+            return qsTr("The PC cannot capture this display right now.");
+        return "";
+    }
+
+    readonly property string diagnosticButtonLabel: {
+        if (overlay.diagnosticAction === 1)
+            return qsTr("Open Quick settings");
+        if (overlay.diagnosticAction === 2)
+            return qsTr("Reconnect");
+        return qsTr("Quick settings");
+    }
+
     signal dismissed()
     signal leaveStreamRequested()
     signal closeAppRequested()
@@ -76,6 +118,9 @@ FocusScope {
     signal togglePointerLockRequested()
     signal openQuickSettingsRequested()
     signal openVirtualKeyboardRequested()
+    signal openDestinationRequested()
+    signal openRosterRequested()
+    signal diagnosticFixRequested(int actionCode)
     signal syncClipboardRequested()
     signal specialKeyRequested(string keyToken)
     signal switchAppRequested(string appId)
@@ -258,11 +303,27 @@ FocusScope {
             }
 
             OverlayButton {
+                id: topRosterBadge
+                objectName: "playOverlayRosterButton"
+                visible: overlay.multiStream
+                text: overlay.myInputPolicyLabel.length > 0
+                      ? qsTr("%1 · %2").arg(qsTr("%n viewers", "", Math.max(1, overlay.activeViewerCount)))
+                                       .arg(overlay.myInputPolicyLabel)
+                      : qsTr("%n viewers", "", Math.max(1, overlay.activeViewerCount))
+                onClicked: overlay.openRosterRequested()
+            }
+
+            OverlayButton {
                 id: topSoundIndicator
-                visible: overlay.soundAction === "unmute" || overlay.soundAction === "soundWithScreen"
-                         || overlay.soundAction === "soundHere"
-                text: overlay.soundButtonLabel
-                onClicked: overlay.soundActionRequested()
+                objectName: "playOverlayTopSoundIndicator"
+                visible: overlay.showTopSoundIndicator
+                text: overlay.topSoundIndicatorLabel
+                onClicked: {
+                    if (overlay.soundAction === "audioStream")
+                        overlay.openAudioStreamRequested();
+                    else
+                        overlay.soundActionRequested();
+                }
             }
 
             AbstractButton {
@@ -352,8 +413,43 @@ FocusScope {
             width: Math.min(implicitWidth, Math.max(0, commandBar.width - Tokens.s6))
             spacing: Tokens.s2
 
-            // D-99 horizontal Switch app strip (shown when multiple apps exist).
-            Flow {
+            // Single-fix StreamDiagnostics banner when a live issue is detected.
+            Rectangle {
+                id: diagnosticBanner
+                objectName: "playOverlayDiagnosticBanner"
+                visible: overlay.diagnosticMessage.length > 0
+                Layout.fillWidth: true
+                implicitHeight: diagRow.implicitHeight + Tokens.s3
+                radius: Tokens.radiusTile
+                color: Theme.playPillErrorFill
+                border.width: 1
+                border.color: Theme.playPillError
+
+                RowLayout {
+                    id: diagRow
+                    anchors.fill: parent
+                    anchors.leftMargin: Tokens.s4
+                    anchors.rightMargin: Tokens.s3
+                    spacing: Tokens.s3
+
+                    Text {
+                        Layout.fillWidth: true
+                        text: overlay.diagnosticMessage
+                        font.pixelSize: Tokens.textDetail
+                        color: Theme.playPillText
+                        wrapMode: Text.WordWrap
+                    }
+
+                    OverlayButton {
+                        text: overlay.diagnosticButtonLabel
+                        activeState: true
+                        onClicked: overlay.diagnosticFixRequested(overlay.diagnosticAction)
+                    }
+                }
+            }
+
+            // D-99 clipped horizontal Switch app strip (ListView prevents unbounded overflow).
+            RowLayout {
                 id: switchAppStrip
                 visible: overlay.switchableApps && overlay.switchableApps.length > 1
                 Layout.fillWidth: true
@@ -363,11 +459,18 @@ FocusScope {
                     text: qsTr("Switch app")
                     font.pixelSize: Tokens.textCaption
                     color: Theme.playPillMuted
-                    height: Tokens.minTouch
-                    verticalAlignment: Text.AlignVCenter
+                    Layout.alignment: Qt.AlignVCenter
                 }
 
-                Repeater {
+                ListView {
+                    id: switchAppList
+                    objectName: "playOverlaySwitchAppList"
+                    Layout.fillWidth: true
+                    implicitHeight: Tokens.minTouch
+                    orientation: ListView.Horizontal
+                    spacing: Tokens.s2
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
                     model: overlay.switchableApps
                     delegate: OverlayButton {
                         id: switchAppBtn
@@ -478,6 +581,21 @@ FocusScope {
                 }
 
                 OverlayButton {
+                    id: moveScreenBtn
+                    objectName: "playOverlayMoveDestinationButton"
+                    visible: overlay.canMoveDestination
+                    text: qsTr("Move screen to…")
+                    onClicked: overlay.openDestinationRequested()
+                }
+
+                OverlayButton {
+                    id: viewersBtn
+                    visible: overlay.multiStream
+                    text: qsTr("Viewers")
+                    onClicked: overlay.openRosterRequested()
+                }
+
+                OverlayButton {
                     id: altTabBtn
                     visible: overlay.sessionInputMode === "desktop"
                     text: qsTr("Alt+Tab")
@@ -489,6 +607,47 @@ FocusScope {
                     visible: overlay.sessionInputMode === "desktop"
                     text: qsTr("Win")
                     onClicked: overlay.specialKeyRequested("win")
+                }
+
+                OverlayButton {
+                    id: ctrlAltDelBtn
+                    visible: overlay.sessionInputMode === "desktop"
+                    text: qsTr("Ctrl+Alt+Del")
+                    onClicked: overlay.specialKeyRequested("ctrlAltDel")
+                }
+
+                OverlayButton {
+                    id: escKeyBtn
+                    visible: overlay.sessionInputMode === "desktop"
+                    text: qsTr("Esc")
+                    onClicked: overlay.specialKeyRequested("esc")
+                }
+
+                OverlayButton {
+                    id: showDesktopBtn
+                    visible: overlay.sessionInputMode === "desktop"
+                    text: qsTr("Show desktop")
+                    onClicked: overlay.specialKeyRequested("showDesktop")
+                }
+
+                OverlayButton {
+                    id: altF4Btn
+                    visible: overlay.sessionInputMode === "desktop"
+                    text: qsTr("Alt+F4")
+                    onClicked: overlay.specialKeyRequested("altF4")
+                }
+
+                OverlayButton {
+                    id: taskMgrBtn
+                    visible: overlay.sessionInputMode === "desktop"
+                    text: qsTr("Task Manager")
+                    onClicked: overlay.specialKeyRequested("ctrlShiftEsc")
+                }
+
+                OverlayButton {
+                    id: guideBtn
+                    text: qsTr("Send Guide")
+                    onClicked: overlay.specialKeyRequested("guide")
                 }
 
                 OverlayButton {

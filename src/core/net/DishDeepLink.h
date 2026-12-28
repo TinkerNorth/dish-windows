@@ -35,6 +35,7 @@ enum class DeepLinkTarget : std::uint8_t {
     Setup,
     Scan,
     CustomConnection,
+    PairRelay,
 };
 
 struct DishDeepLink {
@@ -45,6 +46,10 @@ struct DishDeepLink {
     std::string name;
     // Optional explicit Satellite UDP streaming port (1..65535); 0 means omitted/default (9876).
     int udpPort = 0;
+    // Pre-filled fields for confirmation-gated dish://pair-relay?code=...&host=...
+    // (never auto-pairs or mutates state without explicit user confirmation).
+    std::string code;
+    std::string host;
 
     bool operator==(const DishDeepLink&) const = default;
 };
@@ -349,6 +354,22 @@ inline std::optional<DishDeepLink> parseDishDeepLink(std::string_view raw) {
         return link;
     }
 
+    if (route == "pair-relay" && segments.size() == 1U) {
+        DishDeepLink link;
+        link.target = DeepLinkTarget::PairRelay;
+        for (const auto& [k, v] : params) {
+            if (k == "code" && v.size() <= kMaxDeepLinkFieldLength) {
+                link.code = v;
+            } else if ((k == "host" || k == "address") && v.size() <= kMaxDeepLinkFieldLength) {
+                link.host = v;
+            } else if (k == "name" && v.size() <= kMaxDeepLinkFieldLength) {
+                link.name = v;
+            }
+        }
+        if (link.code.empty() && link.host.empty()) { return std::nullopt; }
+        return link;
+    }
+
     return std::nullopt;
 }
 
@@ -393,6 +414,22 @@ inline std::string formatDishDeepLink(const DishDeepLink& link) {
             (link.transport.empty() || link.transport == "satellite")) {
             addParam("udp", std::to_string(link.udpPort));
         }
+        return url;
+    }
+    case DeepLinkTarget::PairRelay: {
+        std::string url = "dish://pair-relay";
+        char sep = '?';
+        const auto addParam = [&](std::string_view key, std::string_view value) {
+            if (value.empty()) { return; }
+            url.push_back(sep);
+            sep = '&';
+            url.append(key);
+            url.push_back('=');
+            url.append(detail::percentEncode(value));
+        };
+        addParam("code", link.code);
+        addParam("host", link.host);
+        addParam("name", link.name);
         return url;
     }
     }

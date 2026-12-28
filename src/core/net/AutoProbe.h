@@ -93,11 +93,40 @@ inline bool isPrivateLanIpv4(std::string_view host) noexcept {
     return false;
 }
 
+inline bool isPrivateLanIpv6(std::string_view host) noexcept {
+    if (host == "::1") { return true; }
+    if (host.size() < 4U) { return false; }
+    const auto lower = [](char c) noexcept {
+        return static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    };
+    const char c0 = lower(host[0]);
+    const char c1 = lower(host[1]);
+    const char c2 = lower(host[2]);
+    const char c3 = lower(host[3]);
+    // Link-local fe80::/10 (fe80..febf)
+    if (c0 == 'f' && c1 == 'e' && (c2 == '8' || c2 == '9' || c2 == 'a' || c2 == 'b') &&
+        std::isxdigit(static_cast<unsigned char>(c3)) != 0 &&
+        host.find(':') != std::string_view::npos) {
+        return true;
+    }
+    // Unique Local Address fc00::/7 (fc.. / fd..)
+    if (c0 == 'f' && (c1 == 'c' || c1 == 'd') &&
+        std::isxdigit(static_cast<unsigned char>(c2)) != 0 &&
+        std::isxdigit(static_cast<unsigned char>(c3)) != 0 &&
+        host.find(':') != std::string_view::npos) {
+        return true;
+    }
+    return false;
+}
+
 inline bool isLikelyLanHostname(std::string_view host) noexcept {
-    if (isPrivateLanIpv4(host)) { return true; }
+    if (isPrivateLanIpv4(host) || isPrivateLanIpv6(host)) { return true; }
     if (host == "localhost") { return true; }
-    // Bare hostname without dots or `.local` mDNS name is LAN.
-    if (host.find('.') == std::string_view::npos) { return true; }
+    // Bare hostname without dots or `.local` mDNS name is LAN (guard against
+    // global IPv6 literals containing ':' which have no dots).
+    if (host.find('.') == std::string_view::npos && host.find(':') == std::string_view::npos) {
+        return true;
+    }
     constexpr std::string_view kLocal = ".local";
     return host.size() > kLocal.size() && host.substr(host.size() - kLocal.size()) == kLocal;
 }
@@ -143,7 +172,7 @@ inline ParsedHostAddress parseAddressTarget(std::string_view raw) {
             out.explicitPort = port;
         }
         out.valid = !out.host.empty();
-        out.isLan = (out.host == "::1");
+        out.isLan = isPrivateLanIpv6(out.host);
         return out;
     }
 

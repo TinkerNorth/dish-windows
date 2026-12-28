@@ -284,7 +284,7 @@ TEST_CASE("ScreenVideoPresenter preserves live textures on rebuild failure, reta
         }
 
         void bindMaterial(TextureRaw yTex, TextureRaw uvTex, bool isP010, bool isHdr10,
-                          const std::shared_ptr<const scr::CpuVideoFrame>&) {
+                          bool /*isFullRange*/, const std::shared_ptr<const scr::CpuVideoFrame>&) {
             boundY = yTex;
             boundUv = uvTex;
             boundIsP010 = isP010;

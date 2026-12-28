@@ -60,47 +60,86 @@ SlotRouter::~SlotRouter() {
     moonlightFeedback_->grace.waitQuiescent();
 }
 
+// Lock-free CAS bit-lease over the 32 Moonlight feedback GraceEpoch participant
+// slots so distinct RX threads never alias the same GraceEpoch slot via % 32.
+class SlotRouter::MoonlightReadGuard {
+  public:
+    explicit MoonlightReadGuard(const std::shared_ptr<MoonlightFeedbackShare>& share) noexcept
+        : share_(share.get()) {
+        if (share_ == nullptr) { return; }
+        std::uint32_t mask = share_->leases.load(std::memory_order_relaxed);
+        while (mask != std::numeric_limits<std::uint32_t>::max()) {
+            const auto bit = static_cast<std::size_t>(std::countr_one(mask));
+            if (bit >= kMoonlightFeedbackParticipants) { return; }
+            if (share_->leases.compare_exchange_weak(mask, mask | (std::uint32_t{1U} << bit),
+                                                     std::memory_order_acquire,
+                                                     std::memory_order_relaxed)) {
+                slot_ = bit;
+                acquired_ = true;
+                share_->grace.enter(slot_);
+                return;
+            }
+        }
+    }
+
+    ~MoonlightReadGuard() {
+        if (!acquired_ || share_ == nullptr) { return; }
+        share_->grace.exit(slot_);
+        share_->leases.fetch_and(~(std::uint32_t{1U} << slot_), std::memory_order_release);
+    }
+
+    MoonlightReadGuard(const MoonlightReadGuard&) = delete;
+    MoonlightReadGuard& operator=(const MoonlightReadGuard&) = delete;
+
+    bool acquired() const noexcept { return acquired_; }
+
+  private:
+    MoonlightFeedbackShare* share_ = nullptr;
+    std::size_t slot_ = 0U;
+    bool acquired_ = false;
+};
+
 void SlotRouter::attach() {
     deps_.processor->setSink(this);
     if (deps_.moonlight != nullptr) {
         moonlightFeedback_->router.store(this, std::memory_order_release);
         deps_.moonlight->setDirectRumbleHandler(
-            [share = moonlightFeedback_](std::size_t participant, const std::string& hostId,
+            [share = moonlightFeedback_](std::size_t /*participant*/, const std::string& hostId,
                                          int controllerNumber, std::uint16_t strong,
                                          std::uint16_t weak) {
-                const std::size_t slot = participant % kMoonlightFeedbackParticipants;
-                const thread::GraceGuard guard(share->grace, slot);
+                const MoonlightReadGuard guard(share);
+                if (!guard.acquired()) { return; }
                 if (SlotRouter* router = share->router.load(std::memory_order_acquire)) {
                     router->deliverMoonlightRumbleFromRx(hostId, controllerNumber, strong, weak);
                 }
             });
         deps_.moonlight->setDirectRgbLedHandler(
-            [share = moonlightFeedback_](std::size_t participant, const std::string& hostId,
+            [share = moonlightFeedback_](std::size_t /*participant*/, const std::string& hostId,
                                          int controllerNumber, std::uint8_t r, std::uint8_t g,
                                          std::uint8_t b) {
-                const std::size_t slot = participant % kMoonlightFeedbackParticipants;
-                const thread::GraceGuard guard(share->grace, slot);
+                const MoonlightReadGuard guard(share);
+                if (!guard.acquired()) { return; }
                 if (SlotRouter* router = share->router.load(std::memory_order_acquire)) {
                     router->deliverMoonlightLightbarFromRx(hostId, controllerNumber, r, g, b);
                 }
             });
         deps_.moonlight->setDirectAdaptiveTriggersHandler(
             [share = moonlightFeedback_](
-                std::size_t participant, const std::string& hostId, int controllerNumber,
+                std::size_t /*participant*/, const std::string& hostId, int controllerNumber,
                 const std::array<std::uint8_t, proto::kTriggerEffectBlockBytes>& left,
                 const std::array<std::uint8_t, proto::kTriggerEffectBlockBytes>& right) {
-                const std::size_t slot = participant % kMoonlightFeedbackParticipants;
-                const thread::GraceGuard guard(share->grace, slot);
+                const MoonlightReadGuard guard(share);
+                if (!guard.acquired()) { return; }
                 if (SlotRouter* router = share->router.load(std::memory_order_acquire)) {
                     router->deliverMoonlightTriggerEffectsFromRx(hostId, controllerNumber, left,
                                                                  right);
                 }
             });
         deps_.moonlight->setDirectPlayerLedsHandler(
-            [share = moonlightFeedback_](std::size_t participant, const std::string& hostId,
+            [share = moonlightFeedback_](std::size_t /*participant*/, const std::string& hostId,
                                          int controllerNumber, std::uint8_t ledMask) {
-                const std::size_t slot = participant % kMoonlightFeedbackParticipants;
-                const thread::GraceGuard guard(share->grace, slot);
+                const MoonlightReadGuard guard(share);
+                if (!guard.acquired()) { return; }
                 if (SlotRouter* router = share->router.load(std::memory_order_acquire)) {
                     router->deliverMoonlightPlayerLedsFromRx(hostId, controllerNumber, ledMask);
                 }
@@ -329,6 +368,9 @@ std::unique_ptr<const SlotRouter::RouteTable> SlotRouter::build(const QStringLis
         if (!index.has_value()) { continue; }
         InputRoute& route = table->inputs[*index];
         route.client = std::move(target->client);
+        // Enforce strict mutual exclusion: a single slot route dispatches to
+        // either Satellite or Moonlight, never both simultaneously.
+        if (route.client) { route.moonlight.reset(); }
         route.controllerIndex = target->controllerIndex;
         // The global and per-pad switches gate the motion stream itself, not only CAP_MOTION.
         const bool globalMotion =
@@ -392,8 +434,7 @@ void SlotRouter::report(DeviceIndex index, const DeviceId& /*id*/, const DeviceS
         if (route.client) {
             route.client->sendReport(route.controllerIndex, s.wButtons, s.lt, s.rt, s.lx, s.ly,
                                      s.rx, s.ry, s.extButtons);
-        }
-        if (route.moonlight) {
+        } else if (route.moonlight) {
             route.moonlight->forwardReport(s.wButtons, s.lt, s.rt, s.lx, s.ly, s.rx, s.ry);
         }
     }
@@ -405,12 +446,13 @@ void SlotRouter::motion(DeviceIndex index, const DeviceId& /*id*/, const MotionS
     const thread::GraceGuard guard(grace_, index);
     if (const RouteTable* table = table_.load(std::memory_order_acquire)) {
         const InputRoute& route = table->inputs[index];
-        if (route.client && route.motion) {
-            route.client->sendMotion(route.controllerIndex, sample.gyroX, sample.gyroY,
-                                     sample.gyroZ, sample.accelX, sample.accelY, sample.accelZ,
-                                     timestampDeltaUs);
-        }
-        if (route.moonlight) {
+        if (route.client) {
+            if (route.motion) {
+                route.client->sendMotion(route.controllerIndex, sample.gyroX, sample.gyroY,
+                                         sample.gyroZ, sample.accelX, sample.accelY, sample.accelZ,
+                                         timestampDeltaUs);
+            }
+        } else if (route.moonlight) {
             route.moonlight->forwardMotion(sample.gyroX, sample.gyroY, sample.gyroZ, sample.accelX,
                                            sample.accelY, sample.accelZ);
         }
@@ -423,8 +465,9 @@ void SlotRouter::battery(DeviceIndex index, const DeviceId& /*id*/, const Batter
         const InputRoute& route = table->inputs[index];
         if (route.client) {
             route.client->sendBattery(route.controllerIndex, sample.level, sample.status);
+        } else if (route.moonlight) {
+            route.moonlight->forwardBattery(sample.level, sample.status);
         }
-        if (route.moonlight) { route.moonlight->forwardBattery(sample.level, sample.status); }
     }
 }
 
@@ -433,24 +476,26 @@ void SlotRouter::touchpad(DeviceIndex index, const DeviceId& /*id*/, const Touch
     const thread::GraceGuard guard(grace_, index);
     if (const RouteTable* table = table_.load(std::memory_order_acquire)) {
         const InputRoute& route = table->inputs[index];
-        if (route.client && route.touchpad) {
-            // Mouse-mode timing scales by the delta between uptime-ms stamps, so a frame keeps
-            // the stamp its source gave it (a heal repeats one) and an unstamped one gets now.
-            const std::uint32_t eventTimeMs =
-                s.eventTimeMs != 0 ? s.eventTimeMs
-                                   : static_cast<std::uint32_t>(
-                                         std::chrono::duration_cast<std::chrono::milliseconds>(
-                                             std::chrono::steady_clock::now().time_since_epoch())
-                                             .count());
-            const auto fwd = reducer::assembleTouchpadForward(
-                s.finger0Active, s.finger0Id, s.finger0X, s.finger0Y, s.finger1Active, s.finger1Id,
-                s.finger1X, s.finger1Y, s.buttonPressed, eventTimeMs);
-            route.client->sendTouchpad(route.controllerIndex, fwd.finger0Active, fwd.finger0Id,
-                                       fwd.finger0X, fwd.finger0Y, fwd.finger1Active, fwd.finger1Id,
-                                       fwd.finger1X, fwd.finger1Y, fwd.buttonPressed,
-                                       fwd.eventTimeMs, s.rightPressed, s.scrollV);
-        }
-        if (route.moonlight) {
+        if (route.client) {
+            if (route.touchpad) {
+                // Mouse-mode timing scales by the delta between uptime-ms stamps, so a frame keeps
+                // the stamp its source gave it (a heal repeats one) and an unstamped one gets now.
+                const std::uint32_t eventTimeMs =
+                    s.eventTimeMs != 0
+                        ? s.eventTimeMs
+                        : static_cast<std::uint32_t>(
+                              std::chrono::duration_cast<std::chrono::milliseconds>(
+                                  std::chrono::steady_clock::now().time_since_epoch())
+                                  .count());
+                const auto fwd = reducer::assembleTouchpadForward(
+                    s.finger0Active, s.finger0Id, s.finger0X, s.finger0Y, s.finger1Active,
+                    s.finger1Id, s.finger1X, s.finger1Y, s.buttonPressed, eventTimeMs);
+                route.client->sendTouchpad(
+                    route.controllerIndex, fwd.finger0Active, fwd.finger0Id, fwd.finger0X,
+                    fwd.finger0Y, fwd.finger1Active, fwd.finger1Id, fwd.finger1X, fwd.finger1Y,
+                    fwd.buttonPressed, fwd.eventTimeMs, s.rightPressed, s.scrollV);
+            }
+        } else if (route.moonlight) {
             route.moonlight->forwardTouch(s.finger0Active, s.finger0Id, s.finger0X, s.finger0Y,
                                           s.finger1Active, s.finger1Id, s.finger1X, s.finger1Y,
                                           s.buttonPressed);
@@ -576,6 +621,15 @@ void SlotRouter::withFeedbackRoute(std::size_t participant, const QString& conne
     if (const FeedbackRoute* route = table->feedbackFor(connectionId)) { deliver(*route); }
 }
 
+void SlotRouter::releaseSessionParticipant(const QString& connectionId) {
+    const auto it = sessionParticipants_.find(connectionId);
+    if (it == sessionParticipants_.end()) { return; }
+    const std::size_t participant = *it;
+    sessionParticipants_.erase(it);
+    grace_.waitQuiescent();
+    freeSessionParticipants_.push_back(participant);
+}
+
 // Every one of these runs on the session's receive thread. The lambdas carry no algorithm: they
 // bind the connection id, which the message itself does not carry, and the session's participant.
 void SlotRouter::installFeedbackHandlers(net::WifiConnection& conn, const QString& connectionId) {
@@ -583,11 +637,14 @@ void SlotRouter::installFeedbackHandlers(net::WifiConnection& conn, const QStrin
     if (const auto known = sessionParticipants_.constFind(connectionId);
         known != sessionParticipants_.constEnd()) {
         participant = *known;
+    } else if (!freeSessionParticipants_.empty()) {
+        participant = freeSessionParticipants_.back();
+        freeSessionParticipants_.pop_back();
+        sessionParticipants_.insert(connectionId, participant);
     } else {
-        if (static_cast<std::size_t>(sessionParticipants_.size()) >= kSessionParticipants) {
-            return;
-        }
-        participant = kDeviceParticipants + static_cast<std::size_t>(sessionParticipants_.size());
+        if (nextSessionParticipant_ >= kSessionParticipants) { return; }
+        participant = kDeviceParticipants + nextSessionParticipant_;
+        ++nextSessionParticipant_;
         sessionParticipants_.insert(connectionId, participant);
     }
     conn.setRumbleHandler([this, participant,

@@ -124,6 +124,13 @@ class SlotRouter final : public input::GamepadInputProcessor::InputSink,
     void republish(const QStringList& slotIds);
     // GUI thread, once per session: the handlers its receive thread calls.
     void installFeedbackHandlers(net::WifiConnection& conn, const QString& connectionId);
+    // GUI thread, when a session disconnects/is forgotten: waits for quiescence
+    // and returns the session's GraceEpoch participant slot to the pool so
+    // session #65+ still receives feedback without exhausting the 64-slot table.
+    void releaseSessionParticipant(const QString& connectionId);
+    std::size_t activeSessionParticipantCount() const noexcept {
+        return static_cast<std::size_t>(sessionParticipants_.size());
+    }
 
     // seq, the Opus packet and its length; true when the frame was sent.
     using MicSender = std::function<bool(std::uint16_t, const std::uint8_t*, std::size_t)>;
@@ -252,7 +259,9 @@ class SlotRouter final : public input::GamepadInputProcessor::InputSink,
     struct MoonlightFeedbackShare {
         thread::GraceEpoch<kMoonlightFeedbackParticipants> grace;
         std::atomic<SlotRouter*> router{nullptr};
+        std::atomic<std::uint32_t> leases{0U};
     };
+    class MoonlightReadGuard;
     class MicLease;
 
     void deliverMoonlightRumbleFromRx(const std::string& hostId, int controllerNumber,
@@ -315,6 +324,8 @@ class SlotRouter final : public input::GamepadInputProcessor::InputSink,
         std::make_shared<MoonlightFeedbackShare>();
     // GUI thread only.
     QHash<QString, std::size_t> sessionParticipants_;
+    std::vector<std::size_t> freeSessionParticipants_;
+    std::size_t nextSessionParticipant_ = 0U;
     // The matcher's answer, written and read on the GUI thread.
     mutable thread::TrackedMutex audioRoutesMtx_{"app.audioRoutes"};
     std::map<int, audio::PadAudioRoute> padAudioRoutes_;

@@ -185,7 +185,7 @@ Kit.Page {
                     text: qsTr("Custom connection")
                     variant: Kit.DishButton.Outline
                     size: Kit.DishButton.Small
-                    onClicked: customConnectionDialog.openFor("satellite")
+                    onClicked: customConnectionDialog.openFor("auto")
                 }
                 Kit.DishButton {
                     text: qsTr("Scan again")

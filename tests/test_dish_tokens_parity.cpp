@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 #include <vector>
 
 using dish::ui::darkPalette;
@@ -261,6 +262,25 @@ TEST_CASE("Windows Contrast Theme maps all 8 Win32 system colours through DishTo
     CHECK(contrast.micChipLive == sys.windowText);
     CHECK(contrast.artScrim == sys.window);
     CHECK(contrast.artOnScrim == sys.windowText);
+    // Wave 0 high-contrast mutedStrong inversion fix: mutedStrong tracks windowText, not grayText.
+    CHECK(contrast.mutedStrong == sys.windowText);
+
+    // Telemetry HUD & play overlay tokens + 8-stop fallback artwork palette match DishTokens.h.
+    CHECK(std::size(DishTokens::kFallbackPalette) == 8U);
+    const ThemePalette dark = darkPalette();
+    CHECK(dark.telemetryHudScrim == DishTokens::kDarkComponents.telemetryHudScrim);
+    CHECK(dark.telemetryHudBorder == DishTokens::kDarkComponents.telemetryHudBorder);
+    CHECK(dark.telemetryHudText == DishTokens::kDarkComponents.telemetryHudText);
+    CHECK(dark.telemetryHudMuted == DishTokens::kDarkComponents.telemetryHudMuted);
+    CHECK(dark.playOverlayScrim == DishTokens::kDarkComponents.playOverlayScrim);
+    CHECK(dark.playSummonHandle == DishTokens::kDarkComponents.playSummonHandle);
+    CHECK(dark.artTopScrim == DishTokens::kDarkComponents.artTopScrim);
+    CHECK(dark.padArrangeScrim == DishTokens::kDarkComponents.padArrangeScrim);
+    CHECK(dark.touchCursorReticle == DishTokens::kDarkComponents.touchCursorReticle);
+    CHECK(dark.padOverlayFill == DishTokens::kDarkComponents.padOverlayFill);
+    CHECK(dark.padOverlayStroke == DishTokens::kDarkComponents.padOverlayStroke);
+    CHECK(dark.padOverlayHalo == DishTokens::kDarkComponents.padOverlayHalo);
+    CHECK(dark.padOverlayActiveFill == DishTokens::kDarkComponents.padOverlayActiveFill);
 }
 
 TEST_CASE("DishTokens D-082 floating surface, radius, bar width, and shadows match Dish 1.0",

@@ -35,7 +35,10 @@ namespace dish::proto {
 // MSG_POINTER_ABS (0x001B), MSG_POINTER_REL (0x001C), MSG_TOUCH (0x001D),
 // MSG_PEN (0x001E), MSG_CLIPBOARD (0x001F), MSG_SESSION_MODE (0x0020),
 // 32-byte sessionSalt, and additive media flags/surround channels.
-inline constexpr int kProtocolVersion = 7;
+// 8 adds Protocol v8 Multi-Stream (/api/screen/streams, /api/screen/displays,
+// /api/screen/streams/:id/input-policy, /api/screen/roster/panic-mute,
+// /api/screen/overlay) and structured artwork + nativeDish Cast dedup.
+inline constexpr int kProtocolVersion = 8;
 
 // The oldest version this client still speaks end to end. A session that
 // settles on 1 streams the 16-byte TOUCHPAD frame and gets no feedback return
@@ -73,6 +76,13 @@ inline constexpr bool settledSpeaksScreen(int settledVersion) {
 inline constexpr int kProtocolVersionV7 = 7;
 inline constexpr bool settledSpeaksV7(int settledVersion) {
     return settledVersion >= kProtocolVersionV7;
+}
+
+// Protocol 8 adds Multi-Stream REST control plane (/api/screen/streams*,
+// /api/screen/displays, /api/screen/roster/panic-mute, /api/screen/overlay).
+inline constexpr int kProtocolVersionV8 = 8;
+inline constexpr bool settledSpeaksV8(int settledVersion) {
+    return settledVersion >= kProtocolVersionV8;
 }
 
 // ── UDP opcodes ─────────────────────────────────────────────────────────────

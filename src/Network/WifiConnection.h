@@ -25,6 +25,8 @@
 
 namespace dish::net {
 
+class ClientReaper;
+
 // Wire-level session state, distinct from the UI-facing models::LinkState, which
 // folds pairing and discovery in on top of this.
 //
@@ -46,12 +48,10 @@ class ClientRef {
     }
     // The client this replaces is released after the lock: its destructor joins the session's
     // heartbeat and receive threads, and a report on another thread would wait out both joins.
-    void set(std::shared_ptr<SatelliteClient> v) {
-        std::shared_ptr<SatelliteClient> replaced;
-        {
-            std::lock_guard<thread::TrackedMutex> lock(mtx_);
-            replaced = std::exchange(value_, std::move(v));
-        }
+    void set(std::shared_ptr<SatelliteClient> v) { static_cast<void>(swap(std::move(v))); }
+    std::shared_ptr<SatelliteClient> swap(std::shared_ptr<SatelliteClient> v) {
+        std::lock_guard<thread::TrackedMutex> lock(mtx_);
+        return std::exchange(value_, std::move(v));
     }
 
   private:
@@ -75,7 +75,9 @@ class WifiConnection : public QObject {
     SessionState state() const { return state_; }
     std::optional<QString> connectionId() const { return connectionId_; }
     std::optional<QString> boundSlotId() const { return boundSlotId_; }
+    QStringList boundSlotIds() const;
     std::shared_ptr<SatelliteClient> client() const { return clientRef_.get(); }
+    void setReaper(ClientReaper* reaper) { reaper_ = reaper; }
 
     // Where the bound slot's reports go right now: the live client and the slot's controller
     // index. Empty while no slot is bound and registered or no link is open. GUI thread.
@@ -252,6 +254,21 @@ class WifiConnection : public QObject {
         emit changed();
     }
 
+    struct SlotAttachSpec {
+        QString slotId;
+        int controllerType = proto::kControllerTypeXbox;
+        bool hasLightbar = false;
+        bool hasMotion = false;
+        bool hasRumble = false;
+        std::uint8_t touchpadMode = proto::kTouchpadModeOff;
+        bool hasTriggerEffects = false;
+        bool hasPlayerLeds = false;
+        bool hasMic = false;
+        bool hasSpeaker = false;
+        bool hasHapticAudio = false;
+        bool hasExtendedButtons = false;
+    };
+
     // The type and touchpad mode travel with the attach, so there is no
     // default-then-correct phase. While live the manager converges it via a
     // controller PUT; while idle it rides the next session PUT.
@@ -260,7 +277,9 @@ class WifiConnection : public QObject {
                     bool hasTriggerEffects = false, bool hasPlayerLeds = false, bool hasMic = false,
                     bool hasSpeaker = false, bool hasHapticAudio = false,
                     bool hasExtendedButtons = false);
-    void detachSlot();
+    // Attaches multiple slots at once and emits a single slotsBatchChanged() so
+    // the manager converges them via one declarative PUT /api/connections array.
+    void attachSlotsBatch(const QList<SlotAttachSpec>& specs);
     void detachSlot(const QString& slotId);
 
     std::optional<models::ControllerDescriptor> descriptorFor(const QString& slotId) const;
@@ -335,6 +354,8 @@ class WifiConnection : public QObject {
     void errorOccurred(const QString& message);
     // The manager converges it via PUT /api/connections/{id}/controllers/{idx}.
     void slotChanged(const QString& slotId);
+    // The manager converges multiple newly attached slots in one declarative session PUT.
+    void slotsBatchChanged();
     // The manager removes it via DELETE the same path.
     void slotRemoved(int ctrlIdx);
 
@@ -385,6 +406,7 @@ class WifiConnection : public QObject {
     std::map<QString, SlotBinding> slots_;
 
     ClientRef clientRef_;
+    ClientReaper* reaper_ = nullptr;
     QTimer* aliveTimer_ = nullptr;
     // Driven from the main-thread alive-poll, never a receive-thread callback, so
     // the session FSM and REST never run off the UDP receive thread.

@@ -38,8 +38,12 @@ Item {
             Qt.rect(m.x, m.y, minimizeButton.width, minimizeButton.height));
         var c = closeButton.mapToItem(null, 0, 0);
         ChromeBridge.setCloseButtonRect(Qt.rect(c.x, c.y, closeButton.width, closeButton.height));
-        var g = hamburger.mapToItem(null, 0, 0);
-        ChromeBridge.setLeftClientRect(Qt.rect(g.x, g.y, hamburger.width, hamburger.height));
+        if (hamburger.visible) {
+            var g = hamburger.mapToItem(null, 0, 0);
+            ChromeBridge.setLeftClientRect(Qt.rect(g.x, g.y, hamburger.width, hamburger.height));
+        } else {
+            ChromeBridge.setLeftClientRect(Qt.rect(0, 0, 0, 0));
+        }
         // An EMPTY rect while the pill is hidden, which is most of the app's
         // life: no update means no carve-out at all.
         if (updatePill.visible) {
@@ -79,12 +83,14 @@ Item {
 
         AbstractButton {
             id: hamburger
-            width: Tokens.railCompact
+            visible: !App.handheldMode
+            width: visible ? Tokens.railCompact : 0
             height: bar.height
             readonly property bool effectiveCollapsed: bar.railAutoCollapsed || App.railCollapsed
-            enabled: !bar.railAutoCollapsed
+            enabled: visible && !bar.railAutoCollapsed
             hoverEnabled: true
             opacity: hamburger.enabled ? 1.0 : Tokens.disabledOpacity
+            onVisibleChanged: bar.publishRects()
 
             Accessible.role: Accessible.Button
             Accessible.name: hamburger.effectiveCollapsed ? qsTr("Expand navigation")

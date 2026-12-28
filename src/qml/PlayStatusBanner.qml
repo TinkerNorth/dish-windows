@@ -30,6 +30,7 @@ Item {
     property bool soundOffTransient: false
     property bool applyingSettings: false
     property bool switchingSettings: false
+    property string reconfigureNotice: ""
 
     signal forceCloseRequested()
     signal dismissStillRunningRequested()
@@ -54,6 +55,8 @@ Item {
             return "couldNotPlaySound";
         if (banner.soundOffTransient)
             return "soundOff";
+        if (banner.reconfigureNotice.length > 0)
+            return "reconfigureNotice";
         return "idle";
     }
 
@@ -87,6 +90,8 @@ Item {
             return qsTr("Couldn't play the sound");
         if (banner.statusKey === "soundOff")
             return qsTr("Sound off");
+        if (banner.statusKey === "reconfigureNotice")
+            return banner.reconfigureNotice;
         return "";
     }
 

@@ -8,7 +8,7 @@ layout(std140, binding = 0) uniform buf {
     float qt_Opacity;
     float uIsP010;
     float uRenderMode;
-    float uPad0;
+    float uFullRange;
 };
 
 layout(binding = 1) uniform sampler2D yTex;
@@ -113,10 +113,15 @@ void main() {
     float yRaw = texture(yTex, vTexCoord).r;
     vec2 uvRaw = texture(uvTex, vTexCoord).rg;
 
-    float yMin = mix(16.0 / 255.0, 4096.0 / 65535.0, uIsP010);
-    float yScale = mix(255.0 / 219.0, 65535.0 / 56064.0, uIsP010);
+    float yMinStudio = mix(16.0 / 255.0, 4096.0 / 65535.0, uIsP010);
+    float yScaleStudio = mix(255.0 / 219.0, 65535.0 / 56064.0, uIsP010);
     float uvMid = mix(128.0 / 255.0, 32768.0 / 65535.0, uIsP010);
-    float uvScale = mix(255.0 / 224.0, 65535.0 / 57344.0, uIsP010);
+    float uvScaleStudio = mix(255.0 / 224.0, 65535.0 / 57344.0, uIsP010);
+    float fullScale = mix(1.0, 65535.0 / 65472.0, uIsP010);
+
+    float yMin = mix(yMinStudio, 0.0, uFullRange);
+    float yScale = mix(yScaleStudio, fullScale, uFullRange);
+    float uvScale = mix(uvScaleStudio, fullScale, uFullRange);
 
     float y = clamp((yRaw - yMin) * yScale, 0.0, 1.0);
     vec2 uv = (uvRaw - vec2(uvMid)) * uvScale;

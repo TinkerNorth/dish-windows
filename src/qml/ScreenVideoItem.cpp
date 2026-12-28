@@ -26,6 +26,7 @@
 #include <QSGTexture>
 #include <rhi/qrhi.h>
 
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -52,7 +53,7 @@ constexpr int kUniformBufferBytes = 80;
 constexpr int kOpacityOffset = 64;
 constexpr int kIsP010Offset = 68;
 constexpr int kRenderModeOffset = 72;
-constexpr int kPadOffset = 76;
+constexpr int kFullRangeOffset = 76;
 
 QColor pictureGroundColor() { return QColor::fromRgb(DishTokens::kDark.pictureGround); }
 
@@ -72,16 +73,18 @@ class Nv12Material final : public QSGMaterial {
         if (yTex_ != o->yTex_) { return yTex_ < o->yTex_ ? -1 : 1; }
         if (uvTex_ != o->uvTex_) { return uvTex_ < o->uvTex_ ? -1 : 1; }
         if (isP010_ != o->isP010_) { return isP010_ ? 1 : -1; }
+        if (isFullRange_ != o->isFullRange_) { return isFullRange_ ? 1 : -1; }
         if (renderMode_ != o->renderMode_) { return renderMode_ < o->renderMode_ ? -1 : 1; }
         return 0;
     }
 
-    void setTextures(QSGTexture* yTex, QSGTexture* uvTex, bool isP010,
+    void setTextures(QSGTexture* yTex, QSGTexture* uvTex, bool isP010, bool isFullRange,
                      dish::screen::DisplayRenderMode renderMode,
                      std::shared_ptr<const source::screen::CpuVideoFrame> pendingCpu) {
         yTex_ = yTex;
         uvTex_ = uvTex;
         isP010_ = isP010;
+        isFullRange_ = isFullRange;
         renderMode_ = renderMode;
         pendingCpu_ = std::move(pendingCpu);
         yUploadPending_ = pendingCpu_ != nullptr;
@@ -91,6 +94,7 @@ class Nv12Material final : public QSGMaterial {
     QSGTexture* yTexture() const noexcept { return yTex_; }
     QSGTexture* uvTexture() const noexcept { return uvTex_; }
     bool isP010() const noexcept { return isP010_; }
+    bool isFullRange() const noexcept { return isFullRange_; }
     dish::screen::DisplayRenderMode renderMode() const noexcept { return renderMode_; }
     void setRenderMode(dish::screen::DisplayRenderMode mode) noexcept { renderMode_ = mode; }
 
@@ -112,6 +116,7 @@ class Nv12Material final : public QSGMaterial {
     QSGTexture* yTex_ = nullptr;
     QSGTexture* uvTex_ = nullptr;
     bool isP010_ = false;
+    bool isFullRange_ = false;
     dish::screen::DisplayRenderMode renderMode_ = dish::screen::DisplayRenderMode::SdrDirect;
     bool yUploadPending_ = false;
     bool uvUploadPending_ = false;
@@ -145,14 +150,14 @@ class Nv12MaterialShader final : public QSGMaterialShader {
         const auto* mat = static_cast<const Nv12Material*>(newMaterial);
         const auto* prev = static_cast<const Nv12Material*>(oldMaterial);
         if (prev == nullptr || prev->isP010() != mat->isP010() ||
-            prev->renderMode() != mat->renderMode()) {
+            prev->isFullRange() != mat->isFullRange() || prev->renderMode() != mat->renderMode()) {
             const float isP010 = mat->isP010() ? 1.0F : 0.0F;
             const auto renderMode =
                 static_cast<float>(static_cast<std::uint8_t>(mat->renderMode()));
-            const float pad0 = 0.0F;
+            const float isFullRange = mat->isFullRange() ? 1.0F : 0.0F;
             std::memcpy(buf->data() + kIsP010Offset, &isP010, sizeof(isP010));
             std::memcpy(buf->data() + kRenderModeOffset, &renderMode, sizeof(renderMode));
-            std::memcpy(buf->data() + kPadOffset, &pad0, sizeof(pad0));
+            std::memcpy(buf->data() + kFullRangeOffset, &isFullRange, sizeof(isFullRange));
             changed = true;
         }
         return changed;
@@ -446,9 +451,10 @@ class ScreenVideoNode final : public QSGNode {
     }
 
     void bindMaterial(TextureRaw yTex, TextureRaw uvTex, bool isP010, bool isHdr10,
+                      bool isFullRange,
                       std::shared_ptr<const source::screen::CpuVideoFrame> pendingCpu) {
         const auto mode = computeRenderMode(isHdr10);
-        videoMaterial_->setTextures(yTex, uvTex, isP010, mode, std::move(pendingCpu));
+        videoMaterial_->setTextures(yTex, uvTex, isP010, isFullRange, mode, std::move(pendingCpu));
     }
 
     void setVideoAttached(bool attached) {
@@ -579,6 +585,11 @@ ScreenVideoItem::ScreenVideoItem(QQuickItem* parent)
             if (self == nullptr) { return; }
             QMetaObject::invokeMethod(self, &ScreenVideoItem::onDirectFallback,
                                       Qt::QueuedConnection);
+        },
+        [self] {
+            if (self == nullptr) { return; }
+            QMetaObject::invokeMethod(self, &ScreenVideoItem::syncCursorFromSink,
+                                      Qt::QueuedConnection);
         });
     displayChangeFilter_ = std::make_unique<DisplayChangeEventFilter>(this);
     if (auto* app = QCoreApplication::instance(); app != nullptr) {
@@ -662,6 +673,7 @@ void ScreenVideoItem::reconnectWindowSignals(QQuickWindow* win) {
                                          &ScreenVideoItem::onFrameSwapped, Qt::QueuedConnection);
     windowVisibleConn_ = QObject::connect(win, &QWindow::visibleChanged, this, [this](bool vis) {
         if (vis) {
+            directFallbackActive_ = false;
             refreshDisplayHdr();
             syncDirectPresenter();
             kickIfStreamingVisible();
@@ -672,8 +684,10 @@ void ScreenVideoItem::reconnectWindowSignals(QQuickWindow* win) {
             wakeGate_.resetArmed(true);
         }
     });
-    windowScreenConn_ =
-        QObject::connect(win, &QWindow::screenChanged, this, &ScreenVideoItem::refreshDisplayHdr);
+    windowScreenConn_ = QObject::connect(win, &QWindow::screenChanged, this, [this] {
+        refreshDisplayHdr();
+        syncDirectPresenter();
+    });
     refreshDisplayHdr();
     syncDirectPresenter();
     kickIfStreamingVisible();
@@ -712,6 +726,11 @@ void ScreenVideoItem::itemChange(ItemChange change, const ItemChangeData& value)
 
 void ScreenVideoItem::geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry) {
     QQuickItem::geometryChange(newGeometry, oldGeometry);
+    if (directFallbackActive_ && (oldGeometry.width() < 2.0 || oldGeometry.height() < 2.0) &&
+        newGeometry.width() >= 2.0 && newGeometry.height() >= 2.0) {
+        directFallbackActive_ = false;
+    }
+    refreshVideoRect();
     syncDirectPresenter();
 }
 
@@ -721,7 +740,9 @@ void ScreenVideoItem::syncDirectPresenter() {
     const bool allowDirect = isStreamingVisible() && !overlayActive_ && !directFallbackActive_ &&
                              win != nullptr && win->handle() != nullptr &&
                              (framePacingMode_ == QLatin1String("lowest_latency") ||
-                              framePacingMode_ == QLatin1String("auto"));
+                              framePacingMode_ == QLatin1String("auto") ||
+                              framePacingMode_ == QLatin1String("balanced") ||
+                              framePacingMode_ == QLatin1String("smooth"));
     if (!allowDirect) {
         directWanted_.store(false, std::memory_order_release);
         directPresentAllowed_.store(false, std::memory_order_release);
@@ -745,9 +766,10 @@ void ScreenVideoItem::syncDirectPresenter() {
     }
     const qreal dpr = win->effectiveDevicePixelRatio();
     const QPointF origin = mapToScene(QPointF(0.0, 0.0));
-    directPresenter_->setBounds(static_cast<int>(origin.x() * dpr),
-                                static_cast<int>(origin.y() * dpr), static_cast<int>(width() * dpr),
-                                static_cast<int>(height() * dpr));
+    directPresenter_->setBounds(static_cast<int>(std::lround(origin.x() * dpr)),
+                                static_cast<int>(std::lround(origin.y() * dpr)),
+                                static_cast<int>(std::lround(width() * dpr)),
+                                static_cast<int>(std::lround(height() * dpr)));
     // Defer engaging the direct consumer until updatePaintNode() releases any
     // held QRhi IDXGIKeyedMutex slot (key 1) so no ring slot is leaked.
     directWanted_.store(true, std::memory_order_release);
@@ -813,6 +835,9 @@ void ScreenVideoItem::syncCursorFromSink() {
     cursorX_ = snap.x;
     cursorY_ = snap.y;
     cursorStandardShape_ = shape;
+    if (directPresenter_ != nullptr) {
+        directPresenter_->setCursorShape(cursorVisible_, cursorStandardShape_);
+    }
     emit cursorChanged();
 }
 
@@ -838,6 +863,16 @@ void ScreenVideoItem::onFrameSwapped() {
     }
 }
 
+void ScreenVideoItem::refreshVideoRect() {
+    const QRectF next =
+        (hasFrame_ && videoWidth_ > 0 && videoHeight_ > 0)
+            ? computeAspectFitRect(QSizeF(width(), height()), videoWidth_, videoHeight_)
+            : QRectF(0.0, 0.0, width(), height());
+    if (videoRect_ == next) { return; }
+    videoRect_ = next;
+    emit videoRectChanged();
+}
+
 void ScreenVideoItem::updateMetadata(bool hasFrame, int width, int height, bool zeroCopy,
                                      bool hdr10) {
     if (hasFrame_ == hasFrame && videoWidth_ == width && videoHeight_ == height &&
@@ -849,6 +884,7 @@ void ScreenVideoItem::updateMetadata(bool hasFrame, int width, int height, bool 
     videoHeight_ = height;
     zeroCopyActive_ = zeroCopy;
     hdr10Active_ = hdr10;
+    refreshVideoRect();
     emit frameMetadataChanged();
 }
 

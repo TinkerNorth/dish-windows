@@ -604,8 +604,15 @@ class SatelliteClient {
 
     std::atomic<bool> heartbeatRunning_{false};
     std::atomic<bool> ackRunning_{false};
+    thread::WorkerWake heartbeatWake_;
+    SOCKET rxWakeSock_ = INVALID_SOCKET;
     std::thread heartbeatThread_;
     std::thread ackThread_;
+
+    void initRxWakeSocket();
+    void closeRxWakeSocket();
+    void signalRxWake() noexcept;
+    void drainRxWake() noexcept;
 
     // µs stamp of the in-flight heartbeat ping, 0 for none. Armed on the
     // heartbeat thread, consumed on the receive thread via exchange(0). Per

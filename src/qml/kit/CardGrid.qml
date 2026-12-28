@@ -58,6 +58,29 @@ Flow {
             cards[i].activeFocusOnTab = (i === clamped);
     }
 
+    function ensureVisible(item) {
+        if (!item)
+            return;
+        let ancestor = item.parent;
+        while (ancestor) {
+            if (ancestor.contentY !== undefined && ancestor.contentHeight !== undefined
+                    && ancestor.contentItem !== undefined && ancestor.height > 0) {
+                const pos = item.mapToItem(ancestor.contentItem, 0, 0);
+                const pad = Tokens.s6;
+                const itemTop = pos.y - pad;
+                const itemBottom = pos.y + item.height + pad;
+                const maxY = Math.max(0, ancestor.contentHeight - ancestor.height);
+                if (itemTop < ancestor.contentY) {
+                    ancestor.contentY = Math.max(0, itemTop);
+                } else if (itemBottom > ancestor.contentY + ancestor.height) {
+                    ancestor.contentY = Math.min(maxY, itemBottom - ancestor.height);
+                }
+                return;
+            }
+            ancestor = ancestor.parent;
+        }
+    }
+
     function _syncFocusedCard() {
         const win = grid.hostWindow;
         const focused = win ? win.activeFocusItem : null;
@@ -69,6 +92,7 @@ Flow {
                 if (grid.activeIndex !== i)
                     grid.activeIndex = i;
                 grid._syncTabStops();
+                grid.ensureVisible(cards[i]);
                 return;
             }
         }
@@ -106,6 +130,7 @@ Flow {
         grid.activeIndex = targetIdx;
         grid._syncTabStops();
         cards[targetIdx].forceActiveFocus(Qt.TabFocusReason);
+        grid.ensureVisible(cards[targetIdx]);
         return true;
     }
 

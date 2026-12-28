@@ -28,13 +28,23 @@ namespace dish::reducer {
 
 // The PC can be connected before it has tried the controller. A failed
 // replug leaves the old pad running, but refuses the requested change.
-enum class BindingStatus : std::uint8_t { Offline, Pending, Confirmed, Full, Refused };
+enum class BindingStatus : std::uint8_t {
+    Offline,
+    Pending,
+    Confirmed,
+    Full,
+    BackendUnavailable,
+    ReplugFailed,
+    Refused
+};
 
 inline BindingStatus bindingStatus(const bool connected, const std::optional<std::uint8_t> result) {
     if (!connected) { return BindingStatus::Offline; }
     if (!result.has_value()) { return BindingStatus::Pending; }
     if (*result == proto::kApplyOk) { return BindingStatus::Confirmed; }
     if (*result == proto::kApplyNoSlots) { return BindingStatus::Full; }
+    if (*result == proto::kApplyBackendUnavailable) { return BindingStatus::BackendUnavailable; }
+    if (*result == proto::kApplyReplugFailed) { return BindingStatus::ReplugFailed; }
     return BindingStatus::Refused;
 }
 
@@ -46,6 +56,8 @@ enum class ApplyFailure : std::uint8_t {
     PathClaimTimeout,
     HostUnreachable,
     HostFull,
+    BackendUnavailable,
+    ReplugFailed,
     BindRejected,
     Cancelled
 };
@@ -75,6 +87,8 @@ struct BindAccepted {};
 struct BindRejected {
     bool unreachable = false;
     bool hostFull = false;
+    bool backendUnavailable = false;
+    bool replugFailed = false;
 };
 struct BindTimedOut {}; // 8 s
 struct SlotVanished {};
@@ -98,6 +112,10 @@ inline std::optional<ApplyEvent> controllerReply(const BindingStatus status) {
         return apply_event::BindAccepted{};
     case BindingStatus::Full:
         return apply_event::BindRejected{.hostFull = true};
+    case BindingStatus::BackendUnavailable:
+        return apply_event::BindRejected{.backendUnavailable = true};
+    case BindingStatus::ReplugFailed:
+        return apply_event::BindRejected{.replugFailed = true};
     case BindingStatus::Refused:
         return apply_event::BindRejected{};
     }
@@ -114,7 +132,8 @@ inline bool applyCancellable(const ApplyState& s) { return applyInFlight(s); }
 
 // True iff cancelling the active run must revert a Direct switch started by this apply.
 inline bool shouldRevertDirectOnCancel(const ApplyState& s) {
-    return applyInFlight(s) && s.wantsDirect && s.connection != ApplyStepState::Skipped;
+    return applyInFlight(s) && s.wantsDirect && s.connection != ApplyStepState::Skipped &&
+           !s.directFellBack;
 }
 
 // Shared by the three ways Connection can end: settled, timed out, skipped.
@@ -225,6 +244,10 @@ inline ApplyState reduceApply(const ApplyState& s, const ApplyEvent& e) {
                 return onBindAccepted(s);
             } else if constexpr (std::is_same_v<E, apply_event::BindRejected>) {
                 if (ev.hostFull) { return onBindFailed(s, ApplyFailure::HostFull); }
+                if (ev.backendUnavailable) {
+                    return onBindFailed(s, ApplyFailure::BackendUnavailable);
+                }
+                if (ev.replugFailed) { return onBindFailed(s, ApplyFailure::ReplugFailed); }
                 return onBindFailed(s, ev.unreachable ? ApplyFailure::HostUnreachable
                                                       : ApplyFailure::BindRejected);
             } else if constexpr (std::is_same_v<E, apply_event::BindTimedOut>) {

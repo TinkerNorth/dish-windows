@@ -9,7 +9,9 @@
 #include "core/Bits.h"
 #include "core/screen/ScreenWire.h"
 
+#include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 
@@ -34,20 +36,31 @@ class StreamClock {
 
 class ClockOffset {
   public:
+    static constexpr std::size_t kWindowSize = 16U;
+
     void take(const Pong& pong, std::uint64_t arrivedUs) noexcept {
         if (arrivedUs < pong.clientTimeUs || pong.hostSendUs < pong.hostReceiveUs) { return; }
         const std::uint64_t totalSpan = arrivedUs - pong.clientTimeUs;
         const std::uint64_t hostHold = pong.hostSendUs - pong.hostReceiveUs;
         const std::uint64_t rtt = totalSpan > hostHold ? (totalSpan - hostHold) : 0ULL;
+        const std::uint64_t clientMid = pong.clientTimeUs + (totalSpan / 2ULL);
+        const std::uint64_t hostMid = pong.hostReceiveUs + (hostHold / 2ULL);
+        const auto sampleOffset = static_cast<std::int64_t>(hostMid - clientMid);
+
         latestRoundTripUs_ = rtt;
-        if (!known_ || rtt <= shortestRoundTripUs_) {
-            known_ = true;
-            shortestRoundTripUs_ = rtt;
-            // Offset = hostMidpoint - clientMidpoint in signed 64-bit microseconds.
-            const std::uint64_t clientMid = pong.clientTimeUs + (totalSpan / 2ULL);
-            const std::uint64_t hostMid = pong.hostReceiveUs + (hostHold / 2ULL);
-            offsetUs_ = static_cast<std::int64_t>(hostMid - clientMid);
+        samples_[writeIdx_] = Sample{rtt, sampleOffset};
+        writeIdx_ = (writeIdx_ + 1U) % kWindowSize;
+        if (count_ < kWindowSize) { ++count_; }
+
+        // Pick the minimum-RTT sample inside the 16-sample sliding window so
+        // multi-hour crystal clock drift is tracked instead of freezing forever.
+        std::size_t bestIdx = 0U;
+        for (std::size_t i = 1U; i < count_; ++i) {
+            if (samples_[i].rttUs <= samples_[bestIdx].rttUs) { bestIdx = i; }
         }
+        known_ = true;
+        shortestRoundTripUs_ = samples_[bestIdx].rttUs;
+        offsetUs_ = samples_[bestIdx].offsetUs;
     }
 
     bool isKnown() const noexcept { return known_; }
@@ -61,6 +74,14 @@ class ClockOffset {
     }
 
   private:
+    struct Sample {
+        std::uint64_t rttUs = 0ULL;
+        std::int64_t offsetUs = 0;
+    };
+
+    std::array<Sample, kWindowSize> samples_{};
+    std::size_t writeIdx_ = 0U;
+    std::size_t count_ = 0U;
     bool known_ = false;
     std::uint64_t latestRoundTripUs_ = 0ULL;
     std::uint64_t shortestRoundTripUs_ = 0ULL;

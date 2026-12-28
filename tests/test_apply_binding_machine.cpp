@@ -280,13 +280,14 @@ TEST_CASE("apply machine: shouldRevertDirectOnCancel tracks whether this apply s
     const auto directSwitch = switching(/*wantsDirect=*/true);
     REQUIRE(shouldRevertDirectOnCancel(directSwitch));
 
-    // Once Connection handed off to Binding after a Direct switch, Cancel still reverts it.
+    // Once Connection handed off to Binding after a Direct switch succeeded, Cancel reverts it.
+    // If Direct already fell back to Standard (or timed out), Cancel does NOT spuriously revert.
     const auto bindingAfterDirect = reduceApply(directSwitch, ev::PathSettled{/*direct=*/true});
     REQUIRE(shouldRevertDirectOnCancel(bindingAfterDirect));
     const auto bindingAfterFallback = reduceApply(directSwitch, ev::PathSettled{/*direct=*/false});
-    REQUIRE(shouldRevertDirectOnCancel(bindingAfterFallback));
+    REQUIRE_FALSE(shouldRevertDirectOnCancel(bindingAfterFallback));
     const auto bindingAfterTimeout = reduceApply(directSwitch, ev::PathTimedOut{});
-    REQUIRE(shouldRevertDirectOnCancel(bindingAfterTimeout));
+    REQUIRE_FALSE(shouldRevertDirectOnCancel(bindingAfterTimeout));
 
     // A pad already on Direct before apply (needsPathSwitch=false) must NOT revert to Standard.
     const auto alreadyDirect =
@@ -315,8 +316,9 @@ TEST_CASE("controller binding waits for its own reply and ignores an offline PC'
     CHECK(bindingStatus(true, dish::proto::kApplyOk) == BindingStatus::Confirmed);
     CHECK(bindingStatus(true, dish::proto::kApplyNoSlots) == BindingStatus::Full);
     CHECK(bindingStatus(true, dish::proto::kApplyPluginFailed) == BindingStatus::Refused);
-    CHECK(bindingStatus(true, dish::proto::kApplyReplugFailed) == BindingStatus::Refused);
-    CHECK(bindingStatus(true, dish::proto::kApplyBackendUnavailable) == BindingStatus::Refused);
+    CHECK(bindingStatus(true, dish::proto::kApplyReplugFailed) == BindingStatus::ReplugFailed);
+    CHECK(bindingStatus(true, dish::proto::kApplyBackendUnavailable) ==
+          BindingStatus::BackendUnavailable);
     CHECK(bindingStatus(true, dish::proto::kApplyInvalidType) == BindingStatus::Refused);
     CHECK(bindingStatus(true, dish::proto::kApplyInvalidIndex) == BindingStatus::Refused);
     CHECK(bindingStatus(true, dish::proto::kApplyUnknown) == BindingStatus::Refused);
@@ -334,6 +336,12 @@ TEST_CASE("apply machine: the current controller reply settles the destination",
     const auto full = controllerReply(BindingStatus::Full);
     REQUIRE(full.has_value());
     CHECK(reduceApply(binding(), *full).failure == ApplyFailure::HostFull);
+    const auto backendDown = controllerReply(BindingStatus::BackendUnavailable);
+    REQUIRE(backendDown.has_value());
+    CHECK(reduceApply(binding(), *backendDown).failure == ApplyFailure::BackendUnavailable);
+    const auto replugFail = controllerReply(BindingStatus::ReplugFailed);
+    REQUIRE(replugFail.has_value());
+    CHECK(reduceApply(binding(), *replugFail).failure == ApplyFailure::ReplugFailed);
     const auto refused = controllerReply(BindingStatus::Refused);
     REQUIRE(refused.has_value());
     CHECK(reduceApply(binding(), *refused).failure == ApplyFailure::BindRejected);

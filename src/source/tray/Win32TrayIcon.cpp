@@ -258,6 +258,14 @@ QString Win32TrayIcon::tooltipFor(const reducer::TrayPresentation& presentation)
         //: The tray item's tooltip while controllers stream; %n is the count.
         return tr("Dish · %n controllers streaming", "", presentation.streamingSlots);
     }
+    if (!presentation.soundAlonePcName.empty()) {
+        return tr("Dish · Sound on %1").arg(QString::fromStdString(presentation.soundAlonePcName));
+    }
+    if (presentation.onlinePcs > 0) {
+        //: The tray item's tooltip when PCs are online; %n is the count.
+        return tr("Dish · %n PCs connected", "", presentation.onlinePcs);
+    }
+    if (presentation.scanning) { return tr("Dish · Scanning for PCs…"); }
     return QStringLiteral("Dish");
 }
 
@@ -300,7 +308,9 @@ Win32TrayIcon::menuEntriesFor(const reducer::TrayPresentation& presentation) {
     }
 
     entries.push_back(MenuEntry{CommandNone, {}, true, false, false});
-    entries.push_back(MenuEntry{CommandScanForPcs, tr("Scan for PCs"), false, true, false});
+    entries.push_back(MenuEntry{
+        CommandScanForPcs, presentation.scanning ? tr("Scanning for PCs…") : tr("Scan for PCs"),
+        false, !presentation.scanning, false});
     entries.push_back(MenuEntry{CommandOpenDiagnostics, tr("Diagnostics"), false, true, false});
     entries.push_back(MenuEntry{CommandOpenSettings, tr("Settings"), false, true, false});
     entries.push_back(MenuEntry{CommandNone, {}, true, false, false});

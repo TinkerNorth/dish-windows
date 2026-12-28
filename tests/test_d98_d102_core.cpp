@@ -460,7 +460,7 @@ TEST_CASE("HostVendor, HostDeduplication, and AutoProbe prioritize accurately", 
 }
 
 TEST_CASE("Protocol 7 wire codecs encode/decode collision-free opcodes", "[d99][protocol7]") {
-    CHECK(proto::kProtocolVersion == 7);
+    CHECK(proto::kProtocolVersion == 8);
     CHECK(proto::kMsgScreenState == 0x0018U);
     CHECK(proto::kMsgKeyboard == 0x0019U);
     CHECK(proto::kMsgSessionMode == 0x0020U);

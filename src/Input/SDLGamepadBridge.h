@@ -15,6 +15,7 @@
 #include "core/input/PumpPacing.h"
 #include "core/thread/GraceEpoch.h"
 #include "core/thread/LatestValue.h"
+#include "core/thread/SpscRing.h"
 #include "core/thread/TrackedMutex.h"
 #include "core/thread/WorkerWake.h"
 
@@ -287,7 +288,11 @@ class SDLGamepadBridge : public QObject {
     void markDirty(int iid);
     void rebuildDirty();
     // Takes the GUI's newest inputs, when it handed any over, into every open pad.
+    // Retires the replaced Inputs object into retiredInputs_ so SdlInput never
+    // calls operator delete on the 2 kHz hot thread.
     void adoptInputs();
+    // Cold path (GUI thread): deletes any Inputs snapshots retired by SdlInput.
+    void drainRetiredInputs();
     void applyInputs(Pad& pad) const;
     // Hands the GUI a fresh device list and tells it so.
     void publishDevices();
@@ -311,6 +316,8 @@ class SDLGamepadBridge : public QObject {
         std::uint16_t deferredStrong = 0U;
         std::uint16_t deferredWeak = 0U;
         std::uint16_t deferredDurationMs = 0U;
+        bool xinputRumbleHasExpiry = false;
+        TimePoint xinputRumbleExpiresAt{};
         bool hasLastLed = false;
         std::uint8_t lastR = 0U;
         std::uint8_t lastG = 0U;
@@ -389,10 +396,12 @@ class SDLGamepadBridge : public QObject {
     QTimer batteryPollTimer_;
 
     // The GUI's inputs to the SDL thread: the setters edit their copy under inputsMtx_ and hand
-    // the SDL thread an immutable one, which it adopts at the top of its next cycle.
+    // the SDL thread an immutable one, which it adopts at the top of its next cycle. Retired
+    // snapshots return through retiredInputs_ and are freed strictly on the GUI thread.
     thread::TrackedMutex inputsMtx_{"bridge.inputs"};
     Inputs inputsDraft_;
     thread::LatestValue<const Inputs> inputsBox_;
+    thread::SpscRing<const Inputs*, 16> retiredInputs_;
 
     // Capture mode flag (see setJoystickCaptureEnabled). A relaxed atomic so the
     // JOY event cases can gate the emit with no lock when capture is off (the

@@ -764,3 +764,46 @@ TEST_CASE("WifiConnection identityChanged propagates through ConnectionsComposer
     clean.identityChanged = false;
     CHECK(snap != clean);
 }
+
+TEST_CASE("Leave stream keeps Sound Alone alive on same ViewerIdentity and setSoundWithScreen "
+          "posts picture",
+          "[protocol][v6][leave][sound]") {
+    CoordinatorFixture f;
+    f.connectPc(f.pcA);
+    REQUIRE(ScreenSessionCoordinatorTestAccess::ensureViewer(*f.coord));
+    const QString tagBefore = ScreenSessionCoordinatorTestAccess::viewerTagHex(*f.coord);
+
+    // Active picture + Sound here (route = device).
+    f.rest->answerOnce(
+        "POST", QStringLiteral("/api/screen"),
+        CannedAnswer{200, f.makeSelfStreamState(301U, tagBefore, /*withPic=*/true,
+                                                /*withAudioSelf=*/true, QStringLiteral("device"),
+                                                /*includeStreamAudio=*/true)});
+    f.coord->playApp(f.pcAId, QStringLiteral("desktop"));
+    REQUIRE(spinUntil([&] { return f.rest->allAnswered(); }));
+    REQUIRE(ScreenSessionCoordinatorTestAccess::activeHasPicture(*f.coord));
+    REQUIRE(ScreenSessionCoordinatorTestAccess::activeHasSound(*f.coord));
+
+    // Close Play window (Leave stream): video becomes "none", audio stays alive on SAME viewerTag!
+    f.rest->answerOnce(
+        "POST", QStringLiteral("/api/screen"),
+        CannedAnswer{200, f.makeSelfStreamState(301U, tagBefore, /*withPic=*/false,
+                                                /*withAudioSelf=*/true, QStringLiteral("device"),
+                                                /*includeStreamAudio=*/true)});
+    f.coord->closePlayWindow();
+    REQUIRE(spinUntil([&] { return f.rest->allAnswered(); }));
+    CHECK_FALSE(f.coord->playWindowOpen());
+    CHECK(ScreenSessionCoordinatorTestAccess::activeHasSound(*f.coord));
+    CHECK(ScreenSessionCoordinatorTestAccess::viewerTagHex(*f.coord) == tagBefore);
+
+    // setSoundWithScreen posts route = "picture" (never "follow").
+    f.rest->answerOnce(
+        "POST", QStringLiteral("/api/screen"),
+        CannedAnswer{200, f.makeSelfStreamState(302U, tagBefore, /*withPic=*/false,
+                                                /*withAudioSelf=*/false, QStringLiteral("picture"),
+                                                /*includeStreamAudio=*/false)});
+    f.coord->setSoundWithScreen(f.pcAId);
+    REQUIRE(spinUntil([&] { return f.rest->allAnswered(); }));
+    const QJsonObject routeBody = QJsonDocument::fromJson(f.rest->requests().back().body).object();
+    CHECK(routeBody.value(QStringLiteral("audio")).toString() == QStringLiteral("picture"));
+}

@@ -236,6 +236,7 @@ set(DISH_CORE_SOURCES
     src/core/screen/SessionInputMode.h
     src/core/screen/StreamQuickSettings.h
     src/core/screen/StreamDiagnostics.h
+    src/core/library/FallbackArt.h
     src/core/library/GameLibraryFilter.h
     src/core/model/Protocol.h
     src/core/model/Protocol7Wire.h
@@ -445,6 +446,8 @@ set(DISH_CORE_SOURCES
     src/Network/WinsockInit.cpp
     src/Network/SatelliteClient.h
     src/Network/SatelliteClient.cpp
+    src/Network/ClientReaper.h
+    src/Network/ClientReaper.cpp
     src/Network/PairingOutcome.h
     src/Network/PairingOutcome.cpp
     src/Network/HTTPClient.h
@@ -720,6 +723,8 @@ set(DISH_CORE_SOURCES
     src/qml/SlotListModel.cpp
     src/qml/ConnectionListModel.h
     src/qml/ConnectionListModel.cpp
+    src/qml/AppLibraryModel.h
+    src/qml/AppLibraryModel.cpp
     src/qml/AppViewModel.h
     src/qml/AppViewModel.cpp
     # Split out of AppViewModel so the mapping is testable without AppModel.
@@ -1021,7 +1026,10 @@ qt_add_qml_module(Dish
         src/qml/Main.qml
         src/qml/WindowTitleBar.qml
         src/qml/AppShell.qml
-        src/qml/AppLibrarySheet.qml
+        src/qml/CastingLiveCard.qml
+        src/qml/MultiStreamJoinDialog.qml
+        src/qml/MultiStreamRosterDrawer.qml
+        src/qml/PlayDestinationSheet.qml
         src/qml/PlayAudioStreamDrawer.qml
         src/qml/PlayCommandOverlay.qml
         src/qml/PlayQuickSettingsDrawer.qml

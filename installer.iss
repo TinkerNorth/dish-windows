@@ -359,6 +359,9 @@ begin
   ShellExecAsOriginalUser('open', '{#PrivacyUrl}', '', '', SW_SHOWNORMAL, ewNoWait, ErrorCode);
 end;
 
+var
+  PrivacyKeptNote: TNewStaticText;
+
 procedure AddPrivacyChoices;
 begin
   PrivacyPage.Add(CustomMessage('PrivacyUpdateCheck'));
@@ -371,18 +374,28 @@ begin
 end;
 
 procedure AddPrivacyKeptNote;
-var
-  Note: TNewStaticText;
 begin
-  PrivacyPage.CheckListBox.Visible := False;
-  Note := TNewStaticText.Create(PrivacyPage);
-  Note.AutoSize := False;
-  Note.WordWrap := True;
-  Note.Top := PrivacyPage.CheckListBox.Top;
-  Note.Width := PrivacyPage.SurfaceWidth;
-  Note.Caption := CustomMessage('PrivacyKept');
-  Note.Parent := PrivacyPage.Surface;
-  Note.AdjustHeight;
+  PrivacyKeptNote := TNewStaticText.Create(PrivacyPage);
+  PrivacyKeptNote.AutoSize := False;
+  PrivacyKeptNote.WordWrap := True;
+  PrivacyKeptNote.Top := PrivacyPage.CheckListBox.Top;
+  PrivacyKeptNote.Width := PrivacyPage.SurfaceWidth;
+  PrivacyKeptNote.Caption := CustomMessage('PrivacyKept');
+  PrivacyKeptNote.Parent := PrivacyPage.Surface;
+  PrivacyKeptNote.AdjustHeight;
+  PrivacyKeptNote.Visible := False;
+end;
+
+procedure SyncPrivacyPageForScope;
+begin
+  UpgradeInstall := RegKeyExists(HKA,
+    ExpandConstant('Software\Microsoft\Windows\CurrentVersion\Uninstall\{#SetupSetting("AppId")}_is1'));
+  if PrivacyPage = nil then
+    Exit;
+  PrivacyPage.CheckListBox.Visible := not UpgradeInstall;
+  if PrivacyKeptNote <> nil then
+    PrivacyKeptNote.Visible := UpgradeInstall;
+  PrivacyChoicesOffered := not UpgradeInstall;
 end;
 
 procedure AddPrivacyLink;
@@ -414,11 +427,15 @@ begin
     Exit;
   PrivacyPage := CreateInputOptionPage(wpSelectTasks, CustomMessage('PrivacyTitle'),
     CustomMessage('PrivacySubtitle'), CustomMessage('PrivacyDescription'), False, False);
-  if UpgradeInstall then
-    AddPrivacyKeptNote
-  else
-    AddPrivacyChoices;
+  AddPrivacyChoices;
+  AddPrivacyKeptNote;
   AddPrivacyLink;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if (PrivacyPage <> nil) and (CurPageID = PrivacyPage.ID) then
+    SyncPrivacyPageForScope;
 end;
 
 function InitializeSetup: Boolean;
@@ -428,8 +445,7 @@ begin
   Result := True;
   InstallStampValue := GetDateTimeString('yyyymmddhhnnss', #0, #0) + '-' +
     IntToStr(Random(1000000000));
-  UpgradeInstall := RegKeyExists(HKA,
-    ExpandConstant('Software\Microsoft\Windows\CurrentVersion\Uninstall\{#SetupSetting("AppId")}_is1'));
+  UpgradeInstall := False;
   if not WantsOTA then
     Exit;
   { The spawning dish.exe is mid-exit. Its Running mutex dies with the
@@ -448,6 +464,12 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
 begin
+  if CurStep = ssInstall then
+  begin
+    UpgradeInstall := RegKeyExists(HKA,
+      ExpandConstant('Software\Microsoft\Windows\CurrentVersion\Uninstall\{#SetupSetting("AppId")}_is1'));
+    Exit;
+  end;
   if CurStep <> ssPostInstall then
     Exit;
   if not WantsOTA then

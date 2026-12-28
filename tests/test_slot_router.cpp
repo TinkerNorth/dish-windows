@@ -988,3 +988,25 @@ TEST_CASE("once every session is stopped, feedback still pouring in never reache
     CHECK(roundsAfter > roundsAtStop);
     CHECK(routedAfter == routed);
 }
+
+TEST_CASE("SlotRouter reclaims session participant slots across 100 connect/disconnect cycles",
+          "[slot-router][reclaim]") {
+    dish::test::ensureApp();
+    const dish::net::WinsockInit winsock;
+    Seen seen;
+    hp::HotPathRig rig(1, countInto(seen));
+    REQUIRE(rig.startBridge());
+    REQUIRE(rig.connectAll());
+    auto* conn = rig.manager().get(rig.connectionId(0));
+    REQUIRE(conn != nullptr);
+
+    // 100 unique session IDs exceed the 64-slot GraceEpoch participant limit;
+    // releasing each session reclaims its participant cleanly for session #65..#100.
+    for (int i = 0; i < 100; ++i) {
+        const QString id = QStringLiteral("mid:churn-%1").arg(i);
+        rig.router().installFeedbackHandlers(*conn, id);
+        CHECK(rig.router().activeSessionParticipantCount() >= 1U);
+        rig.router().releaseSessionParticipant(id);
+    }
+    CHECK(rig.router().activeSessionParticipantCount() <= 1U);
+}

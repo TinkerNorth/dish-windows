@@ -638,6 +638,7 @@ ClaimResult WinHidGateway::claim(const UsbDeviceInfo& device,
         }
         CloseHandle(h);
     }
+    const DWORD lastErr = GetLastError();
     SetupDiDestroyDeviceInfoList(devInfo);
 
     if (opened == INVALID_HANDLE_VALUE) {
@@ -646,8 +647,7 @@ ClaimResult WinHidGateway::claim(const UsbDeviceInfo& device,
         // framework was never stolen (we never claimed exclusively), so the SDL
         // path stays usable. PermissionDenied is reserved for ERROR_ACCESS_DENIED
         // on a device we did see.
-        const DWORD err = GetLastError();
-        const auto reason = (sawDevice && err == ERROR_ACCESS_DENIED)
+        const auto reason = (sawDevice && lastErr == ERROR_ACCESS_DENIED)
                                 ? reducer::DirectClaimFailure::PermissionDenied
                                 : reducer::DirectClaimFailure::Busy;
         return ClaimResult::fail(reason, /*frameworkStolen=*/false);

@@ -139,8 +139,12 @@ constexpr GUID kMfMtVideoPrimaries = {
     0xdbfbe4d7UL, 0x0740U, 0x4ee0U, {0x81U, 0x92U, 0x85U, 0x0aU, 0xb0U, 0xe2U, 0x19U, 0x35U}};
 constexpr GUID kMfMtTransferFunction = {
     0x5fb0fce9UL, 0xbe5cU, 0x4935U, {0xa8U, 0x11U, 0xecU, 0x83U, 0x8fU, 0x8eU, 0xedU, 0x93U}};
+constexpr GUID kMfMtVideoNominalRange = {
+    0xc21b8ee5UL, 0xb956U, 0x4071U, {0x8dU, 0xafU, 0x32U, 0x5eU, 0xdfU, 0x5cU, 0xabU, 0x11U}};
 constexpr UINT32 kMfVideoPrimariesBt2020 = 9U;
 constexpr UINT32 kMfVideoTransFunc2084 = 15U;
+constexpr UINT32 kMfNominalRangeFull = 1U;
+constexpr std::uint32_t kMaxTdrRecoveries = 2U;
 
 constexpr GUID kMfSaD3D11Aware = {
     0x206b4fc8UL, 0xfcf9U, 0x4c51U, {0xafU, 0xe3U, 0x97U, 0x64U, 0x36U, 0x9eU, 0x33U, 0xa0U}};
@@ -501,6 +505,7 @@ bool setMftInputType(IMFTransform* mft, DWORD inputStreamId, CodecKind codec) no
 struct OutputFormatInfo {
     bool isP010 = false;
     bool isHdr10 = false;
+    bool isFullRange = false;
     std::uint32_t codedWidth = 0U;
     std::uint32_t codedHeight = 0U;
     std::uint32_t cropX = 0U;
@@ -568,6 +573,11 @@ bool negotiateMftOutputType(IMFTransform* mft, DWORD outputStreamId, bool prefer
                 SUCCEEDED(activeType->GetUINT32(kMfMtTransferFunction, &transfer)) &&
                 primaries == kMfVideoPrimariesBt2020 && transfer == kMfVideoTransFunc2084) {
                 info.isHdr10 = true;
+            }
+            UINT32 nominalRange = 0U;
+            if (SUCCEEDED(activeType->GetUINT32(kMfMtVideoNominalRange, &nominalRange)) &&
+                nominalRange == kMfNominalRangeFull) {
+                info.isFullRange = true;
             }
 
             UINT64 packedSize = 0ULL;
@@ -1137,6 +1147,7 @@ bool packCpuFromMfBuffer(IMFMediaBuffer* buffer, const OutputFormatInfo& fmt, bo
     out.height = visH;
     out.isP010 = fmt.isP010;
     out.isHdr10 = isHdr10;
+    out.isFullRange = fmt.isFullRange;
     out.yStride = rowBytes;
     out.uvStride = rowBytes;
     const std::size_t ySize = static_cast<std::size_t>(rowBytes) * visH;
@@ -1164,6 +1175,7 @@ struct ScreenVideoDecoder::CodecSession {
     VideoDecoderBackend backend = VideoDecoderBackend::MediaFoundationSoftware;
     CodecKind codecKind = CodecKind::Unknown;
     bool isAsync = false;
+    bool deviceRemoved = false;
     dish::screen::FrameHdrTracker hdrTracker;
     std::uint32_t lastFedFrameNum = 0U;
     std::uint64_t cpuAllocDrops = 0U;
@@ -1339,6 +1351,7 @@ struct ScreenVideoDecoder::CodecSession {
         outputFormat = OutputFormatInfo{};
 #endif
         isAsync = false;
+        deviceRemoved = false;
         hdrTracker.reset();
         lastFedFrameNum = 0U;
         load.startOver();
@@ -1538,7 +1551,8 @@ struct ScreenVideoDecoder::CodecSession {
     std::shared_ptr<CpuVideoFrame> copyD3D11ToCpu(ID3D11Texture2D* srcTex, UINT subresource,
                                                   std::uint32_t cropX, std::uint32_t cropY,
                                                   std::uint32_t visW, std::uint32_t visH,
-                                                  DXGI_FORMAT format, bool isHdr10) {
+                                                  DXGI_FORMAT format, bool isHdr10,
+                                                  bool isFullRange) {
         if (d3dDevice == nullptr || d3dContext == nullptr || srcTex == nullptr) { return nullptr; }
         if (stagingTex == nullptr || stagingWidth != visW || stagingHeight != visH ||
             stagingFormat != format) {
@@ -1597,6 +1611,7 @@ struct ScreenVideoDecoder::CodecSession {
         out->height = visH;
         out->isP010 = isP010;
         out->isHdr10 = isHdr10;
+        out->isFullRange = isFullRange;
         out->yStride = rowBytes;
         out->uvStride = rowBytes;
         const std::size_t ySize = static_cast<std::size_t>(rowBytes) * visH;
@@ -1672,7 +1687,12 @@ struct ScreenVideoDecoder::CodecSession {
             // already issues the required GPU flush/fence across shared devices.
             d3dContext->CopySubresourceRegion(slot.texture.Get(), 0U, 0U, 0U, 0U, srcTex.Get(),
                                               subresource, &srcBox);
-            slot.keyedMutex->ReleaseSync(1ULL);
+            const HRESULT relHr = slot.keyedMutex->ReleaseSync(1ULL);
+            const HRESULT devHr = d3dDevice->GetDeviceRemovedReason();
+            if (FAILED(relHr) || FAILED(devHr)) {
+                deviceRemoved = true;
+                return false;
+            }
             lastPublishedSlot = slotIdx;
 
             PresentedVideoFrame presented{};
@@ -1686,16 +1706,28 @@ struct ScreenVideoDecoder::CodecSession {
             presented.gpu.height = visH;
             presented.gpu.isP010 = isP010;
             presented.gpu.isHdr10 = effectiveHdr10;
+            presented.gpu.isFullRange = outputFormat.isFullRange;
             static_cast<void>(sink.publish(std::move(presented)));
             return true;
+        }
+
+        if (FAILED(d3dDevice->GetDeviceRemovedReason())) {
+            deviceRemoved = true;
+            return false;
         }
 
         // Fallback if shared NT handles are unavailable on this driver: copy
         // through a D3D11 staging texture into a pooled CpuVideoFrame.
         try {
             auto cpu = copyD3D11ToCpu(srcTex.Get(), subresource, cropX, cropY, visW, visH,
-                                      srcDesc.Format, effectiveHdr10);
-            if (!cpu) { return true; }
+                                      srcDesc.Format, effectiveHdr10, outputFormat.isFullRange);
+            if (!cpu) {
+                if (FAILED(d3dDevice->GetDeviceRemovedReason())) {
+                    deviceRemoved = true;
+                    return false;
+                }
+                return true;
+            }
             PresentedVideoFrame presented{};
             presented.kind = PresentedVideoFrame::Kind::CpuNv12;
             presented.frameNumber = frameNumber;
@@ -1715,9 +1747,9 @@ struct ScreenVideoDecoder::CodecSession {
 
         const bool frameHdr10 = resolveFrameHdr(frameNumber, outputFormat.isHdr10, hostHdrOverride);
 
-        if (backend == VideoDecoderBackend::MediaFoundationD3D11 &&
-            tryPublishD3D11Frame(buf.Get(), frameNumber, nowUs, frameHdr10, sink)) {
-            return;
+        if (backend == VideoDecoderBackend::MediaFoundationD3D11) {
+            if (tryPublishD3D11Frame(buf.Get(), frameNumber, nowUs, frameHdr10, sink)) { return; }
+            if (deviceRemoved) { return; }
         }
 
         // Software MFT or non-DXGI surface: pack NV12/P010 planes into pooled CpuVideoFrame.
@@ -2084,7 +2116,10 @@ void ScreenVideoDecoder::feedReadyFrames() noexcept {
             hr = session_->mft->ProcessInput(session_->inputStreamId, inSample.Get(), 0UL);
         }
         if (FAILED(hr)) {
-            endRun(Ending::Failed);
+            const bool tdr = hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET ||
+                             (session_->d3dDevice != nullptr &&
+                              FAILED(session_->d3dDevice->GetDeviceRemovedReason()));
+            endRun(tdr ? Ending::DeviceRemoved : Ending::Failed);
             return;
         }
 
@@ -2174,7 +2209,10 @@ void ScreenVideoDecoder::drainDecodedFrames() noexcept {
                 outBuf.pSample = nullptr;
             }
             latestSample.Reset();
-            endRun(Ending::Failed);
+            const bool tdr = hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET ||
+                             (session_->d3dDevice != nullptr &&
+                              FAILED(session_->d3dDevice->GetDeviceRemovedReason()));
+            endRun(tdr ? Ending::DeviceRemoved : Ending::Failed);
             return;
         }
 
@@ -2213,6 +2251,10 @@ void ScreenVideoDecoder::drainDecodedFrames() noexcept {
         // Release MFT output sample immediately after GPU-to-GPU copy or CPU
         // pack so the decoder's DPB pool is never held across frames.
         latestSample.Reset();
+        if (session_->deviceRemoved) {
+            endRun(Ending::DeviceRemoved);
+            return;
+        }
 
         session_->load.left(latestFrameNum);
         session_->load.judge(link_.ready.depth(), latestNowUs);
@@ -2237,9 +2279,27 @@ void ScreenVideoDecoder::endRun(Ending ending) noexcept {
     const bool showed = session_->load.returnsPictures();
     const bool wasShort = (clock_.nowUs() - startedUs_) < kShortRunUs;
     closeSession();
+    if (showed && !wasShort) {
+        tdrRecoveryAttempts_ = 0U;
+        pauseUs_ = 0U;
+    }
+    if (ending == Ending::DeviceRemoved && ladder_.step == 0U &&
+        tdrRecoveryAttempts_ < kMaxTdrRecoveries) {
+        // Recreate ID3D11Device + IMFDXGIDeviceManager + shared ring after a
+        // GPU driver TDR before stepping down to MediaFoundationSoftware.
+        ++tdrRecoveryAttempts_;
+        ladder_.shortRuns = 0U;
+        pauseUs_ = kFirstPauseUs;
+        scheduleRestartPause();
+        publishKeyframeReadiness();
+        raiseLife();
+        return;
+    }
     ladder_.shortRuns = wasShort ? (ladder_.shortRuns + 1U) : 0U;
-    if (ending == Ending::Stopped || !showed || ladder_.shortRuns >= kMostShortRuns) { stepDown(); }
-    if (showed && !wasShort) { pauseUs_ = 0U; }
+    if (ending == Ending::Stopped || ending == Ending::DeviceRemoved || !showed ||
+        ladder_.shortRuns >= kMostShortRuns) {
+        stepDown();
+    }
     scheduleRestartPause();
     publishKeyframeReadiness();
     raiseLife();

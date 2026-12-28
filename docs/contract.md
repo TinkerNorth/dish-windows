@@ -3,7 +3,7 @@
 The protocol contract (REST surface, UDP streams, crypto, liveness, identity)
 lives in one place: `docs/contract.md` in
 [TinkerNorth/satellite](https://github.com/TinkerNorth/satellite/blob/main/docs/contract.md).
-Dish for Windows offers protocol 7 and still speaks down to 1
+Dish for Windows offers protocol 8 and still speaks down to 1
 (`kProtocolVersion` and `kProtocolVersionMin` in
 [`src/core/model/Protocol.h`](../src/core/model/Protocol.h)). This file only
 records where the contract lands in this client. When the code and the contract

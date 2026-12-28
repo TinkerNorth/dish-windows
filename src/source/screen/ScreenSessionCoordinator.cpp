@@ -259,6 +259,9 @@ PcScreenSnapshot ScreenSessionCoordinator::snapshotFor(const QString& pcId) cons
     snap.holdsViewer = holdsViewerFor(pcId);
     snap.castTargets = entry.castTargets;
     snap.castTargetsSearching = entry.castTargetsSearching;
+    snap.tvOverlayMode = entry.liveState.has_value() && !entry.liveState->overlayMode.isEmpty()
+                             ? entry.liveState->overlayMode
+                             : entry.tvOverlayMode;
     return snap;
 }
 
@@ -277,6 +280,7 @@ PlayWindowSnapshot ScreenSessionCoordinator::playWindowSnapshot() const {
     snap.soundOffTransient = curMs < soundOffUntilMs_;
     snap.applyingSettings = curMs < applyingSettingsUntilMs_;
     snap.switchingSettings = curMs < switchingSettingsUntilMs_;
+    if (curMs < reconfigureNoticeUntilMs_) { snap.reconfigureNotice = reconfigureNotice_; }
     snap.mutedLocally = mutedLocally_;
     snap.userLocalSoundMuted = userLocalSoundMuted_;
     snap.audioReceiving = activeHasSound_ && activeViewerPcId_ == playWindowPcId_;
@@ -360,6 +364,12 @@ PlayWindowSnapshot ScreenSessionCoordinator::playWindowSnapshot() const {
                     }
                 }
             }
+            snap.multiStream = st.multiStream;
+            snap.myRole = st.myRole;
+            snap.myStreamId = st.myStreamId;
+            snap.myInputPolicy = st.myInputPolicy;
+            snap.activeViewerCount = std::max<int>(
+                1, static_cast<int>(st.streams.isEmpty() ? st.roster.size() : st.streams.size()));
         } else if (entry.pendingAppId.has_value()) {
             snap.appId = *entry.pendingAppId;
             snap.appStarting = true;
@@ -828,11 +838,19 @@ void ScreenSessionCoordinator::handleScreenErrorReply(const QString& pcId,
     }
 
     if (state.httpStatus == 404 && error == QLatin1String("unknownTarget")) {
+        QString goneName;
+        for (const auto& t : entry.castTargets) {
+            if (t.id == requestedTarget) {
+                goneName = t.name;
+                break;
+            }
+        }
         entry.castTargets.erase(
             std::remove_if(entry.castTargets.begin(), entry.castTargets.end(),
                            [&](const models::CastTargetDto& t) { return t.id == requestedTarget; }),
             entry.castTargets.end());
-        setLocalPictureEnding(entry, dish::screen::EndReason::CaptureFailed, curMs);
+        setLocalPictureEnding(entry, dish::screen::EndReason::CastTargetGone, curMs);
+        emit castTargetGone(pcId, requestedTarget, goneName);
         if (targetPickerPcId_ == pcId) { onCastPollTick(); }
         return;
     }
@@ -931,14 +949,26 @@ void ScreenSessionCoordinator::reconcileViewerForState(const QString& pcId,
     if (activeViewerPcId_ == pcId && activeStreamId_ == stream.id) {
         publishViewerMetadata(pcId, state);
         viewer_->setSound(serverWantsSound && !userLocalSoundMuted_);
+        const bool wasPicture = activeHasPicture_;
         activeHasPicture_ = serverWantsPic;
         activeHasSound_ = serverWantsSound;
-        if (stream.video.has_value()) {
-            hdrActive_ = stream.video->isHdr10();
+        if (serverWantsPic && stream.video.has_value()) {
+            const bool nextHdr = stream.video->isHdr10();
+            const QString nextCodec = stream.video->codec;
+            const bool codecOrPictureChanged = !wasPicture ||
+                                               (!nextCodec.isEmpty() && nextCodec != videoCodec_) ||
+                                               (nextHdr != hdrActive_);
+            hdrActive_ = nextHdr;
+            if (!nextCodec.isEmpty()) { videoCodec_ = nextCodec; }
+            if (codecOrPictureChanged && !videoCodec_.isEmpty()) {
+                viewer_->reconfigureVideoDecoder(videoCodec_.toStdString(), hdrActive_);
+            }
             if (stream.video->fps > 0 && stream.video->fps != videoFps_) {
                 videoFps_ = stream.video->fps;
                 viewer_->updateTargetFps(static_cast<std::uint32_t>(stream.video->fps));
             }
+        } else if (!serverWantsPic && wasPicture) {
+            viewer_->stopVideoPipelineOnly();
         }
         if (serverWantsPic) {
             playWindowOpen_ = true;
@@ -1136,6 +1166,8 @@ void ScreenSessionCoordinator::stopActiveViewer(bool closePlayWin) {
         playWindowPcId_.clear();
         applyingSettingsUntilMs_ = 0;
         switchingSettingsUntilMs_ = 0;
+        reconfigureNotice_.clear();
+        reconfigureNoticeUntilMs_ = 0;
     }
 }
 
@@ -1280,8 +1312,13 @@ void ScreenSessionCoordinator::showOnCast(const QString& pcId, const QString& ta
     }
     if (awaitingRestartPcId_ == pcId) { clearAwaitingRestart(); }
     if (activeViewerPcId_ == pcId && activeHasPicture_) {
-        // Picture moved to Cast; viewer will reconcile on reply (may keep sound).
+        // Picture moved to Cast: stop only the video pipeline if Sound-Alone
+        // continues on this device so ViewerIdentity stays alive on stream.id.
+        const auto castCtx = writeContextFor(pcId);
+        const bool keepSoundAlone = castCtx.audioOn == dish::screen::PlaceKind::Self &&
+                                    castCtx.audioRoute == dish::screen::AudioRoute::Device;
         activeHasPicture_ = false;
+        if (keepSoundAlone && viewer_ != nullptr) { viewer_->stopVideoPipelineOnly(); }
     }
 
     triggerAutoBind(pcId, /*pictureOpensHere=*/false);
@@ -1314,12 +1351,26 @@ void ScreenSessionCoordinator::stopPicture(const QString& pcId) {
 void ScreenSessionCoordinator::closePlayWindow() {
     if (!playWindowOpen_ || playWindowPcId_.isEmpty()) { return; }
     const QString pcId = playWindowPcId_;
-    const auto delta = dish::screen::writeForUserAct(dish::screen::UserAct::LeavePlaySurface,
-                                                     writeContextFor(pcId));
+    const auto ctx = writeContextFor(pcId);
+    const auto delta = dish::screen::writeForUserAct(dish::screen::UserAct::LeavePlaySurface, ctx);
+    const bool keepSoundAlone = ctx.audioOn == dish::screen::PlaceKind::Self &&
+                                ctx.audioRoute == dish::screen::AudioRoute::Device;
     playWindowOpen_ = false;
     playWindowPcId_.clear();
     if (awaitingRestartPcId_ == pcId) { clearAwaitingRestart(); }
-    if (activeViewerPcId_ == pcId) { stopActiveViewer(/*closePlayWin=*/true); }
+    if (activeViewerPcId_ == pcId) {
+        if (keepSoundAlone && viewer_ != nullptr) {
+            // Leave-keeps-Sound-Alone: close ONLY video decoder/presenter while
+            // preserving activeViewerPcId_, activeStreamId_, ViewerIdentity, and WASAPI audio.
+            viewer_->stopVideoPipelineOnly();
+            activeHasPicture_ = false;
+            hasFirstFrame_ = false;
+            videoWidth_ = 0;
+            videoHeight_ = 0;
+        } else {
+            stopActiveViewer(/*closePlayWin=*/true);
+        }
+    }
     if (!delta.empty() && pcIsLiveAndGranted(pcId)) {
         sendDeltaWrite(pcId, delta, WritePurpose::StopPicture);
     }
@@ -1353,14 +1404,9 @@ void ScreenSessionCoordinator::setSoundHere(const QString& pcId, bool on) {
 void ScreenSessionCoordinator::setSoundWithScreen(const QString& pcId) {
     if (pcId.isEmpty() || shuttingDown_ || !pcIsLiveAndGranted(pcId)) { return; }
     const auto ctx = writeContextFor(pcId);
-    // Sound with the screen returns audio to follow the picture (here if
-    // picture is here, else to the TV / other device).
-    dish::screen::ScreenDeltaWrite delta;
-    if (ctx.videoOn == dish::screen::PlaceKind::Self) {
-        delta = dish::screen::writeForUserAct(dish::screen::UserAct::SoundHereOn, ctx);
-    } else {
-        delta = dish::screen::writeForUserAct(dish::screen::UserAct::SoundHereOff, ctx);
-    }
+    // Always send {"audio":"picture"} so "With the screen" stays highlighted
+    // and moving picture to Cast carries sound automatically.
+    const auto delta = dish::screen::writeForUserAct(dish::screen::UserAct::SoundWithScreen, ctx);
     if (delta.empty()) { return; }
     if (smtcPausedPcId_ == pcId) { smtcPausedPcId_.clear(); }
     mutedLocally_ = false;
@@ -1544,6 +1590,11 @@ void ScreenSessionCoordinator::applyLiveQuickSettings(
     // Always emit sessionMode (including "auto") on live updates so resetting
     // back to Auto clears any previous override on Satellite.
     write.sessionMode = QString::fromStdString(resolved.sessionMode);
+    if (path == dish::screen::LiveApplyPath::FastPath3) {
+        // Fast Path 3 (codec/chroma/audioChannels/displayStrategy) may swap the
+        // media stream on Satellite and requires the client's viewer descriptor.
+        write.viewer = buildViewerDto();
+    }
 
     PcEntry& entry = entries_[pcId];
     ++entry.writesInFlight;
@@ -1560,8 +1611,226 @@ void ScreenSessionCoordinator::applyLiveQuickSettings(
         if (entry.writesInFlight > 0) { --entry.writesInFlight; }
         applyingSettingsUntilMs_ = 0;
         switchingSettingsUntilMs_ = 0;
+        reconfigureNotice_.clear();
+        reconfigureNoticeUntilMs_ = 0;
         emit changed();
     }
+}
+
+void ScreenSessionCoordinator::setReconfigureNotice(const QString& pcId, const QString& notice) {
+    if (pcId.isEmpty() || pcId != playWindowPcId_) { return; }
+    reconfigureNotice_ = notice;
+    if (notice.isEmpty()) {
+        reconfigureNoticeUntilMs_ = 0;
+    } else {
+        armTransient(reconfigureNoticeUntilMs_, nowMs());
+    }
+    emit changed();
+}
+
+bool ScreenSessionCoordinator::speaksMultiStreamV8(const QString& pcId) const {
+    if (wifi_ == nullptr || pcId.isEmpty()) { return false; }
+    const auto* conn = wifi_->get(pcId);
+    if (conn == nullptr || !proto::settledSpeaksV8(conn->settledProtocolVersion())) {
+        return false;
+    }
+    const auto it = entries_.constFind(pcId);
+    if (it == entries_.constEnd() || !it->liveState.has_value()) { return true; }
+    return it->liveState->multiStream || !it->liveState->streams.isEmpty() ||
+           it->liveState->capacity.has_value();
+}
+
+void ScreenSessionCoordinator::refreshDisplays(const QString& pcId) {
+    if (wifi_ == nullptr || shuttingDown_ || !pcIsLiveAndGranted(pcId)) { return; }
+    QPointer<ScreenSessionCoordinator> self(this);
+    wifi_->fetchScreenDisplays(pcId, [self, pcId](const models::ScreenDisplaysDto& dto) {
+        if (self == nullptr || self->shuttingDown_ || !dto.reachable || dto.httpStatus != 200) {
+            return;
+        }
+        auto it = self->entries_.find(pcId);
+        if (it == self->entries_.end()) { return; }
+        if (!it->liveState.has_value()) { it->liveState = models::ScreenStateDto{}; }
+        if (it->liveState->displays != dto.displays) {
+            it->liveState->displays = dto.displays;
+            emit self->changed();
+        }
+    });
+}
+
+void ScreenSessionCoordinator::createStreamV8(const QString& pcId, const QString& mode,
+                                              const QString& displayId,
+                                              const QString& targetStreamId, const QString& appId) {
+    if (pcId.isEmpty() || shuttingDown_ || wifi_ == nullptr) { return; }
+    if (!speaksMultiStreamV8(pcId)) {
+        // v6/v7 fallback: single-viewer POST /api/screen.
+        if (!appId.isEmpty()) {
+            playApp(pcId, appId);
+        } else {
+            showHere(pcId);
+        }
+        return;
+    }
+    if (!pcIsLiveAndGranted(pcId)) {
+        if (!appId.isEmpty()) { playApp(pcId, appId); }
+        return;
+    }
+
+    stopOtherPcMediaBeforeTaking(pcId);
+    if (!ensureViewer()) { return; }
+
+    models::ScreenStreamCreateDto create;
+    create.mode = mode.isEmpty() ? QStringLiteral("join") : mode;
+    if (!displayId.isEmpty()) { create.displayId = displayId; }
+    if (!targetStreamId.isEmpty()) { create.targetStreamId = targetStreamId; }
+    if (!appId.isEmpty()) { create.app = appId; }
+    create.audioRoute = models::legacyAudioRouteToV8(QStringLiteral("picture"));
+    create.viewer = buildViewerDto();
+    if (settingsResolver_) {
+        const auto display = probeTargetDisplay(targetPlayHwnd_);
+        const auto resolved = settingsResolver_(pcId, appId, display);
+        create.quickSettings = buildQuickSettingsPostDto(resolved, /*includeAllExplicit=*/false);
+        if (resolved.sessionMode == "game" || resolved.sessionMode == "desktop") {
+            create.sessionMode = QString::fromStdString(resolved.sessionMode);
+        }
+    }
+
+    playWindowOpen_ = true;
+    playWindowPcId_ = pcId;
+    emit raisePlayWindowRequested();
+    emit changed();
+
+    PcEntry& entry = entries_[pcId];
+    ++entry.writesInFlight;
+    QPointer<ScreenSessionCoordinator> self(this);
+    const bool sent = wifi_->createScreenStream(
+        pcId, acceptLanguageHeader(), create,
+        [self, pcId, appId](const models::ScreenStreamResponseDto& resp) {
+            if (self == nullptr || self->shuttingDown_) { return; }
+            if (auto it = self->entries_.find(pcId); it != self->entries_.end()) {
+                if (it->writesInFlight > 0) { --it->writesInFlight; }
+            }
+            if (resp.httpStatus == 404 || resp.httpStatus == 405 || resp.httpStatus == 501) {
+                // Host declined v8 route: fall back cleanly to v6/v7 POST /api/screen.
+                if (!appId.isEmpty()) {
+                    self->playApp(pcId, appId);
+                } else {
+                    self->showHere(pcId);
+                }
+                return;
+            }
+            if (resp.screen.has_value()) {
+                self->applyScreenStateReply(pcId, *resp.screen, WritePurpose::ShowHere, QString());
+            } else {
+                self->requestScreenState(pcId);
+            }
+        });
+    if (!sent) {
+        if (entry.writesInFlight > 0) { --entry.writesInFlight; }
+    }
+}
+
+void ScreenSessionCoordinator::leaveStreamV8(const QString& pcId, bool stopApp) {
+    if (pcId.isEmpty() || shuttingDown_) { return; }
+    const auto it = entries_.find(pcId);
+    const QString myStreamId =
+        (it != entries_.end() && it->liveState.has_value()) ? it->liveState->myStreamId : QString();
+    if (!speaksMultiStreamV8(pcId) || myStreamId.isEmpty() || wifi_ == nullptr ||
+        !pcIsLiveAndGranted(pcId)) {
+        closePlayWindow();
+        return;
+    }
+
+    // Close Play window and stop video pipeline immediately; keep standalone
+    // sound alive if audio was explicitly routed to device_only.
+    const bool keepSound =
+        activeViewerPcId_ == pcId && activeHasSound_ && it->liveState.has_value() &&
+        models::legacyAudioRouteToV8(it->liveState->audio.route) == QLatin1String("device_only");
+    playWindowOpen_ = false;
+    playWindowPcId_.clear();
+    if (activeViewerPcId_ == pcId) {
+        if (keepSound && viewer_ != nullptr) {
+            viewer_->stopVideoPipelineOnly();
+            activeHasPicture_ = false;
+        } else {
+            stopActiveViewer(/*closePlayWin=*/true);
+        }
+    }
+    updateSmtcState();
+    updateDisplayAwake(steadyNowUs());
+    updateSoundAloneState();
+    emit changed();
+
+    QPointer<ScreenSessionCoordinator> self(this);
+    wifi_->deleteScreenStream(
+        pcId, myStreamId, acceptLanguageHeader(),
+        [self, pcId](const models::ScreenStateDto& state) {
+            if (self == nullptr || self->shuttingDown_) { return; }
+            self->applyScreenStateReply(pcId, state, WritePurpose::StopPicture, QString());
+        },
+        stopApp);
+}
+
+void ScreenSessionCoordinator::setStreamInputPolicyV8(const QString& pcId, const QString& streamId,
+                                                      const QString& inputPolicy) {
+    if (pcId.isEmpty() || streamId.isEmpty() || inputPolicy.isEmpty() || shuttingDown_ ||
+        wifi_ == nullptr || !pcIsLiveAndGranted(pcId)) {
+        return;
+    }
+    QPointer<ScreenSessionCoordinator> self(this);
+    wifi_->setScreenStreamInputPolicy(pcId, streamId, inputPolicy, acceptLanguageHeader(),
+                                      [self, pcId](const models::ScreenStateDto& state) {
+                                          if (self == nullptr || self->shuttingDown_) { return; }
+                                          self->applyScreenStateReply(
+                                              pcId, state, WritePurpose::Generic, QString());
+                                      });
+}
+
+void ScreenSessionCoordinator::setRosterPanicMuteV8(const QString& pcId, bool paused) {
+    if (pcId.isEmpty() || shuttingDown_ || wifi_ == nullptr || !pcIsLiveAndGranted(pcId)) {
+        return;
+    }
+    QPointer<ScreenSessionCoordinator> self(this);
+    wifi_->setScreenRosterPanicMute(
+        pcId, paused, acceptLanguageHeader(), [self, pcId](const models::ScreenStateDto& state) {
+            if (self == nullptr || self->shuttingDown_) { return; }
+            self->applyScreenStateReply(pcId, state, WritePurpose::Generic, QString());
+        });
+}
+
+void ScreenSessionCoordinator::removeViewerStreamV8(const QString& pcId, const QString& streamId) {
+    if (pcId.isEmpty() || streamId.isEmpty() || shuttingDown_ || wifi_ == nullptr ||
+        !pcIsLiveAndGranted(pcId)) {
+        return;
+    }
+    QPointer<ScreenSessionCoordinator> self(this);
+    wifi_->deleteScreenStream(
+        pcId, streamId, acceptLanguageHeader(),
+        [self, pcId](const models::ScreenStateDto& state) {
+            if (self == nullptr || self->shuttingDown_) { return; }
+            self->applyScreenStateReply(pcId, state, WritePurpose::Generic, QString());
+        },
+        /*stopApp=*/false);
+}
+
+void ScreenSessionCoordinator::setTvOverlayMode(const QString& pcId, const QString& mode) {
+    if (pcId.isEmpty() || shuttingDown_ || wifi_ == nullptr || !pcIsLiveAndGranted(pcId)) {
+        return;
+    }
+    const QString normalized = (mode == QLatin1String("off") || mode == QLatin1String("pinned"))
+                                   ? mode
+                                   : QStringLiteral("intro");
+    auto& entry = entries_[pcId];
+    entry.tvOverlayMode = normalized;
+    if (entry.liveState.has_value()) { entry.liveState->overlayMode = normalized; }
+    emit changed();
+
+    models::ScreenOverlayPostDto dto;
+    dto.mode = normalized;
+    if (entry.liveState.has_value() && entry.liveState->video.on == QLatin1String("cast") &&
+        !entry.liveState->video.target.isEmpty()) {
+        dto.target = entry.liveState->video.target;
+    }
+    wifi_->postScreenOverlay(pcId, dto, [](int, bool, const QString&) {});
 }
 
 void ScreenSessionCoordinator::shutdownForQuit(std::function<void()> onDone) {
@@ -1732,6 +2001,8 @@ void ScreenSessionCoordinator::onViewerPollTick() {
         hasFirstFrame_ = true;
         applyingSettingsUntilMs_ = 0;
         switchingSettingsUntilMs_ = 0;
+        reconfigureNotice_.clear();
+        reconfigureNoticeUntilMs_ = 0;
         stateMoved = true;
     }
     if (reading.lastFrameUs != 0ULL && reading.lastFrameUs != lastSinkFrameUs_) {
@@ -1899,9 +2170,10 @@ void ScreenSessionCoordinator::onViewerPollTick() {
     const bool telemetryDue =
         telemetryMoved &&
         (lastTelemetryEmitMs_ == 0 || (curMs - lastTelemetryEmitMs_) >= kTelemetryEmitIntervalMs);
-    if (stateMoved || telemetryDue) {
-        if (telemetryMoved) { lastTelemetryEmitMs_ = curMs; }
-        emit changed();
+    if (stateMoved) { emit changed(); }
+    if (telemetryDue) {
+        lastTelemetryEmitMs_ = curMs;
+        emit statsChanged();
     }
 }
 
@@ -1949,6 +2221,11 @@ void ScreenSessionCoordinator::onTransientTimerTimeout() {
     }
     if (switchingSettingsUntilMs_ > 0 && curMs >= switchingSettingsUntilMs_) {
         switchingSettingsUntilMs_ = 0;
+        anyChanged = true;
+    }
+    if (reconfigureNoticeUntilMs_ > 0 && curMs >= reconfigureNoticeUntilMs_) {
+        reconfigureNoticeUntilMs_ = 0;
+        reconfigureNotice_.clear();
         anyChanged = true;
     }
 
@@ -2006,8 +2283,9 @@ void ScreenSessionCoordinator::scheduleNextTransient(std::int64_t curMs) {
         nextRemaining = nextRemaining == 0 ? rem : std::min(nextRemaining, rem);
     };
 
-    for (const std::int64_t until : {stillRunningUntilMs_, soundFailedUntilMs_, soundOffUntilMs_,
-                                     applyingSettingsUntilMs_, switchingSettingsUntilMs_}) {
+    for (const std::int64_t until :
+         {stillRunningUntilMs_, soundFailedUntilMs_, soundOffUntilMs_, applyingSettingsUntilMs_,
+          switchingSettingsUntilMs_, reconfigureNoticeUntilMs_}) {
         if (until > curMs) { consider(until); }
     }
     if (!awaitingRestartPcId_.isEmpty() && nextRestartRetryMs_ > 0) {

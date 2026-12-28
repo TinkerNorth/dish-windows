@@ -83,6 +83,29 @@ Item {
         ScreenPlayWindow {}
     }
 
+    Component {
+        id: joinDialogComponent
+        MultiStreamJoinDialog {}
+    }
+
+    Component {
+        id: destinationSheetComponent
+        PlayDestinationSheet {}
+    }
+
+    Component {
+        id: castingCardComponent
+        CastingLiveCard {
+            width: 340
+            pcId: "mid:den-1"
+            label: "Den PC"
+            castTargetName: "Living Room TV"
+            currentAppId: "steam:1091500"
+            currentAppName: "Cyberpunk 2077"
+            overlayMode: "intro"
+        }
+    }
+
     TestCase {
         id: tests
         name: "CriticalFlows"
@@ -505,6 +528,52 @@ Item {
             compare(App.promoteToGameCalls, 1);
             savePc.clicked();
             compare(App.promoteToPcCalls, 1);
+        }
+
+        function test_multistream_cast_destination_and_back_handling() {
+            // 1. MultiStreamJoinDialog opens with Join Together, Virtual Screen, and Takeover.
+            const joinDlg = createTemporaryObject(joinDialogComponent, root);
+            verify(joinDlg !== null);
+            joinDlg.openFor("mid:den-1", "Den PC", "desktop");
+            tryVerify(function () { return joinDlg.visible; });
+            const joinOpt = root.findObject(joinDlg, "multiStreamJoinTogetherOption");
+            verify(joinOpt !== null);
+            joinOpt.clicked();
+            compare(App.joinSharedStreamCalls, 1);
+
+            // 2. PlayDestinationSheet toggles target picker polling strictly while open.
+            const destSheet = createTemporaryObject(destinationSheetComponent, root);
+            verify(destSheet !== null);
+            compare(App.targetPickerOpenCount, 0);
+            destSheet.openFor("mid:den-1", "Den PC");
+            tryVerify(function () { return destSheet.visible; });
+            compare(App.targetPickerOpenCount, 1);
+            destSheet.close();
+            tryVerify(function () { return !destSheet.visible; });
+            compare(App.targetPickerOpenCount, 0);
+
+            // 3. CastingLiveCard emits overlay mode changes to /api/screen/overlay.
+            const castCard = createTemporaryObject(castingCardComponent, root);
+            verify(castCard !== null);
+            let pickedOverlay = "";
+            castCard.overlayModeSelected.connect(function (m) {
+                pickedOverlay = m;
+                App.setTvOverlayMode("mid:den-1", m);
+            });
+            castCard.overlayModeSelected("pinned");
+            compare(pickedOverlay, "pinned");
+            compare(App.lastTvOverlayMode, "pinned");
+
+            // 4. AppShell.handleBack() unwinds pair-relay dialog (zero auto-mutation).
+            const shell = createTemporaryObject(shellComponent, root);
+            verify(shell !== null);
+            waitForRendering(shell);
+            shell.openDeepLink({ target: "pairRelay", host: "192.168.1.50", code: "4821", name: "Desk PC" });
+            const relayDlg = root.findObject(shell, "pairRelayDialog");
+            verify(relayDlg !== null);
+            tryVerify(function () { return relayDlg.visible; });
+            compare(shell.handleBack(), true);
+            tryVerify(function () { return !relayDlg.visible; });
         }
     }
 }

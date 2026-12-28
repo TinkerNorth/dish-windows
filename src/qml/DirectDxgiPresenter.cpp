@@ -26,7 +26,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <d3d11_1.h>
+#include <d3d11_4.h>
 #include <dxgi1_6.h>
 #include <windows.h>
 #include <wrl/client.h>
@@ -78,9 +78,44 @@ const DxgiRuntime& dxgiRuntime() noexcept {
 
 constexpr wchar_t kChildClassName[] = L"DishDirectDxgiHostClass";
 
+LPWSTR win32CursorResourceForShape(int standardShapeId) noexcept {
+    switch (standardShapeId) {
+    case 2:
+        return IDC_IBEAM;
+    case 3:
+        return IDC_HAND;
+    case 4:
+        return IDC_WAIT;
+    case 5:
+        return IDC_CROSS;
+    case 6:
+        return IDC_SIZENS;
+    case 7:
+        return IDC_SIZEWE;
+    case 8:
+        return IDC_SIZENESW;
+    case 9:
+        return IDC_SIZENWSE;
+    case 10:
+        return IDC_SIZEALL;
+    case 11:
+        return IDC_NO;
+    default:
+        return IDC_ARROW;
+    }
+}
+
 LRESULT CALLBACK childWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_ERASEBKGND) { return 1; }
     if (msg == WM_NCHITTEST) { return HTTRANSPARENT; }
+    if (msg == WM_SETCURSOR) {
+        const auto encoded = static_cast<std::intptr_t>(::GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+        if (encoded > 0) {
+            const int shapeId = static_cast<int>(encoded - 1);
+            ::SetCursor(::LoadCursorW(nullptr, win32CursorResourceForShape(shapeId)));
+            return TRUE;
+        }
+    }
     return ::DefWindowProcW(hwnd, msg, wp, lp);
 }
 
@@ -141,7 +176,10 @@ struct DirectDxgiPresenter::Impl {
 
     MetadataCallback onMetadata;
     FallbackCallback onFallback;
+    CursorChangedCallback onCursorChanged;
     std::atomic<std::uint64_t> callbackErrors{0ULL};
+    std::atomic<bool> representRequested{false};
+    std::uint32_t lastCursorEpoch = 0U;
 
     // Metadata deduplication owned exclusively by presentThread_.
     bool metaNotified = false;
@@ -184,8 +222,17 @@ struct DirectDxgiPresenter::Impl {
     Microsoft::WRL::ComPtr<ID3D11VideoDevice> videoDevice;
     Microsoft::WRL::ComPtr<ID3D11VideoContext> videoContext;
     Microsoft::WRL::ComPtr<ID3D11VideoContext1> videoContext1;
+    Microsoft::WRL::ComPtr<ID3D11VideoContext2> videoContext2;
     Microsoft::WRL::ComPtr<ID3D11VideoProcessorEnumerator> vpEnum;
     Microsoft::WRL::ComPtr<ID3D11VideoProcessor> vp;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> retainedTex;
+    Microsoft::WRL::ComPtr<ID3D11VideoProcessorInputView> retainedInputView;
+    std::uint32_t retainedW = 0U;
+    std::uint32_t retainedH = 0U;
+    DXGI_FORMAT retainedFormat = DXGI_FORMAT_UNKNOWN;
+    bool retainedHdr10 = false;
+    bool retainedFullRange = false;
+    bool hasRetainedFrame = false;
     Microsoft::WRL::ComPtr<IDXGISwapChain3> swapChain;
     Microsoft::WRL::ComPtr<IDXGISwapChain4> swapChain4;
     HANDLE frameWaitable = nullptr;
@@ -219,9 +266,23 @@ struct DirectDxgiPresenter::Impl {
         outputViewCount = 0U;
     }
 
+    void clearRetainedInputView() noexcept { retainedInputView.Reset(); }
+
+    void clearRetainedFrame() noexcept {
+        retainedInputView.Reset();
+        retainedTex.Reset();
+        retainedW = 0U;
+        retainedH = 0U;
+        retainedFormat = DXGI_FORMAT_UNKNOWN;
+        retainedHdr10 = false;
+        retainedFullRange = false;
+        hasRetainedFrame = false;
+    }
+
     void resetVideoProcessor() noexcept {
         clearSurfaceCache();
         clearOutputViewCache();
+        clearRetainedInputView();
         vp.Reset();
         vpEnum.Reset();
         vpSrcW = 0U;
@@ -247,8 +308,10 @@ struct DirectDxgiPresenter::Impl {
     }
 
     void resetAllD3D11() noexcept {
+        clearRetainedFrame();
         resetVideoProcessor();
         resetSwapChain();
+        videoContext2.Reset();
         videoContext1.Reset();
         videoContext.Reset();
         videoDevice.Reset();
@@ -297,8 +360,10 @@ struct DirectDxgiPresenter::Impl {
             resetAllD3D11();
             return false;
         }
-        // Optional ID3D11VideoContext1 (Windows 10+) for explicit HDR10/SDR color spaces.
+        // Optional ID3D11VideoContext1/2 (Windows 10+) for explicit HDR10/SDR
+        // color spaces and ST.2086/MaxCLL/MaxFALL stream HDR metadata.
         static_cast<void>(context.As(&videoContext1));
+        static_cast<void>(context.As(&videoContext2));
 
         Microsoft::WRL::ComPtr<IDXGIDevice1> dxgiDev;
         if (SUCCEEDED(device.As(&dxgiDev)) && dxgiDev != nullptr) {
@@ -380,6 +445,10 @@ struct DirectDxgiPresenter::Impl {
         if (!useHdr10) {
             if (lastHdrMetaApplied) {
                 swapChain4->SetHDRMetaData(DXGI_HDR_METADATA_TYPE_NONE, 0U, nullptr);
+                if (videoContext2 != nullptr && vp != nullptr) {
+                    videoContext2->VideoProcessorSetStreamHDRMetaData(
+                        vp.Get(), 0U, DXGI_HDR_METADATA_TYPE_NONE, 0U, nullptr);
+                }
                 lastHdrMetaApplied = false;
                 lastHdrMetaEpoch = 0ULL;
                 hasLastHdrMetaEpoch = false;
@@ -413,9 +482,17 @@ struct DirectDxgiPresenter::Impl {
             dxgiMeta.MaxContentLightLevel = meta.maxContentLightLevel;
             dxgiMeta.MaxFrameAverageLightLevel = meta.maxFrameAverageLightLevel;
             swapChain4->SetHDRMetaData(DXGI_HDR_METADATA_TYPE_HDR10, sizeof(dxgiMeta), &dxgiMeta);
+            if (videoContext2 != nullptr && vp != nullptr) {
+                videoContext2->VideoProcessorSetStreamHDRMetaData(
+                    vp.Get(), 0U, DXGI_HDR_METADATA_TYPE_HDR10, sizeof(dxgiMeta), &dxgiMeta);
+            }
             lastHdrMetaApplied = true;
         } else if (lastHdrMetaApplied) {
             swapChain4->SetHDRMetaData(DXGI_HDR_METADATA_TYPE_NONE, 0U, nullptr);
+            if (videoContext2 != nullptr && vp != nullptr) {
+                videoContext2->VideoProcessorSetStreamHDRMetaData(
+                    vp.Get(), 0U, DXGI_HDR_METADATA_TYPE_NONE, 0U, nullptr);
+            }
             lastHdrMetaApplied = false;
         }
         lastHdrMetaEpoch = readEpoch;
@@ -447,6 +524,8 @@ struct DirectDxgiPresenter::Impl {
         vpSrcH = srcH;
         vpDstW = dstW;
         vpDstH = dstH;
+        // Re-apply stream HDR metadata on the new ID3D11VideoProcessor.
+        hasLastHdrMetaEpoch = false;
         return true;
     }
 
@@ -517,6 +596,154 @@ struct DirectDxgiPresenter::Impl {
         return outputViewCache[slot].view.Get();
     }
 
+    void retainTextureCopyOnThread(ID3D11Texture2D* srcTex, std::uint32_t width,
+                                   std::uint32_t height, bool isP010, bool isHdr10,
+                                   bool isFullRange) noexcept {
+        if (device == nullptr || context == nullptr || srcTex == nullptr) { return; }
+        const DXGI_FORMAT fmt = isP010 ? DXGI_FORMAT_P010 : DXGI_FORMAT_NV12;
+        if (retainedTex == nullptr || retainedW != width || retainedH != height ||
+            retainedFormat != fmt) {
+            clearRetainedFrame();
+            D3D11_TEXTURE2D_DESC desc{};
+            srcTex->GetDesc(&desc);
+            desc.MiscFlags = 0U;
+            desc.BindFlags = static_cast<UINT>(D3D11_BIND_SHADER_RESOURCE);
+            desc.Usage = D3D11_USAGE_DEFAULT;
+            desc.CPUAccessFlags = 0U;
+            if (FAILED(device->CreateTexture2D(&desc, nullptr, &retainedTex)) ||
+                retainedTex == nullptr) {
+                return;
+            }
+            retainedW = width;
+            retainedH = height;
+            retainedFormat = fmt;
+        }
+        context->CopyResource(retainedTex.Get(), srcTex);
+        retainedHdr10 = isHdr10;
+        retainedFullRange = isFullRange;
+        hasRetainedFrame = true;
+    }
+
+    bool presentInputViewOnThread(ID3D11VideoProcessorInputView* inputView, std::uint32_t srcW,
+                                  std::uint32_t srcH, bool srcHdr10, bool srcFullRange,
+                                  const source::screen::ScreenVideoSink* videoSink,
+                                  bool displayHdrActive, FramePacingMode mode,
+                                  std::atomic<bool>& tearingSupportedOut) noexcept {
+        const int w = boundsW.load(std::memory_order_acquire);
+        const int h = boundsH.load(std::memory_order_acquire);
+        if (childHwnd == nullptr || w < 2 || h < 2 || srcW < 2U || srcH < 2U ||
+            inputView == nullptr) {
+            return false;
+        }
+        if (!initDeviceOnThread(tearingSupportedOut)) { return false; }
+
+        const auto dstW = static_cast<std::uint32_t>(w);
+        const auto dstH = static_cast<std::uint32_t>(h);
+        const bool useHdr10 = srcHdr10 && displayHdrActive;
+        if (!ensureSwapChainOnThread(dstW, dstH, useHdr10) ||
+            !ensureVideoProcessorOnThread(srcW, srcH, dstW, dstH)) {
+            return false;
+        }
+        syncHdrMetadataOnThread(videoSink, useHdr10);
+
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> backBuffer;
+        const HRESULT bbHr = swapChain->GetBuffer(0U, IID_PPV_ARGS(&backBuffer));
+        if (FAILED(bbHr) || backBuffer == nullptr) {
+            if (isDeviceLostHr(bbHr)) { resetAllD3D11(); }
+            return false;
+        }
+
+        ID3D11VideoProcessorOutputView* outView = getOrCreateOutputViewOnThread(backBuffer.Get());
+        if (outView == nullptr) { return false; }
+
+        const auto fit =
+            dish::screen::computeAspectFit(static_cast<double>(dstW), static_cast<double>(dstH),
+                                           static_cast<int>(srcW), static_cast<int>(srcH));
+        RECT srcRect{0, 0, static_cast<LONG>(srcW), static_cast<LONG>(srcH)};
+        RECT dstRect{static_cast<LONG>(std::lround(fit.x)), static_cast<LONG>(std::lround(fit.y)),
+                     static_cast<LONG>(std::lround(fit.x + fit.width)),
+                     static_cast<LONG>(std::lround(fit.y + fit.height))};
+        RECT targetRect{0, 0, static_cast<LONG>(dstW), static_cast<LONG>(dstH)};
+
+        D3D11_VIDEO_COLOR bg{};
+        bg.RGBA = {0.0F, 0.0F, 0.0F, 1.0F};
+        videoContext->VideoProcessorSetOutputBackgroundColor(vp.Get(), FALSE, &bg);
+        videoContext->VideoProcessorSetOutputTargetRect(vp.Get(), TRUE, &targetRect);
+        videoContext->VideoProcessorSetStreamSourceRect(vp.Get(), 0U, TRUE, &srcRect);
+        videoContext->VideoProcessorSetStreamDestRect(vp.Get(), 0U, TRUE, &dstRect);
+
+        if (videoContext1 != nullptr) {
+            const DXGI_COLOR_SPACE_TYPE streamSpace =
+                srcHdr10 ? DXGI_COLOR_SPACE_YCBCR_STUDIO_G2084_LEFT_P2020
+                         : (srcFullRange ? DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P709
+                                         : DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709);
+            const DXGI_COLOR_SPACE_TYPE outputSpace =
+                useHdr10 ? DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020
+                         : DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
+            videoContext1->VideoProcessorSetStreamColorSpace1(vp.Get(), 0U, streamSpace);
+            videoContext1->VideoProcessorSetOutputColorSpace1(vp.Get(), outputSpace);
+        }
+
+        D3D11_VIDEO_PROCESSOR_STREAM stream{};
+        stream.Enable = TRUE;
+        stream.pInputSurface = inputView;
+
+        const HRESULT bltHr = videoContext->VideoProcessorBlt(vp.Get(), outView, 0U, 1U, &stream);
+        if (FAILED(bltHr)) {
+            if (isDeviceLostHr(bltHr)) { resetAllD3D11(); }
+            return false;
+        }
+
+        // Wait on the swapchain latency waitable ONLY after VideoProcessorBlt
+        // succeeds and immediately before Present(). If WAIT_TIMEOUT occurs,
+        // skip Present() so we never exceed 1-frame latency or desync the waitable.
+        if (frameWaitable != nullptr) {
+            const DWORD waitRes = ::WaitForSingleObjectEx(frameWaitable, 16UL, FALSE);
+            if (waitRes == WAIT_TIMEOUT) { return true; }
+        }
+
+        const bool allowTearing = swapTearing && (mode == FramePacingMode::LowestLatency ||
+                                                  mode == FramePacingMode::Auto);
+        const UINT syncInterval = allowTearing ? 0U : 1U;
+        const UINT presentFlags = allowTearing ? static_cast<UINT>(DXGI_PRESENT_ALLOW_TEARING) : 0U;
+        const HRESULT presentHr = swapChain->Present(syncInterval, presentFlags);
+        if (FAILED(presentHr)) {
+            if (isDeviceLostHr(presentHr)) { resetAllD3D11(); }
+            return false;
+        }
+        return true;
+    }
+
+    bool presentRetainedOnThread(const source::screen::ScreenVideoSink* videoSink,
+                                 bool displayHdrActive, FramePacingMode mode,
+                                 std::atomic<bool>& tearingSupportedOut) noexcept {
+        if (!hasRetainedFrame || retainedTex == nullptr) { return false; }
+        const int w = boundsW.load(std::memory_order_acquire);
+        const int h = boundsH.load(std::memory_order_acquire);
+        if (childHwnd == nullptr || w < 2 || h < 2) { return false; }
+        if (!initDeviceOnThread(tearingSupportedOut)) { return false; }
+        const bool useHdr10 = retainedHdr10 && displayHdrActive;
+        if (!ensureSwapChainOnThread(static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(h),
+                                     useHdr10) ||
+            !ensureVideoProcessorOnThread(retainedW, retainedH, static_cast<std::uint32_t>(w),
+                                          static_cast<std::uint32_t>(h))) {
+            return false;
+        }
+        if (retainedInputView == nullptr && videoDevice != nullptr && vpEnum != nullptr) {
+            D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC inDesc{};
+            inDesc.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
+            inDesc.Texture2D.MipSlice = 0U;
+            if (FAILED(videoDevice->CreateVideoProcessorInputView(retainedTex.Get(), vpEnum.Get(),
+                                                                  &inDesc, &retainedInputView)) ||
+                retainedInputView == nullptr) {
+                return false;
+            }
+        }
+        return presentInputViewOnThread(retainedInputView.Get(), retainedW, retainedH,
+                                        retainedHdr10, retainedFullRange, videoSink,
+                                        displayHdrActive, mode, tearingSupportedOut);
+    }
+
     bool presentSharedOnThread(const source::screen::SharedVideoSurface& surface,
                                const source::screen::ScreenVideoSink* videoSink,
                                bool displayHdrActive, FramePacingMode mode,
@@ -535,79 +762,17 @@ struct DirectDxgiPresenter::Impl {
             !ensureVideoProcessorOnThread(surface.width, surface.height, dstW, dstH)) {
             return false;
         }
-        syncHdrMetadataOnThread(videoSink, useHdr10);
         CachedSurface* cached = openSurfaceOnThread(surface);
         if (cached == nullptr) { return false; }
 
         if (cached->keyedMutex->AcquireSync(1ULL, 0UL) != S_OK) { return false; }
-
-        Microsoft::WRL::ComPtr<ID3D11Texture2D> backBuffer;
-        const HRESULT bbHr = swapChain->GetBuffer(0U, IID_PPV_ARGS(&backBuffer));
-        if (FAILED(bbHr) || backBuffer == nullptr) {
-            cached->keyedMutex->ReleaseSync(0ULL);
-            if (isDeviceLostHr(bbHr)) { resetAllD3D11(); }
-            return false;
-        }
-
-        ID3D11VideoProcessorOutputView* outView = getOrCreateOutputViewOnThread(backBuffer.Get());
-        if (outView == nullptr) {
-            cached->keyedMutex->ReleaseSync(0ULL);
-            return false;
-        }
-
-        const auto fit = dish::screen::computeAspectFit(
-            static_cast<double>(dstW), static_cast<double>(dstH), static_cast<int>(surface.width),
-            static_cast<int>(surface.height));
-        RECT srcRect{0, 0, static_cast<LONG>(surface.width), static_cast<LONG>(surface.height)};
-        RECT dstRect{static_cast<LONG>(std::lround(fit.x)), static_cast<LONG>(std::lround(fit.y)),
-                     static_cast<LONG>(std::lround(fit.x + fit.width)),
-                     static_cast<LONG>(std::lround(fit.y + fit.height))};
-        RECT targetRect{0, 0, static_cast<LONG>(dstW), static_cast<LONG>(dstH)};
-
-        D3D11_VIDEO_COLOR bg{};
-        bg.RGBA = {0.0F, 0.0F, 0.0F, 1.0F};
-        videoContext->VideoProcessorSetOutputBackgroundColor(vp.Get(), FALSE, &bg);
-        videoContext->VideoProcessorSetOutputTargetRect(vp.Get(), TRUE, &targetRect);
-        videoContext->VideoProcessorSetStreamSourceRect(vp.Get(), 0U, TRUE, &srcRect);
-        videoContext->VideoProcessorSetStreamDestRect(vp.Get(), 0U, TRUE, &dstRect);
-
-        if (videoContext1 != nullptr) {
-            const DXGI_COLOR_SPACE_TYPE streamSpace =
-                surface.isHdr10 ? DXGI_COLOR_SPACE_YCBCR_STUDIO_G2084_LEFT_P2020
-                                : DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709;
-            const DXGI_COLOR_SPACE_TYPE outputSpace =
-                useHdr10 ? DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020
-                         : DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
-            videoContext1->VideoProcessorSetStreamColorSpace1(vp.Get(), 0U, streamSpace);
-            videoContext1->VideoProcessorSetOutputColorSpace1(vp.Get(), outputSpace);
-        }
-
-        D3D11_VIDEO_PROCESSOR_STREAM stream{};
-        stream.Enable = TRUE;
-        stream.pInputSurface = cached->inputView.Get();
-
-        const HRESULT bltHr = videoContext->VideoProcessorBlt(vp.Get(), outView, 0U, 1U, &stream);
+        retainTextureCopyOnThread(cached->texture.Get(), surface.width, surface.height,
+                                  surface.isP010, surface.isHdr10, surface.isFullRange);
+        const bool ok = presentInputViewOnThread(
+            cached->inputView.Get(), surface.width, surface.height, surface.isHdr10,
+            surface.isFullRange, videoSink, displayHdrActive, mode, tearingSupportedOut);
         cached->keyedMutex->ReleaseSync(0ULL);
-        if (FAILED(bltHr)) {
-            if (isDeviceLostHr(bltHr)) { resetAllD3D11(); }
-            return false;
-        }
-
-        // Wait on the swapchain latency waitable ONLY after VideoProcessorBlt
-        // succeeds and immediately before Present(), so a failed Blt can never
-        // consume a frame latency token without a matching Present().
-        if (frameWaitable != nullptr) { ::WaitForSingleObjectEx(frameWaitable, 8UL, FALSE); }
-
-        const bool allowTearing = swapTearing && (mode == FramePacingMode::LowestLatency ||
-                                                  mode == FramePacingMode::Auto);
-        const UINT syncInterval = allowTearing ? 0U : 1U;
-        const UINT presentFlags = allowTearing ? static_cast<UINT>(DXGI_PRESENT_ALLOW_TEARING) : 0U;
-        const HRESULT presentHr = swapChain->Present(syncInterval, presentFlags);
-        if (FAILED(presentHr)) {
-            if (isDeviceLostHr(presentHr)) { resetAllD3D11(); }
-            return false;
-        }
-        return true;
+        return ok;
     }
 
     void hideChildAsync() noexcept {
@@ -664,8 +829,11 @@ struct DirectDxgiPresenter::Impl {
             wake.sleepUnless([&] {
                 if (stopRequested.load(std::memory_order_acquire)) { return true; }
                 if (!activeFlag.load(std::memory_order_acquire)) { return false; }
+                if (representRequested.load(std::memory_order_acquire) && hasRetainedFrame) {
+                    return true;
+                }
                 auto* s = sink.load(std::memory_order_acquire);
-                return s != nullptr && s->hasPending();
+                return s != nullptr && (s->hasPending() || s->cursorEpoch() != lastCursorEpoch);
             });
             if (stopRequested.load(std::memory_order_acquire)) { break; }
             if (!activeFlag.load(std::memory_order_acquire)) {
@@ -690,14 +858,34 @@ struct DirectDxgiPresenter::Impl {
                 continue;
             }
 
+            const std::uint32_t curCursorEpoch = s->cursorEpoch();
+            if (curCursorEpoch != lastCursorEpoch) {
+                lastCursorEpoch = curCursorEpoch;
+                if (onCursorChanged) {
+                    try {
+                        onCursorChanged();
+                    } catch (...) { callbackErrors.fetch_add(1ULL, std::memory_order_relaxed); }
+                }
+            }
+
             source::screen::PresentedVideoFrame frame{};
             std::uint64_t serial = 0U;
             if (!s->takePending(frame, serial)) {
+                if (representRequested.exchange(false, std::memory_order_acq_rel) &&
+                    hasRetainedFrame) {
+                    if (presentRetainedOnThread(s, displayHdrFlag.load(std::memory_order_acquire),
+                                                pacingFlag.load(std::memory_order_acquire),
+                                                tearingSupportedOut)) {
+                        showChildAsync(activeFlag);
+                    }
+                }
                 inConsumerSection.store(false, std::memory_order_release);
                 continue;
             }
+            representRequested.store(false, std::memory_order_release);
 
             if (frame.kind == source::screen::PresentedVideoFrame::Kind::Empty) {
+                clearRetainedFrame();
                 hideChildAsync();
                 notifyMetadataIfChanged(false, 0, 0, false);
                 inConsumerSection.store(false, std::memory_order_release);
@@ -737,10 +925,23 @@ DirectDxgiPresenter::~DirectDxgiPresenter() {
     } catch (...) { active_.store(false, std::memory_order_release); }
 }
 
-void DirectDxgiPresenter::setCallbacks(MetadataCallback onMetadata, FallbackCallback onFallback) {
+void DirectDxgiPresenter::setCallbacks(MetadataCallback onMetadata, FallbackCallback onFallback,
+                                       CursorChangedCallback onCursorChanged) {
     if (!impl_) { return; }
     impl_->onMetadata = std::move(onMetadata);
     impl_->onFallback = std::move(onFallback);
+    impl_->onCursorChanged = std::move(onCursorChanged);
+}
+
+void DirectDxgiPresenter::setCursorShape(bool visible, int standardShapeId) noexcept {
+#ifdef _WIN32
+    if (!impl_ || impl_->childHwnd == nullptr) { return; }
+    const LONG_PTR encoded = visible ? static_cast<LONG_PTR>(standardShapeId + 1) : LONG_PTR{0};
+    ::SetWindowLongPtrW(impl_->childHwnd, GWLP_USERDATA, encoded);
+#else
+    static_cast<void>(visible);
+    static_cast<void>(standardShapeId);
+#endif
 }
 
 void DirectDxgiPresenter::setSink(source::screen::ScreenVideoSink* sink) noexcept {
@@ -838,6 +1039,7 @@ void DirectDxgiPresenter::setActive(bool active) noexcept {
     }
 
     impl_->fallbackPending.store(false, std::memory_order_release);
+    impl_->representRequested.store(true, std::memory_order_release);
     active_.store(true, std::memory_order_seq_cst);
     impl_->wake.notify();
 }
@@ -852,6 +1054,7 @@ void DirectDxgiPresenter::setBounds(int x, int y, int width, int height) noexcep
     if (impl_->childHwnd != nullptr && w > 0 && h > 0) {
         ::SetWindowPos(impl_->childHwnd, HWND_TOP, x, y, w, h,
                        static_cast<UINT>(SWP_NOACTIVATE) | static_cast<UINT>(SWP_NOZORDER));
+        impl_->representRequested.store(true, std::memory_order_release);
     }
     impl_->wake.notify();
 #else

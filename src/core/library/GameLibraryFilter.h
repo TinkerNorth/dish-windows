@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include "core/library/FallbackArt.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -135,6 +137,7 @@ inline bool matchesLibrarySearch(const LibraryAppEntry& entry, std::string_view 
 
 inline bool matchesLibraryFilterChip(const LibraryAppEntry& entry, std::string_view chip) noexcept {
     if (chip.empty() || chip == "all") { return true; }
+    if (chip == "favorites") { return entry.favorite; }
     if (chip == "installed") { return entry.installed; }
     if (chip == "running") { return entry.running; }
     if (chip == "custom_settings") { return entry.hasCustomSettings; }
@@ -232,33 +235,13 @@ collectAvailableSourceChips(const std::vector<LibraryAppEntry>& entries) {
 
 // Deterministic 1-2 character monogram for typographic fallback poster tiles (D-104).
 inline std::string deterministicFallbackMonogram(std::string_view title) {
-    std::string out;
-    bool atWordStart = true;
-    for (const char rawCh : title) {
-        const auto ch = static_cast<unsigned char>(rawCh);
-        if (std::isalnum(ch) != 0) {
-            if (atWordStart) {
-                out.push_back(static_cast<char>(std::toupper(ch)));
-                if (out.size() == 2U) { break; }
-                atWordStart = false;
-            }
-        } else {
-            atWordStart = true;
-        }
-    }
-    if (out.empty()) { return "?"; }
-    return out;
+    return fallbackMonogram(title);
 }
 
-// Deterministic FNV-1a accent bucket in [0, 5] for typographic fallback posters.
+// Deterministic canonical 64-bit unsigned ASCII-lowercase FNV-1a accent bucket
+// in [0, 7] matching DishTokens::kFallbackPalette[8] (binding Errata C-02).
 inline int deterministicFallbackAccentIndex(std::string_view key) noexcept {
-    std::uint32_t hash = 2166136261U;
-    for (const char rawCh : key) {
-        const auto ch = static_cast<unsigned char>(rawCh);
-        hash ^= static_cast<std::uint32_t>(ch);
-        hash *= 16777619U;
-    }
-    return static_cast<int>(hash % 6U);
+    return static_cast<int>(fallbackPaletteIndex(key));
 }
 
 inline std::string formatPlaytimeMinutes(std::uint32_t minutes) {

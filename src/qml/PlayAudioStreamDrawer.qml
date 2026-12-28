@@ -15,7 +15,7 @@ import QtQuick.Layouts
 import Dish.Chrome
 import Dish.Kit.Face as Face
 
-Rectangle {
+FocusScope {
     id: drawer
 
     property string pcId: ""
@@ -157,6 +157,7 @@ Rectangle {
         if (drawer.drawerOpen) {
             drawer.savedNoticeText = "";
             drawer.reloadFromStore();
+            audioDrawerDoneBtn.forceActiveFocus(Qt.PopupFocusReason);
         }
     }
     onPcIdChanged: {
@@ -176,13 +177,22 @@ Rectangle {
         }
     }
 
+    Keys.onEscapePressed: function (event) {
+        event.accepted = true;
+        drawer.closeRequested();
+    }
+
     visible: drawer.drawerOpen
     enabled: drawer.drawerOpen
     width: Math.min(Tokens.handheldDrawerWidth, parent ? parent.width - Tokens.s8 : Tokens.handheldDrawerWidth)
-    radius: Tokens.radiusDialog
-    color: Theme.playPillSurface
-    border.width: Theme.contrastThemeActive ? 2 : 1
-    border.color: Theme.playPillBorder
+
+    Rectangle {
+        anchors.fill: parent
+        radius: Tokens.radiusDialog
+        color: Theme.playPillSurface
+        border.width: Theme.contrastThemeActive ? 2 : 1
+        border.color: Theme.playPillBorder
+    }
 
     MouseArea {
         anchors.fill: parent
@@ -292,6 +302,7 @@ Rectangle {
                 }
 
                 ChoiceChip {
+                    id: audioDrawerDoneBtn
                     text: qsTr("Done")
                     onClicked: drawer.closeRequested()
                 }
@@ -561,19 +572,19 @@ Rectangle {
 
                     ChoiceChip {
                         visible: drawer.appId.length > 0
-                        text: qsTr("Save for this game")
+                        text: qsTr("Save audio for this game")
                         onClicked: {
-                            App.promoteLiveSettingsToGame(drawer.pcId, drawer.appId);
-                            drawer.savedNoticeText = qsTr("Saved for this game.");
+                            App.promoteLiveAudioSettingsToGame(drawer.pcId, drawer.appId);
+                            drawer.savedNoticeText = qsTr("Saved audio settings for this game.");
                         }
                     }
 
                     ChoiceChip {
                         visible: drawer.pcId.length > 0
-                        text: qsTr("Save for this PC")
+                        text: qsTr("Save audio for this PC")
                         onClicked: {
-                            App.promoteLiveSettingsToPc(drawer.pcId);
-                            drawer.savedNoticeText = qsTr("Saved for this PC.");
+                            App.promoteLiveAudioSettingsToPc(drawer.pcId);
+                            drawer.savedNoticeText = qsTr("Saved audio settings for this PC.");
                         }
                     }
                 }

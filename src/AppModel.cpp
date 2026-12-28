@@ -556,11 +556,22 @@ AppModel::~AppModel() {
 }
 
 void AppModel::installRumbleHandlers() {
+    QSet<QString> liveIds;
     for (auto* conn : wifi_->connections()) {
         const QString id = conn->id();
+        liveIds.insert(id);
         if (rumbleWiredConnections_.contains(id)) { continue; }
         rumbleWiredConnections_.insert(id);
         router_->installFeedbackHandlers(*conn, id);
+    }
+    for (auto it = rumbleWiredConnections_.begin(); it != rumbleWiredConnections_.end();) {
+        if (!liveIds.contains(*it)) {
+            const QString gone = *it;
+            it = rumbleWiredConnections_.erase(it);
+            router_->releaseSessionParticipant(gone);
+        } else {
+            ++it;
+        }
     }
 }
 
@@ -781,14 +792,18 @@ source::screen::AutoBindResult AppModel::autoBindUnboundControllers(const QStrin
     }
 
     const auto selected = dish::screen::selectAutoBindSlots(candidates);
+    QStringList toBind;
+    toBind.reserve(static_cast<qsizetype>(
+        std::min<std::size_t>(selected.size(), static_cast<std::size_t>(std::max(0, remaining)))));
     for (const auto& slotIdStd : selected) {
         if (remaining <= 0) { break; }
         const QString slotId = QString::fromStdString(slotIdStd);
-        hub_->bind(slotId, pcId);
+        toBind.append(slotId);
         result.slotIds.append(slotId);
         result.slotNames.append(namesBySlot.value(slotId, slotId));
         --remaining;
     }
+    if (!toBind.isEmpty()) { hub_->bindBatch(toBind, pcId); }
     return result;
 }
 

@@ -210,6 +210,13 @@ class PerPcStreamSettingsStore {
         settings_->sync();
     }
 
+    void migratePcId(const QString& fromPcId, const QString& toPcId) {
+        if (fromPcId.isEmpty() || toPcId.isEmpty() || fromPcId == toPcId || !settings_) { return; }
+        const auto existing = overridesFor(fromPcId);
+        if (!existing.isEmpty() && !hasOverrides(toPcId)) { saveOverrides(toPcId, existing); }
+        resetOverrides(fromPcId);
+    }
+
   private:
     std::shared_ptr<QSettings> settings_;
 };
@@ -279,6 +286,17 @@ class PerGameStreamSettingsStore {
             if (fullKey.startsWith(prefix)) { settings_->remove(fullKey); }
         }
         settings_->sync();
+    }
+
+    void migratePcId(const QString& fromPcId, const QString& toPcId) {
+        if (fromPcId.isEmpty() || toPcId.isEmpty() || fromPcId == toPcId || !settings_) { return; }
+        const QSet<QString> appIds = customizedAppIdsForPc(fromPcId);
+        for (const QString& appId : appIds) {
+            if (!hasOverrides(toPcId, appId)) {
+                saveOverrides(toPcId, appId, overridesFor(fromPcId, appId));
+            }
+        }
+        clearAllForPc(fromPcId);
     }
 
   private:
@@ -362,6 +380,15 @@ class StreamQuickSettingsStore {
         if (pcId.isEmpty() || !settings_) { return; }
         settings_->remove(QLatin1String(kKeyPrefix) + pcId);
         settings_->sync();
+    }
+
+    void migratePcId(const QString& fromPcId, const QString& toPcId) {
+        if (fromPcId.isEmpty() || toPcId.isEmpty() || fromPcId == toPcId || !settings_) { return; }
+        const auto existing = settingsFor(fromPcId);
+        if (!existing.isAllAuto() && settingsFor(toPcId).isAllAuto()) {
+            saveSettings(toPcId, existing);
+        }
+        resetSettings(fromPcId);
     }
 
   private:

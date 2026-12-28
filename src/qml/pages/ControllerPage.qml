@@ -378,7 +378,8 @@ Kit.Page {
 
             // Family-accurate Trackpad / Touchpad Routing
             Kit.Card {
-                visible: page.steamTrackpads !== "none" || Boolean(page.detail.hasTouchpad)
+                visible: page.steamTrackpads !== "none"
+                         || (Boolean(page.detail.hasTouchpad) && page.isBound)
                 Layout.fillWidth: true
                 contentItem: ColumnLayout {
                     spacing: Tokens.s3

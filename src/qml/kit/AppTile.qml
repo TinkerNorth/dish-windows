@@ -20,6 +20,9 @@ AbstractButton {
     property string glyph: "app-generic"
     property string title: ""
     property string artUrl: ""
+    property string artAspect: ""
+    property int fallbackIndex: -1
+    property string monogram: ""
     property bool running: false
     property bool closing: false
     property bool selected: false
@@ -30,6 +33,14 @@ AbstractButton {
     readonly property bool showingArt: tile.artUrl.length > 0
         && tileArtImage.status === Image.Ready
         && !Theme.contrastThemeActive
+    readonly property bool portraitInWideTile: tile.showingArt
+        && tile.artAspect === "portrait"
+        && tile.width > tile.height * 1.15
+    readonly property bool showingFallbackGradient: !tile.showingArt
+        && !tile.selected
+        && !tile.isAllApps
+        && !Theme.contrastThemeActive
+        && tile.fallbackIndex >= 0
 
     implicitHeight: Tokens.playAppRowHeight
     focusPolicy: Qt.StrongFocus
@@ -86,6 +97,17 @@ AbstractButton {
                 ColorAnimation { duration: Tokens.durFast }
             }
 
+            Rectangle {
+                anchors.fill: parent
+                radius: Tokens.radiusTile
+                visible: tile.showingFallbackGradient
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: Theme.fallbackStart(tile.fallbackIndex) }
+                    GradientStop { position: 1.0; color: Theme.fallbackEnd(tile.fallbackIndex) }
+                }
+                Accessible.ignored: true
+            }
+
             Image {
                 id: tileArtImage
                 anchors.fill: parent
@@ -95,7 +117,19 @@ AbstractButton {
                 fillMode: Image.PreserveAspectCrop
                 sourceSize.width: Math.max(1, Math.ceil(tile.width * Math.max(1.0, Screen.devicePixelRatio)))
                 sourceSize.height: Math.max(1, Math.ceil(tile.height * Math.max(1.0, Screen.devicePixelRatio)))
+                opacity: tile.portraitInWideTile ? 0.35 : 1.0
                 visible: tile.showingArt
+                Accessible.ignored: true
+            }
+
+            Image {
+                anchors.fill: parent
+                anchors.margins: Tokens.s1
+                source: tile.portraitInWideTile ? tile.artUrl : ""
+                asynchronous: true
+                cache: true
+                fillMode: Image.PreserveAspectFit
+                visible: tile.portraitInWideTile
                 Accessible.ignored: true
             }
 
@@ -150,7 +184,7 @@ AbstractButton {
     contentItem: Item {
         BrandGlyph {
             id: tileGlyph
-            visible: !tile.showingArt
+            visible: !tile.showingArt && (!tile.showingFallbackGradient || tile.monogram.length === 0)
             glyph: tile.glyph
             useCustomTint: !tile.enabled || tile.selected || Theme.contrastThemeActive
             tintColor: tile.glyphTint
@@ -162,11 +196,23 @@ AbstractButton {
         }
 
         Text {
+            visible: !tile.showingArt && tile.showingFallbackGradient && tile.monogram.length > 0
+            text: tile.monogram
+            color: Tokens.artOnScrim
+            font.pixelSize: Tokens.textHeading
+            font.weight: Font.Bold
+            anchors.top: parent.top
+            anchors.topMargin: Tokens.s4
+            anchors.horizontalCenter: parent.horizontalCenter
+            Accessible.ignored: true
+        }
+
+        Text {
             id: tileLabel
             text: tile.title
-            color: tile.showingArt ? Tokens.artOnScrim : tile.inkColor
+            color: (tile.showingArt || tile.showingFallbackGradient) ? Tokens.artOnScrim : tile.inkColor
             font.pixelSize: Tokens.textDetail
-            font.weight: (tile.selected || tile.showingArt) ? Font.DemiBold : Font.Normal
+            font.weight: (tile.selected || tile.showingArt || tile.showingFallbackGradient) ? Font.DemiBold : Font.Normal
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: tile.showingArt ? Text.AlignBottom : Text.AlignTop
             wrapMode: Text.Wrap

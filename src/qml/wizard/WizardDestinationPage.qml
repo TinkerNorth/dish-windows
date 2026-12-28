@@ -43,9 +43,22 @@ ColumnLayout {
 
     onShellPairingOpenChanged: {
         if (!page.shellPairingOpen) {
-            if (page.pendingHostId.length > 0 && App.reversePairingPhase !== "approved")
-                page.pendingHostId = "";
             page.clearSelectionIfMissing();
+        }
+    }
+
+    Connections {
+        target: page.shellApi
+        function onPairingDialogClosed(serverId, approved) {
+            if (page.pendingHostId.length === 0 || serverId !== page.pendingHostId)
+                return;
+            if (approved && page.pendingHostId === page.draft.hostId) {
+                page.pendingHostId = "";
+                page.selectedNeedsPairing = false;
+                page.advanceRequested();
+            } else if (!approved) {
+                page.pendingHostId = "";
+            }
         }
     }
 
@@ -422,7 +435,7 @@ ColumnLayout {
             text: qsTr("Custom connection")
             variant: Kit.DishButton.Outline
             size: Kit.DishButton.Small
-            onClicked: customConnectionDialog.openFor("satellite")
+            onClicked: customConnectionDialog.openFor("auto")
         }
         Kit.DishButton {
             text: qsTr("Get Satellite")
@@ -461,7 +474,7 @@ ColumnLayout {
             text: qsTr("Custom connection")
             variant: Kit.DishButton.Outline
             size: Kit.DishButton.Small
-            onClicked: customConnectionDialog.openFor("satellite")
+            onClicked: customConnectionDialog.openFor("auto")
         }
         Kit.DishButton {
             text: qsTr("Rescan")

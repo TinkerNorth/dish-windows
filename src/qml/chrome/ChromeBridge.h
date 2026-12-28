@@ -90,6 +90,7 @@ class ChromeBridge : public QObject {
     Q_INVOKABLE void attachDesktopInputWindow(QWindow* window);
     Q_INVOKABLE void setDesktopInputMode(const QString& mode);
     Q_INVOKABLE void setDesktopPointerLocked(bool locked);
+    Q_INVOKABLE void setDesktopInteractiveOverlayOpen(bool open);
     Q_INVOKABLE void releaseDesktopKeys();
 
   signals:

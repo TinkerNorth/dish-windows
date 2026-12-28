@@ -114,6 +114,13 @@ PairResponse PairResponse::fromJson(const QJsonObject& obj) {
     // Only on the 409 body; 0 means the server did not name a range.
     r.supportedProtocol = intOr(obj, "supported", 0);
     r.supportedProtocolMin = intOr(obj, "supportedMin", 0);
+    r.pinBurned = boolOr(obj, "pinBurned", false);
+    if (!r.pinBurned && r.error.has_value() &&
+        (r.error->compare(QLatin1String("pinBurned"), Qt::CaseInsensitive) == 0 ||
+         r.error->compare(QLatin1String("PIN_BURNED"), Qt::CaseInsensitive) == 0)) {
+        r.pinBurned = true;
+    }
+    r.retryAfterSec = std::max(0, intOr(obj, "retryAfterSec", intOr(obj, "retryAfter", 0)));
     // A JSON body parsed, so the server is reachable even when ok=false.
     // HTTPClient sets reachable=false on every network-error path.
     r.reachable = true;
@@ -918,6 +925,80 @@ EndedViewingDto EndedViewingDto::fromJson(const QJsonObject& obj) {
     return e;
 }
 
+ScreenMultiStreamCapacityDto ScreenMultiStreamCapacityDto::fromJson(const QJsonObject& obj) {
+    ScreenMultiStreamCapacityDto c;
+    c.maxStreams = std::max(1, intOr(obj, "maxStreams", 1));
+    c.activeStreams = std::max(0, intOr(obj, "activeStreams", 0));
+    c.maxVirtualDisplays = std::max(0, intOr(obj, "maxVirtualDisplays", 0));
+    c.supportsVirtualDisplays = boolOr(obj, "supportsVirtualDisplays", c.maxVirtualDisplays > 0);
+    c.supportsSimultaneousCast = boolOr(obj, "supportsSimultaneousCast", false);
+    return c;
+}
+
+ScreenDisplayInfoDto ScreenDisplayInfoDto::fromJson(const QJsonObject& obj) {
+    ScreenDisplayInfoDto d;
+    d.id = optString(obj, "id");
+    d.label = optString(obj, "label");
+    d.width = std::max(0, intOr(obj, "width", 0));
+    d.height = std::max(0, intOr(obj, "height", 0));
+    d.refreshHz = std::max(0, intOr(obj, "refreshHz", 0));
+    d.hdr10 = boolOr(obj, "hdr10", false);
+    d.primary = boolOr(obj, "primary", false);
+    d.isVirtual = boolOr(obj, "virtual", boolOr(obj, "isVirtual", false));
+    d.ownerDeviceId = optString(obj, "ownerDeviceId");
+    d.ownerStreamId = optString(obj, "ownerStreamId");
+    return d;
+}
+
+ScreenStreamSummaryDto ScreenStreamSummaryDto::fromJson(const QJsonObject& obj) {
+    ScreenStreamSummaryDto s;
+    s.streamId = optString(obj, "streamId");
+    if (s.streamId.isEmpty()) { s.streamId = optString(obj, "id"); }
+    s.numericId = u32Or(obj, "numericId", u32Or(obj, "streamNumericId", 0U));
+    if (s.numericId == 0U && !s.streamId.isEmpty()) {
+        bool ok = false;
+        const std::uint32_t parsed = s.streamId.toUInt(&ok);
+        if (ok) { s.numericId = parsed; }
+    }
+    s.deviceId = optString(obj, "deviceId");
+    s.deviceName = optString(obj, "deviceName");
+    s.role = optString(obj, "role");
+    s.displayId = optString(obj, "displayId");
+    s.displayLabel = optString(obj, "displayLabel");
+    s.isVirtualDisplay = boolOr(obj, "virtualDisplay", boolOr(obj, "isVirtualDisplay", false));
+    s.inputPolicy = optString(obj, "inputPolicy");
+    s.audioRoute = optString(obj, "audioRoute");
+    s.kind = optString(obj, "kind");
+    s.isSelf = boolOr(obj, "self", boolOr(obj, "isSelf", s.kind == QLatin1String("self")));
+    s.appId = optString(obj, "appId");
+    s.appName = optString(obj, "appName");
+    return s;
+}
+
+ScreenRosterEntryDto ScreenRosterEntryDto::fromJson(const QJsonObject& obj) {
+    ScreenRosterEntryDto r;
+    r.deviceId = optString(obj, "deviceId");
+    r.deviceName = optString(obj, "deviceName");
+    r.role = optString(obj, "role");
+    r.streamId = optString(obj, "streamId");
+    r.inputPolicy = optString(obj, "inputPolicy");
+    r.inputPaused = boolOr(obj, "inputPaused", false);
+    r.isSelf = boolOr(obj, "self", boolOr(obj, "isSelf", false));
+    r.controllersBound = std::max(0, intOr(obj, "controllersBound", 0));
+    return r;
+}
+
+ScreenDisplaysDto ScreenDisplaysDto::fromJson(const QJsonObject& obj) {
+    ScreenDisplaysDto d;
+    for (const auto& v : obj.value(QLatin1String("displays")).toArray()) {
+        if (v.isObject()) { d.displays.append(ScreenDisplayInfoDto::fromJson(v.toObject())); }
+    }
+    setIfNonEmpty(d.error, obj, "error");
+    setIfNonEmpty(d.code, obj, "code");
+    d.reachable = true;
+    return d;
+}
+
 ScreenStateDto ScreenStateDto::fromJson(const QJsonObject& obj) {
     ScreenStateDto s;
     s.epoch = u32Or(obj, "epoch", 0U);
@@ -937,6 +1018,24 @@ ScreenStateDto ScreenStateDto::fromJson(const QJsonObject& obj) {
     if (streamVal.isObject()) { s.stream = ScreenStreamDto::fromJson(streamVal.toObject()); }
     const auto endedVal = obj.value(QLatin1String("ended"));
     if (endedVal.isObject()) { s.ended = EndedViewingDto::fromJson(endedVal.toObject()); }
+    s.multiStream = boolOr(obj, "multiStream", false);
+    if (const auto capVal = obj.value(QLatin1String("capacity")); capVal.isObject()) {
+        s.capacity = ScreenMultiStreamCapacityDto::fromJson(capVal.toObject());
+        if (s.capacity->maxStreams > 1) { s.multiStream = true; }
+    }
+    for (const auto& v : obj.value(QLatin1String("displays")).toArray()) {
+        if (v.isObject()) { s.displays.append(ScreenDisplayInfoDto::fromJson(v.toObject())); }
+    }
+    for (const auto& v : obj.value(QLatin1String("streams")).toArray()) {
+        if (v.isObject()) { s.streams.append(ScreenStreamSummaryDto::fromJson(v.toObject())); }
+    }
+    for (const auto& v : obj.value(QLatin1String("roster")).toArray()) {
+        if (v.isObject()) { s.roster.append(ScreenRosterEntryDto::fromJson(v.toObject())); }
+    }
+    s.myRole = optString(obj, "myRole");
+    s.myStreamId = optString(obj, "myStreamId");
+    s.myInputPolicy = optString(obj, "myInputPolicy");
+    s.overlayMode = optString(obj, "overlayMode");
     setIfNonEmpty(s.error, obj, "error");
     setIfNonEmpty(s.code, obj, "code");
     s.reachable = true;
@@ -949,6 +1048,11 @@ CastTargetDto CastTargetDto::fromJson(const QJsonObject& obj) {
     t.kind = optString(obj, "kind");
     t.name = optString(obj, "name");
     t.model = optString(obj, "model");
+    t.nativeDish = boolOr(obj, "nativeDish", t.kind == QLatin1String("dish_tv"));
+    t.capabilityTier = optString(obj, "capabilityTier");
+    t.deviceId = optString(obj, "deviceId");
+    t.ip = optString(obj, "ip");
+    t.port = std::max(0, intOr(obj, "port", 0));
     return t;
 }
 
@@ -1044,6 +1148,114 @@ QJsonObject ScreenPostDto::toJson() const {
         o.insert(QStringLiteral("quickSettings"), quickSettings->toJson());
     }
     return o;
+}
+
+QJsonObject ScreenStreamCreateDto::toJson() const {
+    QJsonObject o;
+    if (!mode.isEmpty()) { o.insert(QStringLiteral("mode"), mode); }
+    if (displayId.has_value() && !displayId->isEmpty()) {
+        o.insert(QStringLiteral("displayId"), *displayId);
+    }
+    if (targetStreamId.has_value() && !targetStreamId->isEmpty()) {
+        o.insert(QStringLiteral("targetStreamId"), *targetStreamId);
+    }
+    if (app.has_value() && !app->isEmpty()) { o.insert(QStringLiteral("app"), *app); }
+    if (audioRoute.has_value() && !audioRoute->isEmpty()) {
+        o.insert(QStringLiteral("audioRoute"), *audioRoute);
+    }
+    if (viewer.has_value()) { o.insert(QStringLiteral("viewer"), viewer->toJson()); }
+    if (sessionMode.has_value() && !sessionMode->isEmpty()) {
+        o.insert(QStringLiteral("sessionMode"), *sessionMode);
+    }
+    if (quickSettings.has_value() && !quickSettings->isEmpty()) {
+        o.insert(QStringLiteral("quickSettings"), quickSettings->toJson());
+    }
+    return o;
+}
+
+QJsonObject ScreenStreamPatchDto::toJson() const {
+    QJsonObject o;
+    if (audioRoute.has_value() && !audioRoute->isEmpty()) {
+        o.insert(QStringLiteral("audioRoute"), *audioRoute);
+    }
+    if (inputPolicy.has_value() && !inputPolicy->isEmpty()) {
+        o.insert(QStringLiteral("inputPolicy"), *inputPolicy);
+    }
+    if (viewer.has_value()) { o.insert(QStringLiteral("viewer"), viewer->toJson()); }
+    if (sessionMode.has_value() && !sessionMode->isEmpty()) {
+        o.insert(QStringLiteral("sessionMode"), *sessionMode);
+    }
+    if (quickSettings.has_value() && !quickSettings->isEmpty()) {
+        o.insert(QStringLiteral("quickSettings"), quickSettings->toJson());
+    }
+    return o;
+}
+
+ScreenStreamResponseDto ScreenStreamResponseDto::fromJson(const QJsonObject& obj) {
+    ScreenStreamResponseDto r;
+    r.streamId = optString(obj, "streamId");
+    if (const auto stVal = obj.value(QLatin1String("stream")); stVal.isObject()) {
+        r.stream = ScreenStreamDto::fromJson(stVal.toObject());
+        if (r.streamId.isEmpty() && r.stream->id != 0U) {
+            r.streamId = QString::number(r.stream->id);
+        }
+    }
+    if (const auto scrVal = obj.value(QLatin1String("screen")); scrVal.isObject()) {
+        r.screen = ScreenStateDto::fromJson(scrVal.toObject());
+    } else if (obj.contains(QLatin1String("video")) || obj.contains(QLatin1String("streams"))) {
+        r.screen = ScreenStateDto::fromJson(obj);
+    }
+    setIfNonEmpty(r.error, obj, "error");
+    setIfNonEmpty(r.code, obj, "code");
+    r.reachable = true;
+    return r;
+}
+
+QJsonObject ScreenOverlayPostDto::toJson() const {
+    QJsonObject o{{"mode", mode}};
+    if (target.has_value() && !target->isEmpty()) { o.insert(QStringLiteral("target"), *target); }
+    return o;
+}
+
+QString legacyAudioRouteToV8(const QString& legacyRoute) {
+    const QString lower = legacyRoute.trimmed().toLower();
+    if (lower == QLatin1String("picture") || lower == QLatin1String("with_stream")) {
+        return QStringLiteral("with_stream");
+    }
+    if (lower == QLatin1String("device") || lower == QLatin1String("self") ||
+        lower == QLatin1String("device_only")) {
+        return QStringLiteral("device_only");
+    }
+    if (lower == QLatin1String("pc_only")) { return QStringLiteral("pc_only"); }
+    if (lower == QLatin1String("both")) { return QStringLiteral("both"); }
+    return QStringLiteral("off");
+}
+
+QString v8AudioRouteToLegacy(const QString& v8Route) {
+    const QString lower = v8Route.trimmed().toLower();
+    if (lower == QLatin1String("with_stream") || lower == QLatin1String("both") ||
+        lower == QLatin1String("picture")) {
+        return QStringLiteral("picture");
+    }
+    if (lower == QLatin1String("device_only") || lower == QLatin1String("device") ||
+        lower == QLatin1String("self")) {
+        return QStringLiteral("device");
+    }
+    return QStringLiteral("none");
+}
+
+QString inputPolicyDisplayLabel(const QString& policy) {
+    const QString lower = policy.trimmed().toLower();
+    if (lower == QLatin1String("interactive")) {
+        return QCoreApplication::translate("dish::models::InputPolicy", "Interactive");
+    }
+    if (lower == QLatin1String("gamepad_only")) {
+        return QCoreApplication::translate("dish::models::InputPolicy", "Gamepad only");
+    }
+    if (lower == QLatin1String("view_only")) {
+        return QCoreApplication::translate("dish::models::InputPolicy", "View only");
+    }
+    return QCoreApplication::translate("dish::models::InputPolicy", "View only");
 }
 
 QJsonObject RememberedScreenGrant::toJson() const {

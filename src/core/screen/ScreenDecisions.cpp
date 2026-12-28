@@ -27,6 +27,11 @@ void applyEndingStatus(EndReason reason, PlayCardDecision& out) {
         out.mark = CardMark::Cross;
         out.tone = CardTone::Error;
         return;
+    case EndReason::CastTargetGone:
+        out.status = CardStatus::CastTargetGone;
+        out.mark = CardMark::Triangle;
+        out.tone = CardTone::Warning;
+        return;
     case EndReason::ViewerLost:
     case EndReason::SessionClosed:
         out.status = CardStatus::StreamConnectionLost;
@@ -321,6 +326,7 @@ SoundEndingNotice soundEndingNoticeFor(EndedWhat what, EndReason reason, bool is
     case EndReason::CaptureFailed:
     case EndReason::EncoderFailed:
     case EndReason::ViewerFailed:
+    case EndReason::CastTargetGone:
         return SoundEndingNotice::CouldNotPlaySound;
     case EndReason::ViewerLost:
     case EndReason::SessionClosed:
@@ -380,6 +386,7 @@ ScreenDeltaWrite writeForUserAct(UserAct act, const ScreenWriteContext& ctx,
         return out;
 
     case UserAct::SoundHereOff:
+    case UserAct::SoundWithScreen:
         out.audio = "picture";
         return out;
 

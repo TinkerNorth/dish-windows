@@ -374,6 +374,7 @@ void MoonlightSession::onRtspNamedPorts(const RtspHandshakeResult& rtsp) {
     // that landed in between has torn the media sockets down already.
     if (state_.phase != moonlight::SessionPhase::RtspHandshake) { return; }
     rtsp_ = rtsp;
+    activeAnnounce_.encryptionFlags = rtsp_.encryptionFlags;
     rtpPingSeq_ = 0;
 
     // Launch zero-lock native UDP video/audio media receiver (sends 500 ms

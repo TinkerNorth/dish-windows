@@ -50,10 +50,15 @@ class HTTPClient : public QObject {
     using CapabilitiesCb = std::function<void(const models::CapabilitiesDto&)>;
     using CatalogCb = std::function<void(const models::CatalogDto&)>;
     using ScreenStateCb = std::function<void(const models::ScreenStateDto&)>;
+    using ScreenDisplaysCb = std::function<void(const models::ScreenDisplaysDto&)>;
+    using ScreenStreamCb = std::function<void(const models::ScreenStreamResponseDto&)>;
     using ScreenTargetsCb = std::function<void(const models::CastTargetsDto&)>;
     using ScreenLibraryCb = std::function<void(const models::ScreenLibraryDto&)>;
     using ArtReplyCb = std::function<void(int httpStatus, bool timedOut, const QByteArray& body,
                                           const QString& etag)>;
+    using ArtMetaReplyCb = std::function<void(int httpStatus, bool timedOut, const QByteArray& body,
+                                              const QString& etag, const QString& artVariant,
+                                              const QString& artAspect)>;
     // For routes the caller does not decode; `reachable` distinguishes a real
     // 401 from a dead transport.
     using AckCb = std::function<void(int httpStatus, bool reachable, const QString& code)>;
@@ -160,9 +165,36 @@ class HTTPClient : public QObject {
                                 const QString& variant, const QString& deviceId,
                                 const QString& hmacProof, const QString& ifNoneMatch,
                                 ArtReplyCb cb);
+    void getScreenAppArtVariantWithMeta(const QString& ip, int port, const QString& appId,
+                                        const QString& variant, const QString& deviceId,
+                                        const QString& hmacProof, const QString& ifNoneMatch,
+                                        ArtMetaReplyCb cb);
     // Authenticated remote sleep (`POST /api/host/sleep`).
     void postHostSleep(const QString& ip, int port, const QString& deviceId,
                        const QString& hmacProof, AckCb cb);
+
+    // ── Protocol 8: Multi-Stream, Displays, Roster & TV Overlay REST routes ─
+    void getScreenDisplays(const QString& ip, int port, const QString& deviceId,
+                           const QString& hmacProof, ScreenDisplaysCb cb);
+    void postScreenStream(const QString& ip, int port, const QString& deviceId,
+                          const QString& hmacProof, const QString& acceptLanguage,
+                          const models::ScreenStreamCreateDto& create, ScreenStreamCb cb);
+    void patchScreenStream(const QString& ip, int port, const QString& streamId,
+                           const QString& deviceId, const QString& hmacProof,
+                           const QString& acceptLanguage, const models::ScreenStreamPatchDto& patch,
+                           ScreenStreamCb cb);
+    void deleteScreenStream(const QString& ip, int port, const QString& streamId,
+                            const QString& deviceId, const QString& hmacProof,
+                            const QString& acceptLanguage, ScreenStateCb cb, bool stopApp = false);
+    void postScreenStreamInputPolicy(const QString& ip, int port, const QString& streamId,
+                                     const QString& inputPolicy, const QString& deviceId,
+                                     const QString& hmacProof, const QString& acceptLanguage,
+                                     ScreenStateCb cb);
+    void postScreenRosterPanicMute(const QString& ip, int port, bool paused,
+                                   const QString& deviceId, const QString& hmacProof,
+                                   const QString& acceptLanguage, ScreenStateCb cb);
+    void postScreenOverlay(const QString& ip, int port, const models::ScreenOverlayPostDto& overlay,
+                           const QString& deviceId, const QString& hmacProof, AckCb cb);
 
   private:
     struct RawReply {
@@ -170,6 +202,9 @@ class HTTPClient : public QObject {
         bool reachable = false; // the server answered, even if with an error
         QByteArray body;
         QString etag;
+        QString artVariant;
+        QString artAspect;
+        int retryAfterSec = 0;
         bool pinMismatch = false;
         // Why the transport failed, when it did. None whenever `reachable`.
         reducer::TransportFailure failure = reducer::TransportFailure::None;

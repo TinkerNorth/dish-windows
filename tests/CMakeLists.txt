@@ -312,6 +312,13 @@ set(DISH_TEST_SOURCES
     test_d98_d102_core.cpp
     test_d103_stream_settings.cpp
     test_d104_rich_library.cpp
+    test_protocol7_golden_vectors.cpp
+    test_moonlight_video_stream.cpp
+    test_screen_audio_output.cpp
+    test_desktop_input_capture.cpp
+    test_client_reaper.cpp
+    test_multi_stream_v8.cpp
+    test_app_library_model.cpp
     test_performance_invariants.cpp
     test_architecture_purity.cpp)
 

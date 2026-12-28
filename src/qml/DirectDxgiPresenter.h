@@ -49,6 +49,7 @@ class DirectDxgiPresenter {
     using MetadataCallback =
         std::function<void(bool hasFrame, int width, int height, bool zeroCopy, bool hdr10)>;
     using FallbackCallback = std::function<void()>;
+    using CursorChangedCallback = std::function<void()>;
 
     DirectDxgiPresenter();
     ~DirectDxgiPresenter();
@@ -57,8 +58,14 @@ class DirectDxgiPresenter {
     DirectDxgiPresenter& operator=(const DirectDxgiPresenter&) = delete;
 
     // Cold path (set once before attach): callbacks posted when video metadata
-    // changes or when a non-shared/failing frame falls back to QRhi.
-    void setCallbacks(MetadataCallback onMetadata, FallbackCallback onFallback);
+    // changes, when a non-shared/failing frame falls back to QRhi, or when
+    // hardware cursor metadata changes on ScreenVideoSink while Direct DXGI owns
+    // presentation.
+    void setCallbacks(MetadataCallback onMetadata, FallbackCallback onFallback,
+                      CursorChangedCallback onCursorChanged = {});
+
+    // Mirrors the active remote hardware cursor onto the Direct DXGI child HWND.
+    void setCursorShape(bool visible, int standardShapeId) noexcept;
 
     // Cold path (GUI thread): binds the ScreenVideoSink consumed by the
     // dedicated present thread while direct presentation is active.

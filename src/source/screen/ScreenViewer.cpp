@@ -386,6 +386,52 @@ void ScreenViewer::setStreamMetadata(const StreamDescriptorMetadata& meta) noexc
     telemetryMeta_.publish(pod);
 }
 
+void ScreenViewer::stopVideoPipelineOnly() {
+    const Lock turn(turn_);
+    std::unique_ptr<ScreenVideoDecoder> oldDecoder;
+    {
+        const Lock lock(guard_);
+        if (stream_) {
+            oldDecoder = std::move(stream_->decoder);
+            stream_->codec.clear();
+        }
+    }
+    if (oldDecoder) { oldDecoder->stop(); }
+    videoSink_.clear();
+}
+
+bool ScreenViewer::reconfigureVideoDecoder(const std::string& videoCodec, bool hdr10) {
+    const Lock turn(turn_);
+    if (closed_ || videoCodec.empty()) { return false; }
+    std::shared_ptr<Stream> stream = current();
+    if (!stream || !stream->receiver) { return false; }
+
+    std::unique_ptr<ScreenVideoDecoder> oldDecoder;
+    {
+        const Lock lock(guard_);
+        if (stream_ != stream) { return false; }
+        oldDecoder = std::move(stream->decoder);
+    }
+    if (oldDecoder) { oldDecoder->stop(); }
+    videoSink_.clear();
+
+    VideoDecoderLadder& ladder = ladders_[videoCodec];
+    auto nextDecoder = std::make_unique<ScreenVideoDecoder>(
+        videoCodec, stream->frames, liveCounters_, stream->clock, videoSink_, ladder, hdr10);
+    nextDecoder->start(stream->receiver.get(),
+                       [](void* rx) { static_cast<MediaReceiveLoop*>(rx)->wake(); });
+    {
+        const Lock lock(guard_);
+        if (stream_ != stream) {
+            nextDecoder->stop();
+            return false;
+        }
+        stream->codec = videoCodec;
+        stream->decoder = std::move(nextDecoder);
+    }
+    return true;
+}
+
 void ScreenViewer::stopStream() {
     const Lock turn(turn_);
     replaceWith(nullptr);

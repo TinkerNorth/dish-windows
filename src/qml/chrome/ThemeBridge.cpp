@@ -132,16 +132,45 @@ QColor ThemeBridge::playPillErrorFill() const {
     return dish::ui::contrastThemeActive() ? errorFill()
                                            : withAlphaF(DishTokens::kDark.error, 0.20);
 }
-QColor ThemeBridge::playTelemetrySurface() const {
-    // High-contrast 92% dark capsule over live video; solid Contrast Theme surface when active.
-    return dish::ui::contrastThemeActive() ? surfaceFloating() : QColor(6, 8, 24, 235);
+QColor ThemeBridge::playTelemetrySurface() const { return telemetryHudScrim(); }
+QColor ThemeBridge::playTelemetryBorder() const { return telemetryHudBorder(); }
+QColor ThemeBridge::telemetryHudScrim() const {
+    return QColor::fromRgba(dish::ui::Theme::telemetryHudScrim);
 }
-QColor ThemeBridge::playTelemetryBorder() const {
-    return dish::ui::contrastThemeActive() ? onSurface()
-                                           : QColor::fromRgba(DishTokens::kDark.outlineStrong);
+QColor ThemeBridge::telemetryHudBorder() const {
+    return QColor::fromRgba(dish::ui::Theme::telemetryHudBorder);
+}
+QColor ThemeBridge::telemetryHudText() const {
+    return QColor::fromRgba(dish::ui::Theme::telemetryHudText);
+}
+QColor ThemeBridge::telemetryHudMuted() const {
+    return QColor::fromRgba(dish::ui::Theme::telemetryHudMuted);
 }
 QColor ThemeBridge::playOverlayScrim() const {
-    return dish::ui::contrastThemeActive() ? QColor(Qt::transparent) : QColor(0, 0, 0, 174);
+    return dish::ui::contrastThemeActive() ? QColor(Qt::transparent)
+                                           : QColor::fromRgba(dish::ui::Theme::playOverlayScrim);
+}
+QColor ThemeBridge::playSummonHandle() const {
+    return QColor::fromRgba(dish::ui::Theme::playSummonHandle);
+}
+QColor ThemeBridge::artTopScrim() const { return QColor::fromRgba(dish::ui::Theme::artTopScrim); }
+QColor ThemeBridge::padArrangeScrim() const {
+    return QColor::fromRgba(dish::ui::Theme::padArrangeScrim);
+}
+QColor ThemeBridge::touchCursorReticle() const {
+    return QColor::fromRgba(dish::ui::Theme::touchCursorReticle);
+}
+QColor ThemeBridge::padOverlayFill() const {
+    return QColor::fromRgba(dish::ui::Theme::padOverlayFill);
+}
+QColor ThemeBridge::padOverlayStroke() const {
+    return QColor::fromRgba(dish::ui::Theme::padOverlayStroke);
+}
+QColor ThemeBridge::padOverlayHalo() const {
+    return QColor::fromRgba(dish::ui::Theme::padOverlayHalo);
+}
+QColor ThemeBridge::padOverlayActiveFill() const {
+    return QColor::fromRgba(dish::ui::Theme::padOverlayActiveFill);
 }
 QColor ThemeBridge::sessionPillFill() const {
     return QColor::fromRgba(dish::ui::Theme::sessionPillFill);
@@ -180,6 +209,18 @@ QColor ThemeBridge::alpha(const QColor& c, qreal a) const {
     QColor out = c;
     out.setAlphaF(static_cast<float>(qBound(0.0, a, 1.0)));
     return out;
+}
+
+QColor ThemeBridge::fallbackStart(int paletteIndex) const {
+    if (dish::ui::contrastThemeActive()) { return surface(); }
+    const auto idx = static_cast<std::size_t>(paletteIndex) & 7U;
+    return QColor::fromRgba(DishTokens::kFallbackPalette[idx].start);
+}
+
+QColor ThemeBridge::fallbackEnd(int paletteIndex) const {
+    if (dish::ui::contrastThemeActive()) { return surface(); }
+    const auto idx = static_cast<std::size_t>(paletteIndex) & 7U;
+    return QColor::fromRgba(DishTokens::kFallbackPalette[idx].end);
 }
 
 } // namespace dish::chrome

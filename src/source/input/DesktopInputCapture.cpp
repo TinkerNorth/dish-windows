@@ -23,7 +23,33 @@
 
 namespace dish::source::input {
 
-std::uint16_t win32VkToUsbHid(std::uint32_t vk, bool extended) noexcept {
+namespace {
+
+bool isPointerLockConsumableMouseMsg(std::uint32_t msg) noexcept {
+    switch (msg) {
+    case 0x0201U: // WM_LBUTTONDOWN
+    case 0x0202U: // WM_LBUTTONUP
+    case 0x0203U: // WM_LBUTTONDBLCLK
+    case 0x0204U: // WM_RBUTTONDOWN
+    case 0x0205U: // WM_RBUTTONUP
+    case 0x0206U: // WM_RBUTTONDBLCLK
+    case 0x0207U: // WM_MBUTTONDOWN
+    case 0x0208U: // WM_MBUTTONUP
+    case 0x0209U: // WM_MBUTTONDBLCLK
+    case 0x020AU: // WM_MOUSEWHEEL
+    case 0x020BU: // WM_XBUTTONDOWN
+    case 0x020CU: // WM_XBUTTONUP
+    case 0x020DU: // WM_XBUTTONDBLCLK
+    case 0x020EU: // WM_MOUSEHWHEEL
+        return true;
+    default:
+        return false;
+    }
+}
+
+} // namespace
+
+std::uint16_t win32VkToUsbHid(std::uint32_t vk, bool extended, std::uint32_t scanCode) noexcept {
     // A..Z (0x41..0x5A -> HID 0x04..0x1D)
     if (vk >= 0x41U && vk <= 0x5AU) { return static_cast<std::uint16_t>(0x04U + (vk - 0x41U)); }
     // 1..9 (0x31..0x39 -> HID 0x1E..0x26), 0 (0x30 -> HID 0x27)
@@ -31,6 +57,11 @@ std::uint16_t win32VkToUsbHid(std::uint32_t vk, bool extended) noexcept {
     if (vk == 0x30U) { return 0x27U; }
     // F1..F12 (0x70..0x7B -> HID 0x3A..0x45)
     if (vk >= 0x70U && vk <= 0x7BU) { return static_cast<std::uint16_t>(0x3AU + (vk - 0x70U)); }
+    // F13..F24 (0x7C..0x87 -> HID 0x68..0x73)
+    if (vk >= 0x7CU && vk <= 0x87U) { return static_cast<std::uint16_t>(0x68U + (vk - 0x7CU)); }
+    // Numpad 1..9 (0x61..0x69 -> HID 0x59..0x61), Numpad 0 (0x60 -> HID 0x62)
+    if (vk >= 0x61U && vk <= 0x69U) { return static_cast<std::uint16_t>(0x59U + (vk - 0x61U)); }
+    if (vk == 0x60U) { return 0x62U; }
 
     switch (vk) {
     case 0x0DU:
@@ -95,6 +126,20 @@ std::uint16_t win32VkToUsbHid(std::uint32_t vk, bool extended) noexcept {
         return 0x52U; // Up
     case 0x90U:
         return 0x53U; // NumLock
+    case 0x6FU:
+        return 0x54U; // KP Divide
+    case 0x6AU:
+        return 0x55U; // KP Multiply
+    case 0x6DU:
+        return 0x56U; // KP Subtract
+    case 0x6BU:
+        return 0x57U; // KP Add
+    case 0x6EU:
+        return 0x63U; // KP Decimal
+    case 0xE2U:
+        return 0x64U; // Non-US Backslash (ISO 102)
+    case 0x5DU:
+        return 0x65U; // Application / Context Menu
     case 0xA2U:
         return 0xE0U; // LCtrl
     case 0x11U:
@@ -102,7 +147,7 @@ std::uint16_t win32VkToUsbHid(std::uint32_t vk, bool extended) noexcept {
     case 0xA0U:
         return 0xE1U; // LShift
     case 0x10U:
-        return extended ? 0xE5U : 0xE1U; // Shift
+        return (extended || scanCode == 0x36U) ? 0xE5U : 0xE1U; // Shift (scan 0x36 = RShift)
     case 0xA4U:
         return 0xE2U; // LAlt
     case 0x12U:
@@ -186,6 +231,17 @@ void DesktopInputCapture::setMode(::dish::screen::SessionInputMode mode) {
             applyWin32ClipCursor(false);
             emit pointerLockedChanged(false);
         }
+    }
+}
+
+void DesktopInputCapture::setInteractiveOverlayOpen(bool open) {
+    if (interactiveOverlayOpen_ == open) { return; }
+    interactiveOverlayOpen_ = open;
+    if (open) {
+        escHoldTimer_.stop();
+        escHeld_ = false;
+        setPointerLocked(false);
+        releaseAllKeys();
     }
 }
 
@@ -306,6 +362,126 @@ void DesktopInputCapture::registerRawMouse(bool enable) {
 #endif
 }
 
+bool DesktopInputCapture::handleWin32Message(std::uint32_t message, std::uintptr_t wParam,
+                                             std::uintptr_t lParam, std::uint8_t modOverride,
+                                             bool useModOverride) {
+    constexpr std::uint32_t kWmMove = 0x0003U;
+    constexpr std::uint32_t kWmSize = 0x0005U;
+    constexpr std::uint32_t kWmKillFocus = 0x0008U;
+    constexpr std::uint32_t kWmActivateApp = 0x001CU;
+    constexpr std::uint32_t kWmKeyDown = 0x0100U;
+    constexpr std::uint32_t kWmKeyUp = 0x0101U;
+    constexpr std::uint32_t kWmSysKeyDown = 0x0104U;
+    constexpr std::uint32_t kWmSysKeyUp = 0x0105U;
+    constexpr std::uint32_t kWmDpiChanged = 0x02E0U;
+
+    if (message == kWmKillFocus || (message == kWmActivateApp && wParam == 0U)) {
+        escHoldTimer_.stop();
+        escHeld_ = false;
+        setPointerLocked(false);
+        releaseAllKeys();
+        return false;
+    }
+
+    if (message == kWmMove || message == kWmSize || message == kWmDpiChanged) {
+        if (state_.pointerLocked && !interactiveOverlayOpen_) { applyWin32ClipCursor(true); }
+        return false;
+    }
+
+    // Swallow local mouse button & wheel messages while FPS pointer lock is
+    // engaged so raw clicks never click through to Qt Quick / PlaySurface.
+    if (state_.pointerLocked && !interactiveOverlayOpen_ &&
+        isPointerLockConsumableMouseMsg(message)) {
+        return true;
+    }
+
+    if (message == kWmKeyDown || message == kWmSysKeyDown || message == kWmKeyUp ||
+        message == kWmSysKeyUp) {
+        const bool down = (message == kWmKeyDown || message == kWmSysKeyDown);
+        const bool repeat = down && ((lParam & (std::uintptr_t{1U} << 30U)) != 0U);
+        const bool extended = ((lParam & (std::uintptr_t{1U} << 24U)) != 0U);
+        const auto scanCode = static_cast<std::uint32_t>((lParam >> 16U) & 0xFFU);
+        const auto vk = static_cast<std::uint32_t>(wParam);
+
+        std::uint8_t nextMods = 0U;
+        if (useModOverride) {
+            nextMods = modOverride;
+        } else {
+#ifdef _WIN32
+            const auto keyDown = [](int vkCode) noexcept {
+                return (static_cast<std::uint16_t>(::GetKeyState(vkCode)) & 0x8000U) != 0U;
+            };
+            if (keyDown(VK_LCONTROL)) { nextMods |= 0x01U; }
+            if (keyDown(VK_LSHIFT)) { nextMods |= 0x02U; }
+            if (keyDown(VK_LMENU)) { nextMods |= 0x04U; }
+            if (keyDown(VK_LWIN)) { nextMods |= 0x08U; }
+            if (keyDown(VK_RCONTROL)) { nextMods |= 0x10U; }
+            if (keyDown(VK_RSHIFT)) { nextMods |= 0x20U; }
+            if (keyDown(VK_RMENU)) { nextMods |= 0x40U; }
+            if (keyDown(VK_RWIN)) { nextMods |= 0x80U; }
+#endif
+        }
+        const bool ctrl = (static_cast<unsigned int>(nextMods) & 0x11U) != 0U;
+        const bool shift = (static_cast<unsigned int>(nextMods) & 0x22U) != 0U;
+        const bool alt = (static_cast<unsigned int>(nextMods) & 0x44U) != 0U;
+
+        // Global Play window hotkeys:
+        //   Ctrl+Shift+O       -> Command Overlay (unlock + release held keys)
+        //   Ctrl+Alt+Shift+G   -> Toggle FPS pointer lock (Game Mode)
+        if (down && !repeat && ctrl && shift && !alt && vk == static_cast<std::uint32_t>('O')) {
+            setPointerLocked(false);
+            releaseAllKeys();
+            emit commandOverlayRequested();
+            return true;
+        }
+        if (down && !repeat && ctrl && alt && shift && vk == static_cast<std::uint32_t>('G')) {
+            setPointerLocked(!state_.pointerLocked);
+            return true;
+        }
+
+        // Hold Esc 1.2 s unlocks FPS pointer lock or exits Desktop Mode grab +
+        // opens Command Overlay.
+        constexpr std::uint32_t kVkEscape = 0x1BU;
+        if (vk == kVkEscape) {
+            if (down && !repeat && !interactiveOverlayOpen_ &&
+                (state_.pointerLocked ||
+                 state_.mode == ::dish::screen::SessionInputMode::Desktop)) {
+                escHeld_ = true;
+                escHoldTimer_.start();
+            } else if (!down) {
+                escHeld_ = false;
+                escHoldTimer_.stop();
+            }
+        }
+
+        modifiers_ = nextMods;
+
+        if (!interactiveOverlayOpen_ && keyboardCb_ &&
+            (state_.mode == ::dish::screen::SessionInputMode::Desktop || state_.pointerLocked)) {
+            if (state_.pointerLocked && (pendingRelDx_ != 0 || pendingRelDy_ != 0)) {
+                flushPendingRelative(rawButtons_, 0, 0, false, steadyNowUs());
+            }
+            const std::uint16_t hid = win32VkToUsbHid(vk, extended, scanCode);
+            if (hid != 0U) {
+                proto7::KeyboardEvent ev{};
+                ev.hidUsage = hid;
+                ev.flags = static_cast<std::uint8_t>(
+                    (down ? static_cast<unsigned int>(proto7::kKeyFlagDown) : 0U) |
+                    (repeat ? static_cast<unsigned int>(proto7::kKeyFlagAutoRepeat) : 0U));
+                ev.modifiers = modifiers_;
+                ev.seq = ++keySeq_;
+                ev.eventTimeUs = steadyNowUs();
+                keyboardCb_(ev);
+                // Consume forwarded key messages so Tab / Esc / F11 / Shift+F10 /
+                // Alt+F4 never leak locally to the Play window in Desktop Mode or
+                // FPS Pointer Lock.
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 bool DesktopInputCapture::nativeEventFilter(const QByteArray& eventType, void* message,
                                             qintptr* /*result*/) {
 #ifdef _WIN32
@@ -318,15 +494,8 @@ bool DesktopInputCapture::nativeEventFilter(const QByteArray& eventType, void* m
     auto* targetHwnd = reinterpret_cast<HWND>(window_->winId());
     if (msg->hwnd != targetHwnd) { return false; }
 
-    if (msg->message == WM_KILLFOCUS || (msg->message == WM_ACTIVATEAPP && msg->wParam == FALSE)) {
-        escHoldTimer_.stop();
-        escHeld_ = false;
-        setPointerLocked(false);
-        releaseAllKeys();
-        return false;
-    }
-
-    if (msg->message == WM_INPUT && state_.pointerLocked && pointerRelCb_) {
+    if (msg->message == WM_INPUT && state_.pointerLocked && !interactiveOverlayOpen_ &&
+        pointerRelCb_) {
         UINT size = 0U;
         if (::GetRawInputData(reinterpret_cast<HRAWINPUT>(msg->lParam), RID_INPUT, nullptr, &size,
                               static_cast<UINT>(sizeof(RAWINPUTHEADER))) == 0U &&
@@ -417,81 +586,14 @@ bool DesktopInputCapture::nativeEventFilter(const QByteArray& eventType, void* m
         return false;
     }
 
-    if (msg->message == WM_KEYDOWN || msg->message == WM_SYSKEYDOWN || msg->message == WM_KEYUP ||
-        msg->message == WM_SYSKEYUP) {
-        const bool down = (msg->message == WM_KEYDOWN || msg->message == WM_SYSKEYDOWN);
-        const auto lp = static_cast<std::uintptr_t>(msg->lParam);
-        const bool repeat = down && ((lp & (std::uintptr_t{1U} << 30U)) != 0U);
-        const bool extended = ((lp & (std::uintptr_t{1U} << 24U)) != 0U);
-        const auto vk = static_cast<std::uint32_t>(msg->wParam);
-
-        const auto keyDown = [](int vkCode) noexcept {
-            return (static_cast<std::uint16_t>(::GetKeyState(vkCode)) & 0x8000U) != 0U;
-        };
-        const bool ctrl = keyDown(VK_CONTROL);
-        const bool shift = keyDown(VK_SHIFT);
-        const bool alt = keyDown(VK_MENU);
-
-        // Global Play window hotkeys:
-        //   Ctrl+Shift+O       -> Command Overlay
-        //   Ctrl+Alt+Shift+G   -> Toggle FPS pointer lock (Game Mode)
-        if (down && !repeat && ctrl && shift && !alt && vk == 'O') {
-            setPointerLocked(false);
-            emit commandOverlayRequested();
-            return true;
-        }
-        if (down && !repeat && ctrl && alt && shift && vk == 'G') {
-            setPointerLocked(!state_.pointerLocked);
-            return true;
-        }
-
-        // Hold Esc 1.2 s unlocks FPS pointer lock + opens Command Overlay.
-        if (vk == VK_ESCAPE) {
-            if (down && !repeat && state_.pointerLocked) {
-                escHeld_ = true;
-                escHoldTimer_.start();
-            } else if (!down) {
-                escHeld_ = false;
-                escHoldTimer_.stop();
-            }
-        }
-
-        // Update HID modifier bitmask.
-        std::uint8_t nextMods = 0U;
-        if (keyDown(VK_LCONTROL)) { nextMods |= 0x01U; }
-        if (keyDown(VK_LSHIFT)) { nextMods |= 0x02U; }
-        if (keyDown(VK_LMENU)) { nextMods |= 0x04U; }
-        if (keyDown(VK_LWIN)) { nextMods |= 0x08U; }
-        if (keyDown(VK_RCONTROL)) { nextMods |= 0x10U; }
-        if (keyDown(VK_RSHIFT)) { nextMods |= 0x20U; }
-        if (keyDown(VK_RMENU)) { nextMods |= 0x40U; }
-        if (keyDown(VK_RWIN)) { nextMods |= 0x80U; }
-        modifiers_ = nextMods;
-
-        if (keyboardCb_ &&
-            (state_.mode == ::dish::screen::SessionInputMode::Desktop || state_.pointerLocked)) {
-            if (state_.pointerLocked && (pendingRelDx_ != 0 || pendingRelDy_ != 0)) {
-                flushPendingRelative(rawButtons_, 0, 0, false, steadyNowUs());
-            }
-            const std::uint16_t hid = win32VkToUsbHid(vk, extended);
-            if (hid != 0U) {
-                proto7::KeyboardEvent ev{};
-                ev.hidUsage = hid;
-                ev.flags = static_cast<std::uint8_t>(
-                    (down ? static_cast<unsigned int>(proto7::kKeyFlagDown) : 0U) |
-                    (repeat ? static_cast<unsigned int>(proto7::kKeyFlagAutoRepeat) : 0U));
-                ev.modifiers = modifiers_;
-                ev.seq = ++keySeq_;
-                ev.eventTimeUs = steadyNowUs();
-                keyboardCb_(ev);
-            }
-        }
-    }
+    return handleWin32Message(static_cast<std::uint32_t>(msg->message),
+                              static_cast<std::uintptr_t>(msg->wParam),
+                              static_cast<std::uintptr_t>(msg->lParam));
 #else
     static_cast<void>(eventType);
     static_cast<void>(message);
-#endif
     return false;
+#endif
 }
 
 } // namespace dish::source::input

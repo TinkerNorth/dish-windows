@@ -41,7 +41,7 @@ Kit.Page {
         ListElement {
             kind: "faq"
             heading: QT_TR_NOOP("What’s motion and what’s the touchpad?")
-            answer: QT_TR_NOOP("Motion is a controller’s gyroscope used as aim assist, forwarded as the gyro inside a PlayStation pad. The touchpad forwards a DualSense / DualShock 4 touchpad. Both need a PlayStation-style controller and a Satellite connection.")
+            answer: QT_TR_NOOP("Motion is a controller’s gyroscope used as aim assist, forwarded as the gyro inside a PlayStation pad. The touchpad forwards a DualSense or DualShock touchpad. Both need a PlayStation-style controller and a Satellite connection.")
         }
 
         ListElement { kind: "section"; heading: QT_TR_NOOP("BEST PERFORMANCE") }
@@ -75,7 +75,7 @@ Kit.Page {
         ListElement {
             kind: "faq"
             heading: QT_TR_NOOP("Motion (gyro aim) isn’t working.")
-            answer: QT_TR_NOOP("Motion needs three things: a Satellite connection, a controller with a gyroscope (DualSense, DualShock 4, Switch Pro), and a PlayStation-style controller type on the slot. Switch the emulated type to PlayStation to enable the motion channel.")
+            answer: QT_TR_NOOP("Motion needs three things: a Satellite connection, a controller with a gyroscope (DualSense, DualShock, Switch Pro), and a PlayStation-style controller type on the slot. Switch the emulated type to PlayStation to enable the motion channel.")
         }
 
         ListElement { kind: "section"; heading: QT_TR_NOOP("ABOUT DISH") }
@@ -87,7 +87,7 @@ Kit.Page {
         ListElement {
             kind: "faq"
             heading: QT_TR_NOOP("What does Dish collect?")
-            answer: QT_TR_NOOP("Almost nothing. Dish doesn’t send gameplay or controller input anywhere except the host PC on your local network. Anonymous crash reports are on by default and can be turned off (Settings → Diagnostics). See the privacy policy for the full list.")
+            answer: QT_TR_NOOP("Almost nothing. Dish doesn’t send gameplay or controller input anywhere except the host PC on your local network. Anonymous crash reports are off by default and can be turned on in Settings › Diagnostics and support. See the privacy policy for the full list.")
         }
 
         ListElement { kind: "section"; heading: QT_TR_NOOP("LINKS") }

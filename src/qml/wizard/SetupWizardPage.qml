@@ -534,7 +534,7 @@ Kit.Page {
 
                     onBindingsRequested: {
                         if (wizard.shellApi)
-                            wizard.shellApi.selectDestination(1);
+                            wizard.shellApi.selectDestination(0);
                     }
                 }
 

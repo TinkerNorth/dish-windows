@@ -47,6 +47,8 @@ struct RtspHandshakeResult {
     // ping carries it so the host can match the datagram to this session.
     std::string videoPingPayload;
     std::string audioPingPayload;
+    // Negotiated x-ss-general.encryptionEnabled mask (kEncControlV2 | kEncVideo | kEncAudio).
+    std::uint32_t encryptionFlags = 0x01U;
 };
 
 class MoonlightRtspClient {

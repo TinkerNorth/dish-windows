@@ -18,6 +18,7 @@ Item {
     property bool hudEnabled: false
     property string hudMode: "full" // off | compact | full
     property bool overlayVisible: false
+    property string pcId: ""
     property var stateMap: ({})
 
     property string displayCompact: ""
@@ -35,7 +36,9 @@ Item {
                                        || hud.displayLine4.length > 0
 
     function sampleNow() {
-        const s = hud.stateMap || ({});
+        const s = (hud.pcId.length > 0 && typeof App.screenStatsFor === "function")
+                  ? App.screenStatsFor(hud.pcId)
+                  : (hud.stateMap || ({}));
         hud.displayCompact = String(s.telemetryCompact || s.telemetryLine1 || "");
         hud.displayLine1 = String(s.telemetryLine1 || "");
         hud.displayLine2 = String(s.telemetryLine2 || "");
@@ -61,18 +64,26 @@ Item {
         if (hud.activeVisible)
             hud.sampleNow();
     }
+    onPcIdChanged: {
+        if (hud.activeVisible)
+            hud.sampleNow();
+    }
+    onStateMapChanged: {
+        if (hud.activeVisible && hud.pcId.length === 0)
+            hud.sampleNow();
+    }
     Component.onCompleted: {
         if (hud.activeVisible)
             hud.sampleNow();
     }
 
-    // 2 Hz (500 ms) tabular telemetry sampling per D-96 / D-101 contract.
-    Timer {
-        id: refreshTimer
-        interval: 500
-        repeat: true
-        running: hud.activeVisible
-        onTriggered: hud.sampleNow()
+    // Observe isolated 2 Hz screenStatsChanged() leaf signal (zero coarse stateChanged churn).
+    Connections {
+        target: App
+        enabled: hud.activeVisible
+        function onScreenStatsChanged() {
+            hud.sampleNow();
+        }
     }
 
     Rectangle {
@@ -80,9 +91,9 @@ Item {
         implicitWidth: linesCol.implicitWidth + Tokens.s5 * 2
         implicitHeight: linesCol.implicitHeight + Tokens.s4 * 2
         radius: Tokens.radiusTile
-        color: Theme.playTelemetrySurface
+        color: Theme.telemetryHudScrim
         border.width: 1
-        border.color: Theme.playTelemetryBorder
+        border.color: Theme.telemetryHudBorder
 
         ColumnLayout {
             id: linesCol
@@ -92,43 +103,38 @@ Item {
             Text {
                 visible: hud.isCompact && hud.displayCompact.length > 0
                 text: hud.displayCompact
-                font.family: Tokens.monoFamily
-                font.pixelSize: Tokens.textMonoDetail
+                font: Tokens.monoTabularFont
                 font.weight: Font.DemiBold
-                color: Theme.playPillText
+                color: Theme.telemetryHudText
             }
 
             Text {
                 visible: !hud.isCompact && hud.displayLine1.length > 0
                 text: hud.displayLine1
-                font.family: Tokens.monoFamily
-                font.pixelSize: Tokens.textMonoDetail
+                font: Tokens.monoTabularFont
                 font.weight: Font.DemiBold
-                color: Theme.playPillText
+                color: Theme.telemetryHudText
             }
 
             Text {
                 visible: !hud.isCompact && hud.displayLine2.length > 0
                 text: hud.displayLine2
-                font.family: Tokens.monoFamily
-                font.pixelSize: Tokens.textMonoDetail
-                color: Theme.playPillMuted
+                font: Tokens.monoTabularFont
+                color: Theme.telemetryHudMuted
             }
 
             Text {
                 visible: !hud.isCompact && hud.displayLine3.length > 0
                 text: hud.displayLine3
-                font.family: Tokens.monoFamily
-                font.pixelSize: Tokens.textMonoDetail
-                color: Theme.playPillText
+                font: Tokens.monoTabularFont
+                color: Theme.telemetryHudText
             }
 
             Text {
                 visible: !hud.isCompact && hud.displayLine4.length > 0
                 text: hud.displayLine4
-                font.family: Tokens.monoFamily
-                font.pixelSize: Tokens.textMonoDetail
-                color: Theme.playPillMuted
+                font: Tokens.monoTabularFont
+                color: Theme.telemetryHudMuted
             }
         }
     }

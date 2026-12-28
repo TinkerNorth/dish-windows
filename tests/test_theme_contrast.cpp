@@ -108,5 +108,34 @@ TEST_CASE("mutedStrong is readable enough to carry a reason line", "[theme][cont
     for (const auto& p : {darkPalette(), lightPalette()}) {
         requireContrast(p.mutedStrong, p.surface, 4.5, "mutedStrong on surface");
         requireContrast(p.mutedStrong, p.background, 4.5, "mutedStrong on background");
+        CHECK(contrastRatio(p.mutedStrong, p.surface) >= contrastRatio(p.muted, p.surface));
     }
+
+    // Windows High Contrast (both dark Aquatic and light Desert schemes):
+    // mutedStrong must ALWAYS have >= contrast of muted (no high-contrast inversion).
+    dish::ui::WindowsSystemColors darkHc;
+    darkHc.window = 0xFF000000U;
+    darkHc.windowText = 0xFFFFFFFFU;
+    darkHc.buttonFace = 0xFF101010U;
+    darkHc.buttonText = 0xFFFFFFFFU;
+    darkHc.highlight = 0xFF1AEBFFU;
+    darkHc.highlightText = 0xFF000000U;
+    darkHc.grayText = 0xFF3FF23FU;
+    darkHc.hotlight = 0xFFFFFF00U;
+    const ThemePalette hcDark = dish::ui::windowsContrastPalette(darkHc);
+    CHECK(contrastRatio(hcDark.mutedStrong, hcDark.surface) >=
+          contrastRatio(hcDark.muted, hcDark.surface));
+
+    dish::ui::WindowsSystemColors lightHc;
+    lightHc.window = 0xFFFFFAEFU;
+    lightHc.windowText = 0xFF000000U;
+    lightHc.buttonFace = 0xFFF0E8D8U;
+    lightHc.buttonText = 0xFF000000U;
+    lightHc.highlight = 0xFF000080U;
+    lightHc.highlightText = 0xFFFFFFFFU;
+    lightHc.grayText = 0xFF606060U;
+    lightHc.hotlight = 0xFF0000EEU;
+    const ThemePalette hcLight = dish::ui::windowsContrastPalette(lightHc);
+    CHECK(contrastRatio(hcLight.mutedStrong, hcLight.surface) >=
+          contrastRatio(hcLight.muted, hcLight.surface));
 }

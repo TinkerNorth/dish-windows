@@ -629,6 +629,16 @@ Kit.Page {
                 Kit.Card {
                     Layout.fillWidth: true
                     contentItem: Kit.LabeledSwitch {
+                        label: qsTr("Swap virtual mouse sticks")
+                        description: qsTr("By default in Desktop mode, the right stick moves the cursor and the left stick scrolls. Turn this on to swap them.")
+                        checked: App.virtualMouseSwapSticks
+                        onToggled: (checked) => App.setVirtualMouseSwapSticks(checked)
+                    }
+                }
+
+                Kit.Card {
+                    Layout.fillWidth: true
+                    contentItem: Kit.LabeledSwitch {
                         label: qsTr("Keep running in the background")
                         description: App.trayAvailable
                             ? qsTr("Closing the window keeps controllers streaming. Quit from the tray icon.")

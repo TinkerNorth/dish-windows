@@ -64,6 +64,7 @@ struct SharedVideoSurface {
     std::uint32_t height = 0U;
     bool isP010 = false;
     bool isHdr10 = false;
+    bool isFullRange = false;
 
     void* sharedNtHandle() const noexcept {
         return sharedHandle != nullptr ? sharedHandle->handle : nullptr;
@@ -82,6 +83,7 @@ struct CpuVideoFrame {
     std::uint32_t uvStride = 0U;
     bool isP010 = false;
     bool isHdr10 = false;
+    bool isFullRange = false;
     std::vector<std::uint8_t> yPlane;
     std::vector<std::uint8_t> uvPlane;
 };
@@ -102,6 +104,12 @@ struct PresentedVideoFrame {
     bool isHdr10() const noexcept {
         if (kind == Kind::SharedD3D11) { return gpu.isHdr10; }
         if (kind == Kind::CpuNv12 && cpu != nullptr) { return cpu->isHdr10; }
+        return false;
+    }
+
+    bool isFullRange() const noexcept {
+        if (kind == Kind::SharedD3D11) { return gpu.isFullRange; }
+        if (kind == Kind::CpuNv12 && cpu != nullptr) { return cpu->isFullRange; }
         return false;
     }
 };
@@ -236,6 +244,7 @@ class ScreenVideoSink {
         cursorSeq_.beginWrite();
         cursorWords_.store(cursor);
         cursorSeq_.endWrite();
+        notifyFrameReady();
     }
 
     bool tryReadCursorSnapshot(CursorOverlaySnapshot& out, std::uint32_t& epochOut) const noexcept {

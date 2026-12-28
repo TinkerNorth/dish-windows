@@ -57,6 +57,7 @@ struct PcScreenSnapshot {
     bool holdsViewer = false;
     QList<models::CastTargetDto> castTargets;
     bool castTargetsSearching = false;
+    QString tvOverlayMode = QStringLiteral("intro");
 };
 
 struct PlayWindowSnapshot {
@@ -78,6 +79,7 @@ struct PlayWindowSnapshot {
     bool soundOffTransient = false;
     bool applyingSettings = false;
     bool switchingSettings = false;
+    QString reconfigureNotice;
     bool mutedLocally = false;
     bool userLocalSoundMuted = false;
     bool audioReceiving = false;
@@ -109,6 +111,12 @@ struct PlayWindowSnapshot {
     bool hasLossSample = false;
     double lossPercent = 0.0;
     bool hdrActive = false;
+    // Protocol 8 multi-stream metadata for the active Play window.
+    bool multiStream = false;
+    QString myRole;
+    QString myStreamId;
+    QString myInputPolicy;
+    int activeViewerCount = 1;
 };
 
 struct AutoBindResult {
@@ -192,6 +200,19 @@ class ScreenSessionCoordinator : public QObject {
     void applyLiveQuickSettings(const QString& pcId,
                                 const dish::screen::ResolvedStreamSettings& resolved,
                                 dish::screen::LiveApplyPath path);
+    void setReconfigureNotice(const QString& pcId, const QString& notice);
+
+    // ── Protocol 8: Multi-Stream & TV Overlay control plane ──────────────────
+    bool speaksMultiStreamV8(const QString& pcId) const;
+    void refreshDisplays(const QString& pcId);
+    void createStreamV8(const QString& pcId, const QString& mode, const QString& displayId,
+                        const QString& targetStreamId, const QString& appId = QString());
+    void leaveStreamV8(const QString& pcId, bool stopApp = false);
+    void setStreamInputPolicyV8(const QString& pcId, const QString& streamId,
+                                const QString& inputPolicy);
+    void setRosterPanicMuteV8(const QString& pcId, bool paused);
+    void removeViewerStreamV8(const QString& pcId, const QString& streamId);
+    void setTvOverlayMode(const QString& pcId, const QString& mode);
 
     // Best-effort graceful stop of picture & sound on application quit. When
     // `onDone` is supplied, invokes it once the stop POST finishes or a bounded
@@ -200,12 +221,15 @@ class ScreenSessionCoordinator : public QObject {
 
   signals:
     void changed();
+    // 2 Hz isolated live telemetry & audio health tick (zero coarse screenStateChanged churn).
+    void statsChanged();
     void videoSinkChanged();
     void soundAloneChanged();
     void raisePlayWindowRequested();
     void autoBindCompleted(const QString& pcId, const QString& pcLabel, const QStringList& slotIds,
                            const QStringList& slotNames, bool pictureOpensHere);
     void soundEndingNotice(const QString& pcId, const QString& pcLabel, int noticeKind);
+    void castTargetGone(const QString& pcId, const QString& targetId, const QString& targetName);
 
   private:
     friend class ScreenSessionCoordinatorTestAccess;
@@ -230,6 +254,7 @@ class ScreenSessionCoordinator : public QObject {
         bool orphanCleanupSent = false;
         QList<models::CastTargetDto> castTargets;
         bool castTargetsSearching = false;
+        QString tvOverlayMode = QStringLiteral("intro");
     };
 
     enum class WritePurpose : std::uint8_t {
@@ -361,6 +386,8 @@ class ScreenSessionCoordinator : public QObject {
     std::int64_t soundOffUntilMs_ = 0;
     std::int64_t applyingSettingsUntilMs_ = 0;
     std::int64_t switchingSettingsUntilMs_ = 0;
+    QString reconfigureNotice_;
+    std::int64_t reconfigureNoticeUntilMs_ = 0;
 
     QString awaitingRestartPcId_;
     std::uint32_t awaitingRestartOldStreamId_ = 0U;
