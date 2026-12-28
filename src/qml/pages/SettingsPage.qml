@@ -142,12 +142,14 @@ Kit.Page {
         if (settingsPage.visible) {
             App.refreshBluetoothState();
             App.refreshStartWithWindows();
+            App.refreshDisplayProbe();
         }
     }
 
     Component.onCompleted: {
         App.refreshBluetoothState();
         App.refreshStartWithWindows();
+        App.refreshDisplayProbe();
     }
 
     GridLayout {
@@ -402,6 +404,30 @@ Kit.Page {
                         description: qsTr("Keep the left rail collapsed to icons even in a wide window.")
                         checked: App.railCollapsed
                         onToggled: (checked) => App.setRailCollapsed(checked)
+                    }
+                }
+            }
+
+            // ── Streaming (D-103 global stream defaults) ─────────────────────
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: Tokens.s4
+
+                Kit.SectionHeader { label: qsTr("Streaming") }
+
+                Kit.Card {
+                    Layout.fillWidth: true
+                    contentItem: StreamSettingsEditor {
+                        id: globalStreamEditor
+                        objectName: "globalStreamSettingsEditor"
+                        tier: "global"
+                        compact: settingsPage.stackCardControls
+                        settingsMap: App.globalStreamSettings
+                        autoDisplaySummary: App.autoDisplaySummary
+                        onSaveRequested: function (nextOverrides) {
+                            App.saveGlobalStreamSettings(nextOverrides);
+                        }
+                        onResetRequested: App.resetGlobalStreamSettings()
                     }
                 }
             }

@@ -310,6 +310,8 @@ set(DISH_TEST_SOURCES
     test_critical_flows.cpp
     test_screen_thread_a.cpp
     test_d98_d102_core.cpp
+    test_d103_stream_settings.cpp
+    test_d104_rich_library.cpp
     test_performance_invariants.cpp
     test_architecture_purity.cpp)
 

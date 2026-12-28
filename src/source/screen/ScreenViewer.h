@@ -105,6 +105,7 @@ class ScreenViewer {
               const std::string& captureStrategy = {});
 
     void setSound(bool on);
+    void updateTargetFps(std::uint32_t fps);
     void setStreamMetadata(const StreamDescriptorMetadata& meta) noexcept;
     ViewerReading read();
     // Lock-free telemetry snapshot combining live wire/decoder atomics with

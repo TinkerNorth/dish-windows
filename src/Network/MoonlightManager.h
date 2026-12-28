@@ -227,6 +227,15 @@ class MoonlightManager : public QObject {
     // (`decodeMedia = true`, resolution/FPS/bitrate/codec/HDR/surround).
     void connectHostWithOptions(const QString& id, const QString& appId,
                                 const MoonlightStreamOptions& options);
+    // Live mid-stream quality/HDR/refresh reconfigure via /resume + RTSP ANNOUNCE.
+    void reconfigureActiveMedia(const QString& id, const QString& appId,
+                                const MoonlightStreamOptions& options);
+    // Fetches box-art bytes for `appId` from a paired host's /appasset endpoint.
+    void fetchAppArtwork(const QString& id, const QString& appId,
+                         std::function<void(const QByteArray& imageBytes, bool ok)> cb);
+    QList<MoonlightApp> cachedAppsForHost(const QString& id) const {
+        return cachedAppsByHost_.value(id);
+    }
 
     // Active media Play session accessors (used by ChromeBridge / Play window /
     // DesktopInputCapture when streaming video/audio from a Moonlight host).
@@ -547,6 +556,7 @@ class MoonlightManager : public QObject {
     QList<models::MoonlightBinding> bindings_;
     QHash<QString, MoonlightSession*> sessions_;
     QHash<QString, HostProbe> probes_;
+    QHash<QString, QList<MoonlightApp>> cachedAppsByHost_;
     bool scanning_ = false;
     std::shared_ptr<std::atomic<bool>> activeCancel_;
     std::uint64_t scanGeneration_ = 0;

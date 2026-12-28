@@ -242,7 +242,25 @@ void MoonlightSession::onPlayerLedsEvent(const moonlight::PlayerLedsEvent& e) {
 }
 
 void MoonlightSession::onHdrModeEvent(const moonlight::HdrModeEvent& e) {
-    if (mediaReceiver_ != nullptr) { mediaReceiver_->setHdr10Active(e.enabled); }
+    if (mediaReceiver_ != nullptr) {
+        screen::Hdr10MasteringMetadata meta{};
+        if (e.enabled && e.hasMetadata) {
+            meta.valid = true;
+            meta.redPrimaryX = e.metadata.displayPrimaries[0];
+            meta.redPrimaryY = e.metadata.displayPrimaries[1];
+            meta.greenPrimaryX = e.metadata.displayPrimaries[2];
+            meta.greenPrimaryY = e.metadata.displayPrimaries[3];
+            meta.bluePrimaryX = e.metadata.displayPrimaries[4];
+            meta.bluePrimaryY = e.metadata.displayPrimaries[5];
+            meta.whitePointX = e.metadata.whitePointX;
+            meta.whitePointY = e.metadata.whitePointY;
+            meta.maxDisplayLuminance = e.metadata.maxDisplayLuminance;
+            meta.minDisplayLuminance = e.metadata.minDisplayLuminance;
+            meta.maxContentLightLevel = e.metadata.maxContentLightLevel;
+            meta.maxFrameAverageLightLevel = e.metadata.maxFrameAverageLightLevel;
+        }
+        mediaReceiver_->setHdrMode(e.enabled, meta);
+    }
     QMetaObject::invokeMethod(
         this, [this, enabled = e.enabled] { emit hdrModeChanged(enabled); }, Qt::QueuedConnection);
 }
@@ -624,6 +642,42 @@ void MoonlightSession::launchWithOptions(const QString& appId,
     dispatch(moonlight::SessionEvent::StartLaunch);
 }
 
+void MoonlightSession::reconfigureStream(const QString& appId,
+                                         const MoonlightStreamOptions& options) {
+    streamOptions_ = options;
+    if (!appId.isEmpty()) { pendingAppId_ = appId; }
+
+    // If not currently streaming, perform a normal launch.
+    if (state_.phase != moonlight::SessionPhase::Streaming &&
+        state_.phase != moonlight::SessionPhase::Faltering) {
+        dispatch(moonlight::SessionEvent::StartLaunch);
+        return;
+    }
+
+    // Graceful mid-stream reconfigure (D-103 §4.4): tear down ONLY local media
+    // and control transport (no /cancel, so the running game stays intact),
+    // rotate rikey, and call /resume -> RTSP ANNOUNCE with updated options.
+    // Match ~MoonlightSession() / Teardown ordering strictly: stop worker,
+    // mark not streaming, and disconnect ENet control (joining MoonlightRx)
+    // BEFORE closing mediaReceiver_ so onHdrModeEvent() can never race teardown.
+    if (worker_.joinable()) { worker_.join(); }
+    if (pingTimer_ != nullptr) { pingTimer_->stop(); }
+    streaming_->store(false, std::memory_order_release);
+    control_->disconnect();
+    closeMediaSockets();
+
+    const auto rikeyBytes = moonlight::crypto::randomBytes(16);
+    rikey_ = toKey16(rikeyBytes);
+    const auto idBytes = moonlight::crypto::randomBytes(4);
+    rikeyId_ = bits::loadLe32(idBytes.data());
+
+    state_.phase = moonlight::SessionPhase::Launching;
+    state_.failure = moonlight::SessionFailure::None;
+    syncStreamingFlag();
+    emit phaseChanged();
+    requestResume();
+}
+
 void MoonlightSession::pairWithOtp(const QString& otp, const QString& passphrase) {
     ++pairGeneration_;
     dispatch(moonlight::SessionEvent::StartPairing);
@@ -706,12 +760,15 @@ void MoonlightSession::beginLaunch() {
         {QStringLiteral("surroundAudioInfo"), QString::number(surroundInfo)},
     };
     // Apollo / Vibepollo virtual display, scale factor, and double-refresh parameters.
-    if (streamOptions_.decodeMedia && host_.supportsVirtualDisplay &&
-        streamOptions_.virtualDisplay) {
-        query[QStringLiteral("virtualDisplay")] = QStringLiteral("1");
-        if (streamOptions_.scaleFactor > 0) {
+    if (streamOptions_.decodeMedia && host_.supportsVirtualDisplay) {
+        query[QStringLiteral("virtualDisplay")] =
+            streamOptions_.virtualDisplay ? QStringLiteral("1") : QStringLiteral("0");
+        if (streamOptions_.virtualDisplay && streamOptions_.scaleFactor > 0) {
             query[QStringLiteral("scaleFactor")] = QString::number(streamOptions_.scaleFactor);
         }
+    }
+    if (streamOptions_.decodeMedia && streamOptions_.hdr10) {
+        query[QStringLiteral("hdrMode")] = QStringLiteral("1");
     }
     if (streamOptions_.decodeMedia && host_.supportsDoubleRefresh && streamOptions_.doubleRefresh) {
         query[QStringLiteral("double_refresh")] = QStringLiteral("1");
@@ -754,12 +811,29 @@ void MoonlightSession::onSessionRefused(const MoonlightXmlResponse& r, bool resu
 
 // The host answers a launch and a resume the same way, so this is the one reply reader for both.
 void MoonlightSession::requestResume() {
-    requestSession(QStringLiteral("/resume"),
-                   {{QStringLiteral("uniqueid"), uniqueId_},
-                    {QStringLiteral("rikey"), QString::fromStdString(moonlight::crypto::hexEncode(
-                                                  rikey_.data(), rikey_.size()))},
-                    {QStringLiteral("rikeyid"), QString::number(rikeyId_)},
-                    {QStringLiteral("surroundAudioInfo"), QString::number(kStereoAudio)}});
+    const int audioCh = streamOptions_.decodeMedia ? streamOptions_.audioChannels : 2;
+    const std::uint32_t surroundInfo =
+        streamOptions_.decodeMedia ? moonlight::surroundAudioInfoFor(audioCh) : kStereoAudio;
+    std::map<QString, QString> query{
+        {QStringLiteral("uniqueid"), uniqueId_},
+        {QStringLiteral("rikey"),
+         QString::fromStdString(moonlight::crypto::hexEncode(rikey_.data(), rikey_.size()))},
+        {QStringLiteral("rikeyid"), QString::number(rikeyId_)},
+        {QStringLiteral("surroundAudioInfo"), QString::number(surroundInfo)},
+    };
+    if (streamOptions_.decodeMedia) {
+        const int reqW = std::max(streamOptions_.width, 640);
+        const int reqH = std::max(streamOptions_.height, 360);
+        const int reqFps = std::clamp(streamOptions_.fps, 30, 240);
+        query[QStringLiteral("mode")] = QStringLiteral("%1x%2x%3").arg(reqW).arg(reqH).arg(reqFps);
+        query[QStringLiteral("localAudioPlayMode")] = QStringLiteral("0");
+        if (streamOptions_.hdr10) { query[QStringLiteral("hdrMode")] = QStringLiteral("1"); }
+        if (host_.supportsVirtualDisplay) {
+            query[QStringLiteral("virtualDisplay")] =
+                streamOptions_.virtualDisplay ? QStringLiteral("1") : QStringLiteral("0");
+        }
+    }
+    requestSession(QStringLiteral("/resume"), query);
 }
 
 // A 200 that is ok() is still not a session: a host that neither started one nor handed one back
@@ -821,7 +895,9 @@ void MoonlightSession::beginRtspAndControl() {
         announce.width = std::max(streamOptions_.width, 640);
         announce.height = std::max(streamOptions_.height, 360);
         announce.fps = std::clamp(streamOptions_.fps, 30, 240);
-        announce.clientRefreshRateX100 = announce.fps * 100;
+        announce.clientRefreshRateX100 = streamOptions_.refreshRateX100 >= 3000
+                                             ? streamOptions_.refreshRateX100
+                                             : (announce.fps * 100);
         announce.bitrateKbps = streamOptions_.bitrateKbps > 0 ? streamOptions_.bitrateKbps : 25000;
         announce.packetSize = 1392;
         announce.bitStreamFormat = negotiated.bitStreamFormat;
@@ -948,15 +1024,19 @@ void MoonlightSession::refreshApps() {
                             qCWarning(lcMoonlightSession)
                                 << host_.ip << "/applist gave nothing back: reachable"
                                 << r.reachable << "status" << r.statusCode << r.statusMessage;
+                            emit appsDetailReady({}, false, r.unauthorized());
                             emit appListReady({}, {}, false, r.unauthorized());
                             return;
                         }
+                        const QList<MoonlightApp> parsed = parseMoonlightAppList(r.rawBody);
+                        cachedApps_ = parsed;
                         QStringList ids;
                         QStringList titles;
-                        for (const auto& app : parseMoonlightAppList(r.rawBody)) {
+                        for (const auto& app : parsed) {
                             ids.append(app.id);
                             titles.append(app.title);
                         }
+                        emit appsDetailReady(parsed, true, false);
                         emit appListReady(ids, titles, true, false);
                     });
 }

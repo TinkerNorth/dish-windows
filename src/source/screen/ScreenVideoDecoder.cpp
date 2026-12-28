@@ -68,9 +68,9 @@ enum class CodecKind : std::uint8_t {
 };
 
 #ifdef _WIN32
-constexpr int kHwMaxWidth = 3840;
-constexpr int kHwMaxHeight = 2160;
-constexpr int kHwMaxFps = 120;
+constexpr int kHwMaxWidth = 7680;
+constexpr int kHwMaxHeight = 4320;
+constexpr int kHwMaxFps = 240;
 constexpr int kSwMaxWidth = 1920;
 constexpr int kSwMaxHeight = 1080;
 constexpr int kSwMaxFps = 60;
@@ -161,10 +161,6 @@ constexpr GUID kProfileHevcVldMain = {
     0x5b11d51bUL, 0x2f4cU, 0x4452U, {0xbcU, 0xc3U, 0x09U, 0xf2U, 0xa1U, 0x16U, 0x0cU, 0xc0U}};
 constexpr GUID kProfileHevcVldMain10 = {
     0x107af0e0UL, 0xef1aU, 0x4d19U, {0xabU, 0xa8U, 0x67U, 0xa1U, 0x63U, 0x07U, 0x3dU, 0x13U}};
-constexpr GUID kProfileHevcVldMain444 = {
-    0x4008018fUL, 0xf537U, 0x4b36U, {0x98U, 0xcfU, 0x61U, 0xafU, 0x8aU, 0x2cU, 0x1aU, 0x33U}};
-constexpr GUID kProfileHevcVldMain444_10 = {
-    0x06742b72UL, 0x969eU, 0x4f78U, {0x83U, 0x0fU, 0x94U, 0x9bU, 0x9eU, 0x1cU, 0xeeU, 0x8eU}};
 constexpr GUID kProfileAv1VldProfile0 = {
     0xb8be4ccbUL, 0xcf53U, 0x46baU, {0x8dU, 0x59U, 0xd6U, 0xb8U, 0xa6U, 0xdaU, 0x5dU, 0x2aU}};
 constexpr GUID kProfileAv1VldProfile1 = {
@@ -363,25 +359,6 @@ bool d3d11DeviceSupportsAv1Main10(ID3D11Device* device) noexcept {
                                       static_cast<UINT>(D3D11_FORMAT_SUPPORT_SHADER_SAMPLE);
     return SUCCEEDED(device->CheckFormatSupport(DXGI_FORMAT_P010, &formatSupport)) &&
            (formatSupport & kRequiredSupport) == kRequiredSupport;
-}
-
-bool d3d11DeviceSupportsYuv444(ID3D11Device* device) noexcept {
-    if (device == nullptr) { return false; }
-    Microsoft::WRL::ComPtr<ID3D11VideoDevice> videoDevice;
-    if (FAILED(device->QueryInterface(IID_PPV_ARGS(&videoDevice))) || videoDevice == nullptr) {
-        return false;
-    }
-    const UINT count = videoDevice->GetVideoDecoderProfileCount();
-    for (UINT i = 0U; i < count; ++i) {
-        GUID profile{};
-        if (FAILED(videoDevice->GetVideoDecoderProfile(i, &profile))) { continue; }
-        if (::IsEqualGUID(profile, kProfileHevcVldMain444) != FALSE ||
-            ::IsEqualGUID(profile, kProfileHevcVldMain444_10) != FALSE ||
-            ::IsEqualGUID(profile, kProfileAv1VldProfile1) != FALSE) {
-            return true;
-        }
-    }
-    return false;
 }
 
 bool d3d11DeviceSupportsHevcMain10(ID3D11Device* device) noexcept {
@@ -899,21 +876,6 @@ bool cachedAv1Main10Supported() noexcept {
     return kAv1Main10;
 }
 
-bool cachedYuv444Supported() noexcept {
-    static const bool kYuv444 = []() noexcept -> bool {
-        try {
-            const ScopedComMf comMf;
-            if (!comMf.ok()) { return false; }
-            Microsoft::WRL::ComPtr<ID3D11Device> device;
-            Microsoft::WRL::ComPtr<ID3D11DeviceContext> context;
-            Microsoft::WRL::ComPtr<IMFDXGIDeviceManager> dxgiManager;
-            if (!createVideoD3D11Device(device, context, dxgiManager)) { return false; }
-            return d3d11DeviceSupportsYuv444(device.Get());
-        } catch (...) { return false; }
-    }();
-    return kYuv444;
-}
-
 // Lock-free async event state shared between Media Foundation callback threads
 // and MediaDecode; holds a const shared_ptr to WorkerWake so callbacks never
 // acquire any mutex or race against decoder teardown.
@@ -1202,25 +1164,24 @@ struct ScreenVideoDecoder::CodecSession {
     VideoDecoderBackend backend = VideoDecoderBackend::MediaFoundationSoftware;
     CodecKind codecKind = CodecKind::Unknown;
     bool isAsync = false;
-    bool preferHdr10 = false;
+    dish::screen::FrameHdrTracker hdrTracker;
     std::uint32_t lastFedFrameNum = 0U;
     std::uint64_t cpuAllocDrops = 0U;
     dish::screen::DecoderLoad load;
 
-    struct FrameHdrTag {
-        std::uint32_t frame = 0U;
-        bool hdr10 = false;
-    };
-    std::array<FrameHdrTag, 16> frameHdrRing{};
-
     void recordFrameHdr(std::uint32_t frame, bool hdr10) noexcept {
-        frameHdrRing[frame % frameHdrRing.size()] = FrameHdrTag{frame, hdr10};
-        if (hdr10) { preferHdr10 = true; }
+        hdrTracker.recordFrame(frame, hdr10);
     }
 
-    bool lookupFrameHdr(std::uint32_t frame) const noexcept {
-        const FrameHdrTag& tag = frameHdrRing[frame % frameHdrRing.size()];
-        return (tag.frame == frame) ? tag.hdr10 : preferHdr10;
+    bool resolveFrameHdr(std::uint32_t frame, bool formatReportedHdr10,
+                         int hostOverride) const noexcept {
+        if (hostOverride >= 0) { return hostOverride != 0; }
+        return hdrTracker.resolveFrameHdr(frame, formatReportedHdr10);
+    }
+
+    bool preferHdr10(int hostOverride) const noexcept {
+        if (hostOverride >= 0) { return hostOverride != 0; }
+        return hdrTracker.preferHdr10();
     }
 
 #ifdef _WIN32
@@ -1378,8 +1339,7 @@ struct ScreenVideoDecoder::CodecSession {
         outputFormat = OutputFormatInfo{};
 #endif
         isAsync = false;
-        preferHdr10 = false;
-        frameHdrRing.fill(FrameHdrTag{});
+        hdrTracker.reset();
         lastFedFrameNum = 0U;
         load.startOver();
     }
@@ -1693,7 +1653,7 @@ struct ScreenVideoDecoder::CodecSession {
         if (visW < 2U || visH < 2U) { return false; }
 
         const bool isP010 = (srcDesc.Format == DXGI_FORMAT_P010);
-        const bool effectiveHdr10 = isHdr10 || outputFormat.isHdr10;
+        const bool effectiveHdr10 = isHdr10;
 
         std::size_t slotIdx = 0U;
         if (sink.sharedD3D11Allowed() && ensureSharedRing(visW, visH, srcDesc.Format) &&
@@ -1747,13 +1707,13 @@ struct ScreenVideoDecoder::CodecSession {
     }
 
     void publishDecodedSample(IMFSample* sample, std::uint32_t frameNumber, std::uint64_t nowUs,
-                              ScreenVideoSink& sink) noexcept {
+                              int hostHdrOverride, ScreenVideoSink& sink) noexcept {
         if (sample == nullptr) { return; }
 
         Microsoft::WRL::ComPtr<IMFMediaBuffer> buf;
         if (FAILED(sample->GetBufferByIndex(0UL, &buf)) || buf == nullptr) { return; }
 
-        const bool frameHdr10 = lookupFrameHdr(frameNumber) || outputFormat.isHdr10;
+        const bool frameHdr10 = resolveFrameHdr(frameNumber, outputFormat.isHdr10, hostHdrOverride);
 
         if (backend == VideoDecoderBackend::MediaFoundationD3D11 &&
             tryPublishD3D11Frame(buf.Get(), frameNumber, nowUs, frameHdr10, sink)) {
@@ -1816,11 +1776,11 @@ bool ScreenVideoDecoder::supportsAv1Main10() noexcept {
 }
 
 bool ScreenVideoDecoder::supportsYuv444() noexcept {
-#ifdef _WIN32
-    return cachedYuv444Supported();
-#else
+    // ScreenVideoDecoder negotiates NV12/P010 (4:2:0) output surfaces and
+    // ScreenVideoItem / screen_nv12.frag only render 4:2:0 planes. Keep 4:4:4
+    // disabled until end-to-end 4:4:4 decode and rendering are implemented so
+    // neither Satellite nor Moonlight RTSP negotiates an unrenderable bitstream.
     return false;
-#endif
 }
 
 DisplayHdrCapabilities probeDisplayHdr10(void* hwnd) noexcept {
@@ -2015,7 +1975,7 @@ bool ScreenVideoDecoder::openStep(std::uint32_t step) {
 
     session_->backend = backend;
     session_->codecKind = codecKind;
-    session_->preferHdr10 = initialHdr10_;
+    session_->hdrTracker.reset(initialHdr10_);
     session_->d3dDevice = std::move(device);
     session_->d3dContext = std::move(context);
     session_->dxgiManager = std::move(dxgiManager);
@@ -2178,6 +2138,7 @@ void ScreenVideoDecoder::drainDecodedFrames() noexcept {
             // before SetOutputType reconfigures the MFT's surface pool.
             if (hasLatest && latestSample != nullptr) {
                 session_->publishDecodedSample(latestSample.Get(), latestFrameNum, latestNowUs,
+                                               hostHdr10Override_.load(std::memory_order_acquire),
                                                sink_);
                 latestSample.Reset();
                 hasLatest = false;
@@ -2187,8 +2148,10 @@ void ScreenVideoDecoder::drainDecodedFrames() noexcept {
                 link_.decoded.tryPush(
                     dish::screen::DecodedFrame{latestFrameNum, latestNowUs, true});
             }
-            if (!negotiateMftOutputType(session_->mft.Get(), session_->outputStreamId,
-                                        session_->preferHdr10, session_->outputFormat)) {
+            const bool wantP010 =
+                session_->preferHdr10(hostHdr10Override_.load(std::memory_order_acquire));
+            if (!negotiateMftOutputType(session_->mft.Get(), session_->outputStreamId, wantP010,
+                                        session_->outputFormat)) {
                 latestSample.Reset();
                 endRun(Ending::Failed);
                 return;
@@ -2244,7 +2207,8 @@ void ScreenVideoDecoder::drainDecodedFrames() noexcept {
     }
 
     if (hasLatest && latestSample != nullptr) {
-        session_->publishDecodedSample(latestSample.Get(), latestFrameNum, latestNowUs, sink_);
+        session_->publishDecodedSample(latestSample.Get(), latestFrameNum, latestNowUs,
+                                       hostHdr10Override_.load(std::memory_order_acquire), sink_);
         // Release MFT output sample immediately after GPU-to-GPU copy or CPU
         // pack so the decoder's DPB pool is never held across frames.
         latestSample.Reset();

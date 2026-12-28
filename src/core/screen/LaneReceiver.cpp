@@ -27,6 +27,7 @@ LaneReceiver::LaneReceiver(const StreamOffer& offer, const StreamKeys& keys, Dec
       audioChannels_((offer.audioChannels == 6U || offer.audioChannels == 8U) ? offer.audioChannels
                                                                               : kSoundChannels),
       reportEveryFrames_(std::max(offer.reportEveryFrames, 1U)),
+      targetFps_(offer.fps > 0U ? offer.fps : 60U), appliedFps_(offer.fps > 0U ? offer.fps : 60U),
       frameIntervalUs_(offer.fps > 0U ? (1'000'000ULL / offer.fps) : 16'667ULL),
       lateThresholdUs_(std::max(frameIntervalUs_, kLateMinUs)) {
     armed_ = up_.arm(offer.cipher, keys.up, offer.streamId) &&
@@ -84,7 +85,16 @@ void LaneReceiver::onDatagram(std::uint8_t* datagram, std::size_t len,
     }
 }
 
+void LaneReceiver::syncTargetFps() noexcept {
+    const std::uint32_t fps = targetFps_.load(std::memory_order_acquire);
+    if (fps == appliedFps_) { return; }
+    appliedFps_ = fps;
+    frameIntervalUs_ = fps > 0U ? (1'000'000ULL / fps) : 16'667ULL;
+    lateThresholdUs_ = std::max(frameIntervalUs_, kLateMinUs);
+}
+
 void LaneReceiver::echo(std::uint32_t sendTimeUs, std::uint64_t nowUs) noexcept {
+    syncTargetFps();
     echoSendTimeUs_ = sendTimeUs;
     echoAcceptedUs_ = nowUs;
     hasEcho_ = true;
@@ -312,6 +322,7 @@ void LaneReceiver::noteDecoded(const DecodedFrame& decoded) noexcept {
 }
 
 void LaneReceiver::settle(std::uint64_t nowUs) noexcept {
+    syncTargetFps();
     rollBuckets(nowUs);
     takeFromDecoder();
     noteTheDecoder();

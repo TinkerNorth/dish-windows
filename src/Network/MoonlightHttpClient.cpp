@@ -81,6 +81,10 @@ QList<MoonlightApp> parseMoonlightAppList(const QByteArray& body) {
                 current.id = xml.text().toString();
             } else if (leaf == QLatin1String("AppTitle")) {
                 current.title = xml.text().toString();
+            } else if (leaf == QLatin1String("IsHdrSupported")) {
+                const QString v = xml.text().toString().trimmed();
+                current.hdrSupported = (v == QLatin1String("1") ||
+                                        v.compare(QLatin1String("true"), Qt::CaseInsensitive) == 0);
             }
         } else if (token == QXmlStreamReader::EndElement) {
             if (xml.name() == QLatin1String("App")) {

@@ -75,6 +75,8 @@ class ThemeBridge : public QObject {
     Q_PROPERTY(QColor sessionPillFill READ sessionPillFill NOTIFY paletteChanged)
     Q_PROPERTY(QColor sessionPillText READ sessionPillText NOTIFY paletteChanged)
     Q_PROPERTY(QColor micChipLive READ micChipLive NOTIFY paletteChanged)
+    Q_PROPERTY(QColor artScrim READ artScrim NOTIFY paletteChanged)
+    Q_PROPERTY(QColor artOnScrim READ artOnScrim NOTIFY paletteChanged)
     Q_PROPERTY(QColor hotlight READ hotlight NOTIFY paletteChanged)
 
     // Windows Contrast Themes (D-46): cards take a 1 px WindowText border and
@@ -149,6 +151,8 @@ class ThemeBridge : public QObject {
     QColor sessionPillFill() const;
     QColor sessionPillText() const;
     QColor micChipLive() const;
+    QColor artScrim() const;
+    QColor artOnScrim() const;
     QColor hotlight() const;
 
     bool contrastThemeActive() const;

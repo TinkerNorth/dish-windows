@@ -3,6 +3,11 @@
 
 #include "Models.h"
 
+#include <QDateTime>
+#include <QTimeZone>
+
+#include <algorithm>
+
 namespace dish::models {
 
 namespace {
@@ -398,6 +403,36 @@ HostScreenCapabilitiesDto HostScreenCapabilitiesDto::fromJson(const QJsonObject&
         if (v.isObject()) { d.displays.append(HostDisplayDto::fromJson(v.toObject())); }
     }
 
+    for (const auto& v : obj.value(QLatin1String("codecs")).toArray()) {
+        if (v.isString()) { d.codecs.append(v.toString().toLower()); }
+    }
+    for (const auto& v : obj.value(QLatin1String("encoders")).toArray()) {
+        if (v.isString()) { d.encoders.append(v.toString()); }
+    }
+    d.chroma444 = boolOr(obj, "chroma444", false);
+    d.pyrowave = boolOr(obj, "pyrowave", false);
+    d.virtualDisplayMaxWidth = std::max(0, intOr(obj, "virtualDisplayMaxWidth", 0));
+    d.virtualDisplayMaxHeight = std::max(0, intOr(obj, "virtualDisplayMaxHeight", 0));
+    d.virtualDisplayMaxRefreshHz = std::max(0, intOr(obj, "virtualDisplayMaxRefreshHz", 0));
+    d.physicalMaxRefreshHz = std::max(0, intOr(obj, "physicalMaxRefreshHz", 0));
+    if (const auto liveRec = obj.value(QLatin1String("liveReconfigureSupported"));
+        liveRec.isBool()) {
+        d.liveReconfigureSupported = liveRec.toBool();
+        d.hasLiveReconfigureField = true;
+    }
+    for (const auto& v : obj.value(QLatin1String("pacingModes")).toArray()) {
+        if (v.isString()) { d.pacingModes.append(v.toString().toLower()); }
+    }
+    d.maxAudioChannels = std::max(0, intOr(obj, "maxAudioChannels", 0));
+    d.hasD103Capabilities =
+        obj.contains(QLatin1String("codecs")) || obj.contains(QLatin1String("encoders")) ||
+        obj.contains(QLatin1String("chroma444")) || obj.contains(QLatin1String("pyrowave")) ||
+        obj.contains(QLatin1String("virtualDisplayMaxWidth")) ||
+        obj.contains(QLatin1String("virtualDisplayMaxHeight")) ||
+        obj.contains(QLatin1String("virtualDisplayMaxRefreshHz")) ||
+        obj.contains(QLatin1String("physicalMaxRefreshHz")) || d.hasLiveReconfigureField ||
+        obj.contains(QLatin1String("pacingModes"));
+
     d.hasStrategyMetadata =
         !d.strategyConfigured.isEmpty() || !d.strategyActive.isEmpty() || !d.strategies.isEmpty() ||
         d.virtualDisplayDriver.has_value() || !d.hdrMode.isEmpty() || d.hdrActive.has_value() ||
@@ -617,6 +652,50 @@ QList<RememberedWifi> rememberedListFromJson(const QJsonArray& arr) {
     return out;
 }
 
+QJsonObject ScreenAppArtVariantDto::toJson() const {
+    QJsonObject o;
+    o.insert(QStringLiteral("available"), available);
+    if (!etag.isEmpty()) { o.insert(QStringLiteral("etag"), etag); }
+    if (!aspect.isEmpty()) { o.insert(QStringLiteral("aspect"), aspect); }
+    return o;
+}
+
+ScreenAppArtVariantDto ScreenAppArtVariantDto::fromJson(const QJsonObject& obj) {
+    ScreenAppArtVariantDto v;
+    v.available = boolOr(obj, "available", false);
+    v.etag = optString(obj, "etag");
+    v.aspect = optString(obj, "aspect");
+    return v;
+}
+
+QJsonObject ScreenAppArtDto::toJson() const {
+    QJsonObject o;
+    if (cover.available || !cover.etag.isEmpty()) {
+        o.insert(QStringLiteral("cover"), cover.toJson());
+    }
+    if (hero.available || !hero.etag.isEmpty()) { o.insert(QStringLiteral("hero"), hero.toJson()); }
+    if (logo.available || !logo.etag.isEmpty()) { o.insert(QStringLiteral("logo"), logo.toJson()); }
+    if (icon.available || !icon.etag.isEmpty()) { o.insert(QStringLiteral("icon"), icon.toJson()); }
+    return o;
+}
+
+ScreenAppArtDto ScreenAppArtDto::fromJson(const QJsonObject& obj) {
+    ScreenAppArtDto a;
+    if (const auto v = obj.value(QLatin1String("cover")); v.isObject()) {
+        a.cover = ScreenAppArtVariantDto::fromJson(v.toObject());
+    }
+    if (const auto v = obj.value(QLatin1String("hero")); v.isObject()) {
+        a.hero = ScreenAppArtVariantDto::fromJson(v.toObject());
+    }
+    if (const auto v = obj.value(QLatin1String("logo")); v.isObject()) {
+        a.logo = ScreenAppArtVariantDto::fromJson(v.toObject());
+    }
+    if (const auto v = obj.value(QLatin1String("icon")); v.isObject()) {
+        a.icon = ScreenAppArtVariantDto::fromJson(v.toObject());
+    }
+    return a;
+}
+
 QJsonObject ScreenAppDto::toJson() const {
     QJsonObject o{
         {"id", id},
@@ -637,6 +716,25 @@ QJsonObject ScreenAppDto::toJson() const {
     if (!sessionModeHint.isEmpty()) {
         o.insert(QStringLiteral("sessionModeHint"), sessionModeHint);
     }
+    if (!sortTitle.isEmpty()) { o.insert(QStringLiteral("sortTitle"), sortTitle); }
+    if (!installed) { o.insert(QStringLiteral("installed"), false); }
+    if (lastPlayedEpochSec > 0) {
+        o.insert(QStringLiteral("lastPlayed"),
+                 QDateTime::fromSecsSinceEpoch(lastPlayedEpochSec, QTimeZone::utc())
+                     .toString(Qt::ISODate));
+    }
+    if (playtimeMinutes > 0) { o.insert(QStringLiteral("playtimeMinutes"), playtimeMinutes); }
+    if (sizeOnDiskBytes > 0) { o.insert(QStringLiteral("sizeOnDiskBytes"), sizeOnDiskBytes); }
+    if (releaseYear > 0) { o.insert(QStringLiteral("releaseYear"), releaseYear); }
+    if (!genres.isEmpty()) {
+        QJsonArray arr;
+        for (const auto& g : genres) { arr.append(g); }
+        o.insert(QStringLiteral("genres"), arr);
+    }
+    if (favorite) { o.insert(QStringLiteral("favorite"), true); }
+    if (hidden) { o.insert(QStringLiteral("hidden"), true); }
+    if (hdrSupported) { o.insert(QStringLiteral("hdrSupported"), true); }
+    if (art.hasAny()) { o.insert(QStringLiteral("art"), art.toJson()); }
     return o;
 }
 
@@ -656,6 +754,41 @@ ScreenAppDto ScreenAppDto::fromJson(const QJsonObject& obj) {
     a.stillRunning = boolOr(obj, "stillRunning", false);
     a.closable = boolOr(obj, "closable", a.id != QLatin1String("desktop"));
     a.sessionModeHint = optString(obj, "sessionModeHint");
+    a.sortTitle = optString(obj, "sortTitle");
+    a.installed = boolOr(obj, "installed", true);
+    if (const auto lp = obj.value(QLatin1String("lastPlayed")); lp.isString()) {
+        const QDateTime dt = QDateTime::fromString(lp.toString(), Qt::ISODate);
+        if (dt.isValid()) { a.lastPlayedEpochSec = dt.toSecsSinceEpoch(); }
+    } else if (lp.isDouble()) {
+        const double d = lp.toDouble();
+        if (d > 0.0) { a.lastPlayedEpochSec = static_cast<qint64>(d); }
+    }
+    a.playtimeMinutes = std::max(0, intOr(obj, "playtimeMinutes", 0));
+    if (const auto sz = obj.value(QLatin1String("sizeOnDiskBytes")); sz.isDouble()) {
+        const double d = sz.toDouble();
+        if (d > 0.0) { a.sizeOnDiskBytes = static_cast<qint64>(d); }
+    }
+    a.releaseYear = std::max(0, intOr(obj, "releaseYear", 0));
+    for (const auto& gv : obj.value(QLatin1String("genres")).toArray()) {
+        if (gv.isString()) {
+            const QString s = gv.toString().trimmed();
+            if (!s.isEmpty()) { a.genres.append(s); }
+        }
+    }
+    a.favorite = boolOr(obj, "favorite", false);
+    a.hidden = boolOr(obj, "hidden", false);
+    a.hdrSupported = boolOr(obj, "hdrSupported", false);
+    if (const auto artVal = obj.value(QLatin1String("art")); artVal.isObject()) {
+        a.art = ScreenAppArtDto::fromJson(artVal.toObject());
+    }
+    if (!a.art.cover.available && a.hasArt) {
+        a.art.cover.available = true;
+        a.art.cover.etag = a.artEtag;
+        a.art.cover.aspect = QStringLiteral("2:3");
+    } else if (a.art.cover.available) {
+        a.hasArt = true;
+        if (a.artEtag.isEmpty()) { a.artEtag = a.art.cover.etag; }
+    }
     if (a.closeState.isEmpty()) {
         if (a.stillRunning || boolOr(obj, "closeTimedOut", false)) {
             a.closeState = QStringLiteral("stillRunning");
@@ -664,6 +797,17 @@ ScreenAppDto ScreenAppDto::fromJson(const QJsonObject& obj) {
         }
     }
     return a;
+}
+
+ScreenLibraryDto ScreenLibraryDto::fromJson(const QJsonObject& obj) {
+    ScreenLibraryDto lib;
+    lib.schemaVersion = intOr(obj, "schemaVersion", 1);
+    lib.scanning = boolOr(obj, "scanning", false);
+    for (const auto& v : obj.value(QLatin1String("apps")).toArray()) {
+        if (v.isObject()) { lib.apps.append(ScreenAppDto::fromJson(v.toObject())); }
+    }
+    lib.reachable = true;
+    return lib;
 }
 
 CurrentAppDto CurrentAppDto::fromJson(const QJsonObject& obj) {
@@ -820,9 +964,11 @@ CastTargetsDto CastTargetsDto::fromJson(const QJsonObject& obj) {
 }
 
 QJsonObject ViewerVideoDto::toJson() const {
+    QJsonArray chromaArr{QStringLiteral("420")};
+    if (chroma444) { chromaArr.append(QStringLiteral("444")); }
     return QJsonObject{
         {"codec", codec},   {"maxWidth", maxWidth}, {"maxHeight", maxHeight},
-        {"maxFps", maxFps}, {"hdr10", hdr10},
+        {"maxFps", maxFps}, {"hdr10", hdr10},       {"chroma", chromaArr},
     };
 }
 
@@ -833,6 +979,8 @@ QJsonObject ViewerDisplayDto::toJson() const {
         {"refreshHz", refreshHz},
         {"hdr10", hdr10},
     };
+    if (refreshRateX100 > 0) { o.insert(QStringLiteral("refreshRateX100"), refreshRateX100); }
+    if (hdrCapable) { o.insert(QStringLiteral("hdrCapable"), true); }
     if (maxLuminanceNits > 0) { o.insert(QStringLiteral("maxLuminanceNits"), maxLuminanceNits); }
     return o;
 }
@@ -859,8 +1007,26 @@ QJsonObject ViewerDto::toJson() const {
         {"audio", audio.toJson()},
         {"aead", aeadArr},
         {"link", link},
+        {"liveCodecSwitch", liveCodecSwitch},
     };
     if (cursor) { o.insert(QStringLiteral("cursor"), true); }
+    return o;
+}
+
+QJsonObject ScreenQuickSettingsPostDto::toJson() const {
+    QJsonObject o;
+    if (maxWidth.has_value()) { o.insert(QStringLiteral("maxWidth"), *maxWidth); }
+    if (maxHeight.has_value()) { o.insert(QStringLiteral("maxHeight"), *maxHeight); }
+    if (maxFps.has_value()) { o.insert(QStringLiteral("maxFps"), *maxFps); }
+    if (maxBitrateKbps.has_value()) { o.insert(QStringLiteral("maxBitrateKbps"), *maxBitrateKbps); }
+    if (hdr.has_value()) { o.insert(QStringLiteral("hdr"), *hdr); }
+    if (codec.has_value()) { o.insert(QStringLiteral("codec"), *codec); }
+    if (chroma.has_value()) { o.insert(QStringLiteral("chroma"), *chroma); }
+    if (audioChannels.has_value()) { o.insert(QStringLiteral("audioChannels"), *audioChannels); }
+    if (pacingMode.has_value()) { o.insert(QStringLiteral("pacingMode"), *pacingMode); }
+    if (displayStrategy.has_value()) {
+        o.insert(QStringLiteral("displayStrategy"), *displayStrategy);
+    }
     return o;
 }
 
@@ -871,6 +1037,10 @@ QJsonObject ScreenPostDto::toJson() const {
     if (audio.has_value()) { o.insert(QStringLiteral("audio"), *audio); }
     if (keep.has_value()) { o.insert(QStringLiteral("keep"), static_cast<qint64>(*keep)); }
     if (viewer.has_value()) { o.insert(QStringLiteral("viewer"), viewer->toJson()); }
+    if (sessionMode.has_value()) { o.insert(QStringLiteral("sessionMode"), *sessionMode); }
+    if (quickSettings.has_value() && !quickSettings->isEmpty()) {
+        o.insert(QStringLiteral("quickSettings"), quickSettings->toJson());
+    }
     return o;
 }
 
