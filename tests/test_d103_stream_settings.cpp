@@ -579,3 +579,48 @@ TEST_CASE("D-103 sparse Global, Per-PC (with legacy migration), and Per-Game QSe
     CHECK_FALSE(perGameStore.hasOverrides(pcId, appId));
     CHECK(perGameStore.customizedAppIdsForPc(pcId).isEmpty());
 }
+
+TEST_CASE("Audio stream soundStrategy cascade, FastPath1 classification, JSON wire, and Satellite "
+          "Auto bitrate estimate",
+          "[d103][audio][bitrate]") {
+    screen::DisplayProbeInfo display{};
+    display.width = 2560;
+    display.height = 1440;
+    display.refreshHz = 120;
+    display.refreshRateX100 = 12000;
+
+    screen::HostStreamCapabilities caps{};
+    caps.supportsAv1 = false;
+    caps.supportsHevc = true;
+
+    const auto base = screen::resolveStreamSettings({}, {}, {}, {}, display, caps);
+    CHECK(base.soundStrategy == "auto");
+    CHECK(base.effectiveSatelliteAutoBitrate.floorMbps == 2);
+    CHECK(base.effectiveSatelliteAutoBitrate.startMbps > 2);
+    CHECK(base.effectiveSatelliteAutoBitrate.ceilingMbps <= 150);
+    CHECK(base.effectiveSatelliteAutoBitrate.ceilingMbps >=
+          base.effectiveSatelliteAutoBitrate.startMbps);
+
+    screen::StreamSettingsOverrides liveSound;
+    liveSound.soundStrategy = "loopback_shared";
+    const auto next = screen::resolveStreamSettings({}, {}, {}, liveSound, display, caps);
+    CHECK(next.soundStrategy == "loopback_shared");
+    CHECK(next.soundStrategySource == screen::StreamSettingSource::Live);
+    CHECK(screen::classifyLiveSettingsChange(base, next) == screen::LiveApplyPath::FastPath1);
+
+    models::ScreenQuickSettingsPostDto dto;
+    dto.soundStrategy = QStringLiteral("virtual_sink");
+    CHECK_FALSE(dto.isEmpty());
+    const QJsonObject json = dto.toJson();
+    CHECK(json.value(QStringLiteral("soundStrategy")).toString() == QLatin1String("virtual_sink"));
+
+    QTemporaryDir tmpDir;
+    REQUIRE(tmpDir.isValid());
+    auto settings = std::make_shared<QSettings>(tmpDir.filePath(QStringLiteral("sound.ini")),
+                                                QSettings::IniFormat);
+    source::PerPcStreamSettingsStore perPc(settings);
+    perPc.saveOverrides(QStringLiteral("pc-1"), liveSound);
+    const auto loaded = perPc.overridesFor(QStringLiteral("pc-1"));
+    REQUIRE(loaded.soundStrategy.has_value());
+    CHECK(*loaded.soundStrategy == "loopback_shared");
+}

@@ -36,7 +36,36 @@ Rectangle {
     property bool supportsAv1: true
     property bool supportsPyroWave: false
     property bool supportsChroma444: false
+    property int effectiveWidth: 1920
+    property int effectiveHeight: 1080
+    property int effectiveFps: 60
+    property int autoBitrateStartMbps: 15
+    property int autoBitrateCeilingMbps: 150
+    property bool bitrateGuideExpanded: false
     property string savedNoticeText: ""
+
+    readonly property string bitrateExplanationText: {
+        const kbps = drawer.draftMaxBitrateKbps;
+        if (kbps <= 0) {
+            if (drawer.isMoonlight)
+                return qsTr("Auto picks a fixed target bitrate for your resolution, frame rate, HDR, and codec. Changes apply on reconnect.");
+            return qsTr("Auto adapts between 2 and %1 Mbps (starting near %2 Mbps for %3x%4 at %5 Hz). It lowers during congestion and caps at 150 Mbps.")
+                .arg(drawer.autoBitrateCeilingMbps)
+                .arg(drawer.autoBitrateStartMbps)
+                .arg(drawer.effectiveWidth)
+                .arg(drawer.effectiveHeight)
+                .arg(drawer.effectiveFps);
+        }
+        if (kbps <= 20000)
+            return qsTr("20 Mbps upper cap. Fits 720p to 1080p at 60 Hz on busy Wi-Fi. Still adapts down to 2 Mbps during congestion.");
+        if (kbps <= 50000)
+            return qsTr("50 Mbps upper cap. Fits 1080p at 120 Hz or 1440p at 60 Hz on strong Wi-Fi. Still adapts down to 2 Mbps during congestion.");
+        if (kbps <= 100000)
+            return qsTr("100 Mbps upper cap. Fits 1440p at 120 to 144 Hz or 4K at 60 Hz over fast Wi-Fi or Ethernet. Still adapts down to 2 Mbps during congestion.");
+        if (kbps <= 150000)
+            return qsTr("150 Mbps upper cap. Matches Auto's maximum ceiling for 4K at 120 Hz or HDR over Gigabit Ethernet. Still adapts down to 2 Mbps during congestion.");
+        return qsTr("200 Mbps upper cap. Raises the ceiling above Auto's 150 Mbps limit for 4K at 120 to 240 Hz, HDR, or 4:4:4 over wired LAN. Still adapts down to 2 Mbps during congestion.");
+    }
 
     signal closeRequested()
 
@@ -58,6 +87,11 @@ Rectangle {
         drawer.supportsAv1 = m.supportsAv1 === undefined ? true : Boolean(m.supportsAv1);
         drawer.supportsPyroWave = Boolean(m.supportsPyroWave);
         drawer.supportsChroma444 = Boolean(m.supportsChroma444);
+        drawer.effectiveWidth = Number(m.effectiveWidth || 1920);
+        drawer.effectiveHeight = Number(m.effectiveHeight || 1080);
+        drawer.effectiveFps = Number(m.effectiveFps || 60);
+        drawer.autoBitrateStartMbps = Number(m.effectiveSatelliteAutoStartMbps || 15);
+        drawer.autoBitrateCeilingMbps = Number(m.effectiveSatelliteAutoCeilingMbps || 150);
     }
 
     // Sends ONLY the single edited knob so sparse inheritance is preserved on
@@ -402,6 +436,80 @@ Rectangle {
                         text: qsTr("200 Mbps")
                         selected: drawer.draftMaxBitrateKbps === 200000
                         onClicked: { drawer.draftMaxBitrateKbps = 200000; drawer.commitKnob("maxBitrateKbps", 200000); }
+                    }
+                }
+                Text {
+                    text: drawer.bitrateExplanationText
+                    font.pixelSize: Tokens.textCaption
+                    color: Theme.playPillMuted
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                }
+                ChoiceChip {
+                    objectName: "quickSettingsBitrateGuideToggle"
+                    text: drawer.bitrateGuideExpanded
+                          ? qsTr("Hide bitrate guide")
+                          : qsTr("What each bitrate means")
+                    selected: drawer.bitrateGuideExpanded
+                    onClicked: drawer.bitrateGuideExpanded = !drawer.bitrateGuideExpanded
+                }
+                Rectangle {
+                    visible: drawer.bitrateGuideExpanded
+                    Layout.fillWidth: true
+                    implicitHeight: guideCol.implicitHeight + Tokens.s6
+                    radius: Tokens.radiusChip
+                    color: Theme.playPillHover
+                    border.width: 1
+                    border.color: Theme.playPillBorder
+
+                    ColumnLayout {
+                        id: guideCol
+                        anchors.fill: parent
+                        anchors.margins: Tokens.s3
+                        spacing: Tokens.s1
+
+                        Text {
+                            text: qsTr("Auto: Adapts live from 2 to 150 Mbps based on resolution, frame rate, codec, and network headroom (Moonlight picks a fixed target).")
+                            font.pixelSize: Tokens.textCaption
+                            color: Theme.playPillText
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                        Text {
+                            text: qsTr("20 Mbps: Busy Wi-Fi cap for 720p to 1080p at 60 Hz.")
+                            font.pixelSize: Tokens.textCaption
+                            color: Theme.playPillMuted
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                        Text {
+                            text: qsTr("50 Mbps: Strong Wi-Fi cap for 1080p at 120 Hz or 1440p at 60 Hz.")
+                            font.pixelSize: Tokens.textCaption
+                            color: Theme.playPillMuted
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                        Text {
+                            text: qsTr("100 Mbps: Fast Wi-Fi or Ethernet cap for 1440p at 120 to 144 Hz or 4K at 60 Hz.")
+                            font.pixelSize: Tokens.textCaption
+                            color: Theme.playPillMuted
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                        Text {
+                            text: qsTr("150 Mbps: Matches Auto's upper ceiling for 4K at 120 Hz or HDR on Gigabit Ethernet.")
+                            font.pixelSize: Tokens.textCaption
+                            color: Theme.playPillMuted
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+                        Text {
+                            text: qsTr("200 Mbps: Raises the cap above Auto's 150 Mbps ceiling for 4K at 120 to 240 Hz, HDR, or 4:4:4 over wired LAN.")
+                            font.pixelSize: Tokens.textCaption
+                            color: Theme.playPillMuted
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
                     }
                 }
             }

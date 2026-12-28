@@ -5508,6 +5508,217 @@
     </message>
 </context>
 <context>
+    <name>PlayAudioStreamDrawer</name>
+    <message>
+        <source>Not supported on this PC</source>
+        <translation>Non pris en charge sur ce PC</translation>
+    </message>
+    <message>
+        <source>Muted on this device</source>
+        <translation>Coupé sur cet appareil</translation>
+    </message>
+    <message>
+        <source>Playing here</source>
+        <translation>Lecture ici</translation>
+    </message>
+    <message>
+        <source>Connected, waiting for audio</source>
+        <translation>Connecté, en attente d&apos;audio</translation>
+    </message>
+    <message>
+        <source>Playing on %1</source>
+        <translation>Lecture sur %1</translation>
+    </message>
+    <message>
+        <source>Playing on another device</source>
+        <translation>Lecture sur un autre appareil</translation>
+    </message>
+    <message>
+        <source>Sound off</source>
+        <translation>Son désactivé</translation>
+    </message>
+    <message>
+        <source>Inactive</source>
+        <translation>Inactif</translation>
+    </message>
+    <message>
+        <source>Opus · 48 kHz · 5 ms · %1 · %2 kbps</source>
+        <translation>Opus · 48 kHz · 5 ms · %1 · %2 kbps</translation>
+    </message>
+    <message>
+        <source>Virtual device (PC speakers quiet)</source>
+        <translation>Périphérique virtuel (haut-parleurs PC muets)</translation>
+    </message>
+    <message>
+        <source>Shared with PC speakers</source>
+        <translation>Partagé avec les haut-parleurs du PC</translation>
+    </message>
+    <message>
+        <source>%1 · %2 ms</source>
+        <translation>%1 · %2 ms</translation>
+    </message>
+    <message>
+        <source>%1 ms (target %2 ms)</source>
+        <translation>%1 ms (cible %2 ms)</translation>
+    </message>
+    <message>
+        <source>WASAPI low latency</source>
+        <translation>WASAPI faible latence</translation>
+    </message>
+    <message>
+        <source>WASAPI shared</source>
+        <translation>WASAPI partagé</translation>
+    </message>
+    <message>
+        <source>%1 ms (%2)</source>
+        <translation>%1 ms (%2)</translation>
+    </message>
+    <message>
+        <source>Routes PC sound through a virtual audio device so your PC speakers stay quiet while streaming.</source>
+        <translation>Achemine le son du PC vers un périphérique virtuel pour garder les haut-parleurs du PC silencieux pendant la diffusion.</translation>
+    </message>
+    <message>
+        <source>Captures your PC speakers so sound plays on both the PC and this device.</source>
+        <translation>Capture les haut-parleurs du PC afin que le son soit lu sur le PC et sur cet appareil.</translation>
+    </message>
+    <message>
+        <source>Uses Satellite settings on this PC. Prefers a virtual audio device so PC speakers stay quiet.</source>
+        <translation>Utilise les réglages de Satellite sur ce PC. Privilégie un périphérique virtuel pour garder les haut-parleurs du PC silencieux.</translation>
+    </message>
+    <message>
+        <source>Audio stream</source>
+        <translation>Flux audio</translation>
+    </message>
+    <message>
+        <source>Reset to Auto</source>
+        <translation>Réinitialiser sur Auto</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>Terminé</translation>
+    </message>
+    <message>
+        <source>Live audio</source>
+        <translation>Audio en direct</translation>
+    </message>
+    <message>
+        <source>Status</source>
+        <translation>État</translation>
+    </message>
+    <message>
+        <source>Format</source>
+        <translation>Format</translation>
+    </message>
+    <message>
+        <source>PC capture</source>
+        <translation>Capture PC</translation>
+    </message>
+    <message>
+        <source>Output buffer</source>
+        <translation>Tampon de sortie</translation>
+    </message>
+    <message>
+        <source>Hardware period</source>
+        <translation>Période matérielle</translation>
+    </message>
+    <message>
+        <source>Underruns</source>
+        <translation>Coupures</translation>
+    </message>
+    <message>
+        <source>Stream sound</source>
+        <translation>Son du flux</translation>
+    </message>
+    <message>
+        <source>With the screen</source>
+        <translation>Avec l&apos;écran</translation>
+    </message>
+    <message>
+        <source>Off</source>
+        <translation>Désactivé</translation>
+    </message>
+    <message>
+        <source>With the screen plays PC sound here while watching. Off stops sending sound from the PC.</source>
+        <translation>Avec l&apos;écran lit le son du PC ici pendant le visionnage. Désactivé arrête l&apos;envoi du son depuis le PC.</translation>
+    </message>
+    <message>
+        <source>This device</source>
+        <translation>Cet appareil</translation>
+    </message>
+    <message>
+        <source>Active</source>
+        <translation>Actif</translation>
+    </message>
+    <message>
+        <source>Muted locally</source>
+        <translation>Coupé localement</translation>
+    </message>
+    <message>
+        <source>Silences sound on this device without changing PC speakers or stopping the audio stream.</source>
+        <translation>Coupe le son sur cet appareil sans modifier les haut-parleurs du PC ni arrêter le flux audio.</translation>
+    </message>
+    <message>
+        <source>Sound format</source>
+        <translation>Format audio</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation>Auto</translation>
+    </message>
+    <message>
+        <source>Stereo</source>
+        <translation>Stéréo</translation>
+    </message>
+    <message>
+        <source>5.1 surround</source>
+        <translation>Surround 5.1</translation>
+    </message>
+    <message>
+        <source>7.1 surround</source>
+        <translation>Surround 7.1</translation>
+    </message>
+    <message>
+        <source>Stereo uses 128 kbps, 5.1 uses 256 kbps, and 7.1 uses 320 kbps Opus. Changing channel layout briefly reconnects.</source>
+        <translation>Stéréo utilise 128 kbps, 5.1 utilise 256 kbps et 7.1 utilise 320 kbps Opus. Changer la disposition des canaux reconnecte brièvement.</translation>
+    </message>
+    <message>
+        <source>PC sound capture</source>
+        <translation>Capture du son PC</translation>
+    </message>
+    <message>
+        <source>Set by Satellite on this PC.</source>
+        <translation>Défini par Satellite sur ce PC.</translation>
+    </message>
+    <message>
+        <source>Virtual</source>
+        <translation>Virtuel</translation>
+    </message>
+    <message>
+        <source>Shared</source>
+        <translation>Partagé</translation>
+    </message>
+    <message>
+        <source>Changes apply to this session immediately.</source>
+        <translation>Les modifications s&apos;appliquent immédiatement à cette session.</translation>
+    </message>
+    <message>
+        <source>Save for this game</source>
+        <translation>Enregistrer pour ce jeu</translation>
+    </message>
+    <message>
+        <source>Saved for this game.</source>
+        <translation>Enregistré pour ce jeu.</translation>
+    </message>
+    <message>
+        <source>Save for this PC</source>
+        <translation>Enregistrer pour ce PC</translation>
+    </message>
+    <message>
+        <source>Saved for this PC.</source>
+        <translation>Enregistré pour ce PC.</translation>
+    </message>
+</context>
+<context>
     <name>PlayCard</name>
     <message>
         <source>Satellite</source>
@@ -5659,6 +5870,10 @@
     <message>
         <source>Win</source>
         <translation>Win</translation>
+    </message>
+    <message>
+        <source>Audio stream</source>
+        <translation>Flux audio</translation>
     </message>
 </context>
 <context>
@@ -5882,6 +6097,66 @@
     <message>
         <source>Saved for this PC.</source>
         <translation>Enregistré pour ce PC.</translation>
+    </message>
+    <message>
+        <source>Auto picks a fixed target bitrate for your resolution, frame rate, HDR, and codec. Changes apply on reconnect.</source>
+        <translation>Auto choisit un débit cible fixe selon la résolution, la fréquence d&apos;images, le HDR et le codec. Appliqué à la reconnexion.</translation>
+    </message>
+    <message>
+        <source>Auto adapts between 2 and %1 Mbps (starting near %2 Mbps for %3x%4 at %5 Hz). It lowers during congestion and caps at 150 Mbps.</source>
+        <translation>Auto s&apos;adapte entre 2 et %1 Mbit/s (démarrage près de %2 Mbit/s pour %3x%4 à %5 Hz). Il baisse en cas de congestion et plafonne à 150 Mbit/s.</translation>
+    </message>
+    <message>
+        <source>20 Mbps upper cap. Fits 720p to 1080p at 60 Hz on busy Wi-Fi. Still adapts down to 2 Mbps during congestion.</source>
+        <translation>Plafond de 20 Mbit/s. Convient au 720p à 1080p à 60 Hz sur Wi-Fi chargé. S&apos;adapte jusqu&apos;à 2 Mbit/s en cas de congestion.</translation>
+    </message>
+    <message>
+        <source>50 Mbps upper cap. Fits 1080p at 120 Hz or 1440p at 60 Hz on strong Wi-Fi. Still adapts down to 2 Mbps during congestion.</source>
+        <translation>Plafond de 50 Mbit/s. Convient au 1080p à 120 Hz ou 1440p à 60 Hz sur Wi-Fi solide. S&apos;adapte jusqu&apos;à 2 Mbit/s en cas de congestion.</translation>
+    </message>
+    <message>
+        <source>100 Mbps upper cap. Fits 1440p at 120 to 144 Hz or 4K at 60 Hz over fast Wi-Fi or Ethernet. Still adapts down to 2 Mbps during congestion.</source>
+        <translation>Plafond de 100 Mbit/s. Convient au 1440p à 120 ou 144 Hz ou 4K à 60 Hz sur Wi-Fi rapide ou Ethernet. S&apos;adapte jusqu&apos;à 2 Mbit/s en cas de congestion.</translation>
+    </message>
+    <message>
+        <source>150 Mbps upper cap. Matches Auto&apos;s maximum ceiling for 4K at 120 Hz or HDR over Gigabit Ethernet. Still adapts down to 2 Mbps during congestion.</source>
+        <translation>Plafond de 150 Mbit/s. Correspond au plafond d&apos;Auto pour la 4K à 120 Hz ou HDR sur Ethernet Gigabit. S&apos;adapte jusqu&apos;à 2 Mbit/s en cas de congestion.</translation>
+    </message>
+    <message>
+        <source>200 Mbps upper cap. Raises the ceiling above Auto&apos;s 150 Mbps limit for 4K at 120 to 240 Hz, HDR, or 4:4:4 over wired LAN. Still adapts down to 2 Mbps during congestion.</source>
+        <translation>Plafond de 200 Mbit/s. Relève la limite au-dessus du plafond Auto de 150 Mbit/s pour la 4K à 120 ou 240 Hz, HDR ou 4:4:4 en LAN filaire. S&apos;adapte jusqu&apos;à 2 Mbit/s en cas de congestion.</translation>
+    </message>
+    <message>
+        <source>Hide bitrate guide</source>
+        <translation>Masquer le guide des débits</translation>
+    </message>
+    <message>
+        <source>What each bitrate means</source>
+        <translation>Signification de chaque débit</translation>
+    </message>
+    <message>
+        <source>Auto: Adapts live from 2 to 150 Mbps based on resolution, frame rate, codec, and network headroom (Moonlight picks a fixed target).</source>
+        <translation>Auto : S&apos;adapte en direct de 2 à 150 Mbit/s selon la résolution, la fréquence d&apos;images, le codec et la marge réseau (Moonlight choisit une cible fixe).</translation>
+    </message>
+    <message>
+        <source>20 Mbps: Busy Wi-Fi cap for 720p to 1080p at 60 Hz.</source>
+        <translation>20 Mbit/s : Plafond pour Wi-Fi chargé en 720p à 1080p à 60 Hz.</translation>
+    </message>
+    <message>
+        <source>50 Mbps: Strong Wi-Fi cap for 1080p at 120 Hz or 1440p at 60 Hz.</source>
+        <translation>50 Mbit/s : Plafond pour Wi-Fi solide en 1080p à 120 Hz ou 1440p à 60 Hz.</translation>
+    </message>
+    <message>
+        <source>100 Mbps: Fast Wi-Fi or Ethernet cap for 1440p at 120 to 144 Hz or 4K at 60 Hz.</source>
+        <translation>100 Mbit/s : Plafond pour Wi-Fi rapide ou Ethernet en 1440p à 120 ou 144 Hz ou 4K à 60 Hz.</translation>
+    </message>
+    <message>
+        <source>150 Mbps: Matches Auto&apos;s upper ceiling for 4K at 120 Hz or HDR on Gigabit Ethernet.</source>
+        <translation>150 Mbit/s : Correspond au plafond d&apos;Auto pour la 4K à 120 Hz ou HDR en Ethernet Gigabit.</translation>
+    </message>
+    <message>
+        <source>200 Mbps: Raises the cap above Auto&apos;s 150 Mbps ceiling for 4K at 120 to 240 Hz, HDR, or 4:4:4 over wired LAN.</source>
+        <translation>200 Mbit/s : Relève la limite au-dessus du plafond Auto de 150 Mbit/s pour la 4K à 120 ou 240 Hz, HDR ou 4:4:4 en LAN filaire.</translation>
     </message>
 </context>
 <context>
@@ -7160,6 +7435,66 @@
     <message>
         <source>Input mode</source>
         <translation>Mode d&apos;entrée</translation>
+    </message>
+    <message>
+        <source>Auto picks a fixed target bitrate for your resolution, frame rate, HDR, and codec. Changes apply on reconnect.</source>
+        <translation>Auto choisit un débit cible fixe selon la résolution, la fréquence d&apos;images, le HDR et le codec. Appliqué à la reconnexion.</translation>
+    </message>
+    <message>
+        <source>Auto adapts between 2 and %1 Mbps (starting near %2 Mbps for %3x%4 at %5 Hz). It lowers during congestion and caps at 150 Mbps.</source>
+        <translation>Auto s&apos;adapte entre 2 et %1 Mbit/s (démarrage près de %2 Mbit/s pour %3x%4 à %5 Hz). Il baisse en cas de congestion et plafonne à 150 Mbit/s.</translation>
+    </message>
+    <message>
+        <source>20 Mbps upper cap. Fits 720p to 1080p at 60 Hz on busy Wi-Fi. Still adapts down to 2 Mbps during congestion.</source>
+        <translation>Plafond de 20 Mbit/s. Convient au 720p à 1080p à 60 Hz sur Wi-Fi chargé. S&apos;adapte jusqu&apos;à 2 Mbit/s en cas de congestion.</translation>
+    </message>
+    <message>
+        <source>50 Mbps upper cap. Fits 1080p at 120 Hz or 1440p at 60 Hz on strong Wi-Fi. Still adapts down to 2 Mbps during congestion.</source>
+        <translation>Plafond de 50 Mbit/s. Convient au 1080p à 120 Hz ou 1440p à 60 Hz sur Wi-Fi solide. S&apos;adapte jusqu&apos;à 2 Mbit/s en cas de congestion.</translation>
+    </message>
+    <message>
+        <source>100 Mbps upper cap. Fits 1440p at 120 to 144 Hz or 4K at 60 Hz over fast Wi-Fi or Ethernet. Still adapts down to 2 Mbps during congestion.</source>
+        <translation>Plafond de 100 Mbit/s. Convient au 1440p à 120 ou 144 Hz ou 4K à 60 Hz sur Wi-Fi rapide ou Ethernet. S&apos;adapte jusqu&apos;à 2 Mbit/s en cas de congestion.</translation>
+    </message>
+    <message>
+        <source>150 Mbps upper cap. Matches Auto&apos;s maximum ceiling for 4K at 120 Hz or HDR over Gigabit Ethernet. Still adapts down to 2 Mbps during congestion.</source>
+        <translation>Plafond de 150 Mbit/s. Correspond au plafond d&apos;Auto pour la 4K à 120 Hz ou HDR sur Ethernet Gigabit. S&apos;adapte jusqu&apos;à 2 Mbit/s en cas de congestion.</translation>
+    </message>
+    <message>
+        <source>200 Mbps upper cap. Raises the ceiling above Auto&apos;s 150 Mbps limit for 4K at 120 to 240 Hz, HDR, or 4:4:4 over wired LAN. Still adapts down to 2 Mbps during congestion.</source>
+        <translation>Plafond de 200 Mbit/s. Relève la limite au-dessus du plafond Auto de 150 Mbit/s pour la 4K à 120 ou 240 Hz, HDR ou 4:4:4 en LAN filaire. S&apos;adapte jusqu&apos;à 2 Mbit/s en cas de congestion.</translation>
+    </message>
+    <message>
+        <source>Hide bitrate guide</source>
+        <translation>Masquer le guide des débits</translation>
+    </message>
+    <message>
+        <source>What each bitrate means</source>
+        <translation>Signification de chaque débit</translation>
+    </message>
+    <message>
+        <source>Auto: Adapts live from 2 to 150 Mbps based on resolution, frame rate, codec, and network headroom (Moonlight picks a fixed target).</source>
+        <translation>Auto : S&apos;adapte en direct de 2 à 150 Mbit/s selon la résolution, la fréquence d&apos;images, le codec et la marge réseau (Moonlight choisit une cible fixe).</translation>
+    </message>
+    <message>
+        <source>20 Mbps: Busy Wi-Fi cap for 720p to 1080p at 60 Hz.</source>
+        <translation>20 Mbit/s : Plafond pour Wi-Fi chargé en 720p à 1080p à 60 Hz.</translation>
+    </message>
+    <message>
+        <source>50 Mbps: Strong Wi-Fi cap for 1080p at 120 Hz or 1440p at 60 Hz.</source>
+        <translation>50 Mbit/s : Plafond pour Wi-Fi solide en 1080p à 120 Hz ou 1440p à 60 Hz.</translation>
+    </message>
+    <message>
+        <source>100 Mbps: Fast Wi-Fi or Ethernet cap for 1440p at 120 to 144 Hz or 4K at 60 Hz.</source>
+        <translation>100 Mbit/s : Plafond pour Wi-Fi rapide ou Ethernet en 1440p à 120 ou 144 Hz ou 4K à 60 Hz.</translation>
+    </message>
+    <message>
+        <source>150 Mbps: Matches Auto&apos;s upper ceiling for 4K at 120 Hz or HDR on Gigabit Ethernet.</source>
+        <translation>150 Mbit/s : Correspond au plafond d&apos;Auto pour la 4K à 120 Hz ou HDR en Ethernet Gigabit.</translation>
+    </message>
+    <message>
+        <source>200 Mbps: Raises the cap above Auto&apos;s 150 Mbps ceiling for 4K at 120 to 240 Hz, HDR, or 4:4:4 over wired LAN.</source>
+        <translation>200 Mbit/s : Relève la limite au-dessus du plafond Auto de 150 Mbit/s pour la 4K à 120 ou 240 Hz, HDR ou 4:4:4 en LAN filaire.</translation>
     </message>
 </context>
 <context>

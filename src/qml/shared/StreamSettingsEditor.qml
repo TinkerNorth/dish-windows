@@ -22,9 +22,40 @@ ColumnLayout {
     property bool compact: false
     property var settingsMap: ({})
     property string autoDisplaySummary: ""
+    property bool bitrateGuideExpanded: false
 
     signal saveRequested(var nextOverrides)
     signal resetRequested()
+
+    readonly property int effectiveBitrateKbps: Number((editor.settingsMap && editor.settingsMap.maxBitrateKbps) || 0)
+    readonly property int effectiveWidth: Number((editor.settingsMap && editor.settingsMap.effectiveWidth) || 1920)
+    readonly property int effectiveHeight: Number((editor.settingsMap && editor.settingsMap.effectiveHeight) || 1080)
+    readonly property int effectiveFps: Number((editor.settingsMap && editor.settingsMap.effectiveFps) || 60)
+    readonly property int autoBitrateStartMbps: Number((editor.settingsMap && editor.settingsMap.effectiveSatelliteAutoStartMbps) || 15)
+    readonly property int autoBitrateCeilingMbps: Number((editor.settingsMap && editor.settingsMap.effectiveSatelliteAutoCeilingMbps) || 150)
+
+    readonly property string bitrateExplanationText: {
+        const kbps = editor.effectiveBitrateKbps;
+        if (kbps <= 0) {
+            if (editor.isMoonlight)
+                return qsTr("Auto picks a fixed target bitrate for your resolution, frame rate, HDR, and codec. Changes apply on reconnect.");
+            return qsTr("Auto adapts between 2 and %1 Mbps (starting near %2 Mbps for %3x%4 at %5 Hz). It lowers during congestion and caps at 150 Mbps.")
+                .arg(editor.autoBitrateCeilingMbps)
+                .arg(editor.autoBitrateStartMbps)
+                .arg(editor.effectiveWidth)
+                .arg(editor.effectiveHeight)
+                .arg(editor.effectiveFps);
+        }
+        if (kbps <= 20000)
+            return qsTr("20 Mbps upper cap. Fits 720p to 1080p at 60 Hz on busy Wi-Fi. Still adapts down to 2 Mbps during congestion.");
+        if (kbps <= 50000)
+            return qsTr("50 Mbps upper cap. Fits 1080p at 120 Hz or 1440p at 60 Hz on strong Wi-Fi. Still adapts down to 2 Mbps during congestion.");
+        if (kbps <= 100000)
+            return qsTr("100 Mbps upper cap. Fits 1440p at 120 to 144 Hz or 4K at 60 Hz over fast Wi-Fi or Ethernet. Still adapts down to 2 Mbps during congestion.");
+        if (kbps <= 150000)
+            return qsTr("150 Mbps upper cap. Matches Auto's maximum ceiling for 4K at 120 Hz or HDR over Gigabit Ethernet. Still adapts down to 2 Mbps during congestion.");
+        return qsTr("200 Mbps upper cap. Raises the ceiling above Auto's 150 Mbps limit for 4K at 120 to 240 Hz, HDR, or 4:4:4 over wired LAN. Still adapts down to 2 Mbps during congestion.");
+    }
 
     readonly property bool isInheritedTier: editor.tier !== "global"
     readonly property var overridesMap: (editor.settingsMap && editor.settingsMap.overrides)
@@ -388,6 +419,7 @@ ColumnLayout {
     SettingKnobRow {
         objectName: "streamKnobBitrate"
         labelText: qsTr("Bitrate limit")
+        hintText: editor.bitrateExplanationText
         isCustom: editor.hasOverride("maxBitrateKbps")
         comboOptions: editor.buildIntOptions(
             editor.bitrateValues, editor.bitrateLabel, editor.inheritedMap.maxBitrateKbps)
@@ -397,6 +429,74 @@ ColumnLayout {
             editor.pickIntOption(
                 "maxBitrateKbps", opt, editor.bitrateValues, editor.bitrateLabel,
                 editor.inheritedMap.maxBitrateKbps);
+        }
+    }
+
+    Kit.OutlineButton {
+        objectName: "streamBitrateGuideToggle"
+        text: editor.bitrateGuideExpanded
+              ? qsTr("Hide bitrate guide")
+              : qsTr("What each bitrate means")
+        onClicked: editor.bitrateGuideExpanded = !editor.bitrateGuideExpanded
+    }
+
+    Rectangle {
+        visible: editor.bitrateGuideExpanded
+        Layout.fillWidth: true
+        implicitHeight: bitrateGuideCol.implicitHeight + Tokens.s8
+        radius: Tokens.radiusControl
+        color: Theme.surfaceDim
+        border.width: 1
+        border.color: Theme.outlineSubtle
+
+        ColumnLayout {
+            id: bitrateGuideCol
+            anchors.fill: parent
+            anchors.margins: Tokens.s4
+            spacing: Tokens.s2
+
+            Label {
+                text: qsTr("Auto: Adapts live from 2 to 150 Mbps based on resolution, frame rate, codec, and network headroom (Moonlight picks a fixed target).")
+                color: Theme.onSurface
+                font.pixelSize: Tokens.textDetail
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label {
+                text: qsTr("20 Mbps: Busy Wi-Fi cap for 720p to 1080p at 60 Hz.")
+                color: Theme.muted
+                font.pixelSize: Tokens.textDetail
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label {
+                text: qsTr("50 Mbps: Strong Wi-Fi cap for 1080p at 120 Hz or 1440p at 60 Hz.")
+                color: Theme.muted
+                font.pixelSize: Tokens.textDetail
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label {
+                text: qsTr("100 Mbps: Fast Wi-Fi or Ethernet cap for 1440p at 120 to 144 Hz or 4K at 60 Hz.")
+                color: Theme.muted
+                font.pixelSize: Tokens.textDetail
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label {
+                text: qsTr("150 Mbps: Matches Auto's upper ceiling for 4K at 120 Hz or HDR on Gigabit Ethernet.")
+                color: Theme.muted
+                font.pixelSize: Tokens.textDetail
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label {
+                text: qsTr("200 Mbps: Raises the cap above Auto's 150 Mbps ceiling for 4K at 120 to 240 Hz, HDR, or 4:4:4 over wired LAN.")
+                color: Theme.muted
+                font.pixelSize: Tokens.textDetail
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
         }
     }
 

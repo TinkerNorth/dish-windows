@@ -799,6 +799,7 @@ struct StreamAudioDto {
     int channels = 2;
     int sampleRate = 48000;
     int frameUs = 5000;
+    int bitrateKbps = 0;   // additive: Opus bitrate in kbps (0 when omitted)
     QString soundStrategy; // additive D-95: "virtual_sink" | "loopback_shared"
 
     bool operator==(const StreamAudioDto&) const = default;
@@ -962,12 +963,13 @@ struct ScreenQuickSettingsPostDto {
     std::optional<int> audioChannels;
     std::optional<QString> pacingMode;
     std::optional<QString> displayStrategy;
+    std::optional<QString> soundStrategy;
 
     bool isEmpty() const {
         return !maxWidth.has_value() && !maxHeight.has_value() && !maxFps.has_value() &&
                !maxBitrateKbps.has_value() && !hdr.has_value() && !codec.has_value() &&
                !chroma.has_value() && !audioChannels.has_value() && !pacingMode.has_value() &&
-               !displayStrategy.has_value();
+               !displayStrategy.has_value() && !soundStrategy.has_value();
     }
 
     QJsonObject toJson() const;

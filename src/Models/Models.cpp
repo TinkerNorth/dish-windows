@@ -854,6 +854,7 @@ StreamAudioDto StreamAudioDto::fromJson(const QJsonObject& obj) {
     a.channels = intOr(obj, "channels", 2);
     a.sampleRate = intOr(obj, "sampleRate", 48000);
     a.frameUs = intOr(obj, "frameUs", 5000);
+    a.bitrateKbps = std::max(0, intOr(obj, "bitrateKbps", 0));
     a.soundStrategy = optString(obj, "soundStrategy");
     return a;
 }
@@ -1027,6 +1028,7 @@ QJsonObject ScreenQuickSettingsPostDto::toJson() const {
     if (displayStrategy.has_value()) {
         o.insert(QStringLiteral("displayStrategy"), *displayStrategy);
     }
+    if (soundStrategy.has_value()) { o.insert(QStringLiteral("soundStrategy"), *soundStrategy); }
     return o;
 }
 

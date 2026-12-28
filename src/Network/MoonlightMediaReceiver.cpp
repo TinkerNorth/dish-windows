@@ -71,9 +71,11 @@ bool MoonlightMediaReceiver::start(const MoonlightMediaConfig& config,
         soundDecoder_ = std::make_unique<screen::SoundDecoder>(playbackBuffer_);
         soundDecoder_->setChannels(config_.audioChannels);
         audioOutput_ = std::make_unique<source::screen::ScreenAudioOutput>(
-            playbackBuffer_, [this](source::screen::ScreenAudioOutput::StopCause) {
+            playbackBuffer_,
+            [this](source::screen::ScreenAudioOutput::StopCause) {
                 soundOn_.store(false, std::memory_order_release);
-            });
+            },
+            source::screen::ScreenAudioOutput::EndpointLossPolicy::AlwaysRecover);
         if (audioOutput_->start()) { audioOutput_->setPlaying(soundOn_.load()); }
     }
 

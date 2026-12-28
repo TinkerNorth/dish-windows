@@ -184,6 +184,14 @@ class SoundDecodeLoop {
 
     void wake() noexcept { wake_.notify(); }
 
+    bool soundPlaying() const noexcept { return output_.isPlaying(); }
+    std::uint32_t soundChannels() const noexcept { return playbackBuffer_.channels(); }
+    std::uint32_t soundWaitingFrames() const noexcept { return playbackBuffer_.waitingFrames(); }
+    std::uint32_t soundWantedFrames() const noexcept { return playbackBuffer_.wantedFrames(); }
+    std::uint32_t soundEnginePeriodFrames() const noexcept { return output_.enginePeriodFrames(); }
+    bool soundUsedAudioClient3() const noexcept { return output_.usedAudioClient3(); }
+    std::uint32_t soundUnderruns() const noexcept { return playbackBuffer_.timesDry(); }
+
   private:
     void run() noexcept {
         const thread::ScopedThreadRole role(thread::ThreadRole::MediaAudio);
@@ -448,6 +456,15 @@ ViewerReading ScreenViewer::read() {
     reading.decode10us = decode10;
     reading.lossPerMillion = c.lossPerMillion.load(kRelaxed);
     reading.hdr10Active = c.hdr10Active.load(kRelaxed) || videoSink_.isHdr10();
+    if (stream->sound) {
+        reading.soundPlaying = stream->sound->soundPlaying();
+        reading.soundChannels = stream->sound->soundChannels();
+        reading.soundWaitingFrames = stream->sound->soundWaitingFrames();
+        reading.soundWantedFrames = stream->sound->soundWantedFrames();
+        reading.soundEnginePeriodFrames = stream->sound->soundEnginePeriodFrames();
+        reading.soundUsedAudioClient3 = stream->sound->soundUsedAudioClient3();
+        reading.soundUnderruns = stream->sound->soundUnderruns();
+    }
     return reading;
 }
 

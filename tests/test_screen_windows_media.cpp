@@ -11,6 +11,7 @@
 #include "core/screen/AspectFit.h"
 #include "core/screen/StreamClock.h"
 #include "core/screen/ViewerLink.h"
+#include "source/screen/ScreenAudioOutput.h"
 #include "source/screen/ScreenMediaControls.h"
 #include "source/screen/ScreenMediaSocket.h"
 #include "source/screen/ScreenVideoDecoder.h"
@@ -609,4 +610,28 @@ TEST_CASE("computeAspectFit centers letterboxed and pillarboxed video frames acc
     const auto empty = dish::screen::computeAspectFit(1920.0, 1080.0, 0, 1080);
     CHECK(empty.width == 0.0);
     CHECK(empty.height == 0.0);
+}
+
+TEST_CASE("ScreenAudioOutput::shouldStopOnEndpointLoss recovers HDMI switches and stops only "
+          "removable headphones on Satellite",
+          "[screen][windows][audio]") {
+    using Policy = scr::ScreenAudioOutput::EndpointLossPolicy;
+
+    // Satellite policy: removable headphones/headset unplug stops sound (D-91 privacy safety).
+    CHECK(
+        scr::ScreenAudioOutput::shouldStopOnEndpointLoss(Policy::StopOnRemovableLoss, true, true));
+
+    // Satellite policy: HDMI/DisplayPort/speakers switch or transient format invalidation recovers.
+    CHECK_FALSE(
+        scr::ScreenAudioOutput::shouldStopOnEndpointLoss(Policy::StopOnRemovableLoss, true, false));
+    CHECK_FALSE(
+        scr::ScreenAudioOutput::shouldStopOnEndpointLoss(Policy::StopOnRemovableLoss, false, true));
+    CHECK_FALSE(scr::ScreenAudioOutput::shouldStopOnEndpointLoss(Policy::StopOnRemovableLoss, false,
+                                                                 false));
+
+    // Moonlight policy: always recovers automatically across endpoint switches.
+    CHECK_FALSE(
+        scr::ScreenAudioOutput::shouldStopOnEndpointLoss(Policy::AlwaysRecover, true, true));
+    CHECK_FALSE(
+        scr::ScreenAudioOutput::shouldStopOnEndpointLoss(Policy::AlwaysRecover, true, false));
 }
