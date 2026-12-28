@@ -415,6 +415,7 @@ TEST_CASE("wifi manager: a granted salt of the wrong length is reported and the 
 TEST_CASE("wifi manager: a Protocol 7 grant carrying a 32-byte salt opens the controller link",
           "[manager][grant]") {
     ManagerFixture f;
+    f.effects.allowLinks();
     f.rest->answer("PUT", kSessionsPath, CannedAnswer{200, kGrantWithV7Salt});
 
     f.manager->connectTo(f.server, ConnectIntent::UserInitiated);
