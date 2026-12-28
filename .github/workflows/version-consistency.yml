@@ -28,6 +28,10 @@ on:
       - vcpkg.json
       - scripts/tools.ps1
       - scripts/check-versions.ps1
+      - scripts/filter-sarif.py
+      - scripts/filter_sarif_test.py
+      - scripts/codeql_config_test.py
+      - .github/codeql/**
       - .github/pull_request_template.md
       - .github/workflows/**
   pull_request:
@@ -55,3 +59,6 @@ jobs:
       - name: Compare every copy with its source
         shell: pwsh
         run: ./scripts/check-versions.ps1
+
+      - name: Verify CodeQL config and SARIF filter
+        run: python3 -m unittest discover -s scripts -p '*_test.py' -t scripts

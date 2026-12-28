@@ -487,8 +487,11 @@ Security gates:
   blocking on a high-severity finding in the dependencies a pull request
   changes.
 - `codeql.yml`, job `Analyze (cpp)`: CodeQL `cpp` analysis with the
-  `security-extended` query pack, on a Windows runner so MSVC-only constructs
-  are covered. Blocking, and the results are uploaded to code scanning.
+  `security-extended` and `security-and-quality` query packs, on a Windows
+  runner so MSVC-only constructs are covered. Blocking, and first-party
+  results only are uploaded to code scanning (`scripts/filter-sarif.py` drops
+  generated build outputs listed in `.github/codeql/codeql-config.yml`'s
+  `paths-ignore`).
 
 `.clang-tidy` sets `WarningsAsErrors: ''` on purpose: the file is the
 fleet-canonical one, shared byte for byte with the other TinkerNorth repos.
