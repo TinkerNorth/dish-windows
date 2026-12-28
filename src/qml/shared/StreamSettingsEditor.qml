@@ -432,7 +432,7 @@ ColumnLayout {
         }
     }
 
-    Kit.TextButton {
+    Kit.OutlineButton {
         objectName: "streamBitrateGuideToggle"
         text: editor.bitrateGuideExpanded
               ? qsTr("Hide bitrate guide")
