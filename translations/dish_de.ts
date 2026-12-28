@@ -5508,57 +5508,6 @@
     </message>
 </context>
 <context>
-    <name>PlayCard</name>
-    <message>
-        <source>Satellite</source>
-        <translation>Satellit</translation>
-    </message>
-    <message>
-        <source>Sound not supported</source>
-        <translation>Ton nicht unterstützt</translation>
-    </message>
-    <message>
-        <source>%1 · %2</source>
-        <translation>%1 · %2</translation>
-    </message>
-    <message>
-        <source>Sound here</source>
-        <translation>Ton hier</translation>
-    </message>
-    <message>
-        <source>Sound off</source>
-        <translation>Ton aus</translation>
-    </message>
-    <message>
-        <source>Desktop</source>
-        <translation>Desktop</translation>
-    </message>
-    <message>
-        <source>All apps</source>
-        <translation>Alle Apps</translation>
-    </message>
-    <message>
-        <source>Play %1 on %2, shown on %3</source>
-        <translation>%1 auf %2 spielen, gezeigt auf %3</translation>
-    </message>
-    <message>
-        <source>Play %1 on %2, shown on another device</source>
-        <translation>%1 auf %2 spielen, gezeigt auf anderem Gerät</translation>
-    </message>
-    <message>
-        <source>Play %1 on %2</source>
-        <translation>%1 auf %2 spielen</translation>
-    </message>
-    <message>
-        <source>Play, %1, %2, %3</source>
-        <translation>Spielen, %1, %2, %3</translation>
-    </message>
-    <message>
-        <source>Stop</source>
-        <translation>Stoppen</translation>
-    </message>
-</context>
-<context>
     <name>PlayAudioStreamDrawer</name>
     <message>
         <source>Not supported on this PC</source>
@@ -5767,6 +5716,57 @@
     <message>
         <source>Saved for this PC.</source>
         <translation>Für diesen PC gespeichert.</translation>
+    </message>
+</context>
+<context>
+    <name>PlayCard</name>
+    <message>
+        <source>Satellite</source>
+        <translation>Satellit</translation>
+    </message>
+    <message>
+        <source>Sound not supported</source>
+        <translation>Ton nicht unterstützt</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>Sound here</source>
+        <translation>Ton hier</translation>
+    </message>
+    <message>
+        <source>Sound off</source>
+        <translation>Ton aus</translation>
+    </message>
+    <message>
+        <source>Desktop</source>
+        <translation>Desktop</translation>
+    </message>
+    <message>
+        <source>All apps</source>
+        <translation>Alle Apps</translation>
+    </message>
+    <message>
+        <source>Play %1 on %2, shown on %3</source>
+        <translation>%1 auf %2 spielen, gezeigt auf %3</translation>
+    </message>
+    <message>
+        <source>Play %1 on %2, shown on another device</source>
+        <translation>%1 auf %2 spielen, gezeigt auf anderem Gerät</translation>
+    </message>
+    <message>
+        <source>Play %1 on %2</source>
+        <translation>%1 auf %2 spielen</translation>
+    </message>
+    <message>
+        <source>Play, %1, %2, %3</source>
+        <translation>Spielen, %1, %2, %3</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>Stoppen</translation>
     </message>
 </context>
 <context>

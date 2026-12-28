@@ -234,19 +234,14 @@ inline SatelliteAutoBitrateRange estimateSatelliteAutoBitrateRange(int width, in
     const double safeW = static_cast<double>(std::max(width, 320));
     const double safeH = static_cast<double>(std::max(height, 240));
     const double safeFps = static_cast<double>(std::clamp(fps, 24, 480));
+    const bool isAuto = codec.empty() || codec == "auto";
     double bpp = 0.16;
-    if (codec == "av1") {
+    if (codec == "av1" || (isAuto && av1Supported)) {
         bpp = 0.09;
-    } else if (codec == "hevc") {
+    } else if (codec == "hevc" || (isAuto && hevcSupported)) {
         bpp = 0.11;
-    } else if (codec == "h264") {
-        bpp = 0.16;
     } else if (codec == "pyrowave") {
         bpp = 0.24;
-    } else if (av1Supported) {
-        bpp = 0.09;
-    } else if (hevcSupported) {
-        bpp = 0.11;
     }
     const double rawStart = (safeW * safeH * safeFps * bpp) / 1'000'000.0;
     const int startMbps = std::clamp(static_cast<int>(std::lround(rawStart)), 2, 150);

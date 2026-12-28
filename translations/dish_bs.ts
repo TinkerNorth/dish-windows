@@ -5526,57 +5526,6 @@
     </message>
 </context>
 <context>
-    <name>PlayCard</name>
-    <message>
-        <source>Satellite</source>
-        <translation>Satelit</translation>
-    </message>
-    <message>
-        <source>Sound not supported</source>
-        <translation>Zvuk nije podržan</translation>
-    </message>
-    <message>
-        <source>%1 · %2</source>
-        <translation>%1 · %2</translation>
-    </message>
-    <message>
-        <source>Sound here</source>
-        <translation>Zvuk ovdje</translation>
-    </message>
-    <message>
-        <source>Sound off</source>
-        <translation>Zvuk isključen</translation>
-    </message>
-    <message>
-        <source>Desktop</source>
-        <translation>Radna površina</translation>
-    </message>
-    <message>
-        <source>All apps</source>
-        <translation>Sve aplikacije</translation>
-    </message>
-    <message>
-        <source>Play %1 on %2, shown on %3</source>
-        <translation>Igraj %1 na %2, prikazano na %3</translation>
-    </message>
-    <message>
-        <source>Play %1 on %2, shown on another device</source>
-        <translation>Igraj %1 na %2, prikazano na drugom uređaju</translation>
-    </message>
-    <message>
-        <source>Play %1 on %2</source>
-        <translation>Igraj %1 na %2</translation>
-    </message>
-    <message>
-        <source>Play, %1, %2, %3</source>
-        <translation>Igraj, %1, %2, %3</translation>
-    </message>
-    <message>
-        <source>Stop</source>
-        <translation>Zaustavi</translation>
-    </message>
-</context>
-<context>
     <name>PlayAudioStreamDrawer</name>
     <message>
         <source>Not supported on this PC</source>
@@ -5785,6 +5734,57 @@
     <message>
         <source>Saved for this PC.</source>
         <translation>Sačuvano za ovaj računar.</translation>
+    </message>
+</context>
+<context>
+    <name>PlayCard</name>
+    <message>
+        <source>Satellite</source>
+        <translation>Satelit</translation>
+    </message>
+    <message>
+        <source>Sound not supported</source>
+        <translation>Zvuk nije podržan</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>Sound here</source>
+        <translation>Zvuk ovdje</translation>
+    </message>
+    <message>
+        <source>Sound off</source>
+        <translation>Zvuk isključen</translation>
+    </message>
+    <message>
+        <source>Desktop</source>
+        <translation>Radna površina</translation>
+    </message>
+    <message>
+        <source>All apps</source>
+        <translation>Sve aplikacije</translation>
+    </message>
+    <message>
+        <source>Play %1 on %2, shown on %3</source>
+        <translation>Igraj %1 na %2, prikazano na %3</translation>
+    </message>
+    <message>
+        <source>Play %1 on %2, shown on another device</source>
+        <translation>Igraj %1 na %2, prikazano na drugom uređaju</translation>
+    </message>
+    <message>
+        <source>Play %1 on %2</source>
+        <translation>Igraj %1 na %2</translation>
+    </message>
+    <message>
+        <source>Play, %1, %2, %3</source>
+        <translation>Igraj, %1, %2, %3</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>Zaustavi</translation>
     </message>
 </context>
 <context>

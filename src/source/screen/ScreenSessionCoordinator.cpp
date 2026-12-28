@@ -325,7 +325,7 @@ PlayWindowSnapshot ScreenSessionCoordinator::playWindowSnapshot() const {
         if (entry.liveState.has_value()) {
             const models::ScreenStateDto& st = *entry.liveState;
             snap.audioPlace = st.audio.on;
-            snap.audioCastName = st.audio.targetName.value_or(QString());
+            snap.audioCastName = (st.audio.on == QLatin1String("cast")) ? st.video.name : QString();
             snap.audioOn = dish::screen::parsePlaceKind(st.audio.on.toStdString());
             snap.audioRoute = dish::screen::parseAudioRoute(st.audio.route.toStdString());
             if (snap.audioOn == dish::screen::PlaceKind::Self &&

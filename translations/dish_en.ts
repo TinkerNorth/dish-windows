@@ -5508,57 +5508,6 @@
     </message>
 </context>
 <context>
-    <name>PlayCard</name>
-    <message>
-        <source>Satellite</source>
-        <translation>Satellite</translation>
-    </message>
-    <message>
-        <source>Sound not supported</source>
-        <translation>Sound not supported</translation>
-    </message>
-    <message>
-        <source>%1 · %2</source>
-        <translation>%1 · %2</translation>
-    </message>
-    <message>
-        <source>Sound here</source>
-        <translation>Sound here</translation>
-    </message>
-    <message>
-        <source>Sound off</source>
-        <translation>Sound off</translation>
-    </message>
-    <message>
-        <source>Desktop</source>
-        <translation>Desktop</translation>
-    </message>
-    <message>
-        <source>All apps</source>
-        <translation>All apps</translation>
-    </message>
-    <message>
-        <source>Play %1 on %2, shown on %3</source>
-        <translation>Play %1 on %2, shown on %3</translation>
-    </message>
-    <message>
-        <source>Play %1 on %2, shown on another device</source>
-        <translation>Play %1 on %2, shown on another device</translation>
-    </message>
-    <message>
-        <source>Play %1 on %2</source>
-        <translation>Play %1 on %2</translation>
-    </message>
-    <message>
-        <source>Play, %1, %2, %3</source>
-        <translation>Play, %1, %2, %3</translation>
-    </message>
-    <message>
-        <source>Stop</source>
-        <translation>Stop</translation>
-    </message>
-</context>
-<context>
     <name>PlayAudioStreamDrawer</name>
     <message>
         <source>Not supported on this PC</source>
@@ -5767,6 +5716,57 @@
     <message>
         <source>Saved for this PC.</source>
         <translation>Saved for this PC.</translation>
+    </message>
+</context>
+<context>
+    <name>PlayCard</name>
+    <message>
+        <source>Satellite</source>
+        <translation>Satellite</translation>
+    </message>
+    <message>
+        <source>Sound not supported</source>
+        <translation>Sound not supported</translation>
+    </message>
+    <message>
+        <source>%1 · %2</source>
+        <translation>%1 · %2</translation>
+    </message>
+    <message>
+        <source>Sound here</source>
+        <translation>Sound here</translation>
+    </message>
+    <message>
+        <source>Sound off</source>
+        <translation>Sound off</translation>
+    </message>
+    <message>
+        <source>Desktop</source>
+        <translation>Desktop</translation>
+    </message>
+    <message>
+        <source>All apps</source>
+        <translation>All apps</translation>
+    </message>
+    <message>
+        <source>Play %1 on %2, shown on %3</source>
+        <translation>Play %1 on %2, shown on %3</translation>
+    </message>
+    <message>
+        <source>Play %1 on %2, shown on another device</source>
+        <translation>Play %1 on %2, shown on another device</translation>
+    </message>
+    <message>
+        <source>Play %1 on %2</source>
+        <translation>Play %1 on %2</translation>
+    </message>
+    <message>
+        <source>Play, %1, %2, %3</source>
+        <translation>Play, %1, %2, %3</translation>
+    </message>
+    <message>
+        <source>Stop</source>
+        <translation>Stop</translation>
     </message>
 </context>
 <context>
