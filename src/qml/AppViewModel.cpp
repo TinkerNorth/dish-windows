@@ -2126,6 +2126,7 @@ QString playEscapeActionToken(dish::screen::PlayEscapeAction a) {
 dish::screen::TelemetryAudioState
 telemetryAudioStateFor(const source::screen::PlayWindowSnapshot& snap) {
     if (!snap.hostSoundSupported) { return dish::screen::TelemetryAudioState::NoSound; }
+    if (snap.userLocalSoundMuted) { return dish::screen::TelemetryAudioState::Off; }
     if (snap.audioOn == dish::screen::PlaceKind::Self &&
         snap.audioRoute != dish::screen::AudioRoute::None) {
         return dish::screen::TelemetryAudioState::On;
@@ -2420,6 +2421,7 @@ dish::screen::StreamSettingsOverrides overridesFromVariantMap(const QVariantMap&
     o.codec = readStr("codec");
     o.chroma = readStr("chroma");
     o.audioChannels = readInt("audioChannels");
+    o.soundStrategy = readStr("soundStrategy");
     o.displayStrategy = readStr("displayStrategy");
     o.sessionMode = readStr("sessionMode");
     o.sanitizeInPlace();
@@ -2440,6 +2442,9 @@ QVariantMap overridesToVariantMap(const dish::screen::StreamSettingsOverrides& o
     if (o.codec.has_value()) { m[QStringLiteral("codec")] = QString::fromStdString(*o.codec); }
     if (o.chroma.has_value()) { m[QStringLiteral("chroma")] = QString::fromStdString(*o.chroma); }
     if (o.audioChannels.has_value()) { m[QStringLiteral("audioChannels")] = *o.audioChannels; }
+    if (o.soundStrategy.has_value()) {
+        m[QStringLiteral("soundStrategy")] = QString::fromStdString(*o.soundStrategy);
+    }
     if (o.displayStrategy.has_value()) {
         m[QStringLiteral("displayStrategy")] = QString::fromStdString(*o.displayStrategy);
     }
@@ -2464,6 +2469,10 @@ QVariantMap resolvedToVariantMap(const dish::screen::ResolvedStreamSettings& r) 
     m[QStringLiteral("effectiveHdr10")] = r.effectiveHdr10;
     m[QStringLiteral("maxBitrateKbps")] = r.maxBitrateKbps;
     m[QStringLiteral("effectiveMoonlightBitrateKbps")] = r.effectiveMoonlightBitrateKbps;
+    m[QStringLiteral("effectiveSatelliteAutoStartMbps")] =
+        r.effectiveSatelliteAutoBitrate.startMbps;
+    m[QStringLiteral("effectiveSatelliteAutoCeilingMbps")] =
+        r.effectiveSatelliteAutoBitrate.ceilingMbps;
     m[QStringLiteral("pacingMode")] = QString::fromStdString(r.pacingMode);
     m[QStringLiteral("effectivePacingMode")] = QString::fromStdString(r.effectivePacingMode);
     m[QStringLiteral("codec")] = QString::fromStdString(r.codec);
@@ -2471,6 +2480,7 @@ QVariantMap resolvedToVariantMap(const dish::screen::ResolvedStreamSettings& r) 
     m[QStringLiteral("effectiveChroma")] = QString::fromStdString(r.effectiveChroma);
     m[QStringLiteral("audioChannels")] = r.audioChannels;
     m[QStringLiteral("effectiveAudioChannels")] = r.effectiveAudioChannels;
+    m[QStringLiteral("soundStrategy")] = QString::fromStdString(r.soundStrategy);
     m[QStringLiteral("displayStrategy")] = QString::fromStdString(r.displayStrategy);
     m[QStringLiteral("sessionMode")] = QString::fromStdString(r.sessionMode);
     const auto srcStr = [](dish::screen::StreamSettingSource s) {
@@ -2485,6 +2495,7 @@ QVariantMap resolvedToVariantMap(const dish::screen::ResolvedStreamSettings& r) 
     m[QStringLiteral("codecSource")] = srcStr(r.codecSource);
     m[QStringLiteral("chromaSource")] = srcStr(r.chromaSource);
     m[QStringLiteral("audioChannelsSource")] = srcStr(r.audioChannelsSource);
+    m[QStringLiteral("soundStrategySource")] = srcStr(r.soundStrategySource);
     m[QStringLiteral("displayStrategySource")] = srcStr(r.displayStrategySource);
     m[QStringLiteral("sessionModeSource")] = srcStr(r.sessionModeSource);
     return m;
@@ -3825,6 +3836,7 @@ QVariantMap AppViewModel::playWindowState() const {
         out[QStringLiteral("switchingSettings")] = moonlightSwitchingSettings_;
         out[QStringLiteral("mutedLocally")] = moonlightSoundMuted_;
         out[QStringLiteral("hostSoundSupported")] = true;
+        out[QStringLiteral("isSatellite")] = false;
         const QString soundTok =
             moonlightSoundMuted_ ? QStringLiteral("unmute") : QStringLiteral("mute");
         out[QStringLiteral("pillSoundAction")] = soundTok;
@@ -3905,14 +3917,39 @@ QVariantMap AppViewModel::playWindowState() const {
     out[QStringLiteral("soundOffTransient")] = snap.soundOffTransient;
     out[QStringLiteral("applyingSettings")] = snap.applyingSettings;
     out[QStringLiteral("switchingSettings")] = snap.switchingSettings;
-    out[QStringLiteral("mutedLocally")] = snap.mutedLocally;
+    out[QStringLiteral("mutedLocally")] = snap.mutedLocally || snap.userLocalSoundMuted;
+    out[QStringLiteral("userLocalSoundMuted")] = snap.userLocalSoundMuted;
     out[QStringLiteral("hostSoundSupported")] = snap.hostSoundSupported;
+    out[QStringLiteral("isSatellite")] = true;
+    out[QStringLiteral("audioReceiving")] = snap.audioReceiving;
+    out[QStringLiteral("soundPlaying")] = snap.soundPlaying;
+    out[QStringLiteral("soundChannels")] = snap.soundChannels;
+    const int effChannels = snap.soundChannels > 0 ? snap.soundChannels : 2;
+    const int defaultOpusKbps =
+        effChannels >= 8 ? 320 : (effChannels >= 6 ? 256 : (effChannels == 1 ? 80 : 128));
+    out[QStringLiteral("soundBitrateKbps")] =
+        snap.soundBitrateKbps > 0 ? snap.soundBitrateKbps : defaultOpusKbps;
+    out[QStringLiteral("soundStrategyActive")] = snap.soundStrategyActive;
+    out[QStringLiteral("soundStrategyLockedByHost")] = snap.soundStrategyLockedByHost;
+    out[QStringLiteral("hostSoundPeriodMs")] = snap.hostSoundPeriodMs;
+    out[QStringLiteral("soundWaitingFrames")] = snap.soundWaitingFrames;
+    out[QStringLiteral("soundWantedFrames")] = snap.soundWantedFrames;
+    out[QStringLiteral("soundEnginePeriodFrames")] = snap.soundEnginePeriodFrames;
+    out[QStringLiteral("soundUsedAudioClient3")] = snap.soundUsedAudioClient3;
+    out[QStringLiteral("soundUnderruns")] = snap.soundUnderruns;
+    out[QStringLiteral("audioPlace")] = snap.audioPlace;
+    out[QStringLiteral("audioCastName")] = snap.audioCastName;
+    out[QStringLiteral("audioRoute")] =
+        snap.audioRoute == dish::screen::AudioRoute::None
+            ? QStringLiteral("none")
+            : (snap.audioRoute == dish::screen::AudioRoute::Device ? QStringLiteral("device")
+                                                                   : QStringLiteral("picture"));
     const auto menu = dish::screen::derivePlayPillMenu(
         snap.audioRoute, snap.audioOn, snap.hostSoundSupported, /*isFullScreen=*/false,
         snap.appId.toStdString(), snap.appKind.toStdString(), snap.mutedLocally);
     const QString soundTok = pillSoundActionToken(menu.soundAction);
     out[QStringLiteral("pillSoundAction")] = soundTok;
-    out[QStringLiteral("soundAction")] = soundTok;
+    out[QStringLiteral("soundAction")] = QStringLiteral("audioStream");
     out[QStringLiteral("showCloseApp")] = menu.showCloseApp;
     out[QStringLiteral("pictureFigures")] =
         QString::fromStdString(dish::screen::formatPictureFigures(snap.videoWidth, snap.videoHeight,
@@ -4389,6 +4426,18 @@ void AppViewModel::setScreenSoundOff(const QString& pcId) {
     }
     if (auto* screen = model_->screenCoordinator(); screen != nullptr) {
         screen->setSoundOff(pcId);
+    }
+}
+
+void AppViewModel::setScreenSoundLocalMuted(const QString& pcId, bool muted) {
+    if (isMoonlightHost(pcId)) {
+        moonlightSoundMuted_ = muted;
+        model_->moonlight()->setActiveMediaSoundEnabled(!muted);
+        emit screenStateChanged();
+        return;
+    }
+    if (auto* screen = model_->screenCoordinator(); screen != nullptr) {
+        screen->setLocalSoundMuted(pcId, muted);
     }
 }
 

@@ -52,6 +52,7 @@ ApplicationWindow {
     readonly property bool anyConfirmOpen: closeAppConfirm.visible || forceCloseConfirm.visible
     readonly property bool overlayVisible: commandOverlay.overlayOpen
                                            || quickSettingsDrawer.drawerOpen
+                                           || audioStreamDrawer.drawerOpen
                                            || virtualKeyboard.keyboardOpen
 
     property int priorVisibility: Window.Windowed
@@ -176,6 +177,10 @@ ApplicationWindow {
     }
 
     function handleEscapeKey() {
+        if (audioStreamDrawer.drawerOpen) {
+            audioStreamDrawer.drawerOpen = false;
+            return;
+        }
         if (quickSettingsDrawer.drawerOpen) {
             quickSettingsDrawer.drawerOpen = false;
             return;
@@ -223,6 +228,7 @@ ApplicationWindow {
             playWindow.persistGeometry();
             commandOverlay.dismiss();
             quickSettingsDrawer.drawerOpen = false;
+            audioStreamDrawer.drawerOpen = false;
             virtualKeyboard.keyboardOpen = false;
             ChromeBridge.releaseDesktopKeys();
             ChromeBridge.attachDesktopInputWindow(null);
@@ -459,6 +465,7 @@ ApplicationWindow {
             currentAppId: playWindow.appId
             isFullScreen: playWindow.isFullScreen
             confirmOpen: playWindow.anyConfirmOpen || quickSettingsDrawer.drawerOpen
+                         || audioStreamDrawer.drawerOpen
                          || virtualKeyboard.keyboardOpen
             screenReaderActive: ChromeBridge.screenReaderActive
 
@@ -483,6 +490,11 @@ ApplicationWindow {
                 playWindow.runSoundAction();
                 commandOverlay.restartAutoHide();
             }
+            onOpenAudioStreamRequested: {
+                audioStreamDrawer.drawerOpen = !audioStreamDrawer.drawerOpen;
+                quickSettingsDrawer.drawerOpen = false;
+                virtualKeyboard.keyboardOpen = false;
+            }
             onToggleFullscreenRequested: {
                 playWindow.toggleFullscreen();
                 commandOverlay.restartAutoHide();
@@ -497,11 +509,13 @@ ApplicationWindow {
             }
             onOpenQuickSettingsRequested: {
                 quickSettingsDrawer.drawerOpen = !quickSettingsDrawer.drawerOpen;
+                audioStreamDrawer.drawerOpen = false;
                 virtualKeyboard.keyboardOpen = false;
             }
             onOpenVirtualKeyboardRequested: {
                 virtualKeyboard.keyboardOpen = !virtualKeyboard.keyboardOpen;
                 quickSettingsDrawer.drawerOpen = false;
+                audioStreamDrawer.drawerOpen = false;
             }
             onSyncClipboardRequested: {
                 App.syncClipboardNow();
@@ -530,6 +544,21 @@ ApplicationWindow {
             pcId: playWindow.pcId
             appId: playWindow.appId
             onCloseRequested: quickSettingsDrawer.drawerOpen = false
+        }
+
+        PlayAudioStreamDrawer {
+            id: audioStreamDrawer
+            objectName: "playAudioStreamDrawer"
+            anchors.right: parent.right
+            anchors.rightMargin: Tokens.s6
+            anchors.top: parent.top
+            anchors.topMargin: Tokens.s24 + Tokens.s4
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: Tokens.s24 + Tokens.s8
+            pcId: playWindow.pcId
+            appId: playWindow.appId
+            stateMap: playWindow.stateMap
+            onCloseRequested: audioStreamDrawer.drawerOpen = false
         }
 
         PlayVirtualKeyboard {

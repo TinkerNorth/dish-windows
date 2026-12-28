@@ -151,6 +151,10 @@ inline bool isValidAudioChannels(int ch) noexcept {
     return ch == 0 || ch == 2 || ch == 6 || ch == 8;
 }
 
+inline bool isValidSoundStrategyToken(std::string_view v) noexcept {
+    return v == "auto" || v == "virtual_sink" || v == "loopback_shared";
+}
+
 inline bool isValidDisplayStrategyToken(std::string_view v) noexcept {
     return v == "auto" || v == "virtual" || v == "physical";
 }
@@ -213,6 +217,43 @@ inline int autoMoonlightBitrateKbps(int width, int height, int fps, bool hdr10,
     return std::clamp(rounded, 10000, 150000);
 }
 
+struct SatelliteAutoBitrateRange {
+    int floorMbps = 2;
+    int startMbps = 15;
+    int ceilingMbps = 150;
+
+    bool operator==(const SatelliteAutoBitrateRange&) const = default;
+};
+
+// Mirrors Satellite's adaptive rate-control starting point and ceiling so the
+// UI can explain concretely what Auto means for the resolved video mode.
+inline SatelliteAutoBitrateRange estimateSatelliteAutoBitrateRange(int width, int height, int fps,
+                                                                   std::string_view codec,
+                                                                   bool av1Supported,
+                                                                   bool hevcSupported) noexcept {
+    const double safeW = static_cast<double>(std::max(width, 320));
+    const double safeH = static_cast<double>(std::max(height, 240));
+    const double safeFps = static_cast<double>(std::clamp(fps, 24, 480));
+    double bpp = 0.16;
+    if (codec == "av1") {
+        bpp = 0.09;
+    } else if (codec == "hevc") {
+        bpp = 0.11;
+    } else if (codec == "h264") {
+        bpp = 0.16;
+    } else if (codec == "pyrowave") {
+        bpp = 0.24;
+    } else if (av1Supported) {
+        bpp = 0.09;
+    } else if (hevcSupported) {
+        bpp = 0.11;
+    }
+    const double rawStart = (safeW * safeH * safeFps * bpp) / 1'000'000.0;
+    const int startMbps = std::clamp(static_cast<int>(std::lround(rawStart)), 2, 150);
+    const int ceilingMbps = std::clamp(startMbps * 3, startMbps, 150);
+    return SatelliteAutoBitrateRange{2, startMbps, ceilingMbps};
+}
+
 // Formats a concise D-103 Auto summary string for the probed target monitor
 // (e.g. "3840×2160 · 144 Hz · HDR10"). Never uses em dashes or exclamation marks.
 inline std::string formatAutoDisplaySummary(const DisplayProbeInfo& display) {
@@ -245,14 +286,15 @@ struct StreamQuickSettings {
     std::string codec = "auto";           // "auto"|"av1"|"hevc"|"h264"|"pyrowave"
     std::string chroma = "auto";          // "auto"|"420"|"444"
     int audioChannels = 0;                // 0 = Auto, 2 = Stereo, 6 = 5.1, 8 = 7.1
+    std::string soundStrategy = "auto";   // "auto"|"virtual_sink"|"loopback_shared"
     std::string displayStrategy = "auto"; // "auto"|"virtual"|"physical"
     std::string sessionMode = "auto";     // "auto"|"game"|"desktop"
 
     bool isAllAuto() const noexcept {
         return resolution == "auto" && maxWidth == 0 && maxHeight == 0 && maxFps == 0 &&
                maxBitrateKbps == 0 && hdr == "auto" && pacingMode == "auto" && codec == "auto" &&
-               chroma == "auto" && audioChannels == 0 && displayStrategy == "auto" &&
-               sessionMode == "auto";
+               chroma == "auto" && audioChannels == 0 && soundStrategy == "auto" &&
+               displayStrategy == "auto" && sessionMode == "auto";
     }
 
     void clampInPlace() {
@@ -269,6 +311,7 @@ struct StreamQuickSettings {
         if (!isValidCodecToken(codec)) { codec = "auto"; }
         if (!isValidChromaToken(chroma)) { chroma = "auto"; }
         if (!isValidAudioChannels(audioChannels)) { audioChannels = 0; }
+        if (!isValidSoundStrategyToken(soundStrategy)) { soundStrategy = "auto"; }
         if (!isValidDisplayStrategyToken(displayStrategy)) { displayStrategy = "auto"; }
         if (!isValidSessionModeToken(sessionMode)) { sessionMode = "auto"; }
     }
@@ -317,14 +360,15 @@ struct StreamSettingsOverrides {
     std::optional<std::string> codec;
     std::optional<std::string> chroma;
     std::optional<int> audioChannels;
+    std::optional<std::string> soundStrategy;
     std::optional<std::string> displayStrategy;
     std::optional<std::string> sessionMode;
 
     bool isEmpty() const noexcept {
         return !resolution.has_value() && !refreshRateHz.has_value() && !hdr.has_value() &&
                !maxBitrateKbps.has_value() && !pacingMode.has_value() && !codec.has_value() &&
-               !chroma.has_value() && !audioChannels.has_value() && !displayStrategy.has_value() &&
-               !sessionMode.has_value();
+               !chroma.has_value() && !audioChannels.has_value() && !soundStrategy.has_value() &&
+               !displayStrategy.has_value() && !sessionMode.has_value();
     }
 
     int overrideCount() const noexcept {
@@ -337,6 +381,7 @@ struct StreamSettingsOverrides {
         if (codec.has_value()) { ++count; }
         if (chroma.has_value()) { ++count; }
         if (audioChannels.has_value()) { ++count; }
+        if (soundStrategy.has_value()) { ++count; }
         if (displayStrategy.has_value()) { ++count; }
         if (sessionMode.has_value()) { ++count; }
         return count;
@@ -365,6 +410,9 @@ struct StreamSettingsOverrides {
         if (audioChannels.has_value() && !isValidAudioChannels(*audioChannels)) {
             audioChannels.reset();
         }
+        if (soundStrategy.has_value() && !isValidSoundStrategyToken(*soundStrategy)) {
+            soundStrategy.reset();
+        }
         if (displayStrategy.has_value() && !isValidDisplayStrategyToken(*displayStrategy)) {
             displayStrategy.reset();
         }
@@ -385,6 +433,7 @@ struct StreamSettingsOverrides {
         if (codec.has_value() && *codec == "auto") { codec.reset(); }
         if (chroma.has_value() && *chroma == "auto") { chroma.reset(); }
         if (audioChannels.has_value() && *audioChannels == 0) { audioChannels.reset(); }
+        if (soundStrategy.has_value() && *soundStrategy == "auto") { soundStrategy.reset(); }
         if (displayStrategy.has_value() && *displayStrategy == "auto") { displayStrategy.reset(); }
         if (sessionMode.has_value() && *sessionMode == "auto") { sessionMode.reset(); }
     }
@@ -400,6 +449,7 @@ struct StreamSettingsOverrides {
         if (delta.codec.has_value()) { codec = delta.codec; }
         if (delta.chroma.has_value()) { chroma = delta.chroma; }
         if (delta.audioChannels.has_value()) { audioChannels = delta.audioChannels; }
+        if (delta.soundStrategy.has_value()) { soundStrategy = delta.soundStrategy; }
         if (delta.displayStrategy.has_value()) { displayStrategy = delta.displayStrategy; }
         if (delta.sessionMode.has_value()) { sessionMode = delta.sessionMode; }
         sanitizeInPlace();
@@ -417,6 +467,7 @@ struct StreamSettingsOverrides {
         if (qs.codec != "auto") { o.codec = qs.codec; }
         if (qs.chroma != "auto") { o.chroma = qs.chroma; }
         if (qs.audioChannels > 0) { o.audioChannels = qs.audioChannels; }
+        if (qs.soundStrategy != "auto") { o.soundStrategy = qs.soundStrategy; }
         if (qs.displayStrategy != "auto") { o.displayStrategy = qs.displayStrategy; }
         if (qs.sessionMode != "auto") { o.sessionMode = qs.sessionMode; }
         return o;
@@ -435,6 +486,7 @@ struct ResolvedStreamSettings {
     std::string codec = "auto";
     std::string chroma = "auto";
     int audioChannels = 0; // 0 = Auto
+    std::string soundStrategy = "auto";
     std::string displayStrategy = "auto";
     std::string sessionMode = "auto";
 
@@ -445,6 +497,7 @@ struct ResolvedStreamSettings {
     int effectiveRefreshRateX100 = 6000;
     bool effectiveHdr10 = false;
     int effectiveMoonlightBitrateKbps = 20000;
+    SatelliteAutoBitrateRange effectiveSatelliteAutoBitrate{};
     std::string effectivePacingMode = "lowest_latency";
     std::string effectiveChroma = "420";
     int effectiveAudioChannels = 2;
@@ -458,6 +511,7 @@ struct ResolvedStreamSettings {
     StreamSettingSource codecSource = StreamSettingSource::Auto;
     StreamSettingSource chromaSource = StreamSettingSource::Auto;
     StreamSettingSource audioChannelsSource = StreamSettingSource::Auto;
+    StreamSettingSource soundStrategySource = StreamSettingSource::Auto;
     StreamSettingSource displayStrategySource = StreamSettingSource::Auto;
     StreamSettingSource sessionModeSource = StreamSettingSource::Auto;
 
@@ -477,6 +531,7 @@ struct ResolvedStreamSettings {
         qs.codec = codec;
         qs.chroma = chroma;
         qs.audioChannels = audioChannels;
+        qs.soundStrategy = soundStrategy;
         qs.displayStrategy = displayStrategy;
         qs.sessionMode = sessionMode;
         return qs;
@@ -551,6 +606,9 @@ resolveStreamSettings(const StreamSettingsOverrides& globalRaw,
                         std::string("auto"), out.chroma, out.chromaSource);
     detail::pickCascade(global.audioChannels, perPc.audioChannels, perGame.audioChannels,
                         live.audioChannels, 0, out.audioChannels, out.audioChannelsSource);
+    detail::pickCascade(global.soundStrategy, perPc.soundStrategy, perGame.soundStrategy,
+                        live.soundStrategy, std::string("auto"), out.soundStrategy,
+                        out.soundStrategySource);
     detail::pickCascade(global.displayStrategy, perPc.displayStrategy, perGame.displayStrategy,
                         live.displayStrategy, std::string("auto"), out.displayStrategy,
                         out.displayStrategySource);
@@ -617,12 +675,16 @@ resolveStreamSettings(const StreamSettingsOverrides& globalRaw,
     out.effectiveAudioChannels =
         clampAudioChannelCount(std::min(wantedCh, std::max(hostCaps.maxAudioChannels, 2)));
 
-    // Resolve Moonlight RTSP bitrate (explicit cap or smart Auto curve).
+    // Resolve Moonlight RTSP bitrate (explicit cap or smart Auto curve) and
+    // Satellite's adaptive Auto bitrate estimate for UI explanations.
     out.effectiveMoonlightBitrateKbps =
         out.maxBitrateKbps > 0
             ? std::clamp(out.maxBitrateKbps, 5000, 250000)
             : autoMoonlightBitrateKbps(out.effectiveWidth, out.effectiveHeight, out.effectiveFps,
                                        out.effectiveHdr10, out.effectiveChroma == "444");
+    out.effectiveSatelliteAutoBitrate =
+        estimateSatelliteAutoBitrateRange(out.effectiveWidth, out.effectiveHeight, out.effectiveFps,
+                                          out.codec, hostCaps.supportsAv1, hostCaps.supportsHevc);
 
     return out;
 }
@@ -631,7 +693,7 @@ resolveStreamSettings(const StreamSettingsOverrides& globalRaw,
 // Fast Path 1 / Fast Path 2 / Fast Path 3 (D-103 §4.2):
 //   - FastPath3 (stream swap): codec, chroma, audioChannels, displayStrategy
 //   - FastPath2 (picture/session reconfig): resolution, refresh, HDR, sessionMode
-//   - FastPath1 (rate tuning): maxBitrateKbps, pacingMode
+//   - FastPath1 (rate tuning / sound capture): maxBitrateKbps, pacingMode, soundStrategy
 inline LiveApplyPath classifyLiveSettingsChange(const ResolvedStreamSettings& prev,
                                                 const ResolvedStreamSettings& next) noexcept {
     if (prev.codec != next.codec || prev.effectiveChroma != next.effectiveChroma ||
@@ -648,7 +710,7 @@ inline LiveApplyPath classifyLiveSettingsChange(const ResolvedStreamSettings& pr
     }
     if (prev.maxBitrateKbps != next.maxBitrateKbps ||
         prev.effectivePacingMode != next.effectivePacingMode ||
-        prev.pacingMode != next.pacingMode) {
+        prev.pacingMode != next.pacingMode || prev.soundStrategy != next.soundStrategy) {
         return LiveApplyPath::FastPath1;
     }
     return LiveApplyPath::None;

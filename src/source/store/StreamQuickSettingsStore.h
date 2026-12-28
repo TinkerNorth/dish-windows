@@ -49,6 +49,9 @@ inline QJsonObject streamOverridesToJson(const ::dish::screen::StreamSettingsOve
     if (o.audioChannels.has_value()) {
         obj.insert(QStringLiteral("audioChannels"), *o.audioChannels);
     }
+    if (o.soundStrategy.has_value()) {
+        obj.insert(QStringLiteral("soundStrategy"), QString::fromStdString(*o.soundStrategy));
+    }
     if (o.displayStrategy.has_value()) {
         obj.insert(QStringLiteral("displayStrategy"), QString::fromStdString(*o.displayStrategy));
     }
@@ -93,6 +96,9 @@ inline ::dish::screen::StreamSettingsOverrides streamOverridesFromJson(const QJs
     }
     if (const auto v = obj.value(QStringLiteral("audioChannels")); v.isDouble()) {
         o.audioChannels = v.toInt();
+    }
+    if (const auto v = obj.value(QStringLiteral("soundStrategy")); v.isString()) {
+        o.soundStrategy = v.toString().toStdString();
     }
     if (const auto v = obj.value(QStringLiteral("displayStrategy")); v.isString()) {
         o.displayStrategy = v.toString().toStdString();
@@ -312,6 +318,9 @@ class StreamQuickSettingsStore {
         s.chroma =
             obj.value(QStringLiteral("chroma")).toString(QStringLiteral("auto")).toStdString();
         s.audioChannels = obj.value(QStringLiteral("audioChannels")).toInt(0);
+        s.soundStrategy = obj.value(QStringLiteral("soundStrategy"))
+                              .toString(QStringLiteral("auto"))
+                              .toStdString();
         s.displayStrategy = obj.value(QStringLiteral("displayStrategy"))
                                 .toString(QStringLiteral("auto"))
                                 .toStdString();
@@ -341,6 +350,7 @@ class StreamQuickSettingsStore {
         obj.insert(QStringLiteral("codec"), QString::fromStdString(s.codec));
         obj.insert(QStringLiteral("chroma"), QString::fromStdString(s.chroma));
         obj.insert(QStringLiteral("audioChannels"), s.audioChannels);
+        obj.insert(QStringLiteral("soundStrategy"), QString::fromStdString(s.soundStrategy));
         obj.insert(QStringLiteral("displayStrategy"), QString::fromStdString(s.displayStrategy));
         obj.insert(QStringLiteral("sessionMode"), QString::fromStdString(s.sessionMode));
         settings_->setValue(QLatin1String(kKeyPrefix) + pcId,

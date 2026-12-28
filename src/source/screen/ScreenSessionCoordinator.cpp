@@ -63,6 +63,9 @@ buildQuickSettingsPostDto(const dish::screen::ResolvedStreamSettings& r, bool in
         qs.chroma = QString::fromStdString(r.effectiveChroma);
     }
     if (includeAllExplicit || r.audioChannels > 0) { qs.audioChannels = r.audioChannels; }
+    if (includeAllExplicit || r.soundStrategy != "auto") {
+        qs.soundStrategy = QString::fromStdString(r.soundStrategy);
+    }
     if (includeAllExplicit || r.pacingMode != "auto") {
         qs.pacingMode = QString::fromStdString(r.effectivePacingMode);
     }
@@ -275,6 +278,15 @@ PlayWindowSnapshot ScreenSessionCoordinator::playWindowSnapshot() const {
     snap.applyingSettings = curMs < applyingSettingsUntilMs_;
     snap.switchingSettings = curMs < switchingSettingsUntilMs_;
     snap.mutedLocally = mutedLocally_;
+    snap.userLocalSoundMuted = userLocalSoundMuted_;
+    snap.audioReceiving = activeHasSound_ && activeViewerPcId_ == playWindowPcId_;
+    snap.soundPlaying = soundPlaying_;
+    snap.soundChannels = soundChannels_;
+    snap.soundWaitingFrames = soundWaitingFrames_;
+    snap.soundWantedFrames = soundWantedFrames_;
+    snap.soundEnginePeriodFrames = soundEnginePeriodFrames_;
+    snap.soundUsedAudioClient3 = soundUsedAudioClient3_;
+    snap.soundUnderruns = soundUnderruns_;
     snap.videoWidth = videoWidth_;
     snap.videoHeight = videoHeight_;
     snap.videoFps = videoFps_;
@@ -291,6 +303,12 @@ PlayWindowSnapshot ScreenSessionCoordinator::playWindowSnapshot() const {
     if (wifi_ != nullptr) {
         if (const auto* conn = wifi_->get(playWindowPcId_); conn != nullptr) {
             snap.hostSoundSupported = conn->hostSoundSupported();
+            const auto& snd = conn->hostSoundCapabilities();
+            snap.soundStrategyActive = snd.strategyActive;
+            snap.hostSoundPeriodMs = snd.periodMs;
+            const QString cfg = snd.strategyConfigured.trimmed();
+            snap.soundStrategyLockedByHost =
+                !cfg.isEmpty() && cfg.compare(QStringLiteral("auto"), Qt::CaseInsensitive) != 0;
         }
     }
 
@@ -306,11 +324,29 @@ PlayWindowSnapshot ScreenSessionCoordinator::playWindowSnapshot() const {
         }
         if (entry.liveState.has_value()) {
             const models::ScreenStateDto& st = *entry.liveState;
+            snap.audioPlace = st.audio.on;
+            snap.audioCastName = st.audio.targetName.value_or(QString());
             snap.audioOn = dish::screen::parsePlaceKind(st.audio.on.toStdString());
             snap.audioRoute = dish::screen::parseAudioRoute(st.audio.route.toStdString());
             if (snap.audioOn == dish::screen::PlaceKind::Self &&
                 snap.audioRoute != dish::screen::AudioRoute::None) {
                 snap.mutedLocally = false;
+            }
+            if (st.stream.has_value()) {
+                if (st.stream->audio.has_value()) {
+                    const auto& aud = *st.stream->audio;
+                    if (snap.soundChannels <= 0 && aud.channels > 0) {
+                        snap.soundChannels = aud.channels;
+                    }
+                    if (aud.bitrateKbps > 0) { snap.soundBitrateKbps = aud.bitrateKbps; }
+                    if (!aud.soundStrategy.isEmpty()) {
+                        snap.soundStrategyActive = aud.soundStrategy;
+                    }
+                }
+                if (st.stream->telemetry.has_value() &&
+                    !st.stream->telemetry->soundStrategyActive.isEmpty()) {
+                    snap.soundStrategyActive = st.stream->telemetry->soundStrategyActive;
+                }
             }
             if (st.app.has_value()) {
                 snap.appId = st.app->id;
@@ -894,7 +930,7 @@ void ScreenSessionCoordinator::reconcileViewerForState(const QString& pcId,
     // Already open on this exact stream.id: refresh metadata, sound, and window flags.
     if (activeViewerPcId_ == pcId && activeStreamId_ == stream.id) {
         publishViewerMetadata(pcId, state);
-        viewer_->setSound(serverWantsSound);
+        viewer_->setSound(serverWantsSound && !userLocalSoundMuted_);
         activeHasPicture_ = serverWantsPic;
         activeHasSound_ = serverWantsSound;
         if (stream.video.has_value()) {
@@ -986,7 +1022,7 @@ void ScreenSessionCoordinator::reconcileViewerForState(const QString& pcId,
     const std::uint32_t openedStreamId = stream.id;
     const bool opened = viewer_->open(
         offer, pairingKey, streamSalt, offeredTag, host, videoCodec, serverWantsPic, wantSoundLoop,
-        serverWantsSound,
+        serverWantsSound && !userLocalSoundMuted_,
         [self, pcId, openedStreamId](ScreenAudioOutput::StopCause cause) {
             if (self == nullptr) { return; }
             QMetaObject::invokeMethod(
@@ -1084,6 +1120,14 @@ void ScreenSessionCoordinator::stopActiveViewer(bool closePlayWin) {
     lossHistory_.clear();
     lastTelemetryEmitMs_ = 0;
     mutedLocally_ = false;
+    userLocalSoundMuted_ = false;
+    soundPlaying_ = false;
+    soundChannels_ = 0;
+    soundWaitingFrames_ = 0;
+    soundWantedFrames_ = 0;
+    soundEnginePeriodFrames_ = 0;
+    soundUsedAudioClient3_ = false;
+    soundUnderruns_ = 0;
     hdrActive_ = false;
     lastSinkFrameUs_ = 0ULL;
     lastFrameShownUs_ = 0ULL;
@@ -1295,6 +1339,7 @@ void ScreenSessionCoordinator::setSoundHere(const QString& pcId, bool on) {
         stopOtherPcMediaBeforeTaking(pcId);
         smtcPausedPcId_.clear();
         mutedLocally_ = false;
+        userLocalSoundMuted_ = false;
     } else if (smtcPausedPcId_ == pcId) {
         smtcPausedPcId_.clear();
     }
@@ -1319,6 +1364,8 @@ void ScreenSessionCoordinator::setSoundWithScreen(const QString& pcId) {
     if (delta.empty()) { return; }
     if (smtcPausedPcId_ == pcId) { smtcPausedPcId_.clear(); }
     mutedLocally_ = false;
+    userLocalSoundMuted_ = false;
+    if (holdsViewerFor(pcId) && activeHasSound_ && viewer_) { viewer_->setSound(true); }
     sendDeltaWrite(pcId, delta, WritePurpose::SoundToggle);
     updateSmtcState();
     updateSoundAloneState();
@@ -1333,11 +1380,22 @@ void ScreenSessionCoordinator::setSoundOff(const QString& pcId) {
     if (smtcPausedPcId_ == pcId) { smtcPausedPcId_.clear(); }
     if (playWindowOpen_ && playWindowPcId_ == pcId) {
         mutedLocally_ = true;
+        userLocalSoundMuted_ = false;
         armTransient(soundOffUntilMs_, nowMs());
     }
     sendDeltaWrite(pcId, delta, WritePurpose::SoundToggle);
     updateSmtcState();
     updateSoundAloneState();
+    emit changed();
+}
+
+void ScreenSessionCoordinator::setLocalSoundMuted(const QString& pcId, bool muted) {
+    if (pcId.isEmpty() || shuttingDown_) { return; }
+    if (userLocalSoundMuted_ == muted) { return; }
+    userLocalSoundMuted_ = muted;
+    if (holdsViewerFor(pcId) && viewer_) {
+        viewer_->setSound(activeHasSound_ && !userLocalSoundMuted_);
+    }
     emit changed();
 }
 
@@ -1724,6 +1782,24 @@ void ScreenSessionCoordinator::onViewerPollTick() {
     }
     if (bitsPerSecond_ != reading.bitsPerSecond) {
         bitsPerSecond_ = reading.bitsPerSecond;
+        telemetryMoved = true;
+    }
+    const int sCh = static_cast<int>(reading.soundChannels);
+    const int sWait = static_cast<int>(reading.soundWaitingFrames);
+    const int sWant = static_cast<int>(reading.soundWantedFrames);
+    const int sPer = static_cast<int>(reading.soundEnginePeriodFrames);
+    const int sDry = static_cast<int>(reading.soundUnderruns);
+    if (soundPlaying_ != reading.soundPlaying || soundChannels_ != sCh ||
+        soundWaitingFrames_ != sWait || soundWantedFrames_ != sWant ||
+        soundEnginePeriodFrames_ != sPer ||
+        soundUsedAudioClient3_ != reading.soundUsedAudioClient3 || soundUnderruns_ != sDry) {
+        soundPlaying_ = reading.soundPlaying;
+        soundChannels_ = sCh;
+        soundWaitingFrames_ = sWait;
+        soundWantedFrames_ = sWant;
+        soundEnginePeriodFrames_ = sPer;
+        soundUsedAudioClient3_ = reading.soundUsedAudioClient3;
+        soundUnderruns_ = sDry;
         telemetryMoved = true;
     }
 

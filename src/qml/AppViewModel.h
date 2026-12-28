@@ -429,6 +429,7 @@ class AppViewModel : public QObject {
     Q_INVOKABLE void setScreenSoundHere(const QString& pcId, bool on);
     Q_INVOKABLE void setScreenSoundWithScreen(const QString& pcId);
     Q_INVOKABLE void setScreenSoundOff(const QString& pcId);
+    Q_INVOKABLE void setScreenSoundLocalMuted(const QString& pcId, bool muted);
     Q_INVOKABLE void closeScreenApp(const QString& pcId, const QString& appId, bool force = false);
     Q_INVOKABLE void forceCloseScreenApp(const QString& pcId, const QString& appId);
     Q_INVOKABLE void dismissStillRunningBanner(const QString& pcId);

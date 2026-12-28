@@ -49,6 +49,8 @@ FocusScope {
         : overlay.pcLabel
 
     readonly property string soundButtonLabel: {
+        if (overlay.soundAction === "audioStream")
+            return qsTr("Audio stream");
         if (overlay.soundAction === "mute")
             return qsTr("Mute");
         if (overlay.soundAction === "unmute")
@@ -68,6 +70,7 @@ FocusScope {
     signal forceCloseRequested()
     signal toggleTelemetryRequested()
     signal soundActionRequested()
+    signal openAudioStreamRequested()
     signal toggleFullscreenRequested()
     signal toggleInputModeRequested()
     signal togglePointerLockRequested()
@@ -441,7 +444,12 @@ FocusScope {
                     visible: overlay.soundAction !== "none"
                     enabled: overlay.soundAction !== "soundNotSupported"
                     text: overlay.soundButtonLabel
-                    onClicked: overlay.soundActionRequested()
+                    onClicked: {
+                        if (overlay.soundAction === "audioStream")
+                            overlay.openAudioStreamRequested();
+                        else
+                            overlay.soundActionRequested();
+                    }
                 }
 
                 OverlayButton {

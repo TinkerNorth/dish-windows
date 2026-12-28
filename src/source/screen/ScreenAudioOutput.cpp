@@ -23,6 +23,7 @@
 #endif
 #include <audioclient.h>
 #include <mmdeviceapi.h>
+#include <propsys.h>
 #include <windows.h>
 #include <wrl/client.h>
 #endif
@@ -38,10 +39,32 @@ constexpr GUID kSubformatIeeeFloat = {
     0x00000003UL, 0x0000U, 0x0010U, {0x80U, 0x00U, 0x00U, 0xaaU, 0x00U, 0x38U, 0x9bU, 0x71U}};
 constexpr GUID kSubformatPcm = {
     0x00000001UL, 0x0000U, 0x0010U, {0x80U, 0x00U, 0x00U, 0xaaU, 0x00U, 0x38U, 0x9bU, 0x71U}};
+// Inline PKEY_AudioEndpoint_FormFactor so no external devpkey export is required.
+constexpr PROPERTYKEY kPkeyAudioEndpointFormFactor = {
+    {0x1da5d803UL, 0xd492U, 0x4eddU, {0x8cU, 0x23U, 0xe0U, 0xc0U, 0xffU, 0xeeU, 0x7fU, 0x0eU}},
+    0UL};
 
 constexpr REFERENCE_TIME kFallbackBufferDuration100ns = 100'000LL; // 10 ms
 constexpr DWORD kAudioWaitTimeoutMs = 50UL;
-constexpr int kMaxOpenAttempts = 3;
+constexpr DWORD kEndpointReopenDelayMs = 100UL;
+constexpr int kMaxOpenAttempts = 5;
+
+bool isHeadphoneOrHeadsetEndpoint(IMMDevice* device) noexcept {
+    if (device == nullptr) { return false; }
+    Microsoft::WRL::ComPtr<IPropertyStore> props;
+    if (FAILED(device->OpenPropertyStore(STGM_READ, &props)) || props == nullptr) { return false; }
+    PROPVARIANT pv;
+    ::PropVariantInit(&pv);
+    bool removablePersonal = false;
+    if (SUCCEEDED(props->GetValue(kPkeyAudioEndpointFormFactor, &pv)) && pv.vt == VT_UI4) {
+        // EndpointFormFactor: Headphones (3), Headset (5). HDMI/DisplayPort is
+        // DigitalAudioDisplayDevice (9) and Speakers is (1), both recover automatically.
+        removablePersonal = (pv.uintVal == static_cast<ULONG>(Headphones) ||
+                             pv.uintVal == static_cast<ULONG>(Headset));
+    }
+    ::PropVariantClear(&pv);
+    return removablePersonal;
+}
 
 dish::screen::MixFormatInfo inspectMixFormat(const WAVEFORMATEX* fmt) noexcept {
     dish::screen::MixFormatInfo info{};
@@ -217,8 +240,9 @@ struct ScreenAudioOutput::Impl {
 };
 
 ScreenAudioOutput::ScreenAudioOutput(dish::screen::PlaybackBuffer& buffer,
-                                     SystemStoppedCallback onSystemStopped)
-    : buffer_(buffer), onSystemStopped_(std::move(onSystemStopped)),
+                                     SystemStoppedCallback onSystemStopped,
+                                     EndpointLossPolicy lossPolicy)
+    : buffer_(buffer), onSystemStopped_(std::move(onSystemStopped)), lossPolicy_(lossPolicy),
       impl_(std::make_unique<Impl>()) {}
 
 ScreenAudioOutput::~ScreenAudioOutput() { stop(); }
@@ -315,11 +339,13 @@ void ScreenAudioOutput::runLoop() {
     Microsoft::WRL::ComPtr<IAudioRenderClient> renderClient;
     UINT32 bufferFrameCount = 0U;
     bool streamStarted = false;
+    bool activeEndpointIsHeadphone = false;
     int openFailures = 0;
 
     const auto teardownStream = [&] {
         if (client != nullptr && streamStarted) { client->Stop(); }
         streamStarted = false;
+        activeEndpointIsHeadphone = false;
         renderClient.Reset();
         client.Reset();
         bufferFrameCount = 0U;
@@ -339,6 +365,7 @@ void ScreenAudioOutput::runLoop() {
             return false;
         }
 
+        const bool isHeadphone = isHeadphoneOrHeadsetEndpoint(device.Get());
         LPWSTR rawId = nullptr;
         if (SUCCEEDED(device->GetId(&rawId)) && rawId != nullptr) {
             watcher->setActiveEndpointId(rawId);
@@ -422,8 +449,20 @@ void ScreenAudioOutput::runLoop() {
             teardownStream();
             return false;
         }
+        activeEndpointIsHeadphone = isHeadphone;
         streamStarted = true;
         return true;
+    };
+
+    const auto handleEndpointInvalidated = [&](bool endpointSwitchedOrRemoved, bool wasHeadphone) {
+        teardownStream();
+        buffer_.reprimeConsumer();
+        openFailures = 0;
+        if (shouldStopOnEndpointLoss(lossPolicy_, endpointSwitchedOrRemoved, wasHeadphone)) {
+            notifySystemStopped(StopCause::EndpointLost);
+        } else {
+            ::WaitForSingleObject(impl_->wakeEvent, kEndpointReopenDelayMs);
+        }
     };
 
     const std::array<HANDLE, 2> waitHandles{impl_->wakeEvent, impl_->audioEvent};
@@ -432,10 +471,14 @@ void ScreenAudioOutput::runLoop() {
 
         if (watcherState->endpointLost.exchange(false, std::memory_order_acq_rel)) {
             const bool wasActive = streamStarted;
-            teardownStream();
-            buffer_.reprimeConsumer();
-            openFailures = 0;
-            if (wasActive || wantPlay) { notifySystemStopped(StopCause::EndpointLost); }
+            const bool wasHeadphone = activeEndpointIsHeadphone;
+            if (wasActive || wantPlay) {
+                handleEndpointInvalidated(/*endpointSwitchedOrRemoved=*/true, wasHeadphone);
+            } else {
+                teardownStream();
+                buffer_.reprimeConsumer();
+                openFailures = 0;
+            }
             continue;
         }
 
@@ -474,9 +517,8 @@ void ScreenAudioOutput::runLoop() {
         UINT32 padding = 0U;
         const HRESULT padHr = client->GetCurrentPadding(&padding);
         if (padHr == AUDCLNT_E_DEVICE_INVALIDATED) {
-            teardownStream();
-            buffer_.reprimeConsumer();
-            notifySystemStopped(StopCause::EndpointLost);
+            const bool wasHeadphone = activeEndpointIsHeadphone;
+            handleEndpointInvalidated(/*endpointSwitchedOrRemoved=*/false, wasHeadphone);
             continue;
         }
         if (FAILED(padHr) || padding >= bufferFrameCount) { continue; }
@@ -485,9 +527,8 @@ void ScreenAudioOutput::runLoop() {
         BYTE* dst = nullptr;
         const HRESULT bufHr = renderClient->GetBuffer(available, &dst);
         if (bufHr == AUDCLNT_E_DEVICE_INVALIDATED) {
-            teardownStream();
-            buffer_.reprimeConsumer();
-            notifySystemStopped(StopCause::EndpointLost);
+            const bool wasHeadphone = activeEndpointIsHeadphone;
+            handleEndpointInvalidated(/*endpointSwitchedOrRemoved=*/false, wasHeadphone);
             continue;
         }
         if (FAILED(bufHr) || dst == nullptr) { continue; }
@@ -495,9 +536,8 @@ void ScreenAudioOutput::runLoop() {
         feeder.fill(buffer_, reinterpret_cast<std::uint8_t*>(dst), available);
         const HRESULT relHr = renderClient->ReleaseBuffer(available, 0UL);
         if (relHr == AUDCLNT_E_DEVICE_INVALIDATED) {
-            teardownStream();
-            buffer_.reprimeConsumer();
-            notifySystemStopped(StopCause::EndpointLost);
+            const bool wasHeadphone = activeEndpointIsHeadphone;
+            handleEndpointInvalidated(/*endpointSwitchedOrRemoved=*/false, wasHeadphone);
         }
     }
 

@@ -65,6 +65,13 @@ struct ViewerReading {
     std::uint16_t decode10us = 0U;
     std::int32_t lossPerMillion = dish::screen::kLossUnmeasured;
     bool hdr10Active = false;
+    bool soundPlaying = false;
+    std::uint32_t soundChannels = 0U;
+    std::uint32_t soundWaitingFrames = 0U;
+    std::uint32_t soundWantedFrames = 0U;
+    std::uint32_t soundEnginePeriodFrames = 0U;
+    bool soundUsedAudioClient3 = false;
+    std::uint32_t soundUnderruns = 0U;
 };
 
 struct StreamDescriptorMetadata {

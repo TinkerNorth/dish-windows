@@ -28,13 +28,29 @@ class ScreenAudioOutput {
         OpenFailed,
     };
 
+    enum class EndpointLossPolicy : std::uint8_t {
+        // Stops and notifies host (`audio: "none"`) only when removable headphones/headset
+        // disappear; automatically recovers transient HDMI/DisplayPort/format invalidations.
+        StopOnRemovableLoss,
+        // Always reopens the active default render endpoint across device/HDMI switches.
+        AlwaysRecover,
+    };
+
+    static constexpr bool shouldStopOnEndpointLoss(EndpointLossPolicy policy,
+                                                   bool endpointSwitchedOrRemoved,
+                                                   bool wasHeadphoneOrHeadset) noexcept {
+        if (policy == EndpointLossPolicy::AlwaysRecover) { return false; }
+        return endpointSwitchedOrRemoved && wasHeadphoneOrHeadset;
+    }
+
     // Invoked when the active render endpoint is removed, disabled, the default
     // render device changes (e.g. headphones unplugged), or no render stream
     // can be opened. The caller must post {"audio":"none"} rather than
     // returning sound to another device.
     using SystemStoppedCallback = std::function<void(StopCause)>;
 
-    ScreenAudioOutput(dish::screen::PlaybackBuffer& buffer, SystemStoppedCallback onSystemStopped);
+    ScreenAudioOutput(dish::screen::PlaybackBuffer& buffer, SystemStoppedCallback onSystemStopped,
+                      EndpointLossPolicy lossPolicy = EndpointLossPolicy::StopOnRemovableLoss);
     ~ScreenAudioOutput();
 
     ScreenAudioOutput(const ScreenAudioOutput&) = delete;
@@ -65,6 +81,7 @@ class ScreenAudioOutput {
 
     dish::screen::PlaybackBuffer& buffer_;
     SystemStoppedCallback onSystemStopped_;
+    EndpointLossPolicy lossPolicy_ = EndpointLossPolicy::StopOnRemovableLoss;
     std::unique_ptr<Impl> impl_;
 
     std::atomic<bool> stopping_{false};
