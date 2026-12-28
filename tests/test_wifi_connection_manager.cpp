@@ -115,6 +115,10 @@ const QByteArray kGrantWithShortToken = R"({"connectionId":"conn_1","token":"000
                                         R"("sessionSalt":"0102030405060708","epoch":1})";
 const QByteArray kGrantWithShortSalt = R"({"connectionId":"conn_1","token":"00000001",)"
                                        R"("sessionSalt":"0102","epoch":1})";
+const QByteArray kGrantWithV7Salt =
+    R"({"connectionId":"conn_1","token":"00000001",)"
+    R"("sessionSalt":"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",)"
+    R"("epoch":1,"protocolVersion":7})";
 const QByteArray kShuttingDown = R"({"code":"SHUTTING_DOWN"})";
 // A pair the satellite grants outright, with a key in the shape the store accepts.
 const QByteArray kPairGranted = R"({"ok":true,"sharedKey":")" +
@@ -406,6 +410,19 @@ TEST_CASE("wifi manager: a granted salt of the wrong length is reported and the 
     REQUIRE(f.effects.linkAttempts() == 0);
     requireGrantReleased(f);
     requireOneError(f, kWireFailedMsg);
+}
+
+TEST_CASE("wifi manager: a Protocol 7 grant carrying a 32-byte salt opens the controller link",
+          "[manager][grant]") {
+    ManagerFixture f;
+    f.rest->answer("PUT", kSessionsPath, CannedAnswer{200, kGrantWithV7Salt});
+
+    f.manager->connectTo(f.server, ConnectIntent::UserInitiated);
+
+    REQUIRE(f.settles());
+    REQUIRE(f.effects.linkAttempts() == 1);
+    REQUIRE(f.events.empty());
+    REQUIRE(f.state() == SessionState::Live);
 }
 
 TEST_CASE("wifi manager: a silent connect with unusable material releases the session quietly",
