@@ -37,6 +37,7 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <thread>
@@ -108,8 +109,8 @@ TEST_CASE("applyUsbPollRates and 1 Hz input rate ticks never trigger AppModel re
           "republish, AppViewModel stateChanged, or deadzonesChanged",
           "[perf][appmodel][appvm]") {
     dish::test::ensureApp();
-    dish::AppModel model;
-    dish::qml::AppViewModel vm(&model);
+    auto model = std::make_unique<dish::AppModel>();
+    dish::qml::AppViewModel vm(model.get());
 
     const dish::reducer::DirectPadKey key{0x054C, 0x0CE6};
     const QString slotId = QString::fromStdString(dish::reducer::directSlotId(key));
@@ -120,7 +121,7 @@ TEST_CASE("applyUsbPollRates and 1 Hz input rate ticks never trigger AppModel re
     directSlot.vendorId = key.vendorId;
     directSlot.productId = key.productId;
     directSlot.usbDirect = true;
-    dish::AppModelTestAccess::seedDirectSlot(model, directSlot);
+    dish::AppModelTestAccess::seedDirectSlot(*model, directSlot);
 
     int modelStateSignals = 0;
     int modelRateSignals = 0;
@@ -129,8 +130,8 @@ TEST_CASE("applyUsbPollRates and 1 Hz input rate ticks never trigger AppModel re
     int slotDataChanges = 0;
     QList<int> lastSlotRoles;
 
-    QObject::connect(&model, &dish::AppModel::stateChanged, [&] { ++modelStateSignals; });
-    QObject::connect(&model, &dish::AppModel::slotRatesChanged, [&] { ++modelRateSignals; });
+    QObject::connect(model.get(), &dish::AppModel::stateChanged, [&] { ++modelStateSignals; });
+    QObject::connect(model.get(), &dish::AppModel::slotRatesChanged, [&] { ++modelRateSignals; });
     QObject::connect(&vm, &dish::qml::AppViewModel::stateChanged, [&] { ++vmStateSignals; });
     QObject::connect(&vm, &dish::qml::AppViewModel::deadzonesChanged, [&] { ++vmDeadzoneSignals; });
     QObject::connect(vm.slotModel(), &QAbstractItemModel::dataChanged,
@@ -139,8 +140,8 @@ TEST_CASE("applyUsbPollRates and 1 Hz input rate ticks never trigger AppModel re
                          lastSlotRoles = roles;
                      });
 
-    const std::uint64_t rebuildsBefore = dish::AppModelTestAccess::rebuildCount(model);
-    const std::uint64_t publishesBefore = dish::AppModelTestAccess::routerPublishCount(model);
+    const std::uint64_t rebuildsBefore = dish::AppModelTestAccess::rebuildCount(*model);
+    const std::uint64_t publishesBefore = dish::AppModelTestAccess::routerPublishCount(*model);
 
     const dish::AppModelTestAccess::DirectPads pads{
         dish::source::usb::UsbGamepadManager::DirectPad{key, /*syntheticId=*/42}};
@@ -148,16 +149,16 @@ TEST_CASE("applyUsbPollRates and 1 Hz input rate ticks never trigger AppModel re
     // Baseline sample, then 1000 Hz, then ±1 Hz jitter ticks (999 Hz, 1001 Hz).
     std::int64_t count = 1000;
     const auto reader = [&count](int) -> std::int64_t { return count; };
-    CHECK_FALSE(dish::AppModelTestAccess::applyUsbPollRates(model, pads, 1000, reader));
+    CHECK_FALSE(dish::AppModelTestAccess::applyUsbPollRates(*model, pads, 1000, reader));
     count += 1000;
-    CHECK(dish::AppModelTestAccess::applyUsbPollRates(model, pads, 2000, reader));
+    CHECK(dish::AppModelTestAccess::applyUsbPollRates(*model, pads, 2000, reader));
     count += 999;
-    CHECK(dish::AppModelTestAccess::applyUsbPollRates(model, pads, 3000, reader));
+    CHECK(dish::AppModelTestAccess::applyUsbPollRates(*model, pads, 3000, reader));
     count += 1001;
-    CHECK(dish::AppModelTestAccess::applyUsbPollRates(model, pads, 4000, reader));
+    CHECK(dish::AppModelTestAccess::applyUsbPollRates(*model, pads, 4000, reader));
 
-    CHECK(dish::AppModelTestAccess::rebuildCount(model) == rebuildsBefore);
-    CHECK(dish::AppModelTestAccess::routerPublishCount(model) == publishesBefore);
+    CHECK(dish::AppModelTestAccess::rebuildCount(*model) == rebuildsBefore);
+    CHECK(dish::AppModelTestAccess::routerPublishCount(*model) == publishesBefore);
     CHECK(modelStateSignals == 0);
     CHECK(vmStateSignals == 0);
     CHECK(vmDeadzoneSignals == 0);
@@ -172,10 +173,10 @@ TEST_CASE("applyUsbPollRates and 1 Hz input rate ticks never trigger AppModel re
     // 1 Hz input-rate ticks patch SlotListModel without stateChanged() or deadzonesChanged().
     dish::source::SlotInputRatesMap rates;
     rates[slotId.toStdString()] = dish::source::SlotInputRates{250, 250, 500, 500};
-    dish::AppModelTestAccess::applyInputRates(model, rates);
+    dish::AppModelTestAccess::applyInputRates(*model, rates);
 
-    CHECK(dish::AppModelTestAccess::rebuildCount(model) == rebuildsBefore);
-    CHECK(dish::AppModelTestAccess::routerPublishCount(model) == publishesBefore);
+    CHECK(dish::AppModelTestAccess::rebuildCount(*model) == rebuildsBefore);
+    CHECK(dish::AppModelTestAccess::routerPublishCount(*model) == publishesBefore);
     CHECK(modelStateSignals == 0);
     CHECK(vmStateSignals == 0);
     CHECK(vmDeadzoneSignals == 0);

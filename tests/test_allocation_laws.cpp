@@ -167,7 +167,7 @@ TEST_CASE("alloc law 1: Protocol 6 LaneReceiver performs zero steady-state heap 
     dish::screen::StreamSalt salt{};
     salt.fill(0x33U);
     dish::screen::StreamKeys keys;
-    REQUIRE(identity.deriveOnce(offer.streamId, pairingKey.data(), salt, identity.tag(), keys));
+    REQUIRE(identity.deriveOnce(offer.streamId, pairingKey, salt, identity.tag(), keys));
 
     dish::screen::MediaSeal downSeal;
     REQUIRE(downSeal.arm(offer.cipher, keys.down, offer.streamId));

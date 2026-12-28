@@ -45,6 +45,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace dish::source::usb {
@@ -71,8 +72,8 @@ class WinHidGateway : public UsbDeviceGateway {
     std::vector<diagnostics::CapturedReport> capturedReports(int syntheticId) const override;
     // Before the first scan: what a pad's model is resolved through when it attaches. None
     // resolves with no database.
-    void setModelResolver(const dish::controllerdb::PadModelResolver* resolver) {
-        resolver_ = resolver;
+    void setModelResolver(std::shared_ptr<const dish::controllerdb::PadModelResolver> resolver) {
+        resolver_ = std::move(resolver);
     }
 
   private:
@@ -161,7 +162,7 @@ class WinHidGateway : public UsbDeviceGateway {
     // The next synthetic id to hand out. Negative + decreasing, mirroring the
     // android synthetic-id space (so they never collide with positive SDL ids).
     std::atomic<int> nextSyntheticId_{-1000};
-    const dish::controllerdb::PadModelResolver* resolver_ = nullptr;
+    std::shared_ptr<const dish::controllerdb::PadModelResolver> resolver_;
     // enumerate()'s own, by each HID collection's interface path: the model its attach pinned,
     // forgotten when a scan no longer lists the path, so a scan resolves only what is new.
     // Guarded by enumerateMtx_ so background scans and on-demand scans never race on pins_.

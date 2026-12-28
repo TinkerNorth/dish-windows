@@ -654,8 +654,7 @@ TEST_CASE("lock law 8: ScreenMediaSocket and LaneReceiver take zero TrackedMutex
     streamSalt.fill(0x7CU);
 
     dish::screen::StreamKeys keys;
-    REQUIRE(
-        identity.deriveOnce(offer.streamId, pairingKey.data(), streamSalt, identity.tag(), keys));
+    REQUIRE(identity.deriveOnce(offer.streamId, pairingKey, streamSalt, identity.tag(), keys));
 
     dish::screen::MediaSeal hostDownSeal;
     REQUIRE(hostDownSeal.arm(offer.cipher, keys.down, offer.streamId));

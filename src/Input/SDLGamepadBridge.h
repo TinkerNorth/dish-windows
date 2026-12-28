@@ -60,7 +60,9 @@ class SDLGamepadBridge : public QObject {
     void start(pump::PumpPolicy policy = {});
     // Before start: what each pad's family is resolved through when it attaches, and pinned for
     // as long as it stays (docs/controller-db.md section 6.5). None resolves with no database.
-    void setModelResolver(const controllerdb::PadModelResolver* resolver) { resolver_ = resolver; }
+    void setModelResolver(std::shared_ptr<const controllerdb::PadModelResolver> resolver) {
+        resolver_ = std::move(resolver);
+    }
     void stop();
 
     // A snapshot of one attached device. Every field is classified once at
@@ -362,7 +364,7 @@ class SDLGamepadBridge : public QObject {
     std::thread thread_;
     std::atomic<bool> running_{false};
     pump::PumpPolicy policy_{};
-    const controllerdb::PadModelResolver* resolver_ = nullptr;
+    std::shared_ptr<const controllerdb::PadModelResolver> resolver_;
 
     // SDL thread only.
     std::array<Pad, kMaxPads> pads_{};

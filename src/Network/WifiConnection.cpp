@@ -291,9 +291,11 @@ void WifiConnection::markConnected(const std::shared_ptr<SatelliteClient>& clien
 // Rounded to the display precision so sub-jitter median moves do not re-emit.
 void WifiConnection::publishLatency(const SatelliteClient& c) {
     const auto latency = c.latencySnapshot();
-    const double rounded = latency.samples > 0 ? std::lround(latency.oneWayMs * 10.0) / 10.0 : 0.0;
-    if (rounded == latencyOneWayMs_ && latency.samples == latencySamples_) { return; }
-    latencyOneWayMs_ = rounded;
+    const long long roundedTenths =
+        latency.samples > 0 ? std::llround(latency.oneWayMs * 10.0) : 0LL;
+    const long long currentTenths = std::llround(latencyOneWayMs_ * 10.0);
+    if (roundedTenths == currentTenths && latency.samples == latencySamples_) { return; }
+    latencyOneWayMs_ = static_cast<double>(roundedTenths) / 10.0;
     latencySamples_ = latency.samples;
     emit telemetryChanged();
 }

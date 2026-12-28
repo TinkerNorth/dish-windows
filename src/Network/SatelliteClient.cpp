@@ -77,11 +77,10 @@ std::int64_t nowSteadyUs() {
 } // namespace
 
 SatelliteClient::SatelliteClient() {
-    if (sodium_init() < 0) {
-        // Unrecoverable, but there is nothing to report to yet; encryptPacket
-        // then fails on every send, so the session stays silent rather than
-        // shipping plaintext.
-    }
+    // Unrecoverable if libsodium fails to initialize, and there is nothing to
+    // report to yet; encryptPacket then fails on every send, so the session
+    // stays silent rather than shipping plaintext.
+    static_cast<void>(sodium_init());
 }
 
 SatelliteClient::~SatelliteClient() {

@@ -46,7 +46,7 @@ inline constexpr BatterySample kUnknownBatterySample{kBatteryLevelUnknown, kBatt
 // independent of the previous sample.
 inline bool batterySampleValid(const BatterySample& s) {
     const bool levelOk = (s.level <= 100) || (s.level == kBatteryLevelUnknown);
-    const bool statusOk = (s.status >= kBatteryStatusMin) && (s.status <= kBatteryStatusMax);
+    const bool statusOk = s.status <= kBatteryStatusMax;
     return levelOk && statusOk;
 }
 

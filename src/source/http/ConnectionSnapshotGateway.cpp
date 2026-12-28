@@ -23,7 +23,7 @@ namespace {
 diagnostics::Json numberFromQt(double value) {
     constexpr auto kLowest = static_cast<double>(std::numeric_limits<std::int64_t>::min());
     constexpr auto kHighest = static_cast<double>(std::numeric_limits<std::int64_t>::max());
-    const bool whole = std::isfinite(value) && std::trunc(value) == value;
+    const bool whole = std::isfinite(value) && std::abs(value - std::trunc(value)) <= 0.0;
     const bool inRange = value >= kLowest && value < kHighest;
     if (whole && inRange) { return {static_cast<std::int64_t>(value)}; }
     return {value};

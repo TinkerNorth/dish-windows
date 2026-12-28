@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdio>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -150,14 +151,14 @@ int runMain(int argc, char* argv[]) {
     applyUiAppearance(app);
 
     // runQmlApp owns the engine and chrome, and exposes the model to QML as the `App` singleton.
-    dish::AppModel model;
-    model.start();
+    auto model = std::make_unique<dish::AppModel>();
+    model->start();
     dish::qml::StartupOptions options;
     options.initialDeepLink = initialDeepLink;
     options.startInBackground = startInBackground;
     options.forceHandheld = forceHandheld;
     options.singleInstance = &singleInstance;
-    return dish::qml::runQmlApp(model, options);
+    return dish::qml::runQmlApp(*model, options);
 }
 
 } // namespace

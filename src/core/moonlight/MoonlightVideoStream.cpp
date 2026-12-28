@@ -33,7 +33,7 @@ std::uint8_t gfPow(std::uint8_t base, std::size_t exp) noexcept {
 bool invertSquareGf256(std::uint8_t* mat, std::size_t n) noexcept {
     // Gauss-Jordan over GF(2^8) on an n x (2n) row-major augmented matrix; zero allocs.
     std::array<std::uint8_t, kVideoMaxShardsPerBlock * 2U> tmpRow{};
-    if (n == 0U || n > kVideoMaxShardsPerBlock || (n * 2U) > tmpRow.size()) { return false; }
+    if (n == 0U || n > kVideoMaxShardsPerBlock) { return false; }
     const std::size_t stride = n * 2U;
     for (std::size_t col = 0U; col < n; ++col) {
         std::size_t pivot = col;
@@ -232,8 +232,9 @@ void MoonlightVideoStream::reset() noexcept {
 }
 
 void MoonlightVideoStream::reclaimDecoderSlots() noexcept {
-    std::uint8_t slot = 0U;
-    while (decoderLink_.givenBack.tryPop(slot)) {
+    while (const std::uint8_t* cell = decoderLink_.givenBack.front()) {
+        const std::uint8_t slot = *cell;
+        decoderLink_.givenBack.release();
         if (slot < kVideoSlabSlots) { slotInUse_[slot] = false; }
     }
     decoderLife_ = decoderLink_.life.load(std::memory_order_acquire);
@@ -565,7 +566,7 @@ void MoonlightVideoStream::onDatagram(const std::uint8_t* datagram, std::size_t 
     const std::uint8_t* plain = datagram;
     std::size_t plainLen = len;
     if (videoOpener_ != nullptr) {
-        if (len <= kEncVideoHeaderBytes) { return; }
+        if (len < kEncVideoHeaderBytes + kNvVideoMinDatagramBytes) { return; }
         const std::uint32_t pktIdx = bits::loadLe32(datagram);
         const std::uint8_t* tag = datagram + 4U;
         const std::uint8_t* ct = datagram + kEncVideoHeaderBytes;

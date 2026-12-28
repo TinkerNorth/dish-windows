@@ -638,7 +638,8 @@ class AppModel : public QObject {
     // What each gateway resolves a pad's model through when the pad attaches (the raw-HID
     // gateway's scan, the SDL thread's attach): the database in force and the bundled copy,
     // replaced whole when the database changes. Before every gateway, so it outlives them.
-    controllerdb::PadModelResolver padModels_;
+    std::shared_ptr<controllerdb::PadModelResolver> padModels_ =
+        std::make_shared<controllerdb::PadModelResolver>();
     controllerdb::CatalogPtr padModelsActive_;
     void refreshPadModels();
     input::SDLGamepadBridge* bridge_;

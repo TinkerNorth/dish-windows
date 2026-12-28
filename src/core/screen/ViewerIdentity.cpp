@@ -42,16 +42,16 @@ std::string ViewerIdentity::saltHex() const { return toLowerHex(salt_.data(), sa
 std::string ViewerIdentity::tagHex() const { return toLowerHex(tag_.data(), tag_.size()); }
 
 bool ViewerIdentity::deriveOnce(std::uint32_t streamId,
-                                const std::uint8_t pairingKey[kMediaKeyBytes],
+                                const std::array<std::uint8_t, kMediaKeyBytes>& pairingKey,
                                 const StreamSalt& streamSalt, const ViewerTag& offeredTag,
                                 StreamKeys& out) noexcept {
-    if (streamId == 0U || pairingKey == nullptr) { return false; }
+    if (streamId == 0U) { return false; }
     if (sodium_memcmp(tag_.data(), offeredTag.data(), tag_.size()) != 0) { return false; }
     if (opened_.find(streamId) != opened_.end()) { return false; }
     try {
         opened_.insert(streamId);
     } catch (...) { return false; }
-    deriveMediaKeys(pairingKey, streamSalt, salt_, streamId, out);
+    deriveMediaKeys(pairingKey.data(), streamSalt, salt_, streamId, out);
     return true;
 }
 

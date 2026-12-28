@@ -119,6 +119,11 @@ TEST_CASE("a 409 whose ceiling is below our floor means update the satellite",
         // body that names no range cannot say which end is behind.
         CHECK(out.verdict == ProtocolVerdict::Unusable);
     }
+    // Also exercise the UpdateSatellite branch directly with a higher client floor.
+    const auto lifted = dish::reducer::settleRejectedForRange(/*supported=*/1, /*supportedMin=*/1,
+                                                              /*clientMin=*/2, /*clientMax=*/7);
+    CHECK(lifted.verdict == ProtocolVerdict::UpdateSatellite);
+    CHECK(protocolVerdictTerminal(lifted.verdict));
 }
 
 TEST_CASE("a 409 with an overlapping range retries at the satellite's ceiling",

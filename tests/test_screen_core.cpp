@@ -263,13 +263,13 @@ TEST_CASE("ViewerIdentity mints unique salt, checks tag, and enforces at-most-on
 
     scr::StreamKeys keys;
     // Wrong tag refused.
-    CHECK_FALSE(idA.deriveOnce(42U, pairing.data(), streamSalt, idB.tag(), keys));
+    CHECK_FALSE(idA.deriveOnce(42U, pairing, streamSalt, idB.tag(), keys));
     CHECK_FALSE(idA.hasOpened(42U));
     // Matching tag opens once.
-    CHECK(idA.deriveOnce(42U, pairing.data(), streamSalt, idA.tag(), keys));
+    CHECK(idA.deriveOnce(42U, pairing, streamSalt, idA.tag(), keys));
     CHECK(idA.hasOpened(42U));
     // Second open of same streamId refused.
-    CHECK_FALSE(idA.deriveOnce(42U, pairing.data(), streamSalt, idA.tag(), keys));
+    CHECK_FALSE(idA.deriveOnce(42U, pairing, streamSalt, idA.tag(), keys));
 }
 
 TEST_CASE("ClockOffset keeps shortest RTT exchange and maps client clock to host clock",

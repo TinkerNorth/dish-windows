@@ -46,18 +46,15 @@ inline bool isLiveLink(UiLinkState state) {
 }
 
 inline ConnectionGlyph glyphForConnection(ConnectionKind kind, UiLinkState state) {
-    switch (kind) {
-    case ConnectionKind::Satellite:
+    static_cast<void>(kind);
+    switch (state) {
+    case UiLinkState::Connected:
+        return ConnectionGlyph::SatelliteConnected;
+    case UiLinkState::Saved:
+    case UiLinkState::Stale:
+        return ConnectionGlyph::SatelliteOff;
     default:
-        switch (state) {
-        case UiLinkState::Connected:
-            return ConnectionGlyph::SatelliteConnected;
-        case UiLinkState::Saved:
-        case UiLinkState::Stale:
-            return ConnectionGlyph::SatelliteOff;
-        default:
-            return ConnectionGlyph::SatelliteBase;
-        }
+        return ConnectionGlyph::SatelliteBase;
     }
 }
 

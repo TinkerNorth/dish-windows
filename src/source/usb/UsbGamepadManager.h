@@ -186,9 +186,10 @@ class UsbGamepadManager {
                      std::uint16_t weakMagnitude);
     bool applyLightbar(int vendorId, int productId, std::uint8_t r, std::uint8_t g, std::uint8_t b);
     bool applyPlayerLeds(int vendorId, int productId, std::uint8_t ledMask);
-    bool applyTriggerEffects(int vendorId, int productId,
-                             const std::uint8_t left[input::usbout::kTriggerEffectBlockBytes],
-                             const std::uint8_t right[input::usbout::kTriggerEffectBlockBytes]);
+    bool applyTriggerEffects(
+        int vendorId, int productId,
+        const std::array<std::uint8_t, input::usbout::kTriggerEffectBlockBytes>& left,
+        const std::array<std::uint8_t, input::usbout::kTriggerEffectBlockBytes>& right);
     // The mic-mute lamp. `state` is MSG_MIC_LED's own value (0/1/2); the
     // builder records it in the FeedbackState shadow so every later DS5 write
     // re-asserts it instead of stomping it.
@@ -220,9 +221,10 @@ class UsbGamepadManager {
                      std::uint16_t weakMagnitude);
     bool applyLightbar(const DirectTarget& target, std::uint8_t r, std::uint8_t g, std::uint8_t b);
     bool applyPlayerLeds(const DirectTarget& target, std::uint8_t ledMask);
-    bool applyTriggerEffects(const DirectTarget& target,
-                             const std::uint8_t left[input::usbout::kTriggerEffectBlockBytes],
-                             const std::uint8_t right[input::usbout::kTriggerEffectBlockBytes]);
+    bool applyTriggerEffects(
+        const DirectTarget& target,
+        const std::array<std::uint8_t, input::usbout::kTriggerEffectBlockBytes>& left,
+        const std::array<std::uint8_t, input::usbout::kTriggerEffectBlockBytes>& right);
     bool applyMicMuteLed(const DirectTarget& target, std::uint8_t state);
 
     // Whether a Direct claim for this pad is live right now. The link layer of

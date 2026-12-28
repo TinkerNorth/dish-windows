@@ -568,7 +568,7 @@ std::vector<UsbDeviceInfo> WinHidGateway::enumerate() {
          ++i) {
         const HidInterface hid = interfaceOf(devInfo, ifData);
         if (hid.path.empty()) { continue; }
-        auto info = probeInterface(hid, pins_, resolver_, seen);
+        auto info = probeInterface(hid, pins_, resolver_.get(), seen);
         if (!info.has_value()) { continue; }
         out.push_back(std::move(*info));
     }
