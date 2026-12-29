@@ -5,8 +5,8 @@
 
 #include "qml/HomeCards.h"
 
-#include "AppModel.h"
-#include "FeatureSettings.h"
+#include "app/AppModel.h"
+#include "app/FeatureSettings.h"
 #include "Input/GamepadInputProcessor.h"
 #include "Input/JoystickMapping.h"
 #include "Input/SDLGamepadBridge.h"
@@ -48,6 +48,7 @@
 #include "core/model/Protocol.h"
 #include "core/reducer/FeedbackRouting.h"
 #include "core/reducer/SessionDiagnostics.h"
+#include "Models/CoreAdapters.h"
 #include "core/catalog/BundledCatalog.h"
 #include "core/input/InputReadout.h"
 #include "core/input/Deadzones.h"
@@ -87,7 +88,7 @@
 #include "source/system/PowerStatus.h"
 #include "source/system/UsbHostProbe.h"
 #include "source/audio/SpeakerPlayoutEngine.h"
-#include "SlotRouter.h"
+#include "app/SlotRouter.h"
 #include "UI/AdaptiveLayout.h"
 #include "UI/SlotLiveStats.h"
 #include "UI/Theme.h"
@@ -465,11 +466,21 @@ void fetchSnapshotThrough(dish::AppModel* model, const QString& connectionKey, i
 } // namespace
 
 AppViewModel::AppViewModel(dish::AppModel* model, QObject* parent)
-    : QObject(parent), model_(model), slotModel_(this), connectionModel_(this), playUi_(this),
-      avSettings_(this), multiStream_(model->screenCoordinator(), this),
+    : QObject(parent), model_(model), slotModel_(this), connectionModel_(this), gamesModel_(this),
+      launchersModel_(this), playUi_(this), avSettings_(this),
+      multiStream_(model->screenCoordinator(), this),
       inputOwnership_(model->processor(), &gamepadNav_, this),
       mediaSupervisor_(model->screenCoordinator(), model->moonlight(), this), library_(this),
       powerBridge_(model->screenCoordinator(), model->sleepMonitor(), this) {
+    gamesModel_.setGamesOnly(true);
+    launchersModel_.setLaunchersOnly(true);
+    QObject::connect(&library_, &composer::AppLibraryCoordinator::favoriteChanged, this,
+                     [this](const QString& pcId, const QString& appId, bool favorite) {
+                         if (library_.activePcId() == pcId) {
+                             gamesModel_.setFavorite(appId, favorite);
+                             launchersModel_.setFavorite(appId, favorite);
+                         }
+                     });
     QObject::connect(&powerBridge_, &composer::PowerLifecycleBridge::releaseDesktopInputRequested,
                      this, &AppViewModel::releaseDesktopInputRequested);
     QObject::connect(&mediaSupervisor_, &composer::MediaPipelineSupervisor::statsTick, this,
@@ -1599,7 +1610,7 @@ void AppViewModel::reattachMoonlightBindings() {
     auto* moon = model_->moonlight();
     const auto standing = moon->bindings();
     if (standing.isEmpty()) { return; }
-    QList<moonlight::PresentPad> present;
+    QList<moonlight::PresentPadQt> present;
     QSet<QString> driving;
     for (const auto& slot : model_->state().slotList) {
         present.append({slot.id, slot.padIdentity, slot.bindable});
@@ -2727,8 +2738,8 @@ void AppViewModel::setVirtualMouseSwapSticks(bool swapped) {
     emit virtualMouseSwapSticksChanged();
 }
 
-void AppViewModel::setArtworkCache(std::shared_ptr<source::library::AppArtworkCache> cache) {
-    library_.setArtworkCache(std::move(cache));
+void AppViewModel::setArtworkCache(std::shared_ptr<repository::IOfflineAppLibraryStore> cache) {
+    library_.setOfflineStore(std::move(cache));
 }
 
 void AppViewModel::undoAutoBind() { model_->undoAutoBoundControllers(); }
@@ -3361,7 +3372,8 @@ void AppViewModel::syncLibraryModelsFor(const QString& pcId, bool liveStateOnly)
             if (snap.closingApp) { closingId = snap.closingAppId; }
             if (snap.appStillRunning) { stillRunningId = snap.stillRunningAppId; }
         }
-        library_.updateLiveStates(activeAppId, activeStarting, closingId, stillRunningId);
+        gamesModel_.updateLiveStates(activeAppId, activeStarting, closingId, stillRunningId);
+        launchersModel_.updateLiveStates(activeAppId, activeStarting, closingId, stillRunningId);
         return;
     }
 
@@ -3428,7 +3440,11 @@ void AppViewModel::syncLibraryModelsFor(const QString& pcId, bool liveStateOnly)
         merged.reserve(order.size());
         for (const QString& id : order) { merged.append(byId.value(id)); }
     }
-    library_.setModelsApps(pcId, merged, avSettings_.customizedAppIdsForPc(pcId));
+    const auto customSettingsIds = avSettings_.customizedAppIdsForPc(pcId);
+    gamesModel_.setCustomSettingsAppIds(customSettingsIds);
+    launchersModel_.setCustomSettingsAppIds(customSettingsIds);
+    gamesModel_.setApps(pcId, merged);
+    launchersModel_.setApps(pcId, merged);
 }
 
 bool AppViewModel::isAppLibraryScanning(const QString& pcId) const {
@@ -4953,10 +4969,14 @@ bool AppViewModel::onboardingNeeded() const {
 }
 
 QString AppViewModel::donateSponsorsUrl() const {
-    return tr("https://github.com/sponsors/TinkerNorth");
+    return QStringLiteral("https://github.com/sponsors/TinkerNorth");
 }
-QString AppViewModel::donateKofiUrl() const { return tr("https://ko-fi.com/tinkernorth"); }
-QString AppViewModel::donateBmacUrl() const { return tr("https://buymeacoffee.com/tinkernorth"); }
+QString AppViewModel::donateKofiUrl() const {
+    return QStringLiteral("https://ko-fi.com/tinkernorth");
+}
+QString AppViewModel::donateBmacUrl() const {
+    return QStringLiteral("https://buymeacoffee.com/tinkernorth");
+}
 
 // ── Deadzone settings ───────────────────────────────────────────────────────
 
@@ -5213,7 +5233,7 @@ QVariantList AppViewModel::capabilityForCandidate(const QString& slotId, int typ
     if (!hostIsBluetooth && in.hostResolved) {
         const auto hostFeatures = model_->catalogHostFeatures(hostId);
         in.hostMouseControl = reducer::hostAdvertisesMouseControl(hostFeatures);
-        const auto rumble = hostFeatures.constFind(catalog::kFeatureRumble);
+        const auto rumble = hostFeatures.constFind(models::toQString(catalog::kFeatureRumble));
         // The rumble return path predates the host block, so a satellite that
         // advertises no block at all still carries it.
         in.hostRumble = rumble == hostFeatures.constEnd() ? true : rumble->supported;
@@ -5252,7 +5272,7 @@ QVariantList AppViewModel::capabilityForCandidate(const QString& slotId, int typ
         in.typeMicLed = (type == proto::kControllerTypeDualSense ||
                          type == proto::kControllerTypeDualSenseEdge) &&
                         in.typeMic;
-        const QStringList extSlugs{catalog::kFeatureExtendedButtons};
+        const std::vector<std::string_view> extSlugs{catalog::kFeatureExtendedButtons};
         in.typeExtendedButtons =
             reducer::isFeatureOffered(*typeDto, catalog::kFeatureExtendedButtons, extSlugs);
     }
@@ -5361,7 +5381,7 @@ QVariantList AppViewModel::canonicalCapabilityForCandidate(
         if (!hostIsBluetooth && in.hostResolved) {
             const auto hostFeatures = model_->catalogHostFeatures(hostId);
             in.hostMouseControl = reducer::hostAdvertisesMouseControl(hostFeatures);
-            const auto rumble = hostFeatures.constFind(catalog::kFeatureRumble);
+            const auto rumble = hostFeatures.constFind(models::toQString(catalog::kFeatureRumble));
             in.hostRumble = rumble == hostFeatures.constEnd() ? true : rumble->supported;
         }
         if (!hostIsBluetooth) {
@@ -5392,7 +5412,7 @@ QVariantList AppViewModel::canonicalCapabilityForCandidate(
             in.typeMicLed = (type == proto::kControllerTypeDualSense ||
                              type == proto::kControllerTypeDualSenseEdge) &&
                             in.typeMic;
-            const QStringList extSlugs{catalog::kFeatureExtendedButtons};
+            const std::vector<std::string_view> extSlugs{catalog::kFeatureExtendedButtons};
             in.typeExtendedButtons =
                 reducer::isFeatureOffered(*typeDto, catalog::kFeatureExtendedButtons, extSlugs);
         }
@@ -7135,7 +7155,9 @@ void AppViewModel::openExternalUrl(const QString& url) {
 
 QString AppViewModel::updatePhase() const { return updatePhaseToken(update_.phase); }
 
-QString AppViewModel::updateVersion() const { return update_.availableVersion; }
+QString AppViewModel::updateVersion() const {
+    return QString::fromStdString(update_.availableVersion);
+}
 
 double AppViewModel::updateProgress() const {
     switch (update_.phase) {
@@ -7168,7 +7190,7 @@ QString AppViewModel::updateErrorToken() const {
     return updateErrorTokenFor(update_.error);
 }
 
-QString AppViewModel::updateNotesUrl() const { return update_.notesUrl; }
+QString AppViewModel::updateNotesUrl() const { return QString::fromStdString(update_.notesUrl); }
 
 QDateTime AppViewModel::updateLastCheck() const { return model_->updates()->lastCheck(); }
 
@@ -7204,8 +7226,8 @@ void AppViewModel::restartToApplyUpdate() {
 void AppViewModel::skipUpdate() { model_->updates()->skipAvailableVersion(); }
 
 void AppViewModel::openReleaseNotes() {
-    const QString url =
-        update_.notesUrl.isEmpty() ? QString::fromLatin1(kReleasesPageUrl) : update_.notesUrl;
+    const QString url = update_.notesUrl.empty() ? QString::fromLatin1(kReleasesPageUrl)
+                                                 : QString::fromStdString(update_.notesUrl);
     openExternalUrl(url);
 }
 

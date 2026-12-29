@@ -2064,6 +2064,17 @@
     </message>
 </context>
 <context>
+    <name>DesktopShellCopy</name>
+    <message>
+        <source>Dish is still running</source>
+        <translation>Dish i dalje radi</translation>
+    </message>
+    <message>
+        <source>Controllers keep streaming. Quit from the tray icon.</source>
+        <translation>Kontroleri nastavljaju strimati. Izađite preko ikone u traci.</translation>
+    </message>
+</context>
+<context>
     <name>DiagnosticsPage</name>
     <message>
         <source>Diagnostics</source>
@@ -8950,17 +8961,6 @@
     </message>
 </context>
 <context>
-    <name>dish::composer::BackgroundCoordinator</name>
-    <message>
-        <source>Dish is still running</source>
-        <translation>Dish i dalje radi</translation>
-    </message>
-    <message>
-        <source>Controllers keep streaming. Quit from the tray icon.</source>
-        <translation>Kontroleri nastavljaju strimati. Izađite preko ikone u traci.</translation>
-    </message>
-</context>
-<context>
     <name>dish::models::DiscoverySource</name>
     <message>
         <source>UDP broadcast</source>
@@ -9128,18 +9128,6 @@
     <message>
         <source>The satellite sent an unreadable controller-type list.</source>
         <translation>Satelit je poslao nečitljivu listu tipova kontrolera.</translation>
-    </message>
-    <message>
-        <source>https://github.com/sponsors/TinkerNorth</source>
-        <translation>https://github.com/sponsors/TinkerNorth</translation>
-    </message>
-    <message>
-        <source>https://ko-fi.com/tinkernorth</source>
-        <translation>https://ko-fi.com/tinkernorth</translation>
-    </message>
-    <message>
-        <source>https://buymeacoffee.com/tinkernorth</source>
-        <translation>https://buymeacoffee.com/tinkernorth</translation>
     </message>
     <message numerus="yes">
         <source>%n paired</source>

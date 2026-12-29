@@ -7,6 +7,7 @@
 // lookalike host) and a 40 MB download the client will later execute.
 
 #include "core/update/UpdateManifest.h"
+#include "update/UpdateManifestJson.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -64,13 +65,13 @@ QByteArray withField(const QByteArray& before, const QByteArray& after) {
 }
 
 ManifestError errorOf(const QByteArray& body) {
-    const auto result = UpdateManifest::parse(body);
+    const auto result = dish::update::parseUpdateManifestJson(body);
     REQUIRE(std::holds_alternative<ManifestError>(result));
     return std::get<ManifestError>(result);
 }
 
 UpdateManifest parsedOk(const QByteArray& body) {
-    const auto result = UpdateManifest::parse(body);
+    const auto result = dish::update::parseUpdateManifestJson(body);
     REQUIRE(std::holds_alternative<UpdateManifest>(result));
     return std::get<UpdateManifest>(result);
 }
@@ -91,18 +92,16 @@ TEST_CASE("update manifest: the fetch target and the caps are the contract", "[u
 TEST_CASE("update manifest: the golden document parses field by field", "[update][manifest]") {
     const UpdateManifest m = parsedOk(golden());
     CHECK(m.schema == 1);
-    CHECK(m.product == QStringLiteral("dish-windows"));
-    CHECK(m.version == QStringLiteral("0.2.0"));
-    CHECK(m.channel == QStringLiteral("stable"));
+    CHECK(m.product == "dish-windows");
+    CHECK(m.version == "0.2.0");
+    CHECK(m.channel == "stable");
     // Display only, carried verbatim: no ordering anywhere reads it.
-    CHECK(m.publishedAt == QStringLiteral("2026-08-03T14:21:07Z"));
-    CHECK(m.minimumSupportedVersion == QStringLiteral("0.1.0"));
-    CHECK(m.releaseNotesUrl ==
-          QStringLiteral("https://github.com/TinkerNorth/dish-windows/releases/tag/0.2.0"));
-    CHECK(m.setupAsset.url ==
-          QStringLiteral("https://github.com/TinkerNorth/dish-windows/releases/download/0.2.0/"
-                         "dish-setup.exe"));
-    CHECK(m.setupAsset.sha256 == QString::fromLatin1(kSha));
+    CHECK(m.publishedAt == "2026-08-03T14:21:07Z");
+    CHECK(m.minimumSupportedVersion == "0.1.0");
+    CHECK(m.releaseNotesUrl == "https://github.com/TinkerNorth/dish-windows/releases/tag/0.2.0");
+    CHECK(m.setupAsset.url == "https://github.com/TinkerNorth/dish-windows/releases/download/0.2.0/"
+                              "dish-setup.exe");
+    CHECK(m.setupAsset.sha256 == kSha.toStdString());
     CHECK(m.setupAsset.size == 41943040);
     // The zip asset is deliberately ignored: the updater never consumes it.
 }
@@ -112,7 +111,7 @@ TEST_CASE("update manifest: unknown fields are ignored (additive-only schema 1)"
     QByteArray json = golden();
     json.replace("\"schema\": 1,", "\"schema\": 1, \"futureField\": {\"a\": [1,2,3]},");
     const UpdateManifest m = parsedOk(json);
-    CHECK(m.version == QStringLiteral("0.2.0"));
+    CHECK(m.version == "0.2.0");
 }
 
 TEST_CASE("update manifest: a body over 64 KiB is refused before the JSON parser sees it",
@@ -126,7 +125,7 @@ TEST_CASE("update manifest: a body over 64 KiB is refused before the JSON parser
     QByteArray justUnder = golden();
     justUnder.append(QByteArray(kManifestMaxBytes - justUnder.size(), ' '));
     CHECK(justUnder.size() == kManifestMaxBytes);
-    CHECK(std::holds_alternative<UpdateManifest>(UpdateManifest::parse(justUnder)));
+    CHECK(std::holds_alternative<UpdateManifest>(dish::update::parseUpdateManifestJson(justUnder)));
 }
 
 TEST_CASE("update manifest: portal HTML and non-objects are BadJson", "[update][manifest]") {
@@ -185,7 +184,7 @@ TEST_CASE("update manifest: the supported minimum is validated and bounded by th
     // Equal to the version is legitimate: everything older is unsupported.
     CHECK(parsedOk(withField("\"minimumSupportedVersion\": \"0.1.0\"",
                              "\"minimumSupportedVersion\": \"0.2.0\""))
-              .minimumSupportedVersion == QStringLiteral("0.2.0"));
+              .minimumSupportedVersion == "0.2.0");
 }
 
 TEST_CASE("update manifest: the release-notes link is advisory and dropped when unsafe",
@@ -198,13 +197,13 @@ TEST_CASE("update manifest: the release-notes link is advisory and dropped when 
             .releaseNotesUrl;
     };
     CHECK(notes("https://github.com/TinkerNorth/dish-windows/releases") ==
-          QStringLiteral("https://github.com/TinkerNorth/dish-windows/releases"));
+          "https://github.com/TinkerNorth/dish-windows/releases");
     // A bad link must never take the whole check down; it is dropped instead.
-    CHECK(notes("http://github.com/TinkerNorth/dish-windows/releases").isEmpty());
-    CHECK(notes("https://evil.example/notes").isEmpty());
-    CHECK(notes("https://github.com.evil.example/notes").isEmpty());
-    CHECK(notes("javascript:alert(1)").isEmpty());
-    CHECK(notes("not a url").isEmpty());
+    CHECK(notes("http://github.com/TinkerNorth/dish-windows/releases").empty());
+    CHECK(notes("https://evil.example/notes").empty());
+    CHECK(notes("https://github.com.evil.example/notes").empty());
+    CHECK(notes("javascript:alert(1)").empty());
+    CHECK(notes("not a url").empty());
 }
 
 TEST_CASE("update manifest: the setup asset is required", "[update][manifest]") {
@@ -294,8 +293,9 @@ TEST_CASE("update manifest: whatever follows the pinned prefix, the host stays g
         return parsedOk(withField("\"url\": \"" + goodUrl + "\"", "\"url\": \"" + url + "\""))
             .setupAsset.url;
     };
-    const QUrl crlf(urlOf("https://github.com/TinkerNorth/dish-windows/releases/download/"
-                          "v1\\r\\nX-Evil: 1/dish-setup.exe"));
+    const QUrl crlf(QString::fromStdString(
+        urlOf("https://github.com/TinkerNorth/dish-windows/releases/download/"
+              "v1\\r\\nX-Evil: 1/dish-setup.exe")));
     CHECK(crlf.isValid());
     CHECK(crlf.scheme() == QStringLiteral("https"));
     CHECK(crlf.host() == QStringLiteral("github.com"));
@@ -321,6 +321,6 @@ TEST_CASE("update manifest: asset equality is field-wise", "[update][manifest]")
     b.setupAsset.size += 1;
     CHECK(a != b);
     b = a;
-    b.publishedAt = QStringLiteral("2026-08-04T00:00:00Z");
+    b.publishedAt = "2026-08-04T00:00:00Z";
     CHECK(a != b);
 }

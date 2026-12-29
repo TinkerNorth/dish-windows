@@ -1,0 +1,656 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-3.0-or-later
+# Copyright (C) 2026 Dish contributors.
+"""Unified Round-4 fail-fast architectural, layering & lifetime guard for dish-windows and dish-linux."""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+DEFAULT_ROOT = Path(__file__).resolve().parent.parent
+
+LAYER_RANK: dict[str, int] = {
+    "architecture": 0,
+    "core": 1,
+    "Models": 2,
+    "Util": 2,
+    "repository": 3,
+    "source": 4,
+    "Network": 4,
+    "Input": 4,
+    "update": 4,
+    "composer": 5,
+    "app": 6,
+    "src_root": 6,
+    "UI": 7,
+    "qml": 7,
+    "main": 8,
+}
+
+CAPS: dict[str, int] = {
+    "composer_cpp": 600,
+    "composer_h": 300,
+    "qml_cpp": 600,
+    "qml_h": 300,
+    "qml_page": 550,
+}
+FACADE_PROP_CAP = 25
+FACADE_INVOKABLE_CAP = 40
+
+INC_RE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]')
+QT_HDR_RE = re.compile(r"^(?:Q[A-Z]|Qt[A-Z]|q[a-z]+(?:global|qml|object|string|variant)\.h)")
+CORE_QT_TOKEN_RE = re.compile(
+    r"\b(?:QString|QStringList|QLatin1StringView|QLatin1String|QLatin1Char|QChar"
+    r"|QList|QHash|QSet|QMap|QByteArray|QVariant|QVariantMap|QVariantList"
+    r"|QObject|QPointer|QTimer|QJsonDocument|QJsonObject|QJsonArray|QJsonValue"
+    r"|QUrl|QColor|QImage|QWindow|QScreen|QSettings|QFile|QDir"
+    r"|qint8|qint16|qint32|qint64|quint8|quint16|quint32|quint64|qsizetype)\b"
+)
+COMPOSER_BAN_RE = re.compile(
+    r"\b(QVariantMap|QVariantList|QVariant|QQml\w*|QQuick\w*|QSG\w*"
+    r"|QGuiApplication|QScreen|QWindow|QColor|QImage|QNetworkAccessManager"
+    r"|QSettings|QProcess|QDBusConnection|Q_PROPERTY|Q_INVOKABLE"
+    r"|QT_TR(?:_NOOP|ANSLATE_NOOP))\b"
+    r"|\b(?:QObject::)?tr\s*\(|QCoreApplication::translate\s*\(|::socket\s*\("
+)
+QML_IO_BAN_RE = re.compile(
+    r"\b(QSettings|QProcess|QDBusConnection|QNetworkAccessManager"
+    r"|QTcpSocket|QUdpSocket|QFutureWatcher)\b|::socket\s*\("
+)
+TR_RE = re.compile(
+    r"\b(?:QObject::)?tr\s*\(|QCoreApplication::translate\s*\(|\bQT_TR(?:_NOOP|ANSLATE_NOOP)\b"
+)
+ASYNC_CALL_RE = re.compile(
+    r"(?:(?:wifi_|moonlight_|http_|parallelProbe_|transport_)\s*->\s*\w+"
+    r"|(?:wifi|moonlight|http|transport)\(\)\s*->\s*\w+"
+    r"|QTimer::singleShot)\s*\("
+)
+
+_HEX_DIGIT_CHARS = frozenset("0123456789abcdefABCDEF")
+_RAW_DELIM_INVALID = frozenset("()\\ \t\r\n\v\f")
+
+
+def _match_raw_string_prefix(text: str, pos: int) -> tuple[int, str] | None:
+    """If `text[pos:]` begins a C++11 raw string literal, return `(content_start, delimiter)`."""
+    n = len(text)
+    r_pos = pos
+    if text[pos] == "R":
+        if pos > 0 and (text[pos - 1].isalnum() or text[pos - 1] == "_"):
+            return None
+    elif text[pos] in ("u", "U", "L"):
+        if pos > 0 and (text[pos - 1].isalnum() or text[pos - 1] == "_"):
+            return None
+        if text[pos] == "u" and pos + 2 < n and text[pos + 1] == "8" and text[pos + 2] == "R":
+            r_pos = pos + 2
+        elif pos + 1 < n and text[pos + 1] == "R":
+            r_pos = pos + 1
+        else:
+            return None
+    else:
+        return None
+
+    if r_pos + 1 >= n or text[r_pos + 1] != '"':
+        return None
+    j = r_pos + 2
+    delim_chars: list[str] = []
+    while j < n and text[j] != "(":
+        if text[j] in _RAW_DELIM_INVALID or len(delim_chars) > 16:
+            return None
+        delim_chars.append(text[j])
+        j += 1
+    if j >= n or text[j] != "(":
+        return None
+    return (j + 1, "".join(delim_chars))
+
+
+def strip_comments_and_strings(text: str) -> list[str]:
+    """Replace comments & string contents with spaces while preserving exact line count.
+
+    Handles C++14 digit separators (e.g. `15'000`, `0xFF'FF`) and C++11 raw string literals
+    (e.g. `R"(...)"`, `R"delim(...)delim"`).
+    """
+    out: list[str] = []
+    i, n = 0, len(text)
+    in_block = False
+    while i < n:
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if in_block:
+            if ch == "*" and nxt == "/":
+                out.extend([" ", " "])
+                in_block = False
+                i += 2
+            else:
+                out.append("\n" if ch == "\n" else " ")
+                i += 1
+            continue
+
+        if ch == "/" and nxt == "*":
+            out.extend([" ", " "])
+            in_block = True
+            i += 2
+            continue
+
+        if ch == "/" and nxt == "/":
+            while i < n and text[i] != "\n":
+                out.append(" ")
+                i += 1
+            continue
+
+        if ch in ("R", "u", "U", "L"):
+            raw_match = _match_raw_string_prefix(text, i)
+            if raw_match is not None:
+                content_start, delim = raw_match
+                closing = f"){delim}\""
+                end_idx = text.find(closing, content_start)
+                stop = n if end_idx == -1 else end_idx + len(closing)
+                out.append('"')
+                for k in range(i + 1, stop - 1 if end_idx != -1 else stop):
+                    out.append("\n" if text[k] == "\n" else " ")
+                if end_idx != -1:
+                    out.append('"')
+                i = stop
+                continue
+
+        if ch == "'" and i > 0 and i + 1 < n:
+            if text[i - 1] in _HEX_DIGIT_CHARS and text[i + 1] in _HEX_DIGIT_CHARS:
+                out.append(ch)
+                i += 1
+                continue
+
+        if ch in ('"', "'"):
+            quote = ch
+            out.append(quote)
+            i += 1
+            while i < n and text[i] != quote:
+                if text[i] == "\\" and i + 1 < n:
+                    out.append("\n" if text[i + 1] == "\n" else " ")
+                    out.append(" ")
+                    i += 2
+                elif text[i] == "\n":
+                    out.append("\n")
+                    i += 1
+                else:
+                    out.append(" ")
+                    i += 1
+            if i < n:
+                out.append(quote)
+                i += 1
+            continue
+
+        out.append(ch)
+        i += 1
+    return "".join(out).splitlines()
+
+
+def extract_balanced_parens(code: str, open_paren_idx: int) -> str:
+    """Return text inside balanced `(...)` starting at `open_paren_idx`."""
+    n = len(code)
+    if open_paren_idx >= n or code[open_paren_idx] != "(":
+        return ""
+    depth = 0
+    i = open_paren_idx
+    while i < n:
+        ch = code[i]
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return code[open_paren_idx + 1 : i]
+        i += 1
+    return code[open_paren_idx + 1 :]
+
+
+def _split_top_level_commas(text: str) -> list[str]:
+    parts: list[str] = []
+    cur: list[str] = []
+    paren = brace = bracket = angle = 0
+    for ch in text:
+        if ch == "(":
+            paren += 1
+        elif ch == ")" and paren > 0:
+            paren -= 1
+        elif ch == "{":
+            brace += 1
+        elif ch == "}" and brace > 0:
+            brace -= 1
+        elif ch == "[":
+            bracket += 1
+        elif ch == "]" and bracket > 0:
+            bracket -= 1
+        elif ch == "<":
+            angle += 1
+        elif ch == ">" and angle > 0:
+            angle -= 1
+        elif ch == "," and paren == 0 and brace == 0 and bracket == 0 and angle == 0:
+            parts.append("".join(cur))
+            cur = []
+            continue
+        cur.append(ch)
+    parts.append("".join(cur))
+    return parts
+
+
+def _capture_list_is_unsafe(capture_body: str) -> bool:
+    for clause in _split_top_level_commas(capture_body):
+        c = clause.strip()
+        if not c:
+            continue
+        if c == "=" or c == "&" or c == "this" or c == "*this":
+            return True
+        if c.startswith("&"):
+            return True
+    return False
+
+
+def has_unsafe_async_capture(arg_text: str) -> bool:
+    """Detect raw `[this]`, `[=]`, `[&]`, or `[&var]` lambda captures inside an async call."""
+    n = len(arg_text)
+    i = 0
+    while i < n:
+        if arg_text[i] != "[":
+            i += 1
+            continue
+        # Skip subscripting like `arr[i]` (preceded by identifier, `)`, `]`, or literal).
+        prev_idx = i - 1
+        while prev_idx >= 0 and arg_text[prev_idx].isspace():
+            prev_idx -= 1
+        if prev_idx >= 0 and (arg_text[prev_idx].isalnum() or arg_text[prev_idx] in "_)]"):
+            i += 1
+            continue
+        # Skip C++ attributes `[[...]]`.
+        if i + 1 < n and arg_text[i + 1] == "[":
+            end_attr = arg_text.find("]]", i + 2)
+            i = n if end_attr == -1 else end_attr + 2
+            continue
+        # Parse matching `]`.
+        depth = 0
+        j = i
+        while j < n:
+            if arg_text[j] == "[":
+                depth += 1
+            elif arg_text[j] == "]":
+                depth -= 1
+                if depth == 0:
+                    break
+            j += 1
+        if j >= n:
+            break
+        # Verify this `[...]` is a lambda introducer (followed by `(`, `{`, `<`, `mutable`, `constexpr`, `noexcept`, `->`, `static`).
+        after = arg_text[j + 1 :].lstrip()
+        is_lambda = bool(
+            after.startswith(("(", "{", "<", "->"))
+            or re.match(r"^(?:mutable|constexpr|consteval|noexcept|static)\b", after)
+        )
+        if is_lambda and _capture_list_is_unsafe(arg_text[i + 1 : j]):
+            return True
+        i = j + 1
+    return False
+
+
+def find_unsafe_async_lines(code_lines: list[str]) -> list[int]:
+    """Return 1-based line numbers of async calls containing unsafe lambda captures."""
+    joined = "\n".join(code_lines)
+    bad_lines: list[int] = []
+    for m in ASYNC_CALL_RE.finditer(joined):
+        open_paren = m.end() - 1
+        args_text = extract_balanced_parens(joined, open_paren)
+        if has_unsafe_async_capture(args_text):
+            lineno = joined.count("\n", 0, m.start()) + 1
+            bad_lines.append(lineno)
+    return bad_lines
+
+
+def layer_of(rel: str) -> str:
+    if rel == "src/main.cpp":
+        return "main"
+    parts = rel.split("/")
+    return "src_root" if len(parts) == 2 else parts[1]
+
+
+def natural_loc_cap(rel: str, lay: str, p: Path) -> int | None:
+    if lay == "composer" and p.suffix == ".cpp":
+        return CAPS["composer_cpp"]
+    if lay == "composer" and p.suffix == ".h":
+        return CAPS["composer_h"]
+    if lay == "qml" and p.suffix == ".cpp" and (
+        p.stem.endswith("ViewModel") or p.stem.endswith("Controller")
+    ):
+        return CAPS["qml_cpp"]
+    if lay == "qml" and p.suffix == ".h" and (
+        p.stem.endswith("ViewModel") or p.stem.endswith("Controller")
+    ):
+        return CAPS["qml_h"]
+    if lay == "qml" and p.suffix == ".qml" and "/kit/" not in rel:
+        return CAPS["qml_page"]
+    return None
+
+
+def tarjan_sccs(graph: dict[str, set[str]]) -> list[list[str]]:
+    index, stack, on_stack = 0, [], set()
+    indices: dict[str, int] = {}
+    lowlink: dict[str, int] = {}
+    sccs: list[list[str]] = []
+
+    def strongconnect(v: str) -> None:
+        nonlocal index
+        indices[v] = lowlink[v] = index
+        index += 1
+        stack.append(v)
+        on_stack.add(v)
+        for w in sorted(graph.get(v, ())):
+            if w not in indices:
+                strongconnect(w)
+                lowlink[v] = min(lowlink[v], lowlink[w])
+            elif w in on_stack:
+                lowlink[v] = min(lowlink[v], indices[w])
+        if lowlink[v] == indices[v]:
+            comp: list[str] = []
+            while True:
+                w = stack.pop()
+                on_stack.remove(w)
+                comp.append(w)
+                if w == v:
+                    break
+            if len(comp) > 1:
+                sccs.append(sorted(comp))
+
+    for node in sorted(graph):
+        if node not in indices:
+            strongconnect(node)
+    return sccs
+
+
+def check_repo(root: Path, ratchet_path: Path | None = None) -> list[str]:
+    src = root / "src"
+    if ratchet_path is None:
+        ratchet_path = root / "scripts" / "architecture-ratchet.json"
+    ratchet = json.loads(ratchet_path.read_text("utf-8")) if ratchet_path.exists() else {}
+
+    allow_edges: set[str] = set(ratchet.get("allowed_upward_includes", []))
+    allow_core_qt: set[str] = set(ratchet.get("allowed_core_qt_files", []))
+    allow_composer_qvariant: set[str] = set(ratchet.get("allowed_composer_qvariant_files", []))
+    allow_qml_io: set[str] = set(ratchet.get("allowed_qml_io_files", []))
+    allow_non_ui_tr: dict[str, int] = dict(ratchet.get("allowed_non_ui_tr_counts", {}))
+    allow_raw_this: set[str] = set(ratchet.get("allowed_async_raw_this_files", []))
+    allow_sccs: set[str] = set(ratchet.get("allowed_module_sccs", []))
+    loc_caps: dict[str, int] = dict(ratchet.get("file_loc_ratchet", {}))
+    facade_caps: dict[str, dict[str, int]] = dict(ratchet.get("facade_surface_ratchet", {}))
+    exempt_loc: set[str] = set(
+        ratchet.get(
+            "exempt_loc_files",
+            [
+                "src/UI/DishTokens.h",
+                "src/qml/kit/KitGallery.qml",
+            ],
+        )
+    )
+
+    errors: list[str] = []
+    seen_edges: set[str] = set()
+    seen_core_qt: set[str] = set()
+    seen_composer_qvariant: set[str] = set()
+    seen_qml_io: set[str] = set()
+    seen_raw_this: set[str] = set()
+    seen_files: set[str] = set()
+    observed_tr_counts: dict[str, int] = {}
+    observed_locs: dict[str, tuple[int, int | None]] = {}
+    observed_facades: dict[str, tuple[int, int]] = {}
+    module_graph: dict[str, set[str]] = defaultdict(set)
+
+    if not src.exists():
+        return [f"[ARCH-4] source directory not found: {src}"]
+
+    src_index = {
+        str(p.relative_to(src)).replace("\\", "/"): p
+        for p in src.rglob("*")
+        if p.is_file() and p.suffix in {".h", ".hpp", ".cpp", ".c"}
+    }
+
+    for p in sorted(src.rglob("*")):
+        if not p.is_file() or p.suffix not in {".h", ".hpp", ".cpp", ".c", ".qml"}:
+            continue
+        rel = str(p.relative_to(root)).replace("\\", "/")
+        seen_files.add(rel)
+        lay = layer_of(rel)
+        if lay not in LAYER_RANK:
+            errors.append(
+                f"[ARCH-4] {rel}: unknown src/ layer '{lay}' (add to LAYER_RANK or move to a known layer)"
+            )
+        raw_text = p.read_text("utf-8", errors="replace")
+        raw_lines = raw_text.splitlines()
+        code_lines = strip_comments_and_strings(raw_text)
+        loc = len(raw_lines)
+
+        # ARCH-8: File LOC ceilings & shrink-only ratchet
+        nat_cap = natural_loc_cap(rel, lay, p)
+        observed_locs[rel] = (loc, nat_cap)
+        if rel not in exempt_loc:
+            if rel in loc_caps:
+                if loc > loc_caps[rel]:
+                    errors.append(
+                        f"[ARCH-8] {rel} grew to {loc} LOC (ratchet cap {loc_caps[rel]})"
+                    )
+            elif nat_cap is not None and loc > nat_cap:
+                errors.append(f"[ARCH-8] {rel} is {loc} LOC (max {nat_cap})")
+
+        if p.suffix == ".qml":
+            continue
+
+        joined_code = "\n".join(code_lines)
+
+        # ARCH-8b: QML facade Q_PROPERTY / Q_INVOKABLE ceilings
+        if lay == "qml" and p.suffix == ".h" and (
+            p.stem.endswith("ViewModel") or p.stem.endswith("Controller")
+        ):
+            n_props = len(re.findall(r"\bQ_PROPERTY\s*\(", joined_code))
+            n_invs = len(re.findall(r"\bQ_INVOKABLE\b", joined_code))
+            observed_facades[rel] = (n_props, n_invs)
+            pcap = facade_caps.get(rel, {}).get("props", FACADE_PROP_CAP)
+            icap = facade_caps.get(rel, {}).get("invokables", FACADE_INVOKABLE_CAP)
+            if n_props > pcap or n_invs > icap:
+                errors.append(
+                    f"[ARCH-8] {rel}: {n_props} Q_PROPERTY (cap {pcap}), "
+                    f"{n_invs} Q_INVOKABLE (cap {icap})"
+                )
+
+        # ARCH-7: Non-UI tr() / translate() count ratchet
+        is_ui_l10n_edge = (lay == "qml") or rel.startswith("src/UI/DesktopShellCopy.")
+        if not is_ui_l10n_edge:
+            tr_count = len(TR_RE.findall(joined_code))
+            observed_tr_counts[rel] = tr_count
+            tr_cap = allow_non_ui_tr.get(rel, 0)
+            if tr_count > tr_cap:
+                errors.append(
+                    f"[ARCH-7] {rel}: {tr_count} tr()/translate() calls outside UI edge (cap {tr_cap})"
+                )
+
+        # ARCH-5: Raw [this] / [=] / [&] capture in async calls inside composer/ & qml/
+        if lay in ("composer", "qml"):
+            bad_lines = find_unsafe_async_lines(code_lines)
+            if bad_lines:
+                seen_raw_this.add(rel)
+                if rel not in allow_raw_this:
+                    for lineno in bad_lines:
+                        errors.append(
+                            f"[ARCH-5] {rel}:{lineno}: unsafe raw [this]/[=]/[&] capture in async "
+                            "callback (use QPointer or value capture)"
+                        )
+
+        src_stem = str(p.relative_to(src).with_suffix("")).replace("\\", "/")
+
+        for lineno, (raw, code) in enumerate(zip(raw_lines, code_lines), 1):
+            if lay == "composer":
+                m = COMPOSER_BAN_RE.search(code)
+                if m:
+                    tok = m.group(0)
+                    if tok in ("QVariant", "QVariantMap", "QVariantList") and rel in allow_composer_qvariant:
+                        seen_composer_qvariant.add(rel)
+                    else:
+                        errors.append(
+                            f"[ARCH-1] {rel}:{lineno}: forbidden symbol '{tok}' in composer/"
+                        )
+            if lay == "qml":
+                m = QML_IO_BAN_RE.search(code)
+                if m:
+                    seen_qml_io.add(rel)
+                    if rel not in allow_qml_io:
+                        errors.append(
+                            f"[ARCH-6] {rel}:{lineno}: forbidden OS/persistence API '{m.group(0)}' in src/qml/"
+                        )
+            if lay in ("core", "architecture"):
+                qm = CORE_QT_TOKEN_RE.search(code)
+                if qm:
+                    seen_core_qt.add(rel)
+                    if rel not in allow_core_qt:
+                        errors.append(
+                            f"[ARCH-2] {rel}:{lineno}: Qt symbol '{qm.group(0)}' forbidden in {lay}/"
+                        )
+
+            im = INC_RE.match(raw)
+            if not im:
+                continue
+            delim, tgt = im.group(1), im.group(2)
+
+            if lay in ("core", "architecture") and QT_HDR_RE.match(tgt):
+                seen_core_qt.add(rel)
+                if rel not in allow_core_qt:
+                    errors.append(
+                        f"[ARCH-2] {rel}:{lineno}: Qt header <{tgt}> forbidden in {lay}/"
+                    )
+
+            if lay not in ("qml", "main") and (
+                tgt.startswith("qml/") or tgt.startswith(("QtQuick", "QtQml"))
+            ):
+                errors.append(
+                    f"[ARCH-3] {rel}:{lineno}: forbidden QML include '{tgt}' outside src/qml/"
+                )
+
+            if delim == '"':
+                resolved = tgt if tgt in src_index else None
+                if resolved is None:
+                    cand = (p.parent / tgt).resolve()
+                    try:
+                        r = str(cand.relative_to(src.resolve())).replace("\\", "/")
+                        if r in src_index:
+                            resolved = r
+                    except ValueError:
+                        pass
+                if resolved:
+                    tgt_stem = str(Path(resolved).with_suffix("")).replace("\\", "/")
+                    if tgt_stem != src_stem:
+                        module_graph[src_stem].add(tgt_stem)
+                    tlay = layer_of("src/" + resolved)
+                    if tlay not in LAYER_RANK:
+                        errors.append(
+                            f"[ARCH-4] {rel}:{lineno}: include target src/{resolved} has unknown layer '{tlay}'"
+                        )
+                        continue
+                    if lay in ("core", "architecture") and tlay not in ("core", "architecture"):
+                        edge = f"{rel} -> src/{resolved}"
+                        seen_edges.add(edge)
+                        if edge not in allow_edges:
+                            errors.append(
+                                f"[ARCH-2] {rel}:{lineno}: non-core include '{tgt}' ({edge}) forbidden in {lay}/"
+                            )
+                    elif lay in LAYER_RANK and LAYER_RANK[lay] < LAYER_RANK[tlay]:
+                        edge = f"{rel} -> src/{resolved}"
+                        seen_edges.add(edge)
+                        if edge not in allow_edges:
+                            errors.append(
+                                f"[ARCH-4] {rel}:{lineno}: upward include [{lay} -> {tlay}] ({edge})"
+                            )
+
+    # ARCH-4b: Module-level SCC cycle check
+    seen_sccs: set[str] = set()
+    for comp in tarjan_sccs(module_graph):
+        key = " <-> ".join(comp)
+        seen_sccs.add(key)
+        if key not in allow_sccs:
+            errors.append(f"[ARCH-4] module include cycle detected: {key}")
+
+    # Monotonic stale-ratchet checks across ALL 7 ratchet maps!
+    for stale in sorted(allow_edges - seen_edges):
+        errors.append(
+            f"[RATCHET] Remove resolved upward include from architecture-ratchet.json: {stale}"
+        )
+    for stale in sorted(allow_core_qt - seen_core_qt):
+        errors.append(
+            f"[RATCHET] Remove Qt-free core file from architecture-ratchet.json: {stale}"
+        )
+    for stale in sorted(allow_composer_qvariant - seen_composer_qvariant):
+        errors.append(
+            f"[RATCHET] Remove QVariant-free composer file from architecture-ratchet.json: {stale}"
+        )
+    for stale in sorted(allow_qml_io - seen_qml_io):
+        errors.append(
+            f"[RATCHET] Remove QML IO-free file from architecture-ratchet.json: {stale}"
+        )
+    for stale in sorted(allow_raw_this - seen_raw_this):
+        errors.append(
+            f"[RATCHET] Remove fixed async callback file from architecture-ratchet.json: {stale}"
+        )
+    for stale in sorted(allow_sccs - seen_sccs):
+        errors.append(
+            f"[RATCHET] Remove broken cycle from architecture-ratchet.json: {stale}"
+        )
+    for rel, cap in sorted(allow_non_ui_tr.items()):
+        if rel not in observed_tr_counts:
+            errors.append(
+                f"[RATCHET] Remove missing/UI file from allowed_non_ui_tr_counts: {rel}"
+            )
+        elif observed_tr_counts[rel] == 0:
+            errors.append(
+                f"[RATCHET] Remove tr()-free file from allowed_non_ui_tr_counts: {rel}"
+            )
+        elif observed_tr_counts[rel] < cap:
+            errors.append(
+                f"[RATCHET] Tighten allowed_non_ui_tr_counts for {rel}: {cap} -> {observed_tr_counts[rel]}"
+            )
+    for rel, cap in sorted(loc_caps.items()):
+        if rel not in observed_locs:
+            errors.append(f"[RATCHET] Remove missing file from file_loc_ratchet: {rel}")
+        else:
+            loc, nat_cap = observed_locs[rel]
+            if nat_cap is not None and loc <= nat_cap:
+                errors.append(
+                    f"[RATCHET] Remove file now within natural LOC cap ({loc} <= {nat_cap}) "
+                    f"from file_loc_ratchet: {rel}"
+                )
+    for rel, caps_dict in sorted(facade_caps.items()):
+        if rel not in observed_facades:
+            errors.append(f"[RATCHET] Remove missing file from facade_surface_ratchet: {rel}")
+        else:
+            n_props, n_invs = observed_facades[rel]
+            if n_props <= FACADE_PROP_CAP and n_invs <= FACADE_INVOKABLE_CAP:
+                errors.append(
+                    f"[RATCHET] Remove facade now within caps ({n_props} props, {n_invs} inv) "
+                    f"from facade_surface_ratchet: {rel}"
+                )
+
+    return errors
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=DEFAULT_ROOT, help="Repository root")
+    parser.add_argument("--ratchet", type=Path, default=None, help="Path to ratchet JSON")
+    args = parser.parse_args(argv)
+
+    errors = check_repo(args.root, args.ratchet)
+    if errors:
+        for err in errors:
+            print(err, file=sys.stderr)
+        print(f"\ncheck-architecture: FAILED ({len(errors)} violation(s)).", file=sys.stderr)
+        return 1
+    print("check-architecture: OK (0 architectural violations).")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

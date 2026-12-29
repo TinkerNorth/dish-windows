@@ -3,15 +3,15 @@
 //
 // The seam between a repository that stores a secret and the platform that
 // protects it at rest. Abstract so the repositories can be pinned with a
-// reversible fake and the stored shape inspected; DpapiSecretCipher is the
-// Windows implementation. The contract is byte-exact round trip
-// (unprotect(protect(x)) == x) and a nullopt, never garbage, for a blob the
-// platform will not or cannot open.
+// reversible fake and the stored shape inspected; DpapiSecretCipher (in
+// src/source/system/) is the Windows implementation bound via
+// makeDefaultSecretCipher() so repository/ never #includes source/.
 
 #pragma once
 
 #include <QByteArray>
 
+#include <memory>
 #include <optional>
 
 namespace dish::source {
@@ -23,5 +23,9 @@ class SecretCipher {
     virtual std::optional<QByteArray> protect(const QByteArray& plain) const = 0;
     virtual std::optional<QByteArray> unprotect(const QByteArray& blob) const = 0;
 };
+
+// Implemented in src/source/system/DpapiSecretCipher.cpp (dish_io) so
+// repository/ depends only downward on this abstract port.
+std::shared_ptr<SecretCipher> makeDefaultSecretCipher();
 
 } // namespace dish::source

@@ -94,19 +94,19 @@ void UpdateCoordinator::armCheckTimer() {
 // behind in the settings.
 reducer::UpdateStatus UpdateCoordinator::initialStatus() const {
     reducer::UpdateStatus initial;
-    initial.currentVersion = QString::fromLatin1(DISH_VERSION);
+    initial.currentVersion = DISH_VERSION;
     initial.portable = !detectManagedInstall();
     if (prefs_ != nullptr) {
         const auto values = prefs_->state().value();
         initial.checksEnabled = values.checksEnabled;
         initial.autoDownload = values.autoDownload;
-        initial.skippedVersion = values.skippedVersion;
+        initial.skippedVersion = values.skippedVersion.toStdString();
         initial.phase =
             values.checksEnabled ? reducer::UpdatePhase::Idle : reducer::UpdatePhase::Disabled;
     }
     return reducer::withQuarantinedHandoff(
         std::move(initial),
-        settings_.value(QLatin1String(source::kKeyUpdatesHandoffVersion)).toString(),
+        settings_.value(QLatin1String(source::kKeyUpdatesHandoffVersion)).toString().toStdString(),
         settings_.value(QLatin1String(source::kKeyUpdatesHandoffAttempts), 0).toInt());
 }
 
@@ -117,7 +117,7 @@ void UpdateCoordinator::subscribeToPrefs() {
     prefsSub_ = prefs_->state().subscribe(
         [this](const source::UpdatePreferences& values) {
             dispatch(reducer::update_event::PrefsChanged{values.checksEnabled, values.autoDownload,
-                                                         values.skippedVersion});
+                                                         values.skippedVersion.toStdString()});
         },
         false);
 }
@@ -173,7 +173,7 @@ void UpdateCoordinator::start() {
 
     // The janitor runs before the scan, so a stage the sweep condemns is never
     // reported as found.
-    const QString current = status_.value().currentVersion;
+    const QString current = QString::fromStdString(status_.value().currentVersion);
     runOnWorker([this, current] {
         if (auto* staging = stagingStore()) { staging->sweep(current); }
     });
@@ -194,10 +194,12 @@ void UpdateCoordinator::downloadNow() { dispatch(reducer::update_event::Download
 
 void UpdateCoordinator::skipAvailableVersion() {
     const reducer::UpdateStatus current = status_.value();
-    if (current.availableVersion.isEmpty() || current.required) { return; }
+    if (current.availableVersion.empty() || current.required) { return; }
     // The store write republishes as PrefsChanged; the event below is what
     // discards the stage and mutes the surfaces.
-    if (prefs_ != nullptr) { prefs_->setSkippedVersion(current.availableVersion); }
+    if (prefs_ != nullptr) {
+        prefs_->setSkippedVersion(QString::fromStdString(current.availableVersion));
+    }
     dispatch(reducer::update_event::SkipRequested{current.availableVersion});
 }
 
@@ -223,7 +225,7 @@ void UpdateCoordinator::setClock(ClockFn clock) { clock_ = std::move(clock); }
 
 void UpdateCoordinator::setCurrentVersion(const QString& version) {
     reducer::UpdateStatus next = status_.value();
-    next.currentVersion = version;
+    next.currentVersion = version.toStdString();
     status_.set(next);
 }
 
@@ -234,13 +236,14 @@ qint64 UpdateCoordinator::nowMs() const {
 // ── Startup sequence ────────────────────────────────────────────────────────
 
 void UpdateCoordinator::reconcileAfterApply() {
-    const QString current = status_.value().currentVersion;
+    const std::string currentStd = status_.value().currentVersion;
+    const QString current = QString::fromStdString(currentStd);
 
     // The handoff record is spent once this build has caught up with it, which
     // is also how a SUCCESSFUL apply is detected: nothing else reports it.
     const QString handoffVersion =
         settings_.value(QLatin1String(source::kKeyUpdatesHandoffVersion)).toString();
-    if (!handoffVersion.isEmpty() && !isStrictlyNewer(handoffVersion, current)) {
+    if (!handoffVersion.isEmpty() && !isStrictlyNewer(handoffVersion.toStdString(), currentStd)) {
         settings_.remove(QLatin1String(source::kKeyUpdatesHandoffVersion));
         settings_.remove(QLatin1String(source::kKeyUpdatesHandoffAttempts));
     }
@@ -252,7 +255,7 @@ void UpdateCoordinator::reconcileAfterApply() {
         settings_.sync();
         // Only a forward move is a moment worth announcing; a downgrade (a
         // manual reinstall of an older build) passes in silence.
-        if (!lastRun.isEmpty() && isStrictlyNewer(current, lastRun)) {
+        if (!lastRun.isEmpty() && isStrictlyNewer(currentStd, lastRun.toStdString())) {
             updatedFrom_ = lastRun;
             const QString key = noticeKey(reducer::UpdateNotice::Updated, current);
             if (!firedNotices_.contains(key)) {
@@ -269,8 +272,8 @@ void UpdateCoordinator::scanStaging() {
         if (staging == nullptr) { return; }
         auto staged = staging->findStaged();
         if (!staged.has_value()) { return; }
-        const QString version = staged->version;
-        const QString dir = staged->dir;
+        const std::string version = staged->version.toStdString();
+        const std::string dir = staged->dir.toStdString();
         runOnMain(
             [this, version, dir] { dispatch(reducer::update_event::StagedFound{version, dir}); });
     });
@@ -333,7 +336,8 @@ void UpdateCoordinator::onAboutToQuit() {
     // The FULL guard set again, on the way out: the stage may have been swept,
     // corrupted or superseded since the button was pressed, and a same-moment
     // re-hash is the only honest answer.
-    auto staged = UpdateHandoff::verifiedStageForApply(status_.value().currentVersion);
+    auto staged = UpdateHandoff::verifiedStageForApply(
+        QString::fromStdString(status_.value().currentVersion));
     if (!staged.has_value()) { return; }
     if (!UpdateHandoff::recordAttempt(*staged)) {
         UpdateHandoff::quarantine(*staged);
@@ -413,11 +417,11 @@ UpdateCoordinator::prepareDownload(const reducer::update_effect::StartDownload& 
         return std::nullopt;
     }
     DownloadRequest job;
-    job.url = request.url;
-    job.sha256 = request.sha256;
+    job.url = QString::fromStdString(request.url);
+    job.sha256 = QString::fromStdString(request.sha256);
     job.size = static_cast<qint64>(request.size);
-    job.version = request.version;
-    job.partPath = staging->partPathFor(request.version);
+    job.version = QString::fromStdString(request.version);
+    job.partPath = staging->partPathFor(job.version);
     return job;
 }
 
@@ -444,7 +448,7 @@ void UpdateCoordinator::startDownload(const DownloadRequest& job) {
 
 void UpdateCoordinator::onDownloadFinished(const DownloadOutcome& outcome) {
     if (outcome.ok) {
-        dispatch(reducer::update_event::DownloadFinished{outcome.partPath});
+        dispatch(reducer::update_event::DownloadFinished{outcome.partPath.toStdString()});
         return;
     }
     dispatch(reducer::update_event::DownloadFailed{outcome.error});
@@ -469,8 +473,8 @@ void UpdateCoordinator::executeAbortDownload() {
 
 void UpdateCoordinator::executeVerifyAndPromote(
     const reducer::update_effect::VerifyAndPromote& verify) {
-    const QString version = verify.version;
-    const QString sha256 = verify.sha256;
+    const QString version = QString::fromStdString(verify.version);
+    const QString sha256 = QString::fromStdString(verify.sha256);
     const qint64 size = static_cast<qint64>(status_.value().availableAsset.size);
     const QByteArray body = manifestBody_;
     runOnWorker([this, version, sha256, size, body] {
@@ -479,7 +483,7 @@ void UpdateCoordinator::executeVerifyAndPromote(
                                                  : std::optional<QString>{};
         runOnMain([this, readyDir] {
             if (readyDir.has_value()) {
-                dispatch(reducer::update_event::VerifyOk{*readyDir});
+                dispatch(reducer::update_event::VerifyOk{readyDir->toStdString()});
             } else {
                 dispatch(reducer::update_event::VerifyFailed{});
             }
@@ -490,10 +494,11 @@ void UpdateCoordinator::executeVerifyAndPromote(
 // Fired once per key: a notice the user has already seen for this version is not repeated when the
 // same effect comes round again.
 void UpdateCoordinator::executeNotify(const reducer::update_effect::Notify& notifyEffect) {
-    const QString key = noticeKey(notifyEffect.notice, notifyEffect.version);
+    const QString ver = QString::fromStdString(notifyEffect.version);
+    const QString key = noticeKey(notifyEffect.notice, ver);
     if (firedNotices_.contains(key)) { return; }
     firedNotices_.append(key);
-    emit notice(notifyEffect.notice, notifyEffect.version);
+    emit notice(notifyEffect.notice, ver);
 }
 
 void UpdateCoordinator::execute(const reducer::UpdateEffect& effect) {
@@ -510,12 +515,12 @@ void UpdateCoordinator::execute(const reducer::UpdateEffect& effect) {
                    std::get_if<reducer::update_effect::VerifyAndPromote>(&effect)) {
         executeVerifyAndPromote(*verify);
     } else if (const auto* discard = std::get_if<reducer::update_effect::DiscardStaged>(&effect)) {
-        const QString version = discard->version;
+        const QString version = QString::fromStdString(discard->version);
         runOnWorker([this, version] {
             if (auto* staging = stagingStore()) { staging->discard(version); }
         });
     } else if (std::get_if<reducer::update_effect::SweepStaging>(&effect) != nullptr) {
-        const QString current = status_.value().currentVersion;
+        const QString current = QString::fromStdString(status_.value().currentVersion);
         runOnWorker([this, current] {
             if (auto* staging = stagingStore()) { staging->sweep(current); }
         });

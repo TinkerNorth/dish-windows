@@ -3,7 +3,7 @@
 
 #include "qml/AppArtworkImageProvider.h"
 
-#include "AppModel.h"
+#include "app/AppModel.h"
 #include "Network/MoonlightManager.h"
 #include "Network/WifiConnectionManager.h"
 

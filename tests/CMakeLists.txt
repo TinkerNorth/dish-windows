@@ -334,10 +334,54 @@ add_executable(DishTests ${DISH_TEST_SOURCES})
 # rest, which is what keeps a new test warning from surviving CI.
 target_link_libraries(DishTests
     PRIVATE
-        dish_core
+        dish_app_qml
         Catch2::Catch2WithMain
         dish_warnings
         dish_strict)
+
+# Pure Qt-free host unit test binary proving dish_pure_core links and runs with
+# zero Qt headers, zero Qt libraries, and AUTOMOC OFF.
+add_executable(DishCoreTests
+    CrtAssertToStderr.cpp
+    test_update_version.cpp
+    test_update_machine.cpp
+    test_catalog_prewarm.cpp
+    test_sdl_motion_convert.cpp
+    test_capture_mode.cpp
+    test_capability_solver.cpp
+    test_moonlight_binding_reattach.cpp)
+set_target_properties(DishCoreTests PROPERTIES
+    AUTOMOC OFF
+    AUTORCC OFF
+    AUTOUIC OFF)
+target_link_libraries(DishCoreTests
+    PRIVATE
+        dish_pure_core
+        Catch2::Catch2WithMain
+        dish_warnings
+        dish_strict)
+set(_dish_asan_dl_paths "")
+if(DISH_ENABLE_ASAN AND DISH_ASAN_RUNTIME_DIR)
+    list(APPEND _dish_asan_dl_paths "${DISH_ASAN_RUNTIME_DIR}")
+endif()
+if(WIN32)
+    catch_discover_tests(DishCoreTests
+        TEST_PREFIX "purecore/"
+        DL_PATHS
+            $<TARGET_FILE_DIR:DishCoreTests>
+            ${_dish_asan_dl_paths})
+else()
+    catch_discover_tests(DishCoreTests TEST_PREFIX "purecore/")
+endif()
+
+# Mechanical static architecture guard tests (ERR-R4-W01 & ERR-R4-W10).
+find_package(Python3 QUIET COMPONENTS Interpreter)
+if(Python3_FOUND)
+    add_test(NAME ArchitectureGuardSelfTests
+        COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/scripts/test_check_architecture.py)
+    add_test(NAME ArchitectureGuards
+        COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/scripts/check-architecture.py)
+endif()
 
 # The input-path bench's pure helpers, tested here because they decide what the bench reports.
 target_include_directories(DishTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../tools/bench)
@@ -407,7 +451,13 @@ if(NOT DISH_LOCK_STATS)
             Threads::Threads
             dish_warnings
             dish_strict)
-    catch_discover_tests(DishTrackedMutexStatsTests TEST_PREFIX "lockstats/")
+    if(WIN32 AND _dish_asan_dl_paths)
+        catch_discover_tests(DishTrackedMutexStatsTests
+            TEST_PREFIX "lockstats/"
+            DL_PATHS ${_dish_asan_dl_paths})
+    else()
+        catch_discover_tests(DishTrackedMutexStatsTests TEST_PREFIX "lockstats/")
+    endif()
 endif()
 
 # The lock-law ratchet reads the lock statistics, so only a DISH_LOCK_STATS build has it. It wires
@@ -416,7 +466,7 @@ if(DISH_LOCK_STATS)
     add_executable(DishLockLawTests CrtAssertToStderr.cpp test_lock_laws.cpp)
     target_link_libraries(DishLockLawTests
         PRIVATE
-            dish_core
+            dish_app_qml
             Catch2::Catch2WithMain
             dish_warnings
             dish_strict)
@@ -425,19 +475,33 @@ if(DISH_LOCK_STATS)
         DL_PATHS
             $<TARGET_FILE_DIR:Qt6::Core>
             $<TARGET_FILE_DIR:Qt6::Network>
-            $<TARGET_FILE_DIR:Qt6::Gui>)
+            $<TARGET_FILE_DIR:Qt6::Gui>
+            ${_dish_asan_dl_paths})
 endif()
 
 # Zero-allocation hot-path ratchet: standalone executable so the global
 # operator new/delete counter stays completely isolated from DishTests.
-add_executable(DishAllocLawTests CrtAssertToStderr.cpp test_allocation_laws.cpp)
-target_compile_definitions(DishAllocLawTests PRIVATE DISH_QM_DIR="${CMAKE_BINARY_DIR}")
-target_link_libraries(DishAllocLawTests
-    PRIVATE
-        dish_core
-        Catch2::Catch2WithMain
-        dish_warnings
-        dish_strict)
+# Gated OFF under MSVC ASan (ERR-R4-10) because ASan replaces global operator new/delete.
+if(NOT DISH_ENABLE_ASAN)
+    add_executable(DishAllocLawTests CrtAssertToStderr.cpp test_allocation_laws.cpp)
+    target_compile_definitions(DishAllocLawTests PRIVATE DISH_QM_DIR="${CMAKE_BINARY_DIR}")
+    target_link_libraries(DishAllocLawTests
+        PRIVATE
+            dish_app_qml
+            Catch2::Catch2WithMain
+            dish_warnings
+            dish_strict)
+    if(WIN32)
+        catch_discover_tests(DishAllocLawTests
+            TEST_PREFIX "alloclaws/"
+            DL_PATHS
+                $<TARGET_FILE_DIR:Qt6::Core>
+                $<TARGET_FILE_DIR:Qt6::Network>
+                $<TARGET_FILE_DIR:Qt6::Gui>)
+    else()
+        catch_discover_tests(DishAllocLawTests TEST_PREFIX "alloclaws/")
+    endif()
+endif()
 
 # Opt-in real-Satellite loopback E2E harness (driven by scripts/e2e_local.ps1).
 # Always compiled so /W4 /WX keeps the wire assertions honest; skips cleanly
@@ -445,25 +509,16 @@ target_link_libraries(DishAllocLawTests
 add_executable(DishLiveSatelliteE2ETests CrtAssertToStderr.cpp test_live_satellite_e2e.cpp)
 target_link_libraries(DishLiveSatelliteE2ETests
     PRIVATE
-        dish_core
+        dish_app_qml
         Catch2::Catch2WithMain
         dish_warnings
         dish_strict)
-if(WIN32)
-    catch_discover_tests(DishAllocLawTests
-        TEST_PREFIX "alloclaws/"
-        DL_PATHS
-            $<TARGET_FILE_DIR:Qt6::Core>
-            $<TARGET_FILE_DIR:Qt6::Network>
-            $<TARGET_FILE_DIR:Qt6::Gui>)
-else()
-    catch_discover_tests(DishAllocLawTests TEST_PREFIX "alloclaws/")
-endif()
 
 # Headless QtQuickTest runtime flow suite (AppShell navigation, shell-owned
 # pairing continuity, PcCard click isolation, and D-96 Play window flows).
+# Gated OFF under MSVC ASan (ERR-R4-10) to avoid software Quick / Qt STL ASan friction.
 find_package(Qt6 6.12 QUIET OPTIONAL_COMPONENTS QuickTest)
-if(Qt6QuickTest_FOUND)
+if(Qt6QuickTest_FOUND AND NOT DISH_ENABLE_ASAN)
     add_executable(DishQmlFlowTests
         CrtAssertToStderr.cpp
         qml/tst_qml_flows.cpp
@@ -481,7 +536,7 @@ if(Qt6QuickTest_FOUND)
         DISH_QML_IMPORT_DIR="${CMAKE_BINARY_DIR}/qml")
     target_link_libraries(DishQmlFlowTests
         PRIVATE
-            dish_core
+            dish_app_qml
             dish_kit_face
             dish_kit_faceplugin
             Qt6::Quick
@@ -520,9 +575,13 @@ if(DISH_TEST_SHARDS GREATER 0)
         add_test(NAME "${_dish_test_name}"
             COMMAND DishTests --shard-count ${DISH_TEST_SHARDS} --shard-index ${_dish_shard})
         if(WIN32)
+            set(_dish_shard_env
+                "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Network>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Gui>;PATH=path_list_prepend:${DISH_TEST_TLS_DIR}")
+            if(DISH_ENABLE_ASAN AND DISH_ASAN_RUNTIME_DIR)
+                set(_dish_shard_env "${_dish_shard_env};PATH=path_list_prepend:${DISH_ASAN_RUNTIME_DIR}")
+            endif()
             set_tests_properties("${_dish_test_name}" PROPERTIES
-                ENVIRONMENT_MODIFICATION
-                    "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Network>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Gui>;PATH=path_list_prepend:${DISH_TEST_TLS_DIR}")
+                ENVIRONMENT_MODIFICATION "${_dish_shard_env}")
         endif()
     endforeach()
 elseif(WIN32)
@@ -531,7 +590,8 @@ elseif(WIN32)
             $<TARGET_FILE_DIR:Qt6::Core>
             $<TARGET_FILE_DIR:Qt6::Network>
             $<TARGET_FILE_DIR:Qt6::Gui>
-            "${DISH_TEST_TLS_DIR}")
+            "${DISH_TEST_TLS_DIR}"
+            ${_dish_asan_dl_paths})
 else()
     catch_discover_tests(DishTests)
 endif()

@@ -10,7 +10,7 @@
 
 #pragma once
 
-#include "composer/HostSnapshotCollector.h"
+#include "core/diagnostics/HostSnapshotPort.h"
 #include "core/diagnostics/Json.h"
 
 #include <QByteArray>

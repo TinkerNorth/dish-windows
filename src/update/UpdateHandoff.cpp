@@ -83,7 +83,7 @@ std::optional<StagedUpdate> UpdateHandoff::verifiedStageForApply(const QString& 
     // Re-evaluated against the CURRENT exe version, not against whatever was
     // true when the stage was made: a manual upgrade in the meantime must
     // neutralize the stage rather than downgrade the machine.
-    if (!isStrictlyNewer(staged->version, currentVersion)) {
+    if (!isStrictlyNewer(staged->version.toStdString(), currentVersion.toStdString())) {
         store.discard(staged->version);
         return std::nullopt;
     }

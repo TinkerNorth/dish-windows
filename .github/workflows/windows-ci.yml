@@ -69,6 +69,15 @@ jobs:
         shell: pwsh
         run: ./scripts/qml-lint-literals.ps1 -Mode error
 
+      # Mechanical architectural, layering & lifetime guard (fail fast before C++ compile).
+      - name: Architecture & layering guard
+        shell: pwsh
+        run: |
+          python -I scripts/test_check_architecture.py
+          if ($LASTEXITCODE -ne 0) { throw 'test_check_architecture.py failed' }
+          python -I scripts/check-architecture.py
+          if ($LASTEXITCODE -ne 0) { throw 'check-architecture.py failed' }
+
       # A stale .ts is not a compile error, so nothing else catches a string
       # added without a catalogue entry.
       - name: Translation catalogues in sync
@@ -174,7 +183,7 @@ jobs:
       - name: Generate Qt MOC headers
         shell: pwsh
         run: |
-          foreach ($target in 'dish_core_autogen', 'Dish_autogen') {
+          foreach ($target in 'dish_io_autogen', 'dish_composer_autogen', 'dish_app_qml_autogen', 'Dish_autogen') {
             $info = Join-Path 'build\CMakeFiles' "$target.dir\AutogenInfo.json"
             if (-not (Test-Path $info)) { throw "Missing $info" }
             cmake -E cmake_autogen $info Debug
@@ -302,11 +311,53 @@ jobs:
           path: artifact
           retention-days: 14
 
+  # MSVC AddressSanitizer lane (ERR-R4-10): catches UAF, buffer overflows, and
+  # async-callback lifetime hazards across DishCoreTests and DishTests.
+  asan:
+    name: ASan build & tests (MSVC)
+    runs-on: windows-2022
+    timeout-minutes: 45
+
+    env:
+      VCPKG_DEFAULT_TRIPLET: x64-windows
+      VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}\vcpkg-bincache,readwrite
+      ASAN_OPTIONS: detect_leaks=0
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Windows toolchain, Qt and vcpkg
+        uses: ./.github/actions/setup-windows-env
+
+      - name: Configure (Debug + MSVC ASan)
+        shell: pwsh
+        run: |
+          cmake --preset debug `
+            -B build-asan `
+            -DDISH_ENABLE_ASAN=ON `
+            -DDISH_ENABLE_LTO=OFF `
+            -DDISH_ENABLE_PCH=OFF `
+            -DDISH_TEST_SHARDS=12 `
+            -DQT_QML_NO_CACHEGEN=TRUE
+
+      - name: Build (ASan)
+        run: cmake --build build-asan --target DishCoreTests DishTests DishTrackedMutexStatsTests --parallel 4
+
+      - name: Run tests (ASan)
+        shell: pwsh
+        run: |
+          $clDir = Split-Path -Parent (Get-Command cl.exe).Source
+          $env:PATH = "$clDir;$env:PATH"
+          ctest --test-dir build-asan --parallel --output-on-failure
+
   # Required status check on main (branch protection expects this exact job
-  # name). Aggregates all three parallel lanes so none can fail silently.
+  # name). Aggregates all parallel lanes so none can fail silently.
   ci:
     name: Build, test, lint, format
-    needs: [debug-test, clang-tidy, release-package]
+    needs: [debug-test, clang-tidy, release-package, asan]
     if: ${{ always() && !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -317,12 +368,14 @@ jobs:
           DEBUG_TEST: ${{ needs.debug-test.result }}
           CLANG_TIDY: ${{ needs.clang-tidy.result }}
           RELEASE_PACKAGE: ${{ needs.release-package.result }}
+          ASAN: ${{ needs.asan.result }}
         run: |
           set -euo pipefail
           echo "debug-test:      ${DEBUG_TEST}"
           echo "clang-tidy:      ${CLANG_TIDY}"
           echo "release-package: ${RELEASE_PACKAGE}"
-          for result in "${DEBUG_TEST}" "${CLANG_TIDY}" "${RELEASE_PACKAGE}"; do
+          echo "asan:            ${ASAN}"
+          for result in "${DEBUG_TEST}" "${CLANG_TIDY}" "${RELEASE_PACKAGE}" "${ASAN}"; do
             if [ "$result" != "success" ]; then
               echo "::error::One or more Windows CI lanes failed."
               exit 1

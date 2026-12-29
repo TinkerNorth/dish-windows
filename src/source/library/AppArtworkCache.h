@@ -10,6 +10,7 @@
 #pragma once
 
 #include "Models/Models.h"
+#include "repository/OfflineAppLibraryStore.h"
 
 #include <QByteArray>
 #include <QCache>
@@ -32,7 +33,7 @@ struct CachedArtDiskEntry {
     QString aspect;
 };
 
-class AppArtworkCache {
+class AppArtworkCache : public repository::IOfflineAppLibraryStore {
   public:
     static constexpr int kDefaultMemoryBudgetBytes = 64 * 1024 * 1024; // 64 MiB
     static constexpr qint64 kDefaultDiskBudgetBytes = 128LL * 1024LL * 1024LL;
@@ -44,7 +45,7 @@ class AppArtworkCache {
     explicit AppArtworkCache(QString cacheDir = QString(),
                              int memoryBudgetBytes = kDefaultMemoryBudgetBytes,
                              qint64 diskBudgetBytes = kDefaultDiskBudgetBytes);
-    ~AppArtworkCache() = default;
+    ~AppArtworkCache() override = default;
 
     AppArtworkCache(const AppArtworkCache&) = delete;
     AppArtworkCache& operator=(const AppArtworkCache&) = delete;
@@ -90,12 +91,12 @@ class AppArtworkCache {
 
     // Removes all cached memory & disk artwork + offline library metadata for a
     // forgotten PC.
-    void purgeConnection(const QString& pcId);
+    void purgeConnection(const QString& pcId) override;
 
     // Persistent offline /api/screen/library metadata cache (bounded to
     // kMaxCachedLibraryAppsPerPc per PC, evicted on Forget PC).
-    void saveLibraryMetadata(const QString& pcId, const QList<models::ScreenAppDto>& apps);
-    QList<models::ScreenAppDto> loadLibraryMetadata(const QString& pcId) const;
+    void saveLibraryMetadata(const QString& pcId, const QList<models::ScreenAppDto>& apps) override;
+    QList<models::ScreenAppDto> loadLibraryMetadata(const QString& pcId) const override;
     void purgeLibraryMetadata(const QString& pcId);
 
     void clearMemory();

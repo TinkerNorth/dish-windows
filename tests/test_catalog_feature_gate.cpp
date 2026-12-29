@@ -5,6 +5,7 @@
 // type renders the DS4 pad, whether the host advertises mouse control, and so
 // the touchpadMode the descriptor declares.
 
+#include "Models/CoreAdapters.h"
 #include "core/reducer/CatalogFeatureGate.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -26,7 +27,7 @@ CatalogTypeDto typeWithTouchpad(bool supported, const QStringList& modes) {
     CatalogFeatureDto f;
     f.supported = supported;
     f.modes = modes;
-    type.features.insert(catalog::kFeatureTouchpad, f);
+    type.features.insert(dish::models::toQString(catalog::kFeatureTouchpad), f);
     return type;
 }
 
@@ -43,7 +44,7 @@ CatalogTypeDto catalogType(int id, bool rendersPad) {
     CatalogFeatureDto touchpad;
     touchpad.supported = rendersPad;
     if (rendersPad) { touchpad.modes = QStringList{kDs4Mode}; }
-    type.features.insert(catalog::kFeatureTouchpad, touchpad);
+    type.features.insert(dish::models::toQString(catalog::kFeatureTouchpad), touchpad);
     return type;
 }
 
@@ -173,7 +174,8 @@ TEST_CASE("declared touchpad: a Mouse pick declares off where the host advertise
     // to the pad render, and this client does not route the mouse, so it
     // declares off and requests no mouse control.
     auto served = catalogOf({catalogType(proto::kControllerTypePlayStation, true)});
-    served.hostFeatures.insert(catalog::kHostFeatureMouseControl, advertisedHostFeature());
+    served.hostFeatures.insert(dish::models::toQString(catalog::kHostFeatureMouseControl),
+                               advertisedHostFeature());
     const std::optional<std::string> mousePick{
         std::string(proto::touchpadModeName(proto::kTouchpadModeMouse))};
     CHECK(declaredTouchpadMode(mousePick, true, proto::kControllerTypePlayStation, served) ==
@@ -187,10 +189,11 @@ TEST_CASE("host mouse control: advertised only by a supported mouseControl featu
 
     CatalogHostFeatureDto refused;
     refused.supported = false;
-    features.insert(catalog::kHostFeatureMouseControl, refused);
+    features.insert(dish::models::toQString(catalog::kHostFeatureMouseControl), refused);
     CHECK_FALSE(hostAdvertisesMouseControl(features));
 
-    features.insert(catalog::kHostFeatureMouseControl, advertisedHostFeature());
+    features.insert(dish::models::toQString(catalog::kHostFeatureMouseControl),
+                    advertisedHostFeature());
     CHECK(hostAdvertisesMouseControl(features));
 }
 

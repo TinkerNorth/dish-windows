@@ -29,7 +29,7 @@ target_include_directories(${DISH_INPUT_PATH_BENCH} PRIVATE
 target_compile_definitions(${DISH_INPUT_PATH_BENCH} PRIVATE SDL_MAIN_HANDLED)
 target_link_libraries(${DISH_INPUT_PATH_BENCH}
     PRIVATE
-        dish_core
+        dish_app_qml
         ViGEmClient
         setupapi
         xinput

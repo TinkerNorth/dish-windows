@@ -158,6 +158,10 @@ TEST_CASE("BackgroundCoordinator: the notice fires once across repeated closes",
     FakeTrayIcon tray;
     FakeNotifier notifier;
     BackgroundCoordinator c(store.get(), &tray, &notifier);
+    c.setNoticeFormatter([](dish::composer::BackgroundNoticeKind) {
+        return std::pair{QStringLiteral("Dish is still running"),
+                         QStringLiteral("Controllers keep streaming.")};
+    });
 
     REQUIRE(c.closeRequested() == WindowCloseAction::HideToBackground);
     REQUIRE(notifier.count() == 1);
@@ -180,6 +184,10 @@ TEST_CASE("BackgroundCoordinator: the notice is spent on the store, not in memor
     FakeNotifier first;
     {
         BackgroundCoordinator c(store.get(), &tray, &first);
+        c.setNoticeFormatter([](dish::composer::BackgroundNoticeKind) {
+            return std::pair{QStringLiteral("Dish is still running"),
+                             QStringLiteral("Controllers keep streaming.")};
+        });
         REQUIRE(c.closeRequested() == WindowCloseAction::HideToBackground);
     }
     REQUIRE(first.count() == 1);

@@ -7,6 +7,7 @@
 #pragma once
 
 #include "UI/DishTokens.h"
+#include "core/model/Appearance.h"
 
 #include <QColor>
 #include <QString>
@@ -92,9 +93,7 @@ struct ThemePalette {
     QRgb hotlight;
 };
 
-// The resolved half of ThemeMode: System is resolved to one of these before a
-// palette is selected (unless a Windows Contrast Theme owns the colours).
-enum class Appearance : std::uint8_t { Dark, Light };
+// Appearance enum lives in core/model/Appearance.h.
 
 ThemePalette paletteFromDishTokens(const DishTokens::Palette& palette,
                                    const DishTokens::ComponentPalette& components,

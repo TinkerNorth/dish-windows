@@ -12,6 +12,7 @@
 #include "core/reducer/Backoff.h"
 #include "core/reducer/CloseNotify.h"
 #include "core/reducer/ForegroundDiscovery.h"
+#include "Models/CoreAdapters.h"
 #include "core/reducer/HostAudioVerdict.h"
 #include "core/reducer/ProtocolNegotiation.h"
 #include "core/reducer/Reconcile.h"

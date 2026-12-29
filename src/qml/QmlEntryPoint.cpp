@@ -3,7 +3,7 @@
 
 #include "qml/QmlEntryPoint.h"
 
-#include "AppModel.h"
+#include "app/AppModel.h"
 #include "Input/GamepadNavBridge.h"
 #include "Network/MoonlightControlChannel.h"
 #include "Network/MoonlightManager.h"

@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "FeatureSettings.h"
+#include "app/FeatureSettings.h"
 #include "Input/GamepadInputProcessor.h"
 #include "Input/SDLGamepadBridge.h"
 #include "Models/Models.h"
@@ -11,12 +11,12 @@
 #include "Network/ConnectionStore.h"
 #include "Network/MoonlightManager.h"
 #include "Network/WifiConnectionManager.h"
-#include "SlotRouter.h"
+#include "app/SlotRouter.h"
 #include "architecture/Observable.h"
 #include "composer/CatalogComposer.h"
 #include "composer/ControllerDbCoordinator.h"
 #include "composer/ConnectionCoordinator.h"
-#include "composer/CrashReportingBackend.h"
+#include "source/system/CrashReportingBackend.h"
 #include "composer/DiagnosticsRecorder.h"
 #include "composer/FeedbackBenchCoordinator.h"
 #include "composer/BackgroundCoordinator.h"
@@ -168,6 +168,7 @@ class AppModel : public QObject {
 
     source::OnboardingPreferenceStore* onboardingStore() { return &onboardingStore_; }
     source::ThemePreferenceStore* themeStore() { return &themeStore_; }
+    composer::ThemeController* themeController() { return &themeController_; }
     source::CrashReportingStore* crashStore() { return &crashStore_; }
     source::BackgroundPreferenceStore* backgroundStore() { return &backgroundStore_; }
     // The close policy, the tray's two commands and the window-visible fact the
@@ -863,7 +864,7 @@ class AppModel : public QObject {
     // Satellite ids already catalog-warmed for their current Live stretch;
     // reducer::catalogPrewarmTargets re-arms an id when its link leaves Live.
     // Main-thread-only.
-    std::set<QString> prewarmedCatalogs_;
+    std::set<std::string> prewarmedCatalogs_;
 
     // The presence oracle both the binding-presence gate and the emulation-type
     // seed read. Refilled at the top of every rebuild(), so it is never staler

@@ -3,7 +3,6 @@
 
 #include "repository/ConnectionStore.h"
 
-#include "Network/WifiConnection.h"
 #include "repository/SettingsKeys.h"
 
 #include <QSet>
@@ -16,11 +15,10 @@ namespace dish::repository {
 
 namespace {
 
-// Must stay WifiConnection::idFor verbatim: the session manager files a
-// satellite's pairing key under that id, so any divergence orphans the key.
-QString idForServer(const models::DiscoveredServer& server) {
-    return net::WifiConnection::idFor(server);
-}
+// Must stay identical to WifiConnection::idFor (server.id()): the session
+// manager files a satellite's pairing key under that id, so any divergence
+// orphans the key.
+QString idForServer(const models::DiscoveredServer& server) { return server.id(); }
 
 bool isBlank(const QString& s) { return s.trimmed().isEmpty(); }
 

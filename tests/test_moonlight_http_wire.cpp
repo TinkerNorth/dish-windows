@@ -9,7 +9,7 @@
 // there, and what a session makes of a launch or a pairing phase the host refused under an HTTP
 // error.
 
-#include "Network/MoonlightHost.h"
+#include "Models/MoonlightHost.h"
 #include "Network/MoonlightHttpClient.h"
 #include "Network/MoonlightSession.h"
 #include "core/moonlight/MoonlightIdentity.h"

@@ -2,14 +2,14 @@
 // Copyright (C) 2026 Dish contributors.
 //
 // Resolves the stored theme mode (System included) to a concrete Appearance and
-// applies the palette. The two std::function seams exist so this is testable
-// without touching the real registry or a live QGuiApplication.
+// applies the palette via injected hooks so dish_composer never touches QtGui
+// or UI/Theme.
 
 #pragma once
 
 #include "architecture/Controller.h"
+#include "core/model/Appearance.h"
 #include "source/store/ThemePreferenceStore.h"
-#include "UI/Theme.h"
 
 #include <functional>
 
@@ -22,12 +22,15 @@ class ThemeController : public arch::Controller<source::ThemeMode> {
     // Applies a resolved Appearance (set the active palette + re-theme).
     using ApplySink = std::function<void(ui::Appearance)>;
 
-    // Production ctor: the real OS reader plus a live palette swap.
+    // Default headless ctor: resolves System to Dark and applies nothing until
+    // UI/main installs production hooks via setHooks().
     explicit ThemeController(const arch::Observable<source::ThemeMode>& mode);
 
-    // Test ctor: inject both seams.
+    // Injected ctor: supply both OS reader and palette sink (used by UI and tests).
     ThemeController(const arch::Observable<source::ThemeMode>& mode, SystemReader systemReader,
                     ApplySink applySink);
+
+    void setHooks(SystemReader systemReader, ApplySink applySink);
 
     ui::Appearance resolve(source::ThemeMode mode) const;
 

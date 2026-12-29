@@ -8,7 +8,7 @@
 #include "HotPathRig.h"
 #include "InstalledCatalog.h"
 
-#include "FeatureSettings.h"
+#include "app/FeatureSettings.h"
 #include "Network/WinsockInit.h"
 #include "core/diagnostics/PadLanes.h"
 #include "core/model/Protocol.h"

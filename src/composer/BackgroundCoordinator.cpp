@@ -7,6 +7,8 @@
 #include "source/store/BackgroundPreferenceStore.h"
 #include "source/tray/TrayIcon.h"
 
+#include <utility>
+
 namespace dish::composer {
 
 BackgroundCoordinator::BackgroundCoordinator(source::BackgroundPreferenceStore* prefs,
@@ -34,6 +36,10 @@ BackgroundCoordinator::BackgroundCoordinator(source::BackgroundPreferenceStore* 
                      &BackgroundCoordinator::onAvailabilityChanged);
 }
 
+void BackgroundCoordinator::setNoticeFormatter(NoticeFormatter formatter) {
+    noticeFormatter_ = std::move(formatter);
+}
+
 bool BackgroundCoordinator::trayAvailable() const {
     return tray_ != nullptr && tray_->isAvailable();
 }
@@ -58,12 +64,11 @@ void BackgroundCoordinator::onAvailabilityChanged(bool available) {
     if (!available && !windowVisible_.value()) { emit showWindowRequested(); }
 }
 
-// Composed here rather than in QML because by now there is no window left to
-// read it in.
 void BackgroundCoordinator::announce() {
-    if (notifier_ == nullptr) { return; }
-    notifier_->notify(tr("Dish is still running"),
-                      tr("Controllers keep streaming. Quit from the tray icon."));
+    emit backgroundNoticeRequested(BackgroundNoticeKind::StillRunning);
+    if (notifier_ == nullptr || !noticeFormatter_) { return; }
+    const auto [title, body] = noticeFormatter_(BackgroundNoticeKind::StillRunning);
+    if (!title.isEmpty() || !body.isEmpty()) { notifier_->notify(title, body); }
 }
 
 } // namespace dish::composer

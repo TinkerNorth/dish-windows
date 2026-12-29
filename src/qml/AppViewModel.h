@@ -9,7 +9,7 @@
 #pragma once
 
 #include "Models/Models.h"
-#include "Network/MoonlightHost.h"
+#include "Models/MoonlightHost.h"
 #include "Network/MoonlightHttpClient.h"
 #include "architecture/Observable.h"
 #include "composer/WakeStateComposer.h"
@@ -22,7 +22,7 @@
 #include "composer/AppLibraryCoordinator.h"
 #include "composer/AudioVideoSettingsController.h"
 #include "composer/ConnectionsComposer.h"
-#include "composer/DiagnosticsBundle.h"
+#include "core/diagnostics/DiagnosticsBundle.h"
 #include "composer/HostSnapshotCollector.h"
 #include "composer/InputOwnershipCoordinator.h"
 #include "composer/MediaPipelineSupervisor.h"
@@ -391,9 +391,9 @@ class AppViewModel : public QObject {
     Q_INVOKABLE void setPlayChromeInteractive(bool interactive);
     bool virtualMouseSwapSticks() const noexcept { return virtualMouseSwapSticks_; }
     Q_INVOKABLE void setVirtualMouseSwapSticks(bool swapped);
-    AppLibraryModel* gamesModel() { return library_.gamesModel(); }
-    AppLibraryModel* launchersModel() { return library_.launchersModel(); }
-    void setArtworkCache(std::shared_ptr<source::library::AppArtworkCache> cache);
+    AppLibraryModel* gamesModel() { return &gamesModel_; }
+    AppLibraryModel* launchersModel() { return &launchersModel_; }
+    void setArtworkCache(std::shared_ptr<repository::IOfflineAppLibraryStore> cache);
     Q_INVOKABLE void bindLibraryPc(const QString& pcId);
     Q_INVOKABLE void toggleAppFavorite(const QString& pcId, const QString& appId);
     Q_INVOKABLE QVariantMap screenStatsFor(const QString& pcId) const;
@@ -1187,6 +1187,8 @@ class AppViewModel : public QObject {
     dish::AppModel* model_;
     SlotListModel slotModel_;
     ConnectionListModel connectionModel_;
+    AppLibraryModel gamesModel_;
+    AppLibraryModel launchersModel_;
     QTimer* telemetryTimer_;
     bool windowVisible_ = true;
     bool telemetryActive_ = false;

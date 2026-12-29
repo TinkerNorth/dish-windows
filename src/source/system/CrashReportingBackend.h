@@ -30,15 +30,11 @@
 
 #pragma once
 
+#include "core/diagnostics/CrashReportingPort.h"
+
 #include <string>
 
 namespace dish::composer {
-
-class CrashReportingBackend {
-  public:
-    virtual ~CrashReportingBackend() = default;
-    virtual void setEnabled(bool enabled) = 0;
-};
 
 // Arms and disarms the Sentry native SDK. Inert when the SDK was not found at
 // configure time, and inert when the build carries no DSN, so a source checkout

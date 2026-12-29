@@ -10,14 +10,14 @@
 //   and wakes immediately when high-rate demand engages.
 // - SpeakerPlayoutEngine never holds its voice-table mutex across blocking WASAPI open/close.
 
-#include "AppModel.h"
+#include "app/AppModel.h"
 #include "FakeAudioGateway.h"
 #include "HotPathRig.h"
 #include "Input/GamepadInputProcessor.h"
 #include "Input/SDLGamepadBridge.h"
 #include "InstalledCatalog.h"
 #include "Models/Models.h"
-#include "SlotRouter.h"
+#include "app/SlotRouter.h"
 #include "core/reducer/DirectPadKey.h"
 #include "qml/AppViewModel.h"
 #include "qml/SlotListModel.h"

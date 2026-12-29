@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
-#include "AppModel.h"
+#include "app/AppModel.h"
 
 #include "core/Bits.h"
 #include "Util/HostBattery.h"
 #include "core/reducer/BatteryRouting.h"
 
-#include "LightbarRouting.h"
+#include "app/LightbarRouting.h"
 #include "composer/StreamingSlotCount.h"
 #include "core/input/UsbOutputReports.h"
 #include "core/input/UsbReportParsers.h"
+#include "Models/CoreAdapters.h"
 #include "core/reducer/CatalogFeatureGate.h"
 #include "core/reducer/CatalogPrewarm.h"
 #include "core/reducer/DirectPadKey.h"
@@ -2080,7 +2081,8 @@ int AppModel::currentTypeForConnection(const QString& connId, const QString& slo
     // half of the hint is matched; an unresolvable pad passes an empty key.
     const auto identity = boundPadIdentity(slotId);
     const QString vidPid =
-        identity ? reducer::vidPidKey(identity->first, identity->second) : QString();
+        identity ? QString::fromStdString(reducer::vidPidKey(identity->first, identity->second))
+                 : QString();
     return reducer::seedControllerType(userOverride, cached, /*sdlTypeSlug=*/QString(), vidPid);
 }
 
@@ -2171,12 +2173,14 @@ void AppModel::prewarmCatalogs() {
     const auto conns = wifi_->connections();
     links.reserve(static_cast<std::size_t>(conns.size()));
     for (auto* conn : conns) {
-        links.emplace_back(conn->server().id(), conn->state() == net::SessionState::Live);
+        links.emplace_back(conn->server().id().toStdString(),
+                           conn->state() == net::SessionState::Live);
     }
     const auto targets = reducer::catalogPrewarmTargets(links, prewarmedCatalogs_);
     if (targets.empty()) { return; }
     const QString acceptLanguage = QLocale().bcp47Name();
-    for (const auto& satId : targets) {
+    for (const auto& satIdStd : targets) {
+        const QString satId = QString::fromStdString(satIdStd);
         auto* conn = wifi_->get(satId);
         if (conn == nullptr) { continue; }
         // Unlike refreshCatalogForConnection this never touches catalogState_:

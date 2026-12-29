@@ -8,6 +8,7 @@
 // cases through the CapabilitiesDto parse, because absence-versus-false is the
 // whole trick of this document.
 
+#include "Models/CoreAdapters.h"
 #include "Models/Models.h"
 #include "core/reducer/HostAudioVerdict.h"
 

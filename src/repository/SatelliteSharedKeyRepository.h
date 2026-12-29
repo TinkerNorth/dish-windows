@@ -26,7 +26,7 @@
 #pragma once
 
 #include "architecture/Repository.h"
-#include "source/system/SecretCipher.h"
+#include "repository/SecretCipher.h"
 
 #include <QSettings>
 #include <QString>
