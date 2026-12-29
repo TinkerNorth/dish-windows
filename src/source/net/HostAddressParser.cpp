@@ -103,16 +103,6 @@ bool isAllDigitsAndDots(std::string_view sv) noexcept {
                        [](char c) { return (c >= '0' && c <= '9') || c == '.'; });
 }
 
-std::optional<int> parseStrictPort(std::string_view sv) noexcept {
-    if (sv.empty() || sv.size() > 5U) { return std::nullopt; }
-    int value = 0;
-    const auto [end, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), value);
-    if (ec != std::errc{} || end != sv.data() + sv.size() || value < 1 || value > 65535) {
-        return std::nullopt;
-    }
-    return value;
-}
-
 bool isValidHostnameViaUrl(std::string_view host) {
     if (host.empty() || isAllDigitsAndDots(host)) {
         return parseStrictIpv4(std::string(host)).has_value();
@@ -197,6 +187,16 @@ pickMoonlightResolvedAddress(const std::vector<std::string>& candidates) {
     if (anyV4.has_value()) { return anyV4; }
     if (privateV6.has_value()) { return privateV6; }
     return anyV6;
+}
+
+std::optional<int> parseStrictPort(std::string_view sv) noexcept {
+    if (sv.empty() || sv.size() > 5U) { return std::nullopt; }
+    int value = 0;
+    const auto [end, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), value);
+    if (ec != std::errc{} || end != sv.data() + sv.size() || value < 1 || value > 65535) {
+        return std::nullopt;
+    }
+    return value;
 }
 
 std::optional<ParsedHostPort> parseHostPort(std::string_view raw, int defaultPort) {

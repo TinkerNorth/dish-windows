@@ -3,13 +3,14 @@
 
 #include "source/net/DeepLinkCodec.h"
 
+#include "source/net/HostAddressParser.h"
+
 #include <QByteArray>
 #include <QString>
 #include <QUrl>
 #include <QUrlQuery>
 
 #include <algorithm>
-#include <charconv>
 #include <utility>
 #include <vector>
 
@@ -40,16 +41,6 @@ std::optional<std::string> decodeComponent(const QByteArray& encoded, bool plusA
     const std::string_view view(decoded.constData(), static_cast<std::size_t>(decoded.size()));
     if (hasControlChars(view)) { return std::nullopt; }
     return std::string(view);
-}
-
-std::optional<int> parseStrictPort(std::string_view sv) noexcept {
-    if (sv.empty() || sv.size() > 5U) { return std::nullopt; }
-    int value = 0;
-    const auto [end, ec] = std::from_chars(sv.data(), sv.data() + sv.size(), value);
-    if (ec != std::errc{} || end != sv.data() + sv.size() || value < 1 || value > 65535) {
-        return std::nullopt;
-    }
-    return value;
 }
 
 std::string combineHostAndPort(std::string_view base, std::string_view port) {

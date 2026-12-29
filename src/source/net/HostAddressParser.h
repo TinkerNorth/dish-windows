@@ -56,6 +56,9 @@ ResolvedSatelliteChoice pickPrivateIpv4ForSatellite(const std::vector<std::strin
 
 std::optional<std::string> pickMoonlightResolvedAddress(const std::vector<std::string>& candidates);
 
+// Strict port parser: accepts decimal integers in [1, 65535] with no extra characters.
+std::optional<int> parseStrictPort(std::string_view sv) noexcept;
+
 // Strict host[:port] parser for Satellite/Moonlight addresses. Rejects URI schemes,
 // paths, whitespace/control chars, invalid ports, and octal-ambiguous IPv4.
 std::optional<ParsedHostPort> parseHostPort(std::string_view raw, int defaultPort);
