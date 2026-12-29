@@ -67,6 +67,14 @@ bool parseVideoDatagram(const std::uint8_t* datagram, std::size_t len,
 std::size_t encodeVideoDatagram(const ParsedVideoPacket& pkt, std::uint8_t* out,
                                 std::size_t capacity) noexcept;
 
+// Zero-allocation systematic Vandermonde RS parity matrix over GF(2^8) (poly 0x11D,
+// alpha = 2; Luigi Rizzo / OpenFEC / GameStream / Sunshine / Apollo layout):
+// builds the `parityShards x dataShards` parity submatrix of G = V * V_top^{-1}
+// using caller-provided `scratch` (>= dataShards * dataShards * 2 bytes).
+bool buildVandermondeParityInto(std::size_t dataShards, std::size_t parityShards,
+                                std::uint8_t* scratch, std::size_t scratchCap,
+                                std::uint8_t* parityOut, std::size_t parityCap) noexcept;
+
 // Clean-room systematic Vandermonde RS parity matrix over GF(2^8) (poly 0x11D):
 // builds the `parityShards x dataShards` parity submatrix of G = V * V_top^{-1}
 // where V[r][c] = r^c in GF(2^8) (matching GameStream / Sunshine / Apollo / Wolf).

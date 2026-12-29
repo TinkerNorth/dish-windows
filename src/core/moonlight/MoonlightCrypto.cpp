@@ -8,7 +8,7 @@
 #include <openssl/bio.h>
 #include <openssl/evp.h>
 #include <openssl/pem.h>
-#include <openssl/rand.h>
+#include <sodium.h>
 
 #include <cstring>
 #include <memory>
@@ -517,9 +517,7 @@ bool rsaVerify(const std::string& publicKeyPem, const std::uint8_t* msg, std::si
 
 Bytes randomBytes(std::size_t n) {
     Bytes out(n);
-    if (n > 0 && RAND_bytes(out.data(), static_cast<int>(n)) != 1) {
-        out.assign(n, 0); // never hand back partially-initialised randomness
-    }
+    if (n > 0U) { randombytes_buf(out.data(), n); }
     return out;
 }
 

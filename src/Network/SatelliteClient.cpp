@@ -4,7 +4,6 @@
 #include "SatelliteClient.h"
 
 #include "core/Bits.h"
-#include "Util/Endian.h"
 #include "core/wire/SessionCrypto.h"
 #include "source/system/ThreadPriority.h"
 
@@ -22,10 +21,6 @@
 #include <thread>
 
 namespace dish::net {
-
-using util::putU16Be;
-using util::putU32Be;
-using util::readU16Be;
 
 // Windows has no MSG_NOSIGNAL and raises no SIGPIPE, so 0 is correct here.
 #ifndef MSG_NOSIGNAL
@@ -531,16 +526,16 @@ void SatelliteClient::sealAndSendOnTx(std::uint32_t generation, std::uint16_t ms
     constexpr std::size_t kSmallInnerPayloadMax = 64;
     constexpr std::size_t kSmallPacketBytes =
         kHeaderSize + kInnerHeaderSize + kSmallInnerPayloadMax + kAuthTag;
-    const std::uint32_t tokenBe = util::readU32Be(m.token.data());
+    const std::uint32_t tokenBe = bits::loadBe32(m.token.data());
 
     auto sealAndSend = [&](std::uint8_t* packetData) {
         std::uint8_t* const inner = packetData + kHeaderSize;
         const std::size_t innerLen = kInnerHeaderSize + len;
-        putU16Be(inner, msgType);
-        putU16Be(inner + 2, static_cast<std::uint16_t>(len));
+        bits::storeBe16(inner, msgType);
+        bits::storeBe16(inner + 2, static_cast<std::uint16_t>(len));
         if (len > 0) { std::memcpy(inner + kInnerHeaderSize, payload, len); }
         std::memcpy(packetData, m.token.data(), m.token.size());
-        putU32Be(packetData + 4, *ctr);
+        bits::storeBe32(packetData + 4, *ctr);
         unsigned long long cipherLen = 0;
         if (wire::encryptPacket(m.key.data(), wire::kDirClientToServer, *ctr, tokenBe, inner,
                                 innerLen, inner, &cipherLen)) {
@@ -723,11 +718,11 @@ bool SatelliteClient::decryptIncoming(std::uint8_t* buf, std::size_t n,
     const std::uint64_t mark = recvMark_.load(std::memory_order_acquire);
     if ((mark >> 32U) != generation) { return false; }
     const auto last = static_cast<std::uint32_t>(mark);
-    const std::uint32_t counter = util::readU32Be(buf + 4);
+    const std::uint32_t counter = bits::loadBe32(buf + 4);
     if (last != 0 && counter <= last) { return false; }
 
     if (!wire::decryptPacket(m.key.data(), wire::kDirServerToClient, counter,
-                             util::readU32Be(m.token.data()), buf + kHeaderSize, n - kHeaderSize,
+                             bits::loadBe32(m.token.data()), buf + kHeaderSize, n - kHeaderSize,
                              buf + kHeaderSize, &plainLen)) {
         return false;
     }
@@ -945,7 +940,7 @@ void SatelliteClient::processIncomingInPlace(std::uint8_t* buf, std::size_t n) {
     if (!decryptIncoming(buf, n, plainLen)) { return; }
     if (plainLen < kInnerHeaderSize) { return; }
     const std::uint8_t* plain = buf + kHeaderSize;
-    dispatchIncoming(readU16Be(plain), plain + kInnerHeaderSize,
+    dispatchIncoming(bits::loadBe16(plain), plain + kInnerHeaderSize,
                      static_cast<std::size_t>(plainLen) - kInnerHeaderSize);
 }
 
@@ -1058,8 +1053,8 @@ SatelliteClient::parseHeartbeatAck(const std::uint8_t* payload, std::size_t len)
     HeartbeatAck a;
     a.backendAvailable = payload[0] != 0;
     a.totalActiveControllers = payload[1];
-    a.epoch = readU16Be(payload + 2);
-    a.activeBitmap = readU16Be(payload + 4);
+    a.epoch = bits::loadBe16(payload + 2);
+    a.activeBitmap = bits::loadBe16(payload + 4);
     return a;
 }
 
@@ -1105,7 +1100,7 @@ SatelliteClient::parseSpeakerAudioMessage(const std::uint8_t* payload, std::size
     if (payload == nullptr || len < kAudioWireMinPayloadLen) { return std::nullopt; }
     SpeakerAudioMessage sm;
     sm.controllerIndex = payload[0];
-    sm.seq = readU16Be(payload + 1);
+    sm.seq = bits::loadBe16(payload + 1);
     sm.opus = payload + proto::kAudioWireHeaderBytes;
     sm.opusLen = len - static_cast<std::size_t>(proto::kAudioWireHeaderBytes);
     return sm;
@@ -1131,9 +1126,9 @@ SatelliteClient::parseRumbleMessage(const std::uint8_t* payload, std::size_t len
     if (payload == nullptr || len < kRumblePayloadLen) { return std::nullopt; }
     RumbleMessage rm;
     rm.controllerIndex = payload[0];
-    rm.strongMagnitude = readU16Be(payload + 1);
-    rm.weakMagnitude = readU16Be(payload + 3);
-    rm.durationMs = readU16Be(payload + 5);
+    rm.strongMagnitude = bits::loadBe16(payload + 1);
+    rm.weakMagnitude = bits::loadBe16(payload + 3);
+    rm.durationMs = bits::loadBe16(payload + 5);
     return rm;
 }
 

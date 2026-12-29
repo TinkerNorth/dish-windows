@@ -22,13 +22,13 @@
 
 #include <QHostInfo>
 #include <QLoggingCategory>
+#include <QRandomGenerator>
 #include <QSet>
 #include <QSignalBlocker>
 #include <QTimer>
 #include <QtGlobal>
 
 #include <algorithm>
-#include <random>
 #include <tuple>
 #include <type_traits>
 #include <unordered_set>
@@ -997,15 +997,15 @@ void WifiConnectionManager::endPairingRequest(const QString& id,
 // The value is random but the shape is fixed by the pure formatter, so the displayed PIN is always
 // exactly 4 digits. Randomness stays out of the tested decision core.
 QString WifiConnectionManager::drawReversePin(const QString& avoid) {
-    std::random_device rd;
+    auto draw = []() { return QRandomGenerator::system()->bounded(10000U); };
     for (int attempt = 0; attempt < 8; ++attempt) {
-        const QString pin = QString::fromStdString(reducer::formatReversePin(rd()));
+        const QString pin = QString::fromStdString(reducer::formatReversePin(draw()));
         if (avoid.isEmpty() || pin != avoid) { return pin; }
     }
     // Deterministic fallback if all 8 draws collided: step by 1 mod 10000.
     bool ok = false;
     const unsigned int prev = avoid.toUInt(&ok);
-    return QString::fromStdString(reducer::formatReversePin(ok ? (prev + 1U) : rd()));
+    return QString::fromStdString(reducer::formatReversePin(ok ? (prev + 1U) : draw()));
 }
 
 void WifiConnectionManager::armReverseAttempt(const models::DiscoveredServer& server,

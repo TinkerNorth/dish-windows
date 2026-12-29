@@ -4,6 +4,7 @@
 #include "core/moonlight/MoonlightAudioStream.h"
 
 #include "core/Bits.h"
+#include "core/moonlight/MoonlightVideoStream.h"
 #include "core/screen/Gf256.h"
 
 #include <algorithm>
@@ -13,67 +14,17 @@ namespace dish::moonlight {
 
 namespace {
 
-// Clean-room derivation of the systematic Vandermonde RS(6,4) parity matrix
-// over GF(2^8) (primitive polynomial 0x11D, generator alpha = 2):
-//   V[0] = [1, 0, 0, 0]
-//   V[r][c] = alpha^((r - 1) * c)  for r = 1..5, c = 0..3
-//   G = V * V_top^{-1}; parity rows = G[4..5][0..3].
-// Yields Row 0 = {0x77, 0x40, 0x38, 0x0e}, Row 1 = {0xc7, 0xa7, 0x0d, 0x6c}.
 using AudioParityMatrix =
     std::array<std::array<std::uint8_t, kAudioRsDataShards>, kAudioRsParityShards>;
 
-std::uint8_t gfAlphaPow(std::size_t exp) noexcept {
-    std::uint8_t val = 1U;
-    const std::size_t reduced = exp % 255U;
-    for (std::size_t i = 0U; i < reduced; ++i) { val = screen::gfMul(val, 2U); }
-    return val;
-}
-
 AudioParityMatrix buildAudioVandermondeParity() noexcept {
-    constexpr std::size_t k = kAudioRsDataShards;
-    constexpr std::size_t n = kAudioRsTotalShards;
-
-    std::array<std::array<std::uint8_t, k>, n> vand{};
-    vand[0U][0U] = 1U;
-    for (std::size_t r = 1U; r < n; ++r) {
-        for (std::size_t c = 0U; c < k; ++c) { vand[r][c] = gfAlphaPow((r - 1U) * c); }
-    }
-
-    // Invert top k x k submatrix via Gauss-Jordan over GF(2^8).
-    std::array<std::array<std::uint8_t, k * 2U>, k> aug{};
-    for (std::size_t r = 0U; r < k; ++r) {
-        for (std::size_t c = 0U; c < k; ++c) { aug[r][c] = vand[r][c]; }
-        aug[r][k + r] = 1U;
-    }
-    for (std::size_t col = 0U; col < k; ++col) {
-        std::size_t pivot = col;
-        while (pivot < k && aug[pivot][col] == 0U) { ++pivot; }
-        if (pivot != col && pivot < k) { std::swap(aug[col], aug[pivot]); }
-        const std::uint8_t invPivot = screen::gfInv(aug[col][col]);
-        for (std::size_t j = 0U; j < k * 2U; ++j) {
-            aug[col][j] = screen::gfMul(aug[col][j], invPivot);
-        }
-        for (std::size_t r = 0U; r < k; ++r) {
-            if (r == col) { continue; }
-            const std::uint8_t factor = aug[r][col];
-            if (factor == 0U) { continue; }
-            for (std::size_t j = 0U; j < k * 2U; ++j) {
-                aug[r][j] = static_cast<std::uint8_t>(
-                    static_cast<unsigned int>(aug[r][j]) ^
-                    static_cast<unsigned int>(screen::gfMul(factor, aug[col][j])));
-            }
-        }
-    }
-
+    std::array<std::uint8_t, kAudioRsDataShards * kAudioRsDataShards * 2U> scratch{};
+    std::array<std::uint8_t, kAudioRsParityShards * kAudioRsDataShards> flat{};
+    (void)buildVandermondeParityInto(kAudioRsDataShards, kAudioRsParityShards, scratch.data(),
+                                     scratch.size(), flat.data(), flat.size());
     AudioParityMatrix parity{};
     for (std::size_t p = 0U; p < kAudioRsParityShards; ++p) {
-        for (std::size_t c = 0U; c < k; ++c) {
-            unsigned int acc = 0U;
-            for (std::size_t t = 0U; t < k; ++t) {
-                acc ^= static_cast<unsigned int>(screen::gfMul(vand[k + p][t], aug[t][k + c]));
-            }
-            parity[p][c] = static_cast<std::uint8_t>(acc);
-        }
+        std::memcpy(parity[p].data(), flat.data() + (p * kAudioRsDataShards), kAudioRsDataShards);
     }
     return parity;
 }

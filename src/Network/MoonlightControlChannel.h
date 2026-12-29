@@ -19,7 +19,7 @@
 
 #include "core/moonlight/MoonlightControl.h"
 #include "core/moonlight/MoonlightCrypto.h"
-#include "core/thread/MpscRing.h"
+#include "core/thread/MpscQueue.h"
 #include "core/thread/TrackedMutex.h"
 
 #include <array>
@@ -183,8 +183,8 @@ class MoonlightControlChannel {
     bool awaitingAck_ = false;
     std::chrono::steady_clock::time_point lastKeepalive_{};
 
-    // Lock-free outbound command ring drained solely by MoonlightRx.
-    thread::MpscRing<OutboundCommand, kOutboundRingCapacity> outbound_;
+    // Lock-free outbound command queue drained solely by MoonlightRx.
+    thread::MpscQueue<OutboundCommand, kOutboundRingCapacity> outbound_;
     std::atomic<std::uint32_t> connectEpoch_{0};
     // Loopback non-blocking UDP socket created once in ctor and closed only in dtor so
     // signalWake() is always race-free.

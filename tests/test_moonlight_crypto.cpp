@@ -171,3 +171,13 @@ TEST_CASE("hexEncode/hexDecode round-trip and reject bad input", "[moonlight][cr
     REQUIRE_FALSE(c::hexDecode("ABC").has_value()); // odd length
     REQUIRE_FALSE(c::hexDecode("AZ").has_value());  // non-hex
 }
+
+TEST_CASE("randomBytes returns non-empty distinct OS CSPRNG bytes", "[moonlight][crypto]") {
+    REQUIRE(c::randomBytes(0U).empty());
+    const auto a = c::randomBytes(32U);
+    const auto b = c::randomBytes(32U);
+    REQUIRE(a.size() == 32U);
+    REQUIRE(b.size() == 32U);
+    REQUIRE(a != b);
+    REQUIRE(a != c::Bytes(32U, 0U));
+}
