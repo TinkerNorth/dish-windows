@@ -15,17 +15,20 @@
 namespace dish::reducer {
 
 enum class ReversePairingAction : std::uint8_t {
-    Approve,     // approved with a usable key: adopt and open the session
-    Decline,     // operator denied; terminal
-    KeepPolling, // pending or momentarily unreachable, and time remains
-    TimeOut,     // no resolution by the deadline
+    Approve,      // approved with a usable key: adopt and open the session
+    Decline,      // operator denied; terminal
+    WindowClosed, // satellite pairing window is closed (HTTP 403); terminal
+    RateLimited,  // satellite rate-limited pairing (HTTP 429); terminal
+    KeepPolling,  // pending or momentarily unreachable, and time remains
+    TimeOut,      // no resolution by the deadline
 };
 
-// Total over every ApprovalVerdict x clock reading. Declined is terminal
-// regardless of the clock: a denied grant never becomes approved, so stop rather
-// than burning the deadline. Approved is safe to act on because classifyApproval
-// degrades a keyless "approved" to Pending upstream. The deadline is INCLUSIVE:
-// at elapsed == deadlineMs the budget is spent, so one more poll would overrun.
+// Total over every ApprovalVerdict x clock reading. Declined, WindowClosed, and
+// RateLimited are terminal regardless of the clock: a rejected grant never
+// becomes approved, so stop immediately rather than burning the deadline.
+// Approved is safe to act on because classifyApproval degrades a keyless
+// "approved" to Pending upstream. The deadline is INCLUSIVE: at
+// elapsed == deadlineMs the budget is spent, so one more poll would overrun.
 inline ReversePairingAction nextReversePairingAction(ApprovalVerdict approval,
                                                      std::int64_t elapsedMs,
                                                      std::int64_t deadlineMs) {
@@ -34,6 +37,10 @@ inline ReversePairingAction nextReversePairingAction(ApprovalVerdict approval,
         return ReversePairingAction::Approve;
     case ApprovalVerdict::Declined:
         return ReversePairingAction::Decline;
+    case ApprovalVerdict::WindowClosed:
+        return ReversePairingAction::WindowClosed;
+    case ApprovalVerdict::RateLimited:
+        return ReversePairingAction::RateLimited;
     case ApprovalVerdict::Pending:
     case ApprovalVerdict::Unreachable:
         return (elapsedMs >= deadlineMs) ? ReversePairingAction::TimeOut

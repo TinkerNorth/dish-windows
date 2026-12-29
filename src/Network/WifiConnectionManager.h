@@ -49,6 +49,8 @@ enum class ReversePairingPhase : quint8 {
     Approved,
     Declined,
     TimedOut,
+    WindowClosed,
+    RateLimited,
     IdentityChanged,
     VersionMismatch
 };
@@ -164,6 +166,7 @@ class WifiConnectionManager : public QObject {
     QString reversePairingServerName() const { return reverseServerName_; }
     QString reversePairingServerId() const;
     int reversePairingRemainingSec() const;
+    int reversePairingRetryAfterSec() const { return reverseRetryAfterSec_; }
     // True when this satellite has a persisted sharedKey or remembered row (as opposed
     // to a transient live WifiConnection created solely for an active pairing attempt).
     bool hasPersistedPairing(const QString& id) const;
@@ -507,6 +510,7 @@ class WifiConnectionManager : public QObject {
     QTimer* reverseTimer_ = nullptr;
     std::int64_t reverseElapsedMs_ = 0;
     std::int64_t reverseDeadlineMs_ = 0;
+    int reverseRetryAfterSec_ = 0;
     // Disambiguates a "none" reply: after a pending, it means the operator's deny
     // erased the row and is terminal; before one, it is just the POST-to-first-poll
     // race and is tolerated. Reset per attempt.

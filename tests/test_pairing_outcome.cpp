@@ -52,6 +52,36 @@ TEST_CASE("classify: reachable, no key, not pending -> AuthRequired", "[pairing]
     REQUIRE(holds<PairingOutcome::AuthRequired>(PairingOutcome::classify(r)));
 }
 
+TEST_CASE("classify: 403 pairingWindowClosed and 429 rateLimited never become Pending",
+          "[pairing][403][429]") {
+    PairResponse closed;
+    closed.httpStatus = 403;
+    closed.reachable = true;
+    closed.ok = false;
+    closed.pending = true; // even a malformed 403 body must never start polling
+    closed.error = QStringLiteral("pairingWindowClosed");
+    const auto closedArm = PairingOutcome::classify(closed);
+    REQUIRE(holds<PairingOutcome::AuthRequired>(closedArm));
+    const auto& closedAuth = std::get<PairingOutcome::AuthRequired>(closedArm);
+    CHECK(closedAuth.windowClosed);
+    CHECK_FALSE(closedAuth.rateLimited);
+
+    PairResponse limited;
+    limited.httpStatus = 429;
+    limited.reachable = true;
+    limited.ok = false;
+    limited.pending = true; // even a malformed 429 body must never start polling
+    limited.error = QStringLiteral("rateLimited");
+    limited.retryAfterSec = 25;
+    const auto limitedArm = PairingOutcome::classify(limited);
+    REQUIRE(holds<PairingOutcome::AuthRequired>(limitedArm));
+    const auto& limitedAuth = std::get<PairingOutcome::AuthRequired>(limitedArm);
+    CHECK(limitedAuth.rateLimited);
+    CHECK(limitedAuth.pinBurned);
+    CHECK_FALSE(limitedAuth.windowClosed);
+    CHECK(limitedAuth.retryAfterSec == 25);
+}
+
 TEST_CASE("classify: ok=true but empty sharedKey is AuthRequired, not Success", "[pairing]") {
     // Defensive: caching an empty key would silently break every reconnect.
     REQUIRE(

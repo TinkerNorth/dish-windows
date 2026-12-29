@@ -298,3 +298,47 @@ TEST_CASE("pairing wire: the status poll carries a changed certificate too",
     CHECK_FALSE(reply->response.reachable);
     CHECK(reply->pinMismatch);
 }
+
+TEST_CASE("pairing wire: Path B 403 pairingWindowClosed and 429 rateLimited parse cleanly",
+          "[pairing][wire][403][429]") {
+    PairingWire wire;
+    wire.rest->answerOnce("POST", kPairPath,
+                          CannedAnswer{403, R"({"ok":false,"error":"pairingWindowClosed"})"});
+    wire.rest->answerOnce(
+        "POST", kPairPath,
+        CannedAnswer{429, R"({"ok":false,"error":"rateLimited","retryAfterSec":25})"});
+    wire.rest->answerOnce(
+        "GET", kStatusPath,
+        CannedAnswer{429, R"({"ok":false,"error":"rateLimited","retryAfterSec":12})"});
+
+    const auto closed = PairingWire::await([&](HTTPClient::PairCb cb) {
+        wire.client->pair(kSatelliteIp, kPairPort, QStringLiteral("dev-1"),
+                          QStringLiteral("Den PC"), QString(), QStringLiteral("4821"),
+                          dish::proto::kProtocolVersion, std::move(cb));
+    });
+    REQUIRE(closed.has_value());
+    CHECK(closed->response.httpStatus == 403);
+    CHECK(closed->response.error == QStringLiteral("pairingWindowClosed"));
+    const auto closedArm = PairingOutcome::classify(closed->response, closed->pinMismatch);
+    REQUIRE(std::holds_alternative<PairingOutcome::AuthRequired>(closedArm));
+    CHECK(std::get<PairingOutcome::AuthRequired>(closedArm).windowClosed);
+
+    const auto limited = PairingWire::await([&](HTTPClient::PairCb cb) {
+        wire.client->pair(kSatelliteIp, kPairPort, QStringLiteral("dev-1"),
+                          QStringLiteral("Den PC"), QString(), QStringLiteral("4821"),
+                          dish::proto::kProtocolVersion, std::move(cb));
+    });
+    REQUIRE(limited.has_value());
+    CHECK(limited->response.httpStatus == 429);
+    CHECK(limited->response.error == QStringLiteral("rateLimited"));
+    CHECK(limited->response.retryAfterSec == 25);
+    const auto limitedArm = PairingOutcome::classify(limited->response, limited->pinMismatch);
+    REQUIRE(std::holds_alternative<PairingOutcome::AuthRequired>(limitedArm));
+    CHECK(std::get<PairingOutcome::AuthRequired>(limitedArm).rateLimited);
+    CHECK(std::get<PairingOutcome::AuthRequired>(limitedArm).retryAfterSec == 25);
+
+    const auto poll429 = wire.pollStatus(QStringLiteral("dev-1"));
+    REQUIRE(poll429.has_value());
+    CHECK(poll429->response.httpStatus == 429);
+    CHECK(poll429->response.retryAfterSec == 12);
+}

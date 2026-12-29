@@ -279,8 +279,15 @@ void HTTPClient::pairStatus(const QString& ip, int port, const QString& deviceId
                             .arg(port)
                             .arg(QString::fromUtf8(QUrl::toPercentEncoding(deviceId)));
     perform(url, "GET", {}, {}, {}, {}, {}, [cb = std::move(cb)](const RawReply& r) {
-        cb(pairResponseFrom(r.body, r.status, r.reachable, &models::PairResponse::fromStatusJson),
-           r.pinMismatch);
+        auto parsed =
+            pairResponseFrom(r.body, r.status, r.reachable, &models::PairResponse::fromStatusJson);
+        if (r.status == 429) {
+            parsed.pinBurned = true;
+            if (parsed.retryAfterSec <= 0 && r.retryAfterSec > 0) {
+                parsed.retryAfterSec = r.retryAfterSec;
+            }
+        }
+        cb(parsed, r.pinMismatch);
     });
 }
 

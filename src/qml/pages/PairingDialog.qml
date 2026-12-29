@@ -37,8 +37,15 @@ Kit.ContentDialog {
         && (App.reversePairingServerId.length === 0
             || App.reversePairingServerId === pairDialog.serverId)
     readonly property bool reverseEndedInError:
-        App.reversePairingPhase === "declined" || App.reversePairingPhase === "identitychanged"
+        App.reversePairingPhase === "declined"
+        || App.reversePairingPhase === "windowclosed"
+        || App.reversePairingPhase === "ratelimited"
+        || App.reversePairingPhase === "identitychanged"
         || App.reversePairingPhase === "versionmismatch"
+    readonly property bool showReversePinCells:
+        pairDialog.reverseLive
+        && App.reversePairingPhase !== "windowclosed"
+        && App.reversePairingPhase !== "ratelimited"
 
     property bool pinRejected: false
     property string pinReason: ""
@@ -225,7 +232,7 @@ Kit.ContentDialog {
         },
 
         Label {
-            visible: pairDialog.reverseLive
+            visible: pairDialog.showReversePinCells
             textFormat: Text.StyledText
             text: qsTr("Type this PIN on <b>%1</b> to approve the pairing.")
                       .arg(pairDialog.serverName)
@@ -236,7 +243,7 @@ Kit.ContentDialog {
             Layout.fillWidth: true
         },
         RowLayout {
-            visible: pairDialog.reverseLive
+            visible: pairDialog.showReversePinCells
             spacing: Tokens.s4
             Layout.alignment: Qt.AlignHCenter
             Layout.topMargin: Tokens.s3
@@ -277,6 +284,7 @@ Kit.ContentDialog {
                 Layout.preferredWidth: 60
             }
             Label {
+                objectName: "pairingReverseStatusLabel"
                 text: App.reversePairingPhase === "awaiting"
                           ? qsTr("Waiting for approval on the satellite…")
                       : App.reversePairingPhase === "approved"
@@ -285,6 +293,14 @@ Kit.ContentDialog {
                           ? qsTr("The operator declined the pairing.")
                       : App.reversePairingPhase === "timedout"
                           ? qsTr("No approval. The code expired.")
+                      : App.reversePairingPhase === "windowclosed"
+                          ? qsTr("Open Pair a device on %1 first to approve from there, or enter its PIN above.")
+                                .arg(pairDialog.serverName)
+                      : App.reversePairingPhase === "ratelimited"
+                          ? (App.reversePairingRetryAfterSec > 0
+                                 ? qsTr("Too many pairing attempts. Wait %1 seconds, then try again.")
+                                       .arg(App.reversePairingRetryAfterSec)
+                                 : qsTr("Too many pairing attempts. Wait a moment, then try again."))
                       : App.reversePairingPhase === "identitychanged"
                           ? qsTr("This satellite's security identity changed. If it was reinstalled, forget it here and pair again.")
                       : App.reversePairingPhase === "versionmismatch"
@@ -306,6 +322,8 @@ Kit.ContentDialog {
                 size: Kit.DishButton.Small
                 visible: App.reversePairingPhase === "declined"
                          || App.reversePairingPhase === "timedout"
+                         || App.reversePairingPhase === "windowclosed"
+                         || App.reversePairingPhase === "ratelimited"
                 onClicked: App.requestReversePairing(pairDialog.serverId)
             }
             Label {

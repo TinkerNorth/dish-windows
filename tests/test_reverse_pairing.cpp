@@ -103,6 +103,27 @@ TEST_CASE("the status-reply verdict drives the poll action end-to-end", "[revers
     REQUIRE(action("pending", false, kDeadline) == ReversePairingAction::TimeOut);
 }
 
+TEST_CASE("classifyApproval & nextReversePairingAction terminate immediately on HTTP 403 and 429",
+          "[reverse][action][403][429]") {
+    reducer::ApprovalReply closed;
+    closed.status = 403;
+    closed.bodyParsed = true;
+    CHECK(reducer::classifyApproval(closed, false) == ApprovalVerdict::WindowClosed);
+    CHECK(nextReversePairingAction(ApprovalVerdict::WindowClosed, 0, kDeadline) ==
+          ReversePairingAction::WindowClosed);
+    CHECK(nextReversePairingAction(ApprovalVerdict::WindowClosed, kDeadline + 1000, kDeadline) ==
+          ReversePairingAction::WindowClosed);
+
+    reducer::ApprovalReply limited;
+    limited.status = 429;
+    limited.bodyParsed = true;
+    CHECK(reducer::classifyApproval(limited, true) == ApprovalVerdict::RateLimited);
+    CHECK(nextReversePairingAction(ApprovalVerdict::RateLimited, 0, kDeadline) ==
+          ReversePairingAction::RateLimited);
+    CHECK(nextReversePairingAction(ApprovalVerdict::RateLimited, kDeadline + 1000, kDeadline) ==
+          ReversePairingAction::RateLimited);
+}
+
 TEST_CASE("formatReversePin always yields exactly 4 decimal digits", "[reverse][pin]") {
     REQUIRE(reducer::formatReversePin(0) == "0000");
     REQUIRE(reducer::formatReversePin(7) == "0007");

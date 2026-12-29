@@ -211,6 +211,8 @@ class QmlFlowApp final : public QObject {
         QString reversePairingServerId READ reversePairingServerId NOTIFY reversePairingChanged)
     Q_PROPERTY(
         int reversePairingRemainingSec READ reversePairingRemainingSec NOTIFY reversePairingChanged)
+    Q_PROPERTY(int reversePairingRetryAfterSec READ reversePairingRetryAfterSec NOTIFY
+                   reversePairingChanged)
 
     Q_PROPERTY(bool emulateLoading READ emulateLoading NOTIFY emulateStateChanged)
     Q_PROPERTY(QString emulateError READ emulateError NOTIFY emulateStateChanged)
@@ -536,6 +538,7 @@ class QmlFlowApp final : public QObject {
     QString reversePairingServerName() const { return reverseServerName_; }
     QString reversePairingServerId() const { return reverseServerId_; }
     int reversePairingRemainingSec() const { return reverseRemainingSec_; }
+    int reversePairingRetryAfterSec() const { return 0; }
 
     bool emulateLoading() const { return false; }
     QString emulateError() const { return {}; }

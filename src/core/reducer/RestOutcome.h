@@ -105,6 +105,7 @@ inline PairVerdict classifyPair(const PairReply& r) {
     if (r.pinMismatch) { return PairVerdict::IdentityChanged; }
     if (r.status == 409) { return PairVerdict::VersionMismatch; }
     if (r.status == 0 || !r.bodyParsed) { return PairVerdict::Unreachable; }
+    if (r.status == 403 || r.status == 429) { return PairVerdict::AuthRequired; }
     if (r.ok && r.hasSharedKey) { return PairVerdict::Success; }
     if (r.pending) { return PairVerdict::Pending; }
     // A server answering ok=true with no key lands here too: caching an empty key
@@ -117,7 +118,14 @@ inline PairVerdict classifyPair(const PairReply& r) {
 // so the client polls straight to "none". That is terminal exactly when a
 // "pending" was seen first; before that, "none" tolerates the POST-to-first-poll
 // race. "denied" is still mapped for satellites predating the change.
-enum class ApprovalVerdict : std::uint8_t { Approved, Pending, Declined, Unreachable };
+enum class ApprovalVerdict : std::uint8_t {
+    Approved,
+    Pending,
+    Declined,
+    WindowClosed,
+    RateLimited,
+    Unreachable,
+};
 
 struct ApprovalReply {
     int status = 0;
@@ -130,6 +138,8 @@ struct ApprovalReply {
 // tracks it so this stays a function.
 inline ApprovalVerdict classifyApproval(const ApprovalReply& r, bool sawPending = false) {
     if (r.status == 0 || !r.bodyParsed) { return ApprovalVerdict::Unreachable; }
+    if (r.status == 403) { return ApprovalVerdict::WindowClosed; }
+    if (r.status == 429) { return ApprovalVerdict::RateLimited; }
     if (r.statusStr == "approved" && r.hasSharedKey) { return ApprovalVerdict::Approved; }
     if (r.statusStr == "denied") { return ApprovalVerdict::Declined; }
     // A "none" after a pending means the deny erased the row. Terminal for this
