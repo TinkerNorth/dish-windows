@@ -803,14 +803,17 @@ set(DISH_APP_QML_SOURCES
     src/qml/AppViewModel.cpp
     src/qml/AppViewModelWiring.h
     src/qml/AppViewModelWiring.cpp
+    src/qml/AppViewModelPortFactories.cpp
     src/qml/AppSettingsMaps.h
     src/qml/AppSettingsMaps.cpp
     src/qml/CapabilityMaps.h
     src/qml/CapabilityMaps.cpp
     src/qml/ConnectionMaps.h
     src/qml/ConnectionMaps.cpp
+    src/qml/ConnectionCardAssembly.cpp
     src/qml/ControllerCardMaps.h
     src/qml/ControllerCardMaps.cpp
+    src/qml/ControllerCardAssembly.cpp
     src/qml/DiagnosticsBundleProjector.h
     src/qml/DiagnosticsBundleProjector.cpp
     src/qml/DiagnosticsMaps.h
@@ -819,6 +822,8 @@ set(DISH_APP_QML_SOURCES
     src/qml/MultiStreamMaps.cpp
     src/qml/PlayViewMaps.h
     src/qml/PlayViewMaps.cpp
+    src/qml/PlayWindowMaps.cpp
+    src/qml/PlayCardMaps.cpp
     src/qml/StreamSettingsMaps.h
     src/qml/StreamSettingsMaps.cpp)
 

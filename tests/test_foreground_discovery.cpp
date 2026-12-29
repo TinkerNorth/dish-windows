@@ -527,8 +527,8 @@ TEST_CASE("binding editor retries refused controllers and keeps Xbox type zero",
 TEST_CASE("PC details, session popover and binding pickers count registered satellite slots",
           "[qml][binding][d88]") {
     const auto setupCpp = readText(repoRoot() / "src/qml/BindingSetupViewModel.cpp");
-    const auto wiringCpp = readText(repoRoot() / "src/qml/AppViewModelWiring.cpp");
-    const auto connMapsCpp = readText(repoRoot() / "src/qml/ConnectionMaps.cpp");
+    const auto wiringCpp = readText(repoRoot() / "src/qml/AppViewModelPortFactories.cpp");
+    const auto connMapsCpp = readText(repoRoot() / "src/qml/ConnectionCardAssembly.cpp");
     const auto begin = setupCpp.find("int BindingSetupViewModel::hostBoundSlotCount(");
     const auto end = setupCpp.find("int BindingSetupViewModel::hostSlotCapacityFor(", begin);
     REQUIRE(begin < end);

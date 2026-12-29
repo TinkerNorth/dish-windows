@@ -224,4 +224,13 @@ dish::screen::ResolvedStreamSettings prepareMoonlightLaunchSettings(
     composer::AudioVideoSettingsController* avSettings,
     const std::function<dish::screen::HostStreamCapabilities(const QString&)>& hostCapabilitiesFor);
 
+namespace detail {
+QString cardStatusToken(dish::screen::CardStatus s);
+QString cardMarkToken(dish::screen::CardMark m);
+QString cardToneToken(dish::screen::CardTone t);
+dish::screen::PcLinkStatus pcLinkStatusFor(const composer::ConnectionRow& row);
+dish::screen::ScreenGrantInput screenGrantInputFor(const net::WifiConnection* conn);
+dish::screen::ScreenStateInput screenStateInputFor(const composer::PcScreenView& snap);
+} // namespace detail
+
 } // namespace dish::qml

@@ -1,0 +1,584 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+#include "qml/PlayViewMaps.h"
+
+#include "Network/MoonlightControlChannel.h"
+#include "Network/MoonlightSession.h"
+#include "Network/SatelliteClient.h"
+#include "Network/WifiConnection.h"
+#include "composer/AppLibraryCoordinator.h"
+#include "composer/AudioVideoSettingsController.h"
+#include "composer/MediaPipelineSupervisor.h"
+#include "composer/MultiStreamController.h"
+#include "source/screen/DisplayProbe.h"
+#include "source/store/UiPreferenceStore.h"
+#include "core/library/FallbackArt.h"
+#include "core/model/Protocol.h"
+#include "core/moonlight/HostVendor.h"
+#include "core/screen/StreamDiagnostics.h"
+#include "qml/ConnectionMaps.h"
+#include "qml/MultiStreamMaps.h"
+
+#include <QDateTime>
+#include <QLocale>
+#include <QUrl>
+
+namespace dish::qml {
+
+namespace {
+
+QString screenSectionStateToken(dish::screen::ScreenSectionState s) {
+    switch (s) {
+    case dish::screen::ScreenSectionState::Allowed:
+        return QStringLiteral("allowed");
+    case dish::screen::ScreenSectionState::ScreenOffOnPc:
+        return QStringLiteral("screenOffOnPc");
+    case dish::screen::ScreenSectionState::ScreenNotSupported:
+        return QStringLiteral("screenNotSupported");
+    case dish::screen::ScreenSectionState::ScreenNotAvailable:
+        return QStringLiteral("screenNotAvailable");
+    case dish::screen::ScreenSectionState::NeedsSatelliteForScreen:
+        return QStringLiteral("needsSatelliteForScreen");
+    case dish::screen::ScreenSectionState::NotAvailable:
+        return QStringLiteral("notAvailable");
+    }
+    return QStringLiteral("notAvailable");
+}
+
+QString pillSoundActionToken(dish::screen::PillSoundAction a) {
+    switch (a) {
+    case dish::screen::PillSoundAction::None:
+        return QStringLiteral("none");
+    case dish::screen::PillSoundAction::Mute:
+        return QStringLiteral("mute");
+    case dish::screen::PillSoundAction::Unmute:
+        return QStringLiteral("unmute");
+    case dish::screen::PillSoundAction::SoundWithScreen:
+        return QStringLiteral("soundWithScreen");
+    case dish::screen::PillSoundAction::SoundHere:
+        return QStringLiteral("soundHere");
+    case dish::screen::PillSoundAction::SoundNotSupported:
+        return QStringLiteral("soundNotSupported");
+    }
+    return QStringLiteral("none");
+}
+
+dish::screen::TelemetryAudioState telemetryAudioStateFor(const composer::PlayWindowView& snap) {
+    if (!snap.hostSoundSupported) { return dish::screen::TelemetryAudioState::NoSound; }
+    if (snap.userLocalSoundMuted) { return dish::screen::TelemetryAudioState::Off; }
+    if (snap.audioOn == dish::screen::PlaceKind::Self &&
+        snap.audioRoute != dish::screen::AudioRoute::None) {
+        return dish::screen::TelemetryAudioState::On;
+    }
+    if (snap.audioRoute == dish::screen::AudioRoute::None) {
+        return dish::screen::TelemetryAudioState::Off;
+    }
+    if (snap.audioOn == dish::screen::PlaceKind::Other ||
+        snap.audioOn == dish::screen::PlaceKind::Cast) {
+        return dish::screen::TelemetryAudioState::Elsewhere;
+    }
+    return dish::screen::TelemetryAudioState::Off;
+}
+
+QString telemetryAudioToken(dish::screen::TelemetryAudioState s) {
+    switch (s) {
+    case dish::screen::TelemetryAudioState::On:
+        return QStringLiteral("on");
+    case dish::screen::TelemetryAudioState::Off:
+        return QStringLiteral("off");
+    case dish::screen::TelemetryAudioState::Elsewhere:
+        return QStringLiteral("elsewhere");
+    case dish::screen::TelemetryAudioState::NoSound:
+        return QStringLiteral("noSound");
+    }
+    return QStringLiteral("noSound");
+}
+
+QString pipelineDisplayToken(dish::screen::PipelineDisplayKind kind) {
+    switch (kind) {
+    case dish::screen::PipelineDisplayKind::VirtualDisplay:
+        return QStringLiteral("virtualDisplay");
+    case dish::screen::PipelineDisplayKind::PhysicalMonitor:
+        return QStringLiteral("physicalMonitor");
+    case dish::screen::PipelineDisplayKind::Unknown:
+        break;
+    }
+    return {};
+}
+
+QString pipelineDynamicRangeToken(dish::screen::PipelineDynamicRange range) {
+    switch (range) {
+    case dish::screen::PipelineDynamicRange::Hdr10:
+        return QStringLiteral("hdr10");
+    case dish::screen::PipelineDynamicRange::Sdr:
+        return QStringLiteral("sdr");
+    case dish::screen::PipelineDynamicRange::Unknown:
+        break;
+    }
+    return {};
+}
+
+QString pipelineSoundToken(dish::screen::PipelineSoundKind kind) {
+    switch (kind) {
+    case dish::screen::PipelineSoundKind::VirtualSound:
+        return QStringLiteral("virtualSound");
+    case dish::screen::PipelineSoundKind::SharedSpeakers:
+        return QStringLiteral("sharedSpeakers");
+    case dish::screen::PipelineSoundKind::Unknown:
+        break;
+    }
+    return {};
+}
+
+dish::screen::HostPipelineInput hostPipelineInputFor(const net::WifiConnection* conn,
+                                                     const composer::PcScreenView& snap,
+                                                     bool hostSoundSupported) {
+    dish::screen::HostPipelineInput in;
+    in.capsHostSoundSupported = hostSoundSupported;
+    if (conn != nullptr) {
+        const auto& scr = conn->hostScreenCapabilities();
+        const auto& snd = conn->hostSoundCapabilities();
+        in.capsDisplayStrategyActive = scr.strategyActive.toStdString();
+        in.capsDisplayStrategyConfigured = scr.strategyConfigured.toStdString();
+        in.capsHdrMode = scr.hdrMode.toStdString();
+        in.capsHdr10Supported = scr.hdr10Supported;
+        in.capsHdrActive = scr.hdrActive;
+        in.capsSoundStrategyActive = snd.strategyActive.toStdString();
+        in.capsSoundStrategyConfigured = snd.strategyConfigured.toStdString();
+        in.capsSoftwareEncoder = scr.softwareEncoder;
+        in.hasHostMetadata = scr.hasStrategyMetadata || snd.hasStrategyMetadata;
+    }
+    if (snap.hasLiveState && snap.liveState.stream.has_value()) {
+        const auto& stream = *snap.liveState.stream;
+        if (stream.video.has_value()) {
+            in.streamDisplayMode = stream.video->displayMode.toStdString();
+            in.streamHdr = stream.video->hdr.toStdString();
+        }
+        if (stream.audio.has_value()) {
+            in.streamSoundStrategy = stream.audio->soundStrategy.toStdString();
+        }
+        if (stream.telemetry.has_value()) {
+            const auto& t = *stream.telemetry;
+            if (!t.displayMode.isEmpty()) { in.streamDisplayMode = t.displayMode.toStdString(); }
+            if (!t.strategyActive.isEmpty()) {
+                in.streamStrategyActive = t.strategyActive.toStdString();
+            }
+            if (!t.hdr.isEmpty()) { in.streamHdr = t.hdr.toStdString(); }
+            if (!t.soundStrategyActive.isEmpty()) {
+                in.streamSoundStrategy = t.soundStrategyActive.toStdString();
+            }
+            if (t.hasSoftwareEncoder) { in.streamSoftwareEncoder = t.softwareEncoder; }
+        }
+    }
+    return in;
+}
+
+} // namespace
+
+QVariantMap buildMoonlightPlayWindowState(const MoonlightPlayWindowInput& in) {
+    QVariantMap out;
+    out[QStringLiteral("open")] = true;
+    out[QStringLiteral("pcId")] = in.pcId;
+    out[QStringLiteral("pcLabel")] = in.pcLabel;
+    out[QStringLiteral("appId")] = in.appId;
+    out[QStringLiteral("appKind")] = QStringLiteral("game");
+    out[QStringLiteral("appName")] = in.appName.isEmpty() ? in.pcLabel : in.appName;
+
+    const bool isLive = in.phase.has_value() && (*in.phase == moonlight::SessionPhase::Streaming ||
+                                                 *in.phase == moonlight::SessionPhase::Faltering);
+    const int vidW = in.hasFrame ? in.frameWidth
+                                 : (in.session != nullptr ? in.session->activeAnnounce().width : 0);
+    const int vidH = in.hasFrame
+                         ? in.frameHeight
+                         : (in.session != nullptr ? in.session->activeAnnounce().height : 0);
+    const int liveFps = in.counters.shownPerSecond;
+    const int vidFps =
+        liveFps > 0 ? liveFps : (in.session != nullptr ? in.session->activeAnnounce().fps : 60);
+    const bool hdrActive =
+        in.hasFrame ? in.frameHdr10 : (in.session != nullptr && in.session->activeAnnounce().hdr10);
+    const auto decodeUs = static_cast<qulonglong>(in.counters.decodeUs);
+    const auto bitsPerSecond = static_cast<qulonglong>(in.counters.bitsPerSecond);
+    const QString codec = in.session != nullptr
+                              ? QString::fromStdString(in.session->activeVideoCodec())
+                              : QStringLiteral("h264");
+    const int channels = in.displayAudioChannels > 0 ? in.displayAudioChannels : 2;
+
+    out[QStringLiteral("appStarting")] = !isLive || !in.hasFrame;
+    out[QStringLiteral("hasFirstFrame")] = in.hasFrame;
+    out[QStringLiteral("viewerStalled")] =
+        in.phase.has_value() && *in.phase == moonlight::SessionPhase::Faltering;
+    out[QStringLiteral("cannotCapture")] = false;
+    out[QStringLiteral("closingApp")] = false;
+    out[QStringLiteral("stillRunningTransient")] = false;
+    out[QStringLiteral("appStillRunning")] = false;
+    out[QStringLiteral("stillRunningAppId")] = QString();
+    out[QStringLiteral("stillRunningAppName")] = QString();
+    out[QStringLiteral("soundFailedTransient")] = false;
+    out[QStringLiteral("soundOffTransient")] = false;
+    out[QStringLiteral("applyingSettings")] = false;
+    out[QStringLiteral("switchingSettings")] = in.switchingSettings;
+    out[QStringLiteral("mutedLocally")] = in.soundMuted;
+    out[QStringLiteral("userLocalSoundMuted")] = in.soundMuted;
+    out[QStringLiteral("hostSoundSupported")] = true;
+    out[QStringLiteral("isSatellite")] = false;
+    out[QStringLiteral("audioReceiving")] = isLive && !in.soundMuted;
+    out[QStringLiteral("soundPlaying")] = isLive && !in.soundMuted;
+    out[QStringLiteral("soundChannels")] = channels;
+    out[QStringLiteral("soundCapturedChannels")] = 0;
+    out[QStringLiteral("soundRecovering")] = false;
+    out[QStringLiteral("soundStrategyLockedByHost")] = false;
+    out[QStringLiteral("soundOutputDeviceName")] = QString();
+    out[QStringLiteral("soundOutputDeviceChannels")] = channels;
+    out[QStringLiteral("v8AudioRoute")] =
+        in.soundMuted ? QStringLiteral("off") : QStringLiteral("with_stream");
+    out[QStringLiteral("v8AudioSource")] = QStringLiteral("system_default");
+    out[QStringLiteral("pillSoundAction")] =
+        in.soundMuted ? QStringLiteral("unmute") : QStringLiteral("mute");
+    out[QStringLiteral("soundAction")] = QStringLiteral("audioStream");
+    out[QStringLiteral("showCloseApp")] = true;
+    out[QStringLiteral("pictureFigures")] =
+        QString::fromStdString(dish::screen::formatPictureFigures(vidW, vidH, vidFps, decodeUs));
+    out[QStringLiteral("hdrActive")] = hdrActive;
+
+    dish::screen::TelemetryHudInput hudIn{};
+    hudIn.width = vidW;
+    hudIn.height = vidH;
+    hudIn.fps = vidFps;
+    hudIn.codec = codec.toStdString();
+    hudIn.captureStrategy = "gamestream";
+    hudIn.decodeUs = decodeUs;
+    hudIn.latencyUs = decodeUs;
+    hudIn.bitsPerSecond = bitsPerSecond;
+    hudIn.audio = in.soundMuted ? dish::screen::TelemetryAudioState::Off
+                                : dish::screen::TelemetryAudioState::On;
+    const auto hudLines = dish::screen::formatTelemetryHud(hudIn);
+
+    out[QStringLiteral("videoWidth")] = vidW;
+    out[QStringLiteral("videoHeight")] = vidH;
+    out[QStringLiteral("videoFps")] = vidFps;
+    out[QStringLiteral("codec")] = codec;
+    out[QStringLiteral("captureStrategy")] = QStringLiteral("gamestream");
+    out[QStringLiteral("latencyUs")] = static_cast<qulonglong>(decodeUs);
+    out[QStringLiteral("roundTripUs")] = static_cast<qulonglong>(0ULL);
+    out[QStringLiteral("decodeUs")] = static_cast<qulonglong>(decodeUs);
+    out[QStringLiteral("bitsPerSecond")] = static_cast<qulonglong>(bitsPerSecond);
+    out[QStringLiteral("hasLossSample")] = false;
+    out[QStringLiteral("lossPercent")] = 0.0;
+    out[QStringLiteral("audioTelemetryState")] =
+        in.soundMuted ? QStringLiteral("muted") : QStringLiteral("on");
+    out[QStringLiteral("telemetryLine1")] = QString::fromStdString(hudLines.resolutionFps);
+    out[QStringLiteral("telemetryLine2")] = QString::fromStdString(hudLines.codecStrategy);
+    out[QStringLiteral("telemetryLine3")] = QString::fromStdString(hudLines.latency);
+    out[QStringLiteral("telemetryLine4")] = QString::fromStdString(hudLines.bitrateLossAudio);
+    out[QStringLiteral("telemetryCompact")] = QStringLiteral("%1 · %2").arg(
+        QString::fromStdString(hudLines.resolutionFps), QString::fromStdString(hudLines.latency));
+    out[QStringLiteral("telemetryHudMode")] = in.telemetryHudMode;
+    out[QStringLiteral("sessionInputMode")] = in.sessionInputMode;
+    out[QStringLiteral("pointerLocked")] = in.pointerLocked;
+    out[QStringLiteral("framePacingMode")] = in.framePacingMode;
+    out[QStringLiteral("switchableApps")] = in.switchableApps;
+    out[QStringLiteral("canSyncClipboard")] = in.canSyncClipboard;
+    out[QStringLiteral("reconfigureNotice")] = QString();
+    out[QStringLiteral("multiStream")] = false;
+    out[QStringLiteral("myRole")] = QStringLiteral("admin");
+    out[QStringLiteral("myStreamId")] = QString();
+    out[QStringLiteral("myInputPolicy")] = QStringLiteral("interactive");
+    out[QStringLiteral("myInputPolicyLabel")] =
+        inputPolicyDisplayLabel(QStringLiteral("interactive"));
+    out[QStringLiteral("activeViewerCount")] = 1;
+    dish::screen::StreamDiagnosticInput diagIn{};
+    diagIn.viewerStalled = in.phase.has_value() && *in.phase == moonlight::SessionPhase::Faltering;
+    const auto diag = dish::screen::classifyStreamDiagnostic(diagIn);
+    out[QStringLiteral("diagnosticCode")] =
+        QString::fromLatin1(diag.code.data(), static_cast<qsizetype>(diag.code.size()));
+    out[QStringLiteral("diagnosticAction")] = static_cast<int>(diag.primaryAction);
+    return out;
+}
+
+QVariantMap buildSatellitePlayWindowState(const SatellitePlayWindowInput& in) {
+    QVariantMap out;
+    const auto& snap = in.snap;
+    out[QStringLiteral("open")] = snap.open;
+    out[QStringLiteral("pcId")] = snap.pcId;
+    out[QStringLiteral("pcLabel")] = in.pcLabel;
+    out[QStringLiteral("appId")] = snap.appId;
+    out[QStringLiteral("appKind")] = snap.appKind;
+    out[QStringLiteral("appName")] = snap.appName;
+    out[QStringLiteral("appStarting")] = snap.appStarting;
+    out[QStringLiteral("hasFirstFrame")] = snap.hasFirstFrame;
+    out[QStringLiteral("viewerStalled")] = snap.viewerStalled;
+    out[QStringLiteral("cannotCapture")] = snap.cannotCapture;
+    out[QStringLiteral("closingApp")] = snap.closingApp;
+    out[QStringLiteral("stillRunningTransient")] = snap.stillRunningTransient;
+    out[QStringLiteral("appStillRunning")] = snap.appStillRunning;
+    out[QStringLiteral("stillRunningAppId")] = snap.stillRunningAppId;
+    out[QStringLiteral("stillRunningAppName")] = snap.stillRunningAppName;
+    out[QStringLiteral("soundFailedTransient")] = snap.soundFailedTransient;
+    out[QStringLiteral("soundOffTransient")] = snap.soundOffTransient;
+    out[QStringLiteral("applyingSettings")] = snap.applyingSettings;
+    out[QStringLiteral("switchingSettings")] = snap.switchingSettings;
+    out[QStringLiteral("reconfigureNotice")] = snap.reconfigureNotice;
+    out[QStringLiteral("mutedLocally")] = snap.mutedLocally || snap.userLocalSoundMuted;
+    out[QStringLiteral("userLocalSoundMuted")] = snap.userLocalSoundMuted;
+    out[QStringLiteral("hostSoundSupported")] = snap.hostSoundSupported;
+    out[QStringLiteral("isSatellite")] = true;
+    out[QStringLiteral("audioReceiving")] = snap.audioReceiving;
+    out[QStringLiteral("soundPlaying")] = snap.soundPlaying;
+    out[QStringLiteral("soundChannels")] = snap.soundChannels;
+    out[QStringLiteral("soundCapturedChannels")] = snap.soundCapturedChannels;
+    const int effChannels = snap.soundChannels > 0 ? snap.soundChannels : 2;
+    const int defaultOpusKbps =
+        effChannels >= 8 ? 320 : (effChannels >= 6 ? 256 : (effChannels == 1 ? 80 : 128));
+    out[QStringLiteral("soundBitrateKbps")] =
+        snap.soundBitrateKbps > 0 ? snap.soundBitrateKbps : defaultOpusKbps;
+    out[QStringLiteral("soundStrategyActive")] = snap.soundStrategyActive;
+    out[QStringLiteral("soundStrategyLockedByHost")] = snap.soundStrategyLockedByHost;
+    out[QStringLiteral("soundRecovering")] = snap.soundRecovering;
+    out[QStringLiteral("soundOutputDeviceName")] = snap.soundOutputDeviceName;
+    out[QStringLiteral("soundOutputDeviceChannels")] = snap.soundOutputDeviceChannels;
+    out[QStringLiteral("v8AudioRoute")] = snap.v8AudioRoute;
+    out[QStringLiteral("v8AudioSource")] =
+        snap.v8AudioSource.isEmpty() ? QStringLiteral("system_default") : snap.v8AudioSource;
+    out[QStringLiteral("hostSoundPeriodMs")] = snap.hostSoundPeriodMs;
+    out[QStringLiteral("soundWaitingFrames")] = snap.soundWaitingFrames;
+    out[QStringLiteral("soundWantedFrames")] = snap.soundWantedFrames;
+    out[QStringLiteral("soundEnginePeriodFrames")] = snap.soundEnginePeriodFrames;
+    out[QStringLiteral("soundUsedAudioClient3")] = snap.soundUsedAudioClient3;
+    out[QStringLiteral("soundUnderruns")] = snap.soundUnderruns;
+    out[QStringLiteral("audioPlace")] = snap.audioPlace;
+    out[QStringLiteral("audioCastName")] = snap.audioCastName;
+    out[QStringLiteral("audioRoute")] =
+        snap.audioRoute == dish::screen::AudioRoute::None
+            ? QStringLiteral("none")
+            : (snap.audioRoute == dish::screen::AudioRoute::Device ? QStringLiteral("device")
+                                                                   : QStringLiteral("picture"));
+    const auto menu = dish::screen::derivePlayPillMenu(
+        snap.audioRoute, snap.audioOn, snap.hostSoundSupported, /*isFullScreen=*/false,
+        snap.appId.toStdString(), snap.appKind.toStdString(), snap.mutedLocally);
+    out[QStringLiteral("pillSoundAction")] = pillSoundActionToken(menu.soundAction);
+    out[QStringLiteral("soundAction")] = QStringLiteral("audioStream");
+    out[QStringLiteral("showCloseApp")] = menu.showCloseApp;
+    out[QStringLiteral("pictureFigures")] =
+        QString::fromStdString(dish::screen::formatPictureFigures(snap.videoWidth, snap.videoHeight,
+                                                                  snap.videoFps, snap.latencyUs));
+    out[QStringLiteral("hdrActive")] = snap.hdrActive;
+
+    const auto audioTelemetry = telemetryAudioStateFor(snap);
+    dish::screen::TelemetryHudInput hudIn{};
+    hudIn.width = snap.videoWidth;
+    hudIn.height = snap.videoHeight;
+    hudIn.fps = snap.videoFps;
+    hudIn.codec = snap.codec.toStdString();
+    hudIn.captureStrategy = snap.captureStrategy.toStdString();
+    hudIn.latencyUs = snap.latencyUs;
+    hudIn.roundTripUs = snap.roundTripUs;
+    hudIn.decodeUs = snap.decodeUs;
+    hudIn.bitsPerSecond = snap.bitsPerSecond;
+    hudIn.hasLossSample = snap.hasLossSample;
+    hudIn.lossPercent = snap.lossPercent;
+    hudIn.audio = audioTelemetry;
+    const auto hudLines = dish::screen::formatTelemetryHud(hudIn);
+
+    out[QStringLiteral("videoWidth")] = snap.videoWidth;
+    out[QStringLiteral("videoHeight")] = snap.videoHeight;
+    out[QStringLiteral("videoFps")] = snap.videoFps;
+    out[QStringLiteral("codec")] = snap.codec;
+    out[QStringLiteral("captureStrategy")] = snap.captureStrategy;
+    out[QStringLiteral("latencyUs")] = static_cast<qulonglong>(snap.latencyUs);
+    out[QStringLiteral("roundTripUs")] = static_cast<qulonglong>(snap.roundTripUs);
+    out[QStringLiteral("decodeUs")] = static_cast<qulonglong>(snap.decodeUs);
+    out[QStringLiteral("bitsPerSecond")] = static_cast<qulonglong>(snap.bitsPerSecond);
+    out[QStringLiteral("hasLossSample")] = snap.hasLossSample;
+    out[QStringLiteral("lossPercent")] = snap.lossPercent;
+    out[QStringLiteral("audioTelemetryState")] = telemetryAudioToken(audioTelemetry);
+    out[QStringLiteral("telemetryLine1")] = QString::fromStdString(hudLines.resolutionFps);
+    out[QStringLiteral("telemetryLine2")] = QString::fromStdString(hudLines.codecStrategy);
+    out[QStringLiteral("telemetryLine3")] = QString::fromStdString(hudLines.latency);
+    out[QStringLiteral("telemetryLine4")] = QString::fromStdString(hudLines.bitrateLossAudio);
+    out[QStringLiteral("telemetryCompact")] = QStringLiteral("%1 · %2").arg(
+        QString::fromStdString(hudLines.resolutionFps), QString::fromStdString(hudLines.latency));
+    out[QStringLiteral("telemetryHudMode")] = in.telemetryHudMode;
+    out[QStringLiteral("sessionInputMode")] = in.sessionInputMode;
+    out[QStringLiteral("pointerLocked")] = in.pointerLocked;
+    out[QStringLiteral("framePacingMode")] = in.framePacingMode;
+    out[QStringLiteral("switchableApps")] = in.switchableApps;
+    out[QStringLiteral("canSyncClipboard")] = in.canSyncClipboard;
+    out[QStringLiteral("multiStream")] = snap.multiStream;
+    out[QStringLiteral("myRole")] = snap.myRole.isEmpty() ? QStringLiteral("guest") : snap.myRole;
+    out[QStringLiteral("myStreamId")] = snap.myStreamId;
+    out[QStringLiteral("myInputPolicy")] =
+        snap.myInputPolicy.isEmpty() ? QStringLiteral("interactive") : snap.myInputPolicy;
+    out[QStringLiteral("myInputPolicyLabel")] =
+        inputPolicyDisplayLabel(out[QStringLiteral("myInputPolicy")].toString());
+    out[QStringLiteral("activeViewerCount")] = snap.activeViewerCount;
+    dish::screen::StreamDiagnosticInput diagIn{};
+    diagIn.cannotCapture = snap.cannotCapture;
+    diagIn.viewerStalled = snap.viewerStalled;
+    diagIn.lossPercent = snap.hasLossSample ? snap.lossPercent : 0.0;
+    const auto diag = dish::screen::classifyStreamDiagnostic(diagIn);
+    out[QStringLiteral("diagnosticCode")] =
+        QString::fromLatin1(diag.code.data(), static_cast<qsizetype>(diag.code.size()));
+    out[QStringLiteral("diagnosticAction")] = static_cast<int>(diag.primaryAction);
+    return out;
+}
+
+QVariantMap buildPcScreenDetail(const PcScreenDetailInput& in) {
+    QVariantMap out;
+    const QString pcId = QString::fromStdString(in.row.id);
+    const auto linkStatus = detail::pcLinkStatusFor(in.row);
+    const auto grant = detail::screenGrantInputFor(in.conn);
+    const auto stIn = detail::screenStateInputFor(in.snap);
+    const auto cardDec = dish::screen::derivePlayCard(
+        linkStatus, grant, stIn, in.snap.pendingAppId.has_value(), /*isTv=*/false);
+    const auto secDec =
+        dish::screen::deriveScreenSection(linkStatus, grant, !in.snap.rememberedApps.isEmpty(),
+                                          in.snap.pendingAppId.has_value(), cardDec.status);
+
+    const QList<models::ScreenAppDto>& appsSrc =
+        in.snap.hasLiveState && !in.snap.liveState.apps.isEmpty() ? in.snap.liveState.apps
+                                                                  : in.snap.rememberedApps;
+    const QString currentAppId = in.snap.hasLiveState && in.snap.liveState.app.has_value()
+                                     ? in.snap.liveState.app->id
+                                     : QString();
+    const QString closingAppId = in.snap.closingApp ? in.snap.closingAppId : QString();
+    const QString stillRunningAppId =
+        in.snap.appStillRunning ? in.snap.stillRunningAppId : QString();
+
+    QVariantList targets;
+    targets.reserve(in.snap.castTargets.size());
+    for (const auto& t : in.snap.castTargets) {
+        QVariantMap row;
+        row[QStringLiteral("id")] = t.id;
+        row[QStringLiteral("kind")] = t.kind;
+        row[QStringLiteral("name")] = t.name;
+        row[QStringLiteral("model")] = t.model;
+        targets.append(row);
+    }
+
+    const bool showingHere = in.playWindowSnap.open && in.playWindowSnap.pcId == pcId;
+
+    out[QStringLiteral("visible")] = true;
+    out[QStringLiteral("sectionState")] = screenSectionStateToken(secDec.state);
+    out[QStringLiteral("showFullControls")] = secDec.showFullControls;
+    out[QStringLiteral("showRememberedApps")] = secDec.showRememberedApps;
+    out[QStringLiteral("showPendingStart")] = secDec.showPendingStart;
+    out[QStringLiteral("showStatusUnderAllowed")] = secDec.showStatusUnderAllowed;
+    out[QStringLiteral("cardStatus")] = detail::cardStatusToken(cardDec.status);
+    out[QStringLiteral("cardMark")] = detail::cardMarkToken(cardDec.mark);
+    out[QStringLiteral("cardTone")] = detail::cardToneToken(cardDec.tone);
+    out[QStringLiteral("castTargetName")] =
+        in.snap.hasLiveState ? in.snap.liveState.video.name : QString();
+    out[QStringLiteral("castTargetId")] =
+        in.snap.hasLiveState ? in.snap.liveState.video.target : QString();
+    out[QStringLiteral("castSentBy")] =
+        in.snap.hasLiveState ? in.snap.liveState.video.sentBy : QString();
+    out[QStringLiteral("videoOn")] =
+        in.snap.hasLiveState ? in.snap.liveState.video.on : QStringLiteral("none");
+    out[QStringLiteral("audioOn")] =
+        in.snap.hasLiveState ? in.snap.liveState.audio.on : QStringLiteral("none");
+    out[QStringLiteral("audioRoute")] =
+        in.snap.hasLiveState ? in.snap.liveState.audio.route : QStringLiteral("picture");
+    out[QStringLiteral("hostSoundSupported")] = grant.hostSoundSupported;
+    out[QStringLiteral("showingHere")] = showingHere;
+    out[QStringLiteral("pictureFigures")] =
+        showingHere ? QString::fromStdString(dish::screen::formatPictureFigures(
+                          in.playWindowSnap.videoWidth, in.playWindowSnap.videoHeight,
+                          in.playWindowSnap.videoFps, in.playWindowSnap.latencyUs))
+                    : QString();
+    const auto pipelineDec = dish::screen::deriveHostPipeline(
+        hostPipelineInputFor(in.conn, in.snap, grant.hostSoundSupported));
+    out[QStringLiteral("hostPipelineVisible")] = pipelineDec.visible;
+    out[QStringLiteral("hostPipelineDisplay")] = pipelineDisplayToken(pipelineDec.displayKind);
+    out[QStringLiteral("hostPipelineHdr")] = pipelineDynamicRangeToken(pipelineDec.dynamicRange);
+    out[QStringLiteral("hostPipelineSound")] = pipelineSoundToken(pipelineDec.soundKind);
+    out[QStringLiteral("hostPipelineSoftwareEncoder")] = pipelineDec.softwareEncoder;
+    out[QStringLiteral("apps")] =
+        buildAppRows(pcId, appsSrc, currentAppId, cardDec.pictureSelectedApp, closingAppId,
+                     stillRunningAppId, in.customizedApps);
+    out[QStringLiteral("castTargets")] = targets;
+    out[QStringLiteral("castSearching")] = in.snap.castTargetsSearching;
+    return out;
+}
+
+QVariantMap buildPlayWindowStateFor(const PlayWindowStateAssemblyInput& in) {
+    const QString hudMode =
+        in.uiPrefs != nullptr ? in.uiPrefs->telemetryHudMode() : QStringLiteral("off");
+    const bool canClip =
+        in.uiPrefs != nullptr && in.uiPrefs->clipboardSyncMode() != QLatin1String("off");
+
+    if (in.moonlightPlayOpen && !in.moonlightPlayHostId.isEmpty() && in.moonlight != nullptr) {
+        MoonlightPlayWindowInput w;
+        w.pcId = in.moonlightPlayHostId;
+        w.pcLabel = in.moonlightPlayHostId;
+        if (const auto info = in.moonlight->rememberedHostInfo(in.moonlightPlayHostId);
+            info.has_value()) {
+            w.pcLabel = info->name.isEmpty() ? info->ip : info->name;
+        }
+        w.appId = in.moonlightPlayAppId;
+        w.appName = in.moonlightPlayAppName;
+        w.session = in.moonlight->activeMediaSession();
+        w.phase = in.moonlight->sessionPhase(in.moonlightPlayHostId);
+        if (const auto* sink = in.moonlight->activeMediaVideoSink();
+            sink != nullptr && sink->hasFrame()) {
+            w.hasFrame = true;
+            w.frameWidth = static_cast<int>(sink->videoWidth());
+            w.frameHeight = static_cast<int>(sink->videoHeight());
+            w.frameHdr10 = sink->isHdr10();
+        }
+        if (in.mediaSupervisor != nullptr) {
+            w.counters = in.mediaSupervisor->moonlightMediaCounters(in.moonlightPlayHostId);
+        }
+        w.switchingSettings = in.moonlightSwitchingSettings;
+        w.soundMuted = in.moonlightSoundMuted;
+        w.displayAudioChannels =
+            in.avSettings != nullptr ? in.avSettings->cachedDisplayProbe().audioChannels : 2;
+        w.telemetryHudMode = hudMode;
+        w.sessionInputMode = in.sessionInputMode;
+        w.pointerLocked = in.pointerLocked;
+        w.framePacingMode = in.framePacingMode;
+        w.switchableApps =
+            in.allAppsForPc ? in.allAppsForPc(in.moonlightPlayHostId) : QVariantList{};
+        w.canSyncClipboard = canClip;
+        return buildMoonlightPlayWindowState(w);
+    }
+
+    if (in.multiStream == nullptr) { return {{QStringLiteral("open"), false}}; }
+    SatellitePlayWindowInput w;
+    w.snap = in.multiStream->playWindowView();
+    w.pcLabel = w.snap.pcId;
+    if (in.wifiConnection) {
+        if (const auto* conn = in.wifiConnection(w.snap.pcId); conn != nullptr) {
+            w.pcLabel = conn->server().name.isEmpty() ? conn->server().ip : conn->server().name;
+        }
+    }
+    w.telemetryHudMode = hudMode;
+    w.sessionInputMode = in.sessionInputMode;
+    w.pointerLocked = in.pointerLocked;
+    w.framePacingMode = in.framePacingMode;
+    w.switchableApps = in.allAppsForPc ? in.allAppsForPc(w.snap.pcId) : QVariantList{};
+    w.canSyncClipboard = canClip;
+    return buildSatellitePlayWindowState(w);
+}
+
+QVariantMap buildPcScreenDetailFor(
+    const QString& pcId, const std::vector<composer::ConnectionRow>& satRows,
+    const composer::MultiStreamController* multiStream,
+    const composer::AudioVideoSettingsController* avSettings,
+    const std::function<const net::WifiConnection*(const QString&)>& wifiConnection) {
+    if (multiStream == nullptr || pcId.isEmpty()) { return {{QStringLiteral("visible"), false}}; }
+    for (const auto& r : satRows) {
+        if (QString::fromStdString(r.id) != pcId) { continue; }
+        if (r.live == reducer::UiLinkState::Found) { break; }
+        PcScreenDetailInput in;
+        in.row = r;
+        in.conn = wifiConnection ? wifiConnection(pcId) : nullptr;
+        in.snap = multiStream->snapshotFor(pcId);
+        in.playWindowSnap = multiStream->playWindowView();
+        if (avSettings != nullptr) { in.customizedApps = avSettings->customizedAppIdsForPc(pcId); }
+        return buildPcScreenDetail(in);
+    }
+    return {{QStringLiteral("visible"), false}};
+}
+
+} // namespace dish::qml
