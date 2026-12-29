@@ -20,6 +20,7 @@ AbstractButton {
 
     property var options: []
     property string value: ""
+    property bool darkCinema: false
     // Hosts that own window-level Esc need to stand down while the menu has
     // the keyboard.
     readonly property alias menuOpen: menu.visible
@@ -54,11 +55,17 @@ AbstractButton {
             radius: Tokens.radiusButton
             // A filled recess, so the interaction wash tints into it rather
             // than laying over a transparent ground.
-            color: control.down ? Qt.tint(Theme.surfaceDim, Theme.primaryPress)
-                 : control.hovered ? Qt.tint(Theme.surfaceDim, Theme.primaryHover)
-                 : Theme.surfaceDim
+            color: control.darkCinema
+                 ? (control.down ? Theme.playPillActiveFill
+                    : control.hovered ? Theme.playPillHover
+                    : Theme.playPillKeySurface)
+                 : (control.down ? Qt.tint(Theme.surfaceDim, Theme.primaryPress)
+                    : control.hovered ? Qt.tint(Theme.surfaceDim, Theme.primaryHover)
+                    : Theme.surfaceDim)
             border.width: 1
-            border.color: control.enabled ? Theme.outline : Theme.disabledFg
+            border.color: control.darkCinema
+                        ? Theme.playPillBorder
+                        : (control.enabled ? Theme.outline : Theme.disabledFg)
 
             Behavior on color {
                 enabled: !Tokens.reducedMotion
@@ -71,8 +78,8 @@ AbstractButton {
             active: control.visualFocus
             cornerRadius: Tokens.radiusButton
             contrastThemeActive: Theme.contrastThemeActive
-            ringColor: Theme.focusRing
-            innerColor: Theme.surface
+            ringColor: control.darkCinema ? Theme.playPillText : Theme.focusRing
+            innerColor: control.darkCinema ? Theme.playPillSurface : Theme.surface
         }
     }
 
@@ -82,14 +89,18 @@ AbstractButton {
         Text {
             text: control.value
             font.pixelSize: Tokens.textSummary
-            color: control.enabled ? Theme.onSurface : Theme.disabledFg
+            color: control.darkCinema
+                 ? (control.enabled ? Theme.playPillText : Theme.playPillDisabled)
+                 : (control.enabled ? Theme.onSurface : Theme.disabledFg)
             anchors.verticalCenter: parent.verticalCenter
         }
         Text {
             text: "▾"
             font.family: Tokens.monoFamily
             font.pixelSize: Tokens.textCaption
-            color: control.enabled ? Theme.muted : Theme.disabledFg
+            color: control.darkCinema
+                 ? (control.enabled ? Theme.playPillMuted : Theme.playPillDisabled)
+                 : (control.enabled ? Theme.muted : Theme.disabledFg)
             anchors.verticalCenter: parent.verticalCenter
         }
     }
@@ -126,9 +137,9 @@ AbstractButton {
                          Math.ceil(longestOptionMetrics.advanceWidth) + Tokens.s12
                          + menu.leftPadding + menu.rightPadding),
                 menu.maxMenuWidth)
-            color: Theme.surface
+            color: control.darkCinema ? Theme.playPillSurface : Theme.surface
             border.width: 1
-            border.color: Theme.outline
+            border.color: control.darkCinema ? Theme.playPillBorder : Theme.outline
             radius: Tokens.radiusButton
         }
 
@@ -145,12 +156,16 @@ AbstractButton {
                 contentItem: Text {
                     text: item.modelData
                     font.pixelSize: Tokens.textSummary
-                    color: item.modelData === control.value ? Theme.primary : Theme.onSurface
+                    color: control.darkCinema
+                         ? (item.modelData === control.value ? Theme.playPillPrimary : Theme.playPillText)
+                         : (item.modelData === control.value ? Theme.primary : Theme.onSurface)
                     elide: Text.ElideRight
                     verticalAlignment: Text.AlignVCenter
                 }
                 background: Rectangle {
-                    color: item.highlighted ? Theme.primaryHover : "transparent"
+                    color: item.highlighted
+                         ? (control.darkCinema ? Theme.playPillHover : Theme.primaryHover)
+                         : "transparent"
                     radius: Tokens.radiusChip
                 }
                 onTriggered: control.picked(item.modelData)

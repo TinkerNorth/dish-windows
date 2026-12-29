@@ -639,7 +639,27 @@ Item {
             App.play.handleToggleChord();
             tryVerify(function () { return !qsDrawer.drawerOpen && !win.overlayVisible; });
 
-            // 3. Moonlight hosts also open PlayAudioStreamDrawer cleanly (D-110).
+            // 3. Canonical v8 audio wire tokens (B1/B2): "pc_only", "system_default", "app_process".
+            win.handleEscapeKey();
+            App.play.openSubDrawer("audioSettings", "sound", true);
+            tryVerify(function () { return audioDrawer.drawerOpen; });
+            const pcOnlyChip = root.findObject(audioDrawer, "audioStreamRoutePcOnly");
+            verify(pcOnlyChip !== null);
+            pcOnlyChip.clicked();
+            compare(App.lastAudioRouteV8, "pc_only");
+            const advToggle = root.findObject(audioDrawer, "audioStreamAdvancedToggle");
+            verify(advToggle !== null);
+            advToggle.clicked();
+            const srcAppChip = root.findObject(audioDrawer, "audioStreamSourceApp");
+            const srcSysChip = root.findObject(audioDrawer, "audioStreamSourceSystem");
+            verify(srcAppChip !== null && srcSysChip !== null);
+            srcAppChip.clicked();
+            compare(App.lastAudioSourceV8, "app_process");
+            srcSysChip.clicked();
+            compare(App.lastAudioSourceV8, "system_default");
+            App.play.clearAll();
+
+            // 4. Moonlight hosts also open PlayAudioStreamDrawer cleanly (D-110).
             App.testSetPlayMoonlight(true);
             win.handleEscapeKey();
             App.play.openSubDrawer("audioSettings", "sound", true);
@@ -648,12 +668,24 @@ Item {
         }
 
         function test_round3_dark_cinema_tokens_and_6_digit_pin_entry() {
-            // DRIFT-019: playPill* dark-cinema tokens stay high-contrast dark even in Light Mode.
+            // DRIFT-019 / B10: playPill* dark-cinema tokens and Play drawers stay high-contrast
+            // dark even when Windows Light Mode is active.
             App.testSetThemeLight(true);
             Theme.refresh();
             verify(Theme.playPillSurface.r < 0.2 && Theme.playPillSurface.g < 0.2);
             verify(Theme.playPillText.r > 0.8 && Theme.playPillText.g > 0.8);
             verify(Theme.playPillSuccess.g > 0.7);
+            const win = createTemporaryObject(playWindowComponent, root);
+            verify(win !== null);
+            App.testOpenPlayWindow("steam:1091500", "Cyberpunk 2077", false);
+            tryVerify(function () { return win.visible; });
+            App.play.openSubDrawer("videoSettings", "video", true);
+            const darkGuide = root.findObject(win.contentItem, "streamBitrateGuideToggleDark");
+            verify(darkGuide !== null && darkGuide.visible);
+            App.play.openSubDrawer("roster", "roster", true);
+            const rosterClose = root.findObject(win.contentItem, "rosterDrawerCloseButton");
+            verify(rosterClose !== null && rosterClose.visible);
+            App.play.clearAll();
             App.testSetThemeLight(false);
             Theme.refresh();
 

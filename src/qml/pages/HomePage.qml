@@ -642,6 +642,7 @@ Kit.Page {
                             soundNotSupported: Boolean(pCell.modelData.soundNotSupported)
                             soundOff: Boolean(pCell.modelData.soundOff)
                             showStop: Boolean(pCell.modelData.showStop)
+                                      && pCell.modelData.showBareStopButton !== false
                                       && String(pCell.modelData.videoOn || "none") !== "other"
                             stopEnabled: Boolean(pCell.modelData.stopEnabled)
                             tilesEnabled: Boolean(pCell.modelData.tilesEnabled)
@@ -649,6 +650,19 @@ Kit.Page {
                             castTargetName: String(pCell.modelData.castTargetName || "")
                             showDestinationPill: String(pCell.modelData.protocolKind || "") === "satellite"
                             playDestinationLabel: String(pCell.modelData.playDestinationLabel || qsTr("This PC"))
+                            sessionActionLabel: {
+                                const c = String(pCell.modelData.primaryCta || "");
+                                if (c === "returnToStream") return qsTr("Return to stream");
+                                if (c === "joinStream") return qsTr("Join stream");
+                                if (c === "startNewScreen") return qsTr("Start new screen");
+                                return "";
+                            }
+                            secondaryActionLabel: {
+                                const c = String(pCell.modelData.secondaryCta || "");
+                                if (c === "leaveStream") return qsTr("Leave stream");
+                                if (c === "startNewScreen") return qsTr("Start new screen");
+                                return "";
+                            }
                             apps: pCell.modelData.apps || []
                             contextMenuItemsProvider: function () {
                                 return page.playContextMenu(pCell.modelData);
@@ -661,12 +675,24 @@ Kit.Page {
                                                                true);
                                 }
                             }
-                            onAudioStreamRequested: {
-                                if (page.shellApi) {
-                                    page.shellApi.openPcDetail(String(pCell.modelData.id || ""),
-                                                               String(pCell.modelData.label || ""),
-                                                               true);
+                            onSessionActionClicked: {
+                                const pcId = String(pCell.modelData.id || "");
+                                const pcLabel = String(pCell.modelData.label || "");
+                                const decision = App.requestPlayOrJoin(pcId, "");
+                                if (decision && decision.action === "openJoinDialog") {
+                                    homeMultiStreamJoinDialog.openFor(pcId, pcLabel, "");
+                                } else if (decision && decision.action === "openCompanionRemote" && page.shellApi) {
+                                    page.shellApi.openPcDetail(pcId, pcLabel, true);
                                 }
+                            }
+                            onSecondaryActionClicked: {
+                                const pcId = String(pCell.modelData.id || "");
+                                const pcLabel = String(pCell.modelData.label || "");
+                                const c = String(pCell.modelData.secondaryCta || "");
+                                if (c === "leaveStream")
+                                    App.leaveOwnStream(pcId);
+                                else if (c === "startNewScreen")
+                                    homeMultiStreamJoinDialog.openFor(pcId, pcLabel, "");
                             }
                             onAllAppsRequested: {
                                 if (page.shellApi) {
@@ -684,6 +710,8 @@ Kit.Page {
                                 const decision = App.requestPlayOrJoin(pcId, appId);
                                 if (decision && decision.action === "openJoinDialog") {
                                     homeMultiStreamJoinDialog.openFor(pcId, pcLabel, appId);
+                                } else if (decision && decision.action === "openCompanionRemote" && page.shellApi) {
+                                    page.shellApi.openPcDetail(pcId, pcLabel, true);
                                 }
                             }
                             onSoundHereToggled: {
@@ -862,9 +890,12 @@ Kit.Page {
 
     Kit.ConfirmDialog {
         id: homeCloseAppConfirm
-        readonly property int viewerCount: Math.max(
-            1, Number((page.pendingCloseCastPcId.length > 0
-                       ? App.multiStreamInfoFor(page.pendingCloseCastPcId).activeStreams : 1) || 1))
+        readonly property int viewerCount: {
+            if (page.pendingCloseCastPcId.length === 0)
+                return 1;
+            const info = App.multiStreamInfoFor(page.pendingCloseCastPcId);
+            return Math.max(1, Number(info.activeViewerCount || info.activeStreams || 1));
+        }
         eyebrow: qsTr("Close app")
         heading: qsTr("Close %1?").arg(page.pendingCloseCastAppName)
         bodyText: homeCloseAppConfirm.viewerCount > 1

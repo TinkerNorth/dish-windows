@@ -104,6 +104,7 @@ class FrameStore {
         std::uint16_t encode10us = 0;
         std::uint32_t captureAgeUs = 0;
         std::uint32_t blocksDone = 0;
+        std::uint32_t blockDoneMask = 0U;
         std::uint64_t firstArrivalUs = 0;
         ShardPlan plan{};
         std::array<std::uint8_t, kMaxBlocks> dataHeld{};
@@ -111,9 +112,13 @@ class FrameStore {
         std::array<std::uint64_t, kSeenWords> seen{};
         std::array<std::array<std::uint8_t, kMaxBlockDataShards>, kMaxBlocks> rows{};
         std::unique_ptr<std::uint8_t[]> data;
-        // Index into shared parityPool_ (-1 = none attached). Zero per-packet allocs.
-        std::int8_t parityPoolIdx = -1;
+        // Index into shared parityPool_ (kNoParityPool = none attached). Zero per-packet allocs.
+        static constexpr std::uint8_t kNoParityPool = 0xFFU;
+        std::uint8_t parityPoolIdx = kNoParityPool;
 
+        bool isBlockDone(std::uint32_t block) const noexcept {
+            return block < 32U && ((blockDoneMask & (std::uint32_t{1U} << block)) != 0U);
+        }
         bool isPending() const noexcept {
             return state == State::Filling || state == State::Complete;
         }
@@ -121,6 +126,7 @@ class FrameStore {
             return ((seen[shard / kSeenWordBits] >> (shard % kSeenWordBits)) & 1ULL) != 0ULL;
         }
         std::uint32_t stillNeeded(std::uint32_t block) const noexcept {
+            if (isBlockDone(block)) { return 0U; }
             return plan.blockDataShards(block) - dataHeld[block] - parityHeld[block];
         }
     };

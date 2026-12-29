@@ -209,6 +209,22 @@
             <numerusform>Cierra %1 para %n espectadores. Puede perderse el progreso no guardado.</numerusform>
         </translation>
     </message>
+    <message>
+        <source>Return to stream</source>
+        <translation>Volver a la transmisión</translation>
+    </message>
+    <message>
+        <source>Join stream</source>
+        <translation>Unirse a la transmisión</translation>
+    </message>
+    <message>
+        <source>Start new screen</source>
+        <translation>Iniciar nueva pantalla</translation>
+    </message>
+    <message>
+        <source>Leave stream</source>
+        <translation>Salir de la transmisión</translation>
+    </message>
 </context>
 <context>
     <name>AppShell</name>
@@ -3659,6 +3675,22 @@
             <numerusform>Cierra %1 para %n espectadores. Puede perderse el progreso no guardado.</numerusform>
         </translation>
     </message>
+    <message>
+        <source>Return to stream</source>
+        <translation>Volver a la transmisión</translation>
+    </message>
+    <message>
+        <source>Join stream</source>
+        <translation>Unirse a la transmisión</translation>
+    </message>
+    <message>
+        <source>Start new screen</source>
+        <translation>Iniciar nueva pantalla</translation>
+    </message>
+    <message>
+        <source>Leave stream</source>
+        <translation>Salir de la transmisión</translation>
+    </message>
 </context>
 <context>
     <name>InputInspectorPage</name>
@@ -5844,6 +5876,22 @@
             <numerusform>Cierra %1 para %n espectador. Puede perderse el progreso no guardado.</numerusform>
             <numerusform>Cierra %1 para %n espectadores. Puede perderse el progreso no guardado.</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>Return to stream</source>
+        <translation>Volver a la transmisión</translation>
+    </message>
+    <message>
+        <source>Leave stream</source>
+        <translation>Salir de la transmisión</translation>
+    </message>
+    <message>
+        <source>Join stream</source>
+        <translation>Unirse a la transmisión</translation>
+    </message>
+    <message>
+        <source>Start new screen</source>
+        <translation>Iniciar nueva pantalla</translation>
     </message>
 </context>
 <context>

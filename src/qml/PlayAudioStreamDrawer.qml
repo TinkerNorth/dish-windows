@@ -55,7 +55,7 @@ FocusScope {
     readonly property string audioCastName: String(drawer.stateMap.audioCastName || "")
     readonly property string audioRoute: String(drawer.stateMap.audioRoute || "picture")
     readonly property string v8AudioRoute: String(drawer.stateMap.v8AudioRoute || "")
-    readonly property string v8AudioSource: String(drawer.stateMap.v8AudioSource || "system")
+    readonly property string v8AudioSource: String(drawer.stateMap.v8AudioSource || "system_default")
     readonly property bool showLocalHealth: drawer.audioReceiving && !drawer.userLocalSoundMuted
     readonly property bool showBringSoundHere: drawer.isSatellite && drawer.hostSoundSupported
                                                && (drawer.audioPlace === "other" || drawer.audioPlace === "cast")
@@ -519,10 +519,10 @@ FocusScope {
                         objectName: "audioStreamRoutePcOnly"
                         text: qsTr("PC speakers only")
                         enabled: drawer.hostSoundSupported
-                        selected: drawer.activeRouteToken === "host_only"
+                        selected: drawer.activeRouteToken === "pc_only"
                         onClicked: {
                             if (drawer.pcId.length > 0)
-                                App.setScreenAudioRouteV8(drawer.pcId, "host_only");
+                                App.setScreenAudioRouteV8(drawer.pcId, "pc_only");
                         }
                     }
                     ChoiceChip {
@@ -707,21 +707,24 @@ FocusScope {
                         Layout.fillWidth: true
                         spacing: Tokens.s2
                         ChoiceChip {
+                            objectName: "audioStreamSourceSystem"
                             text: qsTr("System default")
                             enabled: drawer.hostSoundSupported
-                            selected: drawer.v8AudioSource !== "app"
+                            selected: drawer.v8AudioSource !== "app_process"
+                                      && drawer.v8AudioSource !== "exclude_voice"
                             onClicked: {
                                 if (drawer.pcId.length > 0)
-                                    App.setScreenAudioRouteV8(drawer.pcId, "", "system");
+                                    App.setScreenAudioRouteV8(drawer.pcId, "", "system_default");
                             }
                         }
                         ChoiceChip {
+                            objectName: "audioStreamSourceApp"
                             text: qsTr("App only")
                             enabled: drawer.hostSoundSupported
-                            selected: drawer.v8AudioSource === "app"
+                            selected: drawer.v8AudioSource === "app_process"
                             onClicked: {
                                 if (drawer.pcId.length > 0)
-                                    App.setScreenAudioRouteV8(drawer.pcId, "", "app");
+                                    App.setScreenAudioRouteV8(drawer.pcId, "", "app_process");
                             }
                         }
                     }

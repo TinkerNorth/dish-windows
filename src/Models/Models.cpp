@@ -1125,6 +1125,7 @@ ScreenStreamsListDto ScreenStreamsListDto::fromJson(const QJsonObject& obj) {
     out.callerRole = optString(obj, "callerRole");
     if (out.callerRole.isEmpty()) { out.callerRole = QStringLiteral("guest"); }
     out.panicMutedGuests = boolOr(obj, "panicMutedGuests", false);
+    out.activeViewerCount = intOr(obj, "activeViewerCount", 0);
     for (const auto& v : obj.value(QLatin1String("streams")).toArray()) {
         if (v.isObject()) { out.streams.append(ScreenStreamSummaryDto::fromJson(v.toObject())); }
     }

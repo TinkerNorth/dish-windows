@@ -209,6 +209,22 @@
             <numerusform>Ferme %1 pour %n spectateurs. La progression non enregistrée peut être perdue.</numerusform>
         </translation>
     </message>
+    <message>
+        <source>Return to stream</source>
+        <translation>Revenir au flux</translation>
+    </message>
+    <message>
+        <source>Join stream</source>
+        <translation>Rejoindre le flux</translation>
+    </message>
+    <message>
+        <source>Start new screen</source>
+        <translation>Démarrer un nouvel écran</translation>
+    </message>
+    <message>
+        <source>Leave stream</source>
+        <translation>Quitter le flux</translation>
+    </message>
 </context>
 <context>
     <name>AppShell</name>
@@ -3659,6 +3675,22 @@
             <numerusform>Ferme %1 pour %n spectateurs. La progression non enregistrée peut être perdue.</numerusform>
         </translation>
     </message>
+    <message>
+        <source>Return to stream</source>
+        <translation>Revenir au flux</translation>
+    </message>
+    <message>
+        <source>Join stream</source>
+        <translation>Rejoindre le flux</translation>
+    </message>
+    <message>
+        <source>Start new screen</source>
+        <translation>Démarrer un nouvel écran</translation>
+    </message>
+    <message>
+        <source>Leave stream</source>
+        <translation>Quitter le flux</translation>
+    </message>
 </context>
 <context>
     <name>InputInspectorPage</name>
@@ -5844,6 +5876,22 @@
             <numerusform>Ferme %1 pour %n spectateur. La progression non enregistrée peut être perdue.</numerusform>
             <numerusform>Ferme %1 pour %n spectateurs. La progression non enregistrée peut être perdue.</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>Return to stream</source>
+        <translation>Revenir au flux</translation>
+    </message>
+    <message>
+        <source>Leave stream</source>
+        <translation>Quitter le flux</translation>
+    </message>
+    <message>
+        <source>Join stream</source>
+        <translation>Rejoindre le flux</translation>
+    </message>
+    <message>
+        <source>Start new screen</source>
+        <translation>Démarrer un nouvel écran</translation>
     </message>
 </context>
 <context>

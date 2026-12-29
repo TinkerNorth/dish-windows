@@ -17,6 +17,8 @@ using dish::input::PadAdmissionVerdict;
 TEST_CASE("VirtualPadFilter rejects loopback/virtual driver names without blocking Steam Virtual "
           "Gamepad unconditionally (DESK-EDGE-01, ERR-WIRE-14)",
           "[input][virtual-pad]") {
+    static_assert(noexcept(isSteamVirtualGamepad(0x28DE, 0x11FF, "Steam Virtual Gamepad")));
+    static_assert(noexcept(isLoopbackOrVirtualPadName("ViGEm Bus")));
     CHECK(isLoopbackOrVirtualPadName("Dish Xbox"));
     CHECK(isLoopbackOrVirtualPadName("dish dualsense"));
     CHECK(isLoopbackOrVirtualPadName("Satellite Virtual DualSense"));

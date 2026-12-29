@@ -382,6 +382,7 @@ ColumnLayout {
         Kit.ComboButton {
             Layout.fillWidth: editor.compact
             Layout.alignment: editor.compact ? Qt.AlignLeft : Qt.AlignVCenter
+            darkCinema: editor.darkCinema
             options: knobRow.comboOptions
             value: knobRow.comboValue
             onPicked: function (option) { knobRow.optionPicked(option); }
@@ -514,11 +515,45 @@ ColumnLayout {
 
     Kit.OutlineButton {
         objectName: "streamBitrateGuideToggle"
-        visible: editor.showVideo
+        visible: editor.showVideo && !editor.darkCinema
         text: editor.bitrateGuideExpanded
               ? qsTr("Hide bitrate guide")
               : qsTr("What each bitrate means")
         onClicked: editor.bitrateGuideExpanded = !editor.bitrateGuideExpanded
+    }
+
+    AbstractButton {
+        id: darkCinemaGuideToggle
+        objectName: "streamBitrateGuideToggleDark"
+        visible: editor.showVideo && editor.darkCinema
+        text: editor.bitrateGuideExpanded
+              ? qsTr("Hide bitrate guide")
+              : qsTr("What each bitrate means")
+        leftPadding: Tokens.s4
+        rightPadding: Tokens.s4
+        topPadding: Tokens.s2
+        bottomPadding: Tokens.s2
+        implicitHeight: Math.max(Tokens.minTouch, darkGuideLbl.implicitHeight + Tokens.s3)
+        hoverEnabled: true
+        focusPolicy: Qt.StrongFocus
+        Accessible.role: Accessible.Button
+        Accessible.name: darkCinemaGuideToggle.text
+        onClicked: editor.bitrateGuideExpanded = !editor.bitrateGuideExpanded
+
+        background: Rectangle {
+            radius: Tokens.radiusChip
+            color: darkCinemaGuideToggle.hovered ? Theme.playPillHover : Theme.playPillKeySurface
+            border.width: 1
+            border.color: Theme.playPillBorder
+        }
+        contentItem: Text {
+            id: darkGuideLbl
+            text: darkCinemaGuideToggle.text
+            font.pixelSize: Tokens.textDetail
+            color: Theme.playPillText
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+        }
     }
 
     Rectangle {

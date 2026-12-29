@@ -275,8 +275,10 @@ void GamepadInputProcessor::publishAt(DeviceIndex index, const DeviceState& stat
 
         unsigned int suppressMask = 0U;
         if (fourBtn) {
-            suppressMask |=
-                Buttons::kLeftShoulder | Buttons::kRightShoulder | Buttons::kBack | Buttons::kStart;
+            suppressMask |= static_cast<unsigned int>(Buttons::kLeftShoulder) |
+                            static_cast<unsigned int>(Buttons::kRightShoulder) |
+                            static_cast<unsigned int>(Buttons::kBack) |
+                            static_cast<unsigned int>(Buttons::kStart);
             if (!r->chordOverlayLatched) {
                 r->chordOverlayLatched = true;
                 firedChords |= kChordToggleOverlay;
@@ -296,7 +298,8 @@ void GamepadInputProcessor::publishAt(DeviceIndex index, const DeviceState& stat
         }
 
         if (selectStart) {
-            suppressMask |= Buttons::kBack | Buttons::kStart;
+            suppressMask |= static_cast<unsigned int>(Buttons::kBack) |
+                            static_cast<unsigned int>(Buttons::kStart);
             if (!r->chordSelectStartArmed) {
                 r->chordSelectStartArmed = true;
                 r->chordSelectStartFired = false;
@@ -331,7 +334,8 @@ void GamepadInputProcessor::publishAt(DeviceIndex index, const DeviceState& stat
         }
 
         if (guideChord) {
-            suppressMask |= Buttons::kBack | Buttons::kY;
+            suppressMask |=
+                static_cast<unsigned int>(Buttons::kBack) | static_cast<unsigned int>(Buttons::kY);
             if (!r->chordGuideLatched) {
                 r->chordGuideLatched = true;
                 firedChords |= kChordSendGuide;

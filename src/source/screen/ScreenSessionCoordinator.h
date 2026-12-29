@@ -207,6 +207,9 @@ class ScreenSessionCoordinator : public QObject {
     void applyLiveQuickSettings(const QString& pcId,
                                 const dish::screen::ResolvedStreamSettings& resolved,
                                 dish::screen::LiveApplyPath path);
+    void sendLegacyQuickSettingsPost(const QString& pcId,
+                                     const dish::screen::ResolvedStreamSettings& resolved,
+                                     dish::screen::LiveApplyPath path, bool soundAlone);
     void setReconfigureNotice(const QString& pcId, const QString& notice);
 
     // ── Protocol 8: Multi-Stream & TV Overlay control plane ──────────────────

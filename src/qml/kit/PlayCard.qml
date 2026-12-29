@@ -37,6 +37,8 @@ Face.ControlFace {
     property string castTargetName: ""
     property string playDestinationLabel: ""
     property bool showDestinationPill: false
+    property string sessionActionLabel: ""
+    property string secondaryActionLabel: ""
     // Array of { id, kind, name, glyph, running, closing, selected }.
     property var apps: []
     property var contextMenuItems: []
@@ -48,6 +50,8 @@ Face.ControlFace {
     signal soundHereToggled()
     signal stopClicked()
     signal fixClicked()
+    signal sessionActionClicked()
+    signal secondaryActionClicked()
     signal destinationClicked()
     signal contextActionTriggered(string actionId)
 
@@ -396,6 +400,26 @@ Face.ControlFace {
                     size: DishButton.Small
                     Accessible.description: card.statusText
                     onClicked: card.fixClicked()
+                }
+
+                // Multi-stream primary / secondary CTAs (D-112: Return to stream / Leave stream /
+                // Join stream / Start new screen).
+                DishButton {
+                    objectName: "playCardSessionActionButton"
+                    visible: card.fixLabel.length === 0 && card.sessionActionLabel.length > 0
+                    text: card.sessionActionLabel
+                    variant: DishButton.Primary
+                    size: DishButton.Small
+                    onClicked: card.sessionActionClicked()
+                }
+
+                DishButton {
+                    objectName: "playCardSecondaryActionButton"
+                    visible: card.fixLabel.length === 0 && card.secondaryActionLabel.length > 0
+                    text: card.secondaryActionLabel
+                    variant: DishButton.Outline
+                    size: DishButton.Small
+                    onClicked: card.secondaryActionClicked()
                 }
 
                 // Sound here glyph toggle (3 speakers + 2 px primary border when on).

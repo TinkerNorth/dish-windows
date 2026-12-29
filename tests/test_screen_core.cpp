@@ -17,6 +17,7 @@
 #include "core/screen/ReplayWindow.h"
 #include "core/screen/ScreenDecisions.h"
 #include "core/screen/ScreenWire.h"
+#include "core/screen/ShardRebuild.h"
 #include "core/screen/SoundDecoder.h"
 #include "core/screen/StreamClock.h"
 #include "core/screen/ViewerIdentity.h"
@@ -1036,4 +1037,85 @@ TEST_CASE("Live 8->6->2->8 real OpusMS decode, resampled AudioRenderFeeder, Vorb
         REQUIRE(pcmBuf71.take(wasapi71.data(), 1U) == 1U);
         CHECK(wasapi71 == std::array<std::int16_t, 8>{1, 3, 2, 8, 6, 7, 4, 5});
     }
+}
+
+TEST_CASE("B7 FrameStore parity pool eviction never double-counts an already-reconstructed block",
+          "[screen][framestore][parity][b7]") {
+    // 130 data shards > kMaxBlockDataShards (128) => 2 blocks (65 even shards in block 0, 65 odd
+    // shards in block 1). Reconstruct block 0 via 64 data shards + 1 Cauchy parity shard (omitting
+    // shard 128), leaving block 1 incomplete. Saturate kParitySlots (4) with frames 2..5 so frame
+    // 1's parity buffer is evicted (resetting parityHeld[0] to 0). Delivering the late missing
+    // shard 128 for block 0 MUST be ignored (blockDoneMask prevents double-counting blocksDone and
+    // prematurely emitting an incomplete frame with uninitialized block 1 bytes!).
+    scr::FrameStore store(4096U);
+    constexpr std::uint32_t kShardBytes = 8U;
+    constexpr std::uint16_t kDataShards = 130U;
+    constexpr std::uint16_t kParityShards = 2U;
+    constexpr std::uint32_t kFrameBytes = kDataShards * kShardBytes;
+    scr::ShardPlan plan{};
+    REQUIRE(scr::planFrame(kFrameBytes, kDataShards, plan));
+    REQUIRE(plan.blocks == 2U);
+    REQUIRE(plan.shardBytes == kShardBytes);
+    REQUIRE(plan.blockDataShards(0U) == 65U);
+    REQUIRE(plan.blockDataShards(1U) == 65U);
+
+    std::vector<std::uint8_t> original(kFrameBytes);
+    for (std::size_t i = 0U; i < original.size(); ++i) {
+        original[i] = static_cast<std::uint8_t>((i * 37U + 13U) & 0xFFU);
+    }
+
+    // Compute exact Cauchy row-0 parity for block 0 (even shards, stride = 2 * kShardBytes).
+    std::array<std::uint8_t, kShardBytes> block0Parity0{};
+    scr::computeParityRow(original.data(), static_cast<std::size_t>(plan.blocks) * kShardBytes,
+                          plan.blockDataShards(0U), kShardBytes, 0U, block0Parity0.data());
+
+    auto makeHdr = [&](std::uint32_t frame, std::uint16_t shard) {
+        scr::VideoHeader h{};
+        h.keyframe = true;
+        h.frame = frame;
+        h.frameBytes = kFrameBytes;
+        h.dataShards = kDataShards;
+        h.parityShards = kParityShards;
+        h.shard = shard;
+        return h;
+    };
+
+    // Frame 1: deliver 64 of 65 even shards (omit shard 128) + block 0 row-0 parity (shard 130).
+    for (std::uint16_t s = 0U; s < 128U; s = static_cast<std::uint16_t>(s + 2U)) {
+        REQUIRE(store.place(makeHdr(1U, s), original.data() + (s * kShardBytes), kShardBytes,
+                            1000ULL + s) == scr::Placed::Kept);
+    }
+    REQUIRE(store.place(makeHdr(1U, kDataShards), block0Parity0.data(), kShardBytes, 1500ULL) ==
+            scr::Placed::Kept);
+
+    // Frames 2..5 each receive block 0 parity, saturating kParitySlots (4) and evicting frame 1's
+    // parity buffer (which zeroes frame 1's parityHeld).
+    for (std::uint32_t f = 2U; f <= 5U; ++f) {
+        REQUIRE(store.place(makeHdr(f, 0U), original.data(), kShardBytes, 2000ULL + f) ==
+                scr::Placed::Kept);
+        REQUIRE(store.place(makeHdr(f, kDataShards), block0Parity0.data(), kShardBytes,
+                            2100ULL + f) == scr::Placed::Kept);
+    }
+
+    // Late arrival of shard 128 (block 0's originally missing shard) MUST be ignored — NOT
+    // re-trigger finishBlock(0) and falsely emit frame 1 as Completed while block 1 is empty!
+    CHECK(store.place(makeHdr(1U, 128U), original.data() + (128U * kShardBytes), kShardBytes,
+                      3000ULL) == scr::Placed::Ignored);
+    scr::ReadyFrame premature{};
+    CHECK_FALSE(store.nextReady(premature));
+
+    // Deliver all 65 shards of block 1 (odd shards 1, 3, ..., 129); only the final shard completes
+    // frame 1, and the assembled frame matches `original` byte-for-byte (proving shard 128 was
+    // properly reconstructed before eviction AND block 1 was intact).
+    for (std::uint16_t s = 1U; s < 129U; s = static_cast<std::uint16_t>(s + 2U)) {
+        REQUIRE(store.place(makeHdr(1U, s), original.data() + (s * kShardBytes), kShardBytes,
+                            3100ULL + s) == scr::Placed::Kept);
+    }
+    CHECK(store.place(makeHdr(1U, 129U), original.data() + (129U * kShardBytes), kShardBytes,
+                      3500ULL) == scr::Placed::Completed);
+    scr::ReadyFrame ready{};
+    REQUIRE(store.nextReady(ready));
+    REQUIRE(ready.frame == 1U);
+    REQUIRE(ready.len == kFrameBytes);
+    CHECK(std::memcmp(ready.bytes, original.data(), kFrameBytes) == 0);
 }

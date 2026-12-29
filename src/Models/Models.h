@@ -1005,6 +1005,7 @@ struct ScreenDisplaysDto {
 struct ScreenStreamsListDto {
     QString callerRole; // "admin" | "guest" (default "guest")
     bool panicMutedGuests = false;
+    int activeViewerCount = 0;
     QList<ScreenStreamSummaryDto> streams;
     QList<ScreenDisplayInfoDto> displays;
     QList<ScreenSessionSummaryDto> sessions;

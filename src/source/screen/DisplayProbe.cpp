@@ -247,7 +247,8 @@ bool probePrimaryDisplayIsInternalPanel() noexcept {
         }
         paths.resize(pathCount);
         for (const DISPLAYCONFIG_PATH_INFO& path : paths) {
-            DISPLAYCONFIG_SOURCE_DEVICE_NAME srcName{};
+            DISPLAYCONFIG_SOURCE_DEVICE_NAME srcName;
+            std::memset(&srcName, 0, sizeof(srcName));
             srcName.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
             srcName.header.size = sizeof(DISPLAYCONFIG_SOURCE_DEVICE_NAME);
             srcName.header.adapterId = path.sourceInfo.adapterId;

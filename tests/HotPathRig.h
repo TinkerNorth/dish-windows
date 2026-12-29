@@ -588,6 +588,7 @@ class HotPathRig {
     // first SDL calls can divide by zero: it starts here, before the SDL thread exists.
     bool startBridge(input::pump::PumpPolicy policy = {}) {
         SDL_GetTicks64();
+        bridge_.setAllowSdlVirtualForTest(true);
         bridge_.start(policy);
         return pumpUntil([] { return SDL_WasInit(SDL_INIT_GAMECONTROLLER) != 0; });
     }

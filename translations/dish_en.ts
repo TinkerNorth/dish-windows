@@ -209,6 +209,22 @@
             <numerusform>Closes %1 for %n viewers. Unsaved progress may be lost.</numerusform>
         </translation>
     </message>
+    <message>
+        <source>Return to stream</source>
+        <translation>Return to stream</translation>
+    </message>
+    <message>
+        <source>Join stream</source>
+        <translation>Join stream</translation>
+    </message>
+    <message>
+        <source>Start new screen</source>
+        <translation>Start new screen</translation>
+    </message>
+    <message>
+        <source>Leave stream</source>
+        <translation>Leave stream</translation>
+    </message>
 </context>
 <context>
     <name>AppShell</name>
@@ -3659,6 +3675,22 @@
             <numerusform>Closes %1 for %n viewers. Unsaved progress may be lost.</numerusform>
         </translation>
     </message>
+    <message>
+        <source>Return to stream</source>
+        <translation>Return to stream</translation>
+    </message>
+    <message>
+        <source>Join stream</source>
+        <translation>Join stream</translation>
+    </message>
+    <message>
+        <source>Start new screen</source>
+        <translation>Start new screen</translation>
+    </message>
+    <message>
+        <source>Leave stream</source>
+        <translation>Leave stream</translation>
+    </message>
 </context>
 <context>
     <name>InputInspectorPage</name>
@@ -5844,6 +5876,22 @@
             <numerusform>Closes %1 for %n viewer. Unsaved progress may be lost.</numerusform>
             <numerusform>Closes %1 for %n viewers. Unsaved progress may be lost.</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>Return to stream</source>
+        <translation>Return to stream</translation>
+    </message>
+    <message>
+        <source>Leave stream</source>
+        <translation>Leave stream</translation>
+    </message>
+    <message>
+        <source>Join stream</source>
+        <translation>Join stream</translation>
+    </message>
+    <message>
+        <source>Start new screen</source>
+        <translation>Start new screen</translation>
     </message>
 </context>
 <context>

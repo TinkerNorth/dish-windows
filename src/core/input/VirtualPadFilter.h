@@ -32,39 +32,54 @@ inline constexpr int kSteamVirtualGamepadProductId = 0x11FF;
 
 namespace detail {
 
-inline std::string asciiLower(std::string_view input) {
-    std::string out(input.size(), '\0');
-    for (std::size_t i = 0U; i < input.size(); ++i) {
-        const auto ch = static_cast<unsigned char>(input[i]);
-        out[i] = static_cast<char>(std::tolower(ch));
-    }
-    return out;
+inline constexpr unsigned char asciiLowerByte(char ch) noexcept {
+    const auto u = static_cast<unsigned char>(ch);
+    return (u >= static_cast<unsigned char>('A') && u <= static_cast<unsigned char>('Z'))
+               ? static_cast<unsigned char>(
+                     u + (static_cast<unsigned char>('a') - static_cast<unsigned char>('A')))
+               : u;
 }
 
-inline bool startsWithIgnoreCase(std::string_view text, std::string_view prefix) {
-    if (text.size() < prefix.size()) { return false; }
-    for (std::size_t i = 0U; i < prefix.size(); ++i) {
-        const auto a = static_cast<unsigned char>(text[i]);
-        const auto b = static_cast<unsigned char>(prefix[i]);
-        if (std::tolower(a) != std::tolower(b)) { return false; }
+inline bool equalsIgnoreCase(std::string_view a, std::string_view b) noexcept {
+    if (a.size() != b.size()) { return false; }
+    for (std::size_t i = 0U; i < a.size(); ++i) {
+        if (asciiLowerByte(a[i]) != asciiLowerByte(b[i])) { return false; }
     }
     return true;
 }
 
-inline bool containsIgnoreCase(std::string_view haystack, std::string_view needle) {
+inline bool startsWithIgnoreCase(std::string_view text, std::string_view prefix) noexcept {
+    if (text.size() < prefix.size()) { return false; }
+    for (std::size_t i = 0U; i < prefix.size(); ++i) {
+        if (asciiLowerByte(text[i]) != asciiLowerByte(prefix[i])) { return false; }
+    }
+    return true;
+}
+
+inline bool containsIgnoreCase(std::string_view haystack, std::string_view needle) noexcept {
     if (needle.empty()) { return true; }
-    const std::string lowerHay = asciiLower(haystack);
-    const std::string lowerNeedle = asciiLower(needle);
-    return lowerHay.find(lowerNeedle) != std::string::npos;
+    if (needle.size() > haystack.size()) { return false; }
+    const std::size_t limit = haystack.size() - needle.size();
+    for (std::size_t start = 0U; start <= limit; ++start) {
+        bool match = true;
+        for (std::size_t j = 0U; j < needle.size(); ++j) {
+            if (asciiLowerByte(haystack[start + j]) != asciiLowerByte(needle[j])) {
+                match = false;
+                break;
+            }
+        }
+        if (match) { return true; }
+    }
+    return false;
 }
 
 } // namespace detail
 
 // Unconditional loopback / virtual driver name match.
 // Deliberately does NOT reject "Steam Virtual Gamepad" (ERR-WIRE-14).
-inline bool isLoopbackOrVirtualPadName(std::string_view name) {
+inline bool isLoopbackOrVirtualPadName(std::string_view name) noexcept {
     if (name.empty()) { return false; }
-    if (detail::startsWithIgnoreCase(name, "dish ") || detail::asciiLower(name) == "dish") {
+    if (detail::startsWithIgnoreCase(name, "dish ") || detail::equalsIgnoreCase(name, "dish")) {
         return true;
     }
     if (detail::startsWithIgnoreCase(name, "satellite virtual ")) { return true; }

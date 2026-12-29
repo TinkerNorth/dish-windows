@@ -33,6 +33,15 @@ Kit.Page {
     property string sortMode: "default"
     property int libraryRevision: 0
     property int settingsRevision: 0
+    property int screenRevision: 0
+
+    readonly property var multiStreamInfo: {
+        void page.libraryRevision;
+        void page.screenRevision;
+        return page.pcId.length > 0 ? App.multiStreamInfoFor(page.pcId) : ({});
+    }
+    readonly property string primaryCtaToken: String(page.multiStreamInfo.primaryCta || "play")
+    readonly property string secondaryCtaToken: String(page.multiStreamInfo.secondaryCta || "")
 
     property bool inspectorOpen: false
     property string selectedAppId: ""
@@ -160,8 +169,11 @@ Kit.Page {
         if (!page.pcId || !appId)
             return;
         const decision = App.requestPlayOrJoin(page.pcId, appId);
-        if (decision && decision.action === "openJoinDialog")
+        if (decision && decision.action === "openJoinDialog") {
             libraryMultiStreamJoinDialog.openFor(page.pcId, page.pcLabel, appId);
+        } else if (decision && decision.action === "openCompanionRemote" && page.shellApi) {
+            page.shellApi.openPcDetail(page.pcId, page.pcLabel, true);
+        }
     }
 
     function openInspectorFor(appId) {
@@ -1191,11 +1203,31 @@ Kit.Page {
 
                             Kit.DishButton {
                                 objectName: "gameInspectorPlayButton"
-                                text: qsTr("Play")
+                                text: {
+                                    if (page.primaryCtaToken === "returnToStream"
+                                            && page.selectedApp && Boolean(page.selectedApp.running))
+                                        return qsTr("Return to stream");
+                                    if (page.primaryCtaToken === "joinStream")
+                                        return qsTr("Join stream");
+                                    if (page.primaryCtaToken === "startNewScreen")
+                                        return qsTr("Start new screen");
+                                    return qsTr("Play");
+                                }
                                 variant: Kit.DishButton.Primary
                                 onClicked: {
                                     if (page.selectedApp)
                                         page.launchOrJoinApp(String(page.selectedApp.id || ""));
+                                }
+                            }
+
+                            Kit.DishButton {
+                                objectName: "gameInspectorLeaveStreamButton"
+                                visible: page.secondaryCtaToken === "leaveStream"
+                                text: qsTr("Leave stream")
+                                variant: Kit.DishButton.Outline
+                                onClicked: {
+                                    if (page.pcId.length > 0)
+                                        App.leaveOwnStream(page.pcId);
                                 }
                             }
 
@@ -1322,8 +1354,8 @@ Kit.Page {
     Kit.ConfirmDialog {
         id: closeAppConfirm
         readonly property int viewerCount: Math.max(
-            1, Number((page.pcId.length > 0
-                       ? App.multiStreamInfoFor(page.pcId).activeStreams : 1) || 1))
+            1, Number(page.multiStreamInfo.activeViewerCount
+                      || page.multiStreamInfo.activeStreams || 1))
         eyebrow: qsTr("Close app")
         heading: qsTr("Close %1?").arg(page.pendingCloseAppName)
         bodyText: closeAppConfirm.viewerCount > 1

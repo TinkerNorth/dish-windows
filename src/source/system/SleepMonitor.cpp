@@ -134,9 +134,11 @@ void WindowsPowerSleepMonitor::watchTheLid() {
     if (notification == nullptr) {
         qCWarning(lcDishSleepMonitor)
             << "lid switch registration failed; the lid goes unreported:" << GetLastError();
-        return;
+    } else {
+        lidNotification_ = notification;
     }
-    lidNotification_ = notification;
+    // Always register S0ix display power state and WTS session lock independently
+    // so desktops without a lid switch still pause/resume cleanly.
     displayNotification_ = RegisterPowerSettingNotification(window, &kConsoleDisplayState,
                                                             DEVICE_NOTIFY_WINDOW_HANDLE);
     wtsRegistered_ = registerWtsSession(window);

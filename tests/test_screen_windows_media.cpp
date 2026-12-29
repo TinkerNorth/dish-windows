@@ -655,4 +655,13 @@ TEST_CASE("DESK-EDGE-18 ScreenVideoDecoder frameDuration100ns and DxgiPresenterP
     CHECK_FALSE(dish::screen::allowTearingFor("lowest_latency", false));
     CHECK_FALSE(dish::screen::allowTearingFor("balanced", true));
     CHECK(dish::screen::shouldPreserveHdrStreamMetadata(true, false));
+
+    // B12: Early timer wakeup before kBackoffMs returns remaining backoff > 0 so timer re-arms.
+    dish::screen::FallbackRecoveryBudget budget;
+    budget.recordFailure(1000);
+    CHECK(budget.shouldAutoRetry());
+    CHECK_FALSE(budget.canRetry(1492));
+    CHECK(budget.remainingBackoffMs(1492) == 8);
+    CHECK(budget.canRetry(1500));
+    CHECK(budget.remainingBackoffMs(1500) == 0);
 }

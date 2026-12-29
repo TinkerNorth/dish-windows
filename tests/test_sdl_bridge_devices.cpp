@@ -79,6 +79,7 @@ TEST_CASE("an idle pad's battery sweeps hand the GUI no new device list", "[sdl-
     dish::test::ensureApp();
     dish::input::GamepadInputProcessor processor;
     dish::input::SDLGamepadBridge bridge(&processor);
+    bridge.setAllowSdlVirtualForTest(true);
     SDL_GetTicks64();
     bridge.start();
     REQUIRE(hp::pumpUntil([] { return SDL_WasInit(SDL_INIT_GAMECONTROLLER) != 0; }));

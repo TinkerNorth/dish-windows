@@ -192,7 +192,9 @@ void ChromeBridge::applyClickThroughHudWindow(QWindow* window) {
     auto* const hwnd = reinterpret_cast<HWND>(window->winId());
     if (hwnd == nullptr) { return; }
     const LONG_PTR exStyle = ::GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-    const LONG_PTR desired = exStyle | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_NOACTIVATE;
+    const auto desired = static_cast<LONG_PTR>(
+        static_cast<ULONG_PTR>(exStyle) | static_cast<ULONG_PTR>(WS_EX_TRANSPARENT) |
+        static_cast<ULONG_PTR>(WS_EX_LAYERED) | static_cast<ULONG_PTR>(WS_EX_NOACTIVATE));
     if (desired != exStyle) {
         ::SetWindowLongPtrW(hwnd, GWL_EXSTYLE, desired);
         ::SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,

@@ -604,13 +604,20 @@ ScreenVideoItem::ScreenVideoItem(QQuickItem* parent)
         app->installNativeEventFilter(displayChangeFilter_.get());
     }
     directRetryTimer_.setSingleShot(true);
+    directRetryTimer_.setTimerType(Qt::PreciseTimer);
     directRetryTimer_.setInterval(
         static_cast<int>(dish::screen::FallbackRecoveryBudget::kBackoffMs));
     QObject::connect(&directRetryTimer_, &QTimer::timeout, this, [this] {
         const auto nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
                                std::chrono::steady_clock::now().time_since_epoch())
                                .count();
-        if (fallbackBudget_.canRetry(nowMs)) { syncDirectPresenter(); }
+        if (fallbackBudget_.canRetry(nowMs)) {
+            syncDirectPresenter();
+        } else if (fallbackBudget_.shouldAutoRetry()) {
+            const std::int64_t rem =
+                std::max<std::int64_t>(1, fallbackBudget_.remainingBackoffMs(nowMs));
+            directRetryTimer_.start(static_cast<int>(rem));
+        }
     });
     refreshDisplayHdr();
 }

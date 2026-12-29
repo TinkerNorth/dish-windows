@@ -2112,9 +2112,9 @@ void ScreenVideoDecoder::feedReadyFrames() noexcept {
                     inBuf->Unlock();
                     if (SUCCEEDED(inBuf->SetCurrentLength(cbLen))) {
                         const std::uint32_t fps = targetFps_.load(std::memory_order_acquire);
-                        const LONGLONG dur100ns =
+                        const auto dur100ns =
                             static_cast<LONGLONG>(ScreenVideoDecoder::frameDuration100ns(fps));
-                        const LONGLONG pts100ns =
+                        const auto pts100ns =
                             static_cast<LONGLONG>(session_->recordInputPts(ready.frame, fps));
                         inSample->SetSampleTime(pts100ns);
                         inSample->SetSampleDuration(dur100ns);

@@ -57,6 +57,16 @@ class FallbackRecoveryBudget {
         return nowMs >= lastFailureMs_ && (nowMs - lastFailureMs_) >= kBackoffMs;
     }
 
+    constexpr bool shouldAutoRetry() const noexcept {
+        return fallbackActive_ && !exhausted_ && retriesUsed_ <= kMaxRetries;
+    }
+
+    constexpr std::int64_t remainingBackoffMs(std::int64_t nowMs) const noexcept {
+        if (!shouldAutoRetry()) { return 0; }
+        const std::int64_t retryAtMs = lastFailureMs_ + kBackoffMs;
+        return nowMs < retryAtMs ? (retryAtMs - nowMs) : 0;
+    }
+
     constexpr void recordSuccess() noexcept {
         fallbackActive_ = false;
         retriesUsed_ = 0;

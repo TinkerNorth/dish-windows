@@ -3852,7 +3852,7 @@ QVariantMap AppViewModel::playWindowState() const {
                 : 2;
         out[QStringLiteral("v8AudioRoute")] =
             moonlightSoundMuted_ ? QStringLiteral("off") : QStringLiteral("with_stream");
-        out[QStringLiteral("v8AudioSource")] = QStringLiteral("system");
+        out[QStringLiteral("v8AudioSource")] = QStringLiteral("system_default");
         const QString soundTok =
             moonlightSoundMuted_ ? QStringLiteral("unmute") : QStringLiteral("mute");
         out[QStringLiteral("pillSoundAction")] = soundTok;
@@ -3973,7 +3973,7 @@ QVariantMap AppViewModel::playWindowState() const {
     out[QStringLiteral("soundOutputDeviceChannels")] = snap.soundOutputDeviceChannels;
     out[QStringLiteral("v8AudioRoute")] = snap.v8AudioRoute;
     out[QStringLiteral("v8AudioSource")] =
-        snap.v8AudioSource.isEmpty() ? QStringLiteral("system") : snap.v8AudioSource;
+        snap.v8AudioSource.isEmpty() ? QStringLiteral("system_default") : snap.v8AudioSource;
     out[QStringLiteral("hostSoundPeriodMs")] = snap.hostSoundPeriodMs;
     out[QStringLiteral("soundWaitingFrames")] = snap.soundWaitingFrames;
     out[QStringLiteral("soundWantedFrames")] = snap.soundWantedFrames;
@@ -4150,10 +4150,14 @@ QVariantList AppViewModel::playCards() const {
         card[QStringLiteral("playDestinationLabel")] = dest.value(QStringLiteral("label"));
         card[QStringLiteral("activeControllerCount")] = hostBoundSlotCount(pcId);
         card[QStringLiteral("maxControllers")] = hostSlotCapacityFor(pcId);
+        const QVariantMap msInfo = multiStream_.multiStreamInfoFor(pcId, false);
         card[QStringLiteral("multiStream")] = snap.hasLiveState && snap.liveState.multiStream;
         card[QStringLiteral("activeViewerCount")] =
-            snap.hasLiveState ? std::max<int>(1, static_cast<int>(snap.liveState.streams.size()))
-                              : 0;
+            msInfo.value(QStringLiteral("activeViewerCount"));
+        card[QStringLiteral("primaryCta")] = msInfo.value(QStringLiteral("primaryCta"));
+        card[QStringLiteral("secondaryCta")] = msInfo.value(QStringLiteral("secondaryCta"));
+        card[QStringLiteral("showBareStopButton")] =
+            msInfo.value(QStringLiteral("showBareStopButton"));
         card[QStringLiteral("myRole")] = snap.hasLiveState ? snap.liveState.myRole : QString();
         QString otherViewerName;
         if (snap.hasLiveState) {
@@ -4698,6 +4702,21 @@ QVariantMap AppViewModel::requestPlayOrJoin(const QString& pcId, const QString& 
         }
         break;
     case dish::reducer::StreamCtaKind::ReturnToStream:
+        // If user clicked a DIFFERENT app while already viewing this PC, switch to it cleanly.
+        if (!appId.isEmpty()) {
+            const QString curApp =
+                moonlightPlayOpen_ && moonlightPlayHostId_ == pcId
+                    ? moonlightPlayAppId_
+                    : (model_->screenCoordinator() != nullptr
+                           ? model_->screenCoordinator()->playWindowSnapshot().appId
+                           : QString());
+            if (curApp != appId) {
+                out[QStringLiteral("action")] = QStringLiteral("directPlay");
+                playScreenApp(pcId, appId);
+                emit raisePlayWindowRequested();
+                break;
+            }
+        }
         out[QStringLiteral("action")] = QStringLiteral("returnToStream");
         emit raisePlayWindowRequested();
         break;
@@ -4707,7 +4726,13 @@ QVariantMap AppViewModel::requestPlayOrJoin(const QString& pcId, const QString& 
         multiStream_.refreshDisplays(pcId);
         break;
     case dish::reducer::StreamCtaKind::OpenRemote:
-        out[QStringLiteral("action")] = QStringLiteral("openCompanionRemote");
+        // Launching a specific app while casting switches the app on the TV cleanly.
+        if (!appId.isEmpty()) {
+            out[QStringLiteral("action")] = QStringLiteral("directPlay");
+            playScreenApp(pcId, appId);
+        } else {
+            out[QStringLiteral("action")] = QStringLiteral("openCompanionRemote");
+        }
         break;
     case dish::reducer::StreamCtaKind::None:
     case dish::reducer::StreamCtaKind::LeaveStream:
@@ -4766,8 +4791,7 @@ void AppViewModel::leaveOwnStream(const QString& pcId) {
 void AppViewModel::setScreenAudioRouteV8(const QString& pcId, const QString& v8Route,
                                          const QString& audioSource) {
     if (isMoonlightHost(pcId)) {
-        const bool mute =
-            (v8Route == QLatin1String("off") || v8Route == QLatin1String("host_only"));
+        const bool mute = (v8Route == QLatin1String("off") || v8Route == QLatin1String("pc_only"));
         setScreenSoundLocalMuted(pcId, mute);
         return;
     }

@@ -94,7 +94,7 @@ class AudioVideoSettingsController : public QObject {
         perGameStore_.migratePcId(oldPcId, newPcId);
     }
 
-    static dish::screen::StreamSettingsOverrides overridesFromVariantMap(const QVariantMap& m);
+    static dish::screen::StreamSettingsOverrides overridesFromVariantMap(const QVariantMap& values);
     static QVariantMap overridesToVariantMap(const dish::screen::StreamSettingsOverrides& o);
     static QVariantMap resolvedToVariantMap(const dish::screen::ResolvedStreamSettings& r);
     static void attachHostCapsToVariantMap(QVariantMap& out,

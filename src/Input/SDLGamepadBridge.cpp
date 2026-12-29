@@ -53,7 +53,8 @@ constexpr std::uint8_t kDefaultTriggerFlat = 13;
 
 // Rejects loopback/virtual controllers while protecting Steam Virtual Gamepad
 // when solo and built-in Windows handheld pads (ERR-WIRE-14, DESK-EDGE-01/03).
-bool shouldRejectSdlIndex(int deviceIndex, bool isRawJoystick, bool hasOtherPhysicalOrBuiltInOpen) {
+bool shouldRejectSdlIndex(int deviceIndex, bool isRawJoystick, bool hasOtherPhysicalOrBuiltInOpen,
+                          bool allowSdlVirtualForTest) {
     const char* rawName = isRawJoystick ? SDL_JoystickNameForIndex(deviceIndex)
                                         : SDL_GameControllerNameForIndex(deviceIndex);
     const char* rawPath = isRawJoystick ? SDL_JoystickPathForIndex(deviceIndex)
@@ -63,7 +64,8 @@ bool shouldRejectSdlIndex(int deviceIndex, bool isRawJoystick, bool hasOtherPhys
     facts.devicePath = rawPath != nullptr ? std::string_view(rawPath) : std::string_view{};
     facts.vendorId = SDL_JoystickGetDeviceVendor(deviceIndex);
     facts.productId = SDL_JoystickGetDeviceProduct(deviceIndex);
-    facts.sdlIsVirtual = SDL_JoystickIsVirtual(deviceIndex) == SDL_TRUE;
+    facts.sdlIsVirtual =
+        !allowSdlVirtualForTest && (SDL_JoystickIsVirtual(deviceIndex) == SDL_TRUE);
     facts.hasOtherPhysicalOrBuiltInOpen = hasOtherPhysicalOrBuiltInOpen;
     facts.isRawJoystickFallback = false;
     return evaluatePadAdmission(facts) != PadAdmissionVerdict::Accept;
@@ -414,7 +416,10 @@ void SDLGamepadBridge::onControllerAdded(const SDL_Event& ev) {
                !isSteamVirtualGamepad(p.device.vendorId, p.device.productId,
                                       p.device.name.toStdString());
     });
-    if (shouldRejectSdlIndex(ev.cdevice.which, false, hasPhysicalOpen)) { return; }
+    if (shouldRejectSdlIndex(ev.cdevice.which, false, hasPhysicalOpen,
+                             allowSdlVirtualForTest_.load(std::memory_order_acquire))) {
+        return;
+    }
     SDL_GameController* gc = SDL_GameControllerOpen(ev.cdevice.which);
     if (gc == nullptr) { return; }
     SDL_Joystick* js = SDL_GameControllerGetJoystick(gc);
@@ -508,7 +513,10 @@ void SDLGamepadBridge::onJoystickAdded(const SDL_Event& ev) {
                !isSteamVirtualGamepad(p.device.vendorId, p.device.productId,
                                       p.device.name.toStdString());
     });
-    if (shouldRejectSdlIndex(which, true, hasPhysicalOpen)) { return; }
+    if (shouldRejectSdlIndex(which, true, hasPhysicalOpen,
+                             allowSdlVirtualForTest_.load(std::memory_order_acquire))) {
+        return;
+    }
     SDL_Joystick* js = SDL_JoystickOpen(which);
     if (js == nullptr) { return; }
     const int numButtons = SDL_JoystickNumButtons(js);

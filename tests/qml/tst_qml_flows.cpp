@@ -333,6 +333,8 @@ class QmlFlowApp final : public QObject {
     Q_PROPERTY(int targetPickerOpenCount READ targetPickerOpenCount NOTIFY actionLogChanged)
     Q_PROPERTY(int joinSharedStreamCalls READ joinSharedStreamCalls NOTIFY actionLogChanged)
     Q_PROPERTY(QString lastTvOverlayMode READ lastTvOverlayMode NOTIFY actionLogChanged)
+    Q_PROPERTY(QString lastAudioRouteV8 READ lastAudioRouteV8 NOTIFY actionLogChanged)
+    Q_PROPERTY(QString lastAudioSourceV8 READ lastAudioSourceV8 NOTIFY actionLogChanged)
 
   public:
     explicit QmlFlowApp(QObject* parent = nullptr) : QObject(parent) {
@@ -382,6 +384,8 @@ class QmlFlowApp final : public QObject {
         targetPickerOpenCount_ = 0;
         joinSharedStreamCalls_ = 0;
         lastTvOverlayMode_.clear();
+        lastAudioRouteV8_.clear();
+        lastAudioSourceV8_.clear();
         bindLibraryPc(QStringLiteral("mid:den-1"));
         quickSettings_.clear();
         globalOverrides_.clear();
@@ -874,8 +878,11 @@ class QmlFlowApp final : public QObject {
     }
     Q_INVOKABLE void startPhysicalDisplayStream(const QString&, const QString&,
                                                 const QString& = QString()) {}
-    Q_INVOKABLE void setScreenAudioRouteV8(const QString&, const QString&,
-                                           const QString& = QString()) {
+    Q_INVOKABLE void setScreenAudioRouteV8(const QString&, const QString& route,
+                                           const QString& source = QString()) {
+        if (!route.isEmpty()) { lastAudioRouteV8_ = route; }
+        if (!source.isEmpty()) { lastAudioSourceV8_ = source; }
+        emit actionLogChanged();
         emit screenStateChanged();
     }
     Q_INVOKABLE void joinSharedStream(const QString&, const QString& = QString(),
@@ -902,6 +909,8 @@ class QmlFlowApp final : public QObject {
     int targetPickerOpenCount() const { return targetPickerOpenCount_; }
     int joinSharedStreamCalls() const { return joinSharedStreamCalls_; }
     QString lastTvOverlayMode() const { return lastTvOverlayMode_; }
+    QString lastAudioRouteV8() const { return lastAudioRouteV8_; }
+    QString lastAudioSourceV8() const { return lastAudioSourceV8_; }
     Q_INVOKABLE void sendSpecialKey(const QString&) {}
     Q_INVOKABLE void sendVirtualKeyboardText(const QString&) {}
     Q_INVOKABLE void sendDesktopPointerAbs(double, double, int, int, int, bool, bool, bool) {}
@@ -1755,6 +1764,8 @@ class QmlFlowApp final : public QObject {
     int targetPickerOpenCount_ = 0;
     int joinSharedStreamCalls_ = 0;
     QString lastTvOverlayMode_;
+    QString lastAudioRouteV8_;
+    QString lastAudioSourceV8_;
     QVariantMap quickSettings_;
     QVariantMap globalOverrides_;
     QHash<QString, QVariantMap> perPcOverrides_;

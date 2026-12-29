@@ -48,13 +48,13 @@ FrameStore::FrameStore(std::uint32_t maxFrameBytes)
 }
 
 std::uint8_t* FrameStore::acquireParityBuffer(Slot& slot) noexcept {
-    if (slot.parityPoolIdx >= 0) {
+    if (slot.parityPoolIdx < kParitySlots) {
         return parityPool_[static_cast<std::size_t>(slot.parityPoolIdx)].get();
     }
     for (std::size_t p = 0U; p < kParitySlots; ++p) {
         if (parityOwners_[p] == nullptr) {
             parityOwners_[p] = &slot;
-            slot.parityPoolIdx = static_cast<std::int8_t>(p);
+            slot.parityPoolIdx = static_cast<std::uint8_t>(p);
             return parityPool_[p].get();
         }
     }
@@ -69,20 +69,23 @@ std::uint8_t* FrameStore::acquireParityBuffer(Slot& slot) noexcept {
     }
     if (victimIdx < kParitySlots && isNewer32(slot.frame, parityOwners_[victimIdx]->frame)) {
         Slot* const victim = parityOwners_[victimIdx];
-        victim->parityPoolIdx = -1;
+        victim->parityPoolIdx = Slot::kNoParityPool;
         victim->parityHeld.fill(0U);
         parityOwners_[victimIdx] = &slot;
-        slot.parityPoolIdx = static_cast<std::int8_t>(victimIdx);
+        slot.parityPoolIdx = static_cast<std::uint8_t>(victimIdx);
         return parityPool_[victimIdx].get();
     }
     return nullptr;
 }
 
 void FrameStore::releaseParityBuffer(Slot& slot) noexcept {
-    if (slot.parityPoolIdx < 0) { return; }
+    if (slot.parityPoolIdx >= kParitySlots) {
+        slot.parityPoolIdx = Slot::kNoParityPool;
+        return;
+    }
     const auto idx = static_cast<std::size_t>(slot.parityPoolIdx);
-    if (idx < kParitySlots && parityOwners_[idx] == &slot) { parityOwners_[idx] = nullptr; }
-    slot.parityPoolIdx = -1;
+    if (parityOwners_[idx] == &slot) { parityOwners_[idx] = nullptr; }
+    slot.parityPoolIdx = Slot::kNoParityPool;
 }
 
 FrameStore::Slot* FrameStore::slotOf(std::uint32_t frame) noexcept {
@@ -161,6 +164,7 @@ FrameStore::Slot* FrameStore::slotFor(const VideoHeader& header, const ShardPlan
     slot->encode10us = header.encode10us;
     slot->captureAgeUs = header.captureAgeUs;
     slot->blocksDone = 0U;
+    slot->blockDoneMask = 0U;
     slot->firstArrivalUs = nowUs;
     slot->plan = plan;
     slot->dataHeld.fill(0U);
@@ -235,9 +239,11 @@ bool FrameStore::placeParity(Slot& slot, std::uint32_t index, const std::uint8_t
 }
 
 void FrameStore::finishBlock(Slot& slot, std::uint32_t block) noexcept {
+    if (slot.isBlockDone(block)) { return; }
+    if (block < 32U) { slot.blockDoneMask |= (std::uint32_t{1U} << block); }
     ++slot.blocksDone;
     if (slot.parityHeld[block] == 0U) { return; }
-    if (slot.parityPoolIdx < 0) { return; }
+    if (slot.parityPoolIdx >= kParitySlots) { return; }
     std::uint8_t* const parityBuf = parityPool_[static_cast<std::size_t>(slot.parityPoolIdx)].get();
     const ShardPlan& plan = slot.plan;
     MissingShards missing{};

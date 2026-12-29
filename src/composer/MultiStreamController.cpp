@@ -131,9 +131,37 @@ MultiStreamController::deriveCtaFor(const QString& pcId, bool isMoonlightHost,
 
 QVariantMap MultiStreamController::multiStreamInfoFor(const QString& pcId,
                                                       bool isMoonlightHost) const {
+    auto ctaToken = [](dish::reducer::StreamCtaKind k) -> QString {
+        switch (k) {
+        case dish::reducer::StreamCtaKind::Play:
+            return QStringLiteral("play");
+        case dish::reducer::StreamCtaKind::JoinStream:
+            return QStringLiteral("joinStream");
+        case dish::reducer::StreamCtaKind::StartNewScreen:
+            return QStringLiteral("startNewScreen");
+        case dish::reducer::StreamCtaKind::ReturnToStream:
+            return QStringLiteral("returnToStream");
+        case dish::reducer::StreamCtaKind::LeaveStream:
+            return QStringLiteral("leaveStream");
+        case dish::reducer::StreamCtaKind::OpenRemote:
+            return QStringLiteral("openRemote");
+        case dish::reducer::StreamCtaKind::PullHere:
+            return QStringLiteral("pullHere");
+        case dish::reducer::StreamCtaKind::StopCasting:
+            return QStringLiteral("stopCasting");
+        case dish::reducer::StreamCtaKind::None:
+            break;
+        }
+        return QString();
+    };
+
     QVariantMap out;
     out[QStringLiteral("supported")] = false;
     out[QStringLiteral("activeStreams")] = 0;
+    out[QStringLiteral("activeViewerCount")] = 0;
+    out[QStringLiteral("primaryCta")] = QStringLiteral("play");
+    out[QStringLiteral("secondaryCta")] = QString();
+    out[QStringLiteral("showBareStopButton")] = true;
     out[QStringLiteral("maxStreams")] = 1;
     out[QStringLiteral("maxVirtualDisplays")] = 0;
     out[QStringLiteral("activeVirtualDisplays")] = 0;
@@ -174,8 +202,20 @@ QVariantMap MultiStreamController::multiStreamInfoFor(const QString& pcId,
     const auto& st = snap.liveState;
     const auto cap = st.capacity.value_or(models::ScreenMultiStreamCapacityDto{});
     const auto rState = buildReducerState(pcId, isMoonlightHost, snap.holdsViewer);
+    const auto cta = dish::reducer::derivePlayCta(rState, isMoonlightHost);
+    const int viewerCount =
+        std::max({static_cast<int>(rState.activeViewerCount), static_cast<int>(st.roster.size()),
+                  static_cast<int>(st.streams.size()),
+                  (st.video.on == QLatin1String("self") || st.video.on == QLatin1String("other") ||
+                   st.video.on == QLatin1String("cast"))
+                      ? 1
+                      : 0});
 
     out[QStringLiteral("activeStreams")] = static_cast<int>(rState.activeStreamCount);
+    out[QStringLiteral("activeViewerCount")] = viewerCount;
+    out[QStringLiteral("primaryCta")] = ctaToken(cta.primary);
+    out[QStringLiteral("secondaryCta")] = ctaToken(cta.secondary);
+    out[QStringLiteral("showBareStopButton")] = cta.showBareStopButton;
     out[QStringLiteral("maxStreams")] = static_cast<int>(rState.maxStreams);
     out[QStringLiteral("maxVirtualDisplays")] = static_cast<int>(rState.maxVirtualDisplays);
     out[QStringLiteral("activeVirtualDisplays")] = static_cast<int>(rState.activeVirtualDisplays);

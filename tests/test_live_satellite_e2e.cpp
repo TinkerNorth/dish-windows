@@ -38,19 +38,18 @@ struct LiveE2EConfig {
 };
 
 std::optional<LiveE2EConfig> readConfig() {
-    const char* hostEnv = std::getenv("DISH_E2E_SATELLITE_HOST");
-    if (hostEnv == nullptr || hostEnv[0] == '\0') { return std::nullopt; }
-    const char* portEnv = std::getenv("DISH_E2E_SATELLITE_PORT");
-    const char* pinEnv = std::getenv("DISH_E2E_SATELLITE_PIN");
-    const char* devEnv = std::getenv("DISH_E2E_DEVICE_ID");
+    const QString host = qEnvironmentVariable("DISH_E2E_SATELLITE_HOST");
+    if (host.isEmpty()) { return std::nullopt; }
+    const QString portStr = qEnvironmentVariable("DISH_E2E_SATELLITE_PORT");
+    const QString pin = qEnvironmentVariable("DISH_E2E_SATELLITE_PIN");
+    const QString dev = qEnvironmentVariable("DISH_E2E_DEVICE_ID");
     LiveE2EConfig cfg;
-    cfg.host = QString::fromUtf8(hostEnv);
-    cfg.port = portEnv != nullptr && portEnv[0] != '\0'
-                   ? static_cast<int>(std::strtol(portEnv, nullptr, 10))
-                   : 9443;
-    cfg.pin = pinEnv != nullptr ? QString::fromUtf8(pinEnv) : QString{};
-    cfg.deviceId = devEnv != nullptr && devEnv[0] != '\0' ? QString::fromUtf8(devEnv)
-                                                          : QStringLiteral("dish-win-e2e-harness");
+    cfg.host = host;
+    bool portOk = false;
+    const int parsedPort = portStr.toInt(&portOk);
+    cfg.port = (portOk && parsedPort > 0 && parsedPort <= 65535) ? parsedPort : 9443;
+    cfg.pin = pin;
+    cfg.deviceId = dev.isEmpty() ? QStringLiteral("dish-win-e2e-harness") : dev;
     return cfg;
 }
 
@@ -156,12 +155,16 @@ TEST_CASE("Live Satellite Protocol v8 E2E lifecycle (opt-in)", "[e2e][live]") {
     REQUIRE(created->httpStatus == 201);
     REQUIRE_FALSE(created->streamId.isEmpty());
 
-    // 5. Live audio channel transitions 2.0 -> 5.1 -> 7.1 -> 2.0 via PATCH.
+    // 5. Live audio channel transitions 2.0 -> 5.1 -> 7.1 -> 2.0 + canonical v8 audio
+    //    routes ("pc_only" -> "with_stream") and sources ("app_process" -> "system_default").
     for (const int ch : {6, 8, 2}) {
         dish::models::ScreenStreamPatchDto patch;
         dish::models::ScreenQuickSettingsPostDto qs;
         qs.audioChannels = ch;
         patch.quickSettings = qs;
+        patch.audioRoute = (ch == 6) ? QStringLiteral("pc_only") : QStringLiteral("with_stream");
+        patch.audioSource =
+            (ch == 6) ? QStringLiteral("app_process") : QStringLiteral("system_default");
         std::optional<dish::models::ScreenStreamResponseDto> patched;
         client.patchScreenStream(
             cfg->host, cfg->port, created->streamId, cfg->deviceId, proofHex,
@@ -169,6 +172,7 @@ TEST_CASE("Live Satellite Protocol v8 E2E lifecycle (opt-in)", "[e2e][live]") {
             [&](const dish::models::ScreenStreamResponseDto& r) { patched = r; });
         REQUIRE(spinUntil([&] { return patched.has_value(); }));
         REQUIRE(patched->reachable);
+        REQUIRE(patched->httpStatus == 200);
     }
 
     // 6. Non-destructive leave (DELETE /api/screen/streams/:id?stopApp=false).

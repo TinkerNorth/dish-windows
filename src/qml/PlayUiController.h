@@ -21,6 +21,7 @@ class PlayUiController : public QObject {
     Q_PROPERTY(bool commandOverlayInteractive READ commandOverlayInteractive NOTIFY stateChanged)
     Q_PROPERTY(QString activeSubDrawer READ activeSubDrawer NOTIFY stateChanged)
     Q_PROPERTY(QString activeConfirm READ activeConfirm NOTIFY stateChanged)
+    Q_PROPERTY(bool hasConfirm READ hasConfirm NOTIFY stateChanged)
     Q_PROPERTY(bool specialKeysMenuOpen READ specialKeysMenuOpen NOTIFY stateChanged)
     Q_PROPERTY(bool autoHideOverlayPaused READ autoHideOverlayPaused NOTIFY stateChanged)
     Q_PROPERTY(QString pendingOverlayFocus READ pendingOverlayFocus NOTIFY stateChanged)
@@ -33,6 +34,7 @@ class PlayUiController : public QObject {
     bool commandOverlayInteractive() const noexcept;
     QString activeSubDrawer() const;
     QString activeConfirm() const;
+    bool hasConfirm() const noexcept;
     bool specialKeysMenuOpen() const noexcept;
     bool autoHideOverlayPaused() const noexcept;
     QString pendingOverlayFocus() const;

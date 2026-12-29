@@ -36,6 +36,8 @@ FocusScope {
     readonly property var rosterRows: drawer.info.roster || []
     readonly property var streamRows: drawer.info.streams || []
     readonly property int activeStreams: Number(drawer.info.activeStreams || drawer.streamRows.length || 1)
+    readonly property int activeViewerCount: Math.max(
+        Number(drawer.info.activeViewerCount || 0), drawer.activeStreams)
     readonly property int maxStreams: Math.max(1, Number(drawer.info.maxStreams || 1))
     readonly property bool anyGuestPaused: {
         for (let i = 0; i < drawer.rosterRows.length; ++i) {
@@ -87,6 +89,59 @@ FocusScope {
             acceptedButtons: Qt.LeftButton
         }
 
+        component DarkPillButton: AbstractButton {
+            id: dpBtn
+            property bool activeTone: false
+            property bool destructiveTone: false
+            leftPadding: Tokens.s4
+            rightPadding: Tokens.s4
+            topPadding: Tokens.s2
+            bottomPadding: Tokens.s2
+            implicitHeight: Math.max(Tokens.minTouch, dpLabel.implicitHeight + Tokens.s3)
+            hoverEnabled: true
+            focusPolicy: Qt.StrongFocus
+            Accessible.role: Accessible.Button
+            Accessible.name: dpBtn.text
+
+            background: Item {
+                Rectangle {
+                    anchors.fill: parent
+                    radius: Tokens.radiusChip
+                    color: !dpBtn.enabled ? "transparent"
+                         : dpBtn.destructiveTone
+                           ? (dpBtn.hovered ? Theme.playPillErrorFill : Theme.playPillKeySurface)
+                         : dpBtn.activeTone ? Theme.playPillActiveFill
+                         : dpBtn.hovered ? Theme.playPillHover
+                         : Theme.playPillKeySurface
+                    border.width: 1
+                    border.color: !dpBtn.enabled ? Theme.playPillBorder
+                                : dpBtn.destructiveTone ? Theme.playPillError
+                                : dpBtn.activeTone ? Theme.playPillPrimary
+                                : Theme.playPillBorder
+                }
+                Face.FocusFace {
+                    anchors.fill: parent
+                    active: dpBtn.visualFocus
+                    cornerRadius: Tokens.radiusChip
+                    contrastThemeActive: Theme.contrastThemeActive
+                    ringColor: Theme.playPillText
+                    innerColor: Theme.playPillSurface
+                }
+            }
+            contentItem: Text {
+                id: dpLabel
+                text: dpBtn.text
+                font.pixelSize: Tokens.textDetail
+                font.weight: dpBtn.activeTone || dpBtn.destructiveTone ? Font.DemiBold : Font.Normal
+                color: !dpBtn.enabled ? Theme.playPillDisabled
+                     : dpBtn.destructiveTone ? Theme.playPillError
+                     : dpBtn.activeTone ? Theme.playPillPrimary
+                     : Theme.playPillText
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+            }
+        }
+
         ColumnLayout {
             anchors.fill: parent
             anchors.margins: Tokens.s5
@@ -105,16 +160,15 @@ FocusScope {
                 }
 
                 Label {
-                    text: qsTr("%1 of %2").arg(drawer.activeStreams).arg(drawer.maxStreams)
+                    text: qsTr("%1 of %2").arg(drawer.activeViewerCount).arg(drawer.maxStreams)
                     color: Theme.playPillMuted
                     font.family: Tokens.monoFamily
                     font.pixelSize: Tokens.textMonoDetail
                 }
 
-                Kit.OutlineButton {
+                DarkPillButton {
                     id: closeDrawerBtn
                     objectName: "rosterDrawerCloseButton"
-                    size: Kit.DishButton.Small
                     text: qsTr("Close")
                     onClicked: drawer.closeRequested()
                 }
@@ -151,10 +205,9 @@ FocusScope {
                             wrapMode: Text.WordWrap
                         }
 
-                        Kit.DishButton {
+                        DarkPillButton {
                             objectName: "rosterPanicMuteButton"
-                            size: Kit.DishButton.Small
-                            variant: drawer.anyGuestPaused ? Kit.DishButton.Primary : Kit.DishButton.Outline
+                            activeTone: drawer.anyGuestPaused
                             text: drawer.anyGuestPaused ? qsTr("Resume guest input") : qsTr("Pause guest input")
                             onClicked: App.setRosterPanicMute(drawer.pcId, !drawer.anyGuestPaused)
                         }
@@ -162,12 +215,25 @@ FocusScope {
                 }
             }
 
-            // Guest self-only view notice.
-            Kit.Callout {
+            // Guest self-only view notice (dark-cinema surface, DRIFT-019).
+            Rectangle {
                 visible: !drawer.isAdmin
                 Layout.fillWidth: true
-                tone: Kit.Callout.Info
-                text: qsTr("Your access: %1").arg(drawer.myInputPolicyLabel)
+                implicitHeight: guestNoticeLbl.implicitHeight + Tokens.s6
+                radius: Tokens.radiusTile
+                color: Theme.playPillKeySurface
+                border.width: 1
+                border.color: Theme.playPillBorder
+
+                Label {
+                    id: guestNoticeLbl
+                    anchors.fill: parent
+                    anchors.margins: Tokens.s3
+                    text: qsTr("Your access: %1").arg(drawer.myInputPolicyLabel)
+                    color: Theme.playPillText
+                    font.pixelSize: Tokens.textDetail
+                    wrapMode: Text.WordWrap
+                }
             }
 
             ScrollView {
@@ -221,34 +287,52 @@ FocusScope {
                                         elide: Text.ElideRight
                                     }
 
-                                    Kit.CapabilityChip {
-                                        text: viewerCard.viewerPaused
-                                              ? qsTr("Paused")
-                                              : viewerCard.viewerPolicyLabel
-                                        tone: viewerCard.viewerPaused
-                                              ? Kit.CapabilityChip.Warn
-                                              : (viewerCard.viewerPolicy === "view_only"
-                                                 ? Kit.CapabilityChip.Neutral
-                                                 : Kit.CapabilityChip.Ok)
+                                    Rectangle {
+                                        radius: Tokens.radiusChip
+                                        color: Theme.playPillSurface
+                                        border.width: 1
+                                        border.color: viewerCard.viewerPaused
+                                                    ? Theme.playPillWarning
+                                                    : (viewerCard.viewerPolicy === "view_only"
+                                                       ? Theme.playPillBorder
+                                                       : Theme.playPillSuccess)
+                                        implicitWidth: policyBadgeLbl.implicitWidth + Tokens.s4
+                                        implicitHeight: policyBadgeLbl.implicitHeight + Tokens.s2
+
+                                        Text {
+                                            id: policyBadgeLbl
+                                            anchors.centerIn: parent
+                                            text: viewerCard.viewerPaused
+                                                  ? qsTr("Paused")
+                                                  : viewerCard.viewerPolicyLabel
+                                            font.pixelSize: Tokens.textCaption
+                                            font.weight: Font.DemiBold
+                                            color: viewerCard.viewerPaused
+                                                 ? Theme.playPillWarning
+                                                 : (viewerCard.viewerPolicy === "view_only"
+                                                    ? Theme.playPillMuted
+                                                    : Theme.playPillSuccess)
+                                        }
                                     }
                                 }
 
-                                Kit.SegmentedControl {
+                                Flow {
                                     visible: drawer.isAdmin && !viewerCard.viewerIsSelf
                                              && viewerCard.viewerStreamId.length > 0
                                     Layout.fillWidth: true
-                                    small: true
-                                    options: drawer.policyLabels
-                                    value: {
-                                        const idx = drawer.policyTokens.indexOf(viewerCard.viewerPolicy);
-                                        return drawer.policyLabels[idx >= 0 ? idx : 0];
-                                    }
-                                    onPicked: function (option) {
-                                        const idx = drawer.policyLabels.indexOf(option);
-                                        if (idx >= 0) {
-                                            App.setViewerInputPolicy(drawer.pcId,
-                                                                     viewerCard.viewerStreamId,
-                                                                     drawer.policyTokens[idx]);
+                                    spacing: Tokens.s2
+
+                                    Repeater {
+                                        model: drawer.policyTokens.length
+                                        delegate: DarkPillButton {
+                                            required property int index
+                                            text: drawer.policyLabels[index]
+                                            activeTone: viewerCard.viewerPolicy === drawer.policyTokens[index]
+                                            onClicked: {
+                                                App.setViewerInputPolicy(drawer.pcId,
+                                                                         viewerCard.viewerStreamId,
+                                                                         drawer.policyTokens[index]);
+                                            }
                                         }
                                     }
                                 }
@@ -260,9 +344,8 @@ FocusScope {
 
                                     Item { Layout.fillWidth: true }
 
-                                    Kit.DishButton {
-                                        size: Kit.DishButton.Small
-                                        variant: Kit.DishButton.Destructive
+                                    DarkPillButton {
+                                        destructiveTone: true
                                         text: qsTr("Remove viewer")
                                         onClicked: App.removeViewerFromStream(drawer.pcId,
                                                                               viewerCard.viewerStreamId)

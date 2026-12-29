@@ -209,6 +209,22 @@
             <numerusform>Fecha %1 para %n espectadores. O progresso não salvo pode ser perdido.</numerusform>
         </translation>
     </message>
+    <message>
+        <source>Return to stream</source>
+        <translation>Voltar à transmissão</translation>
+    </message>
+    <message>
+        <source>Join stream</source>
+        <translation>Entrar na transmissão</translation>
+    </message>
+    <message>
+        <source>Start new screen</source>
+        <translation>Iniciar nova tela</translation>
+    </message>
+    <message>
+        <source>Leave stream</source>
+        <translation>Sair da transmissão</translation>
+    </message>
 </context>
 <context>
     <name>AppShell</name>
@@ -3659,6 +3675,22 @@
             <numerusform>Fecha %1 para %n espectadores. O progresso não salvo pode ser perdido.</numerusform>
         </translation>
     </message>
+    <message>
+        <source>Return to stream</source>
+        <translation>Voltar à transmissão</translation>
+    </message>
+    <message>
+        <source>Join stream</source>
+        <translation>Entrar na transmissão</translation>
+    </message>
+    <message>
+        <source>Start new screen</source>
+        <translation>Iniciar nova tela</translation>
+    </message>
+    <message>
+        <source>Leave stream</source>
+        <translation>Sair da transmissão</translation>
+    </message>
 </context>
 <context>
     <name>InputInspectorPage</name>
@@ -5844,6 +5876,22 @@
             <numerusform>Fecha %1 para %n espectador. O progresso não salvo pode ser perdido.</numerusform>
             <numerusform>Fecha %1 para %n espectadores. O progresso não salvo pode ser perdido.</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>Return to stream</source>
+        <translation>Voltar à transmissão</translation>
+    </message>
+    <message>
+        <source>Leave stream</source>
+        <translation>Sair da transmissão</translation>
+    </message>
+    <message>
+        <source>Join stream</source>
+        <translation>Entrar na transmissão</translation>
+    </message>
+    <message>
+        <source>Start new screen</source>
+        <translation>Iniciar nova tela</translation>
     </message>
 </context>
 <context>

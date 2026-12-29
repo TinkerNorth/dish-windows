@@ -110,6 +110,9 @@ QString PlayUiController::activeSubDrawer() const {
     return subDrawerToken(state_.activeSubDrawer());
 }
 QString PlayUiController::activeConfirm() const { return confirmToken(state_.activeConfirm()); }
+bool PlayUiController::hasConfirm() const noexcept {
+    return state_.activeConfirm() != PlayConfirmKind::None;
+}
 bool PlayUiController::specialKeysMenuOpen() const noexcept { return state_.specialKeysMenuOpen(); }
 bool PlayUiController::autoHideOverlayPaused() const noexcept {
     return state_.autoHideOverlayPaused();

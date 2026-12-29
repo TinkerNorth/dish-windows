@@ -211,6 +211,22 @@
             <numerusform>Zatvara %1 za %n gledalaca. Nesačuvani napredak može biti izgubljen.</numerusform>
         </translation>
     </message>
+    <message>
+        <source>Return to stream</source>
+        <translation>Vrati se na tok</translation>
+    </message>
+    <message>
+        <source>Join stream</source>
+        <translation>Pridruži se toku</translation>
+    </message>
+    <message>
+        <source>Start new screen</source>
+        <translation>Pokreni novi ekran</translation>
+    </message>
+    <message>
+        <source>Leave stream</source>
+        <translation>Napusti tok</translation>
+    </message>
 </context>
 <context>
     <name>AppShell</name>
@@ -3677,6 +3693,22 @@
             <numerusform>Zatvara %1 za %n gledalaca. Nesačuvani napredak može biti izgubljen.</numerusform>
         </translation>
     </message>
+    <message>
+        <source>Return to stream</source>
+        <translation>Vrati se na tok</translation>
+    </message>
+    <message>
+        <source>Join stream</source>
+        <translation>Pridruži se toku</translation>
+    </message>
+    <message>
+        <source>Start new screen</source>
+        <translation>Pokreni novi ekran</translation>
+    </message>
+    <message>
+        <source>Leave stream</source>
+        <translation>Napusti tok</translation>
+    </message>
 </context>
 <context>
     <name>InputInspectorPage</name>
@@ -5868,6 +5900,22 @@
             <numerusform>Zatvara %1 za %n gledaoca. Nesačuvani napredak može biti izgubljen.</numerusform>
             <numerusform>Zatvara %1 za %n gledalaca. Nesačuvani napredak može biti izgubljen.</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>Return to stream</source>
+        <translation>Vrati se na tok</translation>
+    </message>
+    <message>
+        <source>Leave stream</source>
+        <translation>Napusti tok</translation>
+    </message>
+    <message>
+        <source>Join stream</source>
+        <translation>Pridruži se toku</translation>
+    </message>
+    <message>
+        <source>Start new screen</source>
+        <translation>Pokreni novi ekran</translation>
     </message>
 </context>
 <context>

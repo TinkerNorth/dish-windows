@@ -381,7 +381,7 @@ struct ScreenAudioOutput::Impl {
         EndpointNameSnapshot snap{};
         for (int attempt = 0; attempt < 8; ++attempt) {
             if (nameSeq.read([&] { snap = nameSnap.load(); })) {
-                return std::string(snap.utf8.data(), snap.length);
+                return {snap.utf8.data(), snap.length};
             }
         }
         return {};

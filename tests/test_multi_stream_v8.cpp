@@ -213,7 +213,7 @@ TEST_CASE("HTTPClient emits exact live Satellite Protocol v8 payloads for all v8
         "GET", QStringLiteral("/api/screen/streams"),
         dish::test::CannedAnswer{
             200,
-            R"({"epoch":5,"maxStreams":4,"panicMutedGuests":false,"streams":[{"streamId":9,"transport":"dish_udp","state":"active","ownerRole":"admin","deviceId":"dev-1","deviceName":"Laptop","displaySourceId":"vdisp-1","displayKind":"virtual","hasVideo":true,"hasAudio":true,"inputPolicy":"interactive","audioRoute":"with_stream"}]})"});
+            R"({"epoch":5,"maxStreams":4,"activeViewerCount":3,"panicMutedGuests":false,"callerRole":"admin","streams":[{"streamId":9,"transport":"dish_udp","state":"active","ownerRole":"admin","deviceId":"dev-1","deviceName":"Laptop","displaySourceId":"vdisp-1","displayKind":"virtual","hasVideo":true,"hasAudio":true,"inputPolicy":"interactive","audioRoute":"with_stream"}]})"});
     fake->answer(
         "POST", QStringLiteral("/api/screen/streams"),
         dish::test::CannedAnswer{
@@ -258,6 +258,8 @@ TEST_CASE("HTTPClient emits exact live Satellite Protocol v8 payloads for all v8
     REQUIRE(spinUntil([&] { return streamsList.has_value(); }));
     CHECK(streamsList->reachable);
     CHECK_FALSE(streamsList->panicMutedGuests);
+    CHECK(streamsList->activeViewerCount == 3);
+    CHECK(streamsList->callerRole == QStringLiteral("admin"));
     REQUIRE(streamsList->streams.size() == 1);
     CHECK(streamsList->streams[0].streamId == QStringLiteral("9"));
     CHECK(streamsList->streams[0].role == QStringLiteral("admin"));
@@ -291,10 +293,12 @@ TEST_CASE("HTTPClient emits exact live Satellite Protocol v8 payloads for all v8
         CHECK(sent.value(QLatin1String("inputPolicy")).toString() == QStringLiteral("interactive"));
     }
 
-    // 3. PATCH /api/screen/streams/9 (nested audio.route)
+    // 3. PATCH /api/screen/streams/9 (canonical v8 audio.route "pc_only" & audio.source
+    // "app_process")
     std::optional<dish::models::ScreenStreamResponseDto> patched;
     dish::models::ScreenStreamPatchDto patchReq;
-    patchReq.audioRoute = QStringLiteral("device_only");
+    patchReq.audioRoute = QStringLiteral("pc_only");
+    patchReq.audioSource = QStringLiteral("app_process");
     http.patchScreenStream(QStringLiteral("192.168.1.50"), 9443, QStringLiteral("9"),
                            QStringLiteral("dev-1"), QStringLiteral("proof"),
                            QStringLiteral("en-US"), patchReq,
@@ -306,10 +310,9 @@ TEST_CASE("HTTPClient emits exact live Satellite Protocol v8 payloads for all v8
     {
         const auto& req = fake->requests().back();
         const auto sent = QJsonDocument::fromJson(req.body).object();
-        CHECK(sent.value(QLatin1String("audio"))
-                  .toObject()
-                  .value(QLatin1String("route"))
-                  .toString() == QStringLiteral("device_only"));
+        const auto audioObj = sent.value(QLatin1String("audio")).toObject();
+        CHECK(audioObj.value(QLatin1String("route")).toString() == QStringLiteral("pc_only"));
+        CHECK(audioObj.value(QLatin1String("source")).toString() == QStringLiteral("app_process"));
     }
 
     // 4. POST /api/screen/streams/9/input-policy
