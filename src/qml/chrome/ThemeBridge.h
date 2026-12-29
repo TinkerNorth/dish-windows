@@ -71,7 +71,19 @@ class ThemeBridge : public QObject {
     Q_PROPERTY(QColor playPillErrorFill READ playPillErrorFill NOTIFY paletteChanged)
     Q_PROPERTY(QColor playTelemetrySurface READ playTelemetrySurface NOTIFY paletteChanged)
     Q_PROPERTY(QColor playTelemetryBorder READ playTelemetryBorder NOTIFY paletteChanged)
+    Q_PROPERTY(QColor telemetryHudScrim READ telemetryHudScrim NOTIFY paletteChanged)
+    Q_PROPERTY(QColor telemetryHudBorder READ telemetryHudBorder NOTIFY paletteChanged)
+    Q_PROPERTY(QColor telemetryHudText READ telemetryHudText NOTIFY paletteChanged)
+    Q_PROPERTY(QColor telemetryHudMuted READ telemetryHudMuted NOTIFY paletteChanged)
     Q_PROPERTY(QColor playOverlayScrim READ playOverlayScrim NOTIFY paletteChanged)
+    Q_PROPERTY(QColor playSummonHandle READ playSummonHandle NOTIFY paletteChanged)
+    Q_PROPERTY(QColor artTopScrim READ artTopScrim NOTIFY paletteChanged)
+    Q_PROPERTY(QColor padArrangeScrim READ padArrangeScrim NOTIFY paletteChanged)
+    Q_PROPERTY(QColor touchCursorReticle READ touchCursorReticle NOTIFY paletteChanged)
+    Q_PROPERTY(QColor padOverlayFill READ padOverlayFill NOTIFY paletteChanged)
+    Q_PROPERTY(QColor padOverlayStroke READ padOverlayStroke NOTIFY paletteChanged)
+    Q_PROPERTY(QColor padOverlayHalo READ padOverlayHalo NOTIFY paletteChanged)
+    Q_PROPERTY(QColor padOverlayActiveFill READ padOverlayActiveFill NOTIFY paletteChanged)
     Q_PROPERTY(QColor sessionPillFill READ sessionPillFill NOTIFY paletteChanged)
     Q_PROPERTY(QColor sessionPillText READ sessionPillText NOTIFY paletteChanged)
     Q_PROPERTY(QColor micChipLive READ micChipLive NOTIFY paletteChanged)
@@ -147,7 +159,19 @@ class ThemeBridge : public QObject {
     QColor playPillErrorFill() const;
     QColor playTelemetrySurface() const;
     QColor playTelemetryBorder() const;
+    QColor telemetryHudScrim() const;
+    QColor telemetryHudBorder() const;
+    QColor telemetryHudText() const;
+    QColor telemetryHudMuted() const;
     QColor playOverlayScrim() const;
+    QColor playSummonHandle() const;
+    QColor artTopScrim() const;
+    QColor padArrangeScrim() const;
+    QColor touchCursorReticle() const;
+    QColor padOverlayFill() const;
+    QColor padOverlayStroke() const;
+    QColor padOverlayHalo() const;
+    QColor padOverlayActiveFill() const;
     QColor sessionPillFill() const;
     QColor sessionPillText() const;
     QColor micChipLive() const;
@@ -169,6 +193,8 @@ class ThemeBridge : public QObject {
     Q_INVOKABLE void refresh();
 
     Q_INVOKABLE QColor alpha(const QColor& c, qreal a) const;
+    Q_INVOKABLE QColor fallbackStart(int paletteIndex) const;
+    Q_INVOKABLE QColor fallbackEnd(int paletteIndex) const;
 
   signals:
     void paletteChanged();

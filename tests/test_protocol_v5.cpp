@@ -16,9 +16,9 @@ namespace proto = dish::proto;
 namespace reducer = dish::reducer;
 namespace diag = dish::diagnostics;
 
-TEST_CASE("Protocol v5, v6, and v7 constants match Satellite byte-for-byte",
-          "[protocol][v5][v6][v7]") {
-    CHECK(proto::kProtocolVersion == 7);
+TEST_CASE("Protocol v5, v6, v7, and v8 constants match Satellite byte-for-byte",
+          "[protocol][v5][v6][v7][v8]") {
+    CHECK(proto::kProtocolVersion == 8);
     CHECK(proto::kProtocolVersionMin == 1);
     CHECK(proto::kMsgPointer == 0x0016U);
     CHECK(proto::kMsgPointerRefused == 0x0017U);

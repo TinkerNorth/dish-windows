@@ -9,12 +9,16 @@
 
 #pragma once
 
+#include "Models/Models.h"
+
 #include <QByteArray>
 #include <QCache>
 #include <QImage>
+#include <QList>
 #include <QSize>
 #include <QString>
 
+#include <atomic>
 #include <cstdint>
 #include <mutex>
 #include <optional>
@@ -24,6 +28,8 @@ namespace dish::source::library {
 struct CachedArtDiskEntry {
     QImage image;
     QString etag;
+    QString variant;
+    QString aspect;
 };
 
 class AppArtworkCache {
@@ -33,6 +39,7 @@ class AppArtworkCache {
     static constexpr qint64 kMaxArtFileBytes = 4LL * 1024LL * 1024LL; // 4 MiB payload cap
     static constexpr int kMaxDecodeWidth = 1920;
     static constexpr int kMaxDecodeHeight = 1080;
+    static constexpr int kMaxCachedLibraryAppsPerPc = 1000;
 
     explicit AppArtworkCache(QString cacheDir = QString(),
                              int memoryBudgetBytes = kDefaultMemoryBudgetBytes,
@@ -73,26 +80,44 @@ class AppArtworkCache {
                                                  const QSize& requestedSize);
 
     // Validates size <= kMaxArtFileBytes and magic bytes, persists raw bytes +
-    // ETag atomically on disk, enforces disk budget, decodes scaled QImage, and
-    // stores image + ETag in the memory cache.
+    // ETag atomically on disk, triggers off-mutex background LRU disk prune,
+    // decodes scaled QImage, and stores image + ETag in the memory cache.
     std::optional<QImage> storeImageBytes(const QString& pcId, const QString& appId,
                                           const QString& variant, const QByteArray& rawBytes,
-                                          const QString& etag, const QSize& requestedSize);
+                                          const QString& etag, const QSize& requestedSize,
+                                          const QString& resolvedVariant = QString(),
+                                          const QString& resolvedAspect = QString());
+
+    // Removes all cached memory & disk artwork + offline library metadata for a
+    // forgotten PC.
+    void purgeConnection(const QString& pcId);
+
+    // Persistent offline /api/screen/library metadata cache (bounded to
+    // kMaxCachedLibraryAppsPerPc per PC, evicted on Forget PC).
+    void saveLibraryMetadata(const QString& pcId, const QList<models::ScreenAppDto>& apps);
+    QList<models::ScreenAppDto> loadLibraryMetadata(const QString& pcId) const;
+    void purgeLibraryMetadata(const QString& pcId);
 
     void clearMemory();
     void clearAll();
 
   private:
     static QString defaultCacheDirectory();
+    static QString pcHash(const QString& pcId);
     static QString hashKey(const QString& pcId, const QString& appId, const QString& variant);
     static QString memoryKey(const QString& hash, const QSize& requestedSize);
     static QSize normalizeRequestedSize(const QSize& requestedSize) noexcept;
-    void pruneDiskBudgetLocked();
+    QString pcArtDir(const QString& pcId) const;
+    QString libraryCacheDir() const;
+    QString libraryCacheFile(const QString& pcId) const;
+    void scheduleBackgroundPrune();
+    static void pruneDiskBudgetAt(const QString& cacheDir, qint64 diskBudgetBytes);
 
     QString cacheDir_;
     qint64 diskBudgetBytes_ = kDefaultDiskBudgetBytes;
     mutable std::mutex mutex_;
     mutable QCache<QString, CachedArtDiskEntry> memoryCache_;
+    std::shared_ptr<std::atomic<bool>> pruneRunning_ = std::make_shared<std::atomic<bool>>(false);
 };
 
 } // namespace dish::source::library

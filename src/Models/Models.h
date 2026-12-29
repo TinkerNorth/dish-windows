@@ -107,6 +107,9 @@ struct PairResponse {
     // version mismatch without re-reading the body.
     int httpStatus = 0;
     bool reachable = false;
+    // Defensive 429 rate-limit / burned-PIN fields (Protocol v8).
+    bool pinBurned = false;
+    int retryAfterSec = 0;
 
     static PairResponse fromJson(const QJsonObject& obj);
     static PairResponse fromStatusJson(const QJsonObject& obj);
@@ -548,6 +551,7 @@ struct ConnectionSummary {
     QString detail;
     LinkState live = LinkState::Saved;
     std::optional<QString> boundSlotId;
+    QStringList boundSlotIds;
 
     bool operator==(const ConnectionSummary&) const = default;
 };
@@ -858,6 +862,87 @@ struct EndedViewingDto {
     static EndedViewingDto fromJson(const QJsonObject& obj);
 };
 
+// ── Protocol 8: Multi-Stream, Displays, Roster & Unified Cast DTOs ──────────
+
+struct ScreenMultiStreamCapacityDto {
+    int maxStreams = 1;
+    int activeStreams = 0;
+    int maxCastLanes = 0;
+    int maxVirtualDisplays = 0;
+    int activeVirtualDisplays = 0;
+    bool supportsVirtualDisplays = false;
+    bool supportsSimultaneousCast = false;
+    bool panicMutedGuests = false;
+
+    bool operator==(const ScreenMultiStreamCapacityDto&) const = default;
+    static ScreenMultiStreamCapacityDto fromJson(const QJsonObject& obj);
+};
+
+struct ScreenDisplayInfoDto {
+    QString id;
+    QString label;
+    int width = 0;
+    int height = 0;
+    int refreshHz = 0;
+    bool hdr10 = false;
+    bool primary = false;
+    bool isVirtual = false;
+    int attachCount = 0;
+    QString ownerDeviceId;
+    QString ownerStreamId;
+
+    bool operator==(const ScreenDisplayInfoDto&) const = default;
+    static ScreenDisplayInfoDto fromJson(const QJsonObject& obj);
+};
+
+struct ScreenStreamSummaryDto {
+    QString streamId;
+    std::uint32_t numericId = 0U;
+    QString deviceId;
+    QString deviceName;
+    QString role; // "admin" | "guest"
+    QString displayId;
+    QString displayLabel;
+    bool isVirtualDisplay = false;
+    QString inputPolicy; // "interactive" | "gamepad_only" | "view_only"
+    QString audioRoute;  // "with_stream" | "device_only" | "pc_only" | "both" | "off"
+    QString kind;        // "self" | "other" | "cast"
+    bool isSelf = false;
+    QString appId;
+    QString appName;
+
+    bool operator==(const ScreenStreamSummaryDto&) const = default;
+    static ScreenStreamSummaryDto fromJson(const QJsonObject& obj);
+};
+
+struct ScreenRosterEntryDto {
+    QString deviceId;
+    QString deviceName;
+    QString role; // "admin" | "guest"
+    QString streamId;
+    QString inputPolicy; // "interactive" | "gamepad_only" | "view_only"
+    bool inputPaused = false;
+    bool isSelf = false;
+    int controllersBound = 0;
+
+    bool operator==(const ScreenRosterEntryDto&) const = default;
+    static ScreenRosterEntryDto fromJson(const QJsonObject& obj);
+};
+
+struct ScreenDisplaysDto {
+    QList<ScreenDisplayInfoDto> displays;
+    int maxVirtualDisplays = 0;
+    int activeVirtualDisplays = 0;
+    bool supportsVirtualDisplays = false;
+    std::optional<QString> error;
+    std::optional<QString> code;
+    int httpStatus = 0;
+    bool reachable = false;
+    bool pinMismatch = false;
+
+    static ScreenDisplaysDto fromJson(const QJsonObject& obj);
+};
+
 struct ScreenStateDto {
     std::uint32_t epoch = 0;
     QString sessionMode; // Protocol 7: "game" | "desktop"
@@ -869,6 +954,16 @@ struct ScreenStateDto {
     ScreenSoundDto audio;
     std::optional<ScreenStreamDto> stream;
     std::optional<EndedViewingDto> ended;
+    // Protocol 8 additive multi-stream fields (default-empty on v6/v7 hosts).
+    bool multiStream = false;
+    std::optional<ScreenMultiStreamCapacityDto> capacity;
+    QList<ScreenDisplayInfoDto> displays;
+    QList<ScreenStreamSummaryDto> streams;
+    QList<ScreenRosterEntryDto> roster;
+    QString myRole;
+    QString myStreamId;
+    QString myInputPolicy;
+    QString overlayMode; // "off" | "intro" | "pinned"
     std::optional<QString> error;
     std::optional<QString> code;
     int httpStatus = 0;
@@ -888,6 +983,15 @@ struct CastTargetDto {
     QString kind;
     QString name;
     QString model;
+    // Protocol 8 native Dish TV / capability metadata for Cast target dedup.
+    bool nativeDish = false;
+    QString nativeDishName;
+    bool nativeDishOnline = false;
+    QString nativeDishPlatform;
+    QString capabilityTier;
+    QString deviceId;
+    QString ip;
+    int port = 0;
 
     bool operator==(const CastTargetDto&) const = default;
     static CastTargetDto fromJson(const QJsonObject& obj);
@@ -988,6 +1092,65 @@ struct ScreenPostDto {
 
     QJsonObject toJson() const;
 };
+
+// Protocol 8: POST /api/screen/streams request payload (live Satellite schema).
+struct ScreenStreamCreateDto {
+    QString mode; // "join" | "virtual" | "takeover" | "attach" | "create_virtual" | "none" | "auto"
+    std::optional<QString> displayId;
+    std::optional<QString> targetStreamId;
+    std::optional<QString> app;
+    std::optional<QString> castTarget;
+    std::optional<QString> audioRoute;  // v8: "with_stream"|"device_only"|"pc_only"|"both"|"off"
+    std::optional<QString> inputPolicy; // "interactive" | "gamepad_only" | "view_only"
+    std::optional<ViewerDto> viewer;
+    std::optional<QString> sessionMode;
+    std::optional<ScreenQuickSettingsPostDto> quickSettings;
+
+    QJsonObject toJson() const;
+};
+
+// Protocol 8: PATCH /api/screen/streams/{id} request payload (live Satellite schema).
+struct ScreenStreamPatchDto {
+    std::optional<QString> displayMode; // "attach" | "create_virtual" | "none" | "auto"
+    std::optional<QString> displayId;
+    std::optional<QString> audioRoute;
+    std::optional<QString> inputPolicy; // "interactive" | "gamepad_only" | "view_only"
+    std::optional<ViewerDto> viewer;
+    std::optional<QString> sessionMode;
+    std::optional<ScreenQuickSettingsPostDto> quickSettings;
+
+    QJsonObject toJson() const;
+};
+
+// Protocol 8: POST/PATCH /api/screen/streams response payload.
+struct ScreenStreamResponseDto {
+    QString streamId;
+    bool fastPath = false;
+    std::optional<ScreenStreamDto> stream;
+    std::optional<ScreenStreamSummaryDto> streamEntry;
+    std::optional<ScreenStateDto> screen;
+    std::optional<QString> error;
+    std::optional<QString> code;
+    int httpStatus = 0;
+    bool reachable = false;
+    bool pinMismatch = false;
+
+    static ScreenStreamResponseDto fromJson(const QJsonObject& obj);
+};
+
+// Protocol 8: POST /api/screen/overlay request payload ("off"|"intro"|"pinned").
+struct ScreenOverlayPostDto {
+    QString mode; // "off" | "intro" | "pinned"
+    std::optional<QString> target;
+
+    QJsonObject toJson() const;
+};
+
+// Canonical Protocol v6/v7 <-> v8 audio route translators (binding Errata C-05).
+QString legacyAudioRouteToV8(const QString& legacyRoute);
+QString v8AudioRouteToLegacy(const QString& v8Route);
+// Canonical Protocol v8 input policy badge labels (binding Errata C-06).
+QString inputPolicyDisplayLabel(const QString& policy);
 
 // Persisted per PC so a desktop client remembers whether a PC last granted its
 // screen (and its last known app list for rendering tiles while connecting).

@@ -460,7 +460,7 @@ TEST_CASE("HostVendor, HostDeduplication, and AutoProbe prioritize accurately", 
 }
 
 TEST_CASE("Protocol 7 wire codecs encode/decode collision-free opcodes", "[d99][protocol7]") {
-    CHECK(proto::kProtocolVersion == 7);
+    CHECK(proto::kProtocolVersion == 8);
     CHECK(proto::kMsgScreenState == 0x0018U);
     CHECK(proto::kMsgKeyboard == 0x0019U);
     CHECK(proto::kMsgSessionMode == 0x0020U);
@@ -585,11 +585,12 @@ TEST_CASE("Golden systematic Vandermonde RS vectors for Moonlight audio and vide
     CHECK(audioP[0U] == expectedAudioRow0);
     CHECK(audioP[1U] == expectedAudioRow1);
 
-    // Golden GameStream / Sunshine / Backblaze systematic Vandermonde video parity rows (k=4, m=2).
+    // Golden GameStream / Sunshine / Luigi Rizzo systematic Vandermonde video parity rows (k=4,
+    // m=2), identical to RS(6,4) audio parity rows: alpha^((r-1)*c) in GF(2^8) with poly 0x11D.
     std::array<std::uint8_t, 8> videoP{};
     REQUIRE(moonlight::computeVideoVandermondeParity(4U, 2U, videoP.data(), videoP.size()));
-    const std::array<std::uint8_t, 8> expectedVideo{0x1BU, 0x1CU, 0x12U, 0x14U,
-                                                    0x1CU, 0x1BU, 0x14U, 0x12U};
+    const std::array<std::uint8_t, 8> expectedVideo{0x77U, 0x40U, 0x38U, 0x0EU,
+                                                    0xC7U, 0xA7U, 0x0DU, 0x6CU};
     CHECK(videoP == expectedVideo);
 
     // Full MoonlightVideoStream multi-shard loss recovery WITH 16B NV_VIDEO_PACKET

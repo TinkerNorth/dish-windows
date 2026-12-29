@@ -27,7 +27,8 @@ PairingOutcome::Arm PairingOutcome::classify(const models::PairResponse& respons
     case reducer::PairVerdict::Pending:
         return Pending{};
     case reducer::PairVerdict::AuthRequired:
-        return AuthRequired{};
+        return AuthRequired{response.pinBurned || response.httpStatus == 429,
+                            response.retryAfterSec};
     case reducer::PairVerdict::VersionMismatch:
         return VersionMismatch{response.supportedProtocol, response.supportedProtocolMin};
     case reducer::PairVerdict::IdentityChanged:

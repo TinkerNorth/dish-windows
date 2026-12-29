@@ -31,6 +31,29 @@ Kit.Page {
     property string pendingUnbindSlotId: ""
     property string pendingUnbindPadName: ""
     property string pendingUnbindHostLabel: ""
+    property string pendingCloseCastPcId: ""
+    property string pendingCloseCastAppId: ""
+    property string pendingCloseCastAppName: ""
+
+    function handleGamepadBack() {
+        if (homeDestinationSheet.visible) {
+            homeDestinationSheet.close();
+            return true;
+        }
+        if (homeMultiStreamJoinDialog.visible) {
+            homeMultiStreamJoinDialog.close();
+            return true;
+        }
+        if (homeCloseAppConfirm.visible) {
+            homeCloseAppConfirm.close();
+            return true;
+        }
+        if (unbindConfirm.visible) {
+            unbindConfirm.close();
+            return true;
+        }
+        return false;
+    }
 
     ListModel { id: bindingModel }
     property var playCardsList: []
@@ -406,12 +429,29 @@ Kit.Page {
 
     function playFixLabel(fix) {
         const f = String(fix || "");
+        if (f === "wakePc") return qsTr("Wake PC");
         if (f === "tryAgain") return qsTr("Try again");
         if (f === "reconnectNow") return qsTr("Reconnect now");
         if (f === "pairAgain" || f === "pairAgainTonal") return qsTr("Pair again");
         if (f === "howToUpdate") return qsTr("How to update");
         if (f === "updateDish") return qsTr("Update Dish");
         return "";
+    }
+
+    function effectivePlayFix(card) {
+        if (Boolean(card.canWake) && String(card.status || "") === "offline")
+            return "wakePc";
+        return String(card.fix || "");
+    }
+
+    function currentAppNameFor(card) {
+        const curId = String(card.currentAppId || "");
+        const apps = card.apps || [];
+        for (let i = 0; i < apps.length; ++i) {
+            if (String(apps[i].id || "") === curId)
+                return String(apps[i].name || curId);
+        }
+        return curId === "desktop" ? qsTr("Desktop") : curId;
     }
 
     function playContextMenu(card) {
@@ -441,12 +481,22 @@ Kit.Page {
     function runPlayFix(card, fixToken) {
         const pcId = String(card.id || "");
         const pcLabel = String(card.label || "");
-        const f = String(fixToken || card.fix || "");
-        if (f === "reconnectNow" || f === "tryAgain") {
-            App.reconnectConnection(pcId);
+        const isMoon = String(card.protocolKind || "") === "moonlight" || App.isMoonlightHost(pcId);
+        const f = String(fixToken || page.effectivePlayFix(card) || "");
+        if (f === "wakePc") {
+            App.wakePc(pcId);
+        } else if (f === "reconnectNow" || f === "tryAgain") {
+            if (isMoon)
+                App.connectMoonlightHost(pcId, "");
+            else
+                App.reconnectConnection(pcId);
         } else if (f === "pairAgain" || f === "pairAgainTonal") {
-            if (page.shellApi)
-                page.shellApi.openSatellitePairing(pcId, pcLabel);
+            if (page.shellApi) {
+                if (isMoon)
+                    page.shellApi.openMoonlightPairing(pcId, pcLabel);
+                else
+                    page.shellApi.openSatellitePairing(pcId, pcLabel);
+            }
         } else if (f === "updateDish") {
             App.checkForUpdatesNow();
             if (page.shellApi)
@@ -508,11 +558,64 @@ Kit.Page {
                     delegate: Item {
                         id: pCell
                         required property var modelData
-                        width: pCard.width
-                        height: pCard.height
+                        readonly property bool isCastingLive: Boolean(pCell.modelData.castingLive)
+                        readonly property string effFix: page.effectivePlayFix(pCell.modelData)
+                        width: pCell.isCastingLive ? castCard.width : pCard.width
+                        height: pCell.isCastingLive ? castCard.height : pCard.height
+
+                        CastingLiveCard {
+                            id: castCard
+                            visible: pCell.isCastingLive
+                            width: playGrid.width > 0
+                                   ? Math.min(Tokens.cardWidth, playGrid.width)
+                                   : Tokens.cardWidth
+                            pcId: String(pCell.modelData.id || "")
+                            label: String(pCell.modelData.label || "")
+                            addressText: String(pCell.modelData.ip || "")
+                            castTargetName: String(pCell.modelData.castTargetName || "")
+                            currentAppId: String(pCell.modelData.currentAppId || "")
+                            currentAppName: page.currentAppNameFor(pCell.modelData)
+                            soundHereOn: Boolean(pCell.modelData.soundHereOn)
+                            soundHereEnabled: Boolean(pCell.modelData.soundHereEnabled)
+                            activeControllerCount: Number(pCell.modelData.activeControllerCount || 0)
+                            maxControllers: Number(pCell.modelData.maxControllers || 16)
+                            overlayMode: String(pCell.modelData.overlayMode || "intro")
+
+                            onOpenRequested: {
+                                if (page.shellApi) {
+                                    page.shellApi.openPcDetail(String(pCell.modelData.id || ""),
+                                                               String(pCell.modelData.label || ""),
+                                                               true);
+                                }
+                            }
+                            onSwitchGameRequested: {
+                                if (page.shellApi) {
+                                    page.shellApi.openAppLibrary(String(pCell.modelData.id || ""),
+                                                                 String(pCell.modelData.label || ""));
+                                }
+                            }
+                            onPullHereRequested: App.pullCastStreamHere(String(pCell.modelData.id || ""))
+                            onStopTvRequested: App.stopScreenPicture(String(pCell.modelData.id || ""))
+                            onSoundHereToggled: App.setScreenSoundHere(String(pCell.modelData.id || ""),
+                                                                       !Boolean(pCell.modelData.soundHereOn))
+                            onOverlayModeSelected: function (mode) {
+                                App.setTvOverlayMode(String(pCell.modelData.id || ""), mode);
+                            }
+                            onCloseAppRequested: function (appId, appName) {
+                                page.pendingCloseCastPcId = String(pCell.modelData.id || "");
+                                page.pendingCloseCastAppId = appId;
+                                page.pendingCloseCastAppName = appName;
+                                homeCloseAppConfirm.open();
+                            }
+                            onDestinationClicked: {
+                                homeDestinationSheet.openFor(String(pCell.modelData.id || ""),
+                                                             String(pCell.modelData.label || ""));
+                            }
+                        }
 
                         Kit.PlayCard {
                             id: pCard
+                            visible: !pCell.isCastingLive
                             width: playGrid.width > 0
                                    ? Math.min(Tokens.cardWidth, playGrid.width)
                                    : Tokens.cardWidth
@@ -522,9 +625,9 @@ Kit.Page {
                             statusMark: String(pCell.modelData.mark || "ring")
                             statusTone: String(pCell.modelData.tone || "primary")
                             statusText: page.playStatusText(pCell.modelData)
-                            fixLabel: page.playFixLabel(pCell.modelData.fix)
-                            fixPrimary: String(pCell.modelData.fix || "") === "pairAgain"
-                                        || String(pCell.modelData.fix || "") === "updateDish"
+                            fixLabel: page.playFixLabel(pCell.effFix)
+                            fixPrimary: pCell.effFix === "pairAgain"
+                                        || pCell.effFix === "updateDish"
                             showSoundHere: Boolean(pCell.modelData.showSoundHere)
                             soundHereOn: Boolean(pCell.modelData.soundHereOn)
                             soundHereEnabled: Boolean(pCell.modelData.soundHereEnabled)
@@ -535,6 +638,8 @@ Kit.Page {
                             tilesEnabled: Boolean(pCell.modelData.tilesEnabled)
                             placeKind: String(pCell.modelData.videoOn || "none")
                             castTargetName: String(pCell.modelData.castTargetName || "")
+                            showDestinationPill: String(pCell.modelData.protocolKind || "") === "satellite"
+                            playDestinationLabel: String(pCell.modelData.playDestinationLabel || qsTr("This PC"))
                             apps: pCell.modelData.apps || []
                             contextMenuItemsProvider: function () {
                                 return page.playContextMenu(pCell.modelData);
@@ -553,8 +658,21 @@ Kit.Page {
                                                                  String(pCell.modelData.label || ""));
                                 }
                             }
+                            onDestinationClicked: {
+                                homeDestinationSheet.openFor(String(pCell.modelData.id || ""),
+                                                             String(pCell.modelData.label || ""));
+                            }
                             onAppClicked: function (appId) {
-                                App.playScreenApp(String(pCell.modelData.id || ""), appId);
+                                const pcId = String(pCell.modelData.id || "");
+                                const pcLabel = String(pCell.modelData.label || "");
+                                const otherViewer = String(pCell.modelData.otherActiveViewerName || "");
+                                const isMulti = Boolean(pCell.modelData.multiStream);
+                                const videoOn = String(pCell.modelData.videoOn || "none");
+                                if (isMulti && otherViewer.length > 0 && videoOn !== "self") {
+                                    homeMultiStreamJoinDialog.openFor(pcId, pcLabel, appId);
+                                    return;
+                                }
+                                App.playScreenApp(pcId, appId);
                             }
                             onSoundHereToggled: {
                                 App.setScreenSoundHere(String(pCell.modelData.id || ""),
@@ -564,26 +682,10 @@ Kit.Page {
                                 App.stopScreenPicture(String(pCell.modelData.id || ""));
                             }
                             onFixClicked: {
-                                page.runPlayFix(pCell.modelData, String(pCell.modelData.fix || ""));
+                                page.runPlayFix(pCell.modelData, pCell.effFix);
                             }
                             onContextActionTriggered: function (actionId) {
                                 page.runPlayContextAction(pCell.modelData, actionId);
-                            }
-                        }
-
-                        RowLayout {
-                            visible: Boolean(pCell.modelData.canWake)
-                                     && String(pCell.modelData.status || "") === "offline"
-                            anchors.right: pCard.right
-                            anchors.bottom: pCard.bottom
-                            anchors.margins: Tokens.s4
-                            spacing: Tokens.s2
-
-                            Kit.DishButton {
-                                text: qsTr("Wake PC")
-                                variant: Kit.DishButton.Outline
-                                size: Kit.DishButton.Small
-                                onClicked: App.wakePc(String(pCell.modelData.id || ""))
                             }
                         }
                     }
@@ -725,6 +827,39 @@ Kit.Page {
                 shellApi: page.shellApi
                 availableOnly: true
             }
+        }
+    }
+
+    PlayDestinationSheet {
+        id: homeDestinationSheet
+        objectName: "homeDestinationSheet"
+        onDestinationSelected: function (kind, targetId, label) {
+            if (homeDestinationSheet.pcId.length > 0) {
+                if (Boolean(App.pcScreenDetail(homeDestinationSheet.pcId).videoOn === "cast"))
+                    App.moveScreenToDestination(homeDestinationSheet.pcId, kind, targetId);
+                else
+                    App.setPlayDestination(homeDestinationSheet.pcId, kind, targetId, label);
+            }
+        }
+    }
+
+    MultiStreamJoinDialog {
+        id: homeMultiStreamJoinDialog
+        objectName: "homeMultiStreamJoinDialog"
+    }
+
+    Kit.ConfirmDialog {
+        id: homeCloseAppConfirm
+        eyebrow: qsTr("Close app")
+        heading: qsTr("Close %1?").arg(page.pendingCloseCastAppName)
+        bodyText: qsTr("The PC asks the app to close. Anything not saved in the app may be lost.")
+        acceptText: qsTr("Close app")
+        rejectText: qsTr("Cancel")
+        destructiveAccept: true
+        onAccepted: {
+            homeCloseAppConfirm.close();
+            if (page.pendingCloseCastPcId.length > 0 && page.pendingCloseCastAppId.length > 0)
+                App.closeScreenApp(page.pendingCloseCastPcId, page.pendingCloseCastAppId);
         }
     }
 

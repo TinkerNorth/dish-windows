@@ -57,6 +57,19 @@ QString TokensBridge::monoFamily() const { return ui::preferredMonoFamily(); }
 
 QString TokensBridge::sansFamily() const { return ui::preferredSansFamily(); }
 
+QFont TokensBridge::monoTabularFont() const {
+    QFont f(monoFamily());
+    f.setPixelSize(textMonoDetail());
+    f.setFeature(QFont::Tag("tnum"), 1U);
+    return f;
+}
+
+QFont TokensBridge::monoTabularSemiBoldFont() const {
+    QFont f = monoTabularFont();
+    f.setWeight(QFont::DemiBold);
+    return f;
+}
+
 void TokensBridge::setUserScale(qreal scale) {
     const qreal clamped = std::clamp(scale, 1.0, 1.5);
     if (std::abs(clamped - userScale_) < 0.001) { return; }

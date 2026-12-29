@@ -13,6 +13,7 @@
 #include "core/screen/PlayLayout.h"
 
 #include <QColor>
+#include <QFont>
 #include <QObject>
 #include <QString>
 #include <QtQml/qqmlregistration.h>
@@ -45,6 +46,8 @@ class TokensBridge : public QObject {
     Q_PROPERTY(qreal sectionLetterSpacing READ sectionLetterSpacing CONSTANT)
     Q_PROPERTY(QString monoFamily READ monoFamily CONSTANT)
     Q_PROPERTY(QString sansFamily READ sansFamily CONSTANT)
+    Q_PROPERTY(QFont monoTabularFont READ monoTabularFont NOTIFY textScaleChanged)
+    Q_PROPERTY(QFont monoTabularSemiBoldFont READ monoTabularSemiBoldFont NOTIFY textScaleChanged)
 
     // ── Text scale (Windows UISettings.TextScaleFactor 1.00–2.25 × user UI scale)
     Q_PROPERTY(qreal osTextScale READ osTextScale NOTIFY textScaleChanged)
@@ -119,6 +122,9 @@ class TokensBridge : public QObject {
     Q_PROPERTY(qreal pressedOpacity READ pressedOpacity CONSTANT)
     Q_PROPERTY(qreal draggedOpacity READ draggedOpacity CONSTANT)
     Q_PROPERTY(qreal disabledOpacity READ disabledOpacity CONSTANT)
+    Q_PROPERTY(qreal touchOverlayDefaultOpacity READ touchOverlayDefaultOpacity CONSTANT)
+    Q_PROPERTY(qreal touchOverlayActiveOpacity READ touchOverlayActiveOpacity CONSTANT)
+    Q_PROPERTY(qreal touchPillIdleOpacity READ touchPillIdleOpacity CONSTANT)
     Q_PROPERTY(qreal pressScale READ pressScale CONSTANT)
 
     // ── Shell & layout metrics (backed by DishTokens::Size & Layout) ─────────
@@ -224,6 +230,8 @@ class TokensBridge : public QObject {
     qreal sectionLetterSpacing() const { return DishTokens::Text::eyebrowTracking; }
     QString monoFamily() const;
     QString sansFamily() const;
+    QFont monoTabularFont() const;
+    QFont monoTabularSemiBoldFont() const;
 
     qreal osTextScale() const { return osTextScale_; }
     qreal userScale() const { return userScale_; }
@@ -307,6 +315,13 @@ class TokensBridge : public QObject {
     qreal pressedOpacity() const { return DishTokens::Motion::pressedOpacity; }
     qreal draggedOpacity() const { return DishTokens::Motion::draggedOpacity; }
     qreal disabledOpacity() const { return DishTokens::Motion::disabledOpacity; }
+    qreal touchOverlayDefaultOpacity() const {
+        return DishTokens::Motion::touchOverlayDefaultOpacity;
+    }
+    qreal touchOverlayActiveOpacity() const {
+        return DishTokens::Motion::touchOverlayActiveOpacity;
+    }
+    qreal touchPillIdleOpacity() const { return DishTokens::Motion::touchPillIdleOpacity; }
     qreal pressScale() const { return DishTokens::Motion::pressScale; }
 
     int titleBarHeight() const { return DishTokens::Size::rowPointer; }

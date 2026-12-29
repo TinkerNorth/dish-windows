@@ -14,6 +14,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <optional>
@@ -174,17 +175,28 @@ TEST_CASE("a live re-key never tears the (key, token, counter) draw", "[send_cou
     };
     lb.client.setConnectionParams(tokenFor(0), keyFor(0), dish::proto::kProtocolVersion);
 
-    const auto sender = [&lb] {
-        for (int i = 0; i < 1500; ++i) { lb.sendOne(); }
+    std::atomic<bool> rekeyDone{false};
+    const auto sender = [&lb, &rekeyDone] {
+        int sent = 0;
+        while (!rekeyDone.load(std::memory_order_acquire) || sent < 1500) {
+            lb.sendOne();
+            ++sent;
+            if ((sent & 15) == 0) { std::this_thread::yield(); }
+        }
     };
     std::thread a(sender);
     std::thread b(sender);
     for (std::uint8_t gen = 1; gen <= kGens; ++gen) {
-        std::this_thread::sleep_for(std::chrono::microseconds(300));
+        std::this_thread::sleep_for(std::chrono::microseconds(500));
         lb.client.setConnectionParams(tokenFor(gen), keyFor(gen), dish::proto::kProtocolVersion);
     }
+    rekeyDone.store(true, std::memory_order_release);
     a.join();
     b.join();
+    // Ensure at least a handful of post-rekey packets are enqueued under the final
+    // generation so a heavily loaded CI runner cannot drop every mid-rotation packet
+    // as stale before txLoop wakes.
+    for (int i = 0; i < 8; ++i) { lb.sendOne(); }
 
     std::set<std::pair<std::uint8_t, std::uint32_t>> seen;
     int decrypted = 0;

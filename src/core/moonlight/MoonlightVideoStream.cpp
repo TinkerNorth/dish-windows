@@ -16,18 +16,11 @@ namespace {
 constexpr std::size_t kEncVideoHeaderBytes = 20U; // packetIndex(4 LE) + tag(16)
 constexpr std::size_t kMaxRecoverMissing = 64U;
 
-std::uint8_t gfPow(std::uint8_t base, std::size_t exp) noexcept {
-    if (exp == 0U) { return 1U; }
-    if (base == 0U) { return 0U; }
-    std::uint8_t result = 1U;
-    std::uint8_t b = base;
-    std::size_t e = exp;
-    while (e > 0U) {
-        if ((e & 1U) != 0U) { result = screen::gfMul(result, b); }
-        b = screen::gfMul(b, b);
-        e >>= 1U;
-    }
-    return result;
+std::uint8_t gfAlphaPow(std::size_t exp) noexcept {
+    std::uint8_t val = 1U;
+    const std::size_t reduced = exp % 255U;
+    for (std::size_t i = 0U; i < reduced; ++i) { val = screen::gfMul(val, 2U); }
+    return val;
 }
 
 bool invertSquareGf256(std::uint8_t* mat, std::size_t n) noexcept {
@@ -68,11 +61,17 @@ bool buildVideoVandermondeParityInto(std::size_t k, std::size_t m, std::uint8_t*
         return false;
     }
 
-    // Build augmented top k x k Vandermonde block [V_top | I_k] where V[r][c] = r^c in GF(2^8).
+    // Build augmented top k x k Luigi Rizzo Vandermonde block [V_top | I_k] over GF(2^8)
+    // (primitive polynomial 0x11D, generator alpha = 2), matching Sunshine & MoonlightAudioStream:
+    //   V[0] = [1, 0, ..., 0]
+    //   V[r][c] = alpha^((r - 1) * c) for r = 1 .. k + m - 1, c = 0 .. k - 1
+    //   G = V * V_top^{-1}; parity rows = G[k .. k + m - 1][0 .. k - 1].
     std::memset(scratch, 0, k * stride);
-    for (std::size_t r = 0U; r < k; ++r) {
+    scratch[0U] = 1U;
+    scratch[k] = 1U;
+    for (std::size_t r = 1U; r < k; ++r) {
         for (std::size_t c = 0U; c < k; ++c) {
-            scratch[(r * stride) + c] = gfPow(static_cast<std::uint8_t>(r), c);
+            scratch[(r * stride) + c] = gfAlphaPow((r - 1U) * c);
         }
         scratch[(r * stride) + k + r] = 1U;
     }
@@ -80,13 +79,12 @@ bool buildVideoVandermondeParityInto(std::size_t k, std::size_t m, std::uint8_t*
 
     // Multiply bottom m Vandermonde rows (r = k .. k + m - 1) by V_top^{-1}.
     for (std::size_t p = 0U; p < m; ++p) {
-        const auto rowVal = static_cast<std::uint8_t>(k + p);
+        const std::size_t rowIdx = k + p;
         std::uint8_t* outRow = parityOut + (p * k);
         std::memset(outRow, 0, k);
-        std::uint8_t vPow = 1U;
         for (std::size_t t = 0U; t < k; ++t) {
-            if (vPow != 0U) { screen::gfAddScaled(outRow, scratch + (t * stride) + k, k, vPow); }
-            vPow = screen::gfMul(vPow, rowVal);
+            const std::uint8_t v = gfAlphaPow((rowIdx - 1U) * t);
+            if (v != 0U) { screen::gfAddScaled(outRow, scratch + (t * stride) + k, k, v); }
         }
     }
     return true;

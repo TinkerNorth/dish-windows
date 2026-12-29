@@ -446,6 +446,11 @@ int runQmlApp(dish::AppModel& model, const StartupOptions& options) {
         [&model, mlModsFromHid](const dish::proto7::KeyboardEvent& ev) {
             if (auto ctrl = model.moonlight()->activeMediaControlChannel();
                 ctrl != nullptr && ctrl->isConnected()) {
+                if ((static_cast<unsigned int>(ev.flags) &
+                     static_cast<unsigned int>(dish::proto7::kKeyFlagReleaseAll)) != 0U) {
+                    ctrl->releaseAllKeys();
+                    return;
+                }
                 const std::uint16_t vk = dish::moonlight::usbHidToWin32Vk(ev.hidUsage);
                 if (vk != 0U) {
                     const bool down = (static_cast<unsigned int>(ev.flags) &
@@ -536,9 +541,10 @@ int runQmlApp(dish::AppModel& model, const StartupOptions& options) {
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("brand"), new BrandGlyphImageProvider);
     engine.addImageProvider(QStringLiteral("ui"), new UiVectorImageProvider);
-    engine.addImageProvider(
-        QStringLiteral("app-art"),
-        new AppArtworkImageProvider(&model, std::make_shared<source::library::AppArtworkCache>()));
+    auto artworkCache = std::make_shared<source::library::AppArtworkCache>();
+    appVm.setArtworkCache(artworkCache);
+    engine.addImageProvider(QStringLiteral("app-art"),
+                            new AppArtworkImageProvider(&model, artworkCache));
     auto chromeHolder = std::make_shared<dish::chrome::FramelessWindowChrome*>(nullptr);
     wireWindowChrome(engine, bridges, model, chromeHolder);
     wireViewModelSinks(appVm, bridges, chromeHolder);

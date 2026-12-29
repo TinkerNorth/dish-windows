@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 #include "Input/GamepadNavBridge.h"
+#include "core/model/Protocol.h"
 
 #include <QGuiApplication>
 #include <QKeyEvent>
@@ -78,15 +79,16 @@ void GamepadNavBridge::setActiveControllerIdentity(int vendorId, int productId) 
 }
 
 void GamepadNavBridge::processButtons(std::uint16_t xusbButtons, std::int16_t lsX, std::int16_t lsY,
-                                      std::uint64_t nowUs) {
+                                      std::uint64_t nowUs, std::uint32_t extButtons) {
     const bool lb = (xusbButtons & kXusbLb) != 0U;
     const bool rb = (xusbButtons & kXusbRb) != 0U;
     const bool select = (xusbButtons & kXusbBack) != 0U;
     const bool start = (xusbButtons & kXusbStart) != 0U;
     const bool btnY = (xusbButtons & kXusbY) != 0U;
+    const bool l5 = (extButtons & proto::kExtButtonLeftPaddle2) != 0U;
 
     // 1. Streaming chords ALWAYS run (even when unobstructed Game Mode bypasses UI nav).
-    const auto chord = chordDetector_.update({lb, rb, select, start, btnY});
+    const auto chord = chordDetector_.update({lb, rb, select, start, btnY, l5}, nowUs);
     if (chord == reducer::HandheldChordAction::ToggleOverlay) {
         emit commandOverlayChordPressed();
     } else if (chord == reducer::HandheldChordAction::SendGuide) {
@@ -114,7 +116,8 @@ void GamepadNavBridge::processButtons(std::uint16_t xusbButtons, std::int16_t ls
         emit confirmPressed();
     }
     if ((pressed & kXusbB) != 0U) {
-        synthesizeFocusKey(Qt::Key_Escape);
+        // Emit ONLY backPressed() so AppShell.handleBack() owns single-hop Back
+        // unwinding without a duplicate synthesized Qt::Key_Escape double-pop.
         emit backPressed();
     }
     if ((pressed & kXusbX) != 0U) { emit secondaryPressed(); }

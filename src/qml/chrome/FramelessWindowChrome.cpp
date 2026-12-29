@@ -6,6 +6,7 @@
 #include <QMetaObject>
 #include <QWindow>
 
+#include <cmath>
 #include <cstring>
 
 #include <windows.h>
@@ -74,9 +75,10 @@ unsigned long osBuildNumber() {
 
 // The native hit-test works in device pixels; QML publishes logical ones.
 Rect toPhysical(const QRect& logical, qreal dpr) {
-    return Rect{static_cast<int>(logical.left() * dpr), static_cast<int>(logical.top() * dpr),
-                static_cast<int>(logical.right() * dpr) + 1,
-                static_cast<int>(logical.bottom() * dpr) + 1};
+    return Rect{static_cast<int>(std::lround(logical.left() * dpr)),
+                static_cast<int>(std::lround(logical.top() * dpr)),
+                static_cast<int>(std::lround((logical.right() + 1) * dpr)),
+                static_cast<int>(std::lround((logical.bottom() + 1) * dpr))};
 }
 
 // DPI-aware resize-frame thickness for a maximized WS_THICKFRAME window.

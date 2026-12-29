@@ -114,9 +114,10 @@ struct PromptGlyphLabels {
 inline constexpr PromptGlyphLabels promptGlyphLabelsFor(PromptGlyphFamily family) noexcept {
     switch (family) {
     case PromptGlyphFamily::PlayStation:
-        return {"Cross", "Circle", "Square", "Triangle", "L1", "R1", "Options", "Create"};
+        return {"\xE2\x9C\x95", "\xE2\x97\x8B", "\xE2\x96\xA1", "\xE2\x96\xB3",
+                "L1",           "R1",           "Options",      "Create"};
     case PromptGlyphFamily::Nintendo:
-        return {"A", "B", "Y", "X", "L", "R", "+", "-"};
+        return {"A", "B", "X", "Y", "L", "R", "+", "-"};
     case PromptGlyphFamily::SteamDeck:
         return {"A", "B", "X", "Y", "L1", "R1", "Menu", "View"};
     case PromptGlyphFamily::Xbox:
@@ -133,8 +134,12 @@ inline PromptGlyphFamily promptFamilyForUsbIdentity(int vendorId, int productId)
 }
 
 // Handheld streaming chord classifier (D-100):
-//   LB + RB + Select + Start -> Toggle Play Command Overlay
+//   LB + RB + Select + Start -> Toggle Play Command Overlay (instant)
+//   Select + Start (600 ms)  -> Toggle Play Command Overlay (hold)
+//   L5 back paddle           -> Toggle Play Command Overlay (instant)
 //   Select + Y               -> Send Guide / Home button to PC
+inline constexpr std::uint64_t kOverlaySelectStartHoldUs = 600'000ULL;
+
 enum class HandheldChordAction : std::uint8_t {
     None = 0U,
     ToggleOverlay = 1U,
@@ -147,20 +152,45 @@ struct ChordButtonSnapshot {
     bool select = false;
     bool start = false;
     bool btnY = false;
+    bool l5 = false;
 };
 
 class HandheldChordDetector {
   public:
-    HandheldChordAction update(const ChordButtonSnapshot& s) noexcept {
-        const bool overlayHeld = s.lb && s.rb && s.select && s.start;
+    HandheldChordAction update(const ChordButtonSnapshot& s, std::uint64_t nowUs = 0ULL) noexcept {
+        const bool fourBtnOverlay = s.lb && s.rb && s.select && s.start;
+        const bool selectStartHeld = s.select && s.start && !s.lb && !s.rb;
         const bool guideHeld = s.select && s.btnY && !s.lb && !s.rb && !s.start;
 
         HandheldChordAction fired = HandheldChordAction::None;
-        if (overlayHeld && !overlayLatched_) {
+        if (fourBtnOverlay && !overlayLatched_) {
             overlayLatched_ = true;
             fired = HandheldChordAction::ToggleOverlay;
-        } else if (!overlayHeld) {
+        } else if (!fourBtnOverlay) {
             overlayLatched_ = false;
+        }
+
+        if (fired == HandheldChordAction::None && s.l5 && !l5Latched_) {
+            l5Latched_ = true;
+            fired = HandheldChordAction::ToggleOverlay;
+        } else if (!s.l5) {
+            l5Latched_ = false;
+        }
+
+        if (selectStartHeld) {
+            if (!selectStartArmed_) {
+                selectStartArmed_ = true;
+                selectStartFired_ = false;
+                selectStartPressedUs_ = nowUs;
+            } else if (fired == HandheldChordAction::None && !selectStartFired_ &&
+                       nowUs >= selectStartPressedUs_ &&
+                       (nowUs - selectStartPressedUs_) >= kOverlaySelectStartHoldUs) {
+                selectStartFired_ = true;
+                fired = HandheldChordAction::ToggleOverlay;
+            }
+        } else {
+            selectStartArmed_ = false;
+            selectStartFired_ = false;
         }
 
         if (fired == HandheldChordAction::None && guideHeld && !guideLatched_) {
@@ -174,11 +204,19 @@ class HandheldChordDetector {
 
     void reset() noexcept {
         overlayLatched_ = false;
+        l5Latched_ = false;
+        selectStartArmed_ = false;
+        selectStartFired_ = false;
+        selectStartPressedUs_ = 0ULL;
         guideLatched_ = false;
     }
 
   private:
     bool overlayLatched_ = false;
+    bool l5Latched_ = false;
+    bool selectStartArmed_ = false;
+    bool selectStartFired_ = false;
+    std::uint64_t selectStartPressedUs_ = 0ULL;
     bool guideLatched_ = false;
 };
 

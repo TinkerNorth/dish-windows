@@ -6,6 +6,7 @@
 #include "core/reducer/Reconcile.h"
 #include "core/reducer/RestOutcome.h"
 #include "core/reducer/ReversePairing.h"
+#include "Network/ClientReaper.h"
 #include "ConnectionStore.h"
 #include "HTTPClient.h"
 #include "Models/Models.h"
@@ -77,6 +78,7 @@ class WifiConnectionManager : public QObject {
     ~WifiConnectionManager() override;
 
     bool isScanning() const { return scanning_; }
+    QString deviceId() const { return deviceId_; }
     QString deviceName() const { return deviceName_; }
     void setDeviceName(const QString& name) {
         const QString trimmed = name.trimmed();
@@ -203,7 +205,27 @@ class WifiConnectionManager : public QObject {
                             const QString& ifNoneMatch, HTTPClient::ScreenLibraryCb cb);
     bool fetchScreenAppArt(const QString& id, const QString& appId, const QString& variant,
                            const QString& ifNoneMatch, HTTPClient::ArtReplyCb cb);
+    bool fetchScreenAppArtWithMeta(const QString& id, const QString& appId, const QString& variant,
+                                   const QString& ifNoneMatch, HTTPClient::ArtMetaReplyCb cb);
     bool requestHostSleep(const QString& id, HTTPClient::AckCb cb);
+    // ── Protocol 8: Multi-Stream, Displays, Roster & TV Overlay routes ───────
+    bool fetchScreenDisplays(const QString& id, HTTPClient::ScreenDisplaysCb cb);
+    bool createScreenStream(const QString& id, const QString& acceptLanguage,
+                            const models::ScreenStreamCreateDto& create,
+                            HTTPClient::ScreenStreamCb cb);
+    bool patchScreenStream(const QString& id, const QString& streamId,
+                           const QString& acceptLanguage, const models::ScreenStreamPatchDto& patch,
+                           HTTPClient::ScreenStreamCb cb);
+    bool deleteScreenStream(const QString& id, const QString& streamId,
+                            const QString& acceptLanguage, HTTPClient::ScreenStateCb cb,
+                            bool stopApp = false);
+    bool setScreenStreamInputPolicy(const QString& id, const QString& streamId,
+                                    const QString& inputPolicy, const QString& acceptLanguage,
+                                    HTTPClient::ScreenStateCb cb);
+    bool setScreenRosterPanicMute(const QString& id, bool paused, const QString& acceptLanguage,
+                                  HTTPClient::ScreenStateCb cb);
+    bool postScreenOverlay(const QString& id, const models::ScreenOverlayPostDto& overlay,
+                           HTTPClient::AckCb cb);
 
   signals:
     void poolChanged();
@@ -380,6 +402,7 @@ class WifiConnectionManager : public QObject {
     void probeHostAudio(const QString& id, const models::DiscoveredServer& server);
     void onCapabilitiesReply(const SessionRequest& request, const models::CapabilitiesDto& caps);
     void syncSlot(const QString& id, const QString& slotId);
+    void syncSlotsBatch(const QString& id);
     void onSlotReply(const SessionRequest& request, int ctrlIdx,
                      const models::ControllerPutResponse& resp);
     void deleteSlot(const QString& id, int ctrlIdx);
@@ -430,6 +453,7 @@ class WifiConnectionManager : public QObject {
     ConnectionStore* store_;
     HTTPClient* http_;
     WifiManagerEffects effects_;
+    ClientReaper reaper_;
     QString deviceId_;
     QString deviceName_;
 

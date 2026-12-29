@@ -119,6 +119,7 @@ class MoonlightControlChannel {
     // D-98 full GameStream input & video-recovery senders (all lock-free, zero alloc).
     void sendKeyboardEvent(bool down, std::uint16_t keyCode, std::uint8_t modifiers,
                            std::uint8_t flags = 0U);
+    void releaseAllKeys();
     void sendUtf8Text(const std::uint8_t* utf8, std::size_t len);
     void sendMouseMoveAbs(std::int16_t x, std::int16_t y, std::int16_t refWidth,
                           std::int16_t refHeight);
@@ -193,6 +194,9 @@ class MoonlightControlChannel {
     std::atomic<std::uint64_t> wakeGen_{0ULL};
     std::array<TxSlab, kTxSlabCount> txSlabs_{};
     std::size_t txSlabCursor_ = 0U;
+    // 256-bit lock-free held Win32 VK bitset so releaseAllKeys() emits explicit key-ups
+    // on focus loss or overlay summon without sticking modifiers/keys on Moonlight hosts.
+    std::array<std::atomic<std::uint64_t>, 4> heldVkBits_{};
 
     std::thread rxThread_;
     std::atomic<bool> running_{false};

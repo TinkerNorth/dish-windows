@@ -110,6 +110,10 @@ std::optional<models::MoonlightHost> parseResponse(const std::uint8_t* p, std::s
     if (len < 12) { return std::nullopt; }
     const std::uint16_t qd = read16(p + 4);
     const std::uint16_t an = read16(p + 6);
+    const std::uint16_t ns = read16(p + 8);
+    const std::uint16_t ar = read16(p + 10);
+    const auto totalRecords = static_cast<std::uint32_t>(an) + static_cast<std::uint32_t>(ns) +
+                              static_cast<std::uint32_t>(ar);
     std::size_t pos = 12;
 
     for (std::uint16_t i = 0; i < qd; ++i) {
@@ -123,7 +127,7 @@ std::optional<models::MoonlightHost> parseResponse(const std::uint8_t* p, std::s
     std::string instance;
     bool haveSrv = false;
 
-    for (std::uint16_t i = 0; i < an; ++i) {
+    for (std::uint32_t i = 0U; i < totalRecords; ++i) {
         const std::size_t nameLen = skipName(p, len, pos);
         if (nameLen == 0) { return std::nullopt; }
         pos += nameLen;

@@ -22,8 +22,11 @@ struct PairingOutcome {
     struct Success {
         QString sharedKeyHex;
     };
-    struct Pending {};      // Path B accepted - poll /api/pair/status
-    struct AuthRequired {}; // reachable, no key - first-time pair, or it forgot us
+    struct Pending {}; // Path B accepted - poll /api/pair/status
+    struct AuthRequired {
+        bool pinBurned = false;
+        int retryAfterSec = 0;
+    }; // reachable, no key - first-time pair, wrong PIN, or 429 pinBurned
     // 409 - protocol skew, with the satellite's range (0 where the body named no bound)
     struct VersionMismatch {
         int supported = 0;

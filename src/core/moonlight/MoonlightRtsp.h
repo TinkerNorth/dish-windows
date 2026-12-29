@@ -85,6 +85,18 @@ inline constexpr std::uint32_t kEncControlV2 = 0x01U;
 inline constexpr std::uint32_t kEncVideo = 0x02U;
 inline constexpr std::uint32_t kEncAudio = 0x04U;
 
+struct DescribeEncryption {
+    std::uint32_t supported = 0U;
+    std::uint32_t requested = 0U;
+
+    bool operator==(const DescribeEncryption&) const = default;
+};
+
+// Parses x-ss-general.encryptionSupported and x-ss-general.encryptionRequested
+// from an RTSP DESCRIBE response and computes the mutually supported flags.
+DescribeEncryption parseDescribeEncryption(const RtspResponse& response) noexcept;
+std::uint32_t negotiateEncryptionFlags(const DescribeEncryption& enc) noexcept;
+
 // Bitstream formats for x-nv-vqos[0].bitStreamFormat.
 inline constexpr int kBitStreamH264 = 0;
 inline constexpr int kBitStreamHevc = 1;

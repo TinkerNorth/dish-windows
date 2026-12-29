@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// AppLibraryPage: Full-page D-104 offline rich game library for a PC, pushed
-// on the main shell StackView. Provides instant search, source/state filter
-// chips, sorting, pinned 16:9 Desktop/launcher strip, responsive 2:3 portrait
-// poster grid with non-blocking AppArtworkImageProvider cover art and
-// deterministic typographic fallback tiles, right-click & Shift+F10 context
-// menus, a trailing 340 px Game Detail & Per-Game Stream Settings Drawer, and
-// full D-100 GamepadNavBridge (A Play · X Game settings · Y Filter · B Back).
+// AppLibraryPage: Full-page D-104 virtualized offline rich game library for a
+// PC, pushed on the main shell StackView. Uses a top-level virtualized QML
+// GridView backed by typed C++ App.gamesModel (QAbstractListModel with surgical
+// dataChanged) and a horizontal ListView launcher rail backed by
+// App.launchersModel inside GridView.header. Features canonical FNV-1a 64-bit
+// gradient fallbacks (Theme.fallbackStart / Theme.fallbackEnd + monogram),
+// portrait-in-landscape blur+fit framing on 16:9 launcher cards, Favorites
+// chip + toggle, trailing 340 px Game Detail & Per-Game Stream Settings Drawer,
+// and full D-100 GamepadNavBridge (A Play · X Game settings · Y Filter · B Back).
 
 pragma ComponentBehavior: Bound
 
@@ -63,23 +65,21 @@ Kit.Page {
     ]
     readonly property var sortTokens: ["default", "recently_played", "most_played", "name"]
 
-    readonly property var libraryView: {
+    readonly property var libraryMeta: {
         void page.libraryRevision;
         void page.settingsRevision;
-        return App.appLibraryView(page.pcId, page.searchQuery, page.activeFilterChip, page.sortMode);
+        return App.appLibraryView(page.pcId, "", "all", "default");
     }
-    readonly property bool isScanning: Boolean(page.libraryView.scanning)
-    readonly property int totalCount: Number(page.libraryView.totalCount || 0)
-    readonly property var availableSources: page.libraryView.availableSources || []
-    readonly property var pinnedTop: page.libraryView.pinnedTop || []
-    readonly property var posters: page.libraryView.posters || []
-    readonly property bool hasAnyFilteredResults: page.pinnedTop.length > 0 || page.posters.length > 0
+    readonly property bool isScanning: Boolean(page.libraryMeta.scanning)
+    readonly property var availableSources: page.libraryMeta.availableSources || []
+    readonly property bool hasAnyFilteredResults: App.gamesModel.count > 0 || App.launchersModel.count > 0
     readonly property bool hasActiveFilter: page.searchQuery.trim().length > 0
                                             || page.activeFilterChip !== "all"
 
     readonly property var filterChips: {
         const out = [
             { token: "all", label: qsTr("All") },
+            { token: "favorites", label: qsTr("Favorites") },
             { token: "installed", label: qsTr("Installed") },
             { token: "running", label: qsTr("Running") }
         ];
@@ -94,16 +94,20 @@ Kit.Page {
     }
 
     readonly property var selectedApp: {
+        void page.libraryRevision;
+        void page.settingsRevision;
         const target = page.selectedAppId;
         if (target.length === 0)
             return null;
-        for (let i = 0; i < page.pinnedTop.length; ++i) {
-            if (String(page.pinnedTop[i].id || "") === target)
-                return page.pinnedTop[i];
+        const pinned = page.libraryMeta.pinnedTop || [];
+        for (let i = 0; i < pinned.length; ++i) {
+            if (String(pinned[i].id || "") === target)
+                return pinned[i];
         }
-        for (let i = 0; i < page.posters.length; ++i) {
-            if (String(page.posters[i].id || "") === target)
-                return page.posters[i];
+        const posters = page.libraryMeta.posters || [];
+        for (let i = 0; i < posters.length; ++i) {
+            if (String(posters[i].id || "") === target)
+                return posters[i];
         }
         const all = App.allAppsForPc(page.pcId);
         for (let i = 0; i < all.length; ++i) {
@@ -122,6 +126,20 @@ Kit.Page {
 
     readonly property bool narrowViewport: page.width < Math.round(860 * Tokens.textScale)
 
+    function syncModelFilters() {
+        App.gamesModel.searchQuery = page.searchQuery;
+        App.launchersModel.searchQuery = page.searchQuery;
+        App.gamesModel.favoritesOnly = (page.activeFilterChip === "favorites");
+        App.launchersModel.favoritesOnly = (page.activeFilterChip === "favorites");
+        App.gamesModel.sourceFilter = page.activeFilterChip;
+        App.launchersModel.sourceFilter = page.activeFilterChip;
+        App.gamesModel.sortBy = page.sortMode;
+    }
+
+    onSearchQueryChanged: page.syncModelFilters()
+    onActiveFilterChipChanged: page.syncModelFilters()
+    onSortModeChanged: page.syncModelFilters()
+
     function sourceDisplayName(src) {
         const s = String(src || "").toLowerCase();
         if (s === "steam") return qsTr("Steam");
@@ -137,16 +155,6 @@ Kit.Page {
         return src;
     }
 
-    function fallbackTintFor(accentIdx) {
-        const idx = ((Number(accentIdx || 0) % 6) + 6) % 6;
-        if (idx === 0) return Theme.primaryFill;
-        if (idx === 1) return Theme.successFill;
-        if (idx === 2) return Theme.warningFill;
-        if (idx === 3) return Theme.primaryHover;
-        if (idx === 4) return Theme.surfaceDim;
-        return Theme.controlFill;
-    }
-
     function openInspectorFor(appId) {
         if (!appId || appId.length === 0)
             return;
@@ -160,7 +168,6 @@ Kit.Page {
 
     function clearFilters() {
         page.searchQuery = "";
-        searchField.text = "";
         page.activeFilterChip = "all";
     }
 
@@ -184,11 +191,15 @@ Kit.Page {
             page.closeInspector();
             return true;
         }
-        const candidate = page.focusedAppId.length > 0
-            ? page.focusedAppId
-            : (page.posters.length > 0
-               ? String(page.posters[0].id || "")
-               : (page.pinnedTop.length > 0 ? String(page.pinnedTop[0].id || "") : ""));
+        let candidate = page.focusedAppId;
+        if (candidate.length === 0 && App.gamesModel.count > 0) {
+            const firstGame = App.gamesModel.get(0);
+            candidate = String(firstGame.id || firstGame.appId || "");
+        }
+        if (candidate.length === 0 && App.launchersModel.count > 0) {
+            const firstLauncher = App.launchersModel.get(0);
+            candidate = String(firstLauncher.id || firstLauncher.appId || "");
+        }
         if (candidate.length > 0) {
             page.openInspectorFor(candidate);
             return true;
@@ -209,10 +220,8 @@ Kit.Page {
         return false;
     }
 
-    function appContextMenuItems(item) {
-        const raw = App.libraryAppContextMenuItems(
-            Boolean(item.running), Boolean(item.closable),
-            Boolean(item.stillRunning), Boolean(item.isDesktop));
+    function appContextMenuItems(running, closable, stillRunning, isDesktop) {
+        const raw = App.libraryAppContextMenuItems(running, closable, stillRunning, isDesktop);
         const out = [];
         for (let i = 0; i < raw.length; ++i) {
             const id = String(raw[i].id || "");
@@ -233,9 +242,7 @@ Kit.Page {
         return out;
     }
 
-    function runAppContextAction(item, actionId) {
-        const appId = String(item.id || "");
-        const appName = String(item.name || appId);
+    function runAppContextAction(appId, appName, actionId) {
         if (actionId === "play") {
             App.playScreenApp(page.pcId, appId);
         } else if (actionId === "gameSettings") {
@@ -251,23 +258,25 @@ Kit.Page {
         }
     }
 
-    function badgeListFor(item) {
+    function badgeListFor(running, hdrSupported, hasCustomSettings, source) {
         const badges = [];
-        if (Boolean(item.running))
+        if (running)
             badges.push({ text: qsTr("Running"), tone: "success" });
-        else if (Boolean(item.hdrSupported))
+        else if (hdrSupported)
             badges.push({ text: qsTr("HDR"), tone: "neutral" });
-        if (badges.length < 2 && Boolean(item.hasCustomSettings))
+        if (badges.length < 2 && hasCustomSettings)
             badges.push({ text: qsTr("Custom"), tone: "primary" });
-        else if (badges.length < 2 && String(item.source || "").length > 0
-                 && String(item.source || "") !== "moonlight")
-            badges.push({ text: page.sourceDisplayName(item.source), tone: "neutral" });
+        else if (badges.length < 2 && source.length > 0 && source !== "moonlight")
+            badges.push({ text: page.sourceDisplayName(source), tone: "neutral" });
         return badges;
     }
 
     Component.onCompleted: {
-        if (page.pcId.length > 0)
+        if (page.pcId.length > 0) {
+            App.bindLibraryPc(page.pcId);
             App.refreshAppLibrary(page.pcId);
+        }
+        page.syncModelFilters();
     }
 
     Connections {
@@ -285,6 +294,8 @@ Kit.Page {
         }
         function onStreamSettingsChanged() {
             page.settingsRevision += 1;
+            if (page.pcId.length > 0)
+                App.bindLibraryPc(page.pcId);
         }
     }
 
@@ -350,117 +361,160 @@ Kit.Page {
             anchors.fill: parent
             spacing: Tokens.s6
 
-            // ── Primary scrollable library pane ──────────────────────────────
-            ScrollView {
-                id: libraryScroll
+            // ── Primary virtualized GridView library pane ────────────────────
+            Item {
+                id: gridHost
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 visible: !(page.narrowViewport && page.inspectorOpen)
-                contentWidth: availableWidth
-                clip: true
 
-                ColumnLayout {
-                    id: libraryColumn
-                    width: Math.min(Tokens.contentMaxGrid, libraryScroll.availableWidth)
-                    spacing: Tokens.s6
+                GridView {
+                    id: posterGrid
+                    objectName: "libraryPosterGrid"
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom
+                    anchors.left: parent.left
+                    width: Math.min(Tokens.contentMaxGrid, gridHost.width)
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    model: App.gamesModel
 
-                    // ── Toolbar: Search, Sort, Refresh ───────────────────────
-                    GridLayout {
-                        Layout.fillWidth: true
-                        columns: libraryColumn.width < Math.round(620 * Tokens.textScale) ? 1 : 3
-                        columnSpacing: Tokens.s4
-                        rowSpacing: Tokens.s3
+                    readonly property real gap: Tokens.cardGap
+                    readonly property int cols: Math.max(
+                        2,
+                        Math.floor((posterGrid.width + posterGrid.gap)
+                                   / (Tokens.posterCardMinWidth + posterGrid.gap)))
+                    readonly property real cardW: posterGrid.width > 0
+                        ? Math.max(Tokens.posterCardMinWidth,
+                                   Math.floor((posterGrid.width - (posterGrid.cols - 1) * posterGrid.gap)
+                                              / posterGrid.cols))
+                        : Tokens.posterCardMinWidth
+                    readonly property real cardH: Math.round(posterGrid.cardW * 1.5)
 
-                        Kit.KitTextField {
-                            id: searchField
-                            objectName: "librarySearchField"
+                    cellWidth: Math.floor(posterGrid.cardW + posterGrid.gap)
+                    cellHeight: Math.floor(posterGrid.cardH + posterGrid.gap)
+                    cacheBuffer: posterGrid.cellHeight * 2
+
+                    ScrollBar.vertical: ScrollBar {
+                        policy: ScrollBar.AsNeeded
+                    }
+
+                    header: ColumnLayout {
+                        id: libraryHeader
+                        width: posterGrid.width
+                        spacing: Tokens.s5
+
+                        // ── Toolbar: Search, Sort, Refresh ───────────────────
+                        GridLayout {
                             Layout.fillWidth: true
-                            placeholderText: qsTr("Search library")
-                            Accessible.name: qsTr("Search library")
-                            onTextChanged: page.searchQuery = searchField.text
-                        }
+                            columns: libraryHeader.width < Math.round(620 * Tokens.textScale) ? 1 : 3
+                            columnSpacing: Tokens.s4
+                            rowSpacing: Tokens.s3
 
-                        Kit.ComboButton {
-                            id: sortCombo
-                            objectName: "librarySortCombo"
-                            options: page.sortOptions
-                            value: page.sortOptions[Math.max(0, page.sortTokens.indexOf(page.sortMode))]
-                            onPicked: function (option) {
-                                const idx = page.sortOptions.indexOf(option);
-                                if (idx >= 0)
-                                    page.sortMode = page.sortTokens[idx];
+                            Kit.KitTextField {
+                                id: searchField
+                                objectName: "librarySearchField"
+                                Layout.fillWidth: true
+                                text: page.searchQuery
+                                placeholderText: qsTr("Search library")
+                                Accessible.name: qsTr("Search library")
+                                onTextChanged: {
+                                    if (page.searchQuery !== searchField.text)
+                                        page.searchQuery = searchField.text;
+                                }
+                            }
+
+                            Kit.ComboButton {
+                                id: sortCombo
+                                objectName: "librarySortCombo"
+                                options: page.sortOptions
+                                value: page.sortOptions[Math.max(0, page.sortTokens.indexOf(page.sortMode))]
+                                onPicked: function (option) {
+                                    const idx = page.sortOptions.indexOf(option);
+                                    if (idx >= 0)
+                                        page.sortMode = page.sortTokens[idx];
+                                }
+                            }
+
+                            Kit.OutlineButton {
+                                objectName: "libraryRefreshButton"
+                                size: Kit.DishButton.Small
+                                text: qsTr("Refresh library")
+                                enabled: !page.isScanning
+                                onClicked: App.refreshAppLibrary(page.pcId)
                             }
                         }
 
-                        Kit.OutlineButton {
-                            objectName: "libraryRefreshButton"
-                            size: Kit.DishButton.Small
-                            text: qsTr("Refresh library")
-                            enabled: !page.isScanning
-                            onClicked: App.refreshAppLibrary(page.pcId)
-                        }
-                    }
-
-                    // ── Filter chips ─────────────────────────────────────────
-                    Flow {
-                        Layout.fillWidth: true
-                        spacing: Tokens.s2
-
-                        Repeater {
-                            model: page.filterChips
-                            delegate: FilterChipButton {
-                                id: chipBtn
-                                required property var modelData
-                                objectName: "libraryFilterChip_" + String(chipBtn.modelData.token || "")
-                                text: String(chipBtn.modelData.label || "")
-                                selected: page.activeFilterChip === String(chipBtn.modelData.token || "")
-                                onClicked: page.activeFilterChip = String(chipBtn.modelData.token || "all")
-                            }
-                        }
-                    }
-
-                    // ── Calm scanning indicator ──────────────────────────────
-                    Kit.LoadingSpinner {
-                        visible: page.isScanning && !page.hasAnyFilteredResults
-                        running: visible
-                        text: qsTr("Scanning library…")
-                        Layout.fillWidth: true
-                    }
-
-                    // ── Pinned 16:9 Desktop & Full-Screen Launchers Strip ────
-                    ColumnLayout {
-                        visible: page.pinnedTop.length > 0
-                        Layout.fillWidth: true
-                        spacing: Tokens.s3
-
-                        Kit.SectionHeader {
-                            label: qsTr("Desktop and launchers")
+                        // ── Filter chips (All, Favorites, Installed, Running, Sources, Custom) ─
+                        Flow {
                             Layout.fillWidth: true
-                        }
-
-                        Kit.CardGrid {
-                            id: pinnedGrid
-                            Layout.fillWidth: true
-
-                            readonly property int cols: Math.max(
-                                1,
-                                Math.floor((pinnedGrid.width + Tokens.cardGap)
-                                           / (Tokens.posterCardMinWidth * 1.6 + Tokens.cardGap)))
-                            readonly property real tileW: pinnedGrid.width > 0
-                                ? Math.max(Tokens.posterCardMinWidth,
-                                           Math.floor((pinnedGrid.width - (pinnedGrid.cols - 1) * Tokens.cardGap)
-                                                      / pinnedGrid.cols))
-                                : Tokens.cardWidth
-                            readonly property real tileH: Math.round(pinnedGrid.tileW * 9 / 16)
+                            spacing: Tokens.s2
 
                             Repeater {
-                                model: page.pinnedTop
+                                model: page.filterChips
+                                delegate: FilterChipButton {
+                                    id: chipBtn
+                                    required property var modelData
+                                    objectName: "libraryFilterChip_" + String(chipBtn.modelData.token || "")
+                                    text: String(chipBtn.modelData.label || "")
+                                    selected: page.activeFilterChip === String(chipBtn.modelData.token || "")
+                                    onClicked: page.activeFilterChip = String(chipBtn.modelData.token || "all")
+                                }
+                            }
+                        }
+
+                        // ── Calm scanning indicator ──────────────────────────
+                        Kit.LoadingSpinner {
+                            visible: page.isScanning && !page.hasAnyFilteredResults
+                            running: visible
+                            text: qsTr("Scanning library…")
+                            Layout.fillWidth: true
+                        }
+
+                        // ── Horizontal 16:9 Launchers & Desktop Rail ─────────
+                        ColumnLayout {
+                            visible: App.launchersModel.count > 0
+                            Layout.fillWidth: true
+                            spacing: Tokens.s3
+
+                            Kit.SectionHeader {
+                                label: qsTr("Desktop and launchers")
+                                Layout.fillWidth: true
+                            }
+
+                            ListView {
+                                id: launcherRail
+                                objectName: "libraryLauncherRail"
+                                Layout.fillWidth: true
+                                readonly property real tileW: Math.min(
+                                    Tokens.cardWidth,
+                                    Math.max(Tokens.posterCardMinWidth * 1.5,
+                                             Math.round(launcherRail.width / 3.1)))
+                                readonly property real tileH: Math.round(launcherRail.tileW * 9 / 16)
+                                implicitHeight: launcherRail.tileH
+                                orientation: ListView.Horizontal
+                                spacing: Tokens.cardGap
+                                clip: true
+                                boundsBehavior: Flickable.StopAtBounds
+                                model: App.launchersModel
 
                                 delegate: Item {
                                     id: pinCell
-                                    required property var modelData
-                                    width: pinnedGrid.tileW
-                                    height: pinnedGrid.tileH
+                                    required property string appId
+                                    required property string name
+                                    required property string kind
+                                    required property bool running
+                                    required property bool closable
+                                    required property string closeState
+                                    required property string artUrl
+                                    required property string heroUrl
+                                    required property string artAspect
+                                    required property int fallbackIndex
+                                    required property string monogram
+                                    required property bool hasCustomSettings
+
+                                    width: launcherRail.tileW
+                                    height: launcherRail.tileH
 
                                     AbstractButton {
                                         id: pinCard
@@ -468,19 +522,25 @@ Kit.Page {
                                         hoverEnabled: true
                                         focusPolicy: Qt.StrongFocus
                                         Accessible.role: Accessible.Button
-                                        Accessible.name: String(pinCell.modelData.name || pinCell.modelData.id || "")
+                                        Accessible.name: pinCell.name.length > 0 ? pinCell.name : pinCell.appId
 
-                                        readonly property string coverSrc: String(
-                                            pinCell.modelData.artHeroUrl || pinCell.modelData.artCoverUrl || "")
+                                        readonly property string coverSrc: pinCell.heroUrl.length > 0
+                                            ? pinCell.heroUrl : pinCell.artUrl
                                         readonly property bool hasLoadedArt: pinCard.coverSrc.length > 0
                                             && pinArtImg.status === Image.Ready
                                             && !Theme.contrastThemeActive
+                                        readonly property bool portraitInWide: pinCard.hasLoadedArt
+                                            && pinCell.heroUrl.length === 0
+                                            && (pinCell.artAspect === "2:3"
+                                                || pinCell.artAspect === "portrait"
+                                                || (pinCell.artAspect.length === 0
+                                                    && pinArtImg.implicitHeight > pinArtImg.implicitWidth))
 
                                         onActiveFocusChanged: {
                                             if (pinCard.activeFocus)
-                                                page.focusedAppId = String(pinCell.modelData.id || "");
+                                                page.focusedAppId = pinCell.appId;
                                         }
-                                        onClicked: App.playScreenApp(page.pcId, String(pinCell.modelData.id || ""))
+                                        onClicked: App.playScreenApp(page.pcId, pinCell.appId)
                                         Keys.onPressed: function (event) {
                                             if (event.key === Qt.Key_Menu
                                                     || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
@@ -497,19 +557,37 @@ Kit.Page {
 
                                         Kit.DishContextMenu {
                                             id: pinMenu
-                                            itemsProvider: function () { return page.appContextMenuItems(pinCell.modelData); }
-                                            onActionTriggered: function (act) { page.runAppContextAction(pinCell.modelData, act); }
+                                            itemsProvider: function () {
+                                                return page.appContextMenuItems(
+                                                    pinCell.running, pinCell.closable,
+                                                    pinCell.closeState === "stillRunning",
+                                                    pinCell.kind === "desktop" || pinCell.appId === "desktop");
+                                            }
+                                            onActionTriggered: function (act) {
+                                                page.runAppContextAction(pinCell.appId, pinCell.name, act);
+                                            }
                                         }
 
                                         background: Item {
                                             Rectangle {
                                                 anchors.fill: parent
                                                 radius: Tokens.radiusTile
-                                                color: page.fallbackTintFor(pinCell.modelData.fallbackAccentIndex)
+                                                color: Theme.surfaceDim
                                                 border.width: pinCard.hovered || pinCard.visualFocus ? 2 : 1
                                                 border.color: pinCard.hovered || pinCard.visualFocus
                                                               ? Theme.primary : Theme.outline
                                                 clip: true
+
+                                                // Canonical FNV-1a 64-bit gradient fallback.
+                                                Rectangle {
+                                                    anchors.fill: parent
+                                                    visible: !pinCard.hasLoadedArt && !Theme.contrastThemeActive
+                                                    gradient: Gradient {
+                                                        GradientStop { position: 0.0; color: Theme.fallbackStart(pinCell.fallbackIndex) }
+                                                        GradientStop { position: 1.0; color: Theme.fallbackEnd(pinCell.fallbackIndex) }
+                                                    }
+                                                    Accessible.ignored: true
+                                                }
 
                                                 Image {
                                                     id: pinArtImg
@@ -518,9 +596,22 @@ Kit.Page {
                                                     asynchronous: true
                                                     cache: true
                                                     fillMode: Image.PreserveAspectCrop
+                                                    opacity: pinCard.portraitInWide ? 0.35 : 1.0
                                                     sourceSize.width: Math.max(1, Math.ceil(pinCard.width * Math.max(1.0, Screen.devicePixelRatio)))
                                                     sourceSize.height: Math.max(1, Math.ceil(pinCard.height * Math.max(1.0, Screen.devicePixelRatio)))
                                                     visible: pinCard.hasLoadedArt
+                                                    Accessible.ignored: true
+                                                }
+
+                                                // Portrait-in-landscape blur+fit foreground when only 2:3 art exists.
+                                                Image {
+                                                    anchors.fill: parent
+                                                    anchors.margins: Tokens.s2
+                                                    source: pinCard.portraitInWide ? pinCard.coverSrc : ""
+                                                    asynchronous: true
+                                                    cache: true
+                                                    fillMode: Image.PreserveAspectFit
+                                                    visible: pinCard.portraitInWide
                                                     Accessible.ignored: true
                                                 }
 
@@ -543,13 +634,15 @@ Kit.Page {
                                         }
 
                                         contentItem: Item {
-                                            Kit.BrandGlyph {
-                                                visible: !pinCard.hasLoadedArt
-                                                glyph: String(pinCell.modelData.glyph || "app-desktop")
-                                                width: Tokens.glyphLg
-                                                height: Tokens.glyphLg
+                                            Text {
+                                                visible: !pinCard.hasLoadedArt && pinCell.monogram.length > 0
+                                                text: pinCell.monogram
+                                                font.pixelSize: Tokens.textTitle
+                                                font.weight: Font.Bold
+                                                color: Theme.contrastThemeActive ? Theme.onSurface : Tokens.artOnScrim
                                                 anchors.centerIn: parent
                                                 anchors.verticalCenterOffset: -Tokens.s4
+                                                Accessible.ignored: true
                                             }
 
                                             RowLayout {
@@ -560,8 +653,8 @@ Kit.Page {
                                                 spacing: Tokens.s2
 
                                                 Label {
-                                                    text: String(pinCell.modelData.name || pinCell.modelData.id || "")
-                                                    color: pinCard.hasLoadedArt ? Tokens.artOnScrim : Theme.onSurface
+                                                    text: pinCell.name.length > 0 ? pinCell.name : pinCell.appId
+                                                    color: Theme.contrastThemeActive ? Theme.onSurface : Tokens.artOnScrim
                                                     font.pixelSize: Tokens.textBase
                                                     font.weight: Font.DemiBold
                                                     elide: Text.ElideRight
@@ -569,18 +662,17 @@ Kit.Page {
                                                 }
 
                                                 Label {
-                                                    visible: Boolean(pinCell.modelData.hasCustomSettings)
+                                                    visible: pinCell.hasCustomSettings
                                                     text: qsTr("Custom")
-                                                    color: pinCard.hasLoadedArt ? Tokens.artOnScrim : Theme.primary
+                                                    color: Theme.contrastThemeActive ? Theme.onSurface : Tokens.artOnScrim
                                                     font.pixelSize: Tokens.textCaption
                                                     font.weight: Font.DemiBold
                                                 }
                                             }
 
-                                            // Hover/focus 32x32 game settings gear button.
                                             AbstractButton {
                                                 id: pinGearBtn
-                                                objectName: "appSettingsGear_" + String(pinCell.modelData.id || "")
+                                                objectName: "appSettingsGear_" + pinCell.appId
                                                 visible: pinHover.hovered || pinCard.visualFocus || pinGearBtn.hovered || pinGearBtn.visualFocus || App.handheldMode
                                                 anchors.top: parent.top
                                                 anchors.right: parent.right
@@ -591,7 +683,7 @@ Kit.Page {
                                                 focusPolicy: Qt.StrongFocus
                                                 Accessible.role: Accessible.Button
                                                 Accessible.name: qsTr("Game settings")
-                                                onClicked: page.openInspectorFor(String(pinCell.modelData.id || ""))
+                                                onClicked: page.openInspectorFor(pinCell.appId)
 
                                                 background: Rectangle {
                                                     radius: Tokens.radiusControl
@@ -619,274 +711,317 @@ Kit.Page {
                                 }
                             }
                         }
-                    }
-
-                    // ── Responsive 2:3 Portrait Poster Grid ──────────────────
-                    ColumnLayout {
-                        visible: page.posters.length > 0
-                        Layout.fillWidth: true
-                        spacing: Tokens.s3
 
                         Kit.SectionHeader {
+                            visible: App.gamesModel.count > 0
                             label: qsTr("Games and apps")
                             Layout.fillWidth: true
+                            Layout.bottomMargin: Tokens.s2
                         }
+                    }
 
-                        Kit.CardGrid {
-                            id: posterGrid
-                            objectName: "libraryPosterGrid"
-                            Layout.fillWidth: true
+                    delegate: Item {
+                        id: posterCell
+                        required property string appId
+                        required property string name
+                        required property string kind
+                        required property string source
+                        required property bool running
+                        required property bool closable
+                        required property string closeState
+                        required property bool favorite
+                        required property string artUrl
+                        required property int fallbackIndex
+                        required property string monogram
+                        required property bool hdrSupported
+                        required property bool hasCustomSettings
 
-                            readonly property int cols: Math.max(
-                                2,
-                                Math.floor((posterGrid.width + Tokens.cardGap)
-                                           / (Tokens.posterCardMinWidth + Tokens.cardGap)))
-                            readonly property real cardW: posterGrid.width > 0
-                                ? Math.max(Tokens.posterCardMinWidth,
-                                           Math.floor((posterGrid.width - (posterGrid.cols - 1) * Tokens.cardGap)
-                                                      / posterGrid.cols))
-                                : Tokens.posterCardMinWidth
-                            readonly property real cardH: Math.round(posterGrid.cardW * 1.5)
+                        width: posterGrid.cellWidth
+                        height: posterGrid.cellHeight
 
-                            Repeater {
-                                model: page.posters
+                        AbstractButton {
+                            id: posterCard
+                            objectName: "libraryPosterCard_" + posterCell.appId
+                            x: 0
+                            y: 0
+                            width: posterGrid.cardW
+                            height: posterGrid.cardH
+                            hoverEnabled: true
+                            focusPolicy: Qt.StrongFocus
+                            Accessible.role: Accessible.Button
+                            Accessible.name: posterCell.name.length > 0 ? posterCell.name : posterCell.appId
 
-                                delegate: Item {
-                                    id: posterCell
-                                    required property var modelData
-                                    width: posterGrid.cardW
-                                    height: posterGrid.cardH
+                            readonly property bool artReady: posterCell.artUrl.length > 0
+                                && posterImage.status === Image.Ready
+                                && !Theme.contrastThemeActive
+                            readonly property bool isSelectedInInspector: page.inspectorOpen
+                                && page.selectedAppId === posterCell.appId
+                            readonly property var cornerBadges: page.badgeListFor(
+                                posterCell.running, posterCell.hdrSupported,
+                                posterCell.hasCustomSettings, posterCell.source)
+
+                            onActiveFocusChanged: {
+                                if (posterCard.activeFocus)
+                                    page.focusedAppId = posterCell.appId;
+                            }
+                            onClicked: App.playScreenApp(page.pcId, posterCell.appId)
+                            Keys.onPressed: function (event) {
+                                if (event.key === Qt.Key_Menu
+                                        || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
+                                    if (posterMenu.popup(Tokens.s4, posterCard.height - Tokens.s4))
+                                        event.accepted = true;
+                                }
+                            }
+
+                            HoverHandler { id: posterHover; cursorShape: Qt.ArrowCursor }
+                            TapHandler {
+                                acceptedButtons: Qt.RightButton
+                                onTapped: function (pt) { posterMenu.popup(pt.position.x, pt.position.y); }
+                            }
+
+                            Kit.DishContextMenu {
+                                id: posterMenu
+                                itemsProvider: function () {
+                                    return page.appContextMenuItems(
+                                        posterCell.running, posterCell.closable,
+                                        posterCell.closeState === "stillRunning",
+                                        posterCell.kind === "desktop" || posterCell.appId === "desktop");
+                                }
+                                onActionTriggered: function (act) {
+                                    page.runAppContextAction(posterCell.appId, posterCell.name, act);
+                                }
+                            }
+
+                            background: Item {
+                                Rectangle {
+                                    anchors.fill: parent
+                                    radius: Tokens.radiusTile
+                                    color: Theme.surfaceDim
+                                    border.width: posterCard.isSelectedInInspector
+                                                  || posterCard.hovered
+                                                  || posterCard.visualFocus ? 2 : 1
+                                    border.color: posterCard.isSelectedInInspector
+                                                  || posterCard.hovered
+                                                  || posterCard.visualFocus
+                                                  ? Theme.primary : Theme.outline
+                                    clip: true
+
+                                    // Canonical FNV-1a 64-bit gradient fallback.
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        visible: !posterCard.artReady && !Theme.contrastThemeActive
+                                        gradient: Gradient {
+                                            GradientStop { position: 0.0; color: Theme.fallbackStart(posterCell.fallbackIndex) }
+                                            GradientStop { position: 1.0; color: Theme.fallbackEnd(posterCell.fallbackIndex) }
+                                        }
+                                        Accessible.ignored: true
+                                    }
+
+                                    Text {
+                                        visible: !posterCard.artReady
+                                        anchors.centerIn: parent
+                                        anchors.verticalCenterOffset: -Tokens.s8
+                                        text: posterCell.monogram
+                                        font.pixelSize: Tokens.textTitle
+                                        font.weight: Font.Bold
+                                        color: Theme.contrastThemeActive ? Theme.onSurface : Tokens.artOnScrim
+                                        Accessible.ignored: true
+                                    }
+
+                                    Image {
+                                        id: posterImage
+                                        anchors.fill: parent
+                                        source: posterCell.artUrl
+                                        asynchronous: true
+                                        cache: true
+                                        fillMode: Image.PreserveAspectCrop
+                                        sourceSize.width: Math.max(1, Math.ceil(posterCard.width * Math.max(1.0, Screen.devicePixelRatio)))
+                                        sourceSize.height: Math.max(1, Math.ceil(posterCard.height * Math.max(1.0, Screen.devicePixelRatio)))
+                                        visible: posterCard.artReady
+                                        Accessible.ignored: true
+                                    }
+
+                                    Rectangle {
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.bottom: parent.bottom
+                                        height: Math.round(parent.height * 0.44)
+                                        color: Theme.contrastThemeActive ? Theme.surface : Tokens.artScrim
+                                        Accessible.ignored: true
+                                    }
+                                }
+
+                                Face.FocusFace {
+                                    anchors.fill: parent
+                                    active: posterCard.visualFocus
+                                    cornerRadius: Tokens.radiusTile
+                                    contrastThemeActive: Theme.contrastThemeActive
+                                    ringColor: Theme.focusRing
+                                    innerColor: Theme.surface
+                                }
+                            }
+
+                            contentItem: Item {
+                                // Top-left max-2 corner badges.
+                                Row {
+                                    anchors.top: parent.top
+                                    anchors.left: parent.left
+                                    anchors.margins: Tokens.s2
+                                    spacing: Tokens.s1
+
+                                    Repeater {
+                                        model: posterCard.cornerBadges
+                                        delegate: Rectangle {
+                                            id: badgeRect
+                                            required property var modelData
+                                            radius: Tokens.radiusChip
+                                            color: String(badgeRect.modelData.tone) === "success"
+                                                   ? Theme.success
+                                                   : String(badgeRect.modelData.tone) === "primary"
+                                                     ? Theme.primary
+                                                     : Tokens.artScrim
+                                            implicitWidth: badgeTxt.implicitWidth + Tokens.s3
+                                            implicitHeight: badgeTxt.implicitHeight + Tokens.s1
+
+                                            Text {
+                                                id: badgeTxt
+                                                anchors.centerIn: parent
+                                                text: String(badgeRect.modelData.text || "")
+                                                font.pixelSize: Tokens.textCaption
+                                                font.weight: Font.DemiBold
+                                                color: String(badgeRect.modelData.tone) === "primary"
+                                                       ? Theme.onPrimary
+                                                       : Tokens.artOnScrim
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Top-right Favorite + Game settings buttons.
+                                Row {
+                                    anchors.top: parent.top
+                                    anchors.right: parent.right
+                                    anchors.margins: Tokens.s2
+                                    spacing: Tokens.s1
 
                                     AbstractButton {
-                                        id: posterCard
-                                        objectName: "libraryPosterCard_" + String(posterCell.modelData.id || "")
-                                        anchors.fill: parent
+                                        id: favBtn
+                                        objectName: "posterFavBtn_" + posterCell.appId
+                                        visible: posterCell.favorite || posterHover.hovered || posterCard.visualFocus || favBtn.hovered || favBtn.visualFocus || App.handheldMode
+                                        implicitWidth: Tokens.minTouch
+                                        implicitHeight: Tokens.minTouch
+                                        hoverEnabled: true
+                                        focusPolicy: Qt.StrongFocus
+                                        Accessible.role: Accessible.CheckBox
+                                        Accessible.checked: posterCell.favorite
+                                        Accessible.name: posterCell.favorite ? qsTr("Remove from favorites") : qsTr("Add to favorites")
+                                        onClicked: App.toggleAppFavorite(page.pcId, posterCell.appId)
+
+                                        background: Rectangle {
+                                            radius: Tokens.radiusControl
+                                            color: favBtn.hovered ? Theme.primaryFill : Tokens.artScrim
+                                            border.width: 1
+                                            border.color: Theme.outline
+                                        }
+                                        contentItem: Text {
+                                            text: posterCell.favorite ? "★" : "☆"
+                                            color: posterCell.favorite ? Theme.warning : Tokens.artOnScrim
+                                            font.pixelSize: Tokens.textBody
+                                            horizontalAlignment: Text.AlignHCenter
+                                            verticalAlignment: Text.AlignVCenter
+                                        }
+                                    }
+
+                                    AbstractButton {
+                                        id: gearBtn
+                                        objectName: "posterGearBtn_" + posterCell.appId
+                                        visible: posterHover.hovered || posterCard.visualFocus || gearBtn.hovered || gearBtn.visualFocus || App.handheldMode
+                                        implicitWidth: Tokens.minTouch
+                                        implicitHeight: Tokens.minTouch
                                         hoverEnabled: true
                                         focusPolicy: Qt.StrongFocus
                                         Accessible.role: Accessible.Button
-                                        Accessible.name: String(posterCell.modelData.name || posterCell.modelData.id || "")
+                                        Accessible.name: qsTr("Game settings")
+                                        onClicked: page.openInspectorFor(posterCell.appId)
 
-                                        readonly property string coverUrl: String(posterCell.modelData.artCoverUrl || "")
-                                        readonly property bool artReady: posterCard.coverUrl.length > 0
-                                            && posterImage.status === Image.Ready
-                                            && !Theme.contrastThemeActive
-                                        readonly property bool isSelectedInInspector: page.inspectorOpen
-                                            && page.selectedAppId === String(posterCell.modelData.id || "")
-                                        readonly property var cornerBadges: page.badgeListFor(posterCell.modelData)
-
-                                        onActiveFocusChanged: {
-                                            if (posterCard.activeFocus)
-                                                page.focusedAppId = String(posterCell.modelData.id || "");
+                                        background: Rectangle {
+                                            radius: Tokens.radiusControl
+                                            color: gearBtn.hovered ? Theme.primaryFill : Tokens.artScrim
+                                            border.width: 1
+                                            border.color: Theme.outline
                                         }
-                                        onClicked: App.playScreenApp(page.pcId, String(posterCell.modelData.id || ""))
-                                        Keys.onPressed: function (event) {
-                                            if (event.key === Qt.Key_Menu
-                                                    || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
-                                                if (posterMenu.popup(Tokens.s4, posterCard.height - Tokens.s4))
-                                                    event.accepted = true;
-                                            }
-                                        }
-
-                                        HoverHandler { id: posterHover; cursorShape: Qt.ArrowCursor }
-                                        TapHandler {
-                                            acceptedButtons: Qt.RightButton
-                                            onTapped: function (pt) { posterMenu.popup(pt.position.x, pt.position.y); }
-                                        }
-
-                                        Kit.DishContextMenu {
-                                            id: posterMenu
-                                            itemsProvider: function () { return page.appContextMenuItems(posterCell.modelData); }
-                                            onActionTriggered: function (act) { page.runAppContextAction(posterCell.modelData, act); }
-                                        }
-
-                                        background: Item {
-                                            Rectangle {
-                                                anchors.fill: parent
-                                                radius: Tokens.radiusTile
-                                                color: page.fallbackTintFor(posterCell.modelData.fallbackAccentIndex)
-                                                border.width: posterCard.isSelectedInInspector
-                                                              || posterCard.hovered
-                                                              || posterCard.visualFocus ? 2 : 1
-                                                border.color: posterCard.isSelectedInInspector
-                                                              || posterCard.hovered
-                                                              || posterCard.visualFocus
-                                                              ? Theme.primary : Theme.outline
-                                                clip: true
-
-                                                // Deterministic typographic fallback monogram when no cover art exists.
-                                                Text {
-                                                    visible: !posterCard.artReady
-                                                    anchors.centerIn: parent
-                                                    anchors.verticalCenterOffset: -Tokens.s8
-                                                    text: String(posterCell.modelData.fallbackMonogram || "")
-                                                    font.pixelSize: Tokens.textTitle
-                                                    font.weight: Font.Bold
-                                                    color: Theme.mutedStrong
-                                                    Accessible.ignored: true
-                                                }
-
-                                                Image {
-                                                    id: posterImage
-                                                    anchors.fill: parent
-                                                    source: posterCard.coverUrl
-                                                    asynchronous: true
-                                                    cache: true
-                                                    fillMode: Image.PreserveAspectCrop
-                                                    sourceSize.width: Math.max(1, Math.ceil(posterCard.width * Math.max(1.0, Screen.devicePixelRatio)))
-                                                    sourceSize.height: Math.max(1, Math.ceil(posterCard.height * Math.max(1.0, Screen.devicePixelRatio)))
-                                                    visible: posterCard.artReady
-                                                    Accessible.ignored: true
-                                                }
-
-                                                // Bottom title legibility scrim.
-                                                Rectangle {
-                                                    anchors.left: parent.left
-                                                    anchors.right: parent.right
-                                                    anchors.bottom: parent.bottom
-                                                    height: Math.round(parent.height * 0.44)
-                                                    color: posterCard.artReady ? Tokens.artScrim : Theme.surface
-                                                    opacity: posterCard.artReady ? 1.0 : 0.92
-                                                    Accessible.ignored: true
-                                                }
-                                            }
-
-                                            Face.FocusFace {
-                                                anchors.fill: parent
-                                                active: posterCard.visualFocus
-                                                cornerRadius: Tokens.radiusTile
-                                                contrastThemeActive: Theme.contrastThemeActive
-                                                ringColor: Theme.focusRing
-                                                innerColor: Theme.surface
-                                            }
-                                        }
-
                                         contentItem: Item {
-                                            // Top-left max-2 corner badges.
-                                            Row {
-                                                anchors.top: parent.top
-                                                anchors.left: parent.left
-                                                anchors.margins: Tokens.s2
-                                                spacing: Tokens.s1
-
-                                                Repeater {
-                                                    model: posterCard.cornerBadges
-                                                    delegate: Rectangle {
-                                                        id: badgeRect
-                                                        required property var modelData
-                                                        radius: Tokens.radiusChip
-                                                        color: String(badgeRect.modelData.tone) === "success"
-                                                               ? Theme.success
-                                                               : String(badgeRect.modelData.tone) === "primary"
-                                                                 ? Theme.primary
-                                                                 : Tokens.artScrim
-                                                        implicitWidth: badgeTxt.implicitWidth + Tokens.s3
-                                                        implicitHeight: badgeTxt.implicitHeight + Tokens.s1
-
-                                                        Text {
-                                                            id: badgeTxt
-                                                            anchors.centerIn: parent
-                                                            text: String(badgeRect.modelData.text || "")
-                                                            font.pixelSize: Tokens.textCaption
-                                                            font.weight: Font.DemiBold
-                                                            color: String(badgeRect.modelData.tone) === "primary"
-                                                                   ? Theme.onPrimary
-                                                                   : Tokens.artOnScrim
-                                                        }
-                                                    }
-                                                }
-                                            }
-
-                                            // Top-right 32x32 game settings gear button revealed on hover/focus.
-                                            AbstractButton {
-                                                id: gearBtn
-                                                objectName: "posterGearBtn_" + String(posterCell.modelData.id || "")
-                                                visible: posterHover.hovered || posterCard.visualFocus || gearBtn.hovered || gearBtn.visualFocus || App.handheldMode
-                                                anchors.top: parent.top
-                                                anchors.right: parent.right
-                                                anchors.margins: Tokens.s2
-                                                implicitWidth: Tokens.minTouch
-                                                implicitHeight: Tokens.minTouch
-                                                hoverEnabled: true
-                                                focusPolicy: Qt.StrongFocus
-                                                Accessible.role: Accessible.Button
-                                                Accessible.name: qsTr("Game settings")
-                                                onClicked: page.openInspectorFor(String(posterCell.modelData.id || ""))
-
-                                                background: Rectangle {
-                                                    radius: Tokens.radiusControl
-                                                    color: gearBtn.hovered ? Theme.primaryFill : Tokens.artScrim
-                                                    border.width: 1
-                                                    border.color: Theme.outline
-                                                }
-                                                contentItem: Item {
-                                                    Kit.BrandGlyph {
-                                                        glyph: "gear"
-                                                        useCustomTint: true
-                                                        tintColor: gearBtn.hovered ? Theme.onPrimaryFill : Tokens.artOnScrim
-                                                        width: Tokens.glyphSm
-                                                        height: Tokens.glyphSm
-                                                        anchors.centerIn: parent
-                                                    }
-                                                }
-                                                Kit.DishToolTip {
-                                                    visible: gearBtn.hovered || gearBtn.visualFocus
-                                                    text: qsTr("Game settings")
-                                                }
-                                            }
-
-                                            // Bottom title + hover Play cue.
-                                            ColumnLayout {
-                                                anchors.left: parent.left
-                                                anchors.right: parent.right
-                                                anchors.bottom: parent.bottom
-                                                anchors.margins: Tokens.s3
-                                                spacing: Tokens.s1
-
-                                                Label {
-                                                    text: String(posterCell.modelData.name || posterCell.modelData.id || "")
-                                                    color: posterCard.artReady ? Tokens.artOnScrim : Theme.onSurface
-                                                    font.pixelSize: Tokens.textDetail
-                                                    font.weight: Font.DemiBold
-                                                    maximumLineCount: 2
-                                                    wrapMode: Text.Wrap
-                                                    elide: Text.ElideRight
-                                                    Layout.fillWidth: true
-                                                }
-
-                                                Label {
-                                                    visible: posterHover.hovered || posterCard.visualFocus
-                                                    text: qsTr("Play")
-                                                    color: posterCard.artReady ? Tokens.artOnScrim : Theme.primary
-                                                    font.pixelSize: Tokens.textCaption
-                                                    font.weight: Font.DemiBold
-                                                }
+                                            Kit.BrandGlyph {
+                                                glyph: "gear"
+                                                useCustomTint: true
+                                                tintColor: gearBtn.hovered ? Theme.onPrimaryFill : Tokens.artOnScrim
+                                                width: Tokens.glyphSm
+                                                height: Tokens.glyphSm
+                                                anchors.centerIn: parent
                                             }
                                         }
+                                        Kit.DishToolTip {
+                                            visible: gearBtn.hovered || gearBtn.visualFocus
+                                            text: qsTr("Game settings")
+                                        }
+                                    }
+                                }
+
+                                // Bottom title + hover Play cue.
+                                ColumnLayout {
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.bottom: parent.bottom
+                                    anchors.margins: Tokens.s3
+                                    spacing: Tokens.s1
+
+                                    Label {
+                                        text: posterCell.name.length > 0 ? posterCell.name : posterCell.appId
+                                        color: Theme.contrastThemeActive ? Theme.onSurface : Tokens.artOnScrim
+                                        font.pixelSize: Tokens.textDetail
+                                        font.weight: Font.DemiBold
+                                        maximumLineCount: 2
+                                        wrapMode: Text.Wrap
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+
+                                    Label {
+                                        visible: posterHover.hovered || posterCard.visualFocus
+                                        text: qsTr("Play")
+                                        color: Theme.contrastThemeActive ? Theme.onSurface : Tokens.artOnScrim
+                                        font.pixelSize: Tokens.textCaption
+                                        font.weight: Font.DemiBold
                                     }
                                 }
                             }
                         }
                     }
 
-                    // ── Empty filtered state ─────────────────────────────────
-                    Kit.Card {
-                        visible: !page.isScanning && !page.hasAnyFilteredResults
-                        Layout.fillWidth: true
-                        contentItem: Kit.EmptyState {
-                            glyph: "apps"
-                            title: page.hasActiveFilter
-                                   ? qsTr("No matching apps")
-                                   : qsTr("No apps found on %1").arg(page.pcLabel)
-                            body: page.hasActiveFilter
-                                  ? qsTr("Try clearing your search or choosing another filter.")
-                                  : qsTr("Refresh the library or check Satellite on this PC.")
-                            actionText: page.hasActiveFilter ? qsTr("Clear filters") : qsTr("Refresh library")
-                            showAction: true
-                            onActionRequested: {
-                                if (page.hasActiveFilter)
-                                    page.clearFilters();
-                                else
-                                    App.refreshAppLibrary(page.pcId);
+                    footer: Item {
+                        width: posterGrid.width
+                        implicitHeight: emptyLibCard.visible ? emptyLibCard.implicitHeight + Tokens.s6 : Tokens.s4
+
+                        Kit.Card {
+                            id: emptyLibCard
+                            visible: !page.isScanning && !page.hasAnyFilteredResults
+                            width: parent.width
+                            contentItem: Kit.EmptyState {
+                                glyph: "apps"
+                                title: page.hasActiveFilter
+                                       ? qsTr("No matching apps")
+                                       : qsTr("No apps found on %1").arg(page.pcLabel)
+                                body: page.hasActiveFilter
+                                      ? qsTr("Try clearing your search or choosing another filter.")
+                                      : qsTr("Refresh the library or check Satellite on this PC.")
+                                actionText: page.hasActiveFilter ? qsTr("Clear filters") : qsTr("Refresh library")
+                                showAction: true
+                                onActionRequested: {
+                                    if (page.hasActiveFilter)
+                                        page.clearFilters();
+                                    else
+                                        App.refreshAppLibrary(page.pcId);
+                                }
                             }
                         }
                     }
@@ -917,7 +1052,6 @@ Kit.Page {
                         width: inspectorScroll.availableWidth
                         spacing: Tokens.s5
 
-                        // Header bar with Close button.
                         RowLayout {
                             Layout.fillWidth: true
                             spacing: Tokens.s3
@@ -944,13 +1078,13 @@ Kit.Page {
                             Layout.fillWidth: true
                             implicitHeight: Math.round(inspectorScroll.availableWidth * 9 / 16)
                             radius: Tokens.radiusTile
-                            color: page.selectedApp
-                                   ? page.fallbackTintFor(page.selectedApp.fallbackAccentIndex)
-                                   : Theme.surfaceDim
+                            color: Theme.surfaceDim
                             border.width: 1
                             border.color: Theme.outline
                             clip: true
 
+                            readonly property int fallbackIdx: page.selectedApp
+                                ? Number(page.selectedApp.fallbackAccentIndex || 0) : 0
                             readonly property string heroUrl: page.selectedApp
                                 ? String(page.selectedApp.artHeroUrl || page.selectedApp.artCoverUrl || "")
                                 : ""
@@ -963,6 +1097,16 @@ Kit.Page {
                             readonly property bool logoReady: heroBanner.logoUrl.length > 0
                                 && logoImage.status === Image.Ready
                                 && !Theme.contrastThemeActive
+
+                            Rectangle {
+                                anchors.fill: parent
+                                visible: !heroBanner.heroReady && !Theme.contrastThemeActive
+                                gradient: Gradient {
+                                    GradientStop { position: 0.0; color: Theme.fallbackStart(heroBanner.fallbackIdx) }
+                                    GradientStop { position: 1.0; color: Theme.fallbackEnd(heroBanner.fallbackIdx) }
+                                }
+                                Accessible.ignored: true
+                            }
 
                             Image {
                                 id: heroImage
@@ -1010,14 +1154,13 @@ Kit.Page {
                                 anchors.bottom: parent.bottom
                                 anchors.margins: Tokens.s4
                                 text: page.selectedApp ? String(page.selectedApp.name || page.selectedApp.id || "") : ""
-                                color: heroBanner.heroReady ? Tokens.artOnScrim : Theme.onSurface
+                                color: Theme.contrastThemeActive ? Theme.onSurface : Tokens.artOnScrim
                                 font.pixelSize: Tokens.textHeading
                                 font.weight: Font.DemiBold
                                 wrapMode: Text.WordWrap
                             }
                         }
 
-                        // Primary Play + Running close actions.
                         Flow {
                             Layout.fillWidth: true
                             spacing: Tokens.s3
@@ -1055,7 +1198,6 @@ Kit.Page {
                             }
                         }
 
-                        // Metadata facts strip (omits absent facts cleanly).
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: Tokens.s2
@@ -1126,7 +1268,6 @@ Kit.Page {
                             color: Theme.outlineSubtle
                         }
 
-                        // Sparse per-game D-103 overrides.
                         StreamSettingsEditor {
                             id: perGameEditor
                             objectName: "perGameStreamSettingsEditor"

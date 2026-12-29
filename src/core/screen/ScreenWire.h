@@ -146,6 +146,8 @@ enum class EndReason : std::uint8_t {
     Shutdown = 11,
     Restarted = 12,
     ViewerFailed = 13,
+    // Client-local Cast target disappearance (HTTP 404 unknownTarget); never sent on wire.
+    CastTargetGone = 14,
 };
 
 inline constexpr std::string_view endReasonName(EndReason reason) noexcept {
@@ -176,6 +178,8 @@ inline constexpr std::string_view endReasonName(EndReason reason) noexcept {
         return "restarted";
     case EndReason::ViewerFailed:
         return "viewerFailed";
+    case EndReason::CastTargetGone:
+        return "castTargetGone";
     case EndReason::None:
         break;
     }
@@ -185,7 +189,7 @@ inline constexpr std::string_view endReasonName(EndReason reason) noexcept {
 // Contract rule: any unknown reason maps to `stopped`.
 inline constexpr EndReason endReasonFromWireByte(std::uint8_t byte) noexcept {
     if (byte >= static_cast<std::uint8_t>(EndReason::AppExited) &&
-        byte <= static_cast<std::uint8_t>(EndReason::ViewerFailed)) {
+        byte <= static_cast<std::uint8_t>(EndReason::CastTargetGone)) {
         return static_cast<EndReason>(byte);
     }
     return EndReason::Stopped;
@@ -205,6 +209,7 @@ inline constexpr EndReason endReasonFromName(std::string_view name) noexcept {
     if (name == "shutdown") { return EndReason::Shutdown; }
     if (name == "restarted") { return EndReason::Restarted; }
     if (name == "viewerFailed") { return EndReason::ViewerFailed; }
+    if (name == "castTargetGone") { return EndReason::CastTargetGone; }
     return EndReason::Stopped;
 }
 

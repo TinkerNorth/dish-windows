@@ -173,6 +173,7 @@ void GamepadInputProcessor::publish(DeviceIndex index, const DeviceState& state)
     }
     r->gamepadEvents.fetch_add(1, std::memory_order_relaxed);
     telEvents_.fetch_add(1, std::memory_order_relaxed);
+    if (pauseRemoteGamepad_.load(std::memory_order_relaxed)) { return; }
     if (r->forwarded && r->lastForwarded == filtered) { return; }
     r->forwarded = true;
     r->lastForwarded = filtered;
@@ -190,6 +191,7 @@ bool GamepadInputProcessor::publishMotionAt(DeviceIndex index, const MotionSampl
     Record* const r = recordAt(index);
     if (r == nullptr) { return false; }
     syncOwner(*r);
+    if (pauseRemoteGamepad_.load(std::memory_order_relaxed)) { return false; }
     MotionGate& gate = r->gate;
     if (gate.hasEmitted && nowUs - gate.lastUs < kMotionMinIntervalUs) {
         // Deliberately do NOT advance `gate`: a hot stream of dropped
@@ -247,8 +249,14 @@ void GamepadInputProcessor::publishTouchpad(DeviceIndex index, const TouchpadSam
     const bool changed = r->lastTouchpad.has_value() && !sample.sameTouch(*r->lastTouchpad);
     r->lastTouchpad = sample;
     if (touching || changed) { actuations_.fetch_add(1, std::memory_order_relaxed); }
+    if (pauseRemoteGamepad_.load(std::memory_order_relaxed)) { return; }
     if (sink_ != nullptr) { sink_->touchpad(index, r->id, sample); }
     if (touchpadSender_) { touchpadSender_(r->id, sample); }
+}
+
+void GamepadInputProcessor::setRemoteGamepadPaused(bool paused) {
+    const bool prev = pauseRemoteGamepad_.exchange(paused, std::memory_order_acq_rel);
+    if (paused && !prev) { zeroAndSendAll(); }
 }
 
 void GamepadInputProcessor::publish(const DeviceId& id, const DeviceState& state) {
@@ -275,14 +283,17 @@ void GamepadInputProcessor::publishTouchpad(const DeviceId& id, const TouchpadSa
 }
 
 void GamepadInputProcessor::zeroAndSendAll() {
-    for (Record& r : records_) {
+    for (std::size_t i = 0; i < records_.size(); ++i) {
+        Record& r = records_[i];
         if (r.state.load(std::memory_order_acquire) != kLive) { continue; }
         IdText text;
         if (!readWithRetry([&] { return r.idSeq.read([&] { text = r.idText.load(); }); })) {
             continue;
         }
         r.zeroGen.fetch_add(1, std::memory_order_release);
-        if (sender_) { sender_(DeviceId(text.chars.data(), text.length), 0, 0, 0, 0, 0, 0, 0, 0); }
+        const DeviceId id(text.chars.data(), text.length);
+        if (sink_ != nullptr) { sink_->sendNeutralReport(static_cast<DeviceIndex>(i), id); }
+        if (sender_) { sender_(id, 0, 0, 0, 0, 0, 0, 0, 0); }
     }
 }
 

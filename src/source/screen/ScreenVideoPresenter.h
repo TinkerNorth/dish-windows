@@ -43,6 +43,7 @@ template <typename Backend> class ScreenVideoPresenter {
     int videoHeight() const noexcept { return videoHeight_; }
     bool zeroCopy() const noexcept { return zeroCopy_; }
     bool isHdr10() const noexcept { return isHdr10_; }
+    bool isFullRange() const noexcept { return isFullRange_; }
     std::uint64_t activeSurfaceId() const noexcept { return activeSurfaceId_; }
     std::size_t cachedSharedCount() const noexcept { return sharedCache_.size(); }
 
@@ -53,7 +54,7 @@ template <typename Backend> class ScreenVideoPresenter {
 
     void clear() {
         backend_.setVideoAttached(false);
-        backend_.bindMaterial(nullptr, nullptr, false, false, nullptr);
+        backend_.bindMaterial(nullptr, nullptr, false, false, false, nullptr);
         releaseActiveKeyedMutex();
         clearGpuCache();
         cpuYTex_.reset();
@@ -66,6 +67,7 @@ template <typename Backend> class ScreenVideoPresenter {
         videoHeight_ = 0;
         zeroCopy_ = false;
         isHdr10_ = false;
+        isFullRange_ = false;
     }
 
     bool applyFrame(const PresentedVideoFrame& frame) {
@@ -81,6 +83,7 @@ template <typename Backend> class ScreenVideoPresenter {
             videoHeight_ = static_cast<int>(frame.gpu.height);
             zeroCopy_ = true;
             isHdr10_ = frame.gpu.isHdr10;
+            isFullRange_ = frame.gpu.isFullRange;
             backend_.setVideoAttached(true);
             backend_.markMaterialDirty();
             return true;
@@ -93,6 +96,7 @@ template <typename Backend> class ScreenVideoPresenter {
             videoHeight_ = static_cast<int>(frame.cpu->height);
             zeroCopy_ = false;
             isHdr10_ = frame.cpu->isHdr10;
+            isFullRange_ = frame.cpu->isFullRange;
             backend_.setVideoAttached(true);
             backend_.markMaterialDirty();
             return true;
@@ -140,13 +144,13 @@ template <typename Backend> class ScreenVideoPresenter {
             if (!alreadyHeld) {
                 if (!backend_.acquireKeyedMutex(cached->keyedMutex)) { return false; }
                 backend_.bindMaterial(cached->yTex.get(), cached->uvTex.get(), surface.isP010,
-                                      surface.isHdr10, nullptr);
+                                      surface.isHdr10, surface.isFullRange, nullptr);
                 releaseActiveKeyedMutex();
                 activeKeyedMutex_ = cached->keyedMutex;
                 activeSurfaceId_ = cached->surfaceId;
             } else {
                 backend_.bindMaterial(cached->yTex.get(), cached->uvTex.get(), surface.isP010,
-                                      surface.isHdr10, nullptr);
+                                      surface.isHdr10, surface.isFullRange, nullptr);
             }
             return true;
         }
@@ -163,7 +167,7 @@ template <typename Backend> class ScreenVideoPresenter {
         if (!backend_.acquireKeyedMutex(candidate.keyedMutex)) { return false; }
 
         backend_.bindMaterial(candidate.yTex.get(), candidate.uvTex.get(), surface.isP010,
-                              surface.isHdr10, nullptr);
+                              surface.isHdr10, surface.isFullRange, nullptr);
         releaseActiveKeyedMutex();
         activeKeyedMutex_ = candidate.keyedMutex;
         activeSurfaceId_ = candidate.surfaceId;
@@ -190,14 +194,16 @@ template <typename Backend> class ScreenVideoPresenter {
             }
             // Bind replacement textures BEFORE releasing the old ones or GPU
             // cache so the material never holds dangling pointers.
-            backend_.bindMaterial(newY.get(), newUv.get(), cpu->isP010, cpu->isHdr10, cpu);
+            backend_.bindMaterial(newY.get(), newUv.get(), cpu->isP010, cpu->isHdr10,
+                                  cpu->isFullRange, cpu);
             cpuYTex_ = std::move(newY);
             cpuUvTex_ = std::move(newUv);
             cpuWidth_ = cpu->width;
             cpuHeight_ = cpu->height;
             cpuIsP010_ = cpu->isP010;
         } else {
-            backend_.bindMaterial(cpuYTex_.get(), cpuUvTex_.get(), cpu->isP010, cpu->isHdr10, cpu);
+            backend_.bindMaterial(cpuYTex_.get(), cpuUvTex_.get(), cpu->isP010, cpu->isHdr10,
+                                  cpu->isFullRange, cpu);
         }
 
         releaseActiveKeyedMutex();
@@ -211,6 +217,7 @@ template <typename Backend> class ScreenVideoPresenter {
     int videoHeight_ = 0;
     bool zeroCopy_ = false;
     bool isHdr10_ = false;
+    bool isFullRange_ = false;
 
     std::vector<SharedSlot> sharedCache_;
     std::uint64_t cachedGeneration_ = 0U;

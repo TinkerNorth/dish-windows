@@ -3,6 +3,8 @@
 
 #include "WifiConnection.h"
 
+#include "Network/ClientReaper.h"
+
 #include "core/reducer/Reconcile.h"
 
 #include <QSignalBlocker>
@@ -204,12 +206,15 @@ void WifiConnection::teardownClient() {
         aliveTimer_->deleteLater();
         aliveTimer_ = nullptr;
     }
-    if (auto existing = clientRef_.get()) {
-        existing->stopHeartbeat();
-        existing->stopReceiveLoop();
-        existing->closeSocket();
+    if (auto existing = clientRef_.swap(nullptr)) {
+        if (reaper_ != nullptr) {
+            reaper_->retire(std::move(existing));
+        } else {
+            existing->stopHeartbeat();
+            existing->stopReceiveLoop();
+            existing->closeSocket();
+        }
     }
-    clientRef_.set(nullptr);
     connectionId_.reset();
     lastAppliedEpoch_ = -1;
     mouseControlGranted_ = false;
@@ -453,9 +458,74 @@ void WifiConnection::attachSlot(const QString& slotId, int controllerType, bool 
     emit changed();
 }
 
-void WifiConnection::detachSlot() {
-    if (!boundSlotId_.has_value()) { return; }
-    detachSlot(*boundSlotId_);
+QStringList WifiConnection::boundSlotIds() const {
+    QStringList out;
+    out.reserve(static_cast<qsizetype>(slots_.size()));
+    for (const auto& [slotId, b] : slots_) {
+        static_cast<void>(b);
+        out.append(slotId);
+    }
+    return out;
+}
+
+void WifiConnection::attachSlotsBatch(const QList<SlotAttachSpec>& specs) {
+    if (specs.isEmpty()) { return; }
+    bool anyMutated = false;
+    for (const auto& spec : specs) {
+        auto it = slots_.find(spec.slotId);
+        if (it == slots_.end()) {
+            SlotBinding b;
+            b.revision = ++slotRevision_;
+            b.controllerIndex = lowestFreeIndex();
+            b.controllerType = spec.controllerType;
+            b.hasLightbar = spec.hasLightbar;
+            b.hasMotion = spec.hasMotion;
+            b.hasRumble = spec.hasRumble;
+            b.hasTriggerEffects = spec.hasTriggerEffects;
+            b.hasPlayerLeds = spec.hasPlayerLeds;
+            b.hasMic = spec.hasMic;
+            b.hasSpeaker = spec.hasSpeaker;
+            b.hasHapticAudio = spec.hasHapticAudio;
+            b.hasExtendedButtons = spec.hasExtendedButtons;
+            b.touchpadMode = spec.touchpadMode;
+            b.registered = false;
+            slots_.emplace(spec.slotId, b);
+            boundSlotId_ = spec.slotId;
+            anyMutated = true;
+        } else {
+            const bool slotDiffers =
+                it->second.controllerType != spec.controllerType ||
+                it->second.hasLightbar != spec.hasLightbar ||
+                it->second.hasMotion != spec.hasMotion || it->second.hasRumble != spec.hasRumble ||
+                it->second.touchpadMode != spec.touchpadMode ||
+                it->second.hasTriggerEffects != spec.hasTriggerEffects ||
+                it->second.hasPlayerLeds != spec.hasPlayerLeds ||
+                it->second.hasMic != spec.hasMic || it->second.hasSpeaker != spec.hasSpeaker ||
+                it->second.hasHapticAudio != spec.hasHapticAudio ||
+                it->second.hasExtendedButtons != spec.hasExtendedButtons;
+            it->second.controllerType = spec.controllerType;
+            it->second.hasLightbar = spec.hasLightbar;
+            it->second.hasMotion = spec.hasMotion;
+            it->second.hasRumble = spec.hasRumble;
+            it->second.hasTriggerEffects = spec.hasTriggerEffects;
+            it->second.hasPlayerLeds = spec.hasPlayerLeds;
+            it->second.hasMic = spec.hasMic;
+            it->second.hasSpeaker = spec.hasSpeaker;
+            it->second.hasHapticAudio = spec.hasHapticAudio;
+            it->second.hasExtendedButtons = spec.hasExtendedButtons;
+            it->second.touchpadMode = spec.touchpadMode;
+            const auto& reply = it->second.reply;
+            const bool refused =
+                reply.has_value() && (!reply->ok() || reply->appliedType != spec.controllerType);
+            if (slotDiffers || refused) {
+                it->second.revision = ++slotRevision_;
+                it->second.reply.reset();
+                anyMutated = true;
+            }
+        }
+    }
+    if (anyMutated && state_ == SessionState::Live) { emit slotsBatchChanged(); }
+    emit changed();
 }
 
 void WifiConnection::detachSlot(const QString& slotId) {
@@ -464,7 +534,13 @@ void WifiConnection::detachSlot(const QString& slotId) {
     const SlotBinding removed = it->second;
     slots_.erase(it);
     ++slotRevision_;
-    if (boundSlotId_.has_value() && *boundSlotId_ == slotId) { boundSlotId_.reset(); }
+    if (boundSlotId_.has_value() && *boundSlotId_ == slotId) {
+        if (slots_.empty()) {
+            boundSlotId_.reset();
+        } else {
+            boundSlotId_ = slots_.begin()->first;
+        }
+    }
     // The session itself lives on; a zero-controller session is valid.
     if (state_ == SessionState::Live && removed.registered) {
         emit slotRemoved(removed.controllerIndex);
@@ -607,7 +683,11 @@ bool WifiConnection::matchesAppliedView(const models::SessionViewDto& view) cons
 
 std::optional<WifiConnection::SendTarget> WifiConnection::sendTarget() const {
     if (!boundSlotId_.has_value()) { return std::nullopt; }
-    const auto it = slots_.find(*boundSlotId_);
+    return sendTarget(*boundSlotId_);
+}
+
+std::optional<WifiConnection::SendTarget> WifiConnection::sendTarget(const QString& slotId) const {
+    const auto it = slots_.find(slotId);
     if (it == slots_.end() || !it->second.registered) { return std::nullopt; }
     auto client = clientRef_.get();
     if (!client) { return std::nullopt; }

@@ -24,8 +24,11 @@ class QWindow;
 
 namespace dish::source::input {
 
-// Pure Windows Virtual-Key (VK_*) + extended-key flag -> USB HID Usage Page 0x07.
-std::uint16_t win32VkToUsbHid(std::uint32_t vk, bool extended = false) noexcept;
+// Pure Windows Virtual-Key (VK_*) + extended-key flag + hardware scan code ->
+// USB HID Usage Page 0x07. Passing scanCode distinguishes Right Shift (0x36 ->
+// 0xE5) when Windows reports generic VK_SHIFT (0x10).
+std::uint16_t win32VkToUsbHid(std::uint32_t vk, bool extended = false,
+                              std::uint32_t scanCode = 0U) noexcept;
 
 class DesktopInputCapture : public QObject, public QAbstractNativeEventFilter {
     Q_OBJECT
@@ -46,6 +49,13 @@ class DesktopInputCapture : public QObject, public QAbstractNativeEventFilter {
     void setPointerLocked(bool locked);
     bool isPointerLocked() const noexcept { return state_.pointerLocked; }
 
+    // Suspends keyboard capture and pointer-lock mouse consumption while an
+    // interactive overlay/drawer/dialog is open in the Play window so local
+    // controls stay responsive without telemetry HUD or status banners ever
+    // breaking Desktop mouse input.
+    void setInteractiveOverlayOpen(bool open);
+    bool isInteractiveOverlayOpen() const noexcept { return interactiveOverlayOpen_; }
+
     void setKeyboardCallback(KeyboardCallback cb) { keyboardCb_ = std::move(cb); }
     void setPointerRelCallback(PointerRelCallback cb) { pointerRelCb_ = std::move(cb); }
     void setPointerAbsCallback(PointerAbsCallback cb) { pointerAbsCb_ = std::move(cb); }
@@ -57,6 +67,12 @@ class DesktopInputCapture : public QObject, public QAbstractNativeEventFilter {
     void emitAbsolutePointer(double normX01, double normY01, std::uint8_t buttons,
                              std::int16_t wheelV, std::int16_t wheelH, bool hasMove,
                              bool hasButtons, bool hasScroll);
+
+    // Pure message classifier/dispatcher used by nativeEventFilter and unit
+    // tests (pass useModOverride = true in unit tests to inject modifier bits
+    // without depending on process-global GetKeyState).
+    bool handleWin32Message(std::uint32_t message, std::uintptr_t wParam, std::uintptr_t lParam,
+                            std::uint8_t modOverride = 0U, bool useModOverride = false);
 
     // Qt nativeEventFilter for Win32 WM_INPUT / WM_KEYDOWN / WM_KEYUP / WM_KILLFOCUS.
     bool nativeEventFilter(const QByteArray& eventType, void* message, qintptr* result) override;
@@ -75,6 +91,7 @@ class DesktopInputCapture : public QObject, public QAbstractNativeEventFilter {
 
     QWindow* window_ = nullptr;
     ::dish::screen::SessionModeState state_{};
+    bool interactiveOverlayOpen_ = false;
     bool rawMouseRegistered_ = false;
     std::uint8_t modifiers_ = 0U;
     std::uint8_t rawButtons_ = 0U;

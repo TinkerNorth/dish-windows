@@ -185,6 +185,9 @@ struct VirtualMouseInput {
     bool btnB = false;
     bool btnX = false;
     bool btnY = false;
+    // Canonical D-99 default: Right stick = cursor, Left stick = scroll.
+    // Opt-in accessibility toggle swaps cursor & scroll sticks.
+    bool swapSticks = false;
 };
 
 struct VirtualMouseOutput {
@@ -216,8 +219,13 @@ class ControllerVirtualMouse {
         prevX_ = in.btnX;
         prevY_ = in.btnY;
 
-        const double rx = applyStickCurve(in.rsX);
-        const double ry = applyStickCurve(in.rsY);
+        const std::int16_t cursorStickX = in.swapSticks ? in.lsX : in.rsX;
+        const std::int16_t cursorStickY = in.swapSticks ? in.lsY : in.rsY;
+        const std::int16_t scrollStickX = in.swapSticks ? in.rsX : in.lsX;
+        const std::int16_t scrollStickY = in.swapSticks ? in.rsY : in.lsY;
+
+        const double rx = applyStickCurve(cursorStickX);
+        const double ry = applyStickCurve(cursorStickY);
         // Full-screen sweep in ~1.25 s at full deflection (52000 norm units/s).
         constexpr double kCursorSpeed = 52000.0;
         const double prevCurX = cursorX_;
@@ -238,9 +246,10 @@ class ControllerVirtualMouse {
         const bool buttonsChanged = (buttons != prevButtons_);
         prevButtons_ = buttons;
 
-        // Left stick scrolls (120 units per notch, up to ~12 notches/sec).
-        const double sx = applyStickCurve(in.lsX);
-        const double sy = applyStickCurve(in.lsY);
+        // Scroll stick (Left by default; Right when swapSticks is true):
+        // 120 units per notch, up to ~12 notches/sec.
+        const double sx = applyStickCurve(scrollStickX);
+        const double sy = applyStickCurve(scrollStickY);
         scrollAccumV_ += sy * 1440.0 * dt;
         scrollAccumH_ += sx * 1440.0 * dt;
         std::int16_t wheelV = 0;

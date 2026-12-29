@@ -11,7 +11,9 @@
 #include "MoonlightFakeControlHost.h"
 #include "MoonlightSessionTestAccess.h"
 
+#include "Network/ClientReaper.h"
 #include "Network/MoonlightSession.h"
+#include "Network/SatelliteClient.h"
 #include "Network/WinsockInit.h"
 #include "core/model/Protocol.h"
 #include "core/moonlight/MoonlightControl.h"
@@ -1105,4 +1107,23 @@ TEST_CASE("lock law 13: HandleReportWriter holds zero TrackedMutexes across bloc
     const lockstats::Snapshot snap = lockstats::snapshot();
     REQUIRE(snap.overflows == 0U);
     expectExactly("HID blocking law", pairsOf(snap.blocking), kBlockingMayHold);
+}
+
+TEST_CASE("lock law 14: ClientReaper holds zero TrackedMutexes across blocking client teardown",
+          "[lockstats][laws][reaper]") {
+    const dish::net::WinsockInit winsock;
+    const dt::ScopedThreadRole gui(dt::ThreadRole::Gui);
+
+    lockstats::reset();
+    {
+        dish::net::ClientReaper reaper;
+        auto client = std::make_shared<dish::net::SatelliteClient>();
+        REQUIRE(client->openSocket("127.0.0.1", 59877));
+        reaper.retire(std::move(client));
+        reaper.drain();
+    }
+
+    const lockstats::Snapshot snap = lockstats::snapshot();
+    REQUIRE(snap.overflows == 0U);
+    expectExactly("ClientReaper blocking law", pairsOf(snap.blocking), kBlockingMayHold);
 }

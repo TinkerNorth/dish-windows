@@ -7,11 +7,13 @@
 // PlayStatusBanner / PlayTelemetryHud flows under QT_QPA_PLATFORM=offscreen.
 
 #include "Input/GamepadNavBridge.h"
+#include "Models/Models.h"
 #include "UI/Theme.h"
 #include "core/library/GameLibraryFilter.h"
 #include "core/reducer/CardContextMenu.h"
 #include "core/screen/ScreenDecisions.h"
 #include "core/screen/StreamQuickSettings.h"
+#include "qml/AppLibraryModel.h"
 #include "qml/ConnectionListModel.h"
 #include "qml/SlotListModel.h"
 #include "qml/chrome/ThemeBridge.h"
@@ -28,6 +30,7 @@
 #include <QQuickImageProvider>
 #include <QQuickItem>
 #include <QQuickStyle>
+#include <QRectF>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
@@ -72,9 +75,12 @@ class TestScreenVideoItem : public QQuickItem {
     Q_PROPERTY(int cursorX READ cursorX CONSTANT)
     Q_PROPERTY(int cursorY READ cursorY CONSTANT)
     Q_PROPERTY(int cursorStandardShape READ cursorStandardShape CONSTANT)
+    Q_PROPERTY(QRectF videoRect READ videoRect NOTIFY videoRectChanged)
 
   public:
     explicit TestScreenVideoItem(QQuickItem* parent = nullptr) : QQuickItem(parent) {}
+
+    QRectF videoRect() const { return QRectF(0.0, 0.0, width(), height()); }
 
     bool hasFrame() const { return hasFrame_; }
     void setHasFrame(bool v) {
@@ -105,6 +111,7 @@ class TestScreenVideoItem : public QQuickItem {
 
   signals:
     void frameChanged();
+    void videoRectChanged();
     void overlayChanged();
     void pacingChanged();
 
@@ -140,6 +147,7 @@ class TestChromeBridge final : public QObject {
     Q_INVOKABLE void attachDesktopInputWindow(QObject* /*window*/) {}
     Q_INVOKABLE void setDesktopInputMode(const QString& /*mode*/) {}
     Q_INVOKABLE void setDesktopPointerLocked(bool /*locked*/) {}
+    Q_INVOKABLE void setDesktopInteractiveOverlayOpen(bool /*open*/) {}
     Q_INVOKABLE void releaseDesktopKeys() {}
 
   signals:
@@ -293,6 +301,12 @@ class QmlFlowApp final : public QObject {
                    clipboardSyncModeChanged)
     Q_PROPERTY(QString sessionInputMode READ sessionInputMode NOTIFY sessionInputModeChanged)
     Q_PROPERTY(bool pointerLocked READ pointerLocked NOTIFY pointerLockedChanged)
+    Q_PROPERTY(
+        bool playChromeInteractive READ playChromeInteractive NOTIFY playChromeInteractiveChanged)
+    Q_PROPERTY(bool virtualMouseSwapSticks READ virtualMouseSwapSticks WRITE
+                   setVirtualMouseSwapSticks NOTIFY virtualMouseSwapSticksChanged)
+    Q_PROPERTY(dish::qml::AppLibraryModel* gamesModel READ gamesModel CONSTANT)
+    Q_PROPERTY(dish::qml::AppLibraryModel* launchersModel READ launchersModel CONSTANT)
     Q_PROPERTY(QString autoDisplaySummary READ autoDisplaySummary NOTIFY displayProbeChanged)
     Q_PROPERTY(
         QVariantMap globalStreamSettings READ globalStreamSettings NOTIFY streamSettingsChanged)
@@ -311,9 +325,16 @@ class QmlFlowApp final : public QObject {
     Q_PROPERTY(int liveApplyCalls READ liveApplyCalls NOTIFY actionLogChanged)
     Q_PROPERTY(int promoteToGameCalls READ promoteToGameCalls NOTIFY actionLogChanged)
     Q_PROPERTY(int promoteToPcCalls READ promoteToPcCalls NOTIFY actionLogChanged)
+    Q_PROPERTY(int targetPickerOpenCount READ targetPickerOpenCount NOTIFY actionLogChanged)
+    Q_PROPERTY(int joinSharedStreamCalls READ joinSharedStreamCalls NOTIFY actionLogChanged)
+    Q_PROPERTY(QString lastTvOverlayMode READ lastTvOverlayMode NOTIFY actionLogChanged)
 
   public:
-    explicit QmlFlowApp(QObject* parent = nullptr) : QObject(parent) { testReset(); }
+    explicit QmlFlowApp(QObject* parent = nullptr) : QObject(parent) {
+        gamesModel_.setGamesOnly(true);
+        launchersModel_.setLaunchersOnly(true);
+        testReset();
+    }
 
     Q_INVOKABLE void testReset() {
         pairedDesk_ = false;
@@ -348,6 +369,12 @@ class QmlFlowApp final : public QObject {
         clipboardSyncMode_ = QStringLiteral("off");
         sessionInputMode_ = QStringLiteral("game");
         pointerLocked_ = false;
+        playChromeInteractive_ = false;
+        virtualMouseSwapSticks_ = false;
+        targetPickerOpenCount_ = 0;
+        joinSharedStreamCalls_ = 0;
+        lastTvOverlayMode_.clear();
+        bindLibraryPc(QStringLiteral("mid:den-1"));
         quickSettings_.clear();
         globalOverrides_.clear();
         perPcOverrides_.clear();
@@ -648,6 +675,163 @@ class QmlFlowApp final : public QObject {
         emit pointerLockedChanged();
         emit screenStateChanged();
     }
+    bool playChromeInteractive() const { return playChromeInteractive_; }
+    Q_INVOKABLE void setPlayChromeInteractive(bool interactive) {
+        if (playChromeInteractive_ == interactive) { return; }
+        playChromeInteractive_ = interactive;
+        emit playChromeInteractiveChanged();
+    }
+    bool virtualMouseSwapSticks() const { return virtualMouseSwapSticks_; }
+    Q_INVOKABLE void setVirtualMouseSwapSticks(bool swapped) {
+        if (virtualMouseSwapSticks_ == swapped) { return; }
+        virtualMouseSwapSticks_ = swapped;
+        emit virtualMouseSwapSticksChanged();
+    }
+    dish::qml::AppLibraryModel* gamesModel() { return &gamesModel_; }
+    dish::qml::AppLibraryModel* launchersModel() { return &launchersModel_; }
+    Q_INVOKABLE void bindLibraryPc(const QString& pcId) {
+        QList<dish::models::ScreenAppDto> apps;
+        dish::models::ScreenAppDto desk;
+        desk.id = QStringLiteral("desktop");
+        desk.name = QStringLiteral("Desktop");
+        desk.kind = QStringLiteral("desktop");
+        desk.category = QStringLiteral("desktop");
+        desk.source = QStringLiteral("system");
+        desk.installed = true;
+        desk.closable = false;
+        apps.append(desk);
+
+        dish::models::ScreenAppDto cp;
+        cp.id = QStringLiteral("steam:1091500");
+        cp.name = QStringLiteral("Cyberpunk 2077");
+        cp.kind = QStringLiteral("game");
+        cp.category = QStringLiteral("game");
+        cp.source = QStringLiteral("steam");
+        cp.installed = true;
+        cp.hdrSupported = true;
+        cp.releaseYear = 2020;
+        cp.playtimeMinutes = 600U;
+        cp.lastPlayedEpochSec = 1'760'000'000LL;
+        apps.append(cp);
+
+        dish::models::ScreenAppDto bal;
+        bal.id = QStringLiteral("gog:balatro");
+        bal.name = QStringLiteral("Balatro");
+        bal.kind = QStringLiteral("game");
+        bal.category = QStringLiteral("game");
+        bal.source = QStringLiteral("gog");
+        bal.installed = true;
+        bal.running = true;
+        bal.playtimeMinutes = 120U;
+        apps.append(bal);
+
+        QSet<QString> customIds;
+        for (const auto& id : {QStringLiteral("steam:1091500"), QStringLiteral("gog:balatro")}) {
+            if (!perGameOverrides_.value(pcId + QLatin1Char('/') + id).isEmpty()) {
+                customIds.insert(id);
+            }
+        }
+        gamesModel_.setCustomSettingsAppIds(customIds);
+        launchersModel_.setCustomSettingsAppIds(customIds);
+        gamesModel_.setApps(pcId, apps);
+        launchersModel_.setApps(pcId, apps);
+    }
+    Q_INVOKABLE void toggleAppFavorite(const QString&, const QString& appId) {
+        gamesModel_.setFavorite(appId, true);
+    }
+    Q_INVOKABLE QVariantMap screenStatsFor(const QString&) const {
+        return {{QStringLiteral("telemetryLine1"), QStringLiteral("1920x1080 \u00B7 60 fps")},
+                {QStringLiteral("telemetryLine2"), QStringLiteral("HEVC \u00B7 Virtual")},
+                {QStringLiteral("telemetryLine3"), QStringLiteral("RTT 2 ms \u00B7 Decode 4 ms")},
+                {QStringLiteral("telemetryLine4"), QStringLiteral("20 Mbps \u00B7 Sound on")},
+                {QStringLiteral("telemetryCompact"),
+                 QStringLiteral("1920x1080 \u00B7 60 fps \u00B7 RTT 2 ms")}};
+    }
+    Q_INVOKABLE void promoteLiveAudioSettingsToGame(const QString& pcId, const QString& appId) {
+        promoteLiveSettingsToGame(pcId, appId);
+    }
+    Q_INVOKABLE void promoteLiveAudioSettingsToPc(const QString& pcId) {
+        promoteLiveSettingsToPc(pcId);
+    }
+    Q_INVOKABLE QVariantMap playDestinationFor(const QString&) const {
+        return {{QStringLiteral("kind"), QStringLiteral("this_device")},
+                {QStringLiteral("targetId"), QString()},
+                {QStringLiteral("label"), QStringLiteral("This PC")},
+                {QStringLiteral("isNativeDish"), false}};
+    }
+    Q_INVOKABLE void setPlayDestination(const QString& pcId, const QString&, const QString&,
+                                        const QString&) {
+        emit playDestinationChanged(pcId);
+    }
+    Q_INVOKABLE QVariantList dedupedCastTargetsFor(const QString&) const {
+        return {QVariantMap{{QStringLiteral("id"), QStringLiteral("dish:tv-1")},
+                            {QStringLiteral("kind"), QStringLiteral("dish_tv")},
+                            {QStringLiteral("name"), QStringLiteral("Living Room TV")},
+                            {QStringLiteral("model"), QStringLiteral("Android TV")},
+                            {QStringLiteral("nativeDish"), true}}};
+    }
+    Q_INVOKABLE void setTvOverlayMode(const QString&, const QString& mode) {
+        lastTvOverlayMode_ = mode;
+        emit actionLogChanged();
+    }
+    Q_INVOKABLE void pullCastStreamHere(const QString&) {}
+    Q_INVOKABLE void moveScreenToDestination(const QString&, const QString&, const QString&) {}
+    Q_INVOKABLE QVariantMap multiStreamInfoFor(const QString&) const {
+        return {
+            {QStringLiteral("supported"), true},
+            {QStringLiteral("activeStreams"), 1},
+            {QStringLiteral("maxStreams"), 4},
+            {QStringLiteral("supportsVirtualDisplays"), true},
+            {QStringLiteral("myRole"), QStringLiteral("admin")},
+            {QStringLiteral("myStreamId"), QStringLiteral("st-1")},
+            {QStringLiteral("myInputPolicy"), QStringLiteral("interactive")},
+            {QStringLiteral("myInputPolicyLabel"), QStringLiteral("Interactive")},
+            {QStringLiteral("otherActiveViewerName"), QStringLiteral("Living Room TV")},
+            {QStringLiteral("otherActiveStreamId"), QStringLiteral("st-2")},
+            {QStringLiteral("roster"),
+             QVariantList{
+                 QVariantMap{{QStringLiteral("deviceId"), QStringLiteral("self")},
+                             {QStringLiteral("deviceName"), QStringLiteral("Emir-Laptop")},
+                             {QStringLiteral("role"), QStringLiteral("admin")},
+                             {QStringLiteral("streamId"), QStringLiteral("st-1")},
+                             {QStringLiteral("inputPolicy"), QStringLiteral("interactive")},
+                             {QStringLiteral("inputPolicyLabel"), QStringLiteral("Interactive")},
+                             {QStringLiteral("inputPaused"), false},
+                             {QStringLiteral("isSelf"), true}},
+                 QVariantMap{{QStringLiteral("deviceId"), QStringLiteral("tv")},
+                             {QStringLiteral("deviceName"), QStringLiteral("Living Room TV")},
+                             {QStringLiteral("role"), QStringLiteral("guest")},
+                             {QStringLiteral("streamId"), QStringLiteral("st-2")},
+                             {QStringLiteral("inputPolicy"), QStringLiteral("gamepad_only")},
+                             {QStringLiteral("inputPolicyLabel"), QStringLiteral("Gamepad only")},
+                             {QStringLiteral("inputPaused"), false},
+                             {QStringLiteral("isSelf"), false}}}}};
+    }
+    Q_INVOKABLE void refreshDisplays(const QString&) {}
+    Q_INVOKABLE void joinSharedStream(const QString&, const QString& = QString(),
+                                      const QString& = QString()) {
+        ++joinSharedStreamCalls_;
+        emit actionLogChanged();
+    }
+    Q_INVOKABLE void startVirtualDisplayStream(const QString&, const QString& = QString()) {}
+    Q_INVOKABLE void takeoverStreamAdmin(const QString&, const QString& = QString()) {}
+    Q_INVOKABLE void leaveOwnStream(const QString&) {
+        ++leaveStreamCalls_;
+        emit actionLogChanged();
+    }
+    Q_INVOKABLE void setViewerInputPolicy(const QString&, const QString&, const QString&) {}
+    Q_INVOKABLE void setRosterPanicMute(const QString&, bool) {}
+    Q_INVOKABLE void removeViewerFromStream(const QString&, const QString&) {}
+    Q_INVOKABLE bool submitPairRelay(const QString&, const QString&, const QString& = QString()) {
+        return true;
+    }
+    Q_INVOKABLE void setScreenSoundLocalMuted(const QString&, bool muted) {
+        playMutedLocally_ = muted;
+        emit screenStateChanged();
+    }
+    int targetPickerOpenCount() const { return targetPickerOpenCount_; }
+    int joinSharedStreamCalls() const { return joinSharedStreamCalls_; }
+    QString lastTvOverlayMode() const { return lastTvOverlayMode_; }
     Q_INVOKABLE void sendSpecialKey(const QString&) {}
     Q_INVOKABLE void sendVirtualKeyboardText(const QString&) {}
     Q_INVOKABLE void sendDesktopPointerAbs(double, double, int, int, int, bool, bool, bool) {}
@@ -1103,10 +1287,6 @@ class QmlFlowApp final : public QObject {
         playMutedLocally_ = true;
         emit screenStateChanged();
     }
-    Q_INVOKABLE void setScreenSoundLocalMuted(const QString&, bool muted) {
-        playMutedLocally_ = muted;
-        emit screenStateChanged();
-    }
     Q_INVOKABLE void setScreenSoundWithScreen(const QString&) {
         playMutedLocally_ = false;
         emit screenStateChanged();
@@ -1274,7 +1454,10 @@ class QmlFlowApp final : public QObject {
     Q_INVOKABLE void refreshEmulateForHost(const QString&) {}
     Q_INVOKABLE void probeMoonlightHost(const QString&) {}
     Q_INVOKABLE void refreshMoonlightApps(const QString&) {}
-    Q_INVOKABLE void setScreenTargetPickerOpen(const QString&, bool) {}
+    Q_INVOKABLE void setScreenTargetPickerOpen(const QString&, bool open) {
+        targetPickerOpenCount_ += open ? 1 : -1;
+        emit actionLogChanged();
+    }
     Q_INVOKABLE void cancelCustomConnection() {}
     Q_INVOKABLE void cancelMoonlightPairing(const QString&) {}
     Q_INVOKABLE void disconnectConnection(const QString&) {}
@@ -1373,6 +1556,7 @@ class QmlFlowApp final : public QObject {
     void reportReadyChanged();
     void controllerCaptureChanged();
     void screenStateChanged();
+    void screenStatsChanged();
     void playTelemetryHudEnabledChanged();
     void telemetryHudModeChanged();
     void layoutPreferenceChanged();
@@ -1380,11 +1564,15 @@ class QmlFlowApp final : public QObject {
     void clipboardSyncModeChanged();
     void sessionInputModeChanged();
     void pointerLockedChanged();
+    void playChromeInteractiveChanged();
+    void virtualMouseSwapSticksChanged();
+    void playDestinationChanged(const QString& pcId);
     void streamQuickSettingsChanged(const QString& pcId);
     void streamSettingsChanged();
     void displayProbeChanged();
     void appLibraryChanged(const QString& pcId);
     void raisePlayWindowRequested();
+    void virtualKeyboardToggleRequested();
     void actionLogChanged();
 
   private:
@@ -1402,6 +1590,8 @@ class QmlFlowApp final : public QObject {
         m[QStringLiteral("chroma")] =
             overrides.value(QStringLiteral("chroma"), QStringLiteral("auto"));
         m[QStringLiteral("audioChannels")] = overrides.value(QStringLiteral("audioChannels"), 0);
+        m[QStringLiteral("soundStrategy")] =
+            overrides.value(QStringLiteral("soundStrategy"), QStringLiteral("auto"));
         m[QStringLiteral("displayStrategy")] =
             overrides.value(QStringLiteral("displayStrategy"), QStringLiteral("auto"));
         m[QStringLiteral("sessionMode")] =
@@ -1434,6 +1624,8 @@ class QmlFlowApp final : public QObject {
 
     dish::qml::SlotListModel slotModel_;
     dish::qml::ConnectionListModel connectionModel_;
+    dish::qml::AppLibraryModel gamesModel_;
+    dish::qml::AppLibraryModel launchersModel_;
     bool pairedDesk_ = false;
     bool pairingActive_ = false;
     QString pairingServerId_;
@@ -1469,6 +1661,11 @@ class QmlFlowApp final : public QObject {
     QString clipboardSyncMode_ = QStringLiteral("off");
     QString sessionInputMode_ = QStringLiteral("game");
     bool pointerLocked_ = false;
+    bool playChromeInteractive_ = false;
+    bool virtualMouseSwapSticks_ = false;
+    int targetPickerOpenCount_ = 0;
+    int joinSharedStreamCalls_ = 0;
+    QString lastTvOverlayMode_;
     QVariantMap quickSettings_;
     QVariantMap globalOverrides_;
     QHash<QString, QVariantMap> perPcOverrides_;
@@ -1508,6 +1705,8 @@ class QuickFlowSetup final : public QObject {
                                                              QStringLiteral("owned by App"));
         qmlRegisterUncreatableType<dish::qml::ConnectionListModel>(
             "Dish.Chrome", 1, 0, "ConnectionListModel", QStringLiteral("owned by App"));
+        qmlRegisterUncreatableType<dish::qml::AppLibraryModel>(
+            "Dish.Chrome", 1, 0, "AppLibraryModel", QStringLiteral("owned by App"));
         qmlRegisterUncreatableType<dish::input::GamepadNavBridge>(
             "Dish.Chrome", 1, 0, "GamepadNavBridge", QStringLiteral("owned by App"));
         qmlRegisterType<TestScreenVideoItem>("Dish.Chrome", 1, 0, "ScreenVideoItem");
@@ -1534,7 +1733,10 @@ class QuickFlowSetup final : public QObject {
         };
         static constexpr QmlEntry kComponents[] = {
             {"AppShell", "AppShell.qml"},
-            {"AppLibrarySheet", "AppLibrarySheet.qml"},
+            {"CastingLiveCard", "CastingLiveCard.qml"},
+            {"MultiStreamJoinDialog", "MultiStreamJoinDialog.qml"},
+            {"MultiStreamRosterDrawer", "MultiStreamRosterDrawer.qml"},
+            {"PlayDestinationSheet", "PlayDestinationSheet.qml"},
             {"PlayAudioStreamDrawer", "PlayAudioStreamDrawer.qml"},
             {"PlayCommandOverlay", "PlayCommandOverlay.qml"},
             {"PlayQuickSettingsDrawer", "PlayQuickSettingsDrawer.qml"},

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// PlayVirtualKeyboard — D-99 lightweight built-in on-screen keyboard for
+// PlayVirtualKeyboard: D-99 lightweight built-in on-screen keyboard for
 // Desktop Mode (summoned from Play Command Overlay or controller Y in Desktop
-// Mode). Sends UTF-8 text via Protocol 7 MSG_TEXT or Moonlight UTF-8 text.
+// Mode). FocusScope root supports Escape dismissal and keyboard/gamepad focus;
+// sends UTF-8 text via Protocol 7 MSG_TEXT or Moonlight UTF-8 text alongside
+// real HID control, navigation, and modifier keys.
 
 pragma ComponentBehavior: Bound
 
@@ -13,7 +15,7 @@ import QtQuick.Layouts
 import Dish.Chrome
 import Dish.Kit.Face as Face
 
-Rectangle {
+FocusScope {
     id: osk
 
     property bool keyboardOpen: false
@@ -39,14 +41,15 @@ Rectangle {
 
     visible: osk.keyboardOpen
     enabled: osk.keyboardOpen
-    radius: Tokens.radiusDialog
-    color: Theme.playPillSurface
-    border.width: Theme.contrastThemeActive ? 2 : 1
-    border.color: Theme.playPillBorder
 
-    MouseArea {
-        anchors.fill: parent
-        acceptedButtons: Qt.LeftButton
+    onKeyboardOpenChanged: {
+        if (osk.keyboardOpen)
+            closeKeyBtn.forceActiveFocus(Qt.TabFocusReason);
+    }
+
+    Keys.onEscapePressed: function (event) {
+        osk.closeRequested();
+        event.accepted = true;
     }
 
     component KeyCap: AbstractButton {
@@ -89,104 +92,171 @@ Rectangle {
         }
     }
 
-    ColumnLayout {
+    Rectangle {
         anchors.fill: parent
-        anchors.margins: Tokens.s5
-        spacing: Tokens.s3
+        radius: Tokens.radiusDialog
+        color: Theme.playPillSurface
+        border.width: Theme.contrastThemeActive ? 2 : 1
+        border.color: Theme.playPillBorder
 
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: Tokens.s3
-
-            Rectangle {
-                Layout.fillWidth: true
-                implicitHeight: Tokens.minTouch
-                radius: Tokens.radiusControl
-                color: Theme.surface
-                border.width: 1
-                border.color: Theme.playPillBorder
-
-                Text {
-                    anchors.fill: parent
-                    anchors.leftMargin: Tokens.s4
-                    anchors.rightMargin: Tokens.s4
-                    text: osk.bufferText.length > 0 ? osk.bufferText : qsTr("Type text to send to PC")
-                    color: osk.bufferText.length > 0 ? Theme.onSurface : Theme.muted
-                    font.pixelSize: Tokens.textBody
-                    verticalAlignment: Text.AlignVCenter
-                    elide: Text.ElideLeft
-                }
-            }
-
-            KeyCap {
-                text: qsTr("Send")
-                accent: true
-                enabled: osk.bufferText.length > 0
-                onClicked: {
-                    osk.textSubmitted(osk.bufferText);
-                    osk.bufferText = "";
-                }
-            }
-
-            KeyCap {
-                text: qsTr("Close")
-                onClicked: osk.closeRequested()
-            }
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.LeftButton
         }
 
-        Repeater {
-            model: osk.shifted ? osk.rowsUpper : osk.rowsLower
-            delegate: RowLayout {
-                id: keyRow
-                required property var modelData
-                Layout.fillWidth: true
-                spacing: Tokens.s2
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: Tokens.s5
+            spacing: Tokens.s2
 
-                Repeater {
-                    model: keyRow.modelData
-                    delegate: KeyCap {
-                        id: keyCap
-                        required property string modelData
-                        Layout.fillWidth: true
-                        text: keyCap.modelData
-                        onClicked: {
-                            osk.bufferText += keyCap.modelData;
-                            if (osk.shifted)
-                                osk.shifted = false;
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Tokens.s3
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: Tokens.minTouch
+                    radius: Tokens.radiusControl
+                    color: Theme.surface
+                    border.width: 1
+                    border.color: Theme.playPillBorder
+
+                    Text {
+                        anchors.fill: parent
+                        anchors.leftMargin: Tokens.s4
+                        anchors.rightMargin: Tokens.s4
+                        text: osk.bufferText.length > 0 ? osk.bufferText : qsTr("Type text to send to PC")
+                        color: osk.bufferText.length > 0 ? Theme.onSurface : Theme.muted
+                        font.pixelSize: Tokens.textBody
+                        verticalAlignment: Text.AlignVCenter
+                        elide: Text.ElideLeft
+                    }
+                }
+
+                KeyCap {
+                    text: qsTr("Send")
+                    accent: true
+                    enabled: osk.bufferText.length > 0
+                    onClicked: {
+                        osk.textSubmitted(osk.bufferText);
+                        osk.bufferText = "";
+                    }
+                }
+
+                KeyCap {
+                    id: closeKeyBtn
+                    text: qsTr("Close")
+                    onClicked: osk.closeRequested()
+                }
+            }
+
+            Repeater {
+                model: osk.shifted ? osk.rowsUpper : osk.rowsLower
+                delegate: RowLayout {
+                    id: keyRow
+                    required property var modelData
+                    Layout.fillWidth: true
+                    spacing: Tokens.s2
+
+                    Repeater {
+                        model: keyRow.modelData
+                        delegate: KeyCap {
+                            id: keyCap
+                            required property string modelData
+                            Layout.fillWidth: true
+                            text: keyCap.modelData
+                            onClicked: {
+                                osk.bufferText += keyCap.modelData;
+                                if (osk.shifted)
+                                    osk.shifted = false;
+                            }
                         }
                     }
                 }
             }
-        }
 
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: Tokens.s2
-
-            KeyCap {
-                text: qsTr("Shift")
-                accent: osk.shifted
-                onClicked: osk.shifted = !osk.shifted
-            }
-            KeyCap {
+            // Control, modifier, and navigation HID keys.
+            RowLayout {
                 Layout.fillWidth: true
-                text: qsTr("Space")
-                onClicked: osk.bufferText += " "
-            }
-            KeyCap {
-                text: qsTr("Backspace")
-                onClicked: {
-                    if (osk.bufferText.length > 0)
-                        osk.bufferText = osk.bufferText.slice(0, -1);
+                spacing: Tokens.s2
+
+                KeyCap {
+                    text: qsTr("Shift")
+                    accent: osk.shifted
+                    onClicked: osk.shifted = !osk.shifted
+                }
+                KeyCap {
+                    text: qsTr("Tab")
+                    onClicked: osk.specialKeyPressed("tab")
+                }
+                KeyCap {
+                    Layout.fillWidth: true
+                    text: qsTr("Space")
+                    onClicked: osk.bufferText += " "
+                }
+                KeyCap {
+                    text: qsTr("Enter")
+                    accent: true
+                    onClicked: {
+                        if (osk.bufferText.length > 0) {
+                            osk.textSubmitted(osk.bufferText);
+                            osk.bufferText = "";
+                        }
+                        osk.specialKeyPressed("enter");
+                    }
+                }
+                KeyCap {
+                    text: qsTr("Backspace")
+                    onClicked: {
+                        if (osk.bufferText.length > 0)
+                            osk.bufferText = osk.bufferText.slice(0, -1);
+                        else
+                            osk.specialKeyPressed("backspace");
+                    }
                 }
             }
-            KeyCap {
-                text: qsTr("Esc")
-                onClicked: osk.specialKeyPressed("esc")
-            }
-            KeyCap {
-                text: qsTr("Win")
-                onClicked: osk.specialKeyPressed("win")
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Tokens.s2
+
+                KeyCap {
+                    text: qsTr("Esc")
+                    onClicked: osk.specialKeyPressed("esc")
+                }
+                KeyCap {
+                    text: qsTr("Ctrl")
+                    onClicked: osk.specialKeyPressed("ctrl")
+                }
+                KeyCap {
+                    text: qsTr("Alt")
+                    onClicked: osk.specialKeyPressed("alt")
+                }
+                KeyCap {
+                    text: qsTr("Win")
+                    onClicked: osk.specialKeyPressed("win")
+                }
+                Item { Layout.fillWidth: true }
+                KeyCap {
+                    text: "←"
+                    Accessible.name: qsTr("Left arrow")
+                    onClicked: osk.specialKeyPressed("left")
+                }
+                KeyCap {
+                    text: "↑"
+                    Accessible.name: qsTr("Up arrow")
+                    onClicked: osk.specialKeyPressed("up")
+                }
+                KeyCap {
+                    text: "↓"
+                    Accessible.name: qsTr("Down arrow")
+                    onClicked: osk.specialKeyPressed("down")
+                }
+                KeyCap {
+                    text: "→"
+                    Accessible.name: qsTr("Right arrow")
+                    onClicked: osk.specialKeyPressed("right")
+                }
             }
         }
     }

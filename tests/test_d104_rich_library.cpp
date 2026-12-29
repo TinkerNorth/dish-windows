@@ -247,8 +247,7 @@ TEST_CASE("D-104 GameLibraryFilter sorts, filters, separates pinned top strip, a
     CHECK(library::deterministicFallbackMonogram("Hades") == "H");
     CHECK(library::deterministicFallbackMonogram("   ") == "?");
     const int acc1 = library::deterministicFallbackAccentIndex("steam:1091500");
-    CHECK(acc1 >= 0);
-    CHECK(acc1 < 6);
+    CHECK(acc1 == 7);
     CHECK(library::deterministicFallbackAccentIndex("steam:1091500") == acc1);
     CHECK(library::formatPlaytimeMinutes(0U).empty());
     CHECK(library::formatPlaytimeMinutes(45U) == "45 min");

@@ -31,8 +31,10 @@ Kit.ContentDialog {
     heading: qsTr("Pair with %1").arg(pairSheet.hostName)
     preferredWidth: Tokens.sheetMaxWidth
     rejectText: qsTr("Cancel")
-    acceptText: pairSheet.useOtpMode ? qsTr("Pair") : qsTr("Done")
+    acceptText: pairSheet.useOtpMode ? qsTr("Pair") : ""
     acceptEnabled: pairSheet.useOtpMode && otpPinField.text.trim().length >= 4
+
+    onOpened: pairSheet.settled = false
 
     Connections {
         target: App

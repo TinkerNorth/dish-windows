@@ -988,3 +988,106 @@ TEST_CASE("once every session is stopped, feedback still pouring in never reache
     CHECK(roundsAfter > roundsAtStop);
     CHECK(routedAfter == routed);
 }
+
+TEST_CASE("SlotRouter reclaims session participant slots across 100 connect/disconnect cycles",
+          "[slot-router][reclaim]") {
+    dish::test::ensureApp();
+    const dish::net::WinsockInit winsock;
+    Seen seen;
+    hp::HotPathRig rig(1, countInto(seen));
+    REQUIRE(rig.startBridge());
+    REQUIRE(rig.connectAll());
+    auto* conn = rig.manager().get(rig.connectionId(0));
+    REQUIRE(conn != nullptr);
+
+    // 100 unique session IDs exceed the 64-slot GraceEpoch participant limit;
+    // releasing each session reclaims its participant cleanly for session #65..#100.
+    for (int i = 0; i < 100; ++i) {
+        const QString id = QStringLiteral("mid:churn-%1").arg(i);
+        rig.router().installFeedbackHandlers(*conn, id);
+        CHECK(rig.router().activeSessionParticipantCount() >= 1U);
+        rig.router().releaseSessionParticipant(id);
+    }
+    CHECK(rig.router().activeSessionParticipantCount() <= 1U);
+}
+
+TEST_CASE("Multi-controller Satellite binding routes distinct controllerIndex for input & feedback",
+          "[slot-router][multi-controller]") {
+    dish::test::ensureApp();
+    const dish::net::WinsockInit winsock;
+
+    std::atomic<std::uint64_t> inputsCtrl0{0};
+    std::atomic<std::uint64_t> inputsCtrl1{0};
+    hp::HotPathRig rig(1, [&](int /*session*/) {
+        return [&](std::uint16_t type, const std::uint8_t* body, std::size_t len,
+                   hp::Clock::time_point /*arrived*/) {
+            if (type == dish::proto::kMsgInput && len > 0) {
+                if (body[0] == 0U) { inputsCtrl0.fetch_add(1U, std::memory_order_relaxed); }
+                if (body[0] == 1U) { inputsCtrl1.fetch_add(1U, std::memory_order_relaxed); }
+            }
+        };
+    });
+    rig.rest().answer(
+        "PUT", QStringLiteral("/api/connections/conn_1/controllers/1"),
+        dish::test::CannedAnswer{
+            200, QByteArrayLiteral(R"({"epoch":1,"controller":{"ctrlIdx":1,"result":"ok"}})")});
+    rig.rest().answer("DELETE", QStringLiteral("/api/connections/conn_1/controllers/1"),
+                      dish::test::CannedAnswer{200, QByteArrayLiteral("{}")});
+
+    REQUIRE(rig.startBridge());
+    const hp::VirtualPad pad0("Multi-controller pad 0");
+    const hp::VirtualPad pad1("Multi-controller pad 1");
+    REQUIRE(pad0.ok());
+    REQUIRE(pad1.ok());
+    const QString id0 = pad0.deviceId();
+    const QString id1 = pad1.deviceId();
+    REQUIRE(hp::pumpUntil([&] { return opened(rig.bridge(), id0) && opened(rig.bridge(), id1); }));
+    REQUIRE(rig.connectAll());
+
+    const QString connId = rig.connectionId(0);
+    rig.hub().bind(id0, connId);
+    REQUIRE(hp::pumpUntil([&] { return rig.connection(0)->registeredBitmap() == 0x1U; }));
+    rig.hub().bind(id1, connId);
+    REQUIRE(hp::pumpUntil([&] { return rig.connection(0)->registeredBitmap() == 0x3U; }));
+    REQUIRE(hp::pumpUntil([&] { return rig.satellite(0).knowsDish(); }));
+
+    const auto target0 = rig.connection(0)->sendTarget(id0);
+    const auto target1 = rig.connection(0)->sendTarget(id1);
+    REQUIRE(target0.has_value());
+    REQUIRE(target1.has_value());
+    CHECK(target0->controllerIndex == 0);
+    CHECK(target1->controllerIndex == 1);
+
+    rig.router().republish({id0, id1});
+
+    // Outbound input from pad0 reaches controllerIndex 0; pad1 reaches controllerIndex 1.
+    const auto idx0 = rig.processor().add(id0.toStdString());
+    const auto idx1 = rig.processor().add(id1.toStdString());
+    REQUIRE(idx0.has_value());
+    REQUIRE(idx1.has_value());
+    Mover mover0(rig.processor(), *idx0);
+    Mover mover1(rig.processor(), *idx1);
+    mover0.next();
+    mover1.next();
+    CHECK(hp::pumpUntil([&] { return inputsCtrl0.load() >= 1U && inputsCtrl1.load() >= 1U; }));
+
+    // Inbound rumble addressed to controllerIndex 1 reaches ONLY pad1; controllerIndex 0 reaches
+    // pad0.
+    const auto sendRumbleFor = [](hp::LoopbackSatellite& sat, std::uint8_t ctrlIdx,
+                                  std::uint16_t strong) {
+        std::array<std::uint8_t, 7> rumble{ctrlIdx, 0, 0, 0x20, 0x00, 0x00, 0x64};
+        hp::writeBe16(rumble.data() + 1, strong);
+        sat.sendToDish(dish::proto::kMsgRumble, rumble.data(), rumble.size());
+    };
+    sendRumbleFor(rig.satellite(0), 1U, 0x5500U);
+    CHECK(hp::pumpUntil([&] { return pad1.lastRumble() == ((0x5500U << 16) | 0x2000U); }));
+    CHECK(pad0.lastRumble() == 0U);
+
+    sendRumbleFor(rig.satellite(0), 0U, 0x3300U);
+    CHECK(hp::pumpUntil([&] { return pad0.lastRumble() == ((0x3300U << 16) | 0x2000U); }));
+
+    // GUI-thread setRemoteGamepadPaused(true) sends neutral zero reports via
+    // SlotRouter::sendNeutralReport without contending with input-thread GraceEpoch.
+    rig.processor().setRemoteGamepadPaused(true);
+    rig.processor().setRemoteGamepadPaused(false);
+}

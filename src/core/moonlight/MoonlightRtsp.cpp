@@ -377,4 +377,47 @@ std::string setupPingPayload(const RtspResponse& response) {
     return trim(*payload);
 }
 
+DescribeEncryption parseDescribeEncryption(const RtspResponse& response) noexcept {
+    DescribeEncryption out{};
+    const auto parseU32 = [](std::string_view value) noexcept -> std::optional<std::uint32_t> {
+        std::size_t b = 0U;
+        while (b < value.size() && (std::isspace(static_cast<unsigned char>(value[b])) != 0)) {
+            ++b;
+        }
+        std::size_t e = value.size();
+        while (e > b && (std::isspace(static_cast<unsigned char>(value[e - 1U])) != 0)) { --e; }
+        const std::string_view trimmed = value.substr(b, e - b);
+        if (trimmed.empty()) { return std::nullopt; }
+        std::uint32_t v = 0U;
+        const auto [end, ec] = std::from_chars(trimmed.data(), trimmed.data() + trimmed.size(), v);
+        if (ec != std::errc{} || end != trimmed.data() + trimmed.size()) { return std::nullopt; }
+        return v;
+    };
+
+    for (const auto& [key, val] : response.payloads) {
+        if (key != "a") { continue; }
+        constexpr std::string_view kSupPrefix = "x-ss-general.encryptionSupported:";
+        constexpr std::string_view kReqPrefix = "x-ss-general.encryptionRequested:";
+        if (val.rfind(kSupPrefix, 0U) == 0U) {
+            if (const auto parsed = parseU32(std::string_view(val).substr(kSupPrefix.size()));
+                parsed.has_value()) {
+                out.supported = *parsed;
+            }
+        } else if (val.rfind(kReqPrefix, 0U) == 0U) {
+            if (const auto parsed = parseU32(std::string_view(val).substr(kReqPrefix.size()));
+                parsed.has_value()) {
+                out.requested = *parsed;
+            }
+        }
+    }
+    return out;
+}
+
+std::uint32_t negotiateEncryptionFlags(const DescribeEncryption& enc) noexcept {
+    constexpr std::uint32_t kClientSupported = kEncControlV2 | kEncVideo | kEncAudio;
+    const std::uint32_t hostOffered = enc.supported | enc.requested;
+    // Always keep Control V2 enabled alongside any mutually supported video/audio encryption.
+    return kEncControlV2 | (hostOffered & kClientSupported);
+}
+
 } // namespace dish::moonlight

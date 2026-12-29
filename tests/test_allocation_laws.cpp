@@ -32,6 +32,7 @@
 #include "core/screen/SoundDecoder.h"
 #include "core/screen/ViewerIdentity.h"
 #include "core/screen/ViewerLink.h"
+#include "core/thread/SpscRing.h"
 #include "core/wire/SessionCrypto.h"
 #include "source/audio/AudioDeviceGateway.h"
 #include "source/audio/OpusAudioCodec.h"
@@ -703,4 +704,22 @@ TEST_CASE("alloc law 9: SpeakerPlayoutEngine performs zero steady-state heap all
     }
     CHECK(allocs == 0U);
     CHECK(gateway.queuedCalls >= callsBefore + 55U);
+}
+
+TEST_CASE("alloc law 10: SPSC retired-input handoff performs zero allocations on hot input thread",
+          "[alloc][laws][sdl]") {
+    dish::thread::SpscRing<const void*, 16U> retired;
+    int dummy = 42;
+    std::uint64_t allocs = 0U;
+    {
+        const ZeroAllocScope guard;
+        for (int i = 0; i < 128; ++i) {
+            CHECK(retired.tryPush(&dummy));
+            const void* popped = nullptr;
+            CHECK(retired.tryPop(popped));
+            CHECK(popped == &dummy);
+        }
+        allocs = guard.count();
+    }
+    CHECK(allocs == 0U);
 }

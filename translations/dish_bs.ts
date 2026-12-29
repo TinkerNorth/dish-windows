@@ -187,24 +187,17 @@
         <source>Unsaved progress in %1 will be lost.</source>
         <translation>Nesačuvani napredak u %1 će biti izgubljen.</translation>
     </message>
-</context>
-<context>
-    <name>AppLibrarySheet</name>
     <message>
-        <source>PC</source>
-        <translation>Računar</translation>
+        <source>Favorites</source>
+        <translation>Omiljeni</translation>
     </message>
     <message>
-        <source>All apps</source>
-        <translation>Sve aplikacije</translation>
+        <source>Remove from favorites</source>
+        <translation>Ukloni iz omiljenih</translation>
     </message>
     <message>
-        <source>Close</source>
-        <translation>Zatvori</translation>
-    </message>
-    <message>
-        <source>Running</source>
-        <translation>Pokrenuto</translation>
+        <source>Add to favorites</source>
+        <translation>Dodaj u omiljene</translation>
     </message>
 </context>
 <context>
@@ -376,6 +369,34 @@
     <message>
         <source>Scan</source>
         <translation>Skeniraj</translation>
+    </message>
+    <message>
+        <source>Pair relay</source>
+        <translation>Prenos uparivanja</translation>
+    </message>
+    <message>
+        <source>Connect to %1?</source>
+        <translation>Povezati sa %1?</translation>
+    </message>
+    <message>
+        <source>Pair with %1?</source>
+        <translation>Upariti sa %1?</translation>
+    </message>
+    <message>
+        <source>Confirm pairing</source>
+        <translation>Potvrdi uparivanje</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Otkaži</translation>
+    </message>
+    <message>
+        <source>Could not start pairing for %1.</source>
+        <translation>Nije moguće pokrenuti uparivanje za %1.</translation>
+    </message>
+    <message>
+        <source>A Dish link asked to pair this PC with %1 using code %2. Confirm only if you started this pairing.</source>
+        <translation>Dish link je zatražio uparivanje ovog računara sa %1 pomoću koda %2. Potvrdite samo ako ste vi pokrenuli ovo uparivanje.</translation>
     </message>
 </context>
 <context>
@@ -806,6 +827,81 @@
     <message>
         <source>Supported</source>
         <translation>Podržano</translation>
+    </message>
+</context>
+<context>
+    <name>CastingLiveCard</name>
+    <message>
+        <source>PC</source>
+        <translation>Računar</translation>
+    </message>
+    <message>
+        <source>Off</source>
+        <translation>Isključeno</translation>
+    </message>
+    <message>
+        <source>Intro</source>
+        <translation>Uvod</translation>
+    </message>
+    <message>
+        <source>Always</source>
+        <translation>Uvijek</translation>
+    </message>
+    <message>
+        <source>Casting %1 to %2</source>
+        <translation>Prenos %1 na %2</translation>
+    </message>
+    <message>
+        <source>Playing on %1</source>
+        <translation>Reproducira se na %1</translation>
+    </message>
+    <message>
+        <source>Playing on TV</source>
+        <translation>Reproducira se na TV-u</translation>
+    </message>
+    <message>
+        <source>Change TV</source>
+        <translation>Promijeni TV</translation>
+    </message>
+    <message>
+        <source>Desktop</source>
+        <translation>Radna površina</translation>
+    </message>
+    <message>
+        <source>%1 / %2 controllers</source>
+        <translation>%1 / %2 kontrolera</translation>
+    </message>
+    <message>
+        <source>Sound</source>
+        <translation>Zvuk</translation>
+    </message>
+    <message>
+        <source>TV speakers</source>
+        <translation>Zvučnici TV-a</translation>
+    </message>
+    <message>
+        <source>Private listening</source>
+        <translation>Privatno slušanje</translation>
+    </message>
+    <message>
+        <source>Telemetry HUD on TV</source>
+        <translation>Telemetrija na TV-u</translation>
+    </message>
+    <message>
+        <source>Switch game</source>
+        <translation>Promijeni igru</translation>
+    </message>
+    <message>
+        <source>Pull to this device</source>
+        <translation>Prebaci na ovaj uređaj</translation>
+    </message>
+    <message>
+        <source>Stop TV stream</source>
+        <translation>Zaustavi TV prenos</translation>
+    </message>
+    <message>
+        <source>Close %1</source>
+        <translation>Zatvori %1</translation>
     </message>
 </context>
 <context>
@@ -3068,10 +3164,6 @@
         <translation>Kontroler mi se stalno prekida usred igre.</translation>
     </message>
     <message>
-        <source>Motion needs three things: a Satellite connection, a controller with a gyroscope (DualSense, DualShock 4, Switch Pro), and a PlayStation-style controller type on the slot. Switch the emulated type to PlayStation to enable the motion channel.</source>
-        <translation>Za pokret su potrebne tri stvari: Satellite veza, kontroler sa žiroskopom (DualSense, DualShock 4, Switch Pro) i tip kontrolera u PlayStation stilu na slotu. Prebacite emulirani tip na PlayStation da omogućite kanal za pokret.</translation>
-    </message>
-    <message>
         <source>ABOUT DISH</source>
         <translation>O DISHU</translation>
     </message>
@@ -3112,10 +3204,6 @@
         <translation>Što je pokret, a što dodirna ploča?</translation>
     </message>
     <message>
-        <source>Motion is a controller’s gyroscope used as aim assist, forwarded as the gyro inside a PlayStation pad. The touchpad forwards a DualSense / DualShock 4 touchpad. Both need a PlayStation-style controller and a Satellite connection.</source>
-        <translation>Pokret je žiroskop kontrolera koji se koristi kao pomoć pri nišanjenju i prosljeđuje se kao žiro unutar PlayStation pada. Dodirna ploča prosljeđuje dodirnu ploču s DualSensea / DualShocka 4. Za oboje su potrebni kontroler u PlayStation stilu i Satellite veza.</translation>
-    </message>
-    <message>
         <source>What’s the best setup for low latency?</source>
         <translation>Koja je najbolja postavka za nisko kašnjenje?</translation>
     </message>
@@ -3140,16 +3228,24 @@
         <translation>Pokret (žiro nišanjenje) ne radi.</translation>
     </message>
     <message>
-        <source>Almost nothing. Dish doesn’t send gameplay or controller input anywhere except the host PC on your local network. Anonymous crash reports are on by default and can be turned off (Settings → Diagnostics). See the privacy policy for the full list.</source>
-        <translation>Gotovo ništa. Dish ne šalje igru ni unos kontrolera nigdje osim na PC domaćin na vašoj lokalnoj mreži. Anonimni izvještaji o padovima uključeni su po zadanom i mogu se isključiti (Podešavanja → Dijagnostika). Cijeli spisak potražite u politici privatnosti.</translation>
-    </message>
-    <message>
         <source>Satellite is a small, free, open-source program that runs on the host PC. It receives input from Dish over Wi-Fi and presents itself to that PC’s games as a regular controller. Without Satellite, games can’t see your controller. Install it from dish.tinkernorth.com/downloads/satellite.</source>
         <translation>Satellite je mali, besplatan program otvorenog koda koji radi na PC-u domaćinu. Prima unos iz Disha preko Wi-Fija i predstavlja se igrama na tom PC-u kao obični kontroler. Bez programa Satellite igre ne mogu vidjeti vaš kontroler. Instalirajte ga s dish.tinkernorth.com/downloads/satellite.</translation>
     </message>
     <message>
         <source>Both PCs on the same router, wired Ethernet where you can, 5 GHz Wi-Fi otherwise. Dish needs this PC and the remote PC on the same local network. It sends input as small UDP packets, so a fast LAN keeps the delay tiny.</source>
         <translation>Oba računara na istom ruteru, žični Ethernet gdje god je moguće, inače 5 GHz Wi-Fi. Dish zahtijeva da ovaj i udaljeni računar budu na istoj lokalnoj mreži. Unos šalje kao male UDP pakete, pa brza lokalna mreža drži kašnjenje minimalnim.</translation>
+    </message>
+    <message>
+        <source>Motion is a controller’s gyroscope used as aim assist, forwarded as the gyro inside a PlayStation pad. The touchpad forwards a DualSense or DualShock touchpad. Both need a PlayStation-style controller and a Satellite connection.</source>
+        <translation>Pokret je žiroskop kontrolera koji se koristi za nišanjenje, proslijeđen kao žiroskop PlayStation kontrolera. Dodirna ploča prosljeđuje DualSense ili DualShock dodirnu ploču. Za oboje su potrebni PlayStation kontroler i Satellite veza.</translation>
+    </message>
+    <message>
+        <source>Motion needs three things: a Satellite connection, a controller with a gyroscope (DualSense, DualShock, Switch Pro), and a PlayStation-style controller type on the slot. Switch the emulated type to PlayStation to enable the motion channel.</source>
+        <translation>Za pokret su potrebne tri stvari: Satellite veza, kontroler sa žiroskopom (DualSense, DualShock, Switch Pro) i emulirani PlayStation tip na slotu. Prebacite emulirani tip na PlayStation da omogućite kanal pokreta.</translation>
+    </message>
+    <message>
+        <source>Almost nothing. Dish doesn’t send gameplay or controller input anywhere except the host PC on your local network. Anonymous crash reports are off by default and can be turned on in Settings › Diagnostics and support. See the privacy policy for the full list.</source>
+        <translation>Skoro ništa. Dish ne šalje igranje niti unose kontrolera nigdje osim na glavni računar na vašoj lokalnoj mreži. Anonimni izvještaji o rušenju su podrazumijevano isključeni i mogu se uključiti u Postavke › Dijagnostika i podrška. Pogledajte politiku privatnosti za potpunu listu.</translation>
     </message>
 </context>
 <context>
@@ -3517,6 +3613,26 @@
     <message>
         <source>Wake PC</source>
         <translation>Probudi računar</translation>
+    </message>
+    <message>
+        <source>Desktop</source>
+        <translation>Radna površina</translation>
+    </message>
+    <message>
+        <source>This PC</source>
+        <translation>Ovaj računar</translation>
+    </message>
+    <message>
+        <source>Close app</source>
+        <translation>Zatvori aplikaciju</translation>
+    </message>
+    <message>
+        <source>Close %1?</source>
+        <translation>Zatvoriti %1?</translation>
+    </message>
+    <message>
+        <source>The PC asks the app to close. Anything not saved in the app may be lost.</source>
+        <translation>Računar traži od aplikacije da se zatvori. Sve što nije sačuvano u aplikaciji može biti izgubljeno.</translation>
     </message>
 </context>
 <context>
@@ -4737,10 +4853,6 @@
         <translation>Otkaži</translation>
     </message>
     <message>
-        <source>Done</source>
-        <translation>Gotovo</translation>
-    </message>
-    <message>
         <source>New code</source>
         <translation>Novi kod</translation>
     </message>
@@ -4806,6 +4918,128 @@
     <message>
         <source>Auto</source>
         <translation>Automatski</translation>
+    </message>
+</context>
+<context>
+    <name>MultiStreamJoinDialog</name>
+    <message>
+        <source>PC</source>
+        <translation>Računar</translation>
+    </message>
+    <message>
+        <source>Active session</source>
+        <translation>Aktivna sesija</translation>
+    </message>
+    <message>
+        <source>%1 is watching %2</source>
+        <translation>%1 gleda %2</translation>
+    </message>
+    <message>
+        <source>%1 is active on another device</source>
+        <translation>%1 je aktivan na drugom uređaju</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Otkaži</translation>
+    </message>
+    <message>
+        <source>Choose how to open %1 without interrupting other viewers.</source>
+        <translation>Odaberite kako otvoriti %1 bez prekidanja drugih gledalaca.</translation>
+    </message>
+    <message>
+        <source>Watch or play together</source>
+        <translation>Gledajte ili igrajte zajedno</translation>
+    </message>
+    <message>
+        <source>Join the active screen on %1 so everyone sees the same picture.</source>
+        <translation>Pridružite se aktivnom ekranu na %1 da svi vide istu sliku.</translation>
+    </message>
+    <message>
+        <source>My own virtual screen</source>
+        <translation>Moj vlastiti virtuelni ekran</translation>
+    </message>
+    <message>
+        <source>Create a private virtual display on %1 for this device.</source>
+        <translation>Kreirajte privatni virtuelni ekran na %1 za ovaj uređaj.</translation>
+    </message>
+    <message>
+        <source>Windows shares active window focus across displays when using virtual screens.</source>
+        <translation>Windows dijeli fokus aktivnog prozora između ekrana kada se koriste virtuelni ekrani.</translation>
+    </message>
+    <message>
+        <source>Take over</source>
+        <translation>Preuzmi</translation>
+    </message>
+    <message>
+        <source>Move the active session to this PC and end the other device&apos;s picture.</source>
+        <translation>Premjestite aktivnu sesiju na ovaj računar i završite sliku na drugom uređaju.</translation>
+    </message>
+</context>
+<context>
+    <name>MultiStreamRosterDrawer</name>
+    <message>
+        <source>Interactive</source>
+        <translation>Interaktivno</translation>
+    </message>
+    <message>
+        <source>Gamepad only</source>
+        <translation>Samo kontroler</translation>
+    </message>
+    <message>
+        <source>View only</source>
+        <translation>Samo gledanje</translation>
+    </message>
+    <message>
+        <source>Viewers</source>
+        <translation>Gledaoci</translation>
+    </message>
+    <message>
+        <source>%1 of %2</source>
+        <translation>%1 od %2</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Zatvori</translation>
+    </message>
+    <message>
+        <source>Guest input paused</source>
+        <translation>Unos gostiju pauziran</translation>
+    </message>
+    <message>
+        <source>Pause guest input</source>
+        <translation>Pauziraj unos gostiju</translation>
+    </message>
+    <message>
+        <source>Resume</source>
+        <translation>Nastavi</translation>
+    </message>
+    <message>
+        <source>Pause</source>
+        <translation>Pauziraj</translation>
+    </message>
+    <message>
+        <source>Your access: %1</source>
+        <translation>Vaš pristup: %1</translation>
+    </message>
+    <message>
+        <source>Device</source>
+        <translation>Uređaj</translation>
+    </message>
+    <message>
+        <source>%1 (This PC)</source>
+        <translation>%1 (Ovaj računar)</translation>
+    </message>
+    <message>
+        <source>Paused</source>
+        <translation>Pauzirano</translation>
+    </message>
+    <message>
+        <source>Remove viewer</source>
+        <translation>Ukloni gledaoca</translation>
+    </message>
+    <message>
+        <source>Only this PC is viewing right now.</source>
+        <translation>Trenutno samo ovaj računar gleda.</translation>
     </message>
 </context>
 <context>
@@ -4905,6 +5139,10 @@
     <message>
         <source>No approval. The code expired.</source>
         <translation>Bez odobrenja. Kod je istekao.</translation>
+    </message>
+    <message>
+        <source>Too many failed attempts. Wait a moment or check the new PIN on %1.</source>
+        <translation>Previše neuspješnih pokušaja. Pričekajte trenutak ili provjerite novi PIN na %1.</translation>
     </message>
 </context>
 <context>
@@ -5720,20 +5958,20 @@
         <translation>Promjene se odmah primjenjuju na ovu sesiju.</translation>
     </message>
     <message>
-        <source>Save for this game</source>
-        <translation>Sačuvaj za ovu igru</translation>
+        <source>Save audio for this game</source>
+        <translation>Sačuvaj zvuk za ovu igru</translation>
     </message>
     <message>
-        <source>Saved for this game.</source>
-        <translation>Sačuvano za ovu igru.</translation>
+        <source>Saved audio settings for this game.</source>
+        <translation>Postavke zvuka su sačuvane za ovu igru.</translation>
     </message>
     <message>
-        <source>Save for this PC</source>
-        <translation>Sačuvaj za ovaj računar</translation>
+        <source>Save audio for this PC</source>
+        <translation>Sačuvaj zvuk za ovaj računar</translation>
     </message>
     <message>
-        <source>Saved for this PC.</source>
-        <translation>Sačuvano za ovaj računar.</translation>
+        <source>Saved audio settings for this PC.</source>
+        <translation>Postavke zvuka su sačuvane za ovaj računar.</translation>
     </message>
 </context>
 <context>
@@ -5785,6 +6023,10 @@
     <message>
         <source>Stop</source>
         <translation>Zaustavi</translation>
+    </message>
+    <message>
+        <source>Play on: %1</source>
+        <translation>Reproduciraj na: %1</translation>
     </message>
 </context>
 <context>
@@ -5892,6 +6134,133 @@
     <message>
         <source>Audio stream</source>
         <translation>Audio tok</translation>
+    </message>
+    <message>
+        <source>Muted</source>
+        <translation>Utišano</translation>
+    </message>
+    <message>
+        <source>High packet loss detected. Lowering bitrate can steady the picture.</source>
+        <translation>Otkriven je visok gubitak paketa. Smanjenje brzine prijenosa može stabilizirati sliku.</translation>
+    </message>
+    <message>
+        <source>Picture stalled. Reconnect or lower bitrate in Quick settings.</source>
+        <translation>Slika je zastala. Ponovo se povežite ili smanjite brzinu prijenosa u brzim postavkama.</translation>
+    </message>
+    <message>
+        <source>The PC cannot capture this display right now.</source>
+        <translation>Računar trenutno ne može snimiti ovaj ekran.</translation>
+    </message>
+    <message>
+        <source>Open Quick settings</source>
+        <translation>Otvori brze postavke</translation>
+    </message>
+    <message>
+        <source>Reconnect</source>
+        <translation>Ponovo poveži</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n viewers</source>
+        <translation>
+            <numerusform>%n gledalac</numerusform>
+            <numerusform>%n gledaoca</numerusform>
+            <numerusform>%n gledalaca</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Move screen to…</source>
+        <translation>Premjesti ekran na…</translation>
+    </message>
+    <message>
+        <source>Viewers</source>
+        <translation>Gledaoci</translation>
+    </message>
+    <message>
+        <source>Ctrl+Alt+Del</source>
+        <translation>Ctrl+Alt+Del</translation>
+    </message>
+    <message>
+        <source>Esc</source>
+        <translation>Esc</translation>
+    </message>
+    <message>
+        <source>Show desktop</source>
+        <translation>Prikaži radnu površinu</translation>
+    </message>
+    <message>
+        <source>Alt+F4</source>
+        <translation>Alt+F4</translation>
+    </message>
+    <message>
+        <source>Task Manager</source>
+        <translation>Upravitelj zadataka</translation>
+    </message>
+    <message>
+        <source>Send Guide</source>
+        <translation>Pošalji Guide</translation>
+    </message>
+</context>
+<context>
+    <name>PlayDestinationSheet</name>
+    <message>
+        <source>PC</source>
+        <translation>Računar</translation>
+    </message>
+    <message>
+        <source>Play destination</source>
+        <translation>Odredište reprodukcije</translation>
+    </message>
+    <message>
+        <source>Play %1 on</source>
+        <translation>Reproduciraj %1 na</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Zatvori</translation>
+    </message>
+    <message>
+        <source>This PC</source>
+        <translation>Ovaj računar</translation>
+    </message>
+    <message>
+        <source>Open the Play window on this display.</source>
+        <translation>Otvorite prozor reprodukcije na ovom ekranu.</translation>
+    </message>
+    <message>
+        <source>Selected</source>
+        <translation>Odabrano</translation>
+    </message>
+    <message>
+        <source>TV casting requires Dish Satellite on %1. Sunshine and Moonlight hosts stream directly to this PC.</source>
+        <translation>Prenos na TV zahtijeva Dish Satellite na %1. Sunshine i Moonlight računari prenose direktno na ovaj računar.</translation>
+    </message>
+    <message>
+        <source>TVs and Cast devices</source>
+        <translation>TV i Cast uređaji</translation>
+    </message>
+    <message>
+        <source>Dish on TV · %1</source>
+        <translation>Dish na TV-u · %1</translation>
+    </message>
+    <message>
+        <source>Dish on TV · direct low-latency stream</source>
+        <translation>Dish na TV-u · direktan prenos niske latencije</translation>
+    </message>
+    <message>
+        <source>Chromecast · %1</source>
+        <translation>Chromecast · %1</translation>
+    </message>
+    <message>
+        <source>Chromecast</source>
+        <translation>Chromecast</translation>
+    </message>
+    <message>
+        <source>Dish on TV (Recommended)</source>
+        <translation>Dish na TV-u (preporučeno)</translation>
+    </message>
+    <message>
+        <source>Looking for Dish TV and Chromecast receivers on your local network…</source>
+        <translation>Traženje Dish TV i Chromecast prijemnika na lokalnoj mreži…</translation>
     </message>
 </context>
 <context>
@@ -6121,30 +6490,6 @@
         <translation>Auto bira fiksnu ciljnu brzinu prijenosa za vašu rezoluciju, brzinu kadrova, HDR i kodek. Promjene važe pri ponovnom povezivanju.</translation>
     </message>
     <message>
-        <source>Auto adapts between 2 and %1 Mbps (starting near %2 Mbps for %3x%4 at %5 Hz). It lowers during congestion and caps at 150 Mbps.</source>
-        <translation>Auto se prilagođava između 2 i %1 Mbps (počinje blizu %2 Mbps za %3x%4 na %5 Hz). Smanjuje se pri zagušenju i ograničava na 150 Mbps.</translation>
-    </message>
-    <message>
-        <source>20 Mbps upper cap. Fits 720p to 1080p at 60 Hz on busy Wi-Fi. Still adapts down to 2 Mbps during congestion.</source>
-        <translation>Gornja granica 20 Mbps. Odgovara za 720p do 1080p na 60 Hz na zauzetom Wi-Fi-ju. I dalje se smanjuje do 2 Mbps pri zagušenju.</translation>
-    </message>
-    <message>
-        <source>50 Mbps upper cap. Fits 1080p at 120 Hz or 1440p at 60 Hz on strong Wi-Fi. Still adapts down to 2 Mbps during congestion.</source>
-        <translation>Gornja granica 50 Mbps. Odgovara za 1080p na 120 Hz ili 1440p na 60 Hz na jakom Wi-Fi-ju. I dalje se smanjuje do 2 Mbps pri zagušenju.</translation>
-    </message>
-    <message>
-        <source>100 Mbps upper cap. Fits 1440p at 120 to 144 Hz or 4K at 60 Hz over fast Wi-Fi or Ethernet. Still adapts down to 2 Mbps during congestion.</source>
-        <translation>Gornja granica 100 Mbps. Odgovara za 1440p na 120 do 144 Hz ili 4K na 60 Hz preko brzog Wi-Fi-ja ili Etherneta. I dalje se smanjuje do 2 Mbps pri zagušenju.</translation>
-    </message>
-    <message>
-        <source>150 Mbps upper cap. Matches Auto&apos;s maximum ceiling for 4K at 120 Hz or HDR over Gigabit Ethernet. Still adapts down to 2 Mbps during congestion.</source>
-        <translation>Gornja granica 150 Mbps. Odgovara gornjoj granici režima Auto za 4K na 120 Hz ili HDR preko Gigabit Etherneta. I dalje se smanjuje do 2 Mbps pri zagušenju.</translation>
-    </message>
-    <message>
-        <source>200 Mbps upper cap. Raises the ceiling above Auto&apos;s 150 Mbps limit for 4K at 120 to 240 Hz, HDR, or 4:4:4 over wired LAN. Still adapts down to 2 Mbps during congestion.</source>
-        <translation>Gornja granica 200 Mbps. Podiže granicu iznad Auto limita od 150 Mbps za 4K na 120 do 240 Hz, HDR ili 4:4:4 preko žičanog LAN-a. I dalje se smanjuje do 2 Mbps pri zagušenju.</translation>
-    </message>
-    <message>
         <source>Hide bitrate guide</source>
         <translation>Sakrij vodič brzina prijenosa</translation>
     </message>
@@ -6153,28 +6498,132 @@
         <translation>Šta znači svaka brzina prijenosa</translation>
     </message>
     <message>
-        <source>Auto: Adapts live from 2 to 150 Mbps based on resolution, frame rate, codec, and network headroom (Moonlight picks a fixed target).</source>
-        <translation>Auto: Prilagođava se uživo od 2 do 150 Mbps prema rezoluciji, brzini kadrova, kodeku i kapacitetu mreže (Moonlight bira fiksni cilj).</translation>
+        <source>Adapts smoothly between 2 and 150 Mbps on Satellite based on display mode and Wi-Fi quality. On Moonlight hosts, picks a fixed target for the chosen mode.</source>
+        <translation>Glatko se prilagođava između 2 i 150 Mbps na Satellite-u prema načinu prikaza i kvalitetu Wi-Fi mreže. Na Moonlight računarima bira fiksni cilj za odabrani način.</translation>
     </message>
     <message>
-        <source>20 Mbps: Busy Wi-Fi cap for 720p to 1080p at 60 Hz.</source>
-        <translation>20 Mbps: Granica za zauzeti Wi-Fi za 720p do 1080p na 60 Hz.</translation>
+        <source>Very tight links or 720p at 30 fps over distant Wi-Fi or mobile hotspots.</source>
+        <translation>Veoma ograničene veze ili 720p pri 30 fps preko udaljenog Wi-Fi signala ili mobilne pristupne tačke.</translation>
     </message>
     <message>
-        <source>50 Mbps: Strong Wi-Fi cap for 1080p at 120 Hz or 1440p at 60 Hz.</source>
-        <translation>50 Mbps: Granica za jak Wi-Fi za 1080p na 120 Hz ili 1440p na 60 Hz.</translation>
+        <source>Light 720p at 60 fps or low-bandwidth 1080p at 30 fps.</source>
+        <translation>Lagani 720p pri 60 fps ili 1080p pri 30 fps za slabiji protok.</translation>
     </message>
     <message>
-        <source>100 Mbps: Fast Wi-Fi or Ethernet cap for 1440p at 120 to 144 Hz or 4K at 60 Hz.</source>
-        <translation>100 Mbps: Granica za brzi Wi-Fi ili Ethernet za 1440p na 120 do 144 Hz ili 4K na 60 Hz.</translation>
+        <source>Everyday 1080p at 60 fps on crowded 5 GHz Wi-Fi.</source>
+        <translation>Svakodnevni 1080p pri 60 fps na zauzetoj 5 GHz Wi-Fi mreži.</translation>
     </message>
     <message>
-        <source>150 Mbps: Matches Auto&apos;s upper ceiling for 4K at 120 Hz or HDR on Gigabit Ethernet.</source>
-        <translation>150 Mbps: Odgovara gornjoj granici režima Auto za 4K na 120 Hz ili HDR na Gigabit Ethernetu.</translation>
+        <source>Sharp 1080p at 60 to 120 fps or balanced 1440p at 60 fps.</source>
+        <translation>Oštar 1080p pri 60 do 120 fps ili uravnotežen 1440p pri 60 fps.</translation>
     </message>
     <message>
-        <source>200 Mbps: Raises the cap above Auto&apos;s 150 Mbps ceiling for 4K at 120 to 240 Hz, HDR, or 4:4:4 over wired LAN.</source>
-        <translation>200 Mbps: Podiže granicu iznad Auto limita od 150 Mbps za 4K na 120 do 240 Hz, HDR ili 4:4:4 preko žičanog LAN-a.</translation>
+        <source>Crisp 1440p at 120 fps or everyday 4K at 60 fps SDR.</source>
+        <translation>Jasan 1440p pri 120 fps ili svakodnevni 4K pri 60 fps SDR.</translation>
+    </message>
+    <message>
+        <source>High-detail 4K at 60 fps HDR10 on strong 5 or 6 GHz Wi-Fi.</source>
+        <translation>Detaljan 4K pri 60 fps HDR10 na snažnoj 5 ili 6 GHz Wi-Fi mreži.</translation>
+    </message>
+    <message>
+        <source>Fast-motion 4K at 60 to 120 fps HDR10 on Wi-Fi 6E/7 or Ethernet.</source>
+        <translation>Brzi 4K pri 60 do 120 fps HDR10 preko Wi-Fi 6E/7 ili Etherneta.</translation>
+    </message>
+    <message>
+        <source>Matches Satellite Auto ceiling. Reference 4K at 120 fps on wired gigabit Ethernet.</source>
+        <translation>Odgovara gornjoj granici Satellite Auto načina. Referentni 4K pri 120 fps na žičanom gigabitnom Ethernetu.</translation>
+    </message>
+    <message>
+        <source>Lifts cap above Auto for 4K high-refresh HDR10 on wired Ethernet.</source>
+        <translation>Podiže ograničenje iznad Auto načina za 4K visokog osvježavanja HDR10 na žičanom Ethernetu.</translation>
+    </message>
+    <message>
+        <source>Maximum wired LAN ceiling for 4K or 5K at 120 Hz and 4:4:4 desktop text.</source>
+        <translation>Maksimalna žičana LAN granica za 4K ili 5K pri 120 Hz i 4:4:4 tekst radne površine.</translation>
+    </message>
+    <message>
+        <source>Saved custom cap of %1 Mbps. Still adapts down during congestion on Satellite.</source>
+        <translation>Sačuvano prilagođeno ograničenje od %1 Mbps. I dalje se smanjuje tokom zagušenja na Satellite-u.</translation>
+    </message>
+    <message>
+        <source>5 Mbps</source>
+        <translation>5 Mbps</translation>
+    </message>
+    <message>
+        <source>10 Mbps</source>
+        <translation>10 Mbps</translation>
+    </message>
+    <message>
+        <source>35 Mbps</source>
+        <translation>35 Mbps</translation>
+    </message>
+    <message>
+        <source>80 Mbps</source>
+        <translation>80 Mbps</translation>
+    </message>
+    <message>
+        <source>250 Mbps</source>
+        <translation>250 Mbps</translation>
+    </message>
+    <message>
+        <source>%1 Mbps (Saved)</source>
+        <translation>%1 Mbps (sačuvano)</translation>
+    </message>
+    <message>
+        <source>Auto: Adapts smoothly between 2 and 150 Mbps on Satellite based on display mode and Wi-Fi quality. On Moonlight hosts, picks a fixed target for the chosen mode.</source>
+        <translation>Auto: Glatko se prilagođava između 2 i 150 Mbps na Satellite-u prema načinu prikaza i kvalitetu Wi-Fi mreže. Na Moonlight računarima bira fiksni cilj za odabrani način.</translation>
+    </message>
+    <message>
+        <source>5 Mbps: Very tight links or 720p at 30 fps over distant Wi-Fi or mobile hotspots.</source>
+        <translation>5 Mbps: Veoma ograničene veze ili 720p pri 30 fps preko udaljenog Wi-Fi signala ili mobilne pristupne tačke.</translation>
+    </message>
+    <message>
+        <source>10 Mbps: Light 720p at 60 fps or low-bandwidth 1080p at 30 fps.</source>
+        <translation>10 Mbps: Lagani 720p pri 60 fps ili 1080p pri 30 fps za slabiji protok.</translation>
+    </message>
+    <message>
+        <source>20 Mbps: Everyday 1080p at 60 fps on crowded 5 GHz Wi-Fi.</source>
+        <translation>20 Mbps: Svakodnevni 1080p pri 60 fps na zauzetoj 5 GHz Wi-Fi mreži.</translation>
+    </message>
+    <message>
+        <source>35 Mbps: Sharp 1080p at 60 to 120 fps or balanced 1440p at 60 fps.</source>
+        <translation>35 Mbps: Oštar 1080p pri 60 do 120 fps ili uravnotežen 1440p pri 60 fps.</translation>
+    </message>
+    <message>
+        <source>50 Mbps: Crisp 1440p at 120 fps or everyday 4K at 60 fps SDR.</source>
+        <translation>50 Mbps: Jasan 1440p pri 120 fps ili svakodnevni 4K pri 60 fps SDR.</translation>
+    </message>
+    <message>
+        <source>80 Mbps: High-detail 4K at 60 fps HDR10 on strong 5 or 6 GHz Wi-Fi.</source>
+        <translation>80 Mbps: Detaljan 4K pri 60 fps HDR10 na snažnoj 5 ili 6 GHz Wi-Fi mreži.</translation>
+    </message>
+    <message>
+        <source>100 Mbps: Fast-motion 4K at 60 to 120 fps HDR10 on Wi-Fi 6E/7 or Ethernet.</source>
+        <translation>100 Mbps: Brzi 4K pri 60 do 120 fps HDR10 preko Wi-Fi 6E/7 ili Etherneta.</translation>
+    </message>
+    <message>
+        <source>150 Mbps: Matches Satellite Auto ceiling. Reference 4K at 120 fps on wired gigabit Ethernet.</source>
+        <translation>150 Mbps: Odgovara gornjoj granici Satellite Auto načina. Referentni 4K pri 120 fps na žičanom gigabitnom Ethernetu.</translation>
+    </message>
+    <message>
+        <source>200 Mbps: Lifts cap above Auto for 4K high-refresh HDR10 on wired Ethernet.</source>
+        <translation>200 Mbps: Podiže ograničenje iznad Auto načina za 4K visokog osvježavanja HDR10 na žičanom Ethernetu.</translation>
+    </message>
+    <message>
+        <source>250 Mbps: Maximum wired LAN ceiling for 4K or 5K at 120 Hz and 4:4:4 desktop text.</source>
+        <translation>250 Mbps: Maksimalna žičana LAN granica za 4K ili 5K pri 120 Hz i 4:4:4 tekst radne površine.</translation>
+    </message>
+    <message>
+        <source>PC sound capture</source>
+        <translation>Snimanje zvuka računara</translation>
+    </message>
+    <message>
+        <source>Virtual</source>
+        <translation>Virtuelno</translation>
+    </message>
+    <message>
+        <source>Shared</source>
+        <translation>Dijeljeno</translation>
     </message>
 </context>
 <context>
@@ -6261,6 +6710,38 @@
     <message>
         <source>Win</source>
         <translation>Win</translation>
+    </message>
+    <message>
+        <source>Tab</source>
+        <translation>Tab</translation>
+    </message>
+    <message>
+        <source>Enter</source>
+        <translation>Enter</translation>
+    </message>
+    <message>
+        <source>Ctrl</source>
+        <translation>Ctrl</translation>
+    </message>
+    <message>
+        <source>Alt</source>
+        <translation>Alt</translation>
+    </message>
+    <message>
+        <source>Left arrow</source>
+        <translation>Strelica lijevo</translation>
+    </message>
+    <message>
+        <source>Up arrow</source>
+        <translation>Strelica gore</translation>
+    </message>
+    <message>
+        <source>Down arrow</source>
+        <translation>Strelica dolje</translation>
+    </message>
+    <message>
+        <source>Right arrow</source>
+        <translation>Strelica desno</translation>
     </message>
 </context>
 <context>
@@ -7045,6 +7526,14 @@
         <source>Streaming</source>
         <translation>Striming</translation>
     </message>
+    <message>
+        <source>Swap virtual mouse sticks</source>
+        <translation>Zamijeni palice virtuelnog miša</translation>
+    </message>
+    <message>
+        <source>By default in Desktop mode, the right stick moves the cursor and the left stick scrolls. Turn this on to swap them.</source>
+        <translation>Podrazumijevano u načinu radne površine desna palica pomjera kursor, a lijeva skroluje. Uključite ovo da ih zamijenite.</translation>
+    </message>
 </context>
 <context>
     <name>SetupWizardPage</name>
@@ -7462,30 +7951,6 @@
         <translation>Auto bira fiksnu ciljnu brzinu prijenosa za vašu rezoluciju, brzinu kadrova, HDR i kodek. Promjene važe pri ponovnom povezivanju.</translation>
     </message>
     <message>
-        <source>Auto adapts between 2 and %1 Mbps (starting near %2 Mbps for %3x%4 at %5 Hz). It lowers during congestion and caps at 150 Mbps.</source>
-        <translation>Auto se prilagođava između 2 i %1 Mbps (počinje blizu %2 Mbps za %3x%4 na %5 Hz). Smanjuje se pri zagušenju i ograničava na 150 Mbps.</translation>
-    </message>
-    <message>
-        <source>20 Mbps upper cap. Fits 720p to 1080p at 60 Hz on busy Wi-Fi. Still adapts down to 2 Mbps during congestion.</source>
-        <translation>Gornja granica 20 Mbps. Odgovara za 720p do 1080p na 60 Hz na zauzetom Wi-Fi-ju. I dalje se smanjuje do 2 Mbps pri zagušenju.</translation>
-    </message>
-    <message>
-        <source>50 Mbps upper cap. Fits 1080p at 120 Hz or 1440p at 60 Hz on strong Wi-Fi. Still adapts down to 2 Mbps during congestion.</source>
-        <translation>Gornja granica 50 Mbps. Odgovara za 1080p na 120 Hz ili 1440p na 60 Hz na jakom Wi-Fi-ju. I dalje se smanjuje do 2 Mbps pri zagušenju.</translation>
-    </message>
-    <message>
-        <source>100 Mbps upper cap. Fits 1440p at 120 to 144 Hz or 4K at 60 Hz over fast Wi-Fi or Ethernet. Still adapts down to 2 Mbps during congestion.</source>
-        <translation>Gornja granica 100 Mbps. Odgovara za 1440p na 120 do 144 Hz ili 4K na 60 Hz preko brzog Wi-Fi-ja ili Etherneta. I dalje se smanjuje do 2 Mbps pri zagušenju.</translation>
-    </message>
-    <message>
-        <source>150 Mbps upper cap. Matches Auto&apos;s maximum ceiling for 4K at 120 Hz or HDR over Gigabit Ethernet. Still adapts down to 2 Mbps during congestion.</source>
-        <translation>Gornja granica 150 Mbps. Odgovara gornjoj granici režima Auto za 4K na 120 Hz ili HDR preko Gigabit Etherneta. I dalje se smanjuje do 2 Mbps pri zagušenju.</translation>
-    </message>
-    <message>
-        <source>200 Mbps upper cap. Raises the ceiling above Auto&apos;s 150 Mbps limit for 4K at 120 to 240 Hz, HDR, or 4:4:4 over wired LAN. Still adapts down to 2 Mbps during congestion.</source>
-        <translation>Gornja granica 200 Mbps. Podiže granicu iznad Auto limita od 150 Mbps za 4K na 120 do 240 Hz, HDR ili 4:4:4 preko žičanog LAN-a. I dalje se smanjuje do 2 Mbps pri zagušenju.</translation>
-    </message>
-    <message>
         <source>Hide bitrate guide</source>
         <translation>Sakrij vodič brzina prijenosa</translation>
     </message>
@@ -7494,28 +7959,116 @@
         <translation>Šta znači svaka brzina prijenosa</translation>
     </message>
     <message>
-        <source>Auto: Adapts live from 2 to 150 Mbps based on resolution, frame rate, codec, and network headroom (Moonlight picks a fixed target).</source>
-        <translation>Auto: Prilagođava se uživo od 2 do 150 Mbps prema rezoluciji, brzini kadrova, kodeku i kapacitetu mreže (Moonlight bira fiksni cilj).</translation>
+        <source>Adapts smoothly between 2 and 150 Mbps on Satellite based on display mode and Wi-Fi quality. On Moonlight hosts, picks a fixed target for the chosen mode.</source>
+        <translation>Glatko se prilagođava između 2 i 150 Mbps na Satellite-u prema načinu prikaza i kvalitetu Wi-Fi mreže. Na Moonlight računarima bira fiksni cilj za odabrani način.</translation>
     </message>
     <message>
-        <source>20 Mbps: Busy Wi-Fi cap for 720p to 1080p at 60 Hz.</source>
-        <translation>20 Mbps: Granica za zauzeti Wi-Fi za 720p do 1080p na 60 Hz.</translation>
+        <source>Very tight links or 720p at 30 fps over distant Wi-Fi or mobile hotspots.</source>
+        <translation>Veoma ograničene veze ili 720p pri 30 fps preko udaljenog Wi-Fi signala ili mobilne pristupne tačke.</translation>
     </message>
     <message>
-        <source>50 Mbps: Strong Wi-Fi cap for 1080p at 120 Hz or 1440p at 60 Hz.</source>
-        <translation>50 Mbps: Granica za jak Wi-Fi za 1080p na 120 Hz ili 1440p na 60 Hz.</translation>
+        <source>Light 720p at 60 fps or low-bandwidth 1080p at 30 fps.</source>
+        <translation>Lagani 720p pri 60 fps ili 1080p pri 30 fps za slabiji protok.</translation>
     </message>
     <message>
-        <source>100 Mbps: Fast Wi-Fi or Ethernet cap for 1440p at 120 to 144 Hz or 4K at 60 Hz.</source>
-        <translation>100 Mbps: Granica za brzi Wi-Fi ili Ethernet za 1440p na 120 do 144 Hz ili 4K na 60 Hz.</translation>
+        <source>Everyday 1080p at 60 fps on crowded 5 GHz Wi-Fi.</source>
+        <translation>Svakodnevni 1080p pri 60 fps na zauzetoj 5 GHz Wi-Fi mreži.</translation>
     </message>
     <message>
-        <source>150 Mbps: Matches Auto&apos;s upper ceiling for 4K at 120 Hz or HDR on Gigabit Ethernet.</source>
-        <translation>150 Mbps: Odgovara gornjoj granici režima Auto za 4K na 120 Hz ili HDR na Gigabit Ethernetu.</translation>
+        <source>Sharp 1080p at 60 to 120 fps or balanced 1440p at 60 fps.</source>
+        <translation>Oštar 1080p pri 60 do 120 fps ili uravnotežen 1440p pri 60 fps.</translation>
     </message>
     <message>
-        <source>200 Mbps: Raises the cap above Auto&apos;s 150 Mbps ceiling for 4K at 120 to 240 Hz, HDR, or 4:4:4 over wired LAN.</source>
-        <translation>200 Mbps: Podiže granicu iznad Auto limita od 150 Mbps za 4K na 120 do 240 Hz, HDR ili 4:4:4 preko žičanog LAN-a.</translation>
+        <source>Crisp 1440p at 120 fps or everyday 4K at 60 fps SDR.</source>
+        <translation>Jasan 1440p pri 120 fps ili svakodnevni 4K pri 60 fps SDR.</translation>
+    </message>
+    <message>
+        <source>High-detail 4K at 60 fps HDR10 on strong 5 or 6 GHz Wi-Fi.</source>
+        <translation>Detaljan 4K pri 60 fps HDR10 na snažnoj 5 ili 6 GHz Wi-Fi mreži.</translation>
+    </message>
+    <message>
+        <source>Fast-motion 4K at 60 to 120 fps HDR10 on Wi-Fi 6E/7 or Ethernet.</source>
+        <translation>Brzi 4K pri 60 do 120 fps HDR10 preko Wi-Fi 6E/7 ili Etherneta.</translation>
+    </message>
+    <message>
+        <source>Matches Satellite Auto ceiling. Reference 4K at 120 fps on wired gigabit Ethernet.</source>
+        <translation>Odgovara gornjoj granici Satellite Auto načina. Referentni 4K pri 120 fps na žičanom gigabitnom Ethernetu.</translation>
+    </message>
+    <message>
+        <source>Lifts cap above Auto for 4K high-refresh HDR10 on wired Ethernet.</source>
+        <translation>Podiže ograničenje iznad Auto načina za 4K visokog osvježavanja HDR10 na žičanom Ethernetu.</translation>
+    </message>
+    <message>
+        <source>Maximum wired LAN ceiling for 4K or 5K at 120 Hz and 4:4:4 desktop text.</source>
+        <translation>Maksimalna žičana LAN granica za 4K ili 5K pri 120 Hz i 4:4:4 tekst radne površine.</translation>
+    </message>
+    <message>
+        <source>Saved custom cap of %1 Mbps. Still adapts down during congestion on Satellite.</source>
+        <translation>Sačuvano prilagođeno ograničenje od %1 Mbps. I dalje se smanjuje tokom zagušenja na Satellite-u.</translation>
+    </message>
+    <message>
+        <source>%1 Mbps (Saved)</source>
+        <translation>%1 Mbps (sačuvano)</translation>
+    </message>
+    <message>
+        <source>Virtual audio device</source>
+        <translation>Virtuelni audio uređaj</translation>
+    </message>
+    <message>
+        <source>Shared with PC speakers</source>
+        <translation>Dijeljeno sa zvučnicima računara</translation>
+    </message>
+    <message>
+        <source>Auto: Adapts smoothly between 2 and 150 Mbps on Satellite based on display mode and Wi-Fi quality. On Moonlight hosts, picks a fixed target for the chosen mode.</source>
+        <translation>Auto: Glatko se prilagođava između 2 i 150 Mbps na Satellite-u prema načinu prikaza i kvalitetu Wi-Fi mreže. Na Moonlight računarima bira fiksni cilj za odabrani način.</translation>
+    </message>
+    <message>
+        <source>5 Mbps: Very tight links or 720p at 30 fps over distant Wi-Fi or mobile hotspots.</source>
+        <translation>5 Mbps: Veoma ograničene veze ili 720p pri 30 fps preko udaljenog Wi-Fi signala ili mobilne pristupne tačke.</translation>
+    </message>
+    <message>
+        <source>10 Mbps: Light 720p at 60 fps or low-bandwidth 1080p at 30 fps.</source>
+        <translation>10 Mbps: Lagani 720p pri 60 fps ili 1080p pri 30 fps za slabiji protok.</translation>
+    </message>
+    <message>
+        <source>20 Mbps: Everyday 1080p at 60 fps on crowded 5 GHz Wi-Fi.</source>
+        <translation>20 Mbps: Svakodnevni 1080p pri 60 fps na zauzetoj 5 GHz Wi-Fi mreži.</translation>
+    </message>
+    <message>
+        <source>35 Mbps: Sharp 1080p at 60 to 120 fps or balanced 1440p at 60 fps.</source>
+        <translation>35 Mbps: Oštar 1080p pri 60 do 120 fps ili uravnotežen 1440p pri 60 fps.</translation>
+    </message>
+    <message>
+        <source>50 Mbps: Crisp 1440p at 120 fps or everyday 4K at 60 fps SDR.</source>
+        <translation>50 Mbps: Jasan 1440p pri 120 fps ili svakodnevni 4K pri 60 fps SDR.</translation>
+    </message>
+    <message>
+        <source>80 Mbps: High-detail 4K at 60 fps HDR10 on strong 5 or 6 GHz Wi-Fi.</source>
+        <translation>80 Mbps: Detaljan 4K pri 60 fps HDR10 na snažnoj 5 ili 6 GHz Wi-Fi mreži.</translation>
+    </message>
+    <message>
+        <source>100 Mbps: Fast-motion 4K at 60 to 120 fps HDR10 on Wi-Fi 6E/7 or Ethernet.</source>
+        <translation>100 Mbps: Brzi 4K pri 60 do 120 fps HDR10 preko Wi-Fi 6E/7 ili Etherneta.</translation>
+    </message>
+    <message>
+        <source>150 Mbps: Matches Satellite Auto ceiling. Reference 4K at 120 fps on wired gigabit Ethernet.</source>
+        <translation>150 Mbps: Odgovara gornjoj granici Satellite Auto načina. Referentni 4K pri 120 fps na žičanom gigabitnom Ethernetu.</translation>
+    </message>
+    <message>
+        <source>200 Mbps: Lifts cap above Auto for 4K high-refresh HDR10 on wired Ethernet.</source>
+        <translation>200 Mbps: Podiže ograničenje iznad Auto načina za 4K visokog osvježavanja HDR10 na žičanom Ethernetu.</translation>
+    </message>
+    <message>
+        <source>250 Mbps: Maximum wired LAN ceiling for 4K or 5K at 120 Hz and 4:4:4 desktop text.</source>
+        <translation>250 Mbps: Maksimalna žičana LAN granica za 4K ili 5K pri 120 Hz i 4:4:4 tekst radne površine.</translation>
+    </message>
+    <message>
+        <source>PC sound capture</source>
+        <translation>Snimanje zvuka računara</translation>
+    </message>
+    <message>
+        <source>Virtual audio device keeps PC speakers quiet; Shared plays on both.</source>
+        <translation>Virtuelni audio uređaj drži zvučnike računara tihim; Dijeljeno reproducira na oba.</translation>
     </message>
 </context>
 <context>
@@ -7603,44 +8156,24 @@
         <translation>Dobrodošli</translation>
     </message>
     <message>
-        <source>Back</source>
-        <translation>Natrag</translation>
-    </message>
-    <message>
         <source>Skip</source>
         <translation>Preskoči</translation>
-    </message>
-    <message>
-        <source>Next</source>
-        <translation>Dalje</translation>
-    </message>
-    <message>
-        <source>Finish</source>
-        <translation>Završi</translation>
     </message>
     <message>
         <source>Play your PC anywhere on your network</source>
         <translation>Igrajte na svom računaru bilo gdje na mreži</translation>
     </message>
     <message>
-        <source>Dish streams your PC screen, sound, and controllers over your local network with Dish Satellite, Sunshine, Apollo, Vibepollo, Wolf, or Punktfunk.</source>
-        <translation>Dish prenosi sliku ekrana, zvuk i kontrolere vašeg računara preko lokalne mreže uz Dish Satellite, Sunshine, Apollo, Vibepollo, Wolf ili Punktfunk.</translation>
-    </message>
-    <message>
         <source>Download Dish Satellite</source>
         <translation>Preuzmi Dish Satellite</translation>
     </message>
     <message>
-        <source>Ready</source>
-        <translation>Spremno</translation>
+        <source>Dish streams your PC screen, sound, and controllers over your local network with Dish Satellite, Sunshine, Apollo, Vibepollo, Wolf, or Punktfunk. Nearby PCs are discovered automatically.</source>
+        <translation>Dish prenosi ekran, zvuk i kontrolere vašeg računara preko lokalne mreže pomoću Dish Satellite, Sunshine, Apollo, Vibepollo, Wolf ili Punktfunk. Računari u blizini se otkrivaju automatski.</translation>
     </message>
     <message>
-        <source>Plug in a controller or pick a PC</source>
-        <translation>Priključite kontroler ili odaberite računar</translation>
-    </message>
-    <message>
-        <source>Dish discovers nearby PCs automatically. Start setup now, or skip straight to Home and add PCs anytime.</source>
-        <translation>Dish automatski pronalazi računare u blizini. Pokrenite podešavanje odmah ili preskočite na Početnu i dodajte računare bilo kada.</translation>
+        <source>Get started</source>
+        <translation>Započni</translation>
     </message>
 </context>
 <context>
@@ -8529,6 +9062,21 @@
     </message>
 </context>
 <context>
+    <name>dish::models::InputPolicy</name>
+    <message>
+        <source>Interactive</source>
+        <translation>Interaktivno</translation>
+    </message>
+    <message>
+        <source>Gamepad only</source>
+        <translation>Samo kontroler</translation>
+    </message>
+    <message>
+        <source>View only</source>
+        <translation>Samo gledanje</translation>
+    </message>
+</context>
+<context>
     <name>dish::net::MoonlightManager</name>
     <message>
         <source>Could not reach a Moonlight host at %1:%2. Check the address and try again.</source>
@@ -8635,6 +9183,14 @@
     <message>
         <source>PC unreachable. Check that it is powered on and on the same network.</source>
         <translation>Računar nije dostupan. Provjerite je li uključen i na istoj mreži.</translation>
+    </message>
+    <message>
+        <source>Too many pairing attempts. Generate a fresh code on your PC and try again in %1 seconds.</source>
+        <translation>Previše pokušaja uparivanja. Generišite novi kod na računaru i pokušajte ponovo za %1 sekundi.</translation>
+    </message>
+    <message>
+        <source>Too many pairing attempts. Generate a fresh code on your PC and try again.</source>
+        <translation>Previše pokušaja uparivanja. Generišite novi kod na računaru i pokušajte ponovo.</translation>
     </message>
 </context>
 <context>
@@ -8750,6 +9306,18 @@
     <message>
         <source>Could not reach Dish Satellite, Sunshine, Apollo, or Punktfunk at that address.</source>
         <translation>Nije moguće dosegnuti Dish Satellite, Sunshine, Apollo ili Punktfunk na toj adresi.</translation>
+    </message>
+    <message>
+        <source>Applies on next launch.</source>
+        <translation>Primjenjuje se pri sljedećem pokretanju.</translation>
+    </message>
+    <message>
+        <source>This PC</source>
+        <translation>Ovaj računar</translation>
+    </message>
+    <message>
+        <source>Another device</source>
+        <translation>Drugi uređaj</translation>
     </message>
 </context>
 <context>
@@ -8874,6 +9442,23 @@
     <message>
         <source>Stop playing the sound</source>
         <translation>Zaustavi reprodukciju zvuka</translation>
+    </message>
+    <message>
+        <source>Dish · Sound on %1</source>
+        <translation>Dish · Zvuk na %1</translation>
+    </message>
+    <message numerus="yes">
+        <source>Dish · %n PCs connected</source>
+        <extracomment>The tray item&apos;s tooltip when PCs are online; %n is the count.</extracomment>
+        <translation>
+            <numerusform>Dish · %n računar povezan</numerusform>
+            <numerusform>Dish · %n računara povezana</numerusform>
+            <numerusform>Dish · %n računara povezano</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Dish · Scanning for PCs…</source>
+        <translation>Dish · Traženje računara…</translation>
     </message>
 </context>
 </TS>

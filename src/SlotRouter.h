@@ -124,6 +124,13 @@ class SlotRouter final : public input::GamepadInputProcessor::InputSink,
     void republish(const QStringList& slotIds);
     // GUI thread, once per session: the handlers its receive thread calls.
     void installFeedbackHandlers(net::WifiConnection& conn, const QString& connectionId);
+    // GUI thread, when a session disconnects/is forgotten: waits for quiescence
+    // and returns the session's GraceEpoch participant slot to the pool so
+    // session #65+ still receives feedback without exhausting the 64-slot table.
+    void releaseSessionParticipant(const QString& connectionId);
+    std::size_t activeSessionParticipantCount() const noexcept {
+        return static_cast<std::size_t>(sessionParticipants_.size());
+    }
 
     // seq, the Opus packet and its length; true when the frame was sent.
     using MicSender = std::function<bool(std::uint16_t, const std::uint8_t*, std::size_t)>;
@@ -189,6 +196,8 @@ class SlotRouter final : public input::GamepadInputProcessor::InputSink,
                 std::uint32_t timestampDeltaUs) override;
     void battery(DeviceIndex index, const DeviceId& id, const BatterySample& sample) override;
     void touchpad(DeviceIndex index, const DeviceId& id, const TouchpadSample& sample) override;
+    // GUI-thread neutral zeroing (never enters device participant GraceEpoch).
+    void sendNeutralReport(DeviceIndex index, const DeviceId& id) override;
 
   private:
     static constexpr std::size_t kFeedbackKinds = 5;
@@ -206,6 +215,7 @@ class SlotRouter final : public input::GamepadInputProcessor::InputSink,
     };
     struct FeedbackRoute {
         QString connectionId;
+        int controllerIndex = 0;
         QString slotId;
         std::array<reducer::FeedbackTarget, kFeedbackKinds> targets{};
         std::optional<source::usb::UsbGamepadManager::DirectTarget> direct;
@@ -237,7 +247,7 @@ class SlotRouter final : public input::GamepadInputProcessor::InputSink,
         std::vector<MicRoute> mics;
         std::vector<FeedbackRoute> feedback;
         std::vector<MoonlightFeedbackRoute> moonlightFeedback;
-        const FeedbackRoute* feedbackFor(const QString& connectionId) const;
+        const FeedbackRoute* feedbackFor(const QString& connectionId, int controllerIndex) const;
         const FeedbackRoute* moonlightFeedbackFor(const std::string& hostId,
                                                   int controllerNumber) const;
         const MicRoute* micFor(const std::string& slotId) const;
@@ -252,7 +262,9 @@ class SlotRouter final : public input::GamepadInputProcessor::InputSink,
     struct MoonlightFeedbackShare {
         thread::GraceEpoch<kMoonlightFeedbackParticipants> grace;
         std::atomic<SlotRouter*> router{nullptr};
+        std::atomic<std::uint32_t> leases{0U};
     };
+    class MoonlightReadGuard;
     class MicLease;
 
     void deliverMoonlightRumbleFromRx(const std::string& hostId, int controllerNumber,
@@ -272,7 +284,8 @@ class SlotRouter final : public input::GamepadInputProcessor::InputSink,
 
     // The receive thread's half: the session's route, read inside a bracket on its participant.
     template <typename Deliver>
-    void withFeedbackRoute(std::size_t participant, const QString& connectionId, Deliver&& deliver);
+    void withFeedbackRoute(std::size_t participant, const QString& connectionId,
+                           int controllerIndex, Deliver&& deliver);
     void routeRumble(const FeedbackRoute& route, std::uint16_t strong, std::uint16_t weak,
                      std::uint16_t durationMs);
     void writeRumble(const FeedbackRoute& route, std::uint16_t strong, std::uint16_t weak,
@@ -315,6 +328,8 @@ class SlotRouter final : public input::GamepadInputProcessor::InputSink,
         std::make_shared<MoonlightFeedbackShare>();
     // GUI thread only.
     QHash<QString, std::size_t> sessionParticipants_;
+    std::vector<std::size_t> freeSessionParticipants_;
+    std::size_t nextSessionParticipant_ = 0U;
     // The matcher's answer, written and read on the GUI thread.
     mutable thread::TrackedMutex audioRoutesMtx_{"app.audioRoutes"};
     std::map<int, audio::PadAudioRoute> padAudioRoutes_;

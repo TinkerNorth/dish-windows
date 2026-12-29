@@ -83,3 +83,26 @@ TEST_CASE("a receive thread reading the bindings while the UI thread rebinds see
 
     CHECK(unpublished.load() == 0);
 }
+
+TEST_CASE("ConnectionHub binds multiple controllers to the same PC without evicting prior slots",
+          "[hub][multipad]") {
+    HubUnderTest h;
+    const QString slot0 = QStringLiteral("sdl:0");
+    const QString slot1 = QStringLiteral("sdl:1");
+    const QString slot2 = QStringLiteral("sdl:2");
+
+    h.hub->bind(slot0, kSatellite);
+    h.hub->bind(slot1, kSatellite);
+    const auto table = h.hub->bindings();
+    CHECK(table.size() == 2);
+    CHECK(table.value(slot0) == kSatellite);
+    CHECK(table.value(slot1) == kSatellite);
+
+    // Batched multi-slot bind assigns all slots atomically.
+    h.hub->bindBatch({slot0, slot1, slot2}, kSatellite);
+    const auto batched = h.hub->bindings();
+    CHECK(batched.size() == 3);
+    CHECK(batched.value(slot0) == kSatellite);
+    CHECK(batched.value(slot1) == kSatellite);
+    CHECK(batched.value(slot2) == kSatellite);
+}

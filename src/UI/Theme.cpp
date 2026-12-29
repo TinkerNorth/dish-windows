@@ -74,6 +74,19 @@ ThemePalette paletteFromDishTokens(const DishTokens::Palette& p,
         /*micChipLive*/ c.micChipLive,
         /*artScrim*/ c.artScrim,
         /*artOnScrim*/ c.artOnScrim,
+        /*telemetryHudScrim*/ c.telemetryHudScrim,
+        /*telemetryHudBorder*/ c.telemetryHudBorder,
+        /*telemetryHudText*/ c.telemetryHudText,
+        /*telemetryHudMuted*/ c.telemetryHudMuted,
+        /*playOverlayScrim*/ c.playOverlayScrim,
+        /*playSummonHandle*/ c.playSummonHandle,
+        /*artTopScrim*/ c.artTopScrim,
+        /*padArrangeScrim*/ c.padArrangeScrim,
+        /*touchCursorReticle*/ c.touchCursorReticle,
+        /*padOverlayFill*/ c.padOverlayFill,
+        /*padOverlayStroke*/ c.padOverlayStroke,
+        /*padOverlayHalo*/ c.padOverlayHalo,
+        /*padOverlayActiveFill*/ c.padOverlayActiveFill,
         /*hotlight*/ hotlight,
     };
 }
@@ -82,13 +95,8 @@ ThemePalette windowsContrastPalette(const WindowsSystemColors& sys) noexcept {
     const DishTokens::Palette p = DishTokens::paletteFromWindowsSystemColors(
         sys.window, sys.windowText, sys.buttonFace, sys.buttonText, sys.highlight,
         sys.highlightText, sys.grayText, sys.hotlight);
-    const DishTokens::ComponentPalette c{
-        /*sessionPillFill*/ sys.window,
-        /*sessionPillText*/ sys.windowText,
-        /*micChipLive*/ sys.windowText,
-        /*artScrim*/ sys.window,
-        /*artOnScrim*/ sys.windowText,
-    };
+    const DishTokens::ComponentPalette c =
+        DishTokens::componentPaletteForWindowsContrast(sys.window, sys.windowText, sys.highlight);
     return paletteFromDishTokens(p, c, p.hotlight);
 }
 
@@ -152,6 +160,19 @@ QRgb Theme::sessionPillText = darkPalette().sessionPillText;
 QRgb Theme::micChipLive = darkPalette().micChipLive;
 QRgb Theme::artScrim = darkPalette().artScrim;
 QRgb Theme::artOnScrim = darkPalette().artOnScrim;
+QRgb Theme::telemetryHudScrim = darkPalette().telemetryHudScrim;
+QRgb Theme::telemetryHudBorder = darkPalette().telemetryHudBorder;
+QRgb Theme::telemetryHudText = darkPalette().telemetryHudText;
+QRgb Theme::telemetryHudMuted = darkPalette().telemetryHudMuted;
+QRgb Theme::playOverlayScrim = darkPalette().playOverlayScrim;
+QRgb Theme::playSummonHandle = darkPalette().playSummonHandle;
+QRgb Theme::artTopScrim = darkPalette().artTopScrim;
+QRgb Theme::padArrangeScrim = darkPalette().padArrangeScrim;
+QRgb Theme::touchCursorReticle = darkPalette().touchCursorReticle;
+QRgb Theme::padOverlayFill = darkPalette().padOverlayFill;
+QRgb Theme::padOverlayStroke = darkPalette().padOverlayStroke;
+QRgb Theme::padOverlayHalo = darkPalette().padOverlayHalo;
+QRgb Theme::padOverlayActiveFill = darkPalette().padOverlayActiveFill;
 QRgb Theme::hotlight = darkPalette().hotlight;
 
 void setActivePalette(const ThemePalette& palette) {
@@ -194,6 +215,19 @@ void setActivePalette(const ThemePalette& palette) {
     Theme::micChipLive = palette.micChipLive;
     Theme::artScrim = palette.artScrim;
     Theme::artOnScrim = palette.artOnScrim;
+    Theme::telemetryHudScrim = palette.telemetryHudScrim;
+    Theme::telemetryHudBorder = palette.telemetryHudBorder;
+    Theme::telemetryHudText = palette.telemetryHudText;
+    Theme::telemetryHudMuted = palette.telemetryHudMuted;
+    Theme::playOverlayScrim = palette.playOverlayScrim;
+    Theme::playSummonHandle = palette.playSummonHandle;
+    Theme::artTopScrim = palette.artTopScrim;
+    Theme::padArrangeScrim = palette.padArrangeScrim;
+    Theme::touchCursorReticle = palette.touchCursorReticle;
+    Theme::padOverlayFill = palette.padOverlayFill;
+    Theme::padOverlayStroke = palette.padOverlayStroke;
+    Theme::padOverlayHalo = palette.padOverlayHalo;
+    Theme::padOverlayActiveFill = palette.padOverlayActiveFill;
     Theme::hotlight = palette.hotlight;
 }
 

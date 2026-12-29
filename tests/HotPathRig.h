@@ -620,6 +620,7 @@ class HotPathRig {
     net::ConnectionHub& hub() { return *hub_; }
     net::WifiConnectionManager& manager() { return *manager_; }
     net::MoonlightManager& moonlight() { return moonlight_; }
+    FakeSatelliteRest& rest() { return *rest_; }
     const FakeDualSenseGateway& usbGateway() const { return usbGateway_; }
 
   private:

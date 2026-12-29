@@ -13,12 +13,16 @@
 #include <QUrl>
 #include <QUrlQuery>
 
+#include <deque>
+#include <functional>
 #include <mutex>
 #include <utility>
 
 namespace dish::qml {
 
 struct AppArtworkProviderContext {
+    static constexpr int kMaxConcurrentFetches = 4;
+
     AppArtworkProviderContext(dish::AppModel* m,
                               std::shared_ptr<source::library::AppArtworkCache> c)
         : model(m), cache(std::move(c)) {}
@@ -26,6 +30,15 @@ struct AppArtworkProviderContext {
     std::mutex mutex;
     dish::AppModel* model = nullptr;
     std::shared_ptr<source::library::AppArtworkCache> cache;
+    struct PendingFetch {
+        std::function<void()> run;
+        std::function<void()> cancel;
+    };
+
+    // Bounded 4-slot LIFO network fetch queue (GUI thread only) so rapidly
+    // scrolled virtualized library grids prioritize currently visible tiles.
+    int inFlightFetches = 0;
+    std::deque<PendingFetch> lifoQueue;
 };
 
 namespace {
@@ -194,7 +207,8 @@ class AppArtworkResponse final : public QQuickImageResponse {
                 }
                 if (isCancelledOrDone(state)) { return; }
 
-                // Dispatch authenticated HTTP/mTLS fetch strictly on AppModel's main GUI thread.
+                // Enqueue authenticated HTTP/mTLS fetch onto AppModel's main GUI
+                // thread through the bounded 4-slot LIFO queue.
                 bool queued = false;
                 {
                     const std::lock_guard<std::mutex> lock(ctx->mutex);
@@ -202,14 +216,53 @@ class AppArtworkResponse final : public QQuickImageResponse {
                         queued = QMetaObject::invokeMethod(
                             ctx->model,
                             [ctx, state, req = std::move(req), size, cachedEtag]() mutable {
-                                fetchFromHostOnMainThread(std::move(ctx), std::move(state),
-                                                          std::move(req), size, cachedEtag);
+                                enqueueLifoFetchOnMainThread(std::move(ctx), std::move(state),
+                                                             std::move(req), size, cachedEtag);
                             },
                             Qt::QueuedConnection);
                     }
                 }
                 if (!queued) { completeWithFallback(state); }
             });
+    }
+
+    static void pumpLifoQueueOnMainThread(const std::shared_ptr<AppArtworkProviderContext>& ctx) {
+        if (!ctx) { return; }
+        while (ctx->inFlightFetches < AppArtworkProviderContext::kMaxConcurrentFetches &&
+               !ctx->lifoQueue.empty()) {
+            // LIFO: pop newest (most recently visible) tile first.
+            auto pending = std::move(ctx->lifoQueue.back());
+            ctx->lifoQueue.pop_back();
+            if (pending.run) { pending.run(); }
+        }
+    }
+
+    static void enqueueLifoFetchOnMainThread(std::shared_ptr<AppArtworkProviderContext> ctx,
+                                             std::shared_ptr<SharedState> state,
+                                             ParsedArtRequest req, const QSize& size,
+                                             const QString& cachedEtag) {
+        if (isCancelledOrDone(state)) { return; }
+        if (!ctx) {
+            completeWithFallback(state);
+            return;
+        }
+        AppArtworkProviderContext::PendingFetch pending;
+        pending.cancel = [state]() { completeWithFallback(state); };
+        pending.run = [ctx, state = std::move(state), req = std::move(req), size,
+                       cachedEtag]() mutable {
+            fetchFromHostOnMainThread(std::move(ctx), std::move(state), std::move(req), size,
+                                      cachedEtag);
+        };
+        ctx->lifoQueue.push_back(std::move(pending));
+        // Cap queued backlog so rapid scrolling across 500+ games completes evicted
+        // off-screen responses with fallback instead of leaking QQuickImageResponse.
+        constexpr std::size_t kMaxQueuedFetches = 64U;
+        while (ctx->lifoQueue.size() > kMaxQueuedFetches) {
+            auto evicted = std::move(ctx->lifoQueue.front());
+            ctx->lifoQueue.pop_front();
+            if (evicted.cancel) { evicted.cancel(); }
+        }
+        pumpLifoQueueOnMainThread(ctx);
     }
 
     static void fetchFromHostOnMainThread(std::shared_ptr<AppArtworkProviderContext> ctx,
@@ -226,6 +279,12 @@ class AppArtworkResponse final : public QQuickImageResponse {
             return;
         }
 
+        const auto releaseSlot = [ctx]() {
+            if (!ctx) { return; }
+            if (ctx->inFlightFetches > 0) { --ctx->inFlightFetches; }
+            pumpLifoQueueOnMainThread(ctx);
+        };
+
         const bool isMoonlight = req.pcId.startsWith(QLatin1String("ml:"));
         if (isMoonlight) {
             if (model->moonlight() == nullptr || req.variant != QLatin1String("cover")) {
@@ -234,17 +293,19 @@ class AppArtworkResponse final : public QQuickImageResponse {
             }
             const QString pcId = req.pcId;
             const QString appId = req.appId;
+            ++ctx->inFlightFetches;
             model->moonlight()->fetchAppArtwork(
                 pcId, appId,
-                [ctx = std::move(ctx), state = std::move(state), req = std::move(req),
-                 size](const QByteArray& bytes, bool ok) mutable {
+                [ctx = std::move(ctx), state = std::move(state), req = std::move(req), size,
+                 releaseSlot](const QByteArray& bytes, bool ok) mutable {
+                    releaseSlot();
                     if (isCancelledOrDone(state)) { return; }
                     if (!ok || bytes.isEmpty()) {
                         completeWithFallback(state);
                         return;
                     }
                     decodeAndStoreOnPool(std::move(ctx), std::move(state), std::move(req), size,
-                                         bytes, QString());
+                                         bytes, QString(), QString(), QString());
                 });
             return;
         }
@@ -256,27 +317,36 @@ class AppArtworkResponse final : public QQuickImageResponse {
         const QString pcId = req.pcId;
         const QString appId = req.appId;
         const QString variant = req.variant;
-        const bool sent = model->wifi()->fetchScreenAppArt(
+        ++ctx->inFlightFetches;
+        const bool sent = model->wifi()->fetchScreenAppArtWithMeta(
             pcId, appId, variant, cachedEtag,
-            [ctx = std::move(ctx), state, req = std::move(req), size](
-                int status, bool timedOut, const QByteArray& bytes, const QString& etag) mutable {
+            [ctx = std::move(ctx), state, req = std::move(req), size,
+             releaseSlot](int status, bool timedOut, const QByteArray& bytes, const QString& etag,
+                          const QString& artVariant, const QString& artAspect) mutable {
+                releaseSlot();
                 if (isCancelledOrDone(state)) { return; }
                 if (status == 304 || timedOut || status != 200 || bytes.isEmpty()) {
                     completeWithFallback(state);
                     return;
                 }
                 decodeAndStoreOnPool(std::move(ctx), std::move(state), std::move(req), size, bytes,
-                                     etag);
+                                     etag, artVariant, artAspect);
             });
-        if (!sent) { completeWithFallback(state); }
+        if (!sent) {
+            releaseSlot();
+            completeWithFallback(state);
+        }
     }
 
     static void decodeAndStoreOnPool(std::shared_ptr<AppArtworkProviderContext> ctx,
                                      std::shared_ptr<SharedState> state, ParsedArtRequest req,
-                                     const QSize& size, QByteArray rawBytes, QString etag) {
+                                     const QSize& size, QByteArray rawBytes, QString etag,
+                                     QString resolvedVariant, QString resolvedAspect) {
         QThreadPool::globalInstance()->start(
             [ctx = std::move(ctx), state = std::move(state), req = std::move(req), size,
-             rawBytes = std::move(rawBytes), etag = std::move(etag)]() mutable {
+             rawBytes = std::move(rawBytes), etag = std::move(etag),
+             resolvedVariant = std::move(resolvedVariant),
+             resolvedAspect = std::move(resolvedAspect)]() mutable {
                 if (isCancelledOrDone(state)) { return; }
                 std::shared_ptr<source::library::AppArtworkCache> cache;
                 {
@@ -289,7 +359,8 @@ class AppArtworkResponse final : public QQuickImageResponse {
                 }
                 const QString effectiveEtag = etag.isEmpty() ? req.expectedEtag : etag;
                 if (auto stored = cache->storeImageBytes(req.pcId, req.appId, req.variant, rawBytes,
-                                                         effectiveEtag, size);
+                                                         effectiveEtag, size, resolvedVariant,
+                                                         resolvedAspect);
                     stored.has_value()) {
                     complete(state, std::move(*stored));
                     return;

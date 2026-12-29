@@ -49,11 +49,15 @@ inline std::string normalizeMacAddress(std::string_view raw) {
     std::string hex;
     hex.reserve(12U);
     for (char c : raw) {
-        if (std::isxdigit(static_cast<unsigned char>(c)) != 0) {
-            hex.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+        const auto u = static_cast<unsigned char>(c);
+        if (std::isxdigit(u) != 0) {
+            hex.push_back(static_cast<char>(std::tolower(u)));
+        } else if (c != ':' && c != '-' && c != '.' && std::isspace(u) == 0) {
+            return {};
         }
     }
     if (hex.size() != 12U) { return {}; }
+    if (hex == "000000000000" || hex == "ffffffffffff") { return {}; }
     return hex;
 }
 

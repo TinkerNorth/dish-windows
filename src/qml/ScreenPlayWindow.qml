@@ -49,11 +49,22 @@ ApplicationWindow {
         return playWindow.displayAppName;
     }
     readonly property bool isFullScreen: playWindow.visibility === Window.FullScreen
-    readonly property bool anyConfirmOpen: closeAppConfirm.visible || forceCloseConfirm.visible
+    readonly property bool anyConfirmOpen: closeAppConfirm.visible
+                                           || forceCloseConfirm.visible
+                                           || destinationSheet.visible
     readonly property bool overlayVisible: commandOverlay.overlayOpen
                                            || quickSettingsDrawer.drawerOpen
                                            || audioStreamDrawer.drawerOpen
+                                           || rosterDrawer.drawerOpen
                                            || virtualKeyboard.keyboardOpen
+    // Interactive overlays capture local mouse & keyboard and pause remote
+    // gamepad forwarding. Non-interactive HUD/banners block only Direct DXGI
+    // (so QRhi composites them cleanly) without breaking Desktop Mode mouse!
+    readonly property bool interactiveOverlayOpen: playWindow.overlayVisible
+                                                   || playWindow.anyConfirmOpen
+    readonly property bool directPresenterBlocked: playWindow.interactiveOverlayOpen
+                                                   || telemetryHud.visible
+                                                   || statusBanner.visible
 
     property int priorVisibility: Window.Windowed
     property bool geometryReady: false
@@ -144,6 +155,8 @@ ApplicationWindow {
         ChromeBridge.applyPlayWindowChrome(playWindow);
         ChromeBridge.attachDesktopInputWindow(playWindow);
         ChromeBridge.setDesktopInputMode(App.sessionInputMode);
+        ChromeBridge.setDesktopInteractiveOverlayOpen(playWindow.interactiveOverlayOpen);
+        App.setPlayChromeInteractive(playWindow.interactiveOverlayOpen);
         App.refreshDisplayProbe();
         playWindow.geometryReady = true;
         App.setPlayWindowState(playWindow.visible, playWindow.visibility === Window.Minimized);
@@ -177,6 +190,14 @@ ApplicationWindow {
     }
 
     function handleEscapeKey() {
+        if (destinationSheet.visible) {
+            destinationSheet.close();
+            return;
+        }
+        if (rosterDrawer.drawerOpen) {
+            rosterDrawer.drawerOpen = false;
+            return;
+        }
         if (audioStreamDrawer.drawerOpen) {
             audioStreamDrawer.drawerOpen = false;
             return;
@@ -229,7 +250,12 @@ ApplicationWindow {
             commandOverlay.dismiss();
             quickSettingsDrawer.drawerOpen = false;
             audioStreamDrawer.drawerOpen = false;
+            rosterDrawer.drawerOpen = false;
             virtualKeyboard.keyboardOpen = false;
+            if (destinationSheet.visible)
+                destinationSheet.close();
+            ChromeBridge.setDesktopInteractiveOverlayOpen(false);
+            App.setPlayChromeInteractive(false);
             ChromeBridge.releaseDesktopKeys();
             ChromeBridge.attachDesktopInputWindow(null);
             if (closeAppConfirm.visible)
@@ -260,6 +286,10 @@ ApplicationWindow {
     onWidthChanged: playWindow.scheduleGeometrySave()
     onHeightChanged: playWindow.scheduleGeometrySave()
     onIsFullScreenChanged: playWindow.noteCursorActivity()
+    onInteractiveOverlayOpenChanged: {
+        ChromeBridge.setDesktopInteractiveOverlayOpen(playWindow.interactiveOverlayOpen);
+        App.setPlayChromeInteractive(playWindow.interactiveOverlayOpen);
+    }
     onVisibleChanged: {
         if (playWindow.visible)
             ChromeBridge.applyPlayWindowChrome(playWindow);
@@ -289,7 +319,10 @@ ApplicationWindow {
         cursorHideTimer.stop();
         playWindow.persistGeometry();
         close.accepted = false;
-        App.closePlayWindow();
+        if (Boolean(playWindow.stateMap.multiStream) && playWindow.pcId.length > 0)
+            App.leaveOwnStream(playWindow.pcId);
+        else
+            App.closePlayWindow();
     }
 
     Connections {
@@ -371,16 +404,14 @@ ApplicationWindow {
             id: surface
             objectName: "playSurface"
             anchors.fill: parent
-            overlayActive: playWindow.overlayVisible
-                           || playWindow.anyConfirmOpen
-                           || telemetryHud.visible
-                           || statusBanner.visible
+            overlayActive: playWindow.directPresenterBlocked
+            interactiveOverlayOpen: playWindow.interactiveOverlayOpen
+            pointerLocked: App.pointerLocked
             desktopModeActive: App.sessionInputMode === "desktop"
             framePacingMode: String(playWindow.stateMap.framePacingMode || "auto")
             hideCursor: (playWindow.isFullScreen
                          && playWindow.cursorIdle
-                         && !playWindow.overlayVisible
-                         && !playWindow.anyConfirmOpen)
+                         && !playWindow.interactiveOverlayOpen)
                         || App.pointerLocked
             onCursorActivity: playWindow.noteCursorActivity()
             onPointerPressed: rootItem.forceActiveFocus(Qt.MouseFocusReason)
@@ -405,6 +436,7 @@ ApplicationWindow {
             anchors.leftMargin: Tokens.s8
             anchors.top: parent.top
             anchors.topMargin: commandOverlay.overlayOpen ? (Tokens.s8 + Tokens.s24) : Tokens.s8
+            pcId: playWindow.pcId
             hudEnabled: App.playTelemetryHudEnabled
             hudMode: App.telemetryHudMode
             overlayVisible: commandOverlay.overlayOpen
@@ -438,6 +470,7 @@ ApplicationWindow {
             soundOffTransient: Boolean(playWindow.stateMap.soundOffTransient)
             applyingSettings: Boolean(playWindow.stateMap.applyingSettings)
             switchingSettings: Boolean(playWindow.stateMap.switchingSettings)
+            reconfigureNotice: String(playWindow.stateMap.reconfigureNotice || "")
 
             onForceCloseRequested: forceCloseConfirm.open()
             onDismissStillRunningRequested: {
@@ -453,6 +486,8 @@ ApplicationWindow {
             pcLabel: playWindow.pcLabel
             displayAppName: playWindow.displayAppName
             soundAction: String(playWindow.stateMap.soundAction || playWindow.stateMap.pillSoundAction || "mute")
+            pillSoundAction: String(playWindow.stateMap.pillSoundAction || "")
+            mutedLocally: Boolean(playWindow.stateMap.mutedLocally)
             showCloseApp: Boolean(playWindow.stateMap.showCloseApp)
             appStillRunning: Boolean(playWindow.stateMap.appStillRunning)
                              || Boolean(playWindow.stateMap.stillRunningTransient)
@@ -461,18 +496,28 @@ ApplicationWindow {
             sessionInputMode: App.sessionInputMode
             pointerLocked: App.pointerLocked
             canSyncClipboard: Boolean(playWindow.stateMap.canSyncClipboard)
+            canMoveDestination: Boolean(playWindow.stateMap.isSatellite)
+            multiStream: Boolean(playWindow.stateMap.multiStream)
+            myInputPolicyLabel: String(playWindow.stateMap.myInputPolicyLabel || "")
+            activeViewerCount: Number(playWindow.stateMap.activeViewerCount || 1)
+            diagnosticCode: String(playWindow.stateMap.diagnosticCode || "")
+            diagnosticAction: Number(playWindow.stateMap.diagnosticAction || 0)
             switchableApps: playWindow.stateMap.switchableApps || []
             currentAppId: playWindow.appId
             isFullScreen: playWindow.isFullScreen
             confirmOpen: playWindow.anyConfirmOpen || quickSettingsDrawer.drawerOpen
                          || audioStreamDrawer.drawerOpen
+                         || rosterDrawer.drawerOpen
                          || virtualKeyboard.keyboardOpen
             screenReaderActive: ChromeBridge.screenReaderActive
 
             onDismissed: rootItem.forceActiveFocus(Qt.OtherFocusReason)
             onLeaveStreamRequested: {
                 commandOverlay.dismiss();
-                App.closePlayWindow();
+                if (Boolean(playWindow.stateMap.multiStream) && playWindow.pcId.length > 0)
+                    App.leaveOwnStream(playWindow.pcId);
+                else
+                    App.closePlayWindow();
             }
             onCloseAppRequested: closeAppConfirm.open()
             onForceCloseRequested: forceCloseConfirm.open()
@@ -493,6 +538,7 @@ ApplicationWindow {
             onOpenAudioStreamRequested: {
                 audioStreamDrawer.drawerOpen = !audioStreamDrawer.drawerOpen;
                 quickSettingsDrawer.drawerOpen = false;
+                rosterDrawer.drawerOpen = false;
                 virtualKeyboard.keyboardOpen = false;
             }
             onToggleFullscreenRequested: {
@@ -510,12 +556,34 @@ ApplicationWindow {
             onOpenQuickSettingsRequested: {
                 quickSettingsDrawer.drawerOpen = !quickSettingsDrawer.drawerOpen;
                 audioStreamDrawer.drawerOpen = false;
+                rosterDrawer.drawerOpen = false;
                 virtualKeyboard.keyboardOpen = false;
             }
             onOpenVirtualKeyboardRequested: {
                 virtualKeyboard.keyboardOpen = !virtualKeyboard.keyboardOpen;
                 quickSettingsDrawer.drawerOpen = false;
                 audioStreamDrawer.drawerOpen = false;
+                rosterDrawer.drawerOpen = false;
+            }
+            onOpenDestinationRequested: {
+                if (playWindow.pcId.length > 0)
+                    destinationSheet.openFor(playWindow.pcId, playWindow.pcLabel);
+            }
+            onOpenRosterRequested: {
+                rosterDrawer.drawerOpen = !rosterDrawer.drawerOpen;
+                quickSettingsDrawer.drawerOpen = false;
+                audioStreamDrawer.drawerOpen = false;
+                virtualKeyboard.keyboardOpen = false;
+            }
+            onDiagnosticFixRequested: function (actionCode) {
+                if (actionCode === 2 && playWindow.pcId.length > 0) {
+                    App.reconnectConnection(playWindow.pcId);
+                } else {
+                    quickSettingsDrawer.drawerOpen = true;
+                    audioStreamDrawer.drawerOpen = false;
+                    rosterDrawer.drawerOpen = false;
+                    virtualKeyboard.keyboardOpen = false;
+                }
             }
             onSyncClipboardRequested: {
                 App.syncClipboardNow();
@@ -561,6 +629,19 @@ ApplicationWindow {
             onCloseRequested: audioStreamDrawer.drawerOpen = false
         }
 
+        MultiStreamRosterDrawer {
+            id: rosterDrawer
+            objectName: "playRosterDrawer"
+            anchors.right: parent.right
+            anchors.rightMargin: Tokens.s6
+            anchors.top: parent.top
+            anchors.topMargin: Tokens.s24 + Tokens.s4
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: Tokens.s24 + Tokens.s8
+            pcId: playWindow.pcId
+            onCloseRequested: rosterDrawer.drawerOpen = false
+        }
+
         PlayVirtualKeyboard {
             id: virtualKeyboard
             objectName: "playVirtualKeyboard"
@@ -568,10 +649,19 @@ ApplicationWindow {
             anchors.bottom: parent.bottom
             anchors.bottomMargin: Tokens.s24 + Tokens.s8
             width: Math.min(Tokens.contentMaxReading, parent.width - Tokens.s12)
-            height: Tokens.s24 * 6
+            height: Tokens.s24 * 7
             onTextSubmitted: function (text) { App.sendVirtualKeyboardText(text); }
             onSpecialKeyPressed: function (keyToken) { App.sendSpecialKey(keyToken); }
             onCloseRequested: virtualKeyboard.keyboardOpen = false
+        }
+    }
+
+    PlayDestinationSheet {
+        id: destinationSheet
+        objectName: "playDestinationSheet"
+        onDestinationSelected: function (kind, targetId, label) {
+            if (playWindow.pcId.length > 0)
+                App.moveScreenToDestination(playWindow.pcId, kind, targetId);
         }
     }
 

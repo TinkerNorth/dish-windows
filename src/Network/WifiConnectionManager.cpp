@@ -262,6 +262,11 @@ void WifiConnectionManager::stopEverySession() {
         const QSignalBlocker block(c);
         c->markDisconnected();
     }
+    reaper_.drain();
+    // Detach every child WifiConnection (including any pending deleteLater() instances)
+    // from reaper_ so ~QObject::deleteChildren() running after member ~ClientReaper()
+    // can never dereference a destroyed ClientReaper.
+    for (auto* c : findChildren<WifiConnection*>()) { c->setReaper(nullptr); }
 }
 
 void WifiConnectionManager::startDiscovery() {
@@ -402,6 +407,8 @@ void WifiConnectionManager::wireSlotSync(WifiConnection* conn) {
     // from churning over a toggle.
     QObject::connect(conn, &WifiConnection::slotChanged, this,
                      [this, id](const QString& slotId) { syncSlot(id, slotId); });
+    QObject::connect(conn, &WifiConnection::slotsBatchChanged, this,
+                     [this, id] { syncSlotsBatch(id); });
     QObject::connect(conn, &WifiConnection::slotRemoved, this,
                      [this, id](int ctrlIdx) { deleteSlot(id, ctrlIdx); });
 }
@@ -410,6 +417,7 @@ WifiConnection* WifiConnectionManager::ensureConnection(const models::Discovered
     const auto id = WifiConnection::idFor(server);
     if (auto* existing = connections_.value(id, nullptr)) { return existing; }
     auto* conn = new WifiConnection(id, server, this);
+    conn->setReaper(&reaper_);
     connections_.insert(id, conn);
     QObject::connect(conn, &WifiConnection::changed, this, &WifiConnectionManager::poolChanged);
     QObject::connect(conn, &WifiConnection::telemetryChanged, this,
@@ -499,6 +507,7 @@ void WifiConnectionManager::dropTemporaryCustomConnection(const QString& id) {
     cancelPendingRetries(id);
     if (auto* taken = connections_.take(id)) {
         taken->markDisconnected();
+        taken->setReaper(nullptr);
         taken->deleteLater();
         emit poolChanged();
     }
@@ -924,10 +933,22 @@ void WifiConnectionManager::onPinPairReply(const QString& id,
                 }
             } else if constexpr (std::is_same_v<T, PairingOutcome::AuthRequired>) {
                 // Reachable and parsed but no key granted, so the PIN was
-                // wrong or expired.
+                // wrong, expired, or burned by rate limiting (HTTP 429).
                 conn->markDisconnected();
-                emit connectionEvent(makeError(wrongPinMsg()));
-                emit pairingFailed(id, QStringLiteral("wrongPin"));
+                if (arm.pinBurned) {
+                    const QString msg =
+                        arm.retryAfterSec > 0
+                            ? tr("Too many pairing attempts. Generate a fresh code on your PC and "
+                                 "try again in %1 seconds.")
+                                  .arg(arm.retryAfterSec)
+                            : tr("Too many pairing attempts. Generate a fresh code on your PC and "
+                                 "try again.");
+                    emit connectionEvent(makeError(msg));
+                    emit pairingFailed(id, QStringLiteral("pinBurned"));
+                } else {
+                    emit connectionEvent(makeError(wrongPinMsg()));
+                    emit pairingFailed(id, QStringLiteral("wrongPin"));
+                }
             } else if constexpr (std::is_same_v<T, PairingOutcome::Unreachable>) {
                 conn->markDisconnected();
                 emit connectionEvent(makeError(unreachableMsg()));
@@ -1817,6 +1838,20 @@ bool WifiConnectionManager::fetchScreenAppArt(const QString& id, const QString& 
     return true;
 }
 
+bool WifiConnectionManager::fetchScreenAppArtWithMeta(const QString& id, const QString& appId,
+                                                      const QString& variant,
+                                                      const QString& ifNoneMatch,
+                                                      HTTPClient::ArtMetaReplyCb cb) {
+    const WifiConnection* conn = connections_.value(id, nullptr);
+    if (conn == nullptr || conn->state() != SessionState::Live) { return false; }
+    const auto creds = credentialsFor(id);
+    if (!creds.has_value()) { return false; }
+    const models::DiscoveredServer server = conn->server();
+    http_->getScreenAppArtVariantWithMeta(server.ip, server.httpPort, appId, variant, deviceId_,
+                                          creds->proof, ifNoneMatch, std::move(cb));
+    return true;
+}
+
 bool WifiConnectionManager::requestHostSleep(const QString& id, HTTPClient::AckCb cb) {
     const WifiConnection* conn = connections_.value(id, nullptr);
     if (conn == nullptr || conn->state() != SessionState::Live) { return false; }
@@ -1824,6 +1859,124 @@ bool WifiConnectionManager::requestHostSleep(const QString& id, HTTPClient::AckC
     if (!creds.has_value()) { return false; }
     const models::DiscoveredServer server = conn->server();
     http_->postHostSleep(server.ip, server.httpPort, deviceId_, creds->proof, std::move(cb));
+    return true;
+}
+
+bool WifiConnectionManager::fetchScreenDisplays(const QString& id,
+                                                HTTPClient::ScreenDisplaysCb cb) {
+    const WifiConnection* conn = connections_.value(id, nullptr);
+    if (conn == nullptr || conn->state() != SessionState::Live) { return false; }
+    const auto creds = credentialsFor(id);
+    if (!creds.has_value()) { return false; }
+    const models::DiscoveredServer server = conn->server();
+    http_->getScreenDisplays(server.ip, server.httpPort, deviceId_, creds->proof, std::move(cb));
+    return true;
+}
+
+bool WifiConnectionManager::createScreenStream(const QString& id, const QString& acceptLanguage,
+                                               const models::ScreenStreamCreateDto& create,
+                                               HTTPClient::ScreenStreamCb cb) {
+    const WifiConnection* conn = connections_.value(id, nullptr);
+    if (conn == nullptr || conn->state() != SessionState::Live) { return false; }
+    const auto creds = credentialsFor(id);
+    if (!creds.has_value()) { return false; }
+    const models::DiscoveredServer server = conn->server();
+    http_->postScreenStream(
+        server.ip, server.httpPort, deviceId_, creds->proof, acceptLanguage, create,
+        [this, id, done = std::move(cb)](const models::ScreenStreamResponseDto& resp) {
+            if (resp.screen.has_value()) { recordScreenStateSuccess(id, *resp.screen); }
+            if (done) { done(resp); }
+        });
+    return true;
+}
+
+bool WifiConnectionManager::patchScreenStream(const QString& id, const QString& streamId,
+                                              const QString& acceptLanguage,
+                                              const models::ScreenStreamPatchDto& patch,
+                                              HTTPClient::ScreenStreamCb cb) {
+    const WifiConnection* conn = connections_.value(id, nullptr);
+    if (conn == nullptr || conn->state() != SessionState::Live) { return false; }
+    const auto creds = credentialsFor(id);
+    if (!creds.has_value()) { return false; }
+    const models::DiscoveredServer server = conn->server();
+    http_->patchScreenStream(
+        server.ip, server.httpPort, streamId, deviceId_, creds->proof, acceptLanguage, patch,
+        [this, id, done = std::move(cb)](const models::ScreenStreamResponseDto& resp) {
+            if (resp.screen.has_value()) { recordScreenStateSuccess(id, *resp.screen); }
+            if (done) { done(resp); }
+        });
+    return true;
+}
+
+bool WifiConnectionManager::deleteScreenStream(const QString& id, const QString& streamId,
+                                               const QString& acceptLanguage,
+                                               HTTPClient::ScreenStateCb cb, bool stopApp) {
+    const WifiConnection* conn = connections_.value(id, nullptr);
+    if (conn == nullptr || conn->state() != SessionState::Live) { return false; }
+    const auto creds = credentialsFor(id);
+    if (!creds.has_value()) { return false; }
+    const models::DiscoveredServer server = conn->server();
+    http_->deleteScreenStream(
+        server.ip, server.httpPort, streamId, deviceId_, creds->proof, acceptLanguage,
+        [this, id, done = std::move(cb)](const models::ScreenStateDto& state) {
+            if (state.epoch > 0U || !state.apps.isEmpty() || !state.video.on.isEmpty()) {
+                recordScreenStateSuccess(id, state);
+            }
+            if (done) { done(state); }
+        },
+        stopApp);
+    return true;
+}
+
+bool WifiConnectionManager::setScreenStreamInputPolicy(const QString& id, const QString& streamId,
+                                                       const QString& inputPolicy,
+                                                       const QString& acceptLanguage,
+                                                       HTTPClient::ScreenStateCb cb) {
+    const WifiConnection* conn = connections_.value(id, nullptr);
+    if (conn == nullptr || conn->state() != SessionState::Live) { return false; }
+    const auto creds = credentialsFor(id);
+    if (!creds.has_value()) { return false; }
+    const models::DiscoveredServer server = conn->server();
+    http_->postScreenStreamInputPolicy(
+        server.ip, server.httpPort, streamId, inputPolicy, deviceId_, creds->proof, acceptLanguage,
+        [this, id, done = std::move(cb)](const models::ScreenStateDto& state) {
+            if (state.epoch > 0U || !state.apps.isEmpty() || !state.video.on.isEmpty()) {
+                recordScreenStateSuccess(id, state);
+            }
+            if (done) { done(state); }
+        });
+    return true;
+}
+
+bool WifiConnectionManager::setScreenRosterPanicMute(const QString& id, bool paused,
+                                                     const QString& acceptLanguage,
+                                                     HTTPClient::ScreenStateCb cb) {
+    const WifiConnection* conn = connections_.value(id, nullptr);
+    if (conn == nullptr || conn->state() != SessionState::Live) { return false; }
+    const auto creds = credentialsFor(id);
+    if (!creds.has_value()) { return false; }
+    const models::DiscoveredServer server = conn->server();
+    http_->postScreenRosterPanicMute(
+        server.ip, server.httpPort, paused, deviceId_, creds->proof, acceptLanguage,
+        [this, id, done = std::move(cb)](const models::ScreenStateDto& state) {
+            if (state.epoch > 0U || !state.apps.isEmpty() || !state.video.on.isEmpty()) {
+                recordScreenStateSuccess(id, state);
+            }
+            if (done) { done(state); }
+        });
+    return true;
+}
+
+bool WifiConnectionManager::postScreenOverlay(const QString& id,
+                                              const models::ScreenOverlayPostDto& overlay,
+                                              HTTPClient::AckCb cb) {
+    const WifiConnection* conn = connections_.value(id, nullptr);
+    if (conn == nullptr || conn->state() != SessionState::Live) { return false; }
+    const auto creds = credentialsFor(id);
+    if (!creds.has_value()) { return false; }
+    const models::DiscoveredServer server = conn->server();
+    http_->postScreenOverlay(server.ip, server.httpPort, overlay, deviceId_, creds->proof,
+                             std::move(cb));
     return true;
 }
 
@@ -1841,6 +1994,14 @@ bool WifiConnectionManager::fetchConnectionDiagnostics(const QString& id, int ti
     http_->getConnectionDiagnostics(server.ip, server.httpPort, *connId, deviceId_, creds->proof,
                                     timeoutMs, std::move(cb));
     return true;
+}
+
+void WifiConnectionManager::syncSlotsBatch(const QString& id) {
+    auto* const conn = connections_.value(id, nullptr);
+    if (conn == nullptr || conn->state() != SessionState::Live) { return; }
+    // Re-PUT the full declarative controllers[] array in place on the existing
+    // session socket so N auto-bound controllers converge in one round trip.
+    rekey(conn, conn->server());
 }
 
 void WifiConnectionManager::syncSlot(const QString& id, const QString& slotId) {
@@ -2083,6 +2244,8 @@ void WifiConnectionManager::forget(const QString& id) {
     userDisconnected_.remove(id);
     reconcileInFlight_.remove(id);
     if (auto* taken = connections_.take(id)) {
+        taken->markDisconnected();
+        taken->setReaper(nullptr);
         taken->deleteLater();
         emit poolChanged();
     }

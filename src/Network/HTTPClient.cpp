@@ -93,6 +93,15 @@ HTTPClient::RawReply HTTPClient::rawReplyOf(const http::HttpResult& result, bool
     out.reachable = out.status != 0;
     out.body = QByteArray::fromStdString(result.response.body);
     out.etag = QString::fromStdString(result.response.header("etag"));
+    out.artVariant = QString::fromStdString(result.response.header("x-dish-art-variant"));
+    out.artAspect = QString::fromStdString(result.response.header("x-dish-art-aspect"));
+    const QString retryHdr =
+        QString::fromStdString(result.response.header("retry-after")).trimmed();
+    if (!retryHdr.isEmpty()) {
+        bool ok = false;
+        const int parsed = retryHdr.toInt(&ok);
+        if (ok && parsed > 0) { out.retryAfterSec = parsed; }
+    }
     out.pinMismatch = pinMismatch;
     out.failure = result.failure;
     return out;
@@ -252,8 +261,15 @@ void HTTPClient::pair(const QString& ip, int port, const QString& deviceId,
     };
     perform(url, "POST", QJsonDocument(obj).toJson(QJsonDocument::Compact), {}, {}, {}, {},
             [cb = std::move(cb)](const RawReply& r) {
-                cb(pairResponseFrom(r.body, r.status, r.reachable, &models::PairResponse::fromJson),
-                   r.pinMismatch);
+                auto parsed = pairResponseFrom(r.body, r.status, r.reachable,
+                                               &models::PairResponse::fromJson);
+                if (r.status == 429) {
+                    parsed.pinBurned = true;
+                    if (parsed.retryAfterSec <= 0 && r.retryAfterSec > 0) {
+                        parsed.retryAfterSec = r.retryAfterSec;
+                    }
+                }
+                cb(parsed, r.pinMismatch);
             });
 }
 
@@ -426,6 +442,17 @@ void HTTPClient::getScreenAppArtVariant(const QString& ip, int port, const QStri
                                         const QString& variant, const QString& deviceId,
                                         const QString& hmacProof, const QString& ifNoneMatch,
                                         ArtReplyCb cb) {
+    getScreenAppArtVariantWithMeta(
+        ip, port, appId, variant, deviceId, hmacProof, ifNoneMatch,
+        [cb = std::move(cb)](int status, bool timedOut, const QByteArray& body, const QString& etag,
+                             const QString& /*artVariant*/,
+                             const QString& /*artAspect*/) { cb(status, timedOut, body, etag); });
+}
+
+void HTTPClient::getScreenAppArtVariantWithMeta(const QString& ip, int port, const QString& appId,
+                                                const QString& variant, const QString& deviceId,
+                                                const QString& hmacProof,
+                                                const QString& ifNoneMatch, ArtMetaReplyCb cb) {
     QString url = QStringLiteral("https://%1:%2/api/screen/apps/%3/art")
                       .arg(ip)
                       .arg(port)
@@ -436,7 +463,7 @@ void HTTPClient::getScreenAppArtVariant(const QString& ip, int port, const QStri
     perform(url, "GET", {}, deviceId, hmacProof, {}, ifNoneMatch,
             [cb = std::move(cb)](const RawReply& r) {
                 const bool timedOut = r.failure == reducer::TransportFailure::TimedOut;
-                cb(r.status, timedOut, r.body, r.etag);
+                cb(r.status, timedOut, r.body, r.etag, r.artVariant, r.artAspect);
             });
 }
 
@@ -444,6 +471,130 @@ void HTTPClient::postHostSleep(const QString& ip, int port, const QString& devic
                                const QString& hmacProof, AckCb cb) {
     const QString url = QStringLiteral("https://%1:%2/api/host/sleep").arg(ip).arg(port);
     perform(url, "POST", "{}", deviceId, hmacProof, {}, {},
+            [cb = std::move(cb)](const RawReply& r) {
+                const auto code = models::SessionResponse::fromJson(parseObject(r.body)).code;
+                cb(r.status, r.reachable, code.value_or(QString()));
+            });
+}
+
+void HTTPClient::getScreenDisplays(const QString& ip, int port, const QString& deviceId,
+                                   const QString& hmacProof, ScreenDisplaysCb cb) {
+    const QString url = QStringLiteral("https://%1:%2/api/screen/displays").arg(ip).arg(port);
+    perform(url, "GET", {}, deviceId, hmacProof, {}, {}, [cb = std::move(cb)](const RawReply& r) {
+        models::ScreenDisplaysDto out;
+        if (r.reachable) { out = models::ScreenDisplaysDto::fromJson(parseObject(r.body)); }
+        out.httpStatus = r.status;
+        out.reachable = r.reachable;
+        out.pinMismatch = r.pinMismatch;
+        cb(out);
+    });
+}
+
+void HTTPClient::postScreenStream(const QString& ip, int port, const QString& deviceId,
+                                  const QString& hmacProof, const QString& acceptLanguage,
+                                  const models::ScreenStreamCreateDto& create, ScreenStreamCb cb) {
+    const QString url = QStringLiteral("https://%1:%2/api/screen/streams").arg(ip).arg(port);
+    const QByteArray body = QJsonDocument(create.toJson()).toJson(QJsonDocument::Compact);
+    perform(url, "POST", body, deviceId, hmacProof, acceptLanguage, {},
+            [cb = std::move(cb)](const RawReply& r) {
+                models::ScreenStreamResponseDto resp;
+                if (r.reachable) {
+                    resp = models::ScreenStreamResponseDto::fromJson(parseObject(r.body));
+                }
+                resp.httpStatus = r.status;
+                resp.reachable = r.reachable;
+                resp.pinMismatch = r.pinMismatch;
+                cb(resp);
+            });
+}
+
+void HTTPClient::patchScreenStream(const QString& ip, int port, const QString& streamId,
+                                   const QString& deviceId, const QString& hmacProof,
+                                   const QString& acceptLanguage,
+                                   const models::ScreenStreamPatchDto& patch, ScreenStreamCb cb) {
+    const QString url = QStringLiteral("https://%1:%2/api/screen/streams/%3")
+                            .arg(ip)
+                            .arg(port)
+                            .arg(QString::fromUtf8(QUrl::toPercentEncoding(streamId)));
+    const QByteArray body = QJsonDocument(patch.toJson()).toJson(QJsonDocument::Compact);
+    perform(url, "PATCH", body, deviceId, hmacProof, acceptLanguage, {},
+            [cb = std::move(cb)](const RawReply& r) {
+                models::ScreenStreamResponseDto resp;
+                if (r.reachable) {
+                    resp = models::ScreenStreamResponseDto::fromJson(parseObject(r.body));
+                }
+                resp.httpStatus = r.status;
+                resp.reachable = r.reachable;
+                resp.pinMismatch = r.pinMismatch;
+                cb(resp);
+            });
+}
+
+void HTTPClient::deleteScreenStream(const QString& ip, int port, const QString& streamId,
+                                    const QString& deviceId, const QString& hmacProof,
+                                    const QString& acceptLanguage, ScreenStateCb cb, bool stopApp) {
+    const QString url = QStringLiteral("https://%1:%2/api/screen/streams/%3?stopApp=%4")
+                            .arg(ip)
+                            .arg(port)
+                            .arg(QString::fromUtf8(QUrl::toPercentEncoding(streamId)))
+                            .arg(stopApp ? QStringLiteral("true") : QStringLiteral("false"));
+    perform(url, "DELETE", {}, deviceId, hmacProof, acceptLanguage, {},
+            [cb = std::move(cb)](const RawReply& r) {
+                models::ScreenStateDto state;
+                if (r.reachable) { state = models::ScreenStateDto::fromJson(parseObject(r.body)); }
+                state.httpStatus = r.status;
+                state.reachable = r.reachable;
+                state.pinMismatch = r.pinMismatch;
+                cb(state);
+            });
+}
+
+void HTTPClient::postScreenStreamInputPolicy(const QString& ip, int port, const QString& streamId,
+                                             const QString& inputPolicy, const QString& deviceId,
+                                             const QString& hmacProof,
+                                             const QString& acceptLanguage, ScreenStateCb cb) {
+    const QString url = QStringLiteral("https://%1:%2/api/screen/streams/%3/input-policy")
+                            .arg(ip)
+                            .arg(port)
+                            .arg(QString::fromUtf8(QUrl::toPercentEncoding(streamId)));
+    const QByteArray body =
+        QJsonDocument(QJsonObject{{"inputPolicy", inputPolicy}}).toJson(QJsonDocument::Compact);
+    perform(url, "POST", body, deviceId, hmacProof, acceptLanguage, {},
+            [cb = std::move(cb)](const RawReply& r) {
+                models::ScreenStateDto state;
+                if (r.reachable) { state = models::ScreenStateDto::fromJson(parseObject(r.body)); }
+                state.httpStatus = r.status;
+                state.reachable = r.reachable;
+                state.pinMismatch = r.pinMismatch;
+                cb(state);
+            });
+}
+
+void HTTPClient::postScreenRosterPanicMute(const QString& ip, int port, bool paused,
+                                           const QString& deviceId, const QString& hmacProof,
+                                           const QString& acceptLanguage, ScreenStateCb cb) {
+    const QString url =
+        QStringLiteral("https://%1:%2/api/screen/roster/panic-mute").arg(ip).arg(port);
+    // Live Satellite (`routes_client.cpp:panicMuteV8Route`) reads `"muted"`.
+    const QByteArray body =
+        QJsonDocument(QJsonObject{{"muted", paused}}).toJson(QJsonDocument::Compact);
+    perform(url, "POST", body, deviceId, hmacProof, acceptLanguage, {},
+            [cb = std::move(cb)](const RawReply& r) {
+                models::ScreenStateDto state;
+                if (r.reachable) { state = models::ScreenStateDto::fromJson(parseObject(r.body)); }
+                state.httpStatus = r.status;
+                state.reachable = r.reachable;
+                state.pinMismatch = r.pinMismatch;
+                cb(state);
+            });
+}
+
+void HTTPClient::postScreenOverlay(const QString& ip, int port,
+                                   const models::ScreenOverlayPostDto& overlay,
+                                   const QString& deviceId, const QString& hmacProof, AckCb cb) {
+    const QString url = QStringLiteral("https://%1:%2/api/screen/overlay").arg(ip).arg(port);
+    const QByteArray body = QJsonDocument(overlay.toJson()).toJson(QJsonDocument::Compact);
+    perform(url, "POST", body, deviceId, hmacProof, {}, {},
             [cb = std::move(cb)](const RawReply& r) {
                 const auto code = models::SessionResponse::fromJson(parseObject(r.body)).code;
                 cb(r.status, r.reachable, code.value_or(QString()));

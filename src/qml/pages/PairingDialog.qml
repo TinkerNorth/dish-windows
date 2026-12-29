@@ -27,6 +27,7 @@ Kit.ContentDialog {
     property string serverId: ""
     property string serverName: ""
     property bool submitting: false   // forward submit in flight
+    property bool pairingSucceeded: false
     property bool renameOpen: false
     property bool _clearingOnReject: false
 
@@ -64,6 +65,9 @@ Kit.ContentDialog {
                         .arg(pairDialog.serverName);
         } else if (pairDialog.pinReason === "pending") {
             message = qsTr("%1 hasn’t approved the pairing yet.").arg(pairDialog.serverName);
+        } else if (pairDialog.pinReason === "pinBurned") {
+            message = qsTr("Too many failed attempts. Wait a moment or check the new PIN on %1.")
+                        .arg(pairDialog.serverName);
         } else {
             message = qsTr("That PIN wasn’t accepted. Check the code on %1 and try again.")
                         .arg(pairDialog.serverName);
@@ -90,6 +94,7 @@ Kit.ContentDialog {
             && App.reversePairingPin.length === pairDialog.pinLength;
         pairDialog.serverId = id;
         pairDialog.serverName = name;
+        pairDialog.pairingSucceeded = false;
         if (!sameActiveAttempt) {
             pairDialog.submitting = false;
             pairDialog.pinRejected = false;
@@ -399,10 +404,15 @@ Kit.ContentDialog {
         enabled: pairDialog.visible
 
         function onErrorMessage(message) { pairDialog.submitting = false; }
-        function onPairingSucceeded() { pairDialog.close(); }
+        function onPairingSucceeded() {
+            pairDialog.pairingSucceeded = true;
+            pairDialog.close();
+        }
         function onReversePairingChanged() {
-            if (App.reversePairingPhase === "approved")
+            if (App.reversePairingPhase === "approved") {
+                pairDialog.pairingSucceeded = true;
                 pairDialog.close();
+            }
         }
         // Keyed by the STABLE server id: clears PinCells and shows the inline
         // error WITHOUT disrupting Path B's live m:ss countdown or poll.
@@ -421,7 +431,7 @@ Kit.ContentDialog {
     }
 
     onClosed: {
-        if (App.reversePairingPhase !== "approved") {
+        if (!pairDialog.pairingSucceeded && App.reversePairingPhase !== "approved") {
             App.cancelReversePairing();
             if (pairDialog.serverId.length > 0)
                 App.abandonPairing(pairDialog.serverId);

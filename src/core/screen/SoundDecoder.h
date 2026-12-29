@@ -34,6 +34,7 @@ struct OpusMSDecoderDeleter {
 class SoundDecoder {
   public:
     static constexpr std::uint32_t kMostConcealed = 8U;
+    static constexpr std::uint32_t kMaxOpusDecodeFrames = 960U; // up to 20 ms at 48 kHz
     static constexpr std::uint32_t kSpareFrames = kSoundPacketFrames * 2U;
     static constexpr std::uint32_t kPauseUs = 100'000U;
     static constexpr std::uint32_t kSteadyPackets = 400U; // 2 s at 5 ms/packet
@@ -62,12 +63,12 @@ class SoundDecoder {
     std::uint64_t skippedPackets() const noexcept { return skipped_; }
 
   private:
-    using Samples =
-        std::array<std::int16_t, static_cast<std::size_t>(kSoundPacketFrames) * kSoundMaxChannels>;
+    using Samples = std::array<std::int16_t,
+                               static_cast<std::size_t>(kMaxOpusDecodeFrames) * kSoundMaxChannels>;
 
     void startOver() noexcept;
     void decode(const std::uint8_t* packet, std::size_t len, bool pcm16) noexcept;
-    void add(Samples& samples) noexcept;
+    void add(Samples& samples, std::uint32_t frameCount) noexcept;
     void adapt(const SoundPacket& packet) noexcept;
     void setDepth(std::uint32_t frames) noexcept;
     void setLeastDepth(std::uint32_t frames) noexcept;

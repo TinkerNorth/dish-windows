@@ -43,6 +43,7 @@ class ScreenVideoItem : public QQuickItem {
     Q_PROPERTY(bool hasFrame READ hasFrame NOTIFY frameMetadataChanged)
     Q_PROPERTY(int videoWidth READ videoWidth NOTIFY frameMetadataChanged)
     Q_PROPERTY(int videoHeight READ videoHeight NOTIFY frameMetadataChanged)
+    Q_PROPERTY(QRectF videoRect READ videoRect NOTIFY videoRectChanged)
     Q_PROPERTY(bool zeroCopyActive READ zeroCopyActive NOTIFY frameMetadataChanged)
     Q_PROPERTY(bool hdr10Active READ hdr10Active NOTIFY frameMetadataChanged)
     Q_PROPERTY(
@@ -66,6 +67,7 @@ class ScreenVideoItem : public QQuickItem {
     bool hasFrame() const noexcept { return hasFrame_; }
     int videoWidth() const noexcept { return videoWidth_; }
     int videoHeight() const noexcept { return videoHeight_; }
+    QRectF videoRect() const noexcept { return videoRect_; }
     bool zeroCopyActive() const noexcept { return zeroCopyActive_; }
     bool hdr10Active() const noexcept { return hdr10Active_; }
     bool displayHdrActive() const noexcept { return displayHdrState_.isActive(); }
@@ -93,6 +95,7 @@ class ScreenVideoItem : public QQuickItem {
 
   signals:
     void frameMetadataChanged();
+    void videoRectChanged();
     void overlayActiveChanged();
     void framePacingModeChanged();
     void cursorChanged();
@@ -111,6 +114,7 @@ class ScreenVideoItem : public QQuickItem {
     void kickIfStreamingVisible();
     bool isStreamingVisible() const noexcept;
     void updateMetadata(bool hasFrame, int width, int height, bool zeroCopy, bool hdr10);
+    void refreshVideoRect();
     void syncCursorFromSink();
     void syncDirectPresenter();
     void onDirectFallback();
@@ -119,6 +123,7 @@ class ScreenVideoItem : public QQuickItem {
     bool hasFrame_ = false;
     int videoWidth_ = 0;
     int videoHeight_ = 0;
+    QRectF videoRect_;
     bool zeroCopyActive_ = false;
     bool hdr10Active_ = false;
     bool overlayActive_ = false;

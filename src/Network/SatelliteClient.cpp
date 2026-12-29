@@ -81,15 +81,62 @@ SatelliteClient::SatelliteClient() {
     // report to yet; encryptPacket then fails on every send, so the session
     // stays silent rather than shipping plaintext.
     static_cast<void>(sodium_init());
+    initRxWakeSocket();
 }
 
 SatelliteClient::~SatelliteClient() {
     closeSocket();
+    closeRxWakeSocket();
 #ifdef _WIN32
     if (qwaveModule_ != nullptr) {
         ::FreeLibrary(static_cast<HMODULE>(qwaveModule_));
         qwaveModule_ = nullptr;
     }
+#endif
+}
+
+void SatelliteClient::initRxWakeSocket() {
+#ifdef _WIN32
+    const SOCKET sock = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (sock == INVALID_SOCKET) { return; }
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    ::inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
+    int len = static_cast<int>(sizeof(addr));
+    u_long nonBlocking = 1;
+    if (::bind(sock, reinterpret_cast<const sockaddr*>(&addr), len) != 0 ||
+        ::getsockname(sock, reinterpret_cast<sockaddr*>(&addr), &len) != 0 ||
+        ::connect(sock, reinterpret_cast<const sockaddr*>(&addr), len) != 0 ||
+        ::ioctlsocket(sock, FIONBIO, &nonBlocking) != 0) {
+        ::closesocket(sock);
+        return;
+    }
+    rxWakeSock_ = sock;
+#endif
+}
+
+void SatelliteClient::closeRxWakeSocket() {
+#ifdef _WIN32
+    if (rxWakeSock_ != INVALID_SOCKET) {
+        ::closesocket(rxWakeSock_);
+        rxWakeSock_ = INVALID_SOCKET;
+    }
+#endif
+}
+
+void SatelliteClient::signalRxWake() noexcept {
+#ifdef _WIN32
+    if (rxWakeSock_ == INVALID_SOCKET) { return; }
+    const char b = 1;
+    static_cast<void>(::send(rxWakeSock_, &b, 1, 0));
+#endif
+}
+
+void SatelliteClient::drainRxWake() noexcept {
+#ifdef _WIN32
+    if (rxWakeSock_ == INVALID_SOCKET) { return; }
+    std::array<char, 64> drain{};
+    while (::recv(rxWakeSock_, drain.data(), static_cast<int>(drain.size()), 0) > 0) {}
 #endif
 }
 
@@ -562,14 +609,14 @@ void SatelliteClient::startHeartbeat() {
 }
 
 void SatelliteClient::stopHeartbeat() {
-    if (!heartbeatRunning_.exchange(false)) { return; }
+    if (!heartbeatRunning_.exchange(false, std::memory_order_acq_rel)) { return; }
+    heartbeatWake_.notify();
     if (heartbeatThread_.joinable()) { heartbeatThread_.join(); }
 }
 
 void SatelliteClient::heartbeatLoop() {
     const thread::ScopedThreadRole role(thread::ThreadRole::Heartbeat);
-    using namespace std::chrono;
-    while (heartbeatRunning_.load(std::memory_order_relaxed)) {
+    while (heartbeatRunning_.load(std::memory_order_acquire)) {
         const std::uint64_t screenPacked = screenHeartbeatEpoch_.load(std::memory_order_acquire);
         const bool sendEpoch =
             proto::settledSpeaksScreen(settledProtocolVersion_.load(std::memory_order_relaxed)) &&
@@ -591,22 +638,21 @@ void SatelliteClient::heartbeatLoop() {
         if (missed >= kHeartbeatMissMax) {
             connectionAlive_.store(false, std::memory_order_relaxed);
         }
-        // Chunked so stopHeartbeat() returns promptly.
-        auto slept = 0U;
-        while (heartbeatRunning_.load(std::memory_order_relaxed) && slept < kHeartbeatIntervalMs) {
-            std::this_thread::sleep_for(milliseconds(100));
-            slept += 100;
-        }
+        heartbeatWake_.sleepUnlessFor(
+            [this] { return !heartbeatRunning_.load(std::memory_order_acquire); },
+            static_cast<std::uint32_t>(kHeartbeatIntervalMs));
     }
 }
 
 void SatelliteClient::startReceiveLoop() {
-    if (ackRunning_.exchange(true)) { return; }
+    if (ackRunning_.exchange(true, std::memory_order_acq_rel)) { return; }
+    drainRxWake();
     ackThread_ = std::thread([this] { receiveLoop(); });
 }
 
 void SatelliteClient::stopReceiveLoop() {
-    if (!ackRunning_.exchange(false)) { return; }
+    if (!ackRunning_.exchange(false, std::memory_order_acq_rel)) { return; }
+    signalRxWake();
     if (ackThread_.joinable()) { ackThread_.join(); }
 }
 
@@ -618,13 +664,28 @@ void SatelliteClient::receiveLoop() {
     // ciphertext then fails the AEAD, so every full-size audio frame would be
     // silently dropped here.
     std::array<std::uint8_t, proto::kUdpDatagramMaxBytes> buf{};
-    while (ackRunning_.load(std::memory_order_relaxed)) {
+    while (ackRunning_.load(std::memory_order_acquire)) {
         const SOCKET sock = sock_.load(std::memory_order_acquire);
         if (sock == INVALID_SOCKET) { break; }
-        WSAPOLLFD ready{};
-        ready.fd = sock;
-        ready.events = POLLRDNORM;
-        if (::WSAPoll(&ready, 1, kReceivePollMs) <= 0) { continue; }
+        std::array<WSAPOLLFD, 2> fds{};
+        fds[0].fd = sock;
+        fds[0].events = POLLRDNORM;
+        ULONG nfds = 1UL;
+        if (rxWakeSock_ != INVALID_SOCKET) {
+            fds[1].fd = rxWakeSock_;
+            fds[1].events = POLLRDNORM;
+            nfds = 2UL;
+        }
+        if (::WSAPoll(fds.data(), nfds, kReceivePollMs) <= 0) { continue; }
+        if (nfds == 2UL && ((static_cast<unsigned int>(fds[1].revents) &
+                             static_cast<unsigned int>(POLLRDNORM)) != 0U)) {
+            drainRxWake();
+            if (!ackRunning_.load(std::memory_order_acquire)) { break; }
+        }
+        if ((static_cast<unsigned int>(fds[0].revents) & static_cast<unsigned int>(POLLRDNORM)) ==
+            0U) {
+            continue;
+        }
         // Everything queued, then back to the wait: an empty socket answers WSAEWOULDBLOCK, and any
         // other error (an ICMP unreachable reported as WSAECONNRESET) is consumed by its call.
         for (;;) {

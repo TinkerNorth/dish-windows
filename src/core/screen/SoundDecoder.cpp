@@ -125,33 +125,42 @@ void SoundDecoder::startOver() noexcept {
 
 void SoundDecoder::decode(const std::uint8_t* packet, std::size_t len, bool pcm16) noexcept {
     if (pcm16) {
-        const std::size_t expectedBytes =
-            static_cast<std::size_t>(kSoundPacketFrames) * channels_ * sizeof(std::int16_t);
-        if (packet == nullptr || len < expectedBytes) {
+        const auto frameBytes = static_cast<std::size_t>(channels_) * sizeof(std::int16_t);
+        const auto expectedBytes = static_cast<std::size_t>(kSoundPacketFrames) * frameBytes;
+        if (packet == nullptr || len < frameBytes) {
             std::memset(samples_.data(), 0, expectedBytes);
-            add(samples_);
+            add(samples_, kSoundPacketFrames);
             return;
         }
-        std::memcpy(samples_.data(), packet, expectedBytes);
-        add(samples_);
+        const auto frames = static_cast<std::uint32_t>(
+            std::min<std::size_t>(len / frameBytes, kMaxOpusDecodeFrames));
+        std::memcpy(samples_.data(), packet, static_cast<std::size_t>(frames) * frameBytes);
+        add(samples_, frames);
         return;
     }
 
+    // For PLC (packet == nullptr), decode one nominal 5 ms frame; for real Opus
+    // packets, accept any valid Opus frame duration up to 20 ms (960 frames).
+    const int maxFrames = packet == nullptr ? static_cast<int>(kSoundPacketFrames)
+                                            : static_cast<int>(kMaxOpusDecodeFrames);
     int frames = 0;
     if (channels_ == 6U && msDecoder51_ != nullptr) {
         frames = opus_multistream_decode(msDecoder51_.get(), packet, static_cast<opus_int32>(len),
-                                         samples_.data(), static_cast<int>(kSoundPacketFrames), 0);
+                                         samples_.data(), maxFrames, 0);
     } else if (channels_ == 8U && msDecoder71_ != nullptr) {
         frames = opus_multistream_decode(msDecoder71_.get(), packet, static_cast<opus_int32>(len),
-                                         samples_.data(), static_cast<int>(kSoundPacketFrames), 0);
+                                         samples_.data(), maxFrames, 0);
     } else {
         frames = opus_decode(decoder_.get(), packet, static_cast<opus_int32>(len), samples_.data(),
-                             static_cast<int>(kSoundPacketFrames), 0);
+                             maxFrames, 0);
     }
-    if (frames == static_cast<int>(kSoundPacketFrames)) { add(samples_); }
+    if (frames > 0 && frames <= static_cast<int>(kMaxOpusDecodeFrames)) {
+        add(samples_, static_cast<std::uint32_t>(frames));
+    }
 }
 
-void SoundDecoder::add(Samples& samples) noexcept {
+void SoundDecoder::add(Samples& samples, std::uint32_t frameCount) noexcept {
+    if (frameCount == 0U) { return; }
     if (buffer_.waitingFrames() >= depth_ + kSpareFrames) {
         if (!hasSkipped_) { skippedSamples_ = samples; }
         hasSkipped_ = true;
@@ -161,14 +170,15 @@ void SoundDecoder::add(Samples& samples) noexcept {
     if (hasSkipped_) {
         hasSkipped_ = false;
         const std::size_t ch = channels_;
-        for (std::size_t i = 0; i < kJoinFrames * ch; ++i) {
+        const std::size_t blendFrames = std::min<std::size_t>(kJoinFrames, frameCount);
+        for (std::size_t i = 0; i < blendFrames * ch; ++i) {
             const auto in = static_cast<std::int32_t>(i / ch);
-            const auto whole = static_cast<std::int32_t>(kJoinFrames);
+            const auto whole = static_cast<std::int32_t>(blendFrames);
             const std::int32_t mixed = (samples[i] * in) + (skippedSamples_[i] * (whole - in));
             samples[i] = static_cast<std::int16_t>(mixed / whole);
         }
     }
-    buffer_.add(samples.data(), kSoundPacketFrames);
+    buffer_.add(samples.data(), frameCount);
 }
 
 void SoundDecoder::adapt(const SoundPacket& packet) noexcept {

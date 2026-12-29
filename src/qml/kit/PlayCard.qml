@@ -35,6 +35,8 @@ Face.ControlFace {
     property bool tilesEnabled: true
     property string placeKind: "none"         // none | self | other | cast
     property string castTargetName: ""
+    property string playDestinationLabel: ""
+    property bool showDestinationPill: false
     // Array of { id, kind, name, glyph, running, closing, selected }.
     property var apps: []
     property var contextMenuItems: []
@@ -46,6 +48,7 @@ Face.ControlFace {
     signal soundHereToggled()
     signal stopClicked()
     signal fixClicked()
+    signal destinationClicked()
     signal contextActionTriggered(string actionId)
 
     function openContextMenuAt(xPos, yPos) {
@@ -109,6 +112,9 @@ Face.ControlFace {
                     glyph: String(a.glyph || "app-generic"),
                     title: appName,
                     artUrl: String(a.artCoverUrl || ""),
+                    artAspect: String(a.artAspect || ""),
+                    fallbackIndex: a.fallbackAccentIndex !== undefined ? Number(a.fallbackAccentIndex) : -1,
+                    monogram: String(a.fallbackMonogram || ""),
                     running: Boolean(a.running),
                     closing: Boolean(a.closing),
                     selected: Boolean(a.selected),
@@ -128,6 +134,9 @@ Face.ControlFace {
                 glyph: String(a.glyph || "app-generic"),
                 title: appName,
                 artUrl: String(a.artCoverUrl || ""),
+                artAspect: String(a.artAspect || ""),
+                fallbackIndex: a.fallbackAccentIndex !== undefined ? Number(a.fallbackAccentIndex) : -1,
+                monogram: String(a.fallbackMonogram || ""),
                 running: Boolean(a.running),
                 closing: Boolean(a.closing),
                 selected: Boolean(a.selected),
@@ -147,6 +156,9 @@ Face.ControlFace {
             glyph: "apps",
             title: qsTr("All apps"),
             artUrl: "",
+            artAspect: "",
+            fallbackIndex: -1,
+            monogram: "",
             running: hiddenRunning,
             closing: hiddenClosing,
             selected: hiddenSelected,
@@ -170,7 +182,8 @@ Face.ControlFace {
     }
 
     implicitWidth: Tokens.cardWidth
-    implicitHeight: Tokens.playCardHeight
+    implicitHeight: Math.max(Tokens.playCardHeight,
+                             cardCol.implicitHeight + card.topPadding + card.bottomPadding)
 
     cornerRadius: Tokens.radiusCard
     fillColor: card.hovered ? Qt.tint(Theme.surface, Theme.hoverWash) : Theme.surface
@@ -223,64 +236,120 @@ Face.ControlFace {
     }
 
     contentItem: ColumnLayout {
+        id: cardCol
         spacing: Tokens.s4
 
         // 1. Header (matches PcCard; clicking opens PC Detail at Screen and sound).
-        AbstractButton {
-            id: headerBtn
+        RowLayout {
             Layout.fillWidth: true
-            hoverEnabled: true
-            focusPolicy: Qt.NoFocus
-            padding: Tokens.s0
+            spacing: Tokens.s2
 
-            Accessible.ignored: true
-            onClicked: card.openRequested()
+            AbstractButton {
+                id: headerBtn
+                Layout.fillWidth: true
+                hoverEnabled: true
+                focusPolicy: Qt.NoFocus
+                padding: Tokens.s0
 
-            HoverHandler { cursorShape: Qt.ArrowCursor }
+                Accessible.ignored: true
+                onClicked: card.openRequested()
 
-            background: Item {}
+                HoverHandler { cursorShape: Qt.ArrowCursor }
 
-            contentItem: RowLayout {
-                spacing: Tokens.s3
+                background: Item {}
 
-                BrandGlyph {
-                    glyph: card.isOnlineGlyph ? "satellite-connected" : "satellite"
-                    Layout.preferredWidth: Tokens.glyphMd
-                    Layout.preferredHeight: Tokens.glyphMd
-                    Layout.alignment: Qt.AlignVCenter
-                }
+                contentItem: RowLayout {
+                    spacing: Tokens.s3
 
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: Tokens.s1
+                    BrandGlyph {
+                        glyph: card.isOnlineGlyph ? "satellite-connected" : "satellite"
+                        Layout.preferredWidth: Tokens.glyphMd
+                        Layout.preferredHeight: Tokens.glyphMd
+                        Layout.alignment: Qt.AlignVCenter
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: Tokens.s1
+
+                        Text {
+                            text: card.label
+                            font.pixelSize: Tokens.textHeading
+                            font.weight: Font.DemiBold
+                            color: Theme.onSurface
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                        }
+
+                        Text {
+                            text: card.addressText.length > 0
+                                  ? qsTr("%1 · %2").arg(card.kindBadge).arg(card.addressText)
+                                  : card.kindBadge
+                            font.family: Tokens.monoFamily
+                            font.pixelSize: Tokens.textMonoDetail
+                            color: Theme.mutedStrong
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                        }
+                    }
 
                     Text {
-                        text: card.label
+                        text: "›"
                         font.pixelSize: Tokens.textHeading
-                        font.weight: Font.DemiBold
-                        color: Theme.onSurface
-                        elide: Text.ElideRight
-                        Layout.fillWidth: true
+                        color: headerBtn.hovered ? Theme.onSurface : Theme.muted
+                        Layout.alignment: Qt.AlignVCenter
+                        Accessible.ignored: true
                     }
+                }
+            }
 
-                    Text {
-                        text: card.addressText.length > 0
-                              ? qsTr("%1 · %2").arg(card.kindBadge).arg(card.addressText)
-                              : card.kindBadge
-                        font.family: Tokens.monoFamily
-                        font.pixelSize: Tokens.textMonoDetail
-                        color: Theme.mutedStrong
-                        elide: Text.ElideRight
-                        Layout.fillWidth: true
+            AbstractButton {
+                id: destinationPill
+                objectName: "playDestinationPill"
+                visible: card.showDestinationPill && card.playDestinationLabel.length > 0
+                leftPadding: Tokens.s3
+                rightPadding: Tokens.s3
+                topPadding: Tokens.s1
+                bottomPadding: Tokens.s1
+                implicitHeight: Math.max(Tokens.minTouch, destPillLbl.implicitHeight + Tokens.s2)
+                hoverEnabled: true
+                focusPolicy: Qt.StrongFocus
+                Layout.alignment: Qt.AlignVCenter
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Play on: %1").arg(card.playDestinationLabel)
+                onClicked: card.destinationClicked()
+
+                HoverHandler { cursorShape: Qt.ArrowCursor }
+
+                background: Item {
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: Tokens.radiusPill
+                        color: destinationPill.down ? Theme.primaryPress
+                             : destinationPill.hovered ? Theme.primaryHover
+                             : Theme.surfaceDim
+                        border.width: 1
+                        border.color: Theme.outline
+                    }
+                    Face.FocusFace {
+                        anchors.fill: parent
+                        active: destinationPill.visualFocus
+                        cornerRadius: Tokens.radiusPill
+                        contrastThemeActive: Theme.contrastThemeActive
+                        ringColor: Theme.focusRing
+                        innerColor: Theme.surface
                     }
                 }
 
-                Text {
-                    text: "›"
-                    font.pixelSize: Tokens.textHeading
-                    color: headerBtn.hovered ? Theme.onSurface : Theme.muted
-                    Layout.alignment: Qt.AlignVCenter
-                    Accessible.ignored: true
+                contentItem: Text {
+                    id: destPillLbl
+                    text: qsTr("Play on: %1").arg(card.playDestinationLabel)
+                    font.pixelSize: Tokens.textCaption
+                    font.weight: Font.DemiBold
+                    color: Theme.onSurface
+                    elide: Text.ElideRight
+                    maximumLineCount: 1
+                    verticalAlignment: Text.AlignVCenter
                 }
             }
         }
@@ -484,6 +553,10 @@ Face.ControlFace {
                         glyph: appTile.modelData.glyph
                         title: appTile.modelData.title
                         artUrl: appTile.modelData.artUrl
+                        artAspect: appTile.modelData.artAspect || ""
+                        fallbackIndex: appTile.modelData.fallbackIndex !== undefined
+                                       ? Number(appTile.modelData.fallbackIndex) : -1
+                        monogram: appTile.modelData.monogram || ""
                         running: appTile.modelData.running
                         closing: appTile.modelData.closing
                         selected: appTile.modelData.selected

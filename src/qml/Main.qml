@@ -294,6 +294,11 @@ ApplicationWindow {
         }
 
         initialItem: AppShell { id: shell }
+
+        onDepthChanged: {
+            if (appRoot.depth <= 1)
+                Qt.callLater(root.dispatchPendingDeepLink);
+        }
     }
 
     Loader {
@@ -383,7 +388,7 @@ ApplicationWindow {
                 if (runSetup)
                     shell.openSetupWizard("");
                 else
-                    root.dispatchPendingDeepLink();
+                    Qt.callLater(root.dispatchPendingDeepLink);
             });
         } else {
             root.dispatchPendingDeepLink();

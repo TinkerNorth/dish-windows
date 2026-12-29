@@ -149,14 +149,21 @@ void ChromeBridge::setUpdatePillRect(const QRect& rect) {
 
 void ChromeBridge::preparePlayWindowFormat(QWindow* window, bool hdr10) {
     if (window == nullptr || window->handle() != nullptr) { return; }
-    if (!hdr10) { return; }
-    if (!dish::source::screen::probeDisplayForWindow(window).hdrActive) { return; }
+    const bool useHdr10 = hdr10 && dish::source::screen::probeDisplayForWindow(window).hdrActive;
     QSurfaceFormat fmt = window->format();
-    fmt.setRedBufferSize(10);
-    fmt.setGreenBufferSize(10);
-    fmt.setBlueBufferSize(10);
-    fmt.setAlphaBufferSize(2);
-    fmt.setColorSpace(QColorSpace(QColorSpace::Bt2100Pq));
+    if (useHdr10) {
+        fmt.setRedBufferSize(10);
+        fmt.setGreenBufferSize(10);
+        fmt.setBlueBufferSize(10);
+        fmt.setAlphaBufferSize(2);
+        fmt.setColorSpace(QColorSpace(QColorSpace::Bt2100Pq));
+    } else {
+        fmt.setRedBufferSize(8);
+        fmt.setGreenBufferSize(8);
+        fmt.setBlueBufferSize(8);
+        fmt.setAlphaBufferSize(8);
+        fmt.setColorSpace(QColorSpace(QColorSpace::SRgb));
+    }
     window->setFormat(fmt);
 }
 
@@ -241,6 +248,11 @@ void ChromeBridge::setDesktopInputMode(const QString& mode) {
 void ChromeBridge::setDesktopPointerLocked(bool locked) {
     if (m_desktopCapture == nullptr) { return; }
     m_desktopCapture->setPointerLocked(locked);
+}
+
+void ChromeBridge::setDesktopInteractiveOverlayOpen(bool open) {
+    if (m_desktopCapture == nullptr) { return; }
+    m_desktopCapture->setInteractiveOverlayOpen(open);
 }
 
 void ChromeBridge::releaseDesktopKeys() {

@@ -335,13 +335,14 @@ std::size_t encodeMouseScrollH(std::int16_t scrollAmount, std::uint8_t* out) noe
 
 std::size_t encodeKeyboardEvent(bool down, std::uint16_t keyCode, std::uint8_t modifiers,
                                 std::uint8_t flags, std::uint8_t* out) noexcept {
-    // body: flags(1) + keyCode(2 LE) + modifiers(1) + zero(2) + padding(4) = 10.
-    const std::size_t off = writeInputHeader(out, down ? kInputKeyboardDown : kInputKeyboardUp, 10);
-    std::memset(out + off, 0, 10);
+    // Sunshine NV_KEYBOARD_PACKET body: flags(1) + keyCode(2 LE) + modifiers(1) + zero(2) = 6 B
+    // (total 12 B input header + 6 B body = 18 B).
+    const std::size_t off = writeInputHeader(out, down ? kInputKeyboardDown : kInputKeyboardUp, 6);
+    std::memset(out + off, 0, 6);
     out[off + 0] = flags;
     bits::storeLe16(out + off + 1, keyCode);
     out[off + 3] = modifiers;
-    return off + 10;
+    return off + 6;
 }
 
 std::size_t encodeUtf8Text(const std::uint8_t* utf8, std::size_t len, std::uint8_t* out) noexcept {
@@ -388,21 +389,27 @@ std::size_t encodePenInput(const PenInputEvent& ev, std::uint8_t* out) noexcept 
 
 std::size_t encodeInvalidateRefFrames(std::uint64_t firstFrame, std::uint64_t lastFrame,
                                       std::uint8_t* out) noexcept {
-    const std::size_t off = writeControlHeader(out, kCtrlInvalidateRefFrames, 16);
+    // Sunshine 0x0301: header(4) + firstFrame(8 LE) + lastFrame(8 LE) + zero(4) = 24 B (len = 20).
+    const std::size_t off = writeControlHeader(out, kCtrlInvalidateRefFrames, 20);
     bits::storeLe32(out + off + 0, static_cast<std::uint32_t>(firstFrame & 0xFFFFFFFFULL));
     bits::storeLe32(out + off + 4, static_cast<std::uint32_t>(firstFrame >> 32U));
     bits::storeLe32(out + off + 8, static_cast<std::uint32_t>(lastFrame & 0xFFFFFFFFULL));
     bits::storeLe32(out + off + 12, static_cast<std::uint32_t>(lastFrame >> 32U));
-    return off + 16;
+    bits::storeLe32(out + off + 16, 0U);
+    return off + 20;
 }
 
 std::size_t encodeRequestIdrFrame(std::uint8_t* out) noexcept {
-    return writeControlHeader(out, kCtrlRequestIdrFrame, 0);
+    // Sunshine 0x0302: header(4) + zero(8) = 12 B (len = 8).
+    const std::size_t off = writeControlHeader(out, kCtrlRequestIdrFrame, 8);
+    std::memset(out + off, 0, 8);
+    return off + 8;
 }
 
 std::size_t encodeFrameFecStatus(const FrameFecStatus& status, std::uint8_t* out) noexcept {
-    // body: 22 bytes (frameIndex + 7 u16s + 3 u8s + pad(1)).
-    const std::size_t off = writeControlHeader(out, kCtrlFrameFecStatus, 22);
+    // Sunshine 0x5502: header(4) + 28 B body (21 B fields + 7 B reserved zero pad) = 32 B.
+    const std::size_t off = writeControlHeader(out, kCtrlFrameFecStatus, 28);
+    std::memset(out + off, 0, 28);
     bits::storeLe32(out + off + 0, status.frameIndex);
     bits::storeLe16(out + off + 4, status.highestReceivedSeq);
     bits::storeLe16(out + off + 6, status.nextContiguousSeq);
@@ -414,8 +421,7 @@ std::size_t encodeFrameFecStatus(const FrameFecStatus& status, std::uint8_t* out
     out[off + 18] = status.fecPercentage;
     out[off + 19] = status.multiFecBlockIndex;
     out[off + 20] = status.multiFecBlockCount;
-    out[off + 21] = 0U;
-    return off + 22;
+    return off + 28;
 }
 
 namespace {

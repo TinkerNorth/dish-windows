@@ -24,6 +24,8 @@ namespace dish::screen {
 enum class MixSampleFormat : std::uint8_t {
     Float32,
     Int16,
+    Int24,
+    Int32,
     Unsupported,
 };
 
@@ -225,6 +227,44 @@ class AudioRenderFeeder {
             constexpr std::int16_t kZero = 0;
             for (std::uint32_t c = direct; c < outCh; ++c) {
                 std::memcpy(out + (static_cast<std::size_t>(c) * sizeof(std::int16_t)), &kZero,
+                            sizeof(kZero));
+            }
+            return;
+        }
+        if (info_.sampleFormat == MixSampleFormat::Int24) {
+            std::uint8_t* out = dst + (static_cast<std::size_t>(frameIdx) * outCh * 3U);
+            const std::uint32_t direct = std::min(outCh, kSoundMaxChannels);
+            for (std::uint32_t c = 0U; c < direct; ++c) {
+                const float clamped = std::clamp(mapped[c] * 8388607.0F, -8388608.0F, 8388607.0F);
+                const auto s = static_cast<std::int32_t>(clamped);
+                const auto u = static_cast<std::uint32_t>(s);
+                const auto off = static_cast<std::size_t>(c) * 3U;
+                out[off + 0U] = static_cast<std::uint8_t>(u & 0xFFU);
+                out[off + 1U] = static_cast<std::uint8_t>((u >> 8U) & 0xFFU);
+                out[off + 2U] = static_cast<std::uint8_t>((u >> 16U) & 0xFFU);
+            }
+            for (std::uint32_t c = direct; c < outCh; ++c) {
+                const auto off = static_cast<std::size_t>(c) * 3U;
+                out[off + 0U] = 0U;
+                out[off + 1U] = 0U;
+                out[off + 2U] = 0U;
+            }
+            return;
+        }
+        if (info_.sampleFormat == MixSampleFormat::Int32) {
+            std::uint8_t* out =
+                dst + (static_cast<std::size_t>(frameIdx) * outCh * sizeof(std::int32_t));
+            const std::uint32_t direct = std::min(outCh, kSoundMaxChannels);
+            for (std::uint32_t c = 0U; c < direct; ++c) {
+                const double scaled = std::clamp(static_cast<double>(mapped[c]) * 2147483647.0,
+                                                 -2147483648.0, 2147483647.0);
+                const auto s = static_cast<std::int32_t>(scaled);
+                std::memcpy(out + (static_cast<std::size_t>(c) * sizeof(std::int32_t)), &s,
+                            sizeof(s));
+            }
+            constexpr std::int32_t kZero = 0;
+            for (std::uint32_t c = direct; c < outCh; ++c) {
+                std::memcpy(out + (static_cast<std::size_t>(c) * sizeof(std::int32_t)), &kZero,
                             sizeof(kZero));
             }
         }

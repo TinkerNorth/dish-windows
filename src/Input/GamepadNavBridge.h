@@ -54,7 +54,7 @@ class GamepadNavBridge : public QObject {
     // Feeds one controller state snapshot (called from GUI poll or throttled
     // UI input tick, never blocking SdlInput).
     void processButtons(std::uint16_t xusbButtons, std::int16_t lsX, std::int16_t lsY,
-                        std::uint64_t nowUs);
+                        std::uint64_t nowUs, std::uint32_t extButtons = 0U);
 
     QString confirmGlyph() const;
     QString backGlyph() const;

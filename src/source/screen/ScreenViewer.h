@@ -114,6 +114,13 @@ class ScreenViewer {
     void setSound(bool on);
     void updateTargetFps(std::uint32_t fps);
     void setStreamMetadata(const StreamDescriptorMetadata& meta) noexcept;
+    // Stops ONLY the video decoder and clears the video sink while keeping the
+    // media UDP socket, LaneReceiver, ViewerIdentity, and SoundDecodeLoop alive
+    // (Leave-keeps-Sound-Alone on unchanged stream.id).
+    void stopVideoPipelineOnly();
+    // Recreates the video decoder in place on the active stream (e.g. Fast Path 3
+    // codec/HDR switch or resuming picture onto an active Sound-Alone stream).
+    bool reconfigureVideoDecoder(const std::string& videoCodec, bool hdr10);
     ViewerReading read();
     // Lock-free telemetry snapshot combining live wire/decoder atomics with
     // cached stream/host metadata. Zero mutexes on the hot path.

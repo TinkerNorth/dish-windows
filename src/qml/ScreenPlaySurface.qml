@@ -17,9 +17,12 @@ Rectangle {
 
     property bool hideCursor: false
     property bool overlayActive: false
+    property bool interactiveOverlayOpen: false
+    property bool pointerLocked: false
     property bool desktopModeActive: false
     property string framePacingMode: "auto"
     property int singleClickDebounceMs: 220
+    property bool desktopButtonHeld: false
 
     readonly property ScreenVideoItem videoItem: video
     readonly property bool hasFrame: video.hasFrame
@@ -33,6 +36,23 @@ Rectangle {
     signal toggleFullscreenRequested()
     signal desktopPointerAbs(real normX, real normY, int buttons, int wheelV, int wheelH,
                              bool hasMove, bool hasButtons, bool hasScroll)
+
+    function mapToVideoNorm(px, py) {
+        const r = video.videoRect;
+        if (r && r.width > 0 && r.height > 0) {
+            return {
+                x: Math.max(0.0, Math.min(1.0, (px - r.x) / r.width)),
+                y: Math.max(0.0, Math.min(1.0, (py - r.y) / r.height))
+            };
+        }
+        if (surfaceMouse.width > 0 && surfaceMouse.height > 0) {
+            return {
+                x: Math.max(0.0, Math.min(1.0, px / surfaceMouse.width)),
+                y: Math.max(0.0, Math.min(1.0, py / surfaceMouse.height))
+            };
+        }
+        return { x: 0.0, y: 0.0 };
+    }
 
     function buttonMask(qtButtons) {
         let mask = 0;
@@ -83,6 +103,7 @@ Rectangle {
     MouseArea {
         id: surfaceMouse
         anchors.fill: parent
+        enabled: !surface.pointerLocked
         hoverEnabled: true
         acceptedButtons: surface.desktopModeActive
             ? (Qt.LeftButton | Qt.RightButton | Qt.MiddleButton | Qt.BackButton | Qt.ForwardButton)
@@ -91,10 +112,10 @@ Rectangle {
 
         onPositionChanged: function (mouse) {
             surface.cursorActivity();
-            if (surface.desktopModeActive && !surface.overlayActive
+            if (surface.desktopModeActive && !surface.interactiveOverlayOpen
                 && surfaceMouse.width > 0 && surfaceMouse.height > 0) {
-                surface.desktopPointerAbs(mouse.x / surfaceMouse.width,
-                                          mouse.y / surfaceMouse.height,
+                const pt = surface.mapToVideoNorm(mouse.x, mouse.y);
+                surface.desktopPointerAbs(pt.x, pt.y,
                                           surface.buttonMask(mouse.buttons), 0, 0,
                                           true, false, false);
             }
@@ -102,28 +123,32 @@ Rectangle {
         onPressed: function (mouse) {
             surface.pointerPressed();
             surface.cursorActivity();
-            if (surface.desktopModeActive && !surface.overlayActive
+            if (surface.desktopModeActive && !surface.interactiveOverlayOpen
                 && surfaceMouse.width > 0 && surfaceMouse.height > 0) {
-                surface.desktopPointerAbs(mouse.x / surfaceMouse.width,
-                                          mouse.y / surfaceMouse.height,
+                surface.desktopButtonHeld = true;
+                const pt = surface.mapToVideoNorm(mouse.x, mouse.y);
+                surface.desktopPointerAbs(pt.x, pt.y,
                                           surface.buttonMask(mouse.buttons), 0, 0,
                                           true, true, false);
             }
         }
         onReleased: function (mouse) {
-            if (surface.desktopModeActive && !surface.overlayActive
+            if (surface.desktopModeActive
+                && (!surface.interactiveOverlayOpen || surface.desktopButtonHeld)
                 && surfaceMouse.width > 0 && surfaceMouse.height > 0) {
-                surface.desktopPointerAbs(mouse.x / surfaceMouse.width,
-                                          mouse.y / surfaceMouse.height,
-                                          surface.buttonMask(mouse.buttons), 0, 0,
+                const pt = surface.mapToVideoNorm(mouse.x, mouse.y);
+                const mask = surface.buttonMask(mouse.buttons);
+                if (mask === 0)
+                    surface.desktopButtonHeld = false;
+                surface.desktopPointerAbs(pt.x, pt.y, mask, 0, 0,
                                           false, true, false);
             }
         }
         onWheel: function (wheel) {
-            if (surface.desktopModeActive && !surface.overlayActive
+            if (surface.desktopModeActive && !surface.interactiveOverlayOpen
                 && surfaceMouse.width > 0 && surfaceMouse.height > 0) {
-                surface.desktopPointerAbs(wheel.x / surfaceMouse.width,
-                                          wheel.y / surfaceMouse.height,
+                const pt = surface.mapToVideoNorm(wheel.x, wheel.y);
+                surface.desktopPointerAbs(pt.x, pt.y,
                                           surface.buttonMask(wheel.buttons),
                                           Math.round(wheel.angleDelta.y),
                                           Math.round(wheel.angleDelta.x),
@@ -132,7 +157,7 @@ Rectangle {
             }
         }
         onClicked: {
-            if (surface.desktopModeActive && !surface.overlayActive)
+            if (surface.desktopModeActive && !surface.interactiveOverlayOpen)
                 return;
             if (surface.singleClickDebounceMs <= 0)
                 surface.pictureSingleClicked();
@@ -140,7 +165,7 @@ Rectangle {
                 singleClickTimer.restart();
         }
         onDoubleClicked: {
-            if (surface.desktopModeActive && !surface.overlayActive)
+            if (surface.desktopModeActive && !surface.interactiveOverlayOpen)
                 return;
             singleClickTimer.stop();
             surface.toggleFullscreenRequested();

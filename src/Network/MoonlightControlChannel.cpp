@@ -193,6 +193,7 @@ bool MoonlightControlChannel::connect(const std::string& hostIp, std::uint16_t p
             awaitingAck_ = false;
             lastKeepalive_ = {};
             rxSleeping_.store(false, std::memory_order_relaxed);
+            for (auto& word : heldVkBits_) { word.store(0ULL, std::memory_order_relaxed); }
             drainWakeSocket();
             const std::uint32_t epoch = connectEpoch_.fetch_add(1, std::memory_order_acq_rel) + 1;
             running_.store(true, std::memory_order_release);
@@ -322,11 +323,38 @@ void MoonlightControlChannel::sendControllerBattery(std::uint8_t controllerNumbe
 
 void MoonlightControlChannel::sendKeyboardEvent(bool down, std::uint16_t keyCode,
                                                 std::uint8_t modifiers, std::uint8_t flags) {
+    const auto vk = static_cast<std::uint8_t>(keyCode & 0xFFU);
+    const auto wordIdx = static_cast<std::size_t>(vk >> 6U);
+    const std::uint64_t bit = std::uint64_t{1ULL} << (vk & 63U);
+    if (down) {
+        heldVkBits_[wordIdx].fetch_or(bit, std::memory_order_relaxed);
+    } else {
+        heldVkBits_[wordIdx].fetch_and(~bit, std::memory_order_relaxed);
+    }
     OutboundCommand cmd;
     cmd.count = 1;
     cmd.len0 = static_cast<std::uint8_t>(
         moonlight::encodeKeyboardEvent(down, keyCode, modifiers, flags, cmd.pkt0.data()));
     enqueueCommand(cmd);
+}
+
+void MoonlightControlChannel::releaseAllKeys() {
+    for (std::size_t wordIdx = 0U; wordIdx < heldVkBits_.size(); ++wordIdx) {
+        std::uint64_t mask = heldVkBits_[wordIdx].exchange(0ULL, std::memory_order_relaxed);
+        while (mask != 0ULL) {
+            std::uint64_t lsb = mask & (~mask + 1ULL);
+            unsigned int bitPos = 0U;
+            while (((lsb >> bitPos) & 1ULL) == 0ULL && bitPos < 63U) { ++bitPos; }
+            const auto vk = static_cast<std::uint16_t>(
+                0x8000U | ((wordIdx << 6U) + static_cast<std::size_t>(bitPos)));
+            OutboundCommand cmd;
+            cmd.count = 1;
+            cmd.len0 = static_cast<std::uint8_t>(
+                moonlight::encodeKeyboardEvent(false, vk, 0U, 0U, cmd.pkt0.data()));
+            enqueueCommand(cmd);
+            mask &= (mask - 1ULL);
+        }
+    }
 }
 
 void MoonlightControlChannel::sendUtf8Text(const std::uint8_t* utf8, std::size_t len) {
