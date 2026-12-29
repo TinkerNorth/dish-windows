@@ -5,7 +5,7 @@
 // content stack, never a dialog. Layout law: the banner and the footer are
 // PINNED outside a scrolling body, centered in setupColumn (600 px), so the
 // primary action stays reachable at the 640x560 minimum. Review's single
-// App.applyBinding() carries every answer.
+// App.apply.applyBinding() carries every answer.
 
 // Bound: the host-row watcher's delegate reads the outer `wizard` id.
 pragma ComponentBehavior: Bound
@@ -69,7 +69,7 @@ Kit.Page {
     // Latched on a successful bind so the header dot and the blockers know the
     // wire is real before the pop lands.
     property bool applied: false
-    readonly property bool applying: App.applyInFlight
+    readonly property bool applying: App.apply.applyInFlight
 
     // Stage 1 Input, 2 Destination, 3 Binding — three pages live in stage 3,
     // which is why it also carries a sub-step indicator.
@@ -133,7 +133,7 @@ Kit.Page {
     // component scope, and the alias below would then bind to itself.
     BindingDraft {
         id: bindingDraft
-        catalogFailed: App.emulateError.length > 0
+        catalogFailed: App.setup.emulateError.length > 0
     }
     readonly property BindingDraft draft: bindingDraft
 
@@ -190,14 +190,14 @@ Kit.Page {
             // A Moonlight host has no slot table of ours to count: it carries one
             // session for four controllers, and the ceiling is the protocol's.
             const taken = wizard.accounting >= 0
-                        ? App.moonlightBoundSlotCount(wizard.draft.hostId) : 0;
+                        ? App.setup.moonlightBoundSlotCount(wizard.draft.hostId) : 0;
             return qsTr("moonlight · %n free", "",
-                        Math.max(0, App.moonlightMaxControllers() - taken));
+                        Math.max(0, App.connections.moonlightMaxControllers - taken));
         }
-        const cap = App.hostSlotCapacityFor(wizard.draft.hostId);
+        const cap = App.setup.hostSlotCapacityFor(wizard.draft.hostId);
         const free = wizard.accounting >= 0
-                   ? Math.max(0, cap - App.hostBoundSlotCount(wizard.draft.hostId)
-                                     - App.hostOtherSlotCount(wizard.draft.hostId)) : 0;
+                   ? Math.max(0, cap - App.setup.hostBoundSlotCount(wizard.draft.hostId)
+                                     - App.setup.hostOtherSlotCount(wizard.draft.hostId)) : 0;
         if (free <= 0)
             return qsTr("satellite · 0 slots free");
         return qsTr("satellite · %n slots free", "", free);
@@ -360,7 +360,7 @@ Kit.Page {
         }
         // Re-resolved by (vid,pid): a Direct claim swapping the framework slot
         // for its synthetic twin is not a disappearance.
-        wizard.padMissing = App.resolveSlotIdForBind(wizard.draft.slotId).length === 0;
+        wizard.padMissing = App.controllers.resolveSlotIdForBind(wizard.draft.slotId).length === 0;
     }
 
     function noteHost(mine, live) {
@@ -373,7 +373,7 @@ Kit.Page {
 
     Component.onCompleted: {
         // Page 1's waiting state names the radio as a reason nothing appeared.
-        App.refreshBluetoothState();
+        App.setup.refreshBluetoothState();
         // Page 1 is pre-answered by its picker (the only place the pad's name and
         // claimability are known), so the wizard opens on page 2.
         if (wizard.seedSlotId.length > 0)
@@ -400,12 +400,11 @@ Kit.Page {
             hostBlocker.close();
     }
 
+    Connections { target: App; function onStateChanged() { wizard.refreshPadPresence(); } }
     Connections {
-        target: App
-
-        function onStateChanged() { wizard.refreshPadPresence(); }
+        target: App.apply
         function onApplyChanged() {
-            if (App.applyInFlight && !applyOverlay.visible)
+            if (App.apply.applyInFlight && !applyOverlay.visible)
                 applyOverlay.open();
         }
         function onApplyFinished(ok, reasonToken, directFellBack) {
@@ -451,7 +450,7 @@ Kit.Page {
             visible: false
 
             Repeater {
-                model: App.connectionModel
+                model: App.connections.connectionModel
 
                 delegate: Item {
                     id: hostWatchRow
@@ -643,26 +642,26 @@ Kit.Page {
         steps: [
             {
                 "label": qsTr("Connection"),
-                "meta": App.applyConnectionState === "skipped" ? qsTr("standard · kept")
+                "meta": App.apply.applyConnectionState === "skipped" ? qsTr("standard · kept")
                                                                : qsTr("switching path"),
                 // A step that never had to run reads done, not pending: it is
                 // settled, and a dimmed row implies something still owes work.
-                "state": App.applyConnectionState === "skipped" ? "done"
-                                                                : App.applyConnectionState
+                "state": App.apply.applyConnectionState === "skipped" ? "done"
+                                                                : App.apply.applyConnectionState
             },
             {
                 "label": qsTr("Destination"),
                 "meta": qsTr("sending descriptor"),
-                "state": App.applyDestinationState
+                "state": App.apply.applyDestinationState
             }
         ]
         // Cancel stays enabled across every in-flight apply step (D-84.1).
-        cancellable: App.applyCancellable
-        slowHint: (App.applyConnectionState === "active"
-                   && App.applyElapsedMs >= wizard.slowHintAfterMs)
+        cancellable: App.apply.applyCancellable
+        slowHint: (App.apply.applyConnectionState === "active"
+                   && App.apply.applyElapsedMs >= wizard.slowHintAfterMs)
                   ? qsTr("Windows can take up to 20 seconds to hand over the device.") : ""
 
-        onCancelRequested: App.cancelApply()
+        onCancelRequested: App.apply.cancelApply()
     }
 
     Kit.BlockerDialog {
@@ -676,7 +675,7 @@ Kit.Page {
         hostName: wizard.draft.hostName
 
         onReconnectRequested: {
-            App.reconnectConnection(wizard.draft.hostId);
+            App.connections.reconnectConnection(wizard.draft.hostId);
             hostBlocker.close();
         }
     }

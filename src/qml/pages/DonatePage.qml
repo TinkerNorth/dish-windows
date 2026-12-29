@@ -23,9 +23,9 @@ Kit.Page {
     readonly property string headerTitle: qsTr("Support Dish")
     readonly property string headerSub: qsTr("Dish is free and open source. Donations keep it that way.")
 
-    readonly property string urlSponsors: App.donateSponsorsUrl
-    readonly property string urlKofi: App.donateKofiUrl
-    readonly property string urlBmac: App.donateBmacUrl
+    readonly property string urlSponsors: App.settings.donateSponsorsUrl
+    readonly property string urlKofi: App.settings.donateKofiUrl
+    readonly property string urlBmac: App.settings.donateBmacUrl
 
     readonly property var rails: [
         {

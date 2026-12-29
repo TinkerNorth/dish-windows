@@ -9090,6 +9090,17 @@
         </translation>
     </message>
     <message>
+        <source>Couldn’t open browser</source>
+        <translation>Couldn’t open browser</translation>
+    </message>
+    <message>
+        <source>Add a connection</source>
+        <translation>Add a connection</translation>
+    </message>
+</context>
+<context>
+    <name>dish::qml::BindingSetupViewModel</name>
+    <message>
         <source>Couldn’t reach the satellite to load controller types.</source>
         <translation>Couldn’t reach the satellite to load controller types.</translation>
     </message>
@@ -9101,14 +9112,54 @@
         <source>The satellite sent an unreadable controller-type list.</source>
         <translation>The satellite sent an unreadable controller-type list.</translation>
     </message>
+</context>
+<context>
+    <name>dish::qml::ConnectionsViewModel</name>
     <message>
-        <source>Couldn’t open browser</source>
-        <translation>Couldn’t open browser</translation>
+        <source>Could not put the PC to sleep.</source>
+        <translation>Could not put the PC to sleep.</translation>
     </message>
     <message>
-        <source>Add a connection</source>
-        <translation>Add a connection</translation>
+        <source>Enter an IP address or host name.</source>
+        <translation>Enter an IP address or host name.</translation>
     </message>
+    <message>
+        <source>Could not reach Dish Satellite, Sunshine, Apollo, or Punktfunk at that address.</source>
+        <translation>Could not reach Dish Satellite, Sunshine, Apollo, or Punktfunk at that address.</translation>
+    </message>
+</context>
+<context>
+    <name>dish::qml::DiscoverySource</name>
+    <message>
+        <source>UDP broadcast</source>
+        <translation>UDP broadcast</translation>
+    </message>
+    <message>
+        <source>mDNS</source>
+        <translation>mDNS</translation>
+    </message>
+    <message>
+        <source>mDNS + broadcast</source>
+        <translation>mDNS + broadcast</translation>
+    </message>
+</context>
+<context>
+    <name>dish::qml::InputPolicy</name>
+    <message>
+        <source>Interactive</source>
+        <translation>Interactive</translation>
+    </message>
+    <message>
+        <source>Gamepad only</source>
+        <translation>Gamepad only</translation>
+    </message>
+    <message>
+        <source>View only</source>
+        <translation>View only</translation>
+    </message>
+</context>
+<context>
+    <name>dish::qml::PlayViewModel</name>
     <message>
         <source>PC sound</source>
         <translation>PC sound</translation>
@@ -9145,54 +9196,15 @@
         <translation>Sound stopped</translation>
     </message>
     <message>
-        <source>Could not put the PC to sleep.</source>
-        <translation>Could not put the PC to sleep.</translation>
-    </message>
-    <message>
-        <source>Enter an IP address or host name.</source>
-        <translation>Enter an IP address or host name.</translation>
-    </message>
-    <message>
-        <source>Could not reach Dish Satellite, Sunshine, Apollo, or Punktfunk at that address.</source>
-        <translation>Could not reach Dish Satellite, Sunshine, Apollo, or Punktfunk at that address.</translation>
-    </message>
-    <message>
-        <source>Applies on next launch.</source>
-        <translation>Applies on next launch.</translation>
-    </message>
-    <message>
         <source>This PC</source>
         <translation>This PC</translation>
     </message>
 </context>
 <context>
-    <name>dish::qml::DiscoverySource</name>
+    <name>dish::qml::StreamSettingsViewModel</name>
     <message>
-        <source>UDP broadcast</source>
-        <translation>UDP broadcast</translation>
-    </message>
-    <message>
-        <source>mDNS</source>
-        <translation>mDNS</translation>
-    </message>
-    <message>
-        <source>mDNS + broadcast</source>
-        <translation>mDNS + broadcast</translation>
-    </message>
-</context>
-<context>
-    <name>dish::qml::InputPolicy</name>
-    <message>
-        <source>Interactive</source>
-        <translation>Interactive</translation>
-    </message>
-    <message>
-        <source>Gamepad only</source>
-        <translation>Gamepad only</translation>
-    </message>
-    <message>
-        <source>View only</source>
-        <translation>View only</translation>
+        <source>Applies on next launch.</source>
+        <translation>Applies on next launch.</translation>
     </message>
 </context>
 <context>

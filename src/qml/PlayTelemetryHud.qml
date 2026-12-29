@@ -36,7 +36,7 @@ Item {
                                        || hud.displayLine4.length > 0
 
     function sampleNow() {
-        const st = (hud.pcId.length > 0) ? App.screenStatsFor(hud.pcId) : null;
+        const st = (hud.pcId.length > 0) ? App.play.telemetry.screenStatsFor(hud.pcId) : null;
         const s = (st && (st.telemetryLine1 || st.telemetryCompact))
                   ? st
                   : (hud.stateMap || ({}));
@@ -84,7 +84,7 @@ Item {
 
     // Observe isolated 2 Hz screenStatsChanged() leaf signal (zero coarse stateChanged churn).
     Connections {
-        target: App
+        target: App.play.telemetry
         enabled: hud.activeVisible
         function onScreenStatsChanged() {
             hud.sampleNow();

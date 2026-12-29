@@ -775,18 +775,55 @@ set(DISH_APP_QML_SOURCES
     src/qml/ConnectionListModel.cpp
     src/qml/AppLibraryModel.h
     src/qml/AppLibraryModel.cpp
+    src/qml/AppLibraryViewModel.h
+    src/qml/AppLibraryViewModel.cpp
+    src/qml/ApplyBindingViewModel.h
+    src/qml/ApplyBindingViewModel.cpp
+    src/qml/BindingSetupViewModel.h
+    src/qml/BindingSetupViewModel.cpp
+    src/qml/ConnectionsViewModel.h
+    src/qml/ConnectionsViewModel.cpp
+    src/qml/ControllersViewModel.h
+    src/qml/ControllersViewModel.cpp
+    src/qml/DiagnosticsViewModel.h
+    src/qml/DiagnosticsViewModel.cpp
+    src/qml/PlayTelemetryModel.h
+    src/qml/PlayTelemetryModel.cpp
     src/qml/PlayUiController.h
     src/qml/PlayUiController.cpp
+    src/qml/PlayViewModel.h
+    src/qml/PlayViewModel.cpp
+    src/qml/SettingsViewModel.h
+    src/qml/SettingsViewModel.cpp
+    src/qml/StreamSettingsViewModel.h
+    src/qml/StreamSettingsViewModel.cpp
+    src/qml/UpdateViewModel.h
+    src/qml/UpdateViewModel.cpp
     src/qml/AppViewModel.h
     src/qml/AppViewModel.cpp
+    src/qml/AppViewModelWiring.h
+    src/qml/AppViewModelWiring.cpp
+    src/qml/AppViewModelPortFactories.cpp
     src/qml/AppSettingsMaps.h
     src/qml/AppSettingsMaps.cpp
+    src/qml/CapabilityMaps.h
+    src/qml/CapabilityMaps.cpp
+    src/qml/ConnectionMaps.h
+    src/qml/ConnectionMaps.cpp
+    src/qml/ConnectionCardAssembly.cpp
+    src/qml/ControllerCardMaps.h
+    src/qml/ControllerCardMaps.cpp
+    src/qml/ControllerCardAssembly.cpp
+    src/qml/DiagnosticsBundleProjector.h
+    src/qml/DiagnosticsBundleProjector.cpp
     src/qml/DiagnosticsMaps.h
     src/qml/DiagnosticsMaps.cpp
     src/qml/MultiStreamMaps.h
     src/qml/MultiStreamMaps.cpp
     src/qml/PlayViewMaps.h
     src/qml/PlayViewMaps.cpp
+    src/qml/PlayWindowMaps.cpp
+    src/qml/PlayCardMaps.cpp
     src/qml/StreamSettingsMaps.h
     src/qml/StreamSettingsMaps.cpp)
 

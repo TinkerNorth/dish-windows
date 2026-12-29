@@ -19,7 +19,7 @@ Kit.Page {
 
     readonly property string headerTitle: qsTr("Settings")
 
-    // Order is load-bearing: an option's index IS its App.themeMode value.
+    // Order is load-bearing: an option's index IS its App.settings.themeMode value.
     readonly property var themeOptions: [qsTr("Light"), qsTr("Dark"), qsTr("System")]
     readonly property var layoutOptions: [qsTr("Auto"), qsTr("Desktop"), qsTr("Handheld")]
     readonly property var layoutTokens: ["auto", "desktop", "handheld"]
@@ -31,7 +31,7 @@ Kit.Page {
     readonly property var scaleValues: [1.0, 1.1, 1.25, 1.5]
     readonly property string lightbarOn: qsTr("Follow game")
     readonly property string lightbarOff: qsTr("Off")
-    // Order is load-bearing: an option's index IS its App.keepAwakeMode value.
+    // Order is load-bearing: an option's index IS its App.settings.keepAwakeMode value.
     readonly property var keepAwakeOptions: [qsTr("Never"), qsTr("While playing"), qsTr("While connected")]
 
     readonly property string currentScaleOption: {
@@ -59,19 +59,19 @@ Kit.Page {
 
     // ── Updates ──────────────────────────────────────────────────────────────
     readonly property string updateStatusText: {
-        switch (App.updatePhase) {
+        switch (App.updates.updatePhase) {
         case "disabled":
             return qsTr("Automatic update checks are off.");
         case "checking":
             return qsTr("Checking for updates…");
         case "available":
-            return qsTr("Dish %1 is available.").arg(App.updateVersion);
+            return qsTr("Dish %1 is available.").arg(App.updates.updateVersion);
         case "downloading":
-            return qsTr("Downloading Dish %1…").arg(App.updateVersion);
+            return qsTr("Downloading Dish %1…").arg(App.updates.updateVersion);
         case "verifying":
             return qsTr("Verifying download…");
         case "ready":
-            return qsTr("Dish %1 is ready to install.").arg(App.updateVersion);
+            return qsTr("Dish %1 is ready to install.").arg(App.updates.updateVersion);
         case "failed":
             return settingsPage.updateFailureText;
         case "upToDate":
@@ -82,7 +82,7 @@ Kit.Page {
     }
 
     readonly property string updateFailureText: {
-        switch (App.updateErrorToken) {
+        switch (App.updates.updateErrorToken) {
         case "offline":
             return qsTr("You're offline. Dish will retry automatically.");
         case "applyFailed":
@@ -97,7 +97,7 @@ Kit.Page {
     }
 
     readonly property string lastCheckText: {
-        const checked = App.updateLastCheck;
+        const checked = App.updates.updateLastCheck;
         if (!checked || isNaN(checked.getTime()))
             return qsTr("never");
         return Qt.formatDateTime(checked, Locale.ShortFormat);
@@ -105,7 +105,7 @@ Kit.Page {
 
     // ── Controller database ──────────────────────────────────────────────────
     readonly property string controllerDbText: {
-        const db = App.controllerDb;
+        const db = App.diagnostics.controllerDb;
         if (db.checking)
             return qsTr("Checking for controller updates…");
         if (db.lastCheckAtMs <= 0)
@@ -140,16 +140,16 @@ Kit.Page {
 
     onVisibleChanged: {
         if (settingsPage.visible) {
-            App.refreshBluetoothState();
-            App.refreshStartWithWindows();
-            App.refreshDisplayProbe();
+            App.setup.refreshBluetoothState();
+            App.settings.refreshStartWithWindows();
+            App.streamSettings.refreshDisplayProbe();
         }
     }
 
     Component.onCompleted: {
-        App.refreshBluetoothState();
-        App.refreshStartWithWindows();
-        App.refreshDisplayProbe();
+        App.setup.refreshBluetoothState();
+        App.settings.refreshStartWithWindows();
+        App.streamSettings.refreshDisplayProbe();
     }
 
     GridLayout {
@@ -199,21 +199,21 @@ Kit.Page {
                             Kit.KitTextField {
                                 id: deviceNameField
                                 Layout.fillWidth: true
-                                text: App.deviceName
-                                placeholderText: App.machineModel
+                                text: App.settings.deviceName
+                                placeholderText: App.diagnostics.machineModel
                                 Accessible.name: qsTr("Device name")
-                                onEditingFinished: App.setDeviceName(deviceNameField.text)
+                                onEditingFinished: App.settings.setDeviceName(deviceNameField.text)
                             }
                             Kit.OutlineButton {
                                 size: Kit.DishButton.Small
                                 text: qsTr("Save")
-                                enabled: deviceNameField.text.trim() !== App.deviceName
-                                onClicked: App.setDeviceName(deviceNameField.text)
+                                enabled: deviceNameField.text.trim() !== App.settings.deviceName
+                                onClicked: App.settings.setDeviceName(deviceNameField.text)
                             }
                         }
                         Label {
                             Layout.fillWidth: true
-                            text: qsTr("%1 · %2").arg(App.machineModel).arg(App.osVersion)
+                            text: qsTr("%1 · %2").arg(App.diagnostics.machineModel).arg(App.diagnostics.osVersion)
                             color: Theme.muted
                             font.family: Tokens.monoFamily
                             font.pixelSize: Tokens.textDetail
@@ -259,9 +259,9 @@ Kit.Page {
                         Kit.SegmentedControl {
                             Layout.topMargin: Tokens.s5
                             options: settingsPage.themeOptions
-                            value: settingsPage.themeOptions[App.themeMode]
+                            value: settingsPage.themeOptions[App.settings.themeMode]
                             enabled: !Theme.contrastThemeActive
-                            onPicked: (option) => App.setThemeMode(settingsPage.themeOptions.indexOf(option))
+                            onPicked: (option) => App.settings.setThemeMode(settingsPage.themeOptions.indexOf(option))
                         }
                     }
                 }
@@ -323,11 +323,11 @@ Kit.Page {
                         Kit.SegmentedControl {
                             Layout.topMargin: Tokens.s5
                             options: settingsPage.layoutOptions
-                            value: settingsPage.layoutOptions[Math.max(0, settingsPage.layoutTokens.indexOf(App.layoutPreference))]
+                            value: settingsPage.layoutOptions[Math.max(0, settingsPage.layoutTokens.indexOf(App.settings.layoutPreference))]
                             onPicked: (option) => {
                                 const idx = settingsPage.layoutOptions.indexOf(option);
                                 if (idx >= 0)
-                                    App.setLayoutPreference(settingsPage.layoutTokens[idx]);
+                                    App.settings.setLayoutPreference(settingsPage.layoutTokens[idx]);
                             }
                         }
                     }
@@ -355,11 +355,11 @@ Kit.Page {
                         Kit.SegmentedControl {
                             Layout.topMargin: Tokens.s5
                             options: settingsPage.telemetryHudOptions
-                            value: settingsPage.telemetryHudOptions[Math.max(0, settingsPage.telemetryHudTokens.indexOf(App.telemetryHudMode))]
+                            value: settingsPage.telemetryHudOptions[Math.max(0, settingsPage.telemetryHudTokens.indexOf(App.settings.telemetryHudMode))]
                             onPicked: (option) => {
                                 const idx = settingsPage.telemetryHudOptions.indexOf(option);
                                 if (idx >= 0)
-                                    App.setTelemetryHudMode(settingsPage.telemetryHudTokens[idx]);
+                                    App.settings.setTelemetryHudMode(settingsPage.telemetryHudTokens[idx]);
                             }
                         }
                     }
@@ -387,11 +387,11 @@ Kit.Page {
                         Kit.SegmentedControl {
                             Layout.topMargin: Tokens.s5
                             options: settingsPage.clipboardSyncOptions
-                            value: settingsPage.clipboardSyncOptions[Math.max(0, settingsPage.clipboardSyncTokens.indexOf(App.clipboardSyncMode))]
+                            value: settingsPage.clipboardSyncOptions[Math.max(0, settingsPage.clipboardSyncTokens.indexOf(App.settings.clipboardSyncMode))]
                             onPicked: (option) => {
                                 const idx = settingsPage.clipboardSyncOptions.indexOf(option);
                                 if (idx >= 0)
-                                    App.setClipboardSyncMode(settingsPage.clipboardSyncTokens[idx]);
+                                    App.settings.setClipboardSyncMode(settingsPage.clipboardSyncTokens[idx]);
                             }
                         }
                     }
@@ -422,12 +422,12 @@ Kit.Page {
                         objectName: "globalStreamSettingsEditor"
                         tier: "global"
                         compact: settingsPage.stackCardControls
-                        settingsMap: App.globalStreamSettings
-                        autoDisplaySummary: App.autoDisplaySummary
+                        settingsMap: App.streamSettings.globalStreamSettings
+                        autoDisplaySummary: App.streamSettings.autoDisplaySummary
                         onSaveRequested: function (nextOverrides) {
-                            App.saveGlobalStreamSettings(nextOverrides);
+                            App.streamSettings.saveGlobalStreamSettings(nextOverrides);
                         }
-                        onResetRequested: App.resetGlobalStreamSettings()
+                        onResetRequested: App.streamSettings.resetGlobalStreamSettings()
                     }
                 }
             }
@@ -448,8 +448,8 @@ Kit.Page {
                             Layout.fillWidth: true
                             label: qsTr("Motion")
                             description: qsTr("Allow gyro and accelerometer forwarding when a controller and binding have it on.")
-                            checked: App.motionForwardingEnabled
-                            onToggled: (checked) => App.setMotionForwardingEnabled(checked)
+                            checked: App.controllers.motionForwardingEnabled
+                            onToggled: (checked) => App.controllers.motionForwardingEnabled = checked
                         }
 
                         Rectangle {
@@ -462,8 +462,8 @@ Kit.Page {
                             Layout.fillWidth: true
                             label: qsTr("Rumble")
                             description: qsTr("Allow host vibration and haptics when a controller and binding have it on.")
-                            checked: App.rumbleForwardingEnabled
-                            onToggled: (checked) => App.setRumbleForwardingEnabled(checked)
+                            checked: App.controllers.rumbleForwardingEnabled
+                            onToggled: (checked) => App.controllers.rumbleForwardingEnabled = checked
                         }
 
                         Rectangle {
@@ -476,8 +476,8 @@ Kit.Page {
                             Layout.fillWidth: true
                             label: qsTr("Touchpad")
                             description: qsTr("Allow touchpad and mouse-control forwarding for controllers that have a touchpad.")
-                            checked: App.touchpadForwardingEnabled
-                            onToggled: (checked) => App.setTouchpadForwardingEnabled(checked)
+                            checked: App.controllers.touchpadForwardingEnabled
+                            onToggled: (checked) => App.controllers.touchpadForwardingEnabled = checked
                         }
 
                         Rectangle {
@@ -514,9 +514,9 @@ Kit.Page {
                             Kit.ComboButton {
                                 Layout.alignment: Qt.AlignVCenter
                                 options: [settingsPage.lightbarOn, settingsPage.lightbarOff]
-                                value: App.lightbarFollowGame ? settingsPage.lightbarOn
+                                value: App.controllers.lightbarFollowGame ? settingsPage.lightbarOn
                                                               : settingsPage.lightbarOff
-                                onPicked: (option) => App.setLightbarFollowGame(option === settingsPage.lightbarOn)
+                                onPicked: (option) => App.controllers.lightbarFollowGame = option === settingsPage.lightbarOn
                             }
                         }
                     }
@@ -566,8 +566,8 @@ Kit.Page {
                         Kit.ComboButton {
                             Layout.alignment: Qt.AlignVCenter
                             options: settingsPage.keepAwakeOptions
-                            value: settingsPage.keepAwakeOptions[App.keepAwakeMode]
-                            onPicked: (option) => App.setKeepAwakeMode(
+                            value: settingsPage.keepAwakeOptions[App.settings.keepAwakeMode]
+                            onPicked: (option) => App.settings.setKeepAwakeMode(
                                           settingsPage.keepAwakeOptions.indexOf(option))
                         }
                     }
@@ -575,15 +575,15 @@ Kit.Page {
 
                 Kit.Card {
                     Layout.fillWidth: true
-                    visible: App.keepAwakeMode === 1
+                    visible: App.settings.keepAwakeMode === 1
                     contentItem: Kit.SliderRow {
                         id: keepAwakeTimeout
                         label: qsTr("Let go after this much stillness")
                         minValue: 1
                         maxValue: 180
-                        value: App.keepAwakeTimeoutMinutes
+                        value: App.settings.keepAwakeTimeoutMinutes
                         valueText: qsTr("%1 min").arg(keepAwakeTimeout.displayValue)
-                        onCommitted: (minutes) => App.setKeepAwakeTimeoutMinutes(minutes)
+                        onCommitted: (minutes) => App.settings.setKeepAwakeTimeoutMinutes(minutes)
                     }
                 }
 
@@ -592,9 +592,9 @@ Kit.Page {
                     contentItem: Kit.LabeledSwitch {
                         label: qsTr("Keep the display awake too")
                         description: qsTr("Forwarding a controller needs the machine, not the screen, so this is off unless a game is being watched on this display.")
-                        enabled: App.keepAwakeMode !== 0
-                        checked: App.keepDisplayAwake
-                        onToggled: (checked) => App.setKeepDisplayAwake(checked)
+                        enabled: App.settings.keepAwakeMode !== 0
+                        checked: App.settings.keepDisplayAwake
+                        onToggled: (checked) => App.settings.setKeepDisplayAwake(checked)
                     }
                 }
 
@@ -602,11 +602,11 @@ Kit.Page {
                     Layout.fillWidth: true
                     contentItem: Kit.LabeledSwitch {
                         label: qsTr("Start Dish when Windows starts")
-                        description: App.startWithWindowsBlocked
+                        description: App.settings.startWithWindowsBlocked
                             ? qsTr("Disabled in Windows Startup Apps. Re-enable Dish in Windows Settings › Apps › Startup.")
                             : qsTr("Starts Dish in the notification area when you sign in to Windows.")
-                        checked: App.startWithWindows
-                        onToggled: (checked) => App.setStartWithWindows(checked)
+                        checked: App.settings.startWithWindows
+                        onToggled: (checked) => App.settings.setStartWithWindows(checked)
                     }
                 }
 
@@ -631,8 +631,8 @@ Kit.Page {
                     contentItem: Kit.LabeledSwitch {
                         label: qsTr("Swap virtual mouse sticks")
                         description: qsTr("By default in Desktop mode, the right stick moves the cursor and the left stick scrolls. Turn this on to swap them.")
-                        checked: App.virtualMouseSwapSticks
-                        onToggled: (checked) => App.setVirtualMouseSwapSticks(checked)
+                        checked: App.settings.virtualMouseSwapSticks
+                        onToggled: (checked) => App.settings.setVirtualMouseSwapSticks(checked)
                     }
                 }
 
@@ -640,12 +640,12 @@ Kit.Page {
                     Layout.fillWidth: true
                     contentItem: Kit.LabeledSwitch {
                         label: qsTr("Keep running in the background")
-                        description: App.trayAvailable
+                        description: App.settings.trayAvailable
                             ? qsTr("Closing the window keeps controllers streaming. Quit from the tray icon.")
                             : qsTr("The notification area refused the icon, so closing the window quits Dish.")
-                        enabled: App.trayAvailable
-                        checked: App.runInBackground
-                        onToggled: (checked) => App.setRunInBackground(checked)
+                        enabled: App.settings.trayAvailable
+                        checked: App.settings.runInBackground
+                        onToggled: (checked) => App.settings.setRunInBackground(checked)
                     }
                 }
 
@@ -668,9 +668,9 @@ Kit.Page {
                             }
                             Label {
                                 Layout.fillWidth: true
-                                text: !App.bluetoothPresent
+                                text: !App.setup.bluetoothPresent
                                       ? qsTr("No Bluetooth adapter detected on this PC.")
-                                      : App.bluetoothEnabled
+                                      : App.setup.bluetoothEnabled
                                         ? qsTr("Bluetooth is on. Pair wireless controllers in Windows Settings.")
                                         : qsTr("Bluetooth is turned off. Turn it on in Windows Settings to connect wireless controllers.")
                                 color: Theme.muted
@@ -680,11 +680,11 @@ Kit.Page {
                         }
 
                         Kit.OutlineButton {
-                            visible: App.bluetoothPresent
+                            visible: App.setup.bluetoothPresent
                             size: Kit.DishButton.Small
                             text: qsTr("Bluetooth settings")
                             Layout.alignment: Qt.AlignVCenter
-                            onClicked: App.openBluetoothSettings()
+                            onClicked: App.setup.openBluetoothSettings()
                         }
                     }
                 }
@@ -730,14 +730,14 @@ Kit.Page {
 
                         Kit.Callout {
                             Layout.fillWidth: true
-                            visible: App.updateRequired
+                            visible: App.updates.updateRequired
                             tone: Kit.Callout.Warning
                             text: qsTr("This version is no longer supported. Please update.")
                         }
 
                         Label {
                             Layout.fillWidth: true
-                            visible: App.updatePortable
+                            visible: App.updates.updatePortable
                             text: qsTr("You're running the portable version. Get the new zip from the releases page.")
                             color: Theme.muted
                             font.pixelSize: Tokens.textDetail
@@ -751,34 +751,34 @@ Kit.Page {
                             Kit.OutlineButton {
                                 size: Kit.DishButton.Small
                                 text: qsTr("Check for updates")
-                                enabled: App.updateChecksEnabled
-                                         && App.updatePhase !== "checking"
-                                onClicked: App.checkForUpdatesNow()
+                                enabled: App.updates.updateChecksEnabled
+                                         && App.updates.updatePhase !== "checking"
+                                onClicked: App.updates.checkForUpdatesNow()
                             }
                             Kit.LoadingSpinner {
-                                visible: App.updatePhase === "checking"
-                                running: App.updatePhase === "checking"
+                                visible: App.updates.updatePhase === "checking"
+                                running: App.updates.updatePhase === "checking"
                             }
                             Kit.KitButton {
-                                visible: App.updatePhase === "available" && !App.updateAutoDownload
-                                         && !App.updatePortable
+                                visible: App.updates.updatePhase === "available" && !App.updates.updateAutoDownload
+                                         && !App.updates.updatePortable
                                 size: Kit.DishButton.Small
                                 text: qsTr("Download update")
-                                onClicked: App.downloadUpdateNow()
+                                onClicked: App.updates.downloadUpdateNow()
                             }
                             Kit.KitButton {
-                                visible: App.updatePhase === "ready"
+                                visible: App.updates.updatePhase === "ready"
                                 size: Kit.DishButton.Small
                                 text: qsTr("Restart to update")
-                                onClicked: App.restartToApplyUpdate()
+                                onClicked: App.updates.restartToApplyUpdate()
                             }
                             Kit.OutlineButton {
-                                visible: App.updatePhase === "ready"
-                                         || App.updatePhase === "available"
+                                visible: App.updates.updatePhase === "ready"
+                                         || App.updates.updatePhase === "available"
                                 size: Kit.DishButton.Small
-                                text: App.updatePortable ? qsTr("Open download page")
+                                text: App.updates.updatePortable ? qsTr("Open download page")
                                                          : qsTr("Release notes")
-                                onClicked: App.openReleaseNotes()
+                                onClicked: App.updates.openReleaseNotes()
                             }
                         }
                     }
@@ -793,16 +793,16 @@ Kit.Page {
                             Layout.fillWidth: true
                             label: qsTr("Download updates automatically")
                             description: qsTr("Dish downloads new versions in the background and installs them the next time it starts. Skipped on metered connections.")
-                            enabled: App.updateChecksEnabled
-                            checked: App.updateAutoDownload
-                            onToggled: (checked) => App.setUpdateAutoDownload(checked)
+                            enabled: App.updates.updateChecksEnabled
+                            checked: App.updates.updateAutoDownload
+                            onToggled: (checked) => App.updates.setUpdateAutoDownload(checked)
                         }
                         Kit.LabeledSwitch {
                             Layout.fillWidth: true
                             label: qsTr("Check for updates automatically")
                             description: qsTr("Dish asks GitHub for the newest release at startup and every few hours. Only a standard web request is sent; see the privacy policy for details.")
-                            checked: App.updateChecksEnabled
-                            onToggled: (checked) => App.setUpdateChecksEnabled(checked)
+                            checked: App.updates.updateChecksEnabled
+                            onToggled: (checked) => App.updates.setUpdateChecksEnabled(checked)
                         }
                     }
                 }
@@ -816,8 +816,8 @@ Kit.Page {
                             Layout.fillWidth: true
                             label: qsTr("Check for controller updates automatically")
                             description: qsTr("Ten seconds after it starts and every six hours, Dish asks dish.tinkernorth.com for a newer list of the controllers it recognises. The request carries no identifier; with this off, none is sent. See the privacy policy for details.")
-                            checked: App.controllerDbChecksEnabled
-                            onToggled: (checked) => App.setControllerDbChecksEnabled(checked)
+                            checked: App.diagnostics.controllerDbChecksEnabled
+                            onToggled: (checked) => App.diagnostics.setControllerDbChecksEnabled(checked)
                         }
                         RowLayout {
                             Layout.fillWidth: true
@@ -826,8 +826,8 @@ Kit.Page {
                             Kit.OutlineButton {
                                 size: Kit.DishButton.Small
                                 text: qsTr("Check now")
-                                enabled: App.controllerDbChecksEnabled && !App.controllerDb.checking
-                                onClicked: App.checkControllerDbNow()
+                                enabled: App.diagnostics.controllerDbChecksEnabled && !App.diagnostics.controllerDb.checking
+                                onClicked: App.diagnostics.checkControllerDbNow()
                             }
                             Label {
                                 Layout.fillWidth: true
@@ -939,8 +939,8 @@ Kit.Page {
                     contentItem: Kit.LabeledSwitch {
                         label: qsTr("Share crash reports")
                         description: qsTr("Off by default. When turned on, Dish shares anonymized crash logs and stack traces with TinkerNorth to help fix bugs. No gameplay or controller input is included.")
-                        checked: App.crashReportingEnabled
-                        onToggled: (checked) => App.setCrashReportingEnabled(checked)
+                        checked: App.settings.crashReportingEnabled
+                        onToggled: (checked) => App.settings.setCrashReportingEnabled(checked)
                     }
                 }
             }
@@ -954,12 +954,12 @@ Kit.Page {
 
                 Kit.RowButton {
                     Layout.fillWidth: true
-                    visible: App.updatedFromVersion.length > 0
+                    visible: App.updates.updatedFromVersion.length > 0
                     title: qsTr("What's new in Dish %1").arg(App.appVersion)
                     subtitle: qsTr("Read the release notes for this version.")
                     onClicked: {
-                        App.openReleaseNotes();
-                        App.acknowledgeUpdated();
+                        App.updates.openReleaseNotes();
+                        App.updates.acknowledgeUpdated();
                     }
                 }
                 Kit.RowButton {

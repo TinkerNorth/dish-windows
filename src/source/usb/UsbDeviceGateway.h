@@ -87,9 +87,10 @@ struct ClaimResult {
     // Valid iff ok: the DualSense firmware-info report the claim read, which picks the pad's
     // rumble mode. Unread for every other family, and for a pad that did not answer, which keeps
     // the original mode.
-    input::usbout::Ds5FirmwareInfo ds5Firmware{};
+    dish::input::usbout::Ds5FirmwareInfo ds5Firmware{};
 
-    static ClaimResult success(int syntheticId, input::usbout::Ds5FirmwareInfo ds5Firmware = {}) {
+    static ClaimResult success(int syntheticId,
+                               dish::input::usbout::Ds5FirmwareInfo ds5Firmware = {}) {
         return ClaimResult{true, syntheticId, {}, false, ds5Firmware};
     }
     static ClaimResult fail(reducer::DirectClaimFailure reason, bool frameworkStolen) {
@@ -255,7 +256,8 @@ class UsbDeviceGateway {
     // Hand a claimed Steam Controller the slot's trackpad pick, which its decoder
     // routes the pads by from the next report. False for an unknown id or a
     // family with no trackpads. Default no-op so fakes need no override.
-    virtual bool setTrackpadPick(int /*syntheticId*/, input::usbparse::TrackpadPick /*pick*/) {
+    virtual bool setTrackpadPick(int /*syntheticId*/,
+                                 dish::input::usbparse::TrackpadPick /*pick*/) {
         return false;
     }
 

@@ -178,14 +178,14 @@ Item {
             shell.openSatellitePairing("mid:desk-1", "Desk PC");
             tryVerify(function () { return shell.pairingDialogOpen; });
 
-            const firstPin = App.reversePairingPin;
+            const firstPin = App.connections.reversePairingPin;
             compare(firstPin.length, 4);
-            compare(App.reversePairingServerId, "mid:desk-1");
-            compare(App.reversePairingRemainingSec, 120);
+            compare(App.connections.reversePairingServerId, "mid:desk-1");
+            compare(App.connections.reversePairingRemainingSec, 120);
 
             // Unpaired PC stays in Found (discoveredServers) and NEVER prematurely enters Paired.
-            compare(App.discoveredServers.length, 1);
-            compare(App.savedConnectionCards(false).length, 1);
+            compare(App.connections.discoveredServers.length, 1);
+            compare(App.connections.savedConnectionCards(false).length, 1);
 
             const dialog = root.findObject(shell, "shellPairingDialog");
             verify(dialog !== null);
@@ -206,8 +206,8 @@ Item {
             const pinErr = root.findObject(dialog, "pairingPinErrorLabel");
             verify(pinErr !== null);
             verify(pinErr.visible);
-            compare(App.reversePairingPhase, "awaiting");
-            compare(App.reversePairingPin, firstPin);
+            compare(App.connections.reversePairingPhase, "awaiting");
+            compare(App.connections.reversePairingPin, firstPin);
             compare(countdown.text, "1:59");
 
             // Inline Rename this PC updates deviceName without dropping Path B.
@@ -218,20 +218,20 @@ Item {
             verify(renameField !== null);
             renameField.text = "Emir-Desktop";
             renameField.accepted();
-            compare(App.deviceName, "Emir-Desktop");
-            compare(App.reversePairingPhase, "awaiting");
-            compare(App.reversePairingPin, firstPin);
+            compare(App.settings.deviceName, "Emir-Desktop");
+            compare(App.connections.reversePairingPhase, "awaiting");
+            compare(App.connections.reversePairingPin, firstPin);
 
             // Navigating between Home, Connections, and PcDetailPage keeps the ONE shell dialog
             // open with the exact same 4-digit PIN, and PcDetailPage displays the active-pairing banner.
             shell.selectDestination(0);
             verify(shell.pairingDialogOpen);
-            compare(App.reversePairingPin, firstPin);
+            compare(App.connections.reversePairingPin, firstPin);
 
             shell.openPcDetail("mid:desk-1", "Desk PC");
             tryVerify(function () { return shell.backVisible; });
             verify(shell.pairingDialogOpen);
-            compare(App.reversePairingPin, firstPin);
+            compare(App.connections.reversePairingPin, firstPin);
             const banner = root.findObject(shell, "pcDetailActivePairingBanner");
             verify(banner !== null);
             verify(banner.visible);
@@ -243,15 +243,15 @@ Item {
             verify(tryAgainBtn !== null);
             tryVerify(function () { return tryAgainBtn.visible; });
             tryAgainBtn.clicked();
-            compare(App.reversePairingPhase, "awaiting");
-            verify(App.reversePairingPin.length === 4);
-            verify(App.reversePairingPin !== firstPin);
+            compare(App.connections.reversePairingPhase, "awaiting");
+            verify(App.connections.reversePairingPin.length === 4);
+            verify(App.connections.reversePairingPin !== firstPin);
 
             // Approval closes dialog and transitions Desk PC cleanly from Found into Paired.
             App.testApproveReversePairing();
             tryVerify(function () { return !shell.pairingDialogOpen; });
-            compare(App.discoveredServers.length, 0);
-            compare(App.savedConnectionCards(false).length, 2);
+            compare(App.connections.discoveredServers.length, 0);
+            compare(App.connections.savedConnectionCards(false).length, 2);
         }
 
         function test_d96_play_window_zero_chrome_overlay_telemetry_and_close_flows() {
@@ -266,7 +266,7 @@ Item {
 
             // 1. Zero persistent chrome at rest over clean streaming video.
             compare(win.overlayVisible, false);
-            compare(App.playTelemetryHudEnabled, false);
+            compare(App.settings.playTelemetryHudEnabled, false);
             const hud = win.telemetryHud;
             verify(hud !== null);
             compare(hud.activeVisible, false);
@@ -301,10 +301,10 @@ Item {
             compare(App.leaveStreamCalls, 0);
 
             // 4. Fullscreen Escape precedence resolves to exitFullScreen without stopping stream.
-            compare(App.resolvePlayEscapeAction(false, false, true), "exitFullScreen");
-            compare(App.resolvePlayEscapeAction(true, true, true), "closeDialog");
-            compare(App.resolvePlayEscapeAction(false, true, true), "dismissOverlay");
-            compare(App.resolvePlayEscapeAction(false, false, false), "summonOverlay");
+            compare(App.play.resolvePlayEscapeAction(false, false, true), "exitFullScreen");
+            compare(App.play.resolvePlayEscapeAction(true, true, true), "closeDialog");
+            compare(App.play.resolvePlayEscapeAction(false, true, true), "dismissOverlay");
+            compare(App.play.resolvePlayEscapeAction(false, false, false), "summonOverlay");
 
             // 5. Telemetry toggle persists and shows pointer-passthrough non-focusable HUD
             //    in a click-through child Window without blocking Direct DXGI presentation.
@@ -313,7 +313,7 @@ Item {
             const telemetryBtn = root.findObject(win.contentItem, "playOverlayTelemetryButton");
             verify(telemetryBtn !== null);
             telemetryBtn.clicked();
-            compare(App.playTelemetryHudEnabled, true);
+            compare(App.settings.playTelemetryHudEnabled, true);
             tryVerify(function () { return hud.activeVisible; });
             compare(hud.enabled, false);
             compare(hud.displayLine1, "1920x1080 \u00B7 60 fps");
@@ -340,7 +340,7 @@ Item {
             tryVerify(function () { return !win.anyConfirmOpen; });
             verify(win.overlayVisible);
 
-            App.closeScreenApp("mid:den-1", "steam");
+            App.play.closeScreenApp("mid:den-1", "steam");
             compare(App.closeAppCalls, 1);
             compare(App.lastCloseAppId, "steam");
 
@@ -353,7 +353,7 @@ Item {
             tryVerify(function () { return forceBtn.visible; });
             forceBtn.clicked();
             tryVerify(function () { return win.anyConfirmOpen; });
-            App.forceCloseScreenApp("mid:den-1", "steam");
+            App.play.closeScreenApp("mid:den-1", "steam", true);
             compare(App.forceCloseAppCalls, 1);
             compare(App.lastForceCloseAppId, "steam");
             tryVerify(function () { return !win.visible && !win.anyConfirmOpen; });
@@ -381,12 +381,12 @@ Item {
             compare(navBar.visible, false);
             compare(promptBar.visible, false);
 
-            App.setLayoutPreference("handheld");
+            App.settings.setLayoutPreference("handheld");
             tryVerify(function () { return App.handheldMode && navBar.visible && promptBar.visible; });
             compare(navBar.implicitHeight, Tokens.handheldNavBar);
             compare(promptBar.implicitHeight, Tokens.handheldPromptBar);
 
-            App.setLayoutPreference("desktop");
+            App.settings.setLayoutPreference("desktop");
             tryVerify(function () { return !App.handheldMode && !navBar.visible; });
 
             // 2. Play window: 3-mode HUD cycle (off -> compact -> full -> off),
@@ -401,21 +401,21 @@ Item {
 
             const telemetryBtn = root.findObject(win.contentItem, "playOverlayTelemetryButton");
             verify(telemetryBtn !== null);
-            compare(App.telemetryHudMode, "off");
+            compare(App.settings.telemetryHudMode, "off");
             telemetryBtn.clicked();
-            compare(App.telemetryHudMode, "compact");
+            compare(App.settings.telemetryHudMode, "compact");
             telemetryBtn.clicked();
-            compare(App.telemetryHudMode, "full");
+            compare(App.settings.telemetryHudMode, "full");
             telemetryBtn.clicked();
-            compare(App.telemetryHudMode, "off");
+            compare(App.settings.telemetryHudMode, "off");
 
             const modeBtn = root.findObject(win.contentItem, "playOverlayModeButton");
             verify(modeBtn !== null);
-            compare(App.sessionInputMode, "game");
+            compare(App.play.sessionInputMode, "game");
             modeBtn.clicked();
-            compare(App.sessionInputMode, "desktop");
+            compare(App.play.sessionInputMode, "desktop");
             modeBtn.clicked();
-            compare(App.sessionInputMode, "game");
+            compare(App.play.sessionInputMode, "game");
 
             const qsBtn = root.findObject(win.contentItem, "playOverlayQuickSettingsButton");
             const qsDrawer = root.findObject(win.contentItem, "playQuickSettingsDrawer");
@@ -440,7 +440,7 @@ Item {
             verify(globalEditor !== null);
             verify(globalEditor.autoDisplaySummary.indexOf("144 Hz") >= 0);
 
-            App.saveGlobalStreamSettings({ refreshRateHz: 120, hdr: "on" });
+            App.streamSettings.saveGlobalStreamSettings({ refreshRateHz: 120, hdr: "on" });
             tryVerify(function () { return globalEditor.hasOverrides === true; });
             const globalResetBtn = root.findObject(globalEditor, "streamSettingsResetButton");
             verify(globalResetBtn !== null);
@@ -485,7 +485,7 @@ Item {
             const perGameEditor = root.findObject(inspector, "perGameStreamSettingsEditor");
             verify(perGameEditor !== null);
             compare(perGameEditor.hasOverrides, false);
-            App.savePerGameStreamSettings("mid:den-1", "steam:1091500", { refreshRateHz: 144 });
+            App.streamSettings.savePerGameStreamSettings("mid:den-1", "steam:1091500", { refreshRateHz: 144 });
             tryVerify(function () { return perGameEditor.hasOverrides === true; });
 
             const playBtn = root.findObject(inspector, "gameInspectorPlayButton");
@@ -535,12 +535,12 @@ Item {
             const savePc = root.findObject(qsDrawer, "videoStreamSaveForPc");
             verify(saveGame !== null && savePc !== null);
 
-            App.applyLiveStreamSettings("mid:den-1", "steam:1091500", { refreshRateHz: 240, displayStrategy: "virtual" });
+            App.streamSettings.applyLiveStreamSettings("mid:den-1", "steam:1091500", { refreshRateHz: 240, displayStrategy: "virtual" });
             tryVerify(function () { return saveGame.enabled && savePc.enabled; });
             verify(App.liveApplyCalls >= 1);
             saveGame.clicked();
             compare(App.promoteToGameCalls, 1);
-            App.applyLiveStreamSettings("mid:den-1", "steam:1091500", { displayStrategy: "virtual" });
+            App.streamSettings.applyLiveStreamSettings("mid:den-1", "steam:1091500", { displayStrategy: "virtual" });
             tryVerify(function () { return savePc.enabled; });
             savePc.clicked();
             compare(App.promoteToPcCalls, 1);
@@ -574,7 +574,7 @@ Item {
             let pickedOverlay = "";
             castCard.overlayModeSelected.connect(function (m) {
                 pickedOverlay = m;
-                App.setTvOverlayMode("mid:den-1", m);
+                App.play.setTvOverlayMode("mid:den-1", m);
             });
             castCard.overlayModeSelected("pinned");
             compare(pickedOverlay, "pinned");
@@ -602,13 +602,13 @@ Item {
             //    and leaves CommandOverlay open (PlayOverlayStack Z-order & focus return).
             win.handleEscapeKey();
             tryVerify(function () { return win.overlayVisible; });
-            App.play.openSubDrawer("audioSettings", "sound", true);
+            App.play.overlay.openSubDrawer("audioSettings", "sound", true);
             const audioDrawer = root.findObject(win.contentItem, "playAudioStreamDrawer");
             verify(audioDrawer !== null);
             tryVerify(function () { return audioDrawer.drawerOpen; });
 
             // D-113 / ERR-UX-09: Desktop Mode Gamepad B MUST NOT dismiss Play chrome!
-            App.setLayoutPreference("desktop");
+            App.settings.setLayoutPreference("desktop");
             compare(App.handheldMode, false);
             App.gamepadNav.backPressed();
             compare(audioDrawer.drawerOpen, true);
@@ -616,7 +616,7 @@ Item {
             compare(win.overlayVisible, false);
 
             // D-113: Handheld Mode Gamepad B unwinds Audio drawer -> keeps CommandOverlay open -> 2nd B dismisses overlay!
-            App.setLayoutPreference("handheld");
+            App.settings.setLayoutPreference("handheld");
             tryVerify(function () { return App.handheldMode; });
             App.gamepadNav.backPressed();
             tryVerify(function () { return !audioDrawer.drawerOpen; });
@@ -626,7 +626,7 @@ Item {
 
             // 2. Scrim click unwinds Video stream drawer back to CommandOverlay, and toggle chord clears all atomically.
             win.handleEscapeKey();
-            App.play.openSubDrawer("videoSettings", "video", true);
+            App.play.overlay.openSubDrawer("videoSettings", "video", true);
             const qsDrawer = root.findObject(win.contentItem, "playQuickSettingsDrawer");
             verify(qsDrawer !== null);
             tryVerify(function () { return qsDrawer.drawerOpen; });
@@ -636,13 +636,13 @@ Item {
             tryVerify(function () { return !qsDrawer.drawerOpen; });
             compare(win.overlayVisible, true);
 
-            App.play.openSubDrawer("videoSettings", "video", true);
-            App.play.handleToggleChord();
+            App.play.overlay.openSubDrawer("videoSettings", "video", true);
+            App.play.overlay.handleToggleChord();
             tryVerify(function () { return !qsDrawer.drawerOpen && !win.overlayVisible; });
 
             // 3. Canonical v8 audio wire tokens (B1/B2): "pc_only", "system_default", "app_process".
             win.handleEscapeKey();
-            App.play.openSubDrawer("audioSettings", "sound", true);
+            App.play.overlay.openSubDrawer("audioSettings", "sound", true);
             tryVerify(function () { return audioDrawer.drawerOpen; });
             const pcOnlyChip = root.findObject(audioDrawer, "audioStreamRoutePcOnly");
             verify(pcOnlyChip !== null);
@@ -658,14 +658,14 @@ Item {
             compare(App.lastAudioSourceV8, "app_process");
             srcSysChip.clicked();
             compare(App.lastAudioSourceV8, "system_default");
-            App.play.clearAll();
+            App.play.overlay.clearAll();
 
             // 4. Moonlight hosts also open PlayAudioStreamDrawer cleanly (D-110).
             App.testSetPlayMoonlight(true);
             win.handleEscapeKey();
-            App.play.openSubDrawer("audioSettings", "sound", true);
+            App.play.overlay.openSubDrawer("audioSettings", "sound", true);
             tryVerify(function () { return audioDrawer.drawerOpen && audioDrawer.isMoonlight && !audioDrawer.isSatellite; });
-            App.play.clearAll();
+            App.play.overlay.clearAll();
             App.testSetPlayMoonlight(false);
         }
 
@@ -681,13 +681,13 @@ Item {
             verify(win !== null);
             App.testOpenPlayWindow("steam:1091500", "Cyberpunk 2077", false);
             tryVerify(function () { return win.visible; });
-            App.play.openSubDrawer("videoSettings", "video", true);
+            App.play.overlay.openSubDrawer("videoSettings", "video", true);
             const darkGuide = root.findObject(win.contentItem, "streamBitrateGuideToggleDark");
             verify(darkGuide !== null && darkGuide.visible);
-            App.play.openSubDrawer("roster", "roster", true);
+            App.play.overlay.openSubDrawer("roster", "roster", true);
             const rosterClose = root.findObject(win.contentItem, "rosterDrawerCloseButton");
             verify(rosterClose !== null && rosterClose.visible);
-            App.play.clearAll();
+            App.play.overlay.clearAll();
             App.testSetThemeLight(false);
             Theme.refresh();
 
@@ -705,7 +705,68 @@ Item {
             compare(pinInput.text, "123456");
             // ERR-UX-06: canonical Path B closed-window guidance renders without crashing.
             App.testSetReversePairingPhase("windowClosed");
-            tryVerify(function () { return App.reversePairingPhase === "windowClosed"; });
+            tryVerify(function () { return App.connections.reversePairingPhase === "windowClosed"; });
+        }
+
+        function test_round4_all_10_split_subfacades_and_navigation() {
+            // Verify all 10 QML_FOREIGN sub-facades + PlayTelemetryModel + PlayUiController
+            // are reachable and live through the thin App root singleton.
+            verify(App.connections !== null && App.connections !== undefined);
+            verify(App.controllers !== null && App.controllers !== undefined);
+            verify(App.setup !== null && App.setup !== undefined);
+            verify(App.apply !== null && App.apply !== undefined);
+            verify(App.settings !== null && App.settings !== undefined);
+            verify(App.streamSettings !== null && App.streamSettings !== undefined);
+            verify(App.library !== null && App.library !== undefined);
+            verify(App.play !== null && App.play !== undefined);
+            verify(App.play.overlay !== null && App.play.overlay !== undefined);
+            verify(App.play.telemetry !== null && App.play.telemetry !== undefined);
+            verify(App.diagnostics !== null && App.diagnostics !== undefined);
+            verify(App.updates !== null && App.updates !== undefined);
+
+            // 1. Shell destination navigation + back-stack across all 4 destinations + subpages.
+            const shell = createTemporaryObject(shellComponent, root);
+            verify(shell !== null);
+            waitForRendering(shell);
+            shell.selectDestination(1);
+            tryVerify(function () { return shell.currentIndex === 1; });
+            shell.selectDestination(2);
+            tryVerify(function () { return shell.currentIndex === 2; });
+            shell.selectDestination(3);
+            tryVerify(function () { return shell.currentIndex === 3; });
+            shell.openDiagnostics();
+            tryVerify(function () { return shell.backVisible; });
+            compare(shell.handleBack(), true);
+            tryVerify(function () { return !shell.backVisible; });
+            shell.selectDestination(0);
+            tryVerify(function () { return shell.currentIndex === 0; });
+
+            // 2. Domain sub-facade state & commands: connections, controllers, setup, apply,
+            //    settings, streamSettings, library, diagnostics, updates, play.telemetry.
+            verify(App.connections.connectionModel !== null);
+            compare(App.connections.moonlightMaxControllers, 4);
+            verify(App.controllers.slotModel !== null);
+            compare(App.controllers.slotCount, 1);
+            verify(App.setup.hostSlotCapacityFor("mid:den-1") >= 4);
+            compare(App.apply.applyInFlight, false);
+            App.settings.setTelemetryHudMode("full");
+            compare(App.settings.telemetryHudMode, "full");
+            compare(App.settings.playTelemetryHudEnabled, true);
+            verify(App.streamSettings.globalStreamSettings !== null);
+            verify(App.library.gamesModel !== null && App.library.launchersModel !== null);
+            verify(App.diagnostics.machineModel.length > 0);
+            compare(App.updates.updatePhase, "idle");
+
+            // 3. PlayTelemetryHud reads live stats strictly via App.play.telemetry.
+            const win = createTemporaryObject(playWindowComponent, root);
+            verify(win !== null);
+            App.testOpenPlayWindow("steam:1091500", "Cyberpunk 2077", false);
+            tryVerify(function () { return win.visible; });
+            const stats = App.play.telemetry.screenStatsFor("mid:den-1");
+            verify(stats !== null && stats !== undefined);
+            App.settings.setTelemetryHudMode("off");
+            App.play.closePlayWindow();
+            tryVerify(function () { return !App.play.playWindowOpen; });
         }
     }
 }

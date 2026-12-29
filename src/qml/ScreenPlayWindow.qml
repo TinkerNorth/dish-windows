@@ -22,7 +22,7 @@ ApplicationWindow {
     property int hostWindowWidth: Tokens.windowDefaultWidth
     property int hostWindowHeight: Tokens.windowDefaultHeight
 
-    readonly property var stateMap: App.playWindowState
+    readonly property var stateMap: App.play.playWindowState
     readonly property string pcId: String(stateMap.pcId || "")
     readonly property string pcLabel: String(stateMap.pcLabel || qsTr("PC"))
     readonly property string appId: String(stateMap.appId || "")
@@ -43,8 +43,8 @@ ApplicationWindow {
         return playWindow.displayAppName;
     }
     readonly property bool isFullScreen: playWindow.visibility === Window.FullScreen
-    readonly property bool overlayVisible: App.play.commandOverlayOpen
-    readonly property bool anyConfirmOpen: App.play.hasConfirm
+    readonly property bool overlayVisible: App.play.overlay.commandOverlayOpen
+    readonly property bool anyConfirmOpen: App.play.overlay.hasConfirm
     readonly property bool interactiveOverlayOpen: surfaceHost.interactiveOverlayOpen
     readonly property bool directPresenterBlocked: surfaceHost.directPresenterBlocked
     readonly property alias surfaceHost: surfaceHost
@@ -124,7 +124,7 @@ ApplicationWindow {
         }
         playWindow.priorVisibility = Window.Windowed;
         playWindow.cursorIdle = false;
-        App.play.clearAll();
+        App.play.overlay.clearAll();
         ChromeBridge.preparePlayWindowFormat(playWindow, Boolean(playWindow.stateMap.hdrActive));
         if (App.handheldMode)
             playWindow.showFullScreen();
@@ -134,12 +134,12 @@ ApplicationWindow {
         playWindow.requestActivate();
         ChromeBridge.applyPlayWindowChrome(playWindow);
         ChromeBridge.attachDesktopInputWindow(playWindow);
-        ChromeBridge.setDesktopInputMode(App.sessionInputMode);
+        ChromeBridge.setDesktopInputMode(App.play.sessionInputMode);
         ChromeBridge.setDesktopInteractiveOverlayOpen(playWindow.interactiveOverlayOpen);
-        App.setPlayChromeInteractive(playWindow.interactiveOverlayOpen);
-        App.refreshDisplayProbe();
+        App.play.playChromeInteractive = playWindow.interactiveOverlayOpen;
+        App.streamSettings.refreshDisplayProbe();
         playWindow.geometryReady = true;
-        App.setPlayWindowState(playWindow.visible, playWindow.visibility === Window.Minimized);
+        App.play.setPlayWindowState(playWindow.visible, playWindow.visibility === Window.Minimized);
     }
 
     function bringToFront() {
@@ -174,20 +174,20 @@ ApplicationWindow {
     }
 
     function syncPlayOpenState() {
-        if (App.playWindowOpen) {
+        if (App.play.playWindowOpen) {
             if (!playWindow.visible)
                 playWindow.openWindowed();
         } else if (playWindow.visible) {
             saveTimer.stop();
             cursorHideTimer.stop();
             playWindow.persistGeometry();
-            App.play.clearAll();
+            App.play.overlay.clearAll();
             ChromeBridge.setDesktopInteractiveOverlayOpen(false);
-            App.setPlayChromeInteractive(false);
+            App.play.playChromeInteractive = false;
             ChromeBridge.releaseDesktopKeys();
             ChromeBridge.attachDesktopInputWindow(null);
             playWindow.hide();
-            App.setPlayWindowState(false, false);
+            App.play.setPlayWindowState(false, false);
         }
     }
 
@@ -212,18 +212,18 @@ ApplicationWindow {
     onIsFullScreenChanged: playWindow.noteCursorActivity()
     onInteractiveOverlayOpenChanged: {
         ChromeBridge.setDesktopInteractiveOverlayOpen(playWindow.interactiveOverlayOpen);
-        App.setPlayChromeInteractive(playWindow.interactiveOverlayOpen);
+        App.play.playChromeInteractive = playWindow.interactiveOverlayOpen;
     }
     onVisibleChanged: {
         if (playWindow.visible)
             ChromeBridge.applyPlayWindowChrome(playWindow);
-        App.setPlayWindowState(playWindow.visible, playWindow.visibility === Window.Minimized);
+        App.play.setPlayWindowState(playWindow.visible, playWindow.visibility === Window.Minimized);
     }
     onVisibilityChanged: {
         if (playWindow.visible)
             ChromeBridge.applyPlayWindowChrome(playWindow);
         playWindow.scheduleGeometrySave();
-        App.setPlayWindowState(playWindow.visible, playWindow.visibility === Window.Minimized);
+        App.play.setPlayWindowState(playWindow.visible, playWindow.visibility === Window.Minimized);
     }
     onActiveChanged: {
         if (playWindow.active)
@@ -232,7 +232,7 @@ ApplicationWindow {
     onScreenChanged: {
         if (playWindow.visible) {
             ChromeBridge.applyPlayWindowChrome(playWindow);
-            App.refreshDisplayProbe();
+            App.streamSettings.refreshDisplayProbe();
         }
     }
 
@@ -243,22 +243,22 @@ ApplicationWindow {
         cursorHideTimer.stop();
         playWindow.persistGeometry();
         close.accepted = false;
-        App.play.clearAll();
+        App.play.overlay.clearAll();
         if (Boolean(playWindow.stateMap.multiStream) && playWindow.pcId.length > 0)
-            App.leaveOwnStream(playWindow.pcId);
+            App.play.leaveOwnStream(playWindow.pcId);
         else
-            App.closePlayWindow();
+            App.play.closePlayWindow();
     }
 
     Connections {
-        target: App
+        target: App.play
         function onScreenStateChanged() { playWindow.syncPlayOpenState(); }
         function onRaisePlayWindowRequested() { playWindow.bringToFront(); }
         function onSessionInputModeChanged() {
-            ChromeBridge.setDesktopInputMode(App.sessionInputMode);
+            ChromeBridge.setDesktopInputMode(App.play.sessionInputMode);
         }
         function onPointerLockedChanged() {
-            ChromeBridge.setDesktopPointerLocked(App.pointerLocked);
+            ChromeBridge.setDesktopPointerLocked(App.play.pointerLocked);
         }
     }
 
@@ -267,7 +267,7 @@ ApplicationWindow {
         saveTimer.stop();
         cursorHideTimer.stop();
         playWindow.persistGeometry();
-        App.setPlayWindowState(false, false);
+        App.play.setPlayWindowState(false, false);
     }
 
     PlaySurfaceHost {
@@ -300,7 +300,7 @@ ApplicationWindow {
         visible: playWindow.visible && playWindow.visibility !== Window.Minimized
                  && telemetryHud.activeVisible && telemetryHud.hasContent
         x: Math.round(playWindow.x) + Tokens.s8
-        y: Math.round(playWindow.y) + (App.play.commandOverlayOpen ? (Tokens.s8 + Tokens.s24) : Tokens.s8)
+        y: Math.round(playWindow.y) + (App.play.overlay.commandOverlayOpen ? (Tokens.s8 + Tokens.s24) : Tokens.s8)
         width: Math.max(1, Math.ceil(telemetryHud.implicitWidth))
         height: Math.max(1, Math.ceil(telemetryHud.implicitHeight))
 
@@ -313,9 +313,9 @@ ApplicationWindow {
             id: telemetryHud
             objectName: "playTelemetryHud"
             pcId: playWindow.pcId
-            hudEnabled: App.playTelemetryHudEnabled
-            hudMode: App.telemetryHudMode
-            overlayVisible: App.play.commandOverlayOpen
+            hudEnabled: App.settings.playTelemetryHudEnabled
+            hudMode: App.settings.telemetryHudMode
+            overlayVisible: App.play.overlay.commandOverlayOpen
             stateMap: playWindow.stateMap
         }
     }

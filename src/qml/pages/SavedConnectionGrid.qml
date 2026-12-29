@@ -40,7 +40,7 @@ Kit.CardGrid {
     }
 
     function refresh() {
-        const rows = App.savedConnectionCards(page.availableOnly).map(page.cardFields);
+        const rows = App.connections.savedConnectionCards(page.availableOnly).map(page.cardFields);
         const keep = new Set(rows.map(row => row.pcKey));
         for (let i = cards.count - 1; i >= 0; --i) {
             if (!keep.has(cards.get(i).pcKey))
@@ -62,18 +62,18 @@ Kit.CardGrid {
 
     Component.onCompleted: page.refresh()
     Connections {
-        target: App
+        target: App.connections
         function onStateChanged() { page.refresh(); }
         function onMoonlightHostsChanged() { page.refresh(); }
     }
     Connections {
-        target: App.connectionModel
+        target: App.connections.connectionModel
         function onNonLatencyChanged() { page.refresh(); }
         function onLatencyChanged() {
             for (let i = 0; i < cards.count; ++i) {
                 const pc = cards.get(i);
                 if (pc.kind === "satellite")
-                    cards.setProperty(i, "latencyText", App.connectionModel.latencyTextFor(pc.connectionId));
+                    cards.setProperty(i, "latencyText", App.connections.connectionModel.latencyTextFor(pc.connectionId));
             }
         }
     }
@@ -87,7 +87,7 @@ Kit.CardGrid {
         page.pendingForgetPcId = pcId;
         page.pendingForgetPcLabel = pcLabel;
         page.pendingForgetIsMoonlight = isMoonlight;
-        const d = App.pcDetail(pcId);
+        const d = App.connections.pcDetail(pcId);
         const boundList = d && d.boundControllers ? d.boundControllers : [];
         if (boundList.length === 0) {
             page.pendingForgetBody = qsTranslate("ConnectionsPage", "Remove %1 from Dish? You will need to pair again to reconnect.")
@@ -100,7 +100,7 @@ Kit.CardGrid {
                 .arg(pcLabel).arg(names.join(", "));
         }
         if (!isMoonlight) {
-            const scr = App.pcScreenDetail(pcId);
+            const scr = App.play.pcScreenDetail(pcId);
             if (scr && String(scr.videoOn || "") === "cast"
                     && String(scr.castSentBy || "") === "self"
                     && String(scr.castTargetName || "").length > 0) {
@@ -121,7 +121,7 @@ Kit.CardGrid {
                 || (isMoonlight && (mSt === "joining" || mSt === "appsLoading")));
         const needsPairing = st === "stale"
             || (isMoonlight && (mSt === "trustLost" || mSt === "notPaired"));
-        const raw = App.pcContextMenuItems(
+        const raw = App.connections.pcContextMenuItems(
             paired, Boolean(pc.liveLink), isConnecting, isPairing,
             needsPairing, Boolean(pc.serverBusy), isMoonlight, canOpenDetail);
         const out = [];
@@ -155,22 +155,22 @@ Kit.CardGrid {
                 page.shellApi.openPcDetail(pcId, pcLabel);
         } else if (actionId === "connect" || actionId === "retry") {
             if (isMoonlight)
-                App.connectMoonlightHost(pcId, "");
+                App.connections.connectMoonlightHost(pcId, "");
             else
-                App.reconnectConnection(pcId);
+                App.connections.reconnectConnection(pcId);
         } else if (actionId === "disconnect") {
             if (isMoonlight)
-                App.disconnectMoonlightHost(pcId);
+                App.connections.disconnectMoonlightHost(pcId);
             else
-                App.disconnectConnection(pcId);
+                App.connections.disconnectConnection(pcId);
         } else if (actionId === "cancel") {
             if (isMoonlight) {
                 if (isPairing)
-                    App.cancelMoonlightPairing(pcId);
+                    App.connections.cancelMoonlightPairing(pcId);
                 else
-                    App.disconnectMoonlightHost(pcId);
+                    App.connections.disconnectMoonlightHost(pcId);
             } else {
-                App.disconnectConnection(pcId);
+                App.connections.disconnectConnection(pcId);
             }
         } else if (actionId === "pair" || actionId === "pairAgain") {
             if (page.shellApi) {
@@ -309,9 +309,9 @@ Kit.CardGrid {
             if (page.pendingForgetPcId.length === 0)
                 return;
             if (page.pendingForgetIsMoonlight)
-                App.forgetMoonlightHost(page.pendingForgetPcId);
+                App.connections.forgetMoonlightHost(page.pendingForgetPcId);
             else
-                App.forgetConnection(page.pendingForgetPcId);
+                App.connections.forgetConnection(page.pendingForgetPcId);
         }
     }
 

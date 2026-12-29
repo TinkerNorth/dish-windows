@@ -50,7 +50,7 @@ Kit.Page {
     ListModel { id: recentLogModel }
 
     function syncHosts() {
-        const next = App.diagnosticsHosts();
+        const next = App.diagnostics.diagnosticsHosts();
         page.hosts = next;
         const alive = {};
         for (let i = 0; i < next.length; ++i)
@@ -79,7 +79,7 @@ Kit.Page {
     }
 
     function refreshHostsInPlace() {
-        page.hosts = App.diagnosticsHosts();
+        page.hosts = App.diagnostics.diagnosticsHosts();
         page.telemetryRevision += 1;
     }
 
@@ -121,7 +121,7 @@ Kit.Page {
     }
 
     function syncEvents() {
-        const all = App.diagnosticsLog();
+        const all = App.diagnostics.diagnosticsLog();
         page.events = all;
         const recent = all.slice(-page.shownEvents).reverse();
         while (recentLogModel.count > recent.length)
@@ -139,31 +139,25 @@ Kit.Page {
 
     // The adapter can have been switched since the probe last ran.
     Component.onCompleted: {
-        App.refreshBluetoothState();
+        App.setup.refreshBluetoothState();
         page.syncHosts();
         page.syncEvents();
     }
 
     Connections {
-        target: App
+        target: App.diagnostics
         function onTelemetryChanged() { page.telemetryRevision += 1; }
-        function onStateChanged() {
-            page.revision += 1;
-            page.syncHosts();
-        }
-        function onMoonlightHostsChanged() {
-            page.revision += 1;
-            page.syncHosts();
-        }
         function onDiagnosticsLogChanged() { page.syncEvents(); }
-        function onTestOutcomesChanged() {
-            page.revision += 1;
-            page.syncHosts();
-        }
+        function onTestOutcomesChanged() { page.revision += 1; page.syncHosts(); }
+    }
+    Connections {
+        target: App.connections
+        function onStateChanged() { page.revision += 1; page.syncHosts(); }
+        function onMoonlightHostsChanged() { page.revision += 1; page.syncHosts(); }
     }
 
     Connections {
-        target: App.connectionModel
+        target: App.connections.connectionModel
         function onCountChanged() { page.syncHosts(); }
         function onDataChanged() { page.refreshHostsInPlace(); }
     }
@@ -273,7 +267,7 @@ Kit.Page {
         if (binding.hostKind !== "moonlight")
             return binding.typeName;
         return moonWords.typeName(moonWords.tokenForType(binding.solvedType,
-                                                         App.moonlightTypeOptions()));
+                                                         App.setup.moonlightTypeOptions()));
     }
 
     function transportText(pad) {
@@ -535,11 +529,11 @@ Kit.Page {
 
     // The mail's body: what this page shows, in the person's language, then what the file holds.
     function summaryText() {
-        const db = App.controllerDb;
-        const lines = [qsTr("Dish %1 on %2").arg(App.appVersion).arg(App.machineModel),
-                       App.osVersion,
+        const db = App.diagnostics.controllerDb;
+        const lines = [qsTr("Dish %1 on %2").arg(App.appVersion).arg(App.diagnostics.machineModel),
+                       App.diagnostics.osVersion,
                        qsTr("Controller database: %1").arg(page.databaseLines(db)[0].value)];
-        const pads = App.diagnosticsControllers();
+        const pads = App.diagnostics.diagnosticsControllers();
         for (let i = 0; i < pads.length; ++i) {
             const recordWord = pads[i].recordId.length > 0
                 ? pads[i].recordId + " · " + page.chipText(pads[i].chip)
@@ -566,7 +560,7 @@ Kit.Page {
     }
 
     function saveDiagnostics() {
-        const path = App.saveDiagnostics();
+        const path = App.diagnostics.saveDiagnostics();
         if (!page.shellApi)
             return;
         if (path.length > 0)
@@ -578,9 +572,9 @@ Kit.Page {
     // ── Radios ───────────────────────────────────────────────────────────────
 
     function adapterText() {
-        if (!App.bluetoothPresent)
+        if (!App.setup.bluetoothPresent)
             return qsTr("Not available");
-        return App.bluetoothEnabled ? qsTr("On") : qsTr("Off");
+        return App.setup.bluetoothEnabled ? qsTr("On") : qsTr("Off");
     }
 
     // ── Events ───────────────────────────────────────────────────────────────
@@ -628,7 +622,7 @@ Kit.Page {
     }
 
     function copyEvents() {
-        App.copyToClipboard(page.events.map(e => page.eventLine(e)).join("\n"));
+        App.diagnostics.copyToClipboard(page.events.map(e => page.eventLine(e)).join("\n"));
         if (page.shellApi)
             page.shellApi.toast(qsTr("Events copied."), "success");
     }
@@ -804,7 +798,7 @@ Kit.Page {
 
             Kit.Card {
                 Layout.fillWidth: true
-                visible: App.slotCount === 0
+                visible: App.controllers.slotCount === 0
                 contentItem: Label {
                     text: qsTr("No controllers connected.")
                     color: Theme.muted
@@ -814,7 +808,7 @@ Kit.Page {
             }
 
             Repeater {
-                model: App.slotModel
+                model: App.controllers.slotModel
 
                 delegate: Kit.Card {
                     id: pad
@@ -840,13 +834,13 @@ Kit.Page {
                     required property string directFailure
 
                     readonly property var stableBinding: page.revision >= 0
-                                                         ? App.bindingDiagnostics(pad.slotId) : ({})
+                                                         ? App.diagnostics.bindingDiagnostics(pad.slotId) : ({})
                     readonly property var stableRecord: page.revision >= 0
-                                                        ? App.controllerRecordFacts(pad.slotId) : ({})
+                                                        ? App.diagnostics.controllerRecordFacts(pad.slotId) : ({})
                     readonly property var binding: page.telemetryRevision >= 0 && page.revision >= 0
-                                                   ? App.bindingDiagnostics(pad.slotId) : ({})
+                                                   ? App.diagnostics.bindingDiagnostics(pad.slotId) : ({})
                     readonly property var record: page.telemetryRevision >= 0 && page.revision >= 0
-                                                  ? App.controllerRecordFacts(pad.slotId) : ({})
+                                                  ? App.diagnostics.controllerRecordFacts(pad.slotId) : ({})
                     readonly property bool bound: pad.stableBinding.bound === true
 
                     // The binding editor's explanations, so a diagnosed pad and an
@@ -967,7 +961,7 @@ Kit.Page {
                     spacing: Tokens.s3
 
                     Repeater {
-                        model: page.databaseLines(App.controllerDb)
+                        model: page.databaseLines(App.diagnostics.controllerDb)
                         delegate: factLine
                     }
 
@@ -979,12 +973,12 @@ Kit.Page {
                         Kit.OutlineButton {
                             size: Kit.DishButton.Small
                             text: qsTr("Check now")
-                            enabled: App.controllerDbChecksEnabled && !App.controllerDb.checking
-                            onClicked: App.checkControllerDbNow()
+                            enabled: App.diagnostics.controllerDbChecksEnabled && !App.diagnostics.controllerDb.checking
+                            onClicked: App.diagnostics.checkControllerDbNow()
                         }
                         Label {
                             Layout.fillWidth: true
-                            visible: !App.controllerDbChecksEnabled
+                            visible: !App.diagnostics.controllerDbChecksEnabled
                             text: qsTr("Automatic controller checks are off in Settings, so Dish sends no request for the list.")
                             color: Theme.muted
                             font.pixelSize: Tokens.textDetail

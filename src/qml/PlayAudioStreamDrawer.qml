@@ -177,7 +177,7 @@ FocusScope {
     function reloadFromStore() {
         if (drawer.pcId.length === 0)
             return;
-        const m = App.liveStreamSettings(drawer.pcId, drawer.appId);
+        const m = App.streamSettings.liveStreamSettings(drawer.pcId, drawer.appId);
         drawer.draftAudioChannels = Number(m.audioChannels || 0);
         drawer.draftSoundStrategy = String(m.soundStrategy || "auto");
         drawer.hasLiveAudioOverrides = Boolean(m.hasLiveAudioOverrides);
@@ -189,14 +189,14 @@ FocusScope {
         drawer.savedNoticeText = "";
         const delta = {};
         delta[key] = value;
-        App.applyLiveStreamSettings(drawer.pcId, drawer.appId, delta);
+        App.streamSettings.applyLiveStreamSettings(drawer.pcId, drawer.appId, delta);
     }
 
     function resetAudioToDefault() {
         if (drawer.pcId.length === 0)
             return;
         drawer.savedNoticeText = "";
-        App.resetLiveAudioSettings(drawer.pcId, drawer.appId);
+        App.streamSettings.resetLiveAudioSettings(drawer.pcId, drawer.appId);
     }
 
     onDrawerOpenChanged: {
@@ -216,7 +216,7 @@ FocusScope {
     }
 
     Connections {
-        target: App
+        target: App.streamSettings
         function onStreamSettingsChanged() {
             if (drawer.drawerOpen)
                 drawer.reloadFromStore();
@@ -468,7 +468,7 @@ FocusScope {
                 selected: true
                 onClicked: {
                     if (drawer.pcId.length > 0)
-                        App.setScreenSoundWithScreen(drawer.pcId);
+                        App.play.setScreenSoundWithScreen(drawer.pcId);
                 }
             }
 
@@ -503,7 +503,7 @@ FocusScope {
                                   || drawer.activeRouteToken === "device_only"
                         onClicked: {
                             if (drawer.pcId.length > 0)
-                                App.setScreenAudioRouteV8(drawer.pcId, "with_stream");
+                                App.play.setScreenAudioRouteV8(drawer.pcId, "with_stream");
                         }
                     }
                     ChoiceChip {
@@ -513,7 +513,7 @@ FocusScope {
                         selected: drawer.activeRouteToken === "both"
                         onClicked: {
                             if (drawer.pcId.length > 0)
-                                App.setScreenAudioRouteV8(drawer.pcId, "both");
+                                App.play.setScreenAudioRouteV8(drawer.pcId, "both");
                         }
                     }
                     ChoiceChip {
@@ -523,7 +523,7 @@ FocusScope {
                         selected: drawer.activeRouteToken === "pc_only"
                         onClicked: {
                             if (drawer.pcId.length > 0)
-                                App.setScreenAudioRouteV8(drawer.pcId, "pc_only");
+                                App.play.setScreenAudioRouteV8(drawer.pcId, "pc_only");
                         }
                     }
                     ChoiceChip {
@@ -533,7 +533,7 @@ FocusScope {
                         selected: drawer.activeRouteToken === "off"
                         onClicked: {
                             if (drawer.pcId.length > 0)
-                                App.setScreenAudioRouteV8(drawer.pcId, "off");
+                                App.play.setScreenAudioRouteV8(drawer.pcId, "off");
                         }
                     }
                 }
@@ -558,7 +558,7 @@ FocusScope {
                         selected: !drawer.userLocalSoundMuted
                         onClicked: {
                             if (drawer.pcId.length > 0)
-                                App.setScreenSoundLocalMuted(drawer.pcId, false);
+                                App.play.setScreenSoundLocalMuted(drawer.pcId, false);
                         }
                     }
                     ChoiceChip {
@@ -568,7 +568,7 @@ FocusScope {
                         selected: drawer.userLocalSoundMuted
                         onClicked: {
                             if (drawer.pcId.length > 0)
-                                App.setScreenSoundLocalMuted(drawer.pcId, true);
+                                App.play.setScreenSoundLocalMuted(drawer.pcId, true);
                         }
                     }
                 }
@@ -715,7 +715,7 @@ FocusScope {
                                       && drawer.v8AudioSource !== "exclude_voice"
                             onClicked: {
                                 if (drawer.pcId.length > 0)
-                                    App.setScreenAudioRouteV8(drawer.pcId, "", "system_default");
+                                    App.play.setScreenAudioRouteV8(drawer.pcId, "", "system_default");
                             }
                         }
                         ChoiceChip {
@@ -725,7 +725,7 @@ FocusScope {
                             selected: drawer.v8AudioSource === "app_process"
                             onClicked: {
                                 if (drawer.pcId.length > 0)
-                                    App.setScreenAudioRouteV8(drawer.pcId, "", "app_process");
+                                    App.play.setScreenAudioRouteV8(drawer.pcId, "", "app_process");
                             }
                         }
                     }
@@ -750,7 +750,7 @@ FocusScope {
                     selected: enabled
                     text: qsTr("Save audio for this game")
                     onClicked: {
-                        App.promoteLiveAudioSettingsToGame(drawer.pcId, drawer.appId);
+                        App.streamSettings.promoteLiveAudioSettingsToGame(drawer.pcId, drawer.appId);
                         drawer.savedNoticeText = qsTr("Audio settings saved for this game.");
                     }
                 }
@@ -761,7 +761,7 @@ FocusScope {
                     selected: enabled
                     text: qsTr("Save audio for this PC")
                     onClicked: {
-                        App.promoteLiveAudioSettingsToPc(drawer.pcId);
+                        App.streamSettings.promoteLiveAudioSettingsToPc(drawer.pcId);
                         drawer.savedNoticeText = qsTr("Audio settings saved for this PC.");
                     }
                 }

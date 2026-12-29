@@ -21,22 +21,22 @@ AbstractButton {
 
     // The four phases with something to show. Everything else collapses the
     // item, which also collapses the Row cell it sits in.
-    visible: App.updatePhase === "available" || App.updatePhase === "downloading"
-             || App.updatePhase === "verifying" || App.updatePhase === "ready"
+    visible: App.updates.updatePhase === "available" || App.updates.updatePhase === "downloading"
+             || App.updates.updatePhase === "verifying" || App.updates.updatePhase === "ready"
 
-    readonly property bool busy: App.updatePhase === "downloading"
-                                 || App.updatePhase === "verifying"
-    readonly property bool ready: App.updatePhase === "ready"
+    readonly property bool busy: App.updates.updatePhase === "downloading"
+                                 || App.updates.updatePhase === "verifying"
+    readonly property bool ready: App.updates.updatePhase === "ready"
 
-    readonly property color glyphColor: App.updateRequired && !pill.busy ? Theme.warning
+    readonly property color glyphColor: App.updates.updateRequired && !pill.busy ? Theme.warning
                                       : pill.ready ? Theme.onSurface
                                       : pill.busy ? Theme.primary
                                       : Theme.muted
 
     readonly property string stateText: pill.ready
-        ? qsTr("Dish %1 is ready to install.").arg(App.updateVersion)
-        : pill.busy ? qsTr("%1 of %2").arg(App.updateReceivedText).arg(App.updateTotalText)
-        : qsTr("Update available: Dish %1").arg(App.updateVersion)
+        ? qsTr("Dish %1 is ready to install.").arg(App.updates.updateVersion)
+        : pill.busy ? qsTr("%1 of %2").arg(App.updates.updateReceivedText).arg(App.updates.updateTotalText)
+        : qsTr("Update available: Dish %1").arg(App.updates.updateVersion)
 
     hoverEnabled: true
     focusPolicy: Qt.StrongFocus
@@ -164,10 +164,10 @@ AbstractButton {
         clip: true
 
         Rectangle {
-            visible: App.updateProgress >= 0
+            visible: App.updates.updateProgress >= 0
             height: parent.height
             color: Theme.primary
-            width: underline.width * Math.max(0, Math.min(1, App.updateProgress))
+            width: underline.width * Math.max(0, Math.min(1, App.updates.updateProgress))
 
             Behavior on width {
                 enabled: !Tokens.reducedMotion
@@ -179,7 +179,7 @@ AbstractButton {
         // whose x was left mid-sweep would render as a floating chunk.
         Rectangle {
             id: underlineSweep
-            visible: App.updateProgress < 0
+            visible: App.updates.updateProgress < 0
             height: parent.height
             width: underline.width / 3
             color: Theme.primary
@@ -203,7 +203,7 @@ AbstractButton {
     // supported.
     Kit.StatusDot {
         visible: pill.ready
-        token: App.updateRequired ? "warning" : "primary"
+        token: App.updates.updateRequired ? "warning" : "primary"
         width: 7
         height: 7
         x: pill.width / 2 + Tokens.s3

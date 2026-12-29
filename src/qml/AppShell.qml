@@ -176,8 +176,8 @@ Item {
             } else if (target === "binding") {
                 shell.selectDestination(0);
                 if (entityId.length > 0) {
-                    const liveSlotId = App.resolveLiveSlotId(entityId) || entityId;
-                    const slotDetail = App.slotDetail(liveSlotId);
+                    const liveSlotId = App.controllers.resolveLiveSlotId(entityId) || entityId;
+                    const slotDetail = App.controllers.slotDetail(liveSlotId);
                     if (slotDetail && String(slotDetail.slotId || "").length > 0
                             && Boolean(slotDetail.bound)) {
                         shell.openBindingEditor(liveSlotId, "");
@@ -190,8 +190,8 @@ Item {
             } else if (target === "controller") {
                 shell.selectDestination(1);
                 if (entityId.length > 0) {
-                    const liveSlotId = App.resolveLiveSlotId(entityId) || entityId;
-                    const slotDetail = App.slotDetail(liveSlotId);
+                    const liveSlotId = App.controllers.resolveLiveSlotId(entityId) || entityId;
+                    const slotDetail = App.controllers.slotDetail(liveSlotId);
                     if (slotDetail && String(slotDetail.slotId || "").length > 0) {
                         shell.openControllerDetail(liveSlotId, String(slotDetail.name || ""));
                     } else {
@@ -203,7 +203,7 @@ Item {
             } else if (target === "pc") {
                 shell.selectDestination(2);
                 if (entityId.length > 0) {
-                    const detail = App.pcDetail(entityId);
+                    const detail = App.connections.pcDetail(entityId);
                     if (detail && String(detail.id || "").length > 0) {
                         shell.openPcDetail(entityId, String(detail.label || ""));
                     } else {
@@ -219,7 +219,7 @@ Item {
                 shell.openSetupWizard(entityId);
             } else if (target === "scan") {
                 shell.selectDestination(2);
-                App.rescanAll();
+                App.connections.rescanAll();
             } else if (target === "customConnection") {
                 shell.pendingCustomPrefill = {
                     transport: String(route.transport || "satellite"),
@@ -403,7 +403,7 @@ Item {
 
     // Re-evaluated whenever state, connections, or Moonlight hosts change.
     property int sessionRevision: 0
-    readonly property var sessionSummary: shell.sessionRevision >= 0 ? App.sessionHeaderSummary() : ({})
+    readonly property var sessionSummary: shell.sessionRevision >= 0 ? App.connections.sessionHeaderSummary() : ({})
     readonly property string sessionStateToken: String(shell.sessionSummary.stateToken || "idle")
     readonly property int sessionLiveCount: Number(shell.sessionSummary.liveCount || 0)
     readonly property bool hasSessions: shell.sessionSummary.entries?.length > 0
@@ -435,8 +435,8 @@ Item {
     readonly property bool backVisible: contentStack.depth > 1
                                         && !(_cur && _cur.suppressBack === true)
 
-    readonly property bool updateBadgeVisible: App.updatePhase === "available"
-                                               || App.updatePhase === "ready"
+    readonly property bool updateBadgeVisible: App.updates.updatePhase === "available"
+                                               || App.updates.updatePhase === "ready"
 
     readonly property bool railFocused: railHome.activeFocus || railControllers.activeFocus
                                         || railConnections.activeFocus || railAdd.activeFocus
@@ -447,17 +447,17 @@ Item {
                                           || configureKeepAwakeBtn.activeFocus || micChip.activeFocus
 
     readonly property bool telemetryNeeded: shell.visible
-        && (App.streamingSlotCount > 0
+        && (App.controllers.streamingSlotCount > 0
             || (shell._cur && shell._cur["needsLiveTelemetry"] === true))
-    onTelemetryNeededChanged: App.setTelemetryActive(shell.telemetryNeeded)
+    onTelemetryNeededChanged: App.diagnostics.setTelemetryActive(shell.telemetryNeeded)
 
     readonly property bool priorityDiscoveryNeeded: shell.visible
         && Boolean(shell._cur && shell._cur["needsPriorityDiscovery"] === true)
-    onPriorityDiscoveryNeededChanged: App.setPriorityDiscoveryActive(shell.priorityDiscoveryNeeded)
+    onPriorityDiscoveryNeededChanged: App.connections.setPriorityDiscoveryActive(shell.priorityDiscoveryNeeded)
 
     Component.onCompleted: {
-        App.setTelemetryActive(shell.telemetryNeeded);
-        App.setPriorityDiscoveryActive(shell.priorityDiscoveryNeeded);
+        App.diagnostics.setTelemetryActive(shell.telemetryNeeded);
+        App.connections.setPriorityDiscoveryActive(shell.priorityDiscoveryNeeded);
         shell.refreshModalDeferred();
     }
 
@@ -474,33 +474,33 @@ Item {
     Connections {
         target: App.gamepadNav
         function onPreviousTabRequested() {
-            if (!App.handheldMode || shell.modalDialogOpen || App.playWindowOpen)
+            if (!App.handheldMode || shell.modalDialogOpen || App.play.playWindowOpen)
                 return;
             const prev = (shell.currentIndex - 1 + shell.destinations.length) % shell.destinations.length;
             shell.requestNavigation(function () { shell.selectDestination(prev); });
         }
         function onNextTabRequested() {
-            if (!App.handheldMode || shell.modalDialogOpen || App.playWindowOpen)
+            if (!App.handheldMode || shell.modalDialogOpen || App.play.playWindowOpen)
                 return;
             const next = (shell.currentIndex + 1) % shell.destinations.length;
             shell.requestNavigation(function () { shell.selectDestination(next); });
         }
         function onBackPressed() {
-            if (!App.handheldMode || App.playWindowOpen)
+            if (!App.handheldMode || App.play.playWindowOpen)
                 return;
             shell.handleBack();
         }
         function onSecondaryPressed() {
-            if (!App.handheldMode || shell.modalDialogOpen || App.playWindowOpen)
+            if (!App.handheldMode || shell.modalDialogOpen || App.play.playWindowOpen)
                 return;
             if (shell._cur && typeof shell._cur.handleGamepadSecondary === "function"
                     && shell._cur.handleGamepadSecondary())
                 return;
             if (shell.currentIndex === 2 && contentStack.depth <= 1)
-                App.rescanAll();
+                App.connections.rescanAll();
         }
         function onTertiaryPressed() {
-            if (!App.handheldMode || shell.modalDialogOpen || App.playWindowOpen)
+            if (!App.handheldMode || shell.modalDialogOpen || App.play.playWindowOpen)
                 return;
             if (shell._cur && typeof shell._cur.handleGamepadTertiary === "function")
                 shell._cur.handleGamepadTertiary();
@@ -508,20 +508,20 @@ Item {
     }
 
     Connections {
-        target: App
+        target: App.connections
         function onStateChanged() {
             shell.sessionRevision += 1;
-            if (App.pairingActive) {
-                const name = App.pairingServerName;
-                const id = App.pairingServerId;
-                App.clearPairingTarget();
+            if (App.connections.pairingActive) {
+                const name = App.connections.pairingServerName;
+                const id = App.connections.pairingServerId;
+                App.connections.clearPairingTarget();
                 shell.openSatellitePairing(id, name);
             }
         }
         function onMoonlightHostsChanged() { shell.sessionRevision += 1; }
     }
     Connections {
-        target: App.connectionModel
+        target: App.connections.connectionModel
         function onNonLatencyChanged() { shell.sessionRevision += 1; }
     }
 
@@ -559,12 +559,12 @@ Item {
     Shortcut {
         sequence: "F5"
         enabled: shell.shellInteractive && !shell.modalDialogOpen
-        onActivated: App.rescanAll()
+        onActivated: App.connections.rescanAll()
     }
     Shortcut {
         sequence: "Ctrl+R"
         enabled: shell.shellInteractive && !shell.modalDialogOpen
-        onActivated: App.rescanAll()
+        onActivated: App.connections.rescanAll()
     }
     Shortcut {
         sequence: "F6"
@@ -745,7 +745,7 @@ Item {
                         width: Tokens.s3
                         height: Tokens.s3
                         radius: width / 2
-                        color: App.updateRequired ? Theme.warning : Theme.primary
+                        color: App.updates.updateRequired ? Theme.warning : Theme.primary
                         Accessible.ignored: true
                         x: (Tokens.railCompact - Tokens.s4) / 2 + Tokens.glyphSm / 2 - width / 2
                         y: (parent.height - Tokens.glyphSm) / 2 - height / 2
@@ -1083,22 +1083,22 @@ Item {
                                 }
                                 onConnectPcRequested: function (pcId, kind) {
                                     if (kind === "moonlight")
-                                        App.connectMoonlightHost(pcId, "");
+                                        App.connections.connectMoonlightHost(pcId, "");
                                     else
-                                        App.reconnectConnection(pcId);
+                                        App.connections.reconnectConnection(pcId);
                                 }
                                 onDisconnectPcRequested: function (pcId, kind) {
                                     if (kind === "moonlight")
-                                        App.disconnectMoonlightHost(pcId);
+                                        App.connections.disconnectMoonlightHost(pcId);
                                     else
-                                        App.disconnectConnection(pcId);
+                                        App.connections.disconnectConnection(pcId);
                                 }
                             }
                         }
 
                         Kit.OutlineButton {
                             id: configureKeepAwakeBtn
-                            visible: shell.hasSessions && !shell.sessionCompact && App.streamingSlotCount > 0
+                            visible: shell.hasSessions && !shell.sessionCompact && App.controllers.streamingSlotCount > 0
                             size: Kit.DishButton.Small
                             text: qsTr("Configure")
                             Accessible.name: qsTr("Configure keep-awake")
@@ -1110,8 +1110,8 @@ Item {
                         // Global microphone indicator chip (Theme.micChipLive when live, arrow cursor).
                         AbstractButton {
                             id: micChip
-                            readonly property bool live: App.micIndicator === "live"
-                            visible: shell.hasSessions && App.micIndicator !== "hidden"
+                            readonly property bool live: App.controllers.micIndicator === "live"
+                            visible: shell.hasSessions && App.controllers.micIndicator !== "hidden"
                             implicitWidth: shell.sessionCompact ? Tokens.minTouch : Math.min(micChipText.implicitWidth + Tokens.s8,
                                                     Math.max(Tokens.s24 * 2, headerBadgesFlow.width))
                             implicitHeight: Math.max(Tokens.minTouch, micChipText.implicitHeight + Tokens.s3)
@@ -1123,7 +1123,7 @@ Item {
                                              ? qsTr("Microphone is live. Click to mute it.")
                                              : qsTr("Microphone muted. Click to unmute it.")
 
-                            onClicked: App.toggleAllMics()
+                            onClicked: App.controllers.toggleAllMics()
 
                             background: Item {
                                 Rectangle {
@@ -1384,7 +1384,7 @@ Item {
     Kit.NotificationToastHost {
         id: toastHost
         anchors.fill: parent
-        deferred: shell.modalDialogOpen || App.applyInFlight
+        deferred: shell.modalDialogOpen || App.apply.applyInFlight
         extraBottomMargin: {
             const cur = shell._cur;
             const key = "footer";
@@ -1412,7 +1412,7 @@ Item {
     }
 
     Connections {
-        target: App
+        target: App.updates
         function onUpdateNotice(token, version) {
             if (token === "ready")
                 toastHost.show(qsTr("Dish %1 is ready · restart when convenient.").arg(version),
@@ -1436,7 +1436,7 @@ Item {
         objectName: "shellPairingDialog"
         onClosed: shell.pairingDialogClosed(shellPairDialog.serverId,
                                             shellPairDialog.pairingSucceeded
-                                            || App.reversePairingPhase === "approved")
+                                            || App.connections.reversePairingPhase === "approved")
     }
     MoonlightPairDialog {
         id: shellMoonlightPairDialog
@@ -1457,7 +1457,7 @@ Item {
             const code = shell.pendingRelayCode;
             const name = shell.pendingRelayName;
             pairRelayDialog.close();
-            if (!App.submitPairRelay(host, code, name)) {
+            if (!App.connections.submitPairRelay(host, code, name)) {
                 shell.toast(qsTr("Could not start pairing for %1.").arg(host), "error");
             }
         }

@@ -103,7 +103,7 @@ TEST_CASE("The binding surface only edits and keeps both directions and the two 
     const auto card = qmlSource(QStringLiteral("kit/BindingCard.qml"));
     CHECK(home.contains(QStringLiteral("motionHz")));
     CHECK(home.contains(QStringLiteral("gamepadHz")));
-    CHECK(home.contains(QStringLiteral("App.bindingFeatures(")));
+    CHECK(home.contains(QStringLiteral("App.controllers.bindingFeatures(")));
     CHECK(card.contains(QStringLiteral("To PC")));
     CHECK(card.contains(QStringLiteral("From PC")));
     CHECK(card.contains(QStringLiteral("Edit binding")));

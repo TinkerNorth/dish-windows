@@ -68,29 +68,29 @@ ColumnLayout {
         if (!page.isMoonlight)
             return;
         // Re-probed on entering the step, never polled.
-        App.probeMoonlightHost(page.draft.hostId);
+        App.connections.probeMoonlightHost(page.draft.hostId);
         if (page.state !== "notPaired")
-            App.refreshMoonlightApps(page.draft.hostId);
+            App.connections.refreshMoonlightApps(page.draft.hostId);
         page.refresh();
     }
 
     function refresh() {
         if (!page.isMoonlight)
             return;
-        page.state = App.moonlightSessionState(page.draft.hostId, page.draft.slotId);
+        page.state = App.setup.moonlightSessionState(page.draft.hostId, page.draft.slotId);
         page.accounting += 1;
     }
 
     function startPairing() {
-        page.pin = App.moonlightPairingPin();
-        App.pairMoonlightHost(page.draft.hostId, page.pin);
+        page.pin = App.connections.moonlightPairingPin();
+        App.connections.pairMoonlightHost(page.draft.hostId, page.pin);
         page.refresh();
     }
 
     // Backing out has to reach the exchange, not just the screen: phase 1 parks on
     // the host until a human types the PIN.
     function cancelPairing() {
-        App.cancelMoonlightPairing(page.draft.hostId);
+        App.connections.cancelMoonlightPairing(page.draft.hostId);
         page.refresh();
     }
 
@@ -100,7 +100,7 @@ ColumnLayout {
     // Reconnect and Start a session actually do; a host that ended one has
     // nothing left to resume, so what comes back is a new session.
     function startSession() {
-        App.connectMoonlightHost(page.draft.hostId, page.draft.appId);
+        App.connections.connectMoonlightHost(page.draft.hostId, page.draft.appId);
         page.refresh();
     }
 
@@ -120,18 +120,18 @@ ColumnLayout {
     function controllerNumber(revision) {
         if (revision < 0)
             return 1;
-        const taken = App.moonlightBoundSlotCount(page.draft.hostId);
-        return Math.min(taken + 1, App.moonlightMaxControllers());
+        const taken = App.setup.moonlightBoundSlotCount(page.draft.hostId);
+        return Math.min(taken + 1, App.connections.moonlightMaxControllers);
     }
 
     function joinedAppName(revision) {
-        return revision >= 0 ? App.moonlightRunningAppName(page.draft.hostId) : "";
+        return revision >= 0 ? App.setup.moonlightRunningAppName(page.draft.hostId) : "";
     }
 
     spacing: Tokens.s6
 
     Connections {
-        target: App
+        target: App.connections
 
         function onMoonlightHostsChanged() { page.refresh(); }
         function onMoonlightPairingFinished(hostId) {
@@ -141,7 +141,7 @@ ColumnLayout {
         function onMoonlightAppsChanged(hostId) {
             if (hostId !== page.draft.hostId)
                 return;
-            page.apps = App.moonlightApps();
+            page.apps = App.library.moonlightAppsFor(page.draft.hostId);
             page.refresh();
         }
     }
@@ -241,7 +241,7 @@ ColumnLayout {
     // Amber is the problem colour, never the working one. C++ owns the rule so
     // the hosts screen and this page cannot disagree about it.
     readonly property bool problem: page.accounting >= 0
-                                    && App.moonlightSessionIsProblem(page.draft.hostId,
+                                    && App.setup.moonlightSessionIsProblem(page.draft.hostId,
                                                                      page.draft.slotId)
 
     readonly property bool spinning: page.state === "checking" || page.state === "pairingPin"
@@ -362,7 +362,7 @@ ColumnLayout {
               : page.state === "setupFailed"
                 ? qsTr("Could not finish the session on %1").arg(page.hostName)
                 : qsTr("%1 refused the session: %2")
-                    .arg(page.hostName).arg(App.moonlightRefusalMessage(page.draft.hostId))
+                    .arg(page.hostName).arg(App.setup.moonlightRefusalMessage(page.draft.hostId))
         detail: page.state === "appsFailed"
                 ? qsTr("Dish will start whatever the host lists first. Retry once %1 is reachable.").arg(page.hostName)
                 : page.state === "setupFailed"
@@ -473,7 +473,7 @@ ColumnLayout {
     }
 
     function quitApp() {
-        App.quitMoonlightApp(page.draft.hostId);
+        App.connections.quitMoonlightApp(page.draft.hostId);
         page.refresh();
     }
 

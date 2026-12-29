@@ -3,9 +3,9 @@
 //
 // AppLibraryPage: Full-page D-104 virtualized offline rich game library for a
 // PC, pushed on the main shell StackView. Uses a top-level virtualized QML
-// GridView backed by typed C++ App.gamesModel (QAbstractListModel with surgical
+// GridView backed by typed C++ App.library.gamesModel (QAbstractListModel with surgical
 // dataChanged) and a horizontal ListView launcher rail backed by
-// App.launchersModel inside GridView.header. Features canonical FNV-1a 64-bit
+// App.library.launchersModel inside GridView.header. Features canonical FNV-1a 64-bit
 // gradient fallbacks (Theme.fallbackStart / Theme.fallbackEnd + monogram),
 // portrait-in-landscape blur+fit framing on 16:9 launcher cards, Favorites
 // chip + toggle, trailing 340 px Game Detail & Per-Game Stream Settings Drawer,
@@ -38,7 +38,7 @@ Kit.Page {
     readonly property var multiStreamInfo: {
         void page.libraryRevision;
         void page.screenRevision;
-        return page.pcId.length > 0 ? App.multiStreamInfoFor(page.pcId) : ({});
+        return page.pcId.length > 0 ? App.play.multiStreamInfoFor(page.pcId) : ({});
     }
     readonly property string primaryCtaToken: String(page.multiStreamInfo.primaryCta || "play")
     readonly property string secondaryCtaToken: String(page.multiStreamInfo.secondaryCta || "")
@@ -78,11 +78,11 @@ Kit.Page {
     readonly property var libraryMeta: {
         void page.libraryRevision;
         void page.settingsRevision;
-        return App.appLibraryView(page.pcId, "", "all", "default");
+        return App.library.appLibraryView(page.pcId, "", "all", "default");
     }
     readonly property bool isScanning: Boolean(page.libraryMeta.scanning)
     readonly property var availableSources: page.libraryMeta.availableSources || []
-    readonly property bool hasAnyFilteredResults: App.gamesModel.count > 0 || App.launchersModel.count > 0
+    readonly property bool hasAnyFilteredResults: App.library.gamesModel.count > 0 || App.library.launchersModel.count > 0
     readonly property bool hasActiveFilter: page.searchQuery.trim().length > 0
                                             || page.activeFilterChip !== "all"
 
@@ -119,7 +119,7 @@ Kit.Page {
             if (String(posters[i].id || "") === target)
                 return posters[i];
         }
-        const all = App.allAppsForPc(page.pcId);
+        const all = App.library.allAppsForPc(page.pcId);
         for (let i = 0; i < all.length; ++i) {
             if (String(all[i].id || "") === target)
                 return all[i];
@@ -131,19 +131,19 @@ Kit.Page {
         void page.settingsRevision;
         if (page.pcId.length === 0 || page.selectedAppId.length === 0)
             return ({});
-        return App.perGameStreamSettings(page.pcId, page.selectedAppId);
+        return App.streamSettings.perGameStreamSettings(page.pcId, page.selectedAppId);
     }
 
     readonly property bool narrowViewport: page.width < Math.round(860 * Tokens.textScale)
 
     function syncModelFilters() {
-        App.gamesModel.searchQuery = page.searchQuery;
-        App.launchersModel.searchQuery = page.searchQuery;
-        App.gamesModel.favoritesOnly = (page.activeFilterChip === "favorites");
-        App.launchersModel.favoritesOnly = (page.activeFilterChip === "favorites");
-        App.gamesModel.sourceFilter = page.activeFilterChip;
-        App.launchersModel.sourceFilter = page.activeFilterChip;
-        App.gamesModel.sortBy = page.sortMode;
+        App.library.gamesModel.searchQuery = page.searchQuery;
+        App.library.launchersModel.searchQuery = page.searchQuery;
+        App.library.gamesModel.favoritesOnly = (page.activeFilterChip === "favorites");
+        App.library.launchersModel.favoritesOnly = (page.activeFilterChip === "favorites");
+        App.library.gamesModel.sourceFilter = page.activeFilterChip;
+        App.library.launchersModel.sourceFilter = page.activeFilterChip;
+        App.library.gamesModel.sortBy = page.sortMode;
     }
 
     onSearchQueryChanged: page.syncModelFilters()
@@ -168,7 +168,7 @@ Kit.Page {
     function launchOrJoinApp(appId) {
         if (!page.pcId || !appId)
             return;
-        const decision = App.requestPlayOrJoin(page.pcId, appId);
+        const decision = App.play.requestPlayOrJoin(page.pcId, appId);
         if (decision && decision.action === "openJoinDialog") {
             libraryMultiStreamJoinDialog.openFor(page.pcId, page.pcLabel, appId);
         } else if (decision && decision.action === "openCompanionRemote" && page.shellApi) {
@@ -224,12 +224,12 @@ Kit.Page {
             return true;
         }
         let candidate = page.focusedAppId;
-        if (candidate.length === 0 && App.gamesModel.count > 0) {
-            const firstGame = App.gamesModel.get(0);
+        if (candidate.length === 0 && App.library.gamesModel.count > 0) {
+            const firstGame = App.library.gamesModel.get(0);
             candidate = String(firstGame.id || firstGame.appId || "");
         }
-        if (candidate.length === 0 && App.launchersModel.count > 0) {
-            const firstLauncher = App.launchersModel.get(0);
+        if (candidate.length === 0 && App.library.launchersModel.count > 0) {
+            const firstLauncher = App.library.launchersModel.get(0);
             candidate = String(firstLauncher.id || firstLauncher.appId || "");
         }
         if (candidate.length > 0) {
@@ -257,7 +257,7 @@ Kit.Page {
     }
 
     function appContextMenuItems(running, closable, stillRunning, isDesktop) {
-        const raw = App.libraryAppContextMenuItems(running, closable, stillRunning, isDesktop);
+        const raw = App.library.libraryAppContextMenuItems(running, closable, stillRunning, isDesktop);
         const out = [];
         for (let i = 0; i < raw.length; ++i) {
             const id = String(raw[i].id || "");
@@ -309,30 +309,21 @@ Kit.Page {
 
     Component.onCompleted: {
         if (page.pcId.length > 0) {
-            App.bindLibraryPc(page.pcId);
-            App.refreshAppLibrary(page.pcId);
+            App.library.bindLibraryPc(page.pcId);
+            App.library.refreshAppLibrary(page.pcId);
         }
         page.syncModelFilters();
     }
 
+    Connections { target: App.connections; function onMoonlightAppsChanged(changedPcId) { if (changedPcId === page.pcId) page.libraryRevision += 1; } }
+    Connections { target: App.play; function onScreenStateChanged() { page.libraryRevision += 1; } }
     Connections {
-        target: App
-        function onAppLibraryChanged(changedPcId) {
-            if (changedPcId.length === 0 || changedPcId === page.pcId)
-                page.libraryRevision += 1;
-        }
-        function onMoonlightAppsChanged(changedPcId) {
-            if (changedPcId === page.pcId)
-                page.libraryRevision += 1;
-        }
-        function onScreenStateChanged() {
-            page.libraryRevision += 1;
-        }
-        function onStreamSettingsChanged() {
-            page.settingsRevision += 1;
-            if (page.pcId.length > 0)
-                App.bindLibraryPc(page.pcId);
-        }
+        target: App.library
+        function onAppLibraryChanged(changedPcId) { if (changedPcId.length === 0 || changedPcId === page.pcId) page.libraryRevision += 1; }
+    }
+    Connections {
+        target: App.streamSettings
+        function onStreamSettingsChanged() { page.settingsRevision += 1; if (page.pcId.length > 0) App.library.bindLibraryPc(page.pcId); }
     }
 
     Keys.onEscapePressed: function (event) {
@@ -413,7 +404,7 @@ Kit.Page {
                     width: Math.min(Tokens.contentMaxGrid, gridHost.width)
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
-                    model: App.gamesModel
+                    model: App.library.gamesModel
 
                     readonly property real gap: Tokens.cardGap
                     readonly property int cols: Math.max(
@@ -477,7 +468,7 @@ Kit.Page {
                                 size: Kit.DishButton.Small
                                 text: qsTr("Refresh library")
                                 enabled: !page.isScanning
-                                onClicked: App.refreshAppLibrary(page.pcId)
+                                onClicked: App.library.refreshAppLibrary(page.pcId)
                             }
                         }
 
@@ -509,7 +500,7 @@ Kit.Page {
 
                         // ── Horizontal 16:9 Launchers & Desktop Rail ─────────
                         ColumnLayout {
-                            visible: App.launchersModel.count > 0
+                            visible: App.library.launchersModel.count > 0
                             Layout.fillWidth: true
                             spacing: Tokens.s3
 
@@ -532,7 +523,7 @@ Kit.Page {
                                 spacing: Tokens.cardGap
                                 clip: true
                                 boundsBehavior: Flickable.StopAtBounds
-                                model: App.launchersModel
+                                model: App.library.launchersModel
 
                                 delegate: Item {
                                     id: pinCell
@@ -749,7 +740,7 @@ Kit.Page {
                         }
 
                         Kit.SectionHeader {
-                            visible: App.gamesModel.count > 0
+                            visible: App.library.gamesModel.count > 0
                             label: qsTr("Games and apps")
                             Layout.fillWidth: true
                             Layout.bottomMargin: Tokens.s2
@@ -951,7 +942,7 @@ Kit.Page {
                                         Accessible.role: Accessible.CheckBox
                                         Accessible.checked: posterCell.favorite
                                         Accessible.name: posterCell.favorite ? qsTr("Remove from favorites") : qsTr("Add to favorites")
-                                        onClicked: App.toggleAppFavorite(page.pcId, posterCell.appId)
+                                        onClicked: App.library.toggleAppFavorite(page.pcId, posterCell.appId)
 
                                         background: Rectangle {
                                             radius: Tokens.radiusControl
@@ -1056,7 +1047,7 @@ Kit.Page {
                                     if (page.hasActiveFilter)
                                         page.clearFilters();
                                     else
-                                        App.refreshAppLibrary(page.pcId);
+                                        App.library.refreshAppLibrary(page.pcId);
                                 }
                             }
                         }
@@ -1227,7 +1218,7 @@ Kit.Page {
                                 variant: Kit.DishButton.Outline
                                 onClicked: {
                                     if (page.pcId.length > 0)
-                                        App.leaveOwnStream(page.pcId);
+                                        App.play.leaveOwnStream(page.pcId);
                                 }
                             }
 
@@ -1330,14 +1321,14 @@ Kit.Page {
                             Layout.fillWidth: true
                             tier: "game"
                             compact: true
-                            isMoonlight: App.isMoonlightHost(page.pcId)
+                            isMoonlight: App.connections.isMoonlightHost(page.pcId)
                             settingsMap: page.selectedGameSettings
-                            autoDisplaySummary: App.autoDisplaySummary
+                            autoDisplaySummary: App.streamSettings.autoDisplaySummary
                             onSaveRequested: function (nextOverrides) {
-                                App.savePerGameStreamSettings(page.pcId, page.selectedAppId, nextOverrides);
+                                App.streamSettings.savePerGameStreamSettings(page.pcId, page.selectedAppId, nextOverrides);
                             }
                             onResetRequested: {
-                                App.resetPerGameStreamSettings(page.pcId, page.selectedAppId);
+                                App.streamSettings.resetPerGameStreamSettings(page.pcId, page.selectedAppId);
                             }
                         }
                     }
@@ -1369,7 +1360,7 @@ Kit.Page {
         onAccepted: {
             closeAppConfirm.close();
             if (page.pcId.length > 0 && page.pendingCloseAppId.length > 0)
-                App.closeScreenApp(page.pcId, page.pendingCloseAppId);
+                App.play.closeScreenApp(page.pcId, page.pendingCloseAppId);
         }
     }
 
@@ -1384,7 +1375,7 @@ Kit.Page {
         onAccepted: {
             forceCloseConfirm.close();
             if (page.pcId.length > 0 && page.pendingForceCloseAppId.length > 0)
-                App.forceCloseScreenApp(page.pcId, page.pendingForceCloseAppId);
+                App.play.closeScreenApp(page.pcId, page.pendingForceCloseAppId, true);
         }
     }
 }

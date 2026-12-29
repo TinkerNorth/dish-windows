@@ -38,7 +38,7 @@ Kit.Page {
     ListModel { id: deviceListModel }
 
     function syncDevices() {
-        const next = App.deadzoneDevices();
+        const next = App.controllers.deadzoneDevices();
         const alive = {};
         for (let i = 0; i < next.length; ++i)
             alive[String(next[i].id || "")] = true;
@@ -117,7 +117,7 @@ Kit.Page {
         if (deadzonePage.pendingDeviceId.length === 0) {
             return;
         }
-        App.setDeadzones(deadzonePage.pendingDeviceId,
+        App.controllers.setDeadzones(deadzonePage.pendingDeviceId,
                          deadzonePage.fromPercent(deadzonePage.pendingStick,
                                                   deadzonePage.stickRange),
                          deadzonePage.fromPercent(deadzonePage.pendingTrigger,
@@ -125,7 +125,7 @@ Kit.Page {
     }
 
     Connections {
-        target: App
+        target: App.controllers
         function onDeadzonesChanged() { deadzonePage.syncDevices(); }
     }
 
@@ -257,7 +257,7 @@ Kit.Page {
                         label: qsTr("Forward motion (gyro)")
                         description: qsTr("Send gyroscope and accelerometer readings to the host.")
                         checked: deviceCard.forwardMotion
-                        onToggled: checked => App.setMotionEnabled(deviceCard.deviceId, checked)
+                        onToggled: checked => App.controllers.setMotionEnabled(deviceCard.deviceId, checked)
                     }
                     Label {
                         Layout.fillWidth: true

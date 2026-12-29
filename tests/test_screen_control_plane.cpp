@@ -801,6 +801,13 @@ TEST_CASE("Leave stream keeps Sound Alone alive on same ViewerIdentity and setSo
                                                 /*includeStreamAudio=*/false)});
     f.stack->multiStream.setSoundWithScreen(f.pcAId);
     REQUIRE(spinUntil([&] { return f.rest->allAnswered(); }));
-    const QJsonObject routeBody = QJsonDocument::fromJson(f.rest->requests().back().body).object();
+    // Search backward for the last POST /api/screen: background GET /api/screen polls may land
+    // after the POST before the test inspects the request log.
+    const auto& reqs = f.rest->requests();
+    const auto postIt = std::find_if(reqs.rbegin(), reqs.rend(), [](const auto& req) {
+        return req.verb == "POST" && req.path == QStringLiteral("/api/screen");
+    });
+    REQUIRE(postIt != reqs.rend());
+    const QJsonObject routeBody = QJsonDocument::fromJson(postIt->body).object();
     CHECK(routeBody.value(QStringLiteral("audio")).toString() == QStringLiteral("picture"));
 }

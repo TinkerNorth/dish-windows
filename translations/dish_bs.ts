@@ -9095,10 +9095,6 @@
         <source>No connections yet</source>
         <translation>Još nema veza</translation>
     </message>
-    <message>
-        <source>The satellite sent an unreadable controller-type list.</source>
-        <translation>Satelit je poslao nečitljivu listu tipova kontrolera.</translation>
-    </message>
     <message numerus="yes">
         <source>%n paired</source>
         <translation>
@@ -9128,14 +9124,6 @@
         </translation>
     </message>
     <message>
-        <source>Couldn’t reach the satellite to load controller types.</source>
-        <translation>Nije moguće dosegnuti satelit za učitavanje tipova kontrolera.</translation>
-    </message>
-    <message>
-        <source>The satellite couldn’t provide controller types right now.</source>
-        <translation>Satelit trenutno ne može pružiti tipove kontrolera.</translation>
-    </message>
-    <message>
         <source>Couldn’t open browser</source>
         <translation>Nije moguće otvoriti preglednik</translation>
     </message>
@@ -9143,6 +9131,69 @@
         <source>Add a connection</source>
         <translation>Dodaj vezu</translation>
     </message>
+</context>
+<context>
+    <name>dish::qml::BindingSetupViewModel</name>
+    <message>
+        <source>The satellite sent an unreadable controller-type list.</source>
+        <translation>Satelit je poslao nečitljivu listu tipova kontrolera.</translation>
+    </message>
+    <message>
+        <source>Couldn’t reach the satellite to load controller types.</source>
+        <translation>Nije moguće dosegnuti satelit za učitavanje tipova kontrolera.</translation>
+    </message>
+    <message>
+        <source>The satellite couldn’t provide controller types right now.</source>
+        <translation>Satelit trenutno ne može pružiti tipove kontrolera.</translation>
+    </message>
+</context>
+<context>
+    <name>dish::qml::ConnectionsViewModel</name>
+    <message>
+        <source>Could not put the PC to sleep.</source>
+        <translation>Nije moguće prebaciti računar u stanje spavanja.</translation>
+    </message>
+    <message>
+        <source>Enter an IP address or host name.</source>
+        <translation>Unesite IP adresu ili naziv računara.</translation>
+    </message>
+    <message>
+        <source>Could not reach Dish Satellite, Sunshine, Apollo, or Punktfunk at that address.</source>
+        <translation>Nije moguće dosegnuti Dish Satellite, Sunshine, Apollo ili Punktfunk na toj adresi.</translation>
+    </message>
+</context>
+<context>
+    <name>dish::qml::DiscoverySource</name>
+    <message>
+        <source>UDP broadcast</source>
+        <translation>UDP emitovanje</translation>
+    </message>
+    <message>
+        <source>mDNS</source>
+        <translation>mDNS</translation>
+    </message>
+    <message>
+        <source>mDNS + broadcast</source>
+        <translation>mDNS + emitovanje</translation>
+    </message>
+</context>
+<context>
+    <name>dish::qml::InputPolicy</name>
+    <message>
+        <source>Interactive</source>
+        <translation>Interaktivno</translation>
+    </message>
+    <message>
+        <source>Gamepad only</source>
+        <translation>Samo kontroler</translation>
+    </message>
+    <message>
+        <source>View only</source>
+        <translation>Samo gledanje</translation>
+    </message>
+</context>
+<context>
+    <name>dish::qml::PlayViewModel</name>
     <message>
         <source>PC sound</source>
         <translation>Zvuk računara</translation>
@@ -9180,54 +9231,15 @@
         <translation>Zvuk zaustavljen</translation>
     </message>
     <message>
-        <source>Could not put the PC to sleep.</source>
-        <translation>Nije moguće prebaciti računar u stanje spavanja.</translation>
-    </message>
-    <message>
-        <source>Enter an IP address or host name.</source>
-        <translation>Unesite IP adresu ili naziv računara.</translation>
-    </message>
-    <message>
-        <source>Could not reach Dish Satellite, Sunshine, Apollo, or Punktfunk at that address.</source>
-        <translation>Nije moguće dosegnuti Dish Satellite, Sunshine, Apollo ili Punktfunk na toj adresi.</translation>
-    </message>
-    <message>
-        <source>Applies on next launch.</source>
-        <translation>Primjenjuje se pri sljedećem pokretanju.</translation>
-    </message>
-    <message>
         <source>This PC</source>
         <translation>Ovaj računar</translation>
     </message>
 </context>
 <context>
-    <name>dish::qml::DiscoverySource</name>
+    <name>dish::qml::StreamSettingsViewModel</name>
     <message>
-        <source>UDP broadcast</source>
-        <translation>UDP emitovanje</translation>
-    </message>
-    <message>
-        <source>mDNS</source>
-        <translation>mDNS</translation>
-    </message>
-    <message>
-        <source>mDNS + broadcast</source>
-        <translation>mDNS + emitovanje</translation>
-    </message>
-</context>
-<context>
-    <name>dish::qml::InputPolicy</name>
-    <message>
-        <source>Interactive</source>
-        <translation>Interaktivno</translation>
-    </message>
-    <message>
-        <source>Gamepad only</source>
-        <translation>Samo kontroler</translation>
-    </message>
-    <message>
-        <source>View only</source>
-        <translation>Samo gledanje</translation>
+        <source>Applies on next launch.</source>
+        <translation>Primjenjuje se pri sljedećem pokretanju.</translation>
     </message>
 </context>
 <context>
