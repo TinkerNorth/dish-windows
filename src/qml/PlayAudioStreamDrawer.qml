@@ -32,6 +32,7 @@ FocusScope {
 
     readonly property bool isSatellite: drawer.stateMap.isSatellite === undefined
                                         ? true : Boolean(drawer.stateMap.isSatellite)
+    readonly property bool isMoonlight: !drawer.isSatellite
     readonly property bool hostSoundSupported: drawer.stateMap.hostSoundSupported === undefined
                                                ? true : Boolean(drawer.stateMap.hostSoundSupported)
     readonly property bool audioReceiving: Boolean(drawer.stateMap.audioReceiving)

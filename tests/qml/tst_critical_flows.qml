@@ -664,8 +664,9 @@ Item {
             App.testSetPlayMoonlight(true);
             win.handleEscapeKey();
             App.play.openSubDrawer("audioSettings", "sound", true);
-            tryVerify(function () { return audioDrawer.drawerOpen && audioDrawer.isMoonlight; });
+            tryVerify(function () { return audioDrawer.drawerOpen && audioDrawer.isMoonlight && !audioDrawer.isSatellite; });
             App.play.clearAll();
+            App.testSetPlayMoonlight(false);
         }
 
         function test_round3_dark_cinema_tokens_and_6_digit_pin_entry() {
