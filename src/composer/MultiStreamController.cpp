@@ -152,7 +152,7 @@ QVariantMap MultiStreamController::multiStreamInfoFor(const QString& pcId,
         case dish::reducer::StreamCtaKind::None:
             break;
         }
-        return QString();
+        return {};
     };
 
     QVariantMap out;

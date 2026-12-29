@@ -612,7 +612,8 @@ Item {
             compare(App.handheldMode, false);
             App.gamepadNav.backPressed();
             compare(audioDrawer.drawerOpen, true);
-            compare(win.overlayVisible, true);
+            compare(win.interactiveOverlayOpen, true);
+            compare(win.overlayVisible, false);
 
             // D-113: Handheld Mode Gamepad B unwinds Audio drawer -> keeps CommandOverlay open -> 2nd B dismisses overlay!
             App.setLayoutPreference("handheld");
