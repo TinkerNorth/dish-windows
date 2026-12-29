@@ -26,9 +26,17 @@ PairingOutcome::Arm PairingOutcome::classify(const models::PairResponse& respons
         return Success{response.sharedKey.value_or(QString())};
     case reducer::PairVerdict::Pending:
         return Pending{};
-    case reducer::PairVerdict::AuthRequired:
-        return AuthRequired{response.pinBurned || response.httpStatus == 429,
-                            response.retryAfterSec};
+    case reducer::PairVerdict::AuthRequired: {
+        const QString err = response.error.value_or(QString());
+        const bool windowClosed =
+            response.httpStatus == 403 ||
+            err.compare(QLatin1String("pairingWindowClosed"), Qt::CaseInsensitive) == 0;
+        const bool rateLimited =
+            response.httpStatus == 429 || response.pinBurned ||
+            err.compare(QLatin1String("rateLimited"), Qt::CaseInsensitive) == 0 ||
+            err.compare(QLatin1String("pinBurned"), Qt::CaseInsensitive) == 0;
+        return AuthRequired{rateLimited, response.retryAfterSec, windowClosed, rateLimited};
+    }
     case reducer::PairVerdict::VersionMismatch:
         return VersionMismatch{response.supportedProtocol, response.supportedProtocolMin};
     case reducer::PairVerdict::IdentityChanged:

@@ -26,7 +26,9 @@ struct PairingOutcome {
     struct AuthRequired {
         bool pinBurned = false;
         int retryAfterSec = 0;
-    }; // reachable, no key - first-time pair, wrong PIN, or 429 pinBurned
+        bool windowClosed = false;
+        bool rateLimited = false;
+    }; // reachable, no key - wrong PIN, 403 pairingWindowClosed, or 429 rateLimited/pinBurned
     // 409 - protocol skew, with the satellite's range (0 where the body named no bound)
     struct VersionMismatch {
         int supported = 0;

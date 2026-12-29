@@ -181,6 +181,14 @@ QString reverseDeclinedMsg() {
 QString reverseTimedOutMsg() {
     return WifiConnectionManager::tr("Timed out waiting for approval on the satellite. Try again.");
 }
+QString reverseRateLimitedMsg(int retryAfterSec) {
+    if (retryAfterSec > 0) {
+        return WifiConnectionManager::tr(
+                   "Too many pairing attempts. Wait %1 seconds, then try again.")
+            .arg(retryAfterSec);
+    }
+    return WifiConnectionManager::tr("Too many pairing attempts. Wait a moment, then try again.");
+}
 QString nonLocalMsg(const QString& ip) {
     return WifiConnectionManager::tr("Refusing to connect to a non-local address (%1).").arg(ip);
 }
@@ -1006,6 +1014,7 @@ void WifiConnectionManager::armReverseAttempt(const models::DiscoveredServer& se
     reverseServerName_ = server.name.isEmpty() ? server.ip : server.name;
     reverseElapsedMs_ = 0;
     reverseDeadlineMs_ = kReverseDeadlineMs;
+    reverseRetryAfterSec_ = 0;
     reverseSawPending_ = false;
     setReversePhase(ReversePairingPhase::AwaitingApproval);
 }
@@ -1073,8 +1082,18 @@ void WifiConnectionManager::applyReverseOutcome(const models::DiscoveredServer& 
                 finishReverse(ReversePairingPhase::TimedOut);
             } else {
                 // AuthRequired: reachable, but no pending grant was staged.
-                emit connectionEvent(makeError(pair.error.value_or(unreachableMsg())));
-                finishReverse(ReversePairingPhase::TimedOut);
+                // Distinguish 403 pairingWindowClosed and 429 rateLimited / pinBurned so
+                // Path B never polls /api/pair/status or misreports as a timeout.
+                if (arm.windowClosed) {
+                    finishReverse(ReversePairingPhase::WindowClosed);
+                } else if (arm.rateLimited) {
+                    reverseRetryAfterSec_ = arm.retryAfterSec;
+                    emit connectionEvent(makeError(reverseRateLimitedMsg(arm.retryAfterSec)));
+                    finishReverse(ReversePairingPhase::RateLimited);
+                } else {
+                    emit connectionEvent(makeError(pair.error.value_or(unreachableMsg())));
+                    finishReverse(ReversePairingPhase::TimedOut);
+                }
             }
         },
         PairingOutcome::classify(pair, pinMismatch));
@@ -1152,6 +1171,14 @@ void WifiConnectionManager::applyReverseAction(reducer::ReversePairingAction act
         emit connectionEvent(makeError(reverseDeclinedMsg()));
         finishReverse(ReversePairingPhase::Declined);
         break;
+    case reducer::ReversePairingAction::WindowClosed:
+        finishReverse(ReversePairingPhase::WindowClosed);
+        break;
+    case reducer::ReversePairingAction::RateLimited:
+        reverseRetryAfterSec_ = status.retryAfterSec;
+        emit connectionEvent(makeError(reverseRateLimitedMsg(status.retryAfterSec)));
+        finishReverse(ReversePairingPhase::RateLimited);
+        break;
     case reducer::ReversePairingAction::TimeOut:
         emit connectionEvent(makeError(reverseTimedOutMsg()));
         finishReverse(ReversePairingPhase::TimedOut);
@@ -1214,6 +1241,7 @@ void WifiConnectionManager::stopReversePairingState() {
         reverseServerName_.clear();
         reverseServer_ = {};
         reverseElapsedMs_ = 0;
+        reverseRetryAfterSec_ = 0;
         setReversePhase(ReversePairingPhase::Idle);
     }
 }

@@ -5144,6 +5144,18 @@
         <source>Too many failed attempts. Wait a moment or check the new PIN on %1.</source>
         <translation>Previše neuspješnih pokušaja. Pričekajte trenutak ili provjerite novi PIN na %1.</translation>
     </message>
+    <message>
+        <source>Open Pair a device on %1 first to approve from there, or enter its PIN above.</source>
+        <translation>Prvo otvorite Upari uređaj na %1 da odobrite odande, ili unesite PIN iznad.</translation>
+    </message>
+    <message>
+        <source>Too many pairing attempts. Wait %1 seconds, then try again.</source>
+        <translation>Previše pokušaja uparivanja. Sačekajte %1 sekundi, pa pokušajte ponovo.</translation>
+    </message>
+    <message>
+        <source>Too many pairing attempts. Wait a moment, then try again.</source>
+        <translation>Previše pokušaja uparivanja. Sačekajte trenutak, pa pokušajte ponovo.</translation>
+    </message>
 </context>
 <context>
     <name>PcCard</name>
@@ -9191,6 +9203,14 @@
     <message>
         <source>Too many pairing attempts. Generate a fresh code on your PC and try again.</source>
         <translation>Previše pokušaja uparivanja. Generišite novi kod na računaru i pokušajte ponovo.</translation>
+    </message>
+    <message>
+        <source>Too many pairing attempts. Wait %1 seconds, then try again.</source>
+        <translation>Previše pokušaja uparivanja. Sačekajte %1 sekundi, pa pokušajte ponovo.</translation>
+    </message>
+    <message>
+        <source>Too many pairing attempts. Wait a moment, then try again.</source>
+        <translation>Previše pokušaja uparivanja. Sačekajte trenutak, pa pokušajte ponovo.</translation>
     </message>
 </context>
 <context>

@@ -133,6 +133,7 @@ PairResponse PairResponse::fromStatusJson(const QJsonObject& obj) {
     if (auto st = optString(obj, "status"); !st.isEmpty()) { r.status = st; }
     setIfNonEmpty(r.sharedKey, obj, "sharedKey");
     setIfNonEmpty(r.error, obj, "error");
+    r.retryAfterSec = std::max(0, intOr(obj, "retryAfterSec", intOr(obj, "retryAfter", 0)));
     r.reachable = true;
     return r;
 }

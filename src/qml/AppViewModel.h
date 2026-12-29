@@ -138,7 +138,8 @@ class AppViewModel : public QObject {
 
     // ── Reverse (host-initiated) pairing ─────────────────────────────────────
     // Phase is "idle" | "awaiting" | "approved" | "declined" | "timedout" |
-    // "identitychanged" | "versionmismatch" (qml/AppSettingsMaps: reversePairingPhaseToken).
+    // "windowclosed" | "ratelimited" | "identitychanged" | "versionmismatch"
+    // (qml/AppSettingsMaps: reversePairingPhaseToken).
     Q_PROPERTY(QString reversePairingPhase READ reversePairingPhase NOTIFY reversePairingChanged)
     Q_PROPERTY(QString reversePairingPin READ reversePairingPin NOTIFY reversePairingChanged)
     Q_PROPERTY(
@@ -147,6 +148,8 @@ class AppViewModel : public QObject {
         QString reversePairingServerId READ reversePairingServerId NOTIFY reversePairingChanged)
     Q_PROPERTY(
         int reversePairingRemainingSec READ reversePairingRemainingSec NOTIFY reversePairingChanged)
+    Q_PROPERTY(int reversePairingRetryAfterSec READ reversePairingRetryAfterSec NOTIFY
+                   reversePairingChanged)
 
     // ── Emulate picker catalog lifecycle (AsyncState<CatalogDto>) ─────────────
     // emulateLoading is the in-flight GET with nothing cached yet; once content
@@ -507,6 +510,7 @@ class AppViewModel : public QObject {
     QString reversePairingServerName() const;
     QString reversePairingServerId() const;
     int reversePairingRemainingSec() const;
+    int reversePairingRetryAfterSec() const;
     QString donateSponsorsUrl() const;
     QString donateKofiUrl() const;
     QString donateBmacUrl() const;

@@ -5127,6 +5127,18 @@
         <source>Too many failed attempts. Wait a moment or check the new PIN on %1.</source>
         <translation>Demasiados intentos fallidos. Espera un momento o comprueba el nuevo PIN en %1.</translation>
     </message>
+    <message>
+        <source>Open Pair a device on %1 first to approve from there, or enter its PIN above.</source>
+        <translation>Abre Vincular un dispositivo en %1 primero para aprobar desde allí, o introduce su PIN arriba.</translation>
+    </message>
+    <message>
+        <source>Too many pairing attempts. Wait %1 seconds, then try again.</source>
+        <translation>Demasiados intentos de vinculación. Espera %1 segundos e inténtalo de nuevo.</translation>
+    </message>
+    <message>
+        <source>Too many pairing attempts. Wait a moment, then try again.</source>
+        <translation>Demasiados intentos de vinculación. Espera un momento e inténtalo de nuevo.</translation>
+    </message>
 </context>
 <context>
     <name>PcCard</name>
@@ -9167,6 +9179,14 @@
     <message>
         <source>Too many pairing attempts. Generate a fresh code on your PC and try again.</source>
         <translation>Demasiados intentos de vinculación. Genera un nuevo código en tu PC e inténtalo de nuevo.</translation>
+    </message>
+    <message>
+        <source>Too many pairing attempts. Wait %1 seconds, then try again.</source>
+        <translation>Demasiados intentos de vinculación. Espera %1 segundos e inténtalo de nuevo.</translation>
+    </message>
+    <message>
+        <source>Too many pairing attempts. Wait a moment, then try again.</source>
+        <translation>Demasiados intentos de vinculación. Espera un momento e inténtalo de nuevo.</translation>
     </message>
 </context>
 <context>

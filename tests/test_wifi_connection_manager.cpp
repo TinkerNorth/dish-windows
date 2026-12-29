@@ -2376,3 +2376,84 @@ TEST_CASE("binding a controller to another PC releases its old virtual pad", "[m
     f.releaseAndDeliver();
     CHECK(f.manager->get(f.other.id())->sendTarget().has_value());
 }
+
+TEST_CASE("wifi manager: Path B 403 pairingWindowClosed stops polling immediately and keeps Path "
+          "A and Retry usable",
+          "[manager][reverse][403]") {
+    ManagerFixture f;
+    f.rest->answerOnce("POST", kPairPath,
+                       CannedAnswer{403, R"({"ok":false,"error":"pairingWindowClosed"})"});
+    f.rest->answer("GET", QStringLiteral("/api/pair/status"),
+                   CannedAnswer{200, R"({"status":"pending"})"});
+
+    f.manager->requestReversePairing(f.server);
+    REQUIRE(pumpUntil([&f] { return !f.manager->isPairingInFlight(f.id); }));
+
+    CHECK(f.manager->reversePairingPhase() == ReversePairingPhase::WindowClosed);
+    CHECK(f.manager->reversePairingRemainingSec() == 0);
+    // Must not pop a noisy global error toast on normal Path A dialog open.
+    CHECK(f.events.empty());
+
+    // Wait beyond one 1000 ms reverse-poll interval: zero /api/pair/status polls may fire.
+    const QDeadlineTimer quiet(1150);
+    while (!quiet.hasExpired()) { QCoreApplication::processEvents(QEventLoop::AllEvents, 20); }
+    CHECK(f.rest->count("GET", QStringLiteral("/api/pair/status")) == 0);
+
+    // Retry (Path B) mints a fresh code and succeeds once the window is open.
+    f.rest->answerOnce("POST", kPairPath, CannedAnswer{200, R"({"ok":false,"pending":true})"});
+    f.manager->requestReversePairing(f.server);
+    REQUIRE(pumpUntil([&f] { return !f.manager->isPairingInFlight(f.id); }));
+    CHECK(f.manager->reversePairingPhase() == ReversePairingPhase::AwaitingApproval);
+
+    // Path A PIN submit remains completely usable alongside/after WindowClosed.
+    f.rest->answerOnce("POST", kPairPath, CannedAnswer{200, kPairGranted});
+    f.rest->answer("PUT", kSessionsPath, CannedAnswer{503, kShuttingDown});
+    f.manager->pairWithPin(f.server, QStringLiteral("1234"));
+    REQUIRE(pumpUntil([&f] { return f.rest->count("PUT", kSessionsPath) == 1; }));
+    CHECK(f.store->sharedKey(f.id).has_value());
+    f.manager->cancelReversePairing();
+}
+
+TEST_CASE("wifi manager: Path B 429 rateLimited stops polling immediately and surfaces retry "
+          "delay",
+          "[manager][reverse][429]") {
+    ManagerFixture f;
+    f.rest->answerOnce(
+        "POST", kPairPath,
+        CannedAnswer{429, R"({"ok":false,"error":"rateLimited","retryAfterSec":30})"});
+    f.rest->answer("GET", QStringLiteral("/api/pair/status"),
+                   CannedAnswer{200, R"({"status":"pending"})"});
+
+    f.manager->requestReversePairing(f.server);
+    REQUIRE(pumpUntil([&f] { return !f.manager->isPairingInFlight(f.id); }));
+
+    CHECK(f.manager->reversePairingPhase() == ReversePairingPhase::RateLimited);
+    CHECK(f.manager->reversePairingRetryAfterSec() == 30);
+    CHECK(f.manager->reversePairingRemainingSec() == 0);
+    REQUIRE(f.events.size() == 1);
+    CHECK(f.events.front().kind == ConnectionEventKind::Error);
+
+    // Wait beyond one 1000 ms poll interval: zero /api/pair/status polls may fire.
+    const QDeadlineTimer quiet(1150);
+    while (!quiet.hasExpired()) { QCoreApplication::processEvents(QEventLoop::AllEvents, 20); }
+    CHECK(f.rest->count("GET", QStringLiteral("/api/pair/status")) == 0);
+}
+
+TEST_CASE("wifi manager: Path B GET /api/pair/status 403 or 429 stops polling immediately",
+          "[manager][reverse][403][429]") {
+    ManagerFixture f;
+    f.rest->answerOnce("POST", kPairPath, CannedAnswer{200, R"({"ok":false,"pending":true})"});
+    f.rest->answer("GET", QStringLiteral("/api/pair/status"),
+                   CannedAnswer{403, R"({"ok":false,"error":"pairingWindowClosed"})"});
+
+    f.manager->requestReversePairing(f.server);
+    REQUIRE(pumpUntil(
+        [&f] { return f.manager->reversePairingPhase() == ReversePairingPhase::WindowClosed; }));
+    const long long pollsAtStop = f.rest->count("GET", QStringLiteral("/api/pair/status"));
+    CHECK(pollsAtStop == 1);
+
+    // No further polls fire after the terminal 403 status reply.
+    const QDeadlineTimer quiet(1150);
+    while (!quiet.hasExpired()) { QCoreApplication::processEvents(QEventLoop::AllEvents, 20); }
+    CHECK(f.rest->count("GET", QStringLiteral("/api/pair/status")) == pollsAtStop);
+}
