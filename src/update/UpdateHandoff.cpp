@@ -10,7 +10,7 @@
 
 #include <QDateTime>
 #include <QDir>
-#include <QFile>
+#include <QSaveFile>
 #include <QSettings>
 #include <QString>
 
@@ -132,10 +132,14 @@ bool UpdateHandoff::recordAttempt(const StagedUpdate& staged) {
     const QString json = QStringLiteral("{\"count\":%1,\"lastAttemptUtc\":\"%2\"}\n")
                              .arg(attempts + 1)
                              .arg(QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
-    QFile file(staged.dir + QLatin1Char('/') + QLatin1String(kApplyAttemptsName));
-    if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        file.write(json.toUtf8());
-        file.close();
+    QSaveFile file(staged.dir + QLatin1Char('/') + QLatin1String(kApplyAttemptsName));
+    if (file.open(QIODevice::WriteOnly)) {
+        const QByteArray payload = json.toUtf8();
+        if (file.write(payload) == payload.size()) {
+            file.commit();
+        } else {
+            file.cancelWriting();
+        }
     }
     return true;
 }

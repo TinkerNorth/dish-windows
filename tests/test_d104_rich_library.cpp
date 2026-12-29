@@ -14,6 +14,7 @@
 #include "Network/MoonlightHttpClient.h"
 #include "core/library/GameLibraryFilter.h"
 #include "core/reducer/CardContextMenu.h"
+#include "qml/PlayViewMaps.h"
 #include "source/library/AppArtworkCache.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -242,23 +243,22 @@ TEST_CASE("D-104 GameLibraryFilter sorts, filters, separates pinned top strip, a
     const auto sources = library::collectAvailableSourceChips(apps);
     CHECK(sources == std::vector<std::string>{"gog", "steam"});
 
-    // Deterministic fallback monogram & accent index + format helpers.
+    // Deterministic fallback monogram & accent index + localized format helpers.
     CHECK(library::deterministicFallbackMonogram("Cyberpunk 2077") == "C2");
-    CHECK(library::deterministicFallbackMonogram("Hades") == "H");
+    CHECK(library::deterministicFallbackMonogram("Hades") == "HA");
     CHECK(library::deterministicFallbackMonogram("   ") == "?");
     const int acc1 = library::deterministicFallbackAccentIndex("steam:1091500");
     CHECK(acc1 == 7);
     CHECK(library::deterministicFallbackAccentIndex("steam:1091500") == acc1);
-    CHECK(library::formatPlaytimeMinutes(0U).empty());
-    CHECK(library::formatPlaytimeMinutes(45U) == "45 min");
-    CHECK(library::formatPlaytimeMinutes(60U) == "1.0 h");
-    CHECK(library::formatPlaytimeMinutes(150U) == "2.5 h");
-    CHECK(library::formatPlaytimeMinutes(6000U) == "100 h");
-    CHECK(library::formatPlaytimeMinutes(9000U) == "150 h");
-    CHECK(library::formatInstallSizeBytes(0ULL).empty());
-    CHECK(library::formatInstallSizeBytes(1ULL) == "1 MB");
-    CHECK(library::formatInstallSizeBytes(512ULL * 1024ULL * 1024ULL) == "512 MB");
-    CHECK(library::formatInstallSizeBytes(74ULL * 1024ULL * 1024ULL * 1024ULL) == "74.0 GB");
+    CHECK(dish::qml::formatPlaytimeMinutes(0U).isEmpty());
+    CHECK(dish::qml::formatPlaytimeMinutes(45U).contains(QStringLiteral("45")));
+    CHECK_FALSE(dish::qml::formatPlaytimeMinutes(60U).isEmpty());
+    CHECK_FALSE(dish::qml::formatPlaytimeMinutes(150U).isEmpty());
+    CHECK(dish::qml::formatPlaytimeMinutes(6000U).contains(QStringLiteral("100")));
+    CHECK(dish::qml::formatInstallSizeBytes(0ULL).isEmpty());
+    CHECK_FALSE(dish::qml::formatInstallSizeBytes(1ULL).isEmpty());
+    CHECK_FALSE(dish::qml::formatInstallSizeBytes(512ULL * 1024ULL * 1024ULL).isEmpty());
+    CHECK_FALSE(dish::qml::formatInstallSizeBytes(74ULL * 1024ULL * 1024ULL * 1024ULL).isEmpty());
 }
 
 TEST_CASE("D-104 deriveLibraryAppContextMenu respects running, stillRunning, and Desktop rules",

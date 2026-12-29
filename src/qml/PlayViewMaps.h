@@ -64,6 +64,8 @@ QVariantList buildAppRows(const QString& pcId, const QList<models::ScreenAppDto>
                           const QString& currentAppId, bool pictureSelectedApp,
                           const QString& closingAppId, const QString& stillRunningAppId = QString(),
                           const QSet<QString>& customizedApps = {});
+QString formatPlaytimeMinutes(std::uint32_t minutes);
+QString formatInstallSizeBytes(std::uint64_t bytes);
 QVariantMap libraryEntryToVariantMap(const QString& pcId, const dish::library::LibraryAppEntry& e);
 
 struct MoonlightPlayWindowInput {

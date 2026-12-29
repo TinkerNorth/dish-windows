@@ -9193,6 +9193,17 @@
     </message>
 </context>
 <context>
+    <name>dish::qml::PlayViewMaps</name>
+    <message>
+        <source>%1 min</source>
+        <translation>%1 min</translation>
+    </message>
+    <message>
+        <source>%1 h</source>
+        <translation>%1 h</translation>
+    </message>
+</context>
+<context>
     <name>dish::qml::PlayViewModel</name>
     <message>
         <source>PC sound</source>

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// Windows Winsock2 Wake-on-LAN UDP Magic Packet broadcast sender (D-101).
-// Transmits the 102-byte magic packet to both 255.255.255.255 and the target
-// PC's /24 directed subnet broadcast on UDP ports 9 and 7.
+// Qt6 IPv4 Wake-on-LAN UDP Magic Packet broadcast sender (D-101).
+// Transmits the 102-byte magic packet to 255.255.255.255, every active IPv4
+// interface's subnet broadcast address, and the target PC's directed broadcast
+// on UDP ports 9 and 7.
 
 #pragma once
 
