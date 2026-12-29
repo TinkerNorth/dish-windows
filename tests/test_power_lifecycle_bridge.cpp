@@ -213,3 +213,55 @@ TEST_CASE("PowerLifecycleBridge handles Wake-on-LAN and remote Satellite sleep v
                         [&](bool) { FAIL("Moonlight should not sleep"); });
     CHECK(sleepCalls == 2);
 }
+
+TEST_CASE("PowerLifecycleBridge destructor cancels pending 400 ms quit-flush timer cleanly",
+          "[composer][power][lifecycle]") {
+    dish::test::ensureApp();
+    FakeClock clock(100'000, 1'000'000ULL);
+    FakeTimerScheduler scheduler(&clock);
+    FakeScreenControlTransport transport;
+    transport.addPc(QStringLiteral("pc-a"), QStringLiteral("Desk PC"), QStringLiteral("10.0.0.10"),
+                    true, true, false, true);
+
+    CastTargetPoller castPoller(&transport, &scheduler);
+    ScreenSessionRegistry registry(&transport, &castPoller, &clock, &scheduler);
+    auto viewerOwned = std::make_unique<FakeMediaViewerPort>();
+    auto* viewer = viewerOwned.get();
+    MediaPipelineSupervisor media(&transport, std::move(viewerOwned),
+                                  std::make_unique<FakeSystemMediaControlsPort>(), nullptr, nullptr,
+                                  &clock, &scheduler);
+    MultiStreamController multiStream(&transport, &registry, &media, &castPoller);
+
+    ScreenStreamDto offer;
+    offer.id = 402U;
+    offer.port = 9880;
+    offer.salt = QStringLiteral("a0a1a2a3a4a5a6a7a8a9aaabacadaeaf");
+    offer.viewerTag = QString::fromStdString(viewer->tag);
+    offer.aead = QStringLiteral("chacha20poly1305");
+    StreamVideoDto vid;
+    vid.codec = QStringLiteral("hevc");
+    vid.width = 1920;
+    vid.height = 1080;
+    vid.fps = 60;
+    offer.video = vid;
+    ScreenStateDto st;
+    st.reachable = true;
+    st.httpStatus = 200;
+    st.video.on = QStringLiteral("self");
+    st.stream = offer;
+    REQUIRE(media.openOrUpdateFromOffer(QStringLiteral("pc-a"), offer, true, false, &st));
+
+    int doneCalls = 0;
+    {
+        PowerLifecycleBridge bridge(&transport, &registry, &media, &multiStream, &castPoller,
+                                    nullptr, &clock, &scheduler);
+        bridge.prepareQuitStopScreen([&] { ++doneCalls; });
+        CHECK(doneCalls == 0);
+    }
+
+    // Bridge was destroyed before the 400 ms quit timer fired: timer was cancelled and callback
+    // must NOT fire after destruction.
+    clock.advanceMs(PowerLifecycleBridge::kQuitFlushTimeoutMs + 100);
+    scheduler.fireAllDue();
+    CHECK(doneCalls == 0);
+}

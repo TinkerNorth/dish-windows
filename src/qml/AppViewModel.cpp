@@ -999,6 +999,9 @@ AppViewModel::AppViewModel(dish::AppModel* model, QObject* parent)
 }
 
 AppViewModel::~AppViewModel() {
+    if (model_ != nullptr && model_->multiStream() != nullptr) {
+        model_->multiStream()->setSettingsResolver({});
+    }
     bluetoothSub_ = {};
     applyCoordinator_.reset();
     diagnosticsSession_.reset();

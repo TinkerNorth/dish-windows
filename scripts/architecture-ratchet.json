@@ -15,7 +15,7 @@
   },
   "file_loc_ratchet": {
     "src/qml/AppShell.qml": 1480,
-    "src/qml/AppViewModel.cpp": 7390,
+    "src/qml/AppViewModel.cpp": 7393,
     "src/qml/AppViewModel.h": 1357,
     "src/qml/DiagnosticsMaps.cpp": 638,
     "src/qml/DiagnosticsMaps.h": 186,

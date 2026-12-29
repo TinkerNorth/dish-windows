@@ -45,6 +45,13 @@ PowerLifecycleBridge::PowerLifecycleBridge(source::screen::IScreenControlTranspo
     }
 }
 
+PowerLifecycleBridge::~PowerLifecycleBridge() {
+    if (scheduler_ != nullptr && quitFlushTimer_ != ports::kInvalidTimerHandle) {
+        scheduler_->cancel(quitFlushTimer_);
+        quitFlushTimer_ = ports::kInvalidTimerHandle;
+    }
+}
+
 void PowerLifecycleBridge::onSessionLocked() { emit releaseDesktopInputRequested(); }
 
 void PowerLifecycleBridge::onSessionUnlocked() {
@@ -188,20 +195,17 @@ void PowerLifecycleBridge::prepareQuitStopScreen(std::function<void()> onDone) {
         struct QuitFlushState {
             bool completed = false;
             std::function<void()> cb;
-            ports::ITimerScheduler* scheduler = nullptr;
-            ports::TimerHandle timer = ports::kInvalidTimerHandle;
         };
         QPointer<PowerLifecycleBridge> self(this);
         auto state = std::make_shared<QuitFlushState>();
         state->cb = std::move(onDone);
-        state->scheduler = scheduler_;
         const auto finish = [self, state]() {
-            if (state->completed) { return; }
+            if (self == nullptr || state->completed) { return; }
             state->completed = true;
-            if (self != nullptr && state->scheduler != nullptr &&
-                state->timer != ports::kInvalidTimerHandle) {
-                state->scheduler->cancel(state->timer);
-                state->timer = ports::kInvalidTimerHandle;
+            if (self->scheduler_ != nullptr &&
+                self->quitFlushTimer_ != ports::kInvalidTimerHandle) {
+                self->scheduler_->cancel(self->quitFlushTimer_);
+                self->quitFlushTimer_ = ports::kInvalidTimerHandle;
             }
             auto cb = std::move(state->cb);
             if (cb) { cb(); }
@@ -211,7 +215,10 @@ void PowerLifecycleBridge::prepareQuitStopScreen(std::function<void()> onDone) {
             return;
         }
         if (scheduler_ != nullptr) {
-            state->timer = scheduler_->scheduleOnce(kQuitFlushTimeoutMs, finish);
+            if (quitFlushTimer_ != ports::kInvalidTimerHandle) {
+                scheduler_->cancel(quitFlushTimer_);
+            }
+            quitFlushTimer_ = scheduler_->scheduleOnce(kQuitFlushTimeoutMs, finish);
         }
     };
 

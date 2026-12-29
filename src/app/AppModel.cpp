@@ -598,6 +598,44 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
 }
 
 AppModel::~AppModel() {
+    // 0. Mark not started and sever all inbound Qt signals + Observable subscriptions targeting
+    //    `this` FIRST so teardown cannot re-enter reconcileForegroundDiscovery() /
+    //    reconcileInputRateTimer() / rebuild() and restart timers or discovery threads.
+    started_ = false;
+    QObject::disconnect(&moonlight_, nullptr, this, nullptr);
+    if (wifi_ != nullptr) { QObject::disconnect(wifi_.get(), nullptr, this, nullptr); }
+    if (hub_ != nullptr) { QObject::disconnect(hub_.get(), nullptr, this, nullptr); }
+    if (bridge_ != nullptr) { QObject::disconnect(bridge_.get(), nullptr, this, nullptr); }
+    if (featureSettings_ != nullptr) {
+        QObject::disconnect(featureSettings_.get(), nullptr, this, nullptr);
+    }
+    if (backgroundCoordinator_ != nullptr) {
+        QObject::disconnect(backgroundCoordinator_.get(), nullptr, this, nullptr);
+    }
+    if (sleepCoordinator_ != nullptr) {
+        QObject::disconnect(sleepCoordinator_.get(), nullptr, this, nullptr);
+    }
+    if (multiStream_ != nullptr) {
+        QObject::disconnect(multiStream_.get(), nullptr, this, nullptr);
+    }
+    if (mediaSupervisor_ != nullptr) {
+        QObject::disconnect(mediaSupervisor_.get(), nullptr, this, nullptr);
+    }
+    QObject::disconnect(&usbNotify_, nullptr, this, nullptr);
+    QObject::disconnect(usbScanWatcher_.get(), nullptr, this, nullptr);
+
+    windowVisibleSub_ = {};
+    streamingDiscoverySub_ = {};
+    taskbarUpdateSub_ = {};
+    keepAwakePrefsSub_ = {};
+    rumbleSwitchSub_ = {};
+    lightbarSwitchSub_ = {};
+    trackpadPickSub_ = {};
+    inputRatesSub_ = {};
+    joystickRemapSub_ = {};
+    motionSwitchSub_ = {};
+    controllerDbSub_ = {};
+
     // 1. Stop Diagnostics bench first (clock before bench, both before router & audio).
     benchClock_.reset();
     bench_.reset();
@@ -623,34 +661,29 @@ AppModel::~AppModel() {
     castPoller_.reset();
     screenTransport_.reset();
     screenScheduler_.reset();
+
+    // Detach cross-references before tearing down MoonlightManager (connections_ is declared
+    // above moonlight_ and thus destroyed after it).
+    if (connections_ != nullptr) {
+        connections_->cancelCustomConnection();
+        connections_->setMoonlightManager(nullptr);
+    }
+    moonlight_.setMotionSwitch({});
+    moonlight_.setTouchpadPick({});
+
     wifi_->cancelDiscovery();
     moonlight_.cancelDiscovery();
     for (const auto& row : moonlight_.hostRows()) { moonlight_.disconnectHost(row.id); }
     wifi_->stopEverySession();
 
-    QObject::disconnect(usbScanWatcher_.get(), nullptr, this, nullptr);
     if (usbScanWatcher_->isRunning()) { usbScanWatcher_->waitForFinished(); }
 
-    // 3. Disconnect every Observable subscription explicitly before any store or coordinator
-    //    destroys so no late emission can fire into a half-torn-down AppModel.
-    windowVisibleSub_ = {};
-    streamingDiscoverySub_ = {};
-    taskbarUpdateSub_ = {};
-    keepAwakePrefsSub_ = {};
-    rumbleSwitchSub_ = {};
-    lightbarSwitchSub_ = {};
-    trackpadPickSub_ = {};
-    inputRatesSub_ = {};
-    joystickRemapSub_ = {};
-    motionSwitchSub_ = {};
-    controllerDbSub_ = {};
-
-    // 4. Detach shell bridges so no tray icon, taskbar badge, or power filter outlives us.
+    // 3. Detach shell bridges so no tray icon, taskbar badge, or power filter outlives us.
     taskbarController_.stop();
     trayController_.stop();
     sleepMonitor_->stop();
 
-    // 5. Detach SlotRouter (which clears processor_.setSink(nullptr) and waits quiescent on all
+    // 4. Detach SlotRouter (which clears processor_.setSink(nullptr) and waits quiescent on all
     //    RCU GraceEpochs) BEFORE destroying usbManager_, usbGateway_, inputRateStore_, or hub_.
     router_.reset();
     inputRateStore_.reset();

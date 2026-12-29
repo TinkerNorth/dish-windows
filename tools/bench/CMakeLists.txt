@@ -30,6 +30,7 @@ target_compile_definitions(${DISH_INPUT_PATH_BENCH} PRIVATE SDL_MAIN_HANDLED)
 target_link_libraries(${DISH_INPUT_PATH_BENCH}
     PRIVATE
         dish_app_qml
+        Qt6::Network
         ViGEmClient
         setupapi
         xinput
@@ -41,5 +42,6 @@ if(DISH_BUILD_TESTS)
         COMMAND ${DISH_INPUT_PATH_BENCH} --smoke
             --json ${CMAKE_CURRENT_BINARY_DIR}/${DISH_INPUT_PATH_BENCH}_smoke.json)
     set_tests_properties(${DISH_INPUT_PATH_BENCH}_smoke PROPERTIES
-        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+        ENVIRONMENT_MODIFICATION
+            "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Network>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Gui>")
 endif()

@@ -16,13 +16,16 @@
 #include "Network/ConnectionHub.h"
 #include "Network/ConnectionStore.h"
 #include "Network/WifiConnectionManager.h"
+#include "composer/MultiStreamController.h"
 #include "composer/PowerLifecycleBridge.h"
 #include "qml/AppViewModel.h"
+#include "source/system/QtTimerScheduler.h"
 #include "source/system/WakeInhibitor.h"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <QCoreApplication>
+#include <QElapsedTimer>
 #include <QString>
 
 #include <memory>
@@ -128,4 +131,77 @@ TEST_CASE("AppViewModel destruction cancels pending async custom-connection call
     if (capturedResolve) { capturedResolve(QStringList{QStringLiteral("127.0.0.1")}); }
     QCoreApplication::processEvents();
     SUCCEED();
+}
+
+TEST_CASE("AppModel teardown while started with Moonlight hosts does not restart discovery or "
+          "timers",
+          "[lifecycle][appmodel]") {
+    dish::test::ensureApp();
+
+    auto model = std::make_unique<dish::AppModel>(std::make_unique<NoopWakeInhibitor>());
+    model->start();
+    model->moonlight()->addManualHost(QStringLiteral("127.0.0.1"),
+                                      QStringLiteral("Test Moonlight"));
+    model->setPriorityDiscoveryActive(true);
+    QCoreApplication::processEvents();
+
+    int discoveryChangedDuringTeardown = 0;
+    QObject::connect(model.get(), &dish::AppModel::discoveryActiveChanged, model.get(),
+                     [&] { ++discoveryChangedDuringTeardown; });
+
+    // Destroy while started + discovery active + Moonlight host registered: disconnecting hosts
+    // must NOT re-enter reconcileForegroundDiscovery() or restart discovery/timers.
+    model.reset();
+    QCoreApplication::processEvents();
+    CHECK(discoveryChangedDuringTeardown == 0);
+}
+
+TEST_CASE("AppViewModel destructor clears MultiStreamController settings resolver hook",
+          "[lifecycle][appvm]") {
+    dish::test::ensureApp();
+
+    auto model = std::make_unique<dish::AppModel>(std::make_unique<NoopWakeInhibitor>());
+    REQUIRE(model->multiStream() != nullptr);
+    CHECK_FALSE(model->multiStream()->hasSettingsResolver());
+    {
+        dish::qml::AppViewModel vm(model.get());
+        CHECK(model->multiStream()->hasSettingsResolver());
+    }
+    // After AppViewModel dies, the settings resolver callback MUST be cleared so multiStream
+    // never dereferences a dangling AppViewModel `this`.
+    CHECK_FALSE(model->multiStream()->hasSettingsResolver());
+    QCoreApplication::processEvents();
+}
+
+TEST_CASE("QtTimerScheduler safely cancels repeating timer inside its own callback and defers "
+          "single-shot timer deletion",
+          "[lifecycle][timer]") {
+    dish::test::ensureApp();
+
+    dish::source::QtTimerScheduler scheduler;
+    int repeatFires = 0;
+    dish::ports::TimerHandle repeatHandle = dish::ports::kInvalidTimerHandle;
+    repeatHandle = scheduler.scheduleRepeating(1, [&] {
+        ++repeatFires;
+        scheduler.cancel(repeatHandle);
+    });
+
+    int onceFires = 0;
+    const auto onceHandle = scheduler.scheduleOnce(1, [&] { ++onceFires; });
+
+    QElapsedTimer deadline;
+    deadline.start();
+    while (deadline.elapsed() < 2000 && (repeatFires < 1 || onceFires < 1)) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    }
+    // Pump extra ticks to confirm the canceled repeating timer never fires again and deleteLater
+    // completes cleanly.
+    QElapsedTimer settle;
+    settle.start();
+    while (settle.elapsed() < 30) { QCoreApplication::processEvents(QEventLoop::AllEvents, 5); }
+
+    CHECK(repeatFires == 1);
+    CHECK(onceFires == 1);
+    CHECK_FALSE(scheduler.isActive(repeatHandle));
+    CHECK_FALSE(scheduler.isActive(onceHandle));
 }

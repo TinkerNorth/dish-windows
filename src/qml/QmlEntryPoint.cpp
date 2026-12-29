@@ -328,10 +328,19 @@ class ScopedWindowChromeGuard {
   public:
     ScopedWindowChromeGuard(
         std::shared_ptr<std::unique_ptr<dish::chrome::FramelessWindowChrome>> holder,
-        dish::chrome::ChromeBridge* bridge)
-        : holder_(std::move(holder)), bridge_(bridge) {}
+        dish::chrome::ChromeBridge* bridge, dish::AppModel* model)
+        : holder_(std::move(holder)), bridge_(bridge), model_(model) {}
 
     ~ScopedWindowChromeGuard() {
+        if (model_ != nullptr) {
+            if (auto* taskbar = model_->taskbar(); taskbar != nullptr) {
+                taskbar->attachWindow(nullptr);
+            }
+            if (auto* media = model_->mediaSupervisor(); media != nullptr) {
+                media->attachSmtcWindow(nullptr);
+                media->setTargetPlayWindow(nullptr);
+            }
+        }
         if (bridge_ != nullptr) {
             bridge_->setChrome(nullptr);
             bridge_->setMediaSupervisor(nullptr);
@@ -350,6 +359,23 @@ class ScopedWindowChromeGuard {
   private:
     std::shared_ptr<std::unique_ptr<dish::chrome::FramelessWindowChrome>> holder_;
     dish::chrome::ChromeBridge* bridge_ = nullptr;
+    dish::AppModel* model_ = nullptr;
+};
+
+class ScopedViewModelSinksGuard {
+  public:
+    explicit ScopedViewModelSinksGuard(dish::qml::AppViewModel* appVm) : appVm_(appVm) {}
+    ~ScopedViewModelSinksGuard() {
+        if (appVm_ != nullptr) {
+            appVm_->setThemeAppliedSink({});
+            appVm_->setExternalOpenSink({});
+        }
+    }
+    ScopedViewModelSinksGuard(const ScopedViewModelSinksGuard&) = delete;
+    ScopedViewModelSinksGuard& operator=(const ScopedViewModelSinksGuard&) = delete;
+
+  private:
+    dish::qml::AppViewModel* appVm_ = nullptr;
 };
 
 class ScopedEventFilterGuard {
@@ -610,7 +636,8 @@ int runQmlApp(dish::AppModel& model, const StartupOptions& options) {
     registerAppSingleton(appVm);
 
     auto chromeHolder = std::make_shared<std::unique_ptr<dish::chrome::FramelessWindowChrome>>();
-    ScopedWindowChromeGuard chromeGuard(chromeHolder, &chromeBridge);
+    ScopedWindowChromeGuard chromeGuard(chromeHolder, &chromeBridge, &model);
+    ScopedViewModelSinksGuard sinksGuard(&appVm);
 
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("brand"), new BrandGlyphImageProvider);

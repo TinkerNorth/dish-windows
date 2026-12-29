@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Dish contributors.
 //
 // Production Qt6::Core implementation of dish::ports::ITimerScheduler using QTimer.
+// Uses stop() + disconnect() + deleteLater() so a QTimer is never synchronously
+// destroyed while emitting its own timeout() signal.
 
 #pragma once
 
@@ -10,7 +12,6 @@
 #include <QObject>
 #include <QTimer>
 
-#include <memory>
 #include <unordered_map>
 #include <utility>
 
@@ -23,50 +24,52 @@ class QtTimerScheduler final : public QObject, public ports::ITimerScheduler {
     explicit QtTimerScheduler(QObject* parent = nullptr) : QObject(parent) {}
 
     ~QtTimerScheduler() override {
-        for (auto& [handle, timer] : timers_) {
-            if (timer != nullptr) { timer->stop(); }
-        }
+        for (auto& [handle, timer] : timers_) { retireTimer(timer); }
         timers_.clear();
     }
 
     ports::TimerHandle scheduleOnce(int delayMs, std::function<void()> cb) override {
         const ports::TimerHandle handle = ++nextHandle_;
-        auto timer = std::make_unique<QTimer>(nullptr);
-        timer->setSingleShot(true);
-        QTimer* raw = timer.get();
-        QObject::connect(raw, &QTimer::timeout, this, [this, handle, fn = std::move(cb)]() {
-            auto it = timers_.find(handle);
-            std::unique_ptr<QTimer> owned;
-            if (it != timers_.end()) {
-                owned = std::move(it->second);
+        auto* raw = new QTimer(this);
+        raw->setSingleShot(true);
+        timers_.emplace(handle, raw);
+        QObject::connect(raw, &QTimer::timeout, this, [this, handle, fn = std::move(cb)]() mutable {
+            // Move callback to the stack BEFORE disconnecting the timer, since
+            // disconnect() destroys the QSlotObject owning lambda captures.
+            auto callback = std::move(fn);
+            if (const auto it = timers_.find(handle); it != timers_.end()) {
+                QTimer* t = it->second;
                 timers_.erase(it);
+                retireTimer(t);
             }
-            if (fn) { fn(); }
+            if (callback) { callback(); }
         });
         raw->start(delayMs < 0 ? 0 : delayMs);
-        timers_.emplace(handle, std::move(timer));
         return handle;
     }
 
     ports::TimerHandle scheduleRepeating(int intervalMs, std::function<void()> cb) override {
         const ports::TimerHandle handle = ++nextHandle_;
-        auto timer = std::make_unique<QTimer>(nullptr);
-        timer->setSingleShot(false);
-        QTimer* raw = timer.get();
+        auto* raw = new QTimer(this);
+        raw->setSingleShot(false);
+        timers_.emplace(handle, raw);
         QObject::connect(raw, &QTimer::timeout, this, [fn = std::move(cb)]() {
-            if (fn) { fn(); }
+            // Keep a stack copy alive in case the callback cancels this repeating timer
+            // (which disconnects and destroys the QSlotObject holding `fn`).
+            const auto callback = fn;
+            if (callback) { callback(); }
         });
         raw->start(intervalMs < 0 ? 0 : intervalMs);
-        timers_.emplace(handle, std::move(timer));
         return handle;
     }
 
     void cancel(ports::TimerHandle handle) override {
         if (handle == ports::kInvalidTimerHandle) { return; }
-        auto it = timers_.find(handle);
+        const auto it = timers_.find(handle);
         if (it == timers_.end()) { return; }
-        if (it->second != nullptr) { it->second->stop(); }
+        QTimer* t = it->second;
         timers_.erase(it);
+        retireTimer(t);
     }
 
     bool isActive(ports::TimerHandle handle) const {
@@ -75,8 +78,15 @@ class QtTimerScheduler final : public QObject, public ports::ITimerScheduler {
     }
 
   private:
+    static void retireTimer(QTimer* timer) {
+        if (timer == nullptr) { return; }
+        timer->stop();
+        timer->disconnect();
+        timer->deleteLater();
+    }
+
     ports::TimerHandle nextHandle_ = 0U;
-    std::unordered_map<ports::TimerHandle, std::unique_ptr<QTimer>> timers_;
+    std::unordered_map<ports::TimerHandle, QTimer*> timers_;
 };
 
 } // namespace dish::source

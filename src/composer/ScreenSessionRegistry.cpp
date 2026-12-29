@@ -70,8 +70,10 @@ bool ScreenSessionRegistry::speaksMultiStreamV8(const QString& pcId) const {
         return false;
     }
     const auto it = entries_.constFind(pcId);
-    if (it == entries_.constEnd() || !it->liveState.has_value()) { return true; }
-    const auto& st = *it->liveState;
+    if (it == entries_.constEnd()) { return true; }
+    const auto& liveState = it.value().liveState;
+    if (!liveState.has_value()) { return true; }
+    const auto& st = *liveState;
     return st.multiStream || !st.streams.isEmpty() || st.capacity.has_value();
 }
 
@@ -242,8 +244,9 @@ void ScreenSessionRegistry::refreshDisplays(const QString& pcId) {
         }
         auto it = self->entries_.find(pcId);
         if (it == self->entries_.end()) { return; }
-        if (!it->liveState.has_value()) { it->liveState = models::ScreenStateDto{}; }
-        if (screen_merge::mergeDisplaysDto(*it->liveState, dto)) { emit self->changed(); }
+        auto& liveState = it.value().liveState;
+        if (!liveState.has_value()) { liveState.emplace(); }
+        if (screen_merge::mergeDisplaysDto(*liveState, dto)) { emit self->changed(); }
     });
 }
 
@@ -260,10 +263,11 @@ void ScreenSessionRegistry::refreshRosterV8(const QString& pcId) {
             }
             auto it = self->entries_.find(pcId);
             if (it == self->entries_.end()) { return; }
-            if (!it->liveState.has_value()) { it->liveState = models::ScreenStateDto{}; }
+            auto& liveState = it.value().liveState;
+            if (!liveState.has_value()) { liveState.emplace(); }
             const QString selfId =
                 self->transport_ != nullptr ? self->transport_->deviceId() : QString();
-            screen_merge::mergeRosterDto(*it->liveState, dto, selfId);
+            screen_merge::mergeRosterDto(*liveState, dto, selfId);
             emit self->changed();
         });
 }

@@ -48,6 +48,7 @@ class MultiStreamController : public QObject {
 
     void setAutoBindCallback(AutoBindCallback cb) { autoBindCb_ = std::move(cb); }
     void setSettingsResolver(SettingsResolver fn) { settingsResolver_ = std::move(fn); }
+    bool hasSettingsResolver() const noexcept { return static_cast<bool>(settingsResolver_); }
 
     // ── Pure typed read projections ──────────────────────────────────────────
     bool isVisibleInSession(const QString& pcId) const;

@@ -56,6 +56,7 @@ class PowerLifecycleBridge : public QObject {
                          source::screen::CastTargetPoller* castPoller,
                          source::SleepMonitor* sleepMonitor, ports::IClock* clock,
                          ports::ITimerScheduler* scheduler, QObject* parent = nullptr);
+    ~PowerLifecycleBridge() override;
 
     void onSessionLocked();
     void onSessionUnlocked();
@@ -88,6 +89,7 @@ class PowerLifecycleBridge : public QObject {
     source::SleepMonitor* sleepMonitor_ = nullptr;
     ports::IClock* clock_ = nullptr;
     ports::ITimerScheduler* scheduler_ = nullptr;
+    ports::TimerHandle quitFlushTimer_ = ports::kInvalidTimerHandle;
 
     QString sleepResumePcId_;
     bool sleepResumeHadPicture_ = false;
