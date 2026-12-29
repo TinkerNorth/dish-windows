@@ -604,14 +604,17 @@ void UsbGamepadManager::collectHardware() {
     if (!landed.empty()) {
         readState_->pending.fetch_sub(landed.size(), std::memory_order_acq_rel);
     }
-    for (const auto& [device, reading] : landed) { applyHardware(device, reading); }
-    if (!landed.empty() && observer_ != nullptr) { observer_->controllersChanged(); }
+    bool applied = false;
+    for (const auto& [device, reading] : landed) {
+        applied = applyHardware(device, reading) || applied;
+    }
+    if (applied && observer_ != nullptr) { observer_->controllersChanged(); }
 }
 
-void UsbGamepadManager::applyHardware(const reducer::DirectPadKey& device,
+bool UsbGamepadManager::applyHardware(const reducer::DirectPadKey& device,
                                       const UsbHardwareReading& reading) {
     std::lock_guard<thread::TrackedMutex> lock(mtx_);
-    if (devicePins_.find(device) == devicePins_.end()) { return; }
+    if (devicePins_.find(device) == devicePins_.end()) { return false; }
     for (auto& [pad, info] : devices_) {
         if (reducer::deviceKeyOf(pad) != device) { continue; }
         PadHardware hardware;
@@ -628,6 +631,7 @@ void UsbGamepadManager::applyHardware(const reducer::DirectPadKey& device,
             stampHardware(claim.device, hardware->second.facts, hardware->second.endpoints);
         }
     }
+    return true;
 }
 
 bool UsbGamepadManager::claimEnded(const reducer::DirectPadKey& device) const {
@@ -758,6 +762,13 @@ void UsbGamepadManager::deviceGone(const reducer::DirectPadKey& device) {
     }
     const std::lock_guard<thread::TrackedMutex> readLock(readState_->mtx);
     readState_->activeGen.erase(device);
+    const std::size_t before = readState_->completed.size();
+    readState_->completed.erase(
+        std::remove_if(readState_->completed.begin(), readState_->completed.end(),
+                       [&device](const auto& entry) { return entry.first == device; }),
+        readState_->completed.end());
+    const std::size_t dropped = before - readState_->completed.size();
+    if (dropped > 0U) { readState_->pending.fetch_sub(dropped, std::memory_order_acq_rel); }
 }
 
 void UsbGamepadManager::fireTimeout(int vendorId, int productId) {

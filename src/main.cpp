@@ -32,6 +32,7 @@
 
 #include <cstdio>
 #include <memory>
+#include <utility>
 
 // Pulls windows.h / shobjidl.h last so Win32 macros never reach Qt headers.
 #ifndef WIN32_LEAN_AND_MEAN
@@ -178,7 +179,7 @@ int runMain(int argc, char* argv[]) {
     }
     model->start();
     dish::qml::StartupOptions options;
-    options.initialDeepLink = initialDeepLink;
+    options.initialDeepLink = std::move(initialDeepLink);
     options.startInBackground = startInBackground;
     options.forceHandheld = forceHandheld;
     options.singleInstance = &singleInstance;

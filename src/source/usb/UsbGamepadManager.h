@@ -296,7 +296,7 @@ class UsbGamepadManager {
     // already open.
     void startHardwareRead(const reducer::DirectPadKey& device, const UsbDeviceInfo& first);
     void collectHardware();
-    void applyHardware(const reducer::DirectPadKey& device, const UsbHardwareReading& reading);
+    bool applyHardware(const reducer::DirectPadKey& device, const UsbHardwareReading& reading);
     // Under mtx_: a scanned pad as the manager keeps it, with its device's pinned model and
     // whatever hardware has landed for it.
     UsbDeviceInfo keptPad(const reducer::DirectPadKey& pad, const reducer::DirectPadKey& device,
