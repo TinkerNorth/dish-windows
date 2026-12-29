@@ -781,6 +781,14 @@ set(DISH_APP_QML_SOURCES
     src/qml/AppViewModel.cpp
     src/qml/AppSettingsMaps.h
     src/qml/AppSettingsMaps.cpp
+    src/qml/CapabilityMaps.h
+    src/qml/CapabilityMaps.cpp
+    src/qml/ConnectionMaps.h
+    src/qml/ConnectionMaps.cpp
+    src/qml/ControllerCardMaps.h
+    src/qml/ControllerCardMaps.cpp
+    src/qml/DiagnosticsBundleProjector.h
+    src/qml/DiagnosticsBundleProjector.cpp
     src/qml/DiagnosticsMaps.h
     src/qml/DiagnosticsMaps.cpp
     src/qml/MultiStreamMaps.h

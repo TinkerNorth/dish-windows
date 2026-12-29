@@ -429,8 +429,9 @@ TEST_CASE("D-84/D-88 flows, Fluent buttons, session controls, and Connections IA
     CHECK(applyCpp.find("port_.setSlotPath(slotToRevert, QStringLiteral(\"standard\"))") !=
           std::string::npos);
     CHECK(applyCpp.find("rollbackHalfApplied") != std::string::npos);
-    CHECK(appVmCpp.find("row.phaseToken == QLatin1String(\"launching\")") != std::string::npos);
-    CHECK(appVmCpp.find("normalizedMoonlightLinkState(isLive, row)") != std::string::npos);
+    const std::string connMapsCpp = readText(root / "src/qml/ConnectionMaps.cpp");
+    CHECK(connMapsCpp.find("row.phaseToken == QLatin1String(\"launching\")") != std::string::npos);
+    CHECK(connMapsCpp.find("normalizedMoonlightLinkState(isLive,") != std::string::npos);
     CHECK(appVmCpp.find("AppViewModel::slotPathPhase") != std::string::npos);
     CHECK(appVmCpp.find("boundSlotFor(") == std::string::npos);
     CHECK(applyCpp.find("priorBindings") != std::string::npos);

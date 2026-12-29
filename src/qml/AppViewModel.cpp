@@ -72,6 +72,10 @@
 #include "composer/ScreenSessionRegistry.h"
 #include "source/usb/UsbGamepadManager.h"
 #include "qml/AppSettingsMaps.h"
+#include "qml/CapabilityMaps.h"
+#include "qml/ConnectionMaps.h"
+#include "qml/ControllerCardMaps.h"
+#include "qml/DiagnosticsBundleProjector.h"
 #include "qml/DiagnosticsMaps.h"
 #include "qml/MultiStreamMaps.h"
 #include "qml/PlayViewMaps.h"
@@ -127,167 +131,6 @@
 namespace dish::qml {
 
 namespace {
-
-// reducer::UiLinkState is the Qt-free mirror of models::LinkState: same seven
-// values in the same order, so the cast is the crossing.
-reducer::UiLinkState toUiLinkState(models::LinkState s) {
-    return static_cast<reducer::UiLinkState>(s);
-}
-
-// The tokens ConnectionListModel exposes, so a bind-chooser row and a
-// Connections-page row cannot render differently.
-QString dotColorToken(models::LinkState s) {
-    switch (reducer::dotColorForState(toUiLinkState(s))) {
-    case reducer::DotColor::Success:
-        return QStringLiteral("success");
-    case reducer::DotColor::Primary:
-        return QStringLiteral("primary");
-    case reducer::DotColor::Warning:
-        return QStringLiteral("warning");
-    case reducer::DotColor::Muted:
-        return QStringLiteral("muted");
-    }
-    return {};
-}
-
-QString glyphToken(models::LinkState s) {
-    switch (reducer::glyphForConnection(reducer::ConnectionKind::Satellite, toUiLinkState(s))) {
-    case reducer::ConnectionGlyph::SatelliteBase:
-        return QStringLiteral("satelliteBase");
-    case reducer::ConnectionGlyph::SatelliteConnected:
-        return QStringLiteral("satelliteConnected");
-    case reducer::ConnectionGlyph::SatelliteOff:
-        return QStringLiteral("satelliteOff");
-    }
-    return {};
-}
-
-// ── Configure-controls token maps ────────────────────────────────────────────
-// The strings match the JoystickRemap field names. An unknown one returns
-// nullopt so the caller no-ops, letting a newer page name a target this build
-// does not have.
-std::optional<input::RemapTarget> remapTargetFromString(const QString& t) {
-    using T = input::RemapTarget;
-    static const std::map<QString, T> kMap{
-        {QStringLiteral("a"), T::A},
-        {QStringLiteral("b"), T::B},
-        {QStringLiteral("x"), T::X},
-        {QStringLiteral("y"), T::Y},
-        {QStringLiteral("dpadUp"), T::DpadUp},
-        {QStringLiteral("dpadDown"), T::DpadDown},
-        {QStringLiteral("dpadLeft"), T::DpadLeft},
-        {QStringLiteral("dpadRight"), T::DpadRight},
-        {QStringLiteral("leftShoulder"), T::LeftShoulder},
-        {QStringLiteral("rightShoulder"), T::RightShoulder},
-        {QStringLiteral("back"), T::Back},
-        {QStringLiteral("start"), T::Start},
-        {QStringLiteral("leftThumb"), T::LeftThumb},
-        {QStringLiteral("rightThumb"), T::RightThumb},
-        {QStringLiteral("leftStickX"), T::LeftStickX},
-        {QStringLiteral("leftStickY"), T::LeftStickY},
-        {QStringLiteral("rightStickX"), T::RightStickX},
-        {QStringLiteral("rightStickY"), T::RightStickY},
-        {QStringLiteral("leftTrigger"), T::LeftTrigger},
-        {QStringLiteral("rightTrigger"), T::RightTrigger},
-    };
-    const auto it = kMap.find(t);
-    if (it == kMap.end()) { return std::nullopt; }
-    return it->second;
-}
-
-// {kind:"axis"|"button", index:int}
-QVariantMap triggerSourceToMap(const input::TriggerSource& src) {
-    QVariantMap m;
-    m[QStringLiteral("kind")] = src.kind == input::TriggerSourceKind::Button
-                                    ? QStringLiteral("button")
-                                    : QStringLiteral("axis");
-    m[QStringLiteral("index")] = src.index;
-    return m;
-}
-
-// ── Capability vocabulary → QML tokens ───────────────────────────────────────
-// Lowercase tokens only: every user-facing word is composed in QML so the
-// strings stay in the qsTr catalogues.
-
-QString capFeatureToken(reducer::CapFeature f) {
-    switch (f) {
-    case reducer::CapFeature::Gamepad:
-        return QStringLiteral("gamepad");
-    case reducer::CapFeature::Triggers:
-        return QStringLiteral("triggers");
-    case reducer::CapFeature::Motion:
-        return QStringLiteral("motion");
-    case reducer::CapFeature::Touchpad:
-        return QStringLiteral("touchpad");
-    case reducer::CapFeature::Mouse:
-        return QStringLiteral("mouse");
-    case reducer::CapFeature::Rumble:
-        return QStringLiteral("rumble");
-    case reducer::CapFeature::TriggerRumble:
-        return QStringLiteral("triggerRumble");
-    case reducer::CapFeature::Lightbar:
-        return QStringLiteral("lightbar");
-    case reducer::CapFeature::TriggerEffects:
-        return QStringLiteral("triggerEffects");
-    case reducer::CapFeature::PlayerLeds:
-        return QStringLiteral("playerLeds");
-    case reducer::CapFeature::ExtendedButtons:
-        return QStringLiteral("extendedButtons");
-    case reducer::CapFeature::MicLed:
-        return QStringLiteral("micLed");
-    case reducer::CapFeature::Mic:
-        return QStringLiteral("mic");
-    case reducer::CapFeature::Speaker:
-        return QStringLiteral("speaker");
-    case reducer::CapFeature::HapticAudio:
-        return QStringLiteral("hapticAudio");
-    }
-    return {};
-}
-
-QString capVerdictToken(reducer::CapVerdict v) {
-    switch (v) {
-    case reducer::CapVerdict::Available:
-        return QStringLiteral("available");
-    case reducer::CapVerdict::Unavailable:
-        return QStringLiteral("unavailable");
-    case reducer::CapVerdict::Pending:
-        return QStringLiteral("pending");
-    case reducer::CapVerdict::Off:
-        return QStringLiteral("off");
-    }
-    return {};
-}
-
-QString capLayerToken(reducer::CapLayer l) {
-    switch (l) {
-    case reducer::CapLayer::Input:
-        return QStringLiteral("input");
-    case reducer::CapLayer::Link:
-        return QStringLiteral("link");
-    case reducer::CapLayer::Type:
-        return QStringLiteral("type");
-    case reducer::CapLayer::Host:
-        return QStringLiteral("host");
-    }
-    return {};
-}
-
-QString applyStepToken(reducer::ApplyStepState s) {
-    switch (s) {
-    case reducer::ApplyStepState::Pending:
-        return QStringLiteral("pending");
-    case reducer::ApplyStepState::Active:
-        return QStringLiteral("active");
-    case reducer::ApplyStepState::Done:
-        return QStringLiteral("done");
-    case reducer::ApplyStepState::Failed:
-        return QStringLiteral("failed");
-    case reducer::ApplyStepState::Skipped:
-        return QStringLiteral("skipped");
-    }
-    return {};
-}
 
 // ── Updater vocabulary → QML tokens ──────────────────────────────────────────
 
@@ -357,64 +200,6 @@ QString updateNoticeToken(reducer::UpdateNotice notice) {
 // releaseNotesUrl (the field is advisory and may be dropped by validation).
 constexpr const char* kReleasesPageUrl =
     "https://github.com/TinkerNorth/dish-windows/releases/latest";
-
-QString moonlightHostLabel(dish::AppModel* model, const QString& hostId) {
-    for (const auto& row : model->moonlight()->hostRows()) {
-        if (row.id == hostId) { return row.name.isEmpty() ? row.ip : row.name; }
-    }
-    return hostId;
-}
-
-bool isMoonlightRowLive(const QString& sessionToken, const net::MoonlightHostRow& row) {
-    return sessionToken == QLatin1String("live") || row.phaseToken == QLatin1String("streaming") ||
-           row.phaseToken == QLatin1String("faltering");
-}
-
-QString normalizedMoonlightLinkState(bool isLive, const net::MoonlightHostRow& row) {
-    if (isLive) { return QStringLiteral("connected"); }
-    if (row.phaseToken == QLatin1String("launching")) { return QStringLiteral("connecting"); }
-    return row.phaseToken;
-}
-
-// The pad facts a Moonlight arrival is declared from, read by the announcement
-// and by the binding strip alike. An unknown slot has none.
-struct MoonlightPadFacts {
-    bool rumble = false;
-    bool motion = false;
-    bool touchpad = false;
-    bool battery = false;
-    bool lightbar = false;
-};
-
-MoonlightPadFacts moonlightPadFactsOf(const models::ControllerSlot* slot) {
-    MoonlightPadFacts facts;
-    if (slot == nullptr) { return facts; }
-    facts.rumble = slot->capabilities.hasRumble;
-    facts.motion = slot->capabilities.hasMotion;
-    facts.touchpad = slot->capabilities.hasTouchpad;
-    facts.lightbar = slot->capabilities.hasLightbar;
-    // A pad reporting any level at all has a battery to report.
-    facts.battery = slot->capabilities.batteryLevel != 0xFF;
-    return facts;
-}
-
-// What a Moonlight binding's touchpad reads as: whether the pad's touches reach
-// the host, from the host's pick, the pad, and the arrival the binding declares.
-QString moonlightTouchpadRoutingOf(const models::ControllerSlot* slot, int devicePick,
-                                   const std::optional<std::string>& hostPick) {
-    const MoonlightPadFacts pad = moonlightPadFactsOf(slot);
-    const auto arrival = moonlight::arrivalForBinding(devicePick, pad.rumble, pad.motion,
-                                                      pad.touchpad, pad.battery, pad.lightbar);
-    return touchpadChoiceForMoonlight(
-        moonlight::touchReachesHost(hostPick, pad.touchpad, arrival.type));
-}
-
-// Below 2.3.0 by the version its capabilities reported: it has no diagnostics route, and a 404
-// from it would say nothing a 404 from 2.3.0 does not.
-bool satelliteIsOlder(const net::WifiConnection& conn) {
-    const auto& caps = conn.lastCapabilities();
-    return caps.has_value() && diagnostics::isOlderSatellite(caps->serverVersion.toStdString());
-}
 
 // The support report's GET of one live session's snapshot; a link that could not be asked answers
 // at once with nothing, so the collector is never left waiting for it.
@@ -2082,562 +1867,6 @@ void AppViewModel::saveWindowGeometry(int x, int y, int width, int height, bool 
     uiPrefs_.setWindowGeometry(source::WindowGeometry{true, x, y, width, height, maximized});
 }
 
-namespace {
-
-QString cardStatusToken(dish::screen::CardStatus s) {
-    switch (s) {
-    case dish::screen::CardStatus::StoppedResponding:
-        return QStringLiteral("stoppedResponding");
-    case dish::screen::CardStatus::NotConnected:
-        return QStringLiteral("notConnected");
-    case dish::screen::CardStatus::Connecting:
-        return QStringLiteral("connecting");
-    case dish::screen::CardStatus::PcBusy:
-        return QStringLiteral("pcBusy");
-    case dish::screen::CardStatus::PcConnectionLost:
-        return QStringLiteral("connectionLost");
-    case dish::screen::CardStatus::Offline:
-        return QStringLiteral("offline");
-    case dish::screen::CardStatus::NeedsPairing:
-        return QStringLiteral("needsPairing");
-    case dish::screen::CardStatus::IdentityChanged:
-        return QStringLiteral("identityChanged");
-    case dish::screen::CardStatus::UpdateSatellite:
-        return QStringLiteral("updateSatellite");
-    case dish::screen::CardStatus::UpdateDish:
-        return QStringLiteral("updateDish");
-    case dish::screen::CardStatus::ScreenOffOnPc:
-        return QStringLiteral("screenOffOnPc");
-    case dish::screen::CardStatus::ScreenNotSupported:
-        return QStringLiteral("screenNotSupported");
-    case dish::screen::CardStatus::ScreenNotAvailable:
-        return QStringLiteral("screenNotAvailable");
-    case dish::screen::CardStatus::NeedsSatelliteForScreen:
-        return QStringLiteral("needsSatelliteForScreen");
-    case dish::screen::CardStatus::Starting:
-        return QStringLiteral("starting");
-    case dish::screen::CardStatus::ShowingHere:
-        return QStringLiteral("showingHere");
-    case dish::screen::CardStatus::OnCastTarget:
-        return QStringLiteral("onCastTarget");
-    case dish::screen::CardStatus::OnAnotherDevice:
-        return QStringLiteral("onAnotherDevice");
-    case dish::screen::CardStatus::CouldNotStart:
-        return QStringLiteral("couldNotStart");
-    case dish::screen::CardStatus::CouldNotShowScreen:
-        return QStringLiteral("couldNotShowScreen");
-    case dish::screen::CardStatus::CastTargetGone:
-        return QStringLiteral("castTargetGone");
-    case dish::screen::CardStatus::StreamConnectionLost:
-        return QStringLiteral("streamConnectionLost");
-    case dish::screen::CardStatus::Stopped:
-        return QStringLiteral("stopped");
-    case dish::screen::CardStatus::AdminStopped:
-        return QStringLiteral("adminStopped");
-    case dish::screen::CardStatus::AppClosed:
-        return QStringLiteral("appClosed");
-    case dish::screen::CardStatus::Ready:
-        return QStringLiteral("ready");
-    }
-    return QStringLiteral("ready");
-}
-
-QString cardMarkToken(dish::screen::CardMark m) {
-    switch (m) {
-    case dish::screen::CardMark::Triangle:
-        return QStringLiteral("triangle");
-    case dish::screen::CardMark::Ring:
-        return QStringLiteral("ring");
-    case dish::screen::CardMark::Spinner:
-        return QStringLiteral("spinner");
-    case dish::screen::CardMark::Dot:
-        return QStringLiteral("dot");
-    case dish::screen::CardMark::Cross:
-        return QStringLiteral("cross");
-    }
-    return QStringLiteral("ring");
-}
-
-QString cardToneToken(dish::screen::CardTone t) {
-    switch (t) {
-    case dish::screen::CardTone::Muted:
-        return QStringLiteral("muted");
-    case dish::screen::CardTone::Primary:
-        return QStringLiteral("primary");
-    case dish::screen::CardTone::Success:
-        return QStringLiteral("success");
-    case dish::screen::CardTone::Warning:
-        return QStringLiteral("warning");
-    case dish::screen::CardTone::Error:
-        return QStringLiteral("error");
-    }
-    return QStringLiteral("primary");
-}
-
-QString cardFixToken(dish::screen::CardFix f) {
-    switch (f) {
-    case dish::screen::CardFix::None:
-        return {};
-    case dish::screen::CardFix::TryAgain:
-        return QStringLiteral("tryAgain");
-    case dish::screen::CardFix::ReconnectNow:
-        return QStringLiteral("reconnectNow");
-    case dish::screen::CardFix::PairAgain:
-        return QStringLiteral("pairAgain");
-    case dish::screen::CardFix::PairAgainTonal:
-        return QStringLiteral("pairAgainTonal");
-    case dish::screen::CardFix::HowToUpdate:
-        return QStringLiteral("howToUpdate");
-    case dish::screen::CardFix::UpdateDish:
-        return QStringLiteral("updateDish");
-    }
-    return {};
-}
-
-reducer::PlayMenuFix playMenuFixOf(dish::screen::CardFix f) {
-    switch (f) {
-    case dish::screen::CardFix::None:
-        return reducer::PlayMenuFix::None;
-    case dish::screen::CardFix::TryAgain:
-        return reducer::PlayMenuFix::TryAgain;
-    case dish::screen::CardFix::ReconnectNow:
-        return reducer::PlayMenuFix::ReconnectNow;
-    case dish::screen::CardFix::PairAgain:
-    case dish::screen::CardFix::PairAgainTonal:
-        return reducer::PlayMenuFix::PairAgain;
-    case dish::screen::CardFix::HowToUpdate:
-        return reducer::PlayMenuFix::HowToUpdate;
-    case dish::screen::CardFix::UpdateDish:
-        return reducer::PlayMenuFix::UpdateDish;
-    }
-    return reducer::PlayMenuFix::None;
-}
-
-QString playContextActionToken(reducer::PlayContextAction a) {
-    switch (a) {
-    case reducer::PlayContextAction::Open:
-        return QStringLiteral("open");
-    case reducer::PlayContextAction::ShowHere:
-        return QStringLiteral("showHere");
-    case reducer::PlayContextAction::SoundHere:
-        return QStringLiteral("soundHere");
-    case reducer::PlayContextAction::SoundWithScreen:
-        return QStringLiteral("soundWithScreen");
-    case reducer::PlayContextAction::Stop:
-        return QStringLiteral("stop");
-    case reducer::PlayContextAction::ReconnectNow:
-        return QStringLiteral("reconnectNow");
-    case reducer::PlayContextAction::PairAgain:
-        return QStringLiteral("pairAgain");
-    case reducer::PlayContextAction::TryAgain:
-        return QStringLiteral("tryAgain");
-    case reducer::PlayContextAction::HowToUpdate:
-        return QStringLiteral("howToUpdate");
-    case reducer::PlayContextAction::UpdateDish:
-        return QStringLiteral("updateDish");
-    }
-    return {};
-}
-
-QString screenSectionStateToken(dish::screen::ScreenSectionState s) {
-    switch (s) {
-    case dish::screen::ScreenSectionState::Allowed:
-        return QStringLiteral("allowed");
-    case dish::screen::ScreenSectionState::ScreenOffOnPc:
-        return QStringLiteral("screenOffOnPc");
-    case dish::screen::ScreenSectionState::ScreenNotSupported:
-        return QStringLiteral("screenNotSupported");
-    case dish::screen::ScreenSectionState::ScreenNotAvailable:
-        return QStringLiteral("screenNotAvailable");
-    case dish::screen::ScreenSectionState::NeedsSatelliteForScreen:
-        return QStringLiteral("needsSatelliteForScreen");
-    case dish::screen::ScreenSectionState::NotAvailable:
-        return QStringLiteral("notAvailable");
-    }
-    return QStringLiteral("notAvailable");
-}
-
-QString pillSoundActionToken(dish::screen::PillSoundAction a) {
-    switch (a) {
-    case dish::screen::PillSoundAction::None:
-        return QStringLiteral("none");
-    case dish::screen::PillSoundAction::Mute:
-        return QStringLiteral("mute");
-    case dish::screen::PillSoundAction::Unmute:
-        return QStringLiteral("unmute");
-    case dish::screen::PillSoundAction::SoundWithScreen:
-        return QStringLiteral("soundWithScreen");
-    case dish::screen::PillSoundAction::SoundHere:
-        return QStringLiteral("soundHere");
-    case dish::screen::PillSoundAction::SoundNotSupported:
-        return QStringLiteral("soundNotSupported");
-    }
-    return QStringLiteral("none");
-}
-
-QString playEscapeActionToken(dish::screen::PlayEscapeAction a) {
-    switch (a) {
-    case dish::screen::PlayEscapeAction::CloseDialog:
-        return QStringLiteral("closeDialog");
-    case dish::screen::PlayEscapeAction::DismissOverlay:
-        return QStringLiteral("dismissOverlay");
-    case dish::screen::PlayEscapeAction::ExitFullScreen:
-        return QStringLiteral("exitFullScreen");
-    case dish::screen::PlayEscapeAction::SummonOverlay:
-        return QStringLiteral("summonOverlay");
-    }
-    return QStringLiteral("summonOverlay");
-}
-
-dish::screen::TelemetryAudioState telemetryAudioStateFor(const composer::PlayWindowView& snap) {
-    if (!snap.hostSoundSupported) { return dish::screen::TelemetryAudioState::NoSound; }
-    if (snap.userLocalSoundMuted) { return dish::screen::TelemetryAudioState::Off; }
-    if (snap.audioOn == dish::screen::PlaceKind::Self &&
-        snap.audioRoute != dish::screen::AudioRoute::None) {
-        return dish::screen::TelemetryAudioState::On;
-    }
-    if (snap.audioRoute == dish::screen::AudioRoute::None) {
-        return dish::screen::TelemetryAudioState::Off;
-    }
-    if (snap.audioOn == dish::screen::PlaceKind::Other ||
-        snap.audioOn == dish::screen::PlaceKind::Cast) {
-        return dish::screen::TelemetryAudioState::Elsewhere;
-    }
-    return dish::screen::TelemetryAudioState::Off;
-}
-
-QString telemetryAudioToken(dish::screen::TelemetryAudioState s) {
-    switch (s) {
-    case dish::screen::TelemetryAudioState::On:
-        return QStringLiteral("on");
-    case dish::screen::TelemetryAudioState::Off:
-        return QStringLiteral("off");
-    case dish::screen::TelemetryAudioState::Elsewhere:
-        return QStringLiteral("elsewhere");
-    case dish::screen::TelemetryAudioState::NoSound:
-        return QStringLiteral("noSound");
-    }
-    return QStringLiteral("noSound");
-}
-
-QString appGlyphFor(const QString& id, const QString& kind) {
-    if (kind == QLatin1String("desktop") || id == QLatin1String("desktop")) {
-        return QStringLiteral("app-desktop");
-    }
-    if (kind == QLatin1String("steamBigPicture") || id == QLatin1String("steam-big-picture") ||
-        id == QLatin1String("steamBigPicture")) {
-        return QStringLiteral("app-big-picture");
-    }
-    if (kind == QLatin1String("playnite") || kind == QLatin1String("library") ||
-        id == QLatin1String("playnite")) {
-        return QStringLiteral("app-library");
-    }
-    return QStringLiteral("app-generic");
-}
-
-dish::screen::PcLinkStatus pcLinkStatusFor(const composer::ConnectionRow& row) {
-    if (row.compat == reducer::ProtocolCompat::SatelliteUpdateRequired) {
-        return dish::screen::PcLinkStatus::UpdateSatellite;
-    }
-    if (row.compat == reducer::ProtocolCompat::DishUpdateRequired) {
-        return dish::screen::PcLinkStatus::UpdateDish;
-    }
-    if (row.identityChanged) { return dish::screen::PcLinkStatus::IdentityChanged; }
-    if (row.serverBusy) { return dish::screen::PcLinkStatus::PcBusy; }
-    switch (row.live) {
-    case reducer::UiLinkState::Connected:
-        return dish::screen::PcLinkStatus::Connected;
-    case reducer::UiLinkState::Unstable:
-        return dish::screen::PcLinkStatus::Faltering;
-    case reducer::UiLinkState::Connecting:
-        return dish::screen::PcLinkStatus::Connecting;
-    case reducer::UiLinkState::Ready:
-        return dish::screen::PcLinkStatus::NotConnected;
-    case reducer::UiLinkState::Stale:
-        return dish::screen::PcLinkStatus::NeedsPairing;
-    case reducer::UiLinkState::Saved:
-        if (row.lastCloseReason >= 0) { return dish::screen::PcLinkStatus::ConnectionLost; }
-        return dish::screen::PcLinkStatus::Offline;
-    case reducer::UiLinkState::Found:
-        return dish::screen::PcLinkStatus::NeedsPairing;
-    }
-    return dish::screen::PcLinkStatus::Offline;
-}
-
-dish::screen::ScreenGrantInput screenGrantInputFor(const net::WifiConnection* conn) {
-    dish::screen::ScreenGrantInput g;
-    if (conn == nullptr) { return g; }
-    g.protocolSpeaksScreen = conn->settledProtocolVersion() >= proto::kProtocolVersionScreen;
-    g.hostScreenSupported = conn->hostScreenSupported();
-    g.hostSoundSupported = conn->hostSoundSupported();
-    g.grantAsked = conn->screenGrantAsked();
-    g.granted = conn->screenGranted();
-    g.denyReason = conn->screenDenyReason().toStdString();
-    return g;
-}
-
-dish::screen::ScreenStateInput screenStateInputFor(const composer::PcScreenView& snap) {
-    dish::screen::ScreenStateInput st;
-    st.holdsViewer = snap.holdsViewer;
-    st.localPictureEnding = snap.localPictureEnding;
-    if (!snap.hasLiveState) { return st; }
-
-    const models::ScreenStateDto& dto = snap.liveState;
-    if (dto.app.has_value()) {
-        st.currentAppId = dto.app->id.toStdString();
-        st.currentAppState = dish::screen::parseAppRunState(dto.app->state.toStdString());
-    }
-    st.videoOn = dish::screen::parsePlaceKind(dto.video.on.toStdString());
-    st.castTargetName = dto.video.name.toStdString();
-    st.castSentBy = dish::screen::parseSentBy(dto.video.sentBy.toStdString());
-    st.audioOn = dish::screen::parsePlaceKind(dto.audio.on.toStdString());
-    st.audioRoute = dish::screen::parseAudioRoute(dto.audio.route.toStdString());
-    if (dto.ended.has_value()) {
-        st.hasEnded = true;
-        st.endedWhat = dish::screen::parseEndedWhat(dto.ended->what.toStdString());
-        st.endedReason = dish::screen::endReasonFromName(dto.ended->reason.toStdString());
-    }
-    return st;
-}
-
-QString pipelineDisplayToken(dish::screen::PipelineDisplayKind kind) {
-    switch (kind) {
-    case dish::screen::PipelineDisplayKind::VirtualDisplay:
-        return QStringLiteral("virtualDisplay");
-    case dish::screen::PipelineDisplayKind::PhysicalMonitor:
-        return QStringLiteral("physicalMonitor");
-    case dish::screen::PipelineDisplayKind::Unknown:
-        break;
-    }
-    return {};
-}
-
-QString pipelineDynamicRangeToken(dish::screen::PipelineDynamicRange range) {
-    switch (range) {
-    case dish::screen::PipelineDynamicRange::Hdr10:
-        return QStringLiteral("hdr10");
-    case dish::screen::PipelineDynamicRange::Sdr:
-        return QStringLiteral("sdr");
-    case dish::screen::PipelineDynamicRange::Unknown:
-        break;
-    }
-    return {};
-}
-
-QString pipelineSoundToken(dish::screen::PipelineSoundKind kind) {
-    switch (kind) {
-    case dish::screen::PipelineSoundKind::VirtualSound:
-        return QStringLiteral("virtualSound");
-    case dish::screen::PipelineSoundKind::SharedSpeakers:
-        return QStringLiteral("sharedSpeakers");
-    case dish::screen::PipelineSoundKind::Unknown:
-        break;
-    }
-    return {};
-}
-
-dish::screen::HostPipelineInput hostPipelineInputFor(const net::WifiConnection* conn,
-                                                     const composer::PcScreenView& snap,
-                                                     bool hostSoundSupported) {
-    dish::screen::HostPipelineInput in;
-    in.capsHostSoundSupported = hostSoundSupported;
-    if (conn != nullptr) {
-        const auto& scr = conn->hostScreenCapabilities();
-        const auto& snd = conn->hostSoundCapabilities();
-        in.capsDisplayStrategyActive = scr.strategyActive.toStdString();
-        in.capsDisplayStrategyConfigured = scr.strategyConfigured.toStdString();
-        in.capsHdrMode = scr.hdrMode.toStdString();
-        in.capsHdr10Supported = scr.hdr10Supported;
-        in.capsHdrActive = scr.hdrActive;
-        in.capsSoundStrategyActive = snd.strategyActive.toStdString();
-        in.capsSoundStrategyConfigured = snd.strategyConfigured.toStdString();
-        in.capsSoftwareEncoder = scr.softwareEncoder;
-        in.hasHostMetadata = scr.hasStrategyMetadata || snd.hasStrategyMetadata;
-    }
-    if (snap.hasLiveState && snap.liveState.stream.has_value()) {
-        const auto& stream = *snap.liveState.stream;
-        if (stream.video.has_value()) {
-            in.streamDisplayMode = stream.video->displayMode.toStdString();
-            in.streamHdr = stream.video->hdr.toStdString();
-        }
-        if (stream.audio.has_value()) {
-            in.streamSoundStrategy = stream.audio->soundStrategy.toStdString();
-        }
-        if (stream.telemetry.has_value()) {
-            const auto& t = *stream.telemetry;
-            if (!t.displayMode.isEmpty()) { in.streamDisplayMode = t.displayMode.toStdString(); }
-            if (!t.strategyActive.isEmpty()) {
-                in.streamStrategyActive = t.strategyActive.toStdString();
-            }
-            if (!t.hdr.isEmpty()) { in.streamHdr = t.hdr.toStdString(); }
-            if (!t.soundStrategyActive.isEmpty()) {
-                in.streamSoundStrategy = t.soundStrategyActive.toStdString();
-            }
-            if (t.hasSoftwareEncoder) { in.streamSoftwareEncoder = t.softwareEncoder; }
-        }
-    }
-    return in;
-}
-
-QString buildArtProviderUrl(const QString& pcId, const QString& variant, const QString& appId,
-                            const QString& etag) {
-    if (pcId.isEmpty() || appId.isEmpty()) { return {}; }
-    QString url = QStringLiteral("image://app-art/%1/%2/%3")
-                      .arg(QString::fromUtf8(QUrl::toPercentEncoding(pcId)), variant,
-                           QString::fromUtf8(QUrl::toPercentEncoding(appId)));
-    if (!etag.isEmpty()) {
-        url += QStringLiteral("?etag=") + QString::fromUtf8(QUrl::toPercentEncoding(etag));
-    }
-    return url;
-}
-
-QVariantList buildAppRows(const QString& pcId, const QList<models::ScreenAppDto>& apps,
-                          const QString& currentAppId, bool pictureSelectedApp,
-                          const QString& closingAppId, const QString& stillRunningAppId = QString(),
-                          const QSet<QString>& customizedApps = {}) {
-    QVariantList out;
-    out.reserve(apps.size());
-    for (const auto& app : apps) {
-        const bool isDesktop =
-            app.kind == QLatin1String("desktop") || app.id == QLatin1String("desktop");
-        const bool isSelected =
-            pictureSelectedApp && !currentAppId.isEmpty() && app.id == currentAppId;
-        const bool isStillRunning = !isDesktop && app.running &&
-                                    (app.closeState == QLatin1String("stillRunning") ||
-                                     (!stillRunningAppId.isEmpty() && app.id == stillRunningAppId));
-        const bool isClosing =
-            !isStillRunning && (app.closing || (!closingAppId.isEmpty() && app.id == closingAppId));
-        const bool hasCover = app.art.cover.available || app.hasArt;
-        const QString coverEtag = !app.art.cover.etag.isEmpty() ? app.art.cover.etag : app.artEtag;
-        QVariantMap item;
-        item[QStringLiteral("id")] = app.id;
-        item[QStringLiteral("kind")] = app.kind;
-        item[QStringLiteral("name")] = app.name;
-        item[QStringLiteral("glyph")] = appGlyphFor(app.id, app.kind);
-        item[QStringLiteral("source")] = app.source;
-        item[QStringLiteral("category")] = app.category;
-        item[QStringLiteral("running")] = !isDesktop && app.running;
-        item[QStringLiteral("closing")] = isClosing;
-        item[QStringLiteral("stillRunning")] = isStillRunning;
-        item[QStringLiteral("closeState")] =
-            isStillRunning ? QStringLiteral("stillRunning")
-                           : (isClosing ? QStringLiteral("closing") : QString());
-        item[QStringLiteral("selected")] = isSelected;
-        item[QStringLiteral("isDesktop")] = isDesktop;
-        item[QStringLiteral("canClose")] = !isDesktop && app.running && !isClosing;
-        item[QStringLiteral("canForceClose")] = isStillRunning;
-        item[QStringLiteral("hasArt")] = hasCover;
-        item[QStringLiteral("artCoverUrl")] =
-            hasCover ? buildArtProviderUrl(pcId, QStringLiteral("cover"), app.id, coverEtag)
-                     : QString();
-        item[QStringLiteral("hdrSupported")] = app.hdrSupported;
-        item[QStringLiteral("hasCustomSettings")] = customizedApps.contains(app.id);
-        item[QStringLiteral("fallbackMonogram")] = QString::fromStdString(
-            dish::library::deterministicFallbackMonogram(app.name.toStdString()));
-        item[QStringLiteral("fallbackAccentIndex")] =
-            dish::library::deterministicFallbackAccentIndex(app.id.toStdString());
-        out.append(item);
-    }
-    return out;
-}
-
-bool moonlightStreamOptionsDiffer(const net::MoonlightStreamOptions& a,
-                                  const net::MoonlightStreamOptions& b) noexcept {
-    return a.width != b.width || a.height != b.height || a.fps != b.fps ||
-           a.refreshRateX100 != b.refreshRateX100 || a.bitrateKbps != b.bitrateKbps ||
-           a.audioChannels != b.audioChannels || a.hdr10 != b.hdr10 || a.chroma444 != b.chroma444 ||
-           a.virtualDisplay != b.virtualDisplay || a.doubleRefresh != b.doubleRefresh ||
-           a.preferredCodec != b.preferredCodec;
-}
-
-QString libraryAppActionToken(reducer::LibraryAppContextAction action) {
-    switch (action) {
-    case reducer::LibraryAppContextAction::Play:
-        return QStringLiteral("play");
-    case reducer::LibraryAppContextAction::GameSettings:
-        return QStringLiteral("gameSettings");
-    case reducer::LibraryAppContextAction::CloseApp:
-        return QStringLiteral("closeApp");
-    case reducer::LibraryAppContextAction::ForceClose:
-        return QStringLiteral("forceClose");
-    }
-    return QStringLiteral("play");
-}
-
-QString formatLastPlayedRelative(qint64 epochSec) {
-    if (epochSec <= 0) { return {}; }
-    const QDateTime dt = QDateTime::fromSecsSinceEpoch(epochSec);
-    if (!dt.isValid()) { return {}; }
-    return QLocale::system().toString(dt.date(), QLocale::ShortFormat);
-}
-
-QVariantMap libraryEntryToVariantMap(const QString& pcId, const dish::library::LibraryAppEntry& e) {
-    const QString appId = QString::fromStdString(e.id);
-    const QString name = QString::fromStdString(e.name);
-    const bool isDesktop = (e.id == "desktop" || e.kind == "desktop" || e.category == "desktop");
-    QStringList genreList;
-    genreList.reserve(static_cast<qsizetype>(e.genres.size()));
-    for (const auto& g : e.genres) { genreList.append(QString::fromStdString(g)); }
-
-    QVariantMap m;
-    m[QStringLiteral("id")] = appId;
-    m[QStringLiteral("name")] = name;
-    m[QStringLiteral("sortTitle")] = QString::fromStdString(e.sortTitle);
-    m[QStringLiteral("kind")] = QString::fromStdString(e.kind);
-    m[QStringLiteral("glyph")] = appGlyphFor(appId, QString::fromStdString(e.kind));
-    m[QStringLiteral("source")] = QString::fromStdString(e.source);
-    m[QStringLiteral("category")] = QString::fromStdString(e.category);
-    m[QStringLiteral("running")] = !isDesktop && e.running;
-    m[QStringLiteral("closing")] = e.closing;
-    m[QStringLiteral("stillRunning")] = e.stillRunning;
-    m[QStringLiteral("closable")] = !isDesktop && e.closable;
-    m[QStringLiteral("canClose")] = !isDesktop && e.running && e.closable && !e.closing;
-    m[QStringLiteral("canForceClose")] = !isDesktop && e.stillRunning;
-    m[QStringLiteral("isDesktop")] = isDesktop;
-    m[QStringLiteral("installed")] = e.installed;
-    m[QStringLiteral("favorite")] = e.favorite;
-    m[QStringLiteral("hdrSupported")] = e.hdrSupported;
-    m[QStringLiteral("hasCustomSettings")] = e.hasCustomSettings;
-    m[QStringLiteral("lastPlayedEpochSec")] = static_cast<qlonglong>(e.lastPlayedEpochSec);
-    m[QStringLiteral("lastPlayedText")] = formatLastPlayedRelative(e.lastPlayedEpochSec);
-    m[QStringLiteral("playtimeMinutes")] = static_cast<int>(e.playtimeMinutes);
-    m[QStringLiteral("playtimeText")] =
-        QString::fromStdString(dish::library::formatPlaytimeMinutes(e.playtimeMinutes));
-    m[QStringLiteral("sizeOnDiskBytes")] = static_cast<qulonglong>(e.sizeOnDiskBytes);
-    m[QStringLiteral("sizeText")] =
-        QString::fromStdString(dish::library::formatInstallSizeBytes(e.sizeOnDiskBytes));
-    m[QStringLiteral("releaseYear")] = e.releaseYear;
-    m[QStringLiteral("genres")] = genreList;
-    m[QStringLiteral("hasCoverArt")] = e.hasCoverArt;
-    m[QStringLiteral("artCoverUrl")] =
-        e.hasCoverArt ? buildArtProviderUrl(pcId, QStringLiteral("cover"), appId,
-                                            QString::fromStdString(e.coverEtag))
-                      : QString();
-    m[QStringLiteral("hasHeroArt")] = e.hasHeroArt;
-    m[QStringLiteral("artHeroUrl")] = e.hasHeroArt
-                                          ? buildArtProviderUrl(pcId, QStringLiteral("hero"), appId,
-                                                                QString::fromStdString(e.heroEtag))
-                                          : QString();
-    m[QStringLiteral("hasLogoArt")] = e.hasLogoArt;
-    m[QStringLiteral("artLogoUrl")] = e.hasLogoArt
-                                          ? buildArtProviderUrl(pcId, QStringLiteral("logo"), appId,
-                                                                QString::fromStdString(e.logoEtag))
-                                          : QString();
-    m[QStringLiteral("hasIconArt")] = e.hasIconArt;
-    m[QStringLiteral("artIconUrl")] = e.hasIconArt
-                                          ? buildArtProviderUrl(pcId, QStringLiteral("icon"), appId,
-                                                                QString::fromStdString(e.iconEtag))
-                                          : QString();
-    m[QStringLiteral("fallbackMonogram")] =
-        QString::fromStdString(dish::library::deterministicFallbackMonogram(e.name));
-    m[QStringLiteral("fallbackAccentIndex")] =
-        dish::library::deterministicFallbackAccentIndex(e.id);
-    m[QStringLiteral("sessionModeHint")] = QString::fromStdString(e.sessionModeHint);
-    return m;
-}
-
-} // namespace
-
 QVariantMap AppViewModel::restoredPlayWindowGeometry(int hostX, int hostY, int hostW,
                                                      int hostH) const {
     const source::WindowGeometry saved = uiPrefs_.playWindowGeometry();
@@ -3583,285 +2812,55 @@ QString AppViewModel::resolvePlayEscapeAction(bool confirmOpen, bool overlayOpen
 }
 
 QVariantMap AppViewModel::playWindowState() const {
-    QVariantMap out;
     if (moonlightPlayOpen_ && !moonlightPlayHostId_.isEmpty()) {
-        out[QStringLiteral("open")] = true;
-        out[QStringLiteral("pcId")] = moonlightPlayHostId_;
-        QString pcLabel = moonlightPlayHostId_;
+        MoonlightPlayWindowInput in;
+        in.pcId = moonlightPlayHostId_;
+        in.pcLabel = moonlightPlayHostId_;
         if (const auto info = model_->moonlight()->rememberedHostInfo(moonlightPlayHostId_);
             info.has_value()) {
-            pcLabel = info->name.isEmpty() ? info->ip : info->name;
+            in.pcLabel = info->name.isEmpty() ? info->ip : info->name;
         }
-        out[QStringLiteral("pcLabel")] = pcLabel;
-        out[QStringLiteral("appId")] = moonlightPlayAppId_;
-        out[QStringLiteral("appKind")] = QStringLiteral("game");
-        out[QStringLiteral("appName")] =
-            moonlightPlayAppName_.isEmpty() ? pcLabel : moonlightPlayAppName_;
-
-        const auto* session = model_->moonlight()->activeMediaSession();
-        const auto phase = model_->moonlight()->sessionPhase(moonlightPlayHostId_);
-        const bool isLive = phase.has_value() && (*phase == moonlight::SessionPhase::Streaming ||
-                                                  *phase == moonlight::SessionPhase::Faltering);
+        in.appId = moonlightPlayAppId_;
+        in.appName = moonlightPlayAppName_;
+        in.session = model_->moonlight()->activeMediaSession();
+        in.phase = model_->moonlight()->sessionPhase(moonlightPlayHostId_);
         const auto* sink = model_->moonlight()->activeMediaVideoSink();
-        const bool hasFrame = sink != nullptr && sink->hasFrame();
-        const int vidW = hasFrame ? static_cast<int>(sink->videoWidth())
-                                  : (session != nullptr ? session->activeAnnounce().width : 0);
-        const int vidH = hasFrame ? static_cast<int>(sink->videoHeight())
-                                  : (session != nullptr ? session->activeAnnounce().height : 0);
-        const auto mlCounters =
-            model_->mediaSupervisor() != nullptr
-                ? model_->mediaSupervisor()->moonlightMediaCounters(moonlightPlayHostId_)
-                : composer::MoonlightMediaCountersView{};
-        const int liveFps = mlCounters.shownPerSecond;
-        const int vidFps =
-            liveFps > 0 ? liveFps : (session != nullptr ? session->activeAnnounce().fps : 60);
-        const bool hdrActive =
-            hasFrame ? sink->isHdr10() : (session != nullptr && session->activeAnnounce().hdr10);
-        const auto decodeUs = static_cast<qulonglong>(mlCounters.decodeUs);
-        const auto bitsPerSecond = static_cast<qulonglong>(mlCounters.bitsPerSecond);
-        const QString codec = session != nullptr
-                                  ? QString::fromStdString(session->activeVideoCodec())
-                                  : QStringLiteral("h264");
-
-        out[QStringLiteral("appStarting")] = !isLive || !hasFrame;
-        out[QStringLiteral("hasFirstFrame")] = hasFrame;
-        out[QStringLiteral("viewerStalled")] =
-            phase.has_value() && *phase == moonlight::SessionPhase::Faltering;
-        out[QStringLiteral("cannotCapture")] = false;
-        out[QStringLiteral("closingApp")] = false;
-        out[QStringLiteral("stillRunningTransient")] = false;
-        out[QStringLiteral("appStillRunning")] = false;
-        out[QStringLiteral("stillRunningAppId")] = QString();
-        out[QStringLiteral("stillRunningAppName")] = QString();
-        out[QStringLiteral("soundFailedTransient")] = false;
-        out[QStringLiteral("soundOffTransient")] = false;
-        out[QStringLiteral("applyingSettings")] = false;
-        out[QStringLiteral("switchingSettings")] = moonlightSwitchingSettings_;
-        out[QStringLiteral("mutedLocally")] = moonlightSoundMuted_;
-        out[QStringLiteral("userLocalSoundMuted")] = moonlightSoundMuted_;
-        out[QStringLiteral("hostSoundSupported")] = true;
-        out[QStringLiteral("isSatellite")] = false;
-        out[QStringLiteral("audioReceiving")] = isLive && !moonlightSoundMuted_;
-        out[QStringLiteral("soundPlaying")] = isLive && !moonlightSoundMuted_;
-        out[QStringLiteral("soundChannels")] = avSettings_.cachedDisplayProbe().audioChannels > 0
-                                                   ? avSettings_.cachedDisplayProbe().audioChannels
-                                                   : 2;
-        out[QStringLiteral("soundCapturedChannels")] = 0;
-        out[QStringLiteral("soundRecovering")] = false;
-        out[QStringLiteral("soundStrategyLockedByHost")] = false;
-        out[QStringLiteral("soundOutputDeviceName")] = QString();
-        out[QStringLiteral("soundOutputDeviceChannels")] =
-            avSettings_.cachedDisplayProbe().audioChannels > 0
-                ? avSettings_.cachedDisplayProbe().audioChannels
-                : 2;
-        out[QStringLiteral("v8AudioRoute")] =
-            moonlightSoundMuted_ ? QStringLiteral("off") : QStringLiteral("with_stream");
-        out[QStringLiteral("v8AudioSource")] = QStringLiteral("system_default");
-        const QString soundTok =
-            moonlightSoundMuted_ ? QStringLiteral("unmute") : QStringLiteral("mute");
-        out[QStringLiteral("pillSoundAction")] = soundTok;
-        // AUD-10: unify PlayAudioStreamDrawer across BOTH Satellite and Moonlight.
-        out[QStringLiteral("soundAction")] = QStringLiteral("audioStream");
-        out[QStringLiteral("showCloseApp")] = true;
-        out[QStringLiteral("pictureFigures")] = QString::fromStdString(
-            dish::screen::formatPictureFigures(vidW, vidH, vidFps, decodeUs));
-        out[QStringLiteral("hdrActive")] = hdrActive;
-
-        dish::screen::TelemetryHudInput hudIn{};
-        hudIn.width = vidW;
-        hudIn.height = vidH;
-        hudIn.fps = vidFps;
-        hudIn.codec = codec.toStdString();
-        hudIn.captureStrategy = "gamestream";
-        hudIn.decodeUs = decodeUs;
-        hudIn.latencyUs = decodeUs;
-        hudIn.bitsPerSecond = bitsPerSecond;
-        hudIn.audio = moonlightSoundMuted_ ? dish::screen::TelemetryAudioState::Off
-                                           : dish::screen::TelemetryAudioState::On;
-        const auto hudLines = dish::screen::formatTelemetryHud(hudIn);
-
-        out[QStringLiteral("videoWidth")] = vidW;
-        out[QStringLiteral("videoHeight")] = vidH;
-        out[QStringLiteral("videoFps")] = vidFps;
-        out[QStringLiteral("codec")] = codec;
-        out[QStringLiteral("captureStrategy")] = QStringLiteral("gamestream");
-        out[QStringLiteral("latencyUs")] = static_cast<qulonglong>(decodeUs);
-        out[QStringLiteral("roundTripUs")] = static_cast<qulonglong>(0ULL);
-        out[QStringLiteral("decodeUs")] = static_cast<qulonglong>(decodeUs);
-        out[QStringLiteral("bitsPerSecond")] = static_cast<qulonglong>(bitsPerSecond);
-        out[QStringLiteral("hasLossSample")] = false;
-        out[QStringLiteral("lossPercent")] = 0.0;
-        out[QStringLiteral("audioTelemetryState")] =
-            moonlightSoundMuted_ ? QStringLiteral("muted") : QStringLiteral("on");
-        out[QStringLiteral("telemetryLine1")] = QString::fromStdString(hudLines.resolutionFps);
-        out[QStringLiteral("telemetryLine2")] = QString::fromStdString(hudLines.codecStrategy);
-        out[QStringLiteral("telemetryLine3")] = QString::fromStdString(hudLines.latency);
-        out[QStringLiteral("telemetryLine4")] = QString::fromStdString(hudLines.bitrateLossAudio);
-        out[QStringLiteral("telemetryCompact")] =
-            QStringLiteral("%1 · %2").arg(QString::fromStdString(hudLines.resolutionFps),
-                                          QString::fromStdString(hudLines.latency));
-        out[QStringLiteral("telemetryHudMode")] = uiPrefs_.telemetryHudMode();
-        out[QStringLiteral("sessionInputMode")] = sessionInputMode();
-        out[QStringLiteral("pointerLocked")] = pointerLocked_;
-        out[QStringLiteral("framePacingMode")] = activeFramePacingMode();
-        out[QStringLiteral("switchableApps")] = allAppsForPc(moonlightPlayHostId_);
-        out[QStringLiteral("canSyncClipboard")] =
-            uiPrefs_.clipboardSyncMode() != QLatin1String("off");
-        out[QStringLiteral("reconfigureNotice")] = QString();
-        out[QStringLiteral("multiStream")] = false;
-        out[QStringLiteral("myRole")] = QStringLiteral("admin");
-        out[QStringLiteral("myStreamId")] = QString();
-        out[QStringLiteral("myInputPolicy")] = QStringLiteral("interactive");
-        out[QStringLiteral("myInputPolicyLabel")] =
-            inputPolicyDisplayLabel(QStringLiteral("interactive"));
-        out[QStringLiteral("activeViewerCount")] = 1;
-        {
-            dish::screen::StreamDiagnosticInput diagIn{};
-            diagIn.viewerStalled =
-                phase.has_value() && *phase == moonlight::SessionPhase::Faltering;
-            const auto diag = dish::screen::classifyStreamDiagnostic(diagIn);
-            out[QStringLiteral("diagnosticCode")] =
-                QString::fromLatin1(diag.code.data(), static_cast<qsizetype>(diag.code.size()));
-            out[QStringLiteral("diagnosticAction")] = static_cast<int>(diag.primaryAction);
+        in.hasFrame = sink != nullptr && sink->hasFrame();
+        if (in.hasFrame) {
+            in.frameWidth = static_cast<int>(sink->videoWidth());
+            in.frameHeight = static_cast<int>(sink->videoHeight());
+            in.frameHdr10 = sink->isHdr10();
         }
-        return out;
+        if (model_->mediaSupervisor() != nullptr) {
+            in.counters = model_->mediaSupervisor()->moonlightMediaCounters(moonlightPlayHostId_);
+        }
+        in.switchingSettings = moonlightSwitchingSettings_;
+        in.soundMuted = moonlightSoundMuted_;
+        in.displayAudioChannels = avSettings_.cachedDisplayProbe().audioChannels;
+        in.telemetryHudMode = uiPrefs_.telemetryHudMode();
+        in.sessionInputMode = sessionInputMode();
+        in.pointerLocked = pointerLocked_;
+        in.framePacingMode = activeFramePacingMode();
+        in.switchableApps = allAppsForPc(moonlightPlayHostId_);
+        in.canSyncClipboard = uiPrefs_.clipboardSyncMode() != QLatin1String("off");
+        return buildMoonlightPlayWindowState(in);
     }
 
     const auto* ms = model_->multiStream();
-    if (ms == nullptr) {
-        out[QStringLiteral("open")] = false;
-        return out;
+    if (ms == nullptr) { return {{QStringLiteral("open"), false}}; }
+    SatellitePlayWindowInput in;
+    in.snap = ms->playWindowView();
+    in.pcLabel = in.snap.pcId;
+    if (const auto* conn = model_->wifi()->get(in.snap.pcId); conn != nullptr) {
+        in.pcLabel = conn->server().name.isEmpty() ? conn->server().ip : conn->server().name;
     }
-    const auto snap = ms->playWindowView();
-    out[QStringLiteral("open")] = snap.open;
-    out[QStringLiteral("pcId")] = snap.pcId;
-    QString pcLabel = snap.pcId;
-    if (const auto* conn = model_->wifi()->get(snap.pcId); conn != nullptr) {
-        pcLabel = conn->server().name.isEmpty() ? conn->server().ip : conn->server().name;
-    }
-    out[QStringLiteral("pcLabel")] = pcLabel;
-    out[QStringLiteral("appId")] = snap.appId;
-    out[QStringLiteral("appKind")] = snap.appKind;
-    out[QStringLiteral("appName")] = snap.appName;
-    out[QStringLiteral("appStarting")] = snap.appStarting;
-    out[QStringLiteral("hasFirstFrame")] = snap.hasFirstFrame;
-    out[QStringLiteral("viewerStalled")] = snap.viewerStalled;
-    out[QStringLiteral("cannotCapture")] = snap.cannotCapture;
-    out[QStringLiteral("closingApp")] = snap.closingApp;
-    out[QStringLiteral("stillRunningTransient")] = snap.stillRunningTransient;
-    out[QStringLiteral("appStillRunning")] = snap.appStillRunning;
-    out[QStringLiteral("stillRunningAppId")] = snap.stillRunningAppId;
-    out[QStringLiteral("stillRunningAppName")] = snap.stillRunningAppName;
-    out[QStringLiteral("soundFailedTransient")] = snap.soundFailedTransient;
-    out[QStringLiteral("soundOffTransient")] = snap.soundOffTransient;
-    out[QStringLiteral("applyingSettings")] = snap.applyingSettings;
-    out[QStringLiteral("switchingSettings")] = snap.switchingSettings;
-    out[QStringLiteral("reconfigureNotice")] = snap.reconfigureNotice;
-    out[QStringLiteral("mutedLocally")] = snap.mutedLocally || snap.userLocalSoundMuted;
-    out[QStringLiteral("userLocalSoundMuted")] = snap.userLocalSoundMuted;
-    out[QStringLiteral("hostSoundSupported")] = snap.hostSoundSupported;
-    out[QStringLiteral("isSatellite")] = true;
-    out[QStringLiteral("audioReceiving")] = snap.audioReceiving;
-    out[QStringLiteral("soundPlaying")] = snap.soundPlaying;
-    out[QStringLiteral("soundChannels")] = snap.soundChannels;
-    out[QStringLiteral("soundCapturedChannels")] = snap.soundCapturedChannels;
-    const int effChannels = snap.soundChannels > 0 ? snap.soundChannels : 2;
-    const int defaultOpusKbps =
-        effChannels >= 8 ? 320 : (effChannels >= 6 ? 256 : (effChannels == 1 ? 80 : 128));
-    out[QStringLiteral("soundBitrateKbps")] =
-        snap.soundBitrateKbps > 0 ? snap.soundBitrateKbps : defaultOpusKbps;
-    out[QStringLiteral("soundStrategyActive")] = snap.soundStrategyActive;
-    out[QStringLiteral("soundStrategyLockedByHost")] = snap.soundStrategyLockedByHost;
-    out[QStringLiteral("soundRecovering")] = snap.soundRecovering;
-    out[QStringLiteral("soundOutputDeviceName")] = snap.soundOutputDeviceName;
-    out[QStringLiteral("soundOutputDeviceChannels")] = snap.soundOutputDeviceChannels;
-    out[QStringLiteral("v8AudioRoute")] = snap.v8AudioRoute;
-    out[QStringLiteral("v8AudioSource")] =
-        snap.v8AudioSource.isEmpty() ? QStringLiteral("system_default") : snap.v8AudioSource;
-    out[QStringLiteral("hostSoundPeriodMs")] = snap.hostSoundPeriodMs;
-    out[QStringLiteral("soundWaitingFrames")] = snap.soundWaitingFrames;
-    out[QStringLiteral("soundWantedFrames")] = snap.soundWantedFrames;
-    out[QStringLiteral("soundEnginePeriodFrames")] = snap.soundEnginePeriodFrames;
-    out[QStringLiteral("soundUsedAudioClient3")] = snap.soundUsedAudioClient3;
-    out[QStringLiteral("soundUnderruns")] = snap.soundUnderruns;
-    out[QStringLiteral("audioPlace")] = snap.audioPlace;
-    out[QStringLiteral("audioCastName")] = snap.audioCastName;
-    out[QStringLiteral("audioRoute")] =
-        snap.audioRoute == dish::screen::AudioRoute::None
-            ? QStringLiteral("none")
-            : (snap.audioRoute == dish::screen::AudioRoute::Device ? QStringLiteral("device")
-                                                                   : QStringLiteral("picture"));
-    const auto menu = dish::screen::derivePlayPillMenu(
-        snap.audioRoute, snap.audioOn, snap.hostSoundSupported, /*isFullScreen=*/false,
-        snap.appId.toStdString(), snap.appKind.toStdString(), snap.mutedLocally);
-    const QString soundTok = pillSoundActionToken(menu.soundAction);
-    out[QStringLiteral("pillSoundAction")] = soundTok;
-    out[QStringLiteral("soundAction")] = QStringLiteral("audioStream");
-    out[QStringLiteral("showCloseApp")] = menu.showCloseApp;
-    out[QStringLiteral("pictureFigures")] =
-        QString::fromStdString(dish::screen::formatPictureFigures(snap.videoWidth, snap.videoHeight,
-                                                                  snap.videoFps, snap.latencyUs));
-    out[QStringLiteral("hdrActive")] = snap.hdrActive;
-
-    const auto audioTelemetry = telemetryAudioStateFor(snap);
-    dish::screen::TelemetryHudInput hudIn{};
-    hudIn.width = snap.videoWidth;
-    hudIn.height = snap.videoHeight;
-    hudIn.fps = snap.videoFps;
-    hudIn.codec = snap.codec.toStdString();
-    hudIn.captureStrategy = snap.captureStrategy.toStdString();
-    hudIn.latencyUs = snap.latencyUs;
-    hudIn.roundTripUs = snap.roundTripUs;
-    hudIn.decodeUs = snap.decodeUs;
-    hudIn.bitsPerSecond = snap.bitsPerSecond;
-    hudIn.hasLossSample = snap.hasLossSample;
-    hudIn.lossPercent = snap.lossPercent;
-    hudIn.audio = audioTelemetry;
-    const auto hudLines = dish::screen::formatTelemetryHud(hudIn);
-
-    out[QStringLiteral("videoWidth")] = snap.videoWidth;
-    out[QStringLiteral("videoHeight")] = snap.videoHeight;
-    out[QStringLiteral("videoFps")] = snap.videoFps;
-    out[QStringLiteral("codec")] = snap.codec;
-    out[QStringLiteral("captureStrategy")] = snap.captureStrategy;
-    out[QStringLiteral("latencyUs")] = static_cast<qulonglong>(snap.latencyUs);
-    out[QStringLiteral("roundTripUs")] = static_cast<qulonglong>(snap.roundTripUs);
-    out[QStringLiteral("decodeUs")] = static_cast<qulonglong>(snap.decodeUs);
-    out[QStringLiteral("bitsPerSecond")] = static_cast<qulonglong>(snap.bitsPerSecond);
-    out[QStringLiteral("hasLossSample")] = snap.hasLossSample;
-    out[QStringLiteral("lossPercent")] = snap.lossPercent;
-    out[QStringLiteral("audioTelemetryState")] = telemetryAudioToken(audioTelemetry);
-    out[QStringLiteral("telemetryLine1")] = QString::fromStdString(hudLines.resolutionFps);
-    out[QStringLiteral("telemetryLine2")] = QString::fromStdString(hudLines.codecStrategy);
-    out[QStringLiteral("telemetryLine3")] = QString::fromStdString(hudLines.latency);
-    out[QStringLiteral("telemetryLine4")] = QString::fromStdString(hudLines.bitrateLossAudio);
-    out[QStringLiteral("telemetryCompact")] = QStringLiteral("%1 · %2").arg(
-        QString::fromStdString(hudLines.resolutionFps), QString::fromStdString(hudLines.latency));
-    out[QStringLiteral("telemetryHudMode")] = uiPrefs_.telemetryHudMode();
-    out[QStringLiteral("sessionInputMode")] = sessionInputMode();
-    out[QStringLiteral("pointerLocked")] = pointerLocked_;
-    out[QStringLiteral("framePacingMode")] = activeFramePacingMode();
-    out[QStringLiteral("switchableApps")] = allAppsForPc(snap.pcId);
-    out[QStringLiteral("canSyncClipboard")] = uiPrefs_.clipboardSyncMode() != QLatin1String("off");
-    out[QStringLiteral("multiStream")] = snap.multiStream;
-    out[QStringLiteral("myRole")] = snap.myRole.isEmpty() ? QStringLiteral("guest") : snap.myRole;
-    out[QStringLiteral("myStreamId")] = snap.myStreamId;
-    out[QStringLiteral("myInputPolicy")] =
-        snap.myInputPolicy.isEmpty() ? QStringLiteral("interactive") : snap.myInputPolicy;
-    out[QStringLiteral("myInputPolicyLabel")] =
-        inputPolicyDisplayLabel(out[QStringLiteral("myInputPolicy")].toString());
-    out[QStringLiteral("activeViewerCount")] = snap.activeViewerCount;
-    {
-        dish::screen::StreamDiagnosticInput diagIn{};
-        diagIn.cannotCapture = snap.cannotCapture;
-        diagIn.viewerStalled = snap.viewerStalled;
-        diagIn.lossPercent = snap.hasLossSample ? snap.lossPercent : 0.0;
-        const auto diag = dish::screen::classifyStreamDiagnostic(diagIn);
-        out[QStringLiteral("diagnosticCode")] =
-            QString::fromLatin1(diag.code.data(), static_cast<qsizetype>(diag.code.size()));
-        out[QStringLiteral("diagnosticAction")] = static_cast<int>(diag.primaryAction);
-    }
-    return out;
+    in.telemetryHudMode = uiPrefs_.telemetryHudMode();
+    in.sessionInputMode = sessionInputMode();
+    in.pointerLocked = pointerLocked_;
+    in.framePacingMode = activeFramePacingMode();
+    in.switchableApps = allAppsForPc(in.snap.pcId);
+    in.canSyncClipboard = uiPrefs_.clipboardSyncMode() != QLatin1String("off");
+    return buildSatellitePlayWindowState(in);
 }
 
 QVariantMap AppViewModel::screenStatsFor(const QString& pcId) const {
@@ -3877,114 +2876,19 @@ QVariantList AppViewModel::playCards() const {
     for (const auto& r : satRows) {
         const QString pcId = QString::fromStdString(r.id);
         if (!ms->isVisibleInSession(pcId)) { continue; }
-        const auto* conn = model_->wifi()->get(pcId);
-        const auto snap = ms->snapshotFor(pcId);
-        const auto linkStatus = pcLinkStatusFor(r);
-        const auto grant = screenGrantInputFor(conn);
-        const auto stIn = screenStateInputFor(snap);
-        const auto decision = dish::screen::derivePlayCard(
-            linkStatus, grant, stIn, snap.pendingAppId.has_value(), /*isTv=*/false);
-
-        const QList<models::ScreenAppDto>& appsSrc =
-            snap.hasLiveState && !snap.liveState.apps.isEmpty() ? snap.liveState.apps
-                                                                : snap.rememberedApps;
-        const QString currentAppId = snap.hasLiveState && snap.liveState.app.has_value()
-                                         ? snap.liveState.app->id
-                                         : QString();
-        const QString closingAppId = snap.closingApp ? snap.closingAppId : QString();
-        const QString stillRunningAppId = snap.appStillRunning ? snap.stillRunningAppId : QString();
-
-        reducer::PlayMenuState menuState;
-        menuState.fix = playMenuFixOf(decision.fix);
-        const bool picElsewhere = stIn.videoOn == dish::screen::PlaceKind::Cast ||
-                                  stIn.videoOn == dish::screen::PlaceKind::Other;
-        menuState.pictureElsewhere =
-            picElsewhere && linkStatus == dish::screen::PcLinkStatus::Connected && grant.granted;
-        menuState.faltering = linkStatus == dish::screen::PcLinkStatus::Faltering;
-        menuState.showSoundHere = decision.showSoundHere;
-        menuState.soundHereEnabled = decision.soundHereEnabled;
-        menuState.soundOff = decision.soundOff;
-        menuState.hostSoundSupported = grant.hostSoundSupported;
-        menuState.showStop = decision.showStop;
-        menuState.stopEnabled = decision.stopEnabled;
-
-        QVariantList menuItems;
-        for (const auto& mi : reducer::derivePlayContextMenu(menuState)) {
-            QVariantMap row;
-            row[QStringLiteral("id")] = playContextActionToken(mi.action);
-            row[QStringLiteral("group")] = static_cast<int>(mi.group);
-            row[QStringLiteral("destructive")] = mi.destructive;
-            menuItems.append(row);
-        }
-
-        QVariantMap card;
-        card[QStringLiteral("id")] = pcId;
-        card[QStringLiteral("label")] = QString::fromStdString(r.label);
-        card[QStringLiteral("ip")] = QString::fromStdString(r.ip);
-        card[QStringLiteral("udpPort")] = r.udpPort;
-        card[QStringLiteral("status")] = cardStatusToken(decision.status);
-        card[QStringLiteral("mark")] = cardMarkToken(decision.mark);
-        card[QStringLiteral("tone")] = cardToneToken(decision.tone);
-        card[QStringLiteral("fix")] = cardFixToken(decision.fix);
-        card[QStringLiteral("castTargetName")] = QString::fromStdString(decision.castTargetName);
-        card[QStringLiteral("tilesEnabled")] = decision.tilesEnabled;
-        card[QStringLiteral("showSoundHere")] = decision.showSoundHere;
-        card[QStringLiteral("soundHereOn")] = decision.soundHereOn;
-        card[QStringLiteral("soundHereEnabled")] = decision.soundHereEnabled;
-        card[QStringLiteral("soundNotSupported")] = decision.soundNotSupported;
-        card[QStringLiteral("soundOff")] = decision.soundOff;
-        card[QStringLiteral("showStop")] = decision.showStop;
-        card[QStringLiteral("stopEnabled")] = decision.stopEnabled;
-        card[QStringLiteral("pictureSelectedApp")] = decision.pictureSelectedApp;
-        card[QStringLiteral("currentAppId")] = currentAppId;
-        card[QStringLiteral("videoOn")] =
-            snap.hasLiveState ? snap.liveState.video.on : QStringLiteral("none");
-        card[QStringLiteral("audioOn")] =
-            snap.hasLiveState ? snap.liveState.audio.on : QStringLiteral("none");
-        card[QStringLiteral("audioRoute")] =
-            snap.hasLiveState ? snap.liveState.audio.route : QStringLiteral("picture");
-        card[QStringLiteral("castingLive")] =
-            snap.hasLiveState && snap.liveState.video.on == QLatin1String("cast");
-        card[QStringLiteral("castTargetId")] =
-            snap.hasLiveState ? snap.liveState.video.target : QString();
-        card[QStringLiteral("overlayMode")] = snap.tvOverlayMode;
-        const QVariantMap dest = playDestinationFor(pcId);
-        card[QStringLiteral("playDestinationKind")] = dest.value(QStringLiteral("kind"));
-        card[QStringLiteral("playDestinationTargetId")] = dest.value(QStringLiteral("targetId"));
-        card[QStringLiteral("playDestinationLabel")] = dest.value(QStringLiteral("label"));
-        card[QStringLiteral("activeControllerCount")] = hostBoundSlotCount(pcId);
-        card[QStringLiteral("maxControllers")] = hostSlotCapacityFor(pcId);
-        const auto msInfo = ms->multiStreamInfoFor(pcId, false);
-        card[QStringLiteral("multiStream")] = snap.hasLiveState && snap.liveState.multiStream;
-        card[QStringLiteral("activeViewerCount")] = msInfo.activeViewerCount;
-        card[QStringLiteral("primaryCta")] = streamCtaToken(msInfo.primaryCta);
-        card[QStringLiteral("secondaryCta")] = streamCtaToken(msInfo.secondaryCta);
-        card[QStringLiteral("showBareStopButton")] = msInfo.showBareStopButton;
-        card[QStringLiteral("myRole")] = snap.hasLiveState ? snap.liveState.myRole : QString();
-        QString otherViewerName;
-        if (snap.hasLiveState) {
-            for (const auto& s : snap.liveState.streams) {
-                if (!s.isSelf && !s.deviceName.isEmpty()) {
-                    otherViewerName = s.deviceName;
-                    break;
-                }
-            }
-        }
-        card[QStringLiteral("otherActiveViewerName")] = otherViewerName;
-        card[QStringLiteral("protocolKind")] = QStringLiteral("satellite");
-        card[QStringLiteral("vendorToken")] = QStringLiteral("satellite");
-        card[QStringLiteral("vendorDisplayName")] = QStringLiteral("Dish Satellite");
-        card[QStringLiteral("canWake")] = canWakePc(pcId);
-        card[QStringLiteral("apps")] =
-            buildAppRows(pcId, appsSrc, currentAppId, decision.pictureSelectedApp, closingAppId,
-                         stillRunningAppId, avSettings_.customizedAppIdsForPc(pcId));
-        card[QStringLiteral("contextMenuItems")] = menuItems;
-        out.append(card);
+        SatellitePlayCardInput in;
+        in.row = r;
+        in.conn = model_->wifi()->get(pcId);
+        in.snap = ms->snapshotFor(pcId);
+        in.multiStreamInfo = ms->multiStreamInfoFor(pcId, false);
+        in.playDestination = playDestinationFor(pcId);
+        in.activeControllerCount = hostBoundSlotCount(pcId);
+        in.maxControllers = hostSlotCapacityFor(pcId);
+        in.canWake = canWakePc(pcId);
+        in.customizedApps = avSettings_.customizedAppIdsForPc(pcId);
+        out.append(buildSatellitePlayCard(in));
     }
 
-    // D-98: Promote paired/discovered Sunshine, Apollo, Vibepollo, Wolf, and
-    // Punktfunk hosts to first-class Play Cards on Home (deduplicated against
-    // Satellite PCs sharing the same LAN IP or MAC address).
     QSet<QString> satIps;
     QSet<QString> satMacs;
     for (const auto& r : satRows) {
@@ -3992,6 +2896,7 @@ QVariantList AppViewModel::playCards() const {
         const QString mac = macAddressForPc(QString::fromStdString(r.id)).toUpper();
         if (!mac.isEmpty()) { satMacs.insert(mac); }
     }
+    const QString thisDeviceLabel = tr("This PC");
     for (const auto& row : model_->moonlight()->hostRows()) {
         if (!row.paired) { continue; }
         const QString mac = row.macAddress.toUpper();
@@ -3999,113 +2904,27 @@ QVariantList AppViewModel::playCards() const {
             (!mac.isEmpty() && satMacs.contains(mac))) {
             continue;
         }
-        const QString sessionToken = moonlightSessionState(row.id, QString());
-        const bool isLive = isMoonlightRowLive(sessionToken, row);
-        const auto vendorEnum =
-            dish::moonlight::parseVendorWireToken(row.vendorToken.toStdString());
-        const QString vendorDisplay =
-            QString::fromUtf8(dish::moonlight::vendorDisplayName(vendorEnum).data());
-
-        // Populate Home PlayCard tiles strictly from real cached Moonlight app IDs
-        // (never synthesizing an invalid appId like "desktop" that Sunshine rejects).
-        QVariantList appRows;
-        const QSet<QString> customApps = avSettings_.customizedAppIdsForPc(row.id);
-        QList<net::MoonlightApp> cached = library_.moonlightApps(row.id);
-        if (cached.isEmpty()) { cached = model_->moonlight()->cachedAppsForHost(row.id); }
-        const auto hostInfo = model_->moonlight()->rememberedHostInfo(row.id);
-        const QString preferredAppId = hostInfo.has_value() ? hostInfo->lastAppId : QString();
-        auto makeMoonlightTile = [&](const QString& id, const QString& title, bool hdr) {
-            const bool isDesk = title.compare(QLatin1String("Desktop"), Qt::CaseInsensitive) == 0;
-            const bool isRunningHere =
-                isLive && ((moonlightPlayOpen_ && moonlightPlayHostId_ == row.id &&
-                            moonlightPlayAppId_ == id) ||
-                           (!preferredAppId.isEmpty() && preferredAppId == id));
-            QVariantMap appRow;
-            appRow[QStringLiteral("id")] = id;
-            appRow[QStringLiteral("name")] = title.isEmpty() ? id : title;
-            appRow[QStringLiteral("kind")] =
-                isDesk ? QStringLiteral("desktop") : QStringLiteral("game");
-            appRow[QStringLiteral("glyph")] =
-                appGlyphFor(id, isDesk ? QStringLiteral("desktop") : QStringLiteral("game"));
-            appRow[QStringLiteral("running")] = isRunningHere;
-            appRow[QStringLiteral("selected")] = isRunningHere;
-            appRow[QStringLiteral("closing")] = false;
-            appRow[QStringLiteral("stillRunning")] = false;
-            appRow[QStringLiteral("closable")] = isRunningHere && !isDesk;
-            appRow[QStringLiteral("isDesktop")] = isDesk;
-            appRow[QStringLiteral("hasArt")] = true;
-            appRow[QStringLiteral("artCoverUrl")] =
-                buildArtProviderUrl(row.id, QStringLiteral("cover"), id, QString());
-            appRow[QStringLiteral("hdrSupported")] = hdr;
-            appRow[QStringLiteral("hasCustomSettings")] = customApps.contains(id);
-            appRow[QStringLiteral("fallbackMonogram")] = QString::fromStdString(
-                dish::library::deterministicFallbackMonogram(title.toStdString()));
-            appRow[QStringLiteral("fallbackAccentIndex")] =
-                dish::library::deterministicFallbackAccentIndex(id.toStdString());
-            return appRow;
-        };
-
-        if (!cached.isEmpty()) {
-            // Put active / last-launched app first, followed by remaining cached apps.
-            for (const auto& a : cached) {
-                if (!preferredAppId.isEmpty() && a.id == preferredAppId) {
-                    appRows.append(makeMoonlightTile(a.id, a.title, a.hdrSupported));
-                    break;
-                }
-            }
-            for (const auto& a : cached) {
-                if (!preferredAppId.isEmpty() && a.id == preferredAppId) { continue; }
-                appRows.append(makeMoonlightTile(a.id, a.title, a.hdrSupported));
-            }
-        } else if (hostInfo.has_value() && !hostInfo->lastAppId.isEmpty()) {
-            appRows.append(makeMoonlightTile(
-                hostInfo->lastAppId,
-                hostInfo->lastAppName.isEmpty() ? hostInfo->lastAppId : hostInfo->lastAppName,
-                false));
+        MoonlightPlayCardInput in;
+        in.row = row;
+        in.sessionToken = moonlightSessionState(row.id, QString());
+        in.cachedApps = library_.moonlightApps(row.id);
+        if (in.cachedApps.isEmpty()) {
+            in.cachedApps = model_->moonlight()->cachedAppsForHost(row.id);
         }
-
-        QVariantMap card;
-        card[QStringLiteral("id")] = row.id;
-        card[QStringLiteral("label")] = row.name.isEmpty() ? row.ip : row.name;
-        card[QStringLiteral("ip")] = row.ip;
-        card[QStringLiteral("udpPort")] = 47989;
-        card[QStringLiteral("protocolKind")] = QStringLiteral("moonlight");
-        card[QStringLiteral("vendorToken")] =
-            row.vendorToken.isEmpty() ? QStringLiteral("sunshine") : row.vendorToken;
-        card[QStringLiteral("vendorDisplayName")] = vendorDisplay;
-        card[QStringLiteral("status")] =
-            isLive ? QStringLiteral("showingHere")
-                   : (row.discovered ? QStringLiteral("ready") : QStringLiteral("offline"));
-        card[QStringLiteral("mark")] =
-            isLive ? QStringLiteral("live")
-                   : (row.discovered ? QStringLiteral("ready") : QStringLiteral("offline"));
-        card[QStringLiteral("tone")] =
-            isLive ? QStringLiteral("success")
-                   : (row.discovered ? QStringLiteral("primary") : QStringLiteral("muted"));
-        card[QStringLiteral("fix")] = QString();
-        card[QStringLiteral("castTargetName")] = QString();
-        card[QStringLiteral("tilesEnabled")] = true;
-        card[QStringLiteral("showSoundHere")] = false;
-        card[QStringLiteral("soundHereOn")] = false;
-        card[QStringLiteral("soundHereEnabled")] = false;
-        card[QStringLiteral("soundNotSupported")] = false;
-        card[QStringLiteral("soundOff")] = false;
-        card[QStringLiteral("showStop")] = isLive;
-        card[QStringLiteral("stopEnabled")] = isLive;
-        card[QStringLiteral("pictureSelectedApp")] = isLive;
-        card[QStringLiteral("currentAppId")] = isLive ? row.appName : QString();
-        card[QStringLiteral("videoOn")] = isLive ? QStringLiteral("self") : QStringLiteral("none");
-        card[QStringLiteral("castingLive")] = false;
-        card[QStringLiteral("playDestinationKind")] = QStringLiteral("this_device");
-        card[QStringLiteral("playDestinationTargetId")] = QString();
-        card[QStringLiteral("playDestinationLabel")] = tr("This PC");
-        card[QStringLiteral("activeControllerCount")] = hostBoundSlotCount(row.id);
-        card[QStringLiteral("maxControllers")] = hostSlotCapacityFor(row.id);
-        card[QStringLiteral("multiStream")] = false;
-        card[QStringLiteral("canWake")] = canWakePc(row.id);
-        card[QStringLiteral("apps")] = appRows;
-        card[QStringLiteral("contextMenuItems")] = QVariantList{};
-        out.append(card);
+        if (const auto hostInfo = model_->moonlight()->rememberedHostInfo(row.id);
+            hostInfo.has_value()) {
+            in.preferredAppId = hostInfo->lastAppId;
+            in.preferredAppName = hostInfo->lastAppName;
+        }
+        in.moonlightPlayOpen = moonlightPlayOpen_;
+        in.moonlightPlayHostId = moonlightPlayHostId_;
+        in.moonlightPlayAppId = moonlightPlayAppId_;
+        in.thisDeviceLabel = thisDeviceLabel;
+        in.activeControllerCount = hostBoundSlotCount(row.id);
+        in.maxControllers = hostSlotCapacityFor(row.id);
+        in.canWake = canWakePc(row.id);
+        in.customizedApps = avSettings_.customizedAppIdsForPc(row.id);
+        out.append(buildMoonlightPlayCard(in));
     }
     return out;
 }
@@ -4129,79 +2948,13 @@ QVariantMap AppViewModel::pcScreenDetail(const QString& pcId) const {
         return out;
     }
 
-    const auto* conn = model_->wifi()->get(pcId);
-    const auto snap = ms->snapshotFor(pcId);
-    const auto linkStatus = pcLinkStatusFor(*matched);
-    const auto grant = screenGrantInputFor(conn);
-    const auto stIn = screenStateInputFor(snap);
-    const auto cardDec = dish::screen::derivePlayCard(
-        linkStatus, grant, stIn, snap.pendingAppId.has_value(), /*isTv=*/false);
-    const auto secDec =
-        dish::screen::deriveScreenSection(linkStatus, grant, !snap.rememberedApps.isEmpty(),
-                                          snap.pendingAppId.has_value(), cardDec.status);
-
-    const QList<models::ScreenAppDto>& appsSrc = snap.hasLiveState && !snap.liveState.apps.isEmpty()
-                                                     ? snap.liveState.apps
-                                                     : snap.rememberedApps;
-    const QString currentAppId =
-        snap.hasLiveState && snap.liveState.app.has_value() ? snap.liveState.app->id : QString();
-    const QString closingAppId = snap.closingApp ? snap.closingAppId : QString();
-    const QString stillRunningAppId = snap.appStillRunning ? snap.stillRunningAppId : QString();
-
-    QVariantList targets;
-    targets.reserve(snap.castTargets.size());
-    for (const auto& t : snap.castTargets) {
-        QVariantMap row;
-        row[QStringLiteral("id")] = t.id;
-        row[QStringLiteral("kind")] = t.kind;
-        row[QStringLiteral("name")] = t.name;
-        row[QStringLiteral("model")] = t.model;
-        targets.append(row);
-    }
-
-    const auto playSnap = ms->playWindowView();
-    const bool showingHere = playSnap.open && playSnap.pcId == pcId;
-
-    out[QStringLiteral("visible")] = true;
-    out[QStringLiteral("sectionState")] = screenSectionStateToken(secDec.state);
-    out[QStringLiteral("showFullControls")] = secDec.showFullControls;
-    out[QStringLiteral("showRememberedApps")] = secDec.showRememberedApps;
-    out[QStringLiteral("showPendingStart")] = secDec.showPendingStart;
-    out[QStringLiteral("showStatusUnderAllowed")] = secDec.showStatusUnderAllowed;
-    out[QStringLiteral("cardStatus")] = cardStatusToken(cardDec.status);
-    out[QStringLiteral("cardMark")] = cardMarkToken(cardDec.mark);
-    out[QStringLiteral("cardTone")] = cardToneToken(cardDec.tone);
-    out[QStringLiteral("castTargetName")] =
-        snap.hasLiveState ? snap.liveState.video.name : QString();
-    out[QStringLiteral("castTargetId")] =
-        snap.hasLiveState ? snap.liveState.video.target : QString();
-    out[QStringLiteral("castSentBy")] = snap.hasLiveState ? snap.liveState.video.sentBy : QString();
-    out[QStringLiteral("videoOn")] =
-        snap.hasLiveState ? snap.liveState.video.on : QStringLiteral("none");
-    out[QStringLiteral("audioOn")] =
-        snap.hasLiveState ? snap.liveState.audio.on : QStringLiteral("none");
-    out[QStringLiteral("audioRoute")] =
-        snap.hasLiveState ? snap.liveState.audio.route : QStringLiteral("picture");
-    out[QStringLiteral("hostSoundSupported")] = grant.hostSoundSupported;
-    out[QStringLiteral("showingHere")] = showingHere;
-    out[QStringLiteral("pictureFigures")] =
-        showingHere
-            ? QString::fromStdString(dish::screen::formatPictureFigures(
-                  playSnap.videoWidth, playSnap.videoHeight, playSnap.videoFps, playSnap.latencyUs))
-            : QString();
-    const auto pipelineDec = dish::screen::deriveHostPipeline(
-        hostPipelineInputFor(conn, snap, grant.hostSoundSupported));
-    out[QStringLiteral("hostPipelineVisible")] = pipelineDec.visible;
-    out[QStringLiteral("hostPipelineDisplay")] = pipelineDisplayToken(pipelineDec.displayKind);
-    out[QStringLiteral("hostPipelineHdr")] = pipelineDynamicRangeToken(pipelineDec.dynamicRange);
-    out[QStringLiteral("hostPipelineSound")] = pipelineSoundToken(pipelineDec.soundKind);
-    out[QStringLiteral("hostPipelineSoftwareEncoder")] = pipelineDec.softwareEncoder;
-    out[QStringLiteral("apps")] =
-        buildAppRows(pcId, appsSrc, currentAppId, cardDec.pictureSelectedApp, closingAppId,
-                     stillRunningAppId, avSettings_.customizedAppIdsForPc(pcId));
-    out[QStringLiteral("castTargets")] = targets;
-    out[QStringLiteral("castSearching")] = snap.castTargetsSearching;
-    return out;
+    PcScreenDetailInput in;
+    in.row = *matched;
+    in.conn = model_->wifi()->get(pcId);
+    in.snap = ms->snapshotFor(pcId);
+    in.playWindowSnap = ms->playWindowView();
+    in.customizedApps = avSettings_.customizedAppIdsForPc(pcId);
+    return buildPcScreenDetail(in);
 }
 
 void AppViewModel::playScreenApp(const QString& pcId, const QString& appId) {
@@ -4912,179 +3665,45 @@ QVariantList AppViewModel::capabilityForCandidate(const QString& slotId, int typ
                                                   const QString& desiredPath, bool motionOn,
                                                   bool rumbleOn, int touchpadMode, bool micOn,
                                                   bool speakerOn) const {
-    reducer::CapabilityInputs in;
-    in.linkRoutesMouse = reducer::kClientRoutesTouchpadAsMouse;
-
-    // An unknown slot leaves the input layer at its defaults rather than
-    // inventing capabilities.
-    in.globalMotionOn = model_->featureSettings()->motionForwardingEnabled();
-    in.globalRumbleOn = model_->featureSettings()->rumbleForwardingEnabled();
-    in.globalTouchpadOn = model_->featureSettings()->touchpadForwardingEnabled();
-    in.globalLightbarOn = model_->featureSettings()->lightbarFollowGame();
-    if (const auto* slot = slotById(slotId)) {
-        in.padMotion = slot->capabilities.hasMotion;
-        in.padTouchpad = slot->capabilities.hasTouchpad;
-        in.padLightbar = slot->capabilities.hasLightbar;
-        in.padRumble = slot->capabilities.hasRumble;
+    CapabilityQueryContext ctx;
+    ctx.slot = slotById(slotId);
+    if (ctx.slot != nullptr) {
         const auto hw = model_->slotHardware(slotId);
-        in.padTriggerRumble = hw.hasTriggerRumble;
-        in.padTriggerEffects = hw.hasTriggerEffects;
-        in.padPlayerLeds = hw.hasPlayerLeds;
-        in.padExtendedButtons = hw.hasExtendedButtons;
-        in.padMicLed = hw.hasMicLed;
-        in.linkStandardEffects = hw.sdlEffects;
-        in.padMic = model_->slotCarriesMicSource(slotId);
-        in.padSpeaker = model_->slotCarriesSpeakerSink(slotId);
-        in.padHapticAudio = model_->slotCarriesHapticSink(slotId);
-        in.linkUsb = !slot->bluetooth;
-        in.padClaimable = slot->pathSupported;
-        in.linkDirect = in.linkUsb && slot->pathSupported && desiredPath == QLatin1String("direct");
+        ctx.hw.hasTriggerRumble = hw.hasTriggerRumble;
+        ctx.hw.hasTriggerEffects = hw.hasTriggerEffects;
+        ctx.hw.hasPlayerLeds = hw.hasPlayerLeds;
+        ctx.hw.hasExtendedButtons = hw.hasExtendedButtons;
+        ctx.hw.hasMicLed = hw.hasMicLed;
+        ctx.hw.sdlEffects = hw.sdlEffects;
+        ctx.hw.hasMic = model_->slotCarriesMicSource(slotId);
+        ctx.hw.hasSpeaker = model_->slotCarriesSpeakerSink(slotId);
+        ctx.hw.hasHapticAudio = model_->slotCarriesHapticSink(slotId);
     }
-
-    // A Moonlight host has NO CAPABILITY API: it never advertises what its
-    // emulated pads carry, and it picks the device from what the client declares.
-    // So the type layer is the client-side table in MoonlightPadSlots, the host
-    // layer carries everything (crossing out a row we cannot verify would mark
-    // every Moonlight binding degraded), and the link layer carries what the
-    // control stream does: everything but the mouse routing this client lacks.
-    if (hostKind == QLatin1String("moonlight")) {
-        in.linkDirect = false;
-        in.hostIsBluetooth = false;
-        in.hostResolved = !hostId.isEmpty();
-        in.hostMouseControl = true;
-        in.hostRumble = true;
-        in.typeResolved = true;
-        const std::uint8_t arrival = moonlight::arrivalTypeForBinding(type, in.padMotion);
-        const std::uint8_t ceiling = moonlight::typeCapabilityCeiling(arrival);
-        in.typeMotion = (ceiling & moonlight::kPadCapGyro) != 0;
-        in.typeTouchpad = (ceiling & moonlight::kPadCapTouchpad) != 0;
-        in.typeRumble = (ceiling & moonlight::kPadCapRumble) != 0;
-        in.typeLightbar = (ceiling & moonlight::kPadCapRgbLed) != 0;
-        // typeMic/typeSpeaker stay false: GameStream has no controller-audio
-        // channel, so the type layer is the honest refusal for a Moonlight host.
-        in.userMotionOn = motionOn;
-        in.userRumbleOn = rumbleOn;
-        in.userLightbarOn = lightbarEnabledFor(slotId);
-        in.userMicOn = micOn;
-        in.userSpeakerOn = speakerOn;
-        in.userTouchpadMode = touchpadMode;
-        QVariantList moonRows;
-        for (const auto& row : reducer::solveCapabilities(in)) {
-            QVariantMap m;
-            m[QStringLiteral("feature")] = capFeatureToken(row.feature);
-            m[QStringLiteral("inOk")] = row.inOk;
-            m[QStringLiteral("linkOk")] = row.linkOk;
-            m[QStringLiteral("typeOk")] = row.typeOk;
-            m[QStringLiteral("hostOk")] = row.hostOk;
-            m[QStringLiteral("verdict")] = capVerdictToken(row.verdict);
-            m[QStringLiteral("failingLayer")] = capLayerToken(row.failingLayer);
-            m[QStringLiteral("hasFailingLayer")] = row.hasFailingLayer;
-            moonRows.append(m);
-        }
-        return moonRows;
+    ctx.globalMotionOn = model_->featureSettings()->motionForwardingEnabled();
+    ctx.globalRumbleOn = model_->featureSettings()->rumbleForwardingEnabled();
+    ctx.globalTouchpadOn = model_->featureSettings()->touchpadForwardingEnabled();
+    ctx.globalLightbarOn = model_->featureSettings()->lightbarFollowGame();
+    ctx.hostKind = hostKind;
+    ctx.hostId = hostId;
+    ctx.type = type;
+    ctx.desiredPath = desiredPath;
+    if (hostKind != QLatin1String("moonlight") && hostKind != QLatin1String("bluetooth")) {
+        ctx.hostResolved = model_->hasCatalogFor(hostId);
+        if (ctx.hostResolved) { ctx.hostFeatures = model_->catalogHostFeatures(hostId); }
+        ctx.hostAudio = model_->hostControllerAudioFor(hostId);
+        ctx.typeDto = model_->catalogTypeFor(hostId, type);
     }
-
-    const bool hostIsBluetooth = hostKind == QLatin1String("bluetooth");
-    in.hostIsBluetooth = hostIsBluetooth;
-    // A Bluetooth destination is Windows' own gamepad layer, with no catalog to
-    // wait on. A satellite is resolved once its catalog lands.
-    in.hostResolved = hostIsBluetooth ? !hostId.isEmpty() : model_->hasCatalogFor(hostId);
-
-    if (!hostIsBluetooth && in.hostResolved) {
-        const auto hostFeatures = model_->catalogHostFeatures(hostId);
-        in.hostMouseControl = reducer::hostAdvertisesMouseControl(hostFeatures);
-        const auto rumble = hostFeatures.constFind(models::toQString(catalog::kFeatureRumble));
-        // The rumble return path predates the host block, so a satellite that
-        // advertises no block at all still carries it.
-        in.hostRumble = rumble == hostFeatures.constEnd() ? true : rumble->supported;
-    }
-    if (!hostIsBluetooth) {
-        // The mic/speaker host layer alone reads the live probe rather than the
-        // catalog: only /api/server/capabilities carries the host's audio
-        // switches, and they can flip between sessions. Deliberately outside
-        // the hostResolved gate above — the verdict is conservative false with
-        // no Pending state, so an unprobed host refuses rather than waits.
-        const auto audio = model_->hostControllerAudioFor(hostId);
-        in.hostMic = audio.mic;
-        in.hostSpeaker = audio.speaker;
-        in.hostHapticAudio = audio.hapticAudio;
-    }
-
-    // Unresolved leaves typeResolved false, which refuses nothing.
-    if (const auto typeDto = model_->catalogTypeFor(hostId, type)) {
-        const auto known = catalog::knownFeatureSlugs();
-        in.typeResolved = true;
-        in.typeMotion = reducer::isFeatureOffered(*typeDto, catalog::kFeatureMotion, known);
-        in.typeTouchpad = reducer::typeOffersTouchpadDs4(*typeDto);
-        in.typeRumble = reducer::isFeatureOffered(*typeDto, catalog::kFeatureRumble, known);
-        in.typeTriggerRumble = (type == proto::kControllerTypeXbox) && in.typeRumble;
-        in.typeLightbar = reducer::isFeatureOffered(*typeDto, catalog::kFeatureLightbar, known);
-        const auto audioSlugs = catalog::audioFeatureSlugs();
-        in.typeMic = reducer::isFeatureOffered(*typeDto, catalog::kFeatureMic, audioSlugs);
-        in.typeSpeaker = reducer::isFeatureOffered(*typeDto, catalog::kFeatureSpeaker, audioSlugs);
-        in.typeHapticAudio =
-            reducer::isFeatureOffered(*typeDto, catalog::kFeatureHapticAudio, audioSlugs);
-        const auto feedbackSlugs = catalog::feedbackFeatureSlugs();
-        in.typeTriggerEffects =
-            reducer::isFeatureOffered(*typeDto, catalog::kFeatureTriggerEffects, feedbackSlugs);
-        in.typePlayerLeds =
-            reducer::isFeatureOffered(*typeDto, catalog::kFeaturePlayerLeds, feedbackSlugs);
-        in.typeMicLed = (type == proto::kControllerTypeDualSense ||
-                         type == proto::kControllerTypeDualSenseEdge) &&
-                        in.typeMic;
-        const std::vector<std::string_view> extSlugs{catalog::kFeatureExtendedButtons};
-        in.typeExtendedButtons =
-            reducer::isFeatureOffered(*typeDto, catalog::kFeatureExtendedButtons, extSlugs);
-    }
-
-    in.userMotionOn = motionOn;
-    in.userRumbleOn = rumbleOn;
-    in.userLightbarOn = lightbarEnabledFor(slotId);
-    in.userMicOn = micOn;
-    in.userSpeakerOn = speakerOn;
-    in.userTouchpadMode = touchpadMode;
-
-    QVariantList out;
-    for (const auto& row : reducer::solveCapabilities(in)) {
-        QVariantMap m;
-        m[QStringLiteral("feature")] = capFeatureToken(row.feature);
-        m[QStringLiteral("inOk")] = row.inOk;
-        m[QStringLiteral("linkOk")] = row.linkOk;
-        m[QStringLiteral("typeOk")] = row.typeOk;
-        m[QStringLiteral("hostOk")] = row.hostOk;
-        m[QStringLiteral("verdict")] = capVerdictToken(row.verdict);
-        m[QStringLiteral("failingLayer")] = capLayerToken(row.failingLayer);
-        m[QStringLiteral("hasFailingLayer")] = row.hasFailingLayer;
-        out.append(m);
-    }
-    return out;
+    ctx.userMotionOn = motionOn;
+    ctx.userRumbleOn = rumbleOn;
+    ctx.userLightbarOn = lightbarEnabledFor(slotId);
+    ctx.userMicOn = micOn;
+    ctx.userSpeakerOn = speakerOn;
+    ctx.userTouchpadMode = touchpadMode;
+    return buildCapabilityRows(ctx, /*canonical=*/false);
 }
 
 QVariantList AppViewModel::typeFeatureSummary(const QString& hostId, int type) const {
-    const auto typeDto = model_->catalogTypeFor(hostId, type);
-    // No catalog, no pills: a guessed "supported" is worse than saying nothing.
-    if (!typeDto.has_value()) { return {}; }
-
-    const auto known = catalog::knownFeatureSlugs();
-    // The solver's fixed render order, so the preview pills and the full table
-    // cannot end up using two vocabularies.
-    const std::pair<const char*, bool> rows[] = {
-        {"gamepad", true},
-        {"triggers", true},
-        {"motion", reducer::isFeatureOffered(*typeDto, catalog::kFeatureMotion, known)},
-        {"touchpad", reducer::typeOffersTouchpadDs4(*typeDto)},
-        {"mouse", true},
-        {"rumble", reducer::isFeatureOffered(*typeDto, catalog::kFeatureRumble, known)},
-        {"lightbar", reducer::isFeatureOffered(*typeDto, catalog::kFeatureLightbar, known)},
-    };
-    QVariantList out;
-    for (const auto& [feature, supported] : rows) {
-        QVariantMap m;
-        m[QStringLiteral("feature")] = QString::fromLatin1(feature);
-        m[QStringLiteral("supported")] = supported;
-        out.append(m);
-    }
-    return out;
+    return buildTypeFeatureSummary(model_->catalogTypeFor(hostId, type));
 }
 
 QVariantList AppViewModel::canonicalCapabilityForCandidate(
@@ -5093,112 +3712,41 @@ QVariantList AppViewModel::canonicalCapabilityForCandidate(
     bool speakerOn) const {
     const QString live = resolveLiveSlotId(slotId);
     const QString target = live.isEmpty() ? slotId : live;
-    reducer::CapabilityInputs in;
-    in.linkRoutesMouse = reducer::kClientRoutesTouchpadAsMouse;
-    in.globalMotionOn = model_->featureSettings()->motionForwardingEnabled();
-    in.globalRumbleOn = model_->featureSettings()->rumbleForwardingEnabled();
-    in.globalTouchpadOn = model_->featureSettings()->touchpadForwardingEnabled();
-    in.globalLightbarOn = model_->featureSettings()->lightbarFollowGame();
-
-    if (const auto* slot = slotById(target)) {
-        in.padMotion = slot->capabilities.hasMotion;
-        in.padTouchpad = slot->capabilities.hasTouchpad;
-        in.padLightbar = slot->capabilities.hasLightbar;
-        in.padRumble = slot->capabilities.hasRumble;
+    CapabilityQueryContext ctx;
+    ctx.slot = slotById(target);
+    if (ctx.slot != nullptr) {
         const auto hw = model_->slotHardware(target);
-        in.padTriggerRumble = hw.hasTriggerRumble;
-        in.padTriggerEffects = hw.hasTriggerEffects;
-        in.padPlayerLeds = hw.hasPlayerLeds;
-        in.padExtendedButtons = hw.hasExtendedButtons;
-        in.padMicLed = hw.hasMicLed;
-        in.linkStandardEffects = hw.sdlEffects;
-        in.padMic = model_->slotCarriesMicSource(target);
-        in.padSpeaker = model_->slotCarriesSpeakerSink(target);
-        in.padHapticAudio = model_->slotCarriesHapticSink(target);
-        in.linkUsb = !slot->bluetooth;
-        in.padClaimable = slot->pathSupported;
-        in.linkDirect = in.linkUsb && slot->pathSupported && desiredPath == QLatin1String("direct");
+        ctx.hw.hasTriggerRumble = hw.hasTriggerRumble;
+        ctx.hw.hasTriggerEffects = hw.hasTriggerEffects;
+        ctx.hw.hasPlayerLeds = hw.hasPlayerLeds;
+        ctx.hw.hasExtendedButtons = hw.hasExtendedButtons;
+        ctx.hw.hasMicLed = hw.hasMicLed;
+        ctx.hw.sdlEffects = hw.sdlEffects;
+        ctx.hw.hasMic = model_->slotCarriesMicSource(target);
+        ctx.hw.hasSpeaker = model_->slotCarriesSpeakerSink(target);
+        ctx.hw.hasHapticAudio = model_->slotCarriesHapticSink(target);
     }
-
-    if (hostKind == QLatin1String("moonlight")) {
-        in.linkDirect = false;
-        in.hostIsBluetooth = false;
-        in.hostResolved = !hostId.isEmpty();
-        in.hostMouseControl = true;
-        in.hostRumble = true;
-        in.typeResolved = true;
-        const std::uint8_t arrival = moonlight::arrivalTypeForBinding(type, in.padMotion);
-        const std::uint8_t ceiling = moonlight::typeCapabilityCeiling(arrival);
-        in.typeMotion = (ceiling & moonlight::kPadCapGyro) != 0;
-        in.typeTouchpad = (ceiling & moonlight::kPadCapTouchpad) != 0;
-        in.typeRumble = (ceiling & moonlight::kPadCapRumble) != 0;
-        in.typeTriggerRumble = (arrival == moonlight::kPadTypeXbox) && in.typeRumble;
-        in.typeLightbar = (ceiling & moonlight::kPadCapRgbLed) != 0;
-    } else {
-        const bool hostIsBluetooth = hostKind == QLatin1String("bluetooth");
-        in.hostIsBluetooth = hostIsBluetooth;
-        in.hostResolved = hostIsBluetooth ? !hostId.isEmpty() : model_->hasCatalogFor(hostId);
-        if (!hostIsBluetooth && in.hostResolved) {
-            const auto hostFeatures = model_->catalogHostFeatures(hostId);
-            in.hostMouseControl = reducer::hostAdvertisesMouseControl(hostFeatures);
-            const auto rumble = hostFeatures.constFind(models::toQString(catalog::kFeatureRumble));
-            in.hostRumble = rumble == hostFeatures.constEnd() ? true : rumble->supported;
-        }
-        if (!hostIsBluetooth) {
-            const auto audio = model_->hostControllerAudioFor(hostId);
-            in.hostMic = audio.mic;
-            in.hostSpeaker = audio.speaker;
-            in.hostHapticAudio = audio.hapticAudio;
-        }
-        if (const auto typeDto = model_->catalogTypeFor(hostId, type)) {
-            const auto known = catalog::knownFeatureSlugs();
-            in.typeResolved = true;
-            in.typeMotion = reducer::isFeatureOffered(*typeDto, catalog::kFeatureMotion, known);
-            in.typeTouchpad = reducer::typeOffersTouchpadDs4(*typeDto);
-            in.typeRumble = reducer::isFeatureOffered(*typeDto, catalog::kFeatureRumble, known);
-            in.typeTriggerRumble = (type == proto::kControllerTypeXbox) && in.typeRumble;
-            in.typeLightbar = reducer::isFeatureOffered(*typeDto, catalog::kFeatureLightbar, known);
-            const auto audioSlugs = catalog::audioFeatureSlugs();
-            in.typeMic = reducer::isFeatureOffered(*typeDto, catalog::kFeatureMic, audioSlugs);
-            in.typeSpeaker =
-                reducer::isFeatureOffered(*typeDto, catalog::kFeatureSpeaker, audioSlugs);
-            in.typeHapticAudio =
-                reducer::isFeatureOffered(*typeDto, catalog::kFeatureHapticAudio, audioSlugs);
-            const auto feedbackSlugs = catalog::feedbackFeatureSlugs();
-            in.typeTriggerEffects =
-                reducer::isFeatureOffered(*typeDto, catalog::kFeatureTriggerEffects, feedbackSlugs);
-            in.typePlayerLeds =
-                reducer::isFeatureOffered(*typeDto, catalog::kFeaturePlayerLeds, feedbackSlugs);
-            in.typeMicLed = (type == proto::kControllerTypeDualSense ||
-                             type == proto::kControllerTypeDualSenseEdge) &&
-                            in.typeMic;
-            const std::vector<std::string_view> extSlugs{catalog::kFeatureExtendedButtons};
-            in.typeExtendedButtons =
-                reducer::isFeatureOffered(*typeDto, catalog::kFeatureExtendedButtons, extSlugs);
-        }
+    ctx.globalMotionOn = model_->featureSettings()->motionForwardingEnabled();
+    ctx.globalRumbleOn = model_->featureSettings()->rumbleForwardingEnabled();
+    ctx.globalTouchpadOn = model_->featureSettings()->touchpadForwardingEnabled();
+    ctx.globalLightbarOn = model_->featureSettings()->lightbarFollowGame();
+    ctx.hostKind = hostKind;
+    ctx.hostId = hostId;
+    ctx.type = type;
+    ctx.desiredPath = desiredPath;
+    if (hostKind != QLatin1String("moonlight") && hostKind != QLatin1String("bluetooth")) {
+        ctx.hostResolved = model_->hasCatalogFor(hostId);
+        if (ctx.hostResolved) { ctx.hostFeatures = model_->catalogHostFeatures(hostId); }
+        ctx.hostAudio = model_->hostControllerAudioFor(hostId);
+        ctx.typeDto = model_->catalogTypeFor(hostId, type);
     }
-
-    in.userMotionOn = motionOn;
-    in.userRumbleOn = rumbleOn;
-    in.userLightbarOn = lightbarEnabledFor(target);
-    in.userMicOn = micOn;
-    in.userSpeakerOn = speakerOn;
-    in.userTouchpadMode = touchpadMode;
-
-    QVariantList out;
-    for (const auto& row : reducer::solveCanonicalCapabilities(in)) {
-        QVariantMap m;
-        m[QStringLiteral("feature")] = capFeatureToken(row.feature);
-        m[QStringLiteral("inOk")] = row.inOk;
-        m[QStringLiteral("linkOk")] = row.linkOk;
-        m[QStringLiteral("typeOk")] = row.typeOk;
-        m[QStringLiteral("hostOk")] = row.hostOk;
-        m[QStringLiteral("verdict")] = capVerdictToken(row.verdict);
-        m[QStringLiteral("failingLayer")] = capLayerToken(row.failingLayer);
-        m[QStringLiteral("hasFailingLayer")] = row.hasFailingLayer;
-        out.append(m);
-    }
-    return out;
+    ctx.userMotionOn = motionOn;
+    ctx.userRumbleOn = rumbleOn;
+    ctx.userLightbarOn = lightbarEnabledFor(target);
+    ctx.userMicOn = micOn;
+    ctx.userSpeakerOn = speakerOn;
+    ctx.userTouchpadMode = touchpadMode;
+    return buildCapabilityRows(ctx, /*canonical=*/true);
 }
 
 // ── Host slot accounting ────────────────────────────────────────────────────
@@ -5336,17 +3884,13 @@ int AppViewModel::countDirectProblemsForSlot(const models::ControllerSlot& slot,
 
 QVariantMap AppViewModel::bindingRates(const QString& slotId) const {
     const auto* slot = slotById(slotId);
-    if (slot == nullptr) { return {}; }
-    const auto input = ui::gamepadRateChip(slot->liveRates, slot->usbDirect);
-    const auto motion = ui::motionRateChip(slot->liveRates);
-    return {{QStringLiteral("gamepadHz"), input.hz},
-            {QStringLiteral("gamepadHzLive"), input.kind == ui::RateChipKind::Live},
-            {QStringLiteral("motionHz"), slot->capabilities.hasMotion ? motion.hz : 0}};
+    return slot != nullptr ? buildBindingRates(*slot) : QVariantMap{};
 }
 
 QVariantList AppViewModel::bindingCards() const {
     QVariantList out;
     const auto satRows = model_->connections()->connections().value();
+    const auto moonRows = model_->moonlight()->hostRows();
     const auto moonActive = model_->moonlight()->activeBindings();
 
     for (const auto& slot : model_->state().slotList) {
@@ -5355,206 +3899,75 @@ QVariantList AppViewModel::bindingCards() const {
         const QString boundId = isMoon ? moonHost : slot.boundConnectionId.value_or(QString());
         if (boundId.isEmpty()) { continue; }
 
-        const bool claimInProgress = reducer::slotPathSwitching(
-            slot.pathPhase, slot.desiredPath, slot.usbDirect, slot.liveRates.directPollHz,
-            slot.directFailure.has_value(), slot.waitingForController);
-        const bool dropWiredBtBattery = slot.bluetooth && slot.capabilities.batteryStatus == 4;
-        const int battLevel =
-            dropWiredBtBattery ? 255 : static_cast<int>(slot.capabilities.batteryLevel);
-        const int battStatus =
-            dropWiredBtBattery ? 0 : static_cast<int>(slot.capabilities.batteryStatus);
-
-        QString destLabel;
-        QString emulateName = slot.emulateName;
-        QString emulateToken;
-        int slotNumber = 0;
-        int maxSlots =
+        BindingCardInput in;
+        in.slot = slot;
+        in.isMoonlight = isMoon;
+        in.boundConnectionId = boundId;
+        in.emulateName = slot.emulateName;
+        in.maxSlots =
             isMoon ? reducer::kMoonlightMaxControllers : reducer::kDefaultSatelliteMaxControllers;
-        bool slotFull = false;
-        bool live = false;
-        QString latencyText;
-        QString statusKey = QStringLiteral("waitingPc");
-        QString fixToken;
-        QString primaryToken;
-        int problemCount = 0;
-        int directProblemCount = 0;
 
         if (isMoon) {
-            destLabel = moonlightHostLabel(model_, moonHost);
-            const QString mSt = moonlightSessionState(moonHost, slot.id);
-            const int mType = moonlightBindingType(slot.id);
-            emulateName.clear();
-            switch (mType) {
-            case models::kMoonlightDeviceXbox:
-                emulateToken = QStringLiteral("xbox");
-                break;
-            case models::kMoonlightDevicePlayStation:
-                emulateToken = QStringLiteral("playstation");
-                break;
-            case models::kMoonlightDeviceNintendo:
-                emulateToken = QStringLiteral("nintendo");
-                break;
-            default:
-                emulateToken = QStringLiteral("auto");
-                break;
-            }
+            in.destLabel = moonlightHostLabel(moonRows, moonHost);
+            in.moonlightSessionState = moonlightSessionState(moonHost, slot.id);
+            in.moonlightBindingType = moonlightBindingType(slot.id);
             for (const auto& ab : moonActive) {
                 if (ab.slotId == slot.id && QString::fromStdString(ab.hostId) == moonHost) {
-                    slotNumber = ab.controllerNumber + 1;
+                    in.slotNumber = ab.controllerNumber + 1;
                     break;
                 }
             }
-            const bool moonChecking =
-                slot.registering || claimInProgress || mSt == QLatin1String("checking") ||
-                mSt == QLatin1String("joining") || mSt == QLatin1String("appsLoading");
-            live = (mSt == QLatin1String("live")) && !moonChecking;
-            slotFull = (mSt == QLatin1String("hostFull") || mSt == QLatin1String("busyOther"));
-
-            if (slot.directFailure.has_value()) {
-                statusKey = QStringLiteral("cantRead");
-            } else if (mSt == QLatin1String("refused") || mSt == QLatin1String("setupFailed")) {
-                statusKey = QStringLiteral("failed");
-                primaryToken = QStringLiteral("tryAgain");
-            } else if (mSt == QLatin1String("trustLost") || mSt == QLatin1String("notPaired") ||
-                       mSt == QLatin1String("hostReplaced")) {
-                statusKey = QStringLiteral("needsPairing");
-                fixToken = QStringLiteral("pair");
-            } else if (mSt == QLatin1String("dropped") || mSt == QLatin1String("endedByHost")) {
-                statusKey = QStringLiteral("stoppedResponding");
-                fixToken = QStringLiteral("reconnect");
-            } else if (slotFull) {
-                statusKey = QStringLiteral("pcFull");
-                primaryToken = QStringLiteral("bindElsewhere");
-            } else if (slot.usbDirect && !slot.verifiedModel) {
-                statusKey = QStringLiteral("layoutGuessed");
-            } else if (moonChecking) {
-                statusKey = QStringLiteral("checking");
-            } else if (slot.waitingForController) {
-                statusKey = QStringLiteral("waitingController");
-            } else if (live) {
-                statusKey = QStringLiteral("streaming");
-            } else {
-                statusKey = QStringLiteral("waitingPc");
-            }
         } else {
-            const composer::ConnectionRow* satRow = nullptr;
             const std::string boundStd = boundId.toStdString();
             for (const auto& r : satRows) {
                 if (r.id == boundStd) {
-                    satRow = &r;
+                    in.satRow = &r;
                     break;
                 }
             }
-            destLabel = satRow != nullptr
-                            ? QString::fromStdString(satRow->label)
-                            : (slot.boundStatus.has_value() ? slot.boundStatus->label : boundId);
-            if (satRow != nullptr) {
-                maxSlots = satRow->maxControllers;
-                if (satRow->latencySamples > 0) {
-                    latencyText =
-                        QString::fromStdString(reducer::formatLatencyMs(satRow->latencyOneWayMs));
+            in.destLabel = in.satRow != nullptr
+                               ? QString::fromStdString(in.satRow->label)
+                               : (slot.boundStatus.has_value() ? slot.boundStatus->label : boundId);
+            if (in.satRow != nullptr) {
+                in.maxSlots = in.satRow->maxControllers;
+                if (in.satRow->latencySamples > 0) {
+                    in.latencyText = QString::fromStdString(
+                        reducer::formatLatencyMs(in.satRow->latencyOneWayMs));
                 }
             }
             const auto* conn = model_->wifi()->get(boundId);
             if (conn != nullptr) {
-                maxSlots = conn->maxControllers();
+                in.maxSlots = conn->maxControllers();
                 if (const auto desc = conn->descriptorFor(slot.id)) {
-                    slotNumber = desc->ctrlIdx + 1;
+                    in.slotNumber = desc->ctrlIdx + 1;
                 }
             }
-            if (emulateName.isEmpty()) {
+            if (in.emulateName.isEmpty()) {
                 const int resolvedType = model_->currentTypeFor(slot.id);
-                emulateName =
+                in.emulateName =
                     catalogTypeName(model_->pickableTypesForConnection(boundId), resolvedType);
             }
             const auto registration = slot.bindingStatus();
-            const bool satUnstable =
-                satRow != nullptr && satRow->live == reducer::UiLinkState::Unstable;
-            const bool satStale = satRow != nullptr && satRow->live == reducer::UiLinkState::Stale;
-            const bool satBackendDown = satRow != nullptr && !satRow->backendAvailable;
-            slotFull = registration == reducer::BindingStatus::Full ||
-                       (satRow != nullptr && satRow->serverBusy);
+            const bool claimInProgress = reducer::slotPathSwitching(
+                slot.pathPhase, slot.desiredPath, slot.usbDirect, slot.liveRates.directPollHz,
+                slot.directFailure.has_value(), slot.waitingForController);
+            const bool satBackendDown = in.satRow != nullptr && !in.satRow->backendAvailable;
+            const bool slotFull = registration == reducer::BindingStatus::Full ||
+                                  (in.satRow != nullptr && in.satRow->serverBusy);
             const bool checking = slot.registering || claimInProgress ||
                                   registration == reducer::BindingStatus::Pending;
-            live = registration == reducer::BindingStatus::Confirmed && !checking &&
-                   !satBackendDown && !slotFull;
-
-            const int boundType = model_->currentTypeFor(slot.id);
-            directProblemCount = live ? countDirectProblemsForSlot(
-                                            slot, QStringLiteral("satellite"), boundId, boundType)
-                                      : 0;
-            const bool mouseOffProblem =
-                live && satRow != nullptr &&
-                satRow->mouseControlStatus == reducer::MouseControlStatus::DisabledByHost &&
+            const bool live = registration == reducer::BindingStatus::Confirmed && !checking &&
+                              !satBackendDown && !slotFull;
+            in.directProblemCount =
+                live ? countDirectProblemsForSlot(slot, QStringLiteral("satellite"), boundId,
+                                                  model_->currentTypeFor(slot.id))
+                     : 0;
+            in.mouseOffProblem =
+                in.satRow != nullptr &&
+                in.satRow->mouseControlStatus == reducer::MouseControlStatus::DisabledByHost &&
                 touchpadModeFor(boundId) == QLatin1String("mouse") && slot.capabilities.hasTouchpad;
-            problemCount = (directProblemCount > 0 ? 1 : 0) + (mouseOffProblem ? 1 : 0);
-
-            if (slot.directFailure.has_value()) {
-                statusKey = QStringLiteral("cantRead");
-            } else if (registration == reducer::BindingStatus::Refused ||
-                       registration == reducer::BindingStatus::BackendUnavailable ||
-                       registration == reducer::BindingStatus::ReplugFailed ||
-                       (satBackendDown && !checking)) {
-                statusKey = QStringLiteral("failed");
-                primaryToken = QStringLiteral("tryAgain");
-            } else if (satStale) {
-                statusKey = QStringLiteral("needsPairing");
-                fixToken = QStringLiteral("pair");
-            } else if (satUnstable) {
-                statusKey = QStringLiteral("stoppedResponding");
-                fixToken = QStringLiteral("reconnect");
-            } else if (slotFull) {
-                statusKey = QStringLiteral("pcFull");
-                primaryToken = QStringLiteral("bindElsewhere");
-            } else if (slot.usbDirect && !slot.verifiedModel) {
-                statusKey = QStringLiteral("layoutGuessed");
-            } else if (checking) {
-                statusKey = QStringLiteral("checking");
-            } else if (slot.waitingForController) {
-                statusKey = QStringLiteral("waitingController");
-            } else if (!live) {
-                statusKey = QStringLiteral("waitingPc");
-            } else if (problemCount > 1) {
-                statusKey = QStringLiteral("problems");
-                fixToken = QStringLiteral("seeAll");
-            } else if (directProblemCount > 0) {
-                statusKey = QStringLiteral("problemDirect");
-                fixToken = QStringLiteral("switch");
-            } else if (mouseOffProblem) {
-                statusKey = QStringLiteral("problemMouseOff");
-            } else {
-                statusKey = QStringLiteral("streaming");
-            }
         }
-
-        QVariantMap row = bindingRates(slot.id);
-        row[QStringLiteral("slotId")] = slot.id;
-        row[QStringLiteral("name")] = slot.name;
-        row[QStringLiteral("boundConnectionId")] = boundId;
-        row[QStringLiteral("hostKind")] =
-            isMoon ? QStringLiteral("moonlight") : QStringLiteral("satellite");
-        row[QStringLiteral("destinationLabel")] = destLabel;
-        row[QStringLiteral("batteryLevel")] = battLevel;
-        row[QStringLiteral("batteryStatus")] = battStatus;
-        row[QStringLiteral("emulateName")] = emulateName;
-        row[QStringLiteral("emulateToken")] = emulateToken;
-        row[QStringLiteral("slotNumber")] = slotNumber;
-        row[QStringLiteral("maxSlots")] = maxSlots;
-        row[QStringLiteral("slotFull")] = slotFull;
-        row[QStringLiteral("live")] = live;
-        row[QStringLiteral("latencyText")] = latencyText;
-        row[QStringLiteral("statusKey")] = statusKey;
-        row[QStringLiteral("fixToken")] = fixToken;
-        row[QStringLiteral("primaryToken")] = primaryToken;
-        row[QStringLiteral("problemCount")] = problemCount;
-        row[QStringLiteral("directProblemCount")] = directProblemCount;
-        row[QStringLiteral("pathSupported")] = slot.pathSupported;
-        row[QStringLiteral("usbDirect")] = slot.usbDirect;
-        row[QStringLiteral("bluetooth")] = slot.bluetooth;
-        row[QStringLiteral("registering")] = slot.registering;
-        row[QStringLiteral("micArmed")] = slot.micArmed;
-        row[QStringLiteral("micMuted")] = slot.micMuted;
-        out.append(row);
+        out.append(buildBindingCard(in));
     }
     return out;
 }
@@ -5562,170 +3975,62 @@ QVariantList AppViewModel::bindingCards() const {
 QVariantList AppViewModel::controllerCards() const {
     QVariantList out;
     const auto satRows = model_->connections()->connections().value();
+    const auto moonRows = model_->moonlight()->hostRows();
 
     for (const auto& slot : model_->state().slotList) {
         const auto hw = model_->slotHardware(slot.id);
-        const bool claimInProgress = reducer::slotPathSwitching(
-            slot.pathPhase, slot.desiredPath, slot.usbDirect, slot.liveRates.directPollHz,
-            slot.directFailure.has_value(), slot.waitingForController);
-        const bool dropWiredBtBattery = slot.bluetooth && slot.capabilities.batteryStatus == 4;
-        const int battLevel =
-            dropWiredBtBattery ? 255 : static_cast<int>(slot.capabilities.batteryLevel);
-        const int battStatus =
-            dropWiredBtBattery ? 0 : static_cast<int>(slot.capabilities.batteryStatus);
-
         const QString moonHost = model_->moonlight()->boundHostFor(slot.id);
         const bool isMoon = !moonHost.isEmpty();
         const QString boundId = isMoon ? moonHost : slot.boundConnectionId.value_or(QString());
-        const bool bound = !boundId.isEmpty();
 
-        QString boundLabel;
-        QString bindingStateToken = QStringLiteral("notBound");
-        int directProblemCount = 0;
+        ControllerCardInput in;
+        in.slot = slot;
+        in.hasTriggerRumble = hw.hasTriggerRumble;
+        in.hasTriggerEffects = hw.hasTriggerEffects;
+        in.hasMic = model_->slotCarriesMicSource(slot.id);
+        in.hasSpeaker = model_->slotCarriesSpeakerSink(slot.id);
+        in.hasHapticSink = model_->slotCarriesHapticSink(slot.id);
+        in.isMoonlight = isMoon;
+        in.boundConnectionId = boundId;
 
-        if (bound) {
+        if (!boundId.isEmpty()) {
             if (isMoon) {
-                boundLabel = moonlightHostLabel(model_, moonHost);
-                const QString mSt = moonlightSessionState(moonHost, slot.id);
-                if (slot.registering || claimInProgress || mSt == QLatin1String("checking") ||
-                    mSt == QLatin1String("joining") || mSt == QLatin1String("appsLoading")) {
-                    bindingStateToken = QStringLiteral("checking");
-                } else if (mSt == QLatin1String("live")) {
-                    bindingStateToken = QStringLiteral("streaming");
-                } else {
-                    bindingStateToken = QStringLiteral("waiting");
-                }
+                in.boundLabel = moonlightHostLabel(moonRows, moonHost);
+                in.moonlightSessionState = moonlightSessionState(moonHost, slot.id);
             } else {
                 const std::string boundStd = boundId.toStdString();
-                const composer::ConnectionRow* satRow = nullptr;
                 for (const auto& r : satRows) {
                     if (r.id == boundStd) {
-                        satRow = &r;
+                        in.satRow = &r;
                         break;
                     }
                 }
-                boundLabel =
-                    satRow != nullptr
-                        ? QString::fromStdString(satRow->label)
+                in.boundLabel =
+                    in.satRow != nullptr
+                        ? QString::fromStdString(in.satRow->label)
                         : (slot.boundStatus.has_value() ? slot.boundStatus->label : boundId);
-                const auto registration = slot.bindingStatus();
-                const bool satLive = registration == reducer::BindingStatus::Confirmed &&
-                                     (satRow == nullptr || satRow->backendAvailable);
-                if (slot.registering || claimInProgress ||
-                    registration == reducer::BindingStatus::Pending) {
-                    bindingStateToken = QStringLiteral("checking");
-                } else if (satLive) {
-                    bindingStateToken = QStringLiteral("streaming");
-                } else {
-                    bindingStateToken = QStringLiteral("waiting");
-                }
-                directProblemCount = countDirectProblemsForSlot(
+                in.directProblemCount = countDirectProblemsForSlot(
                     slot, QStringLiteral("satellite"), boundId, model_->currentTypeFor(slot.id));
             }
         }
-
-        QString statusKey = QStringLiteral("connected");
-        QString statusFixToken;
-        if (slot.directFailure.has_value()) {
-            statusKey = QStringLiteral("cantRead");
-        } else if (!slot.bluetooth && slot.pathSupported && !slot.usbDirect && !claimInProgress &&
-                   directProblemCount > 0) {
-            statusKey = QStringLiteral("needsDirect");
-            statusFixToken = QStringLiteral("switch");
-        } else if (slot.usbDirect && !slot.verifiedModel) {
-            statusKey = QStringLiteral("layoutGuessed");
-        } else if (slot.waitingForController) {
-            statusKey = QStringLiteral("notConnected");
-        } else if (!slot.bluetooth && slot.pathSupported && !slot.usbDirect && !claimInProgress) {
-            statusKey = QStringLiteral("directAvailable");
-            statusFixToken = QStringLiteral("switch");
-        }
-
-        const bool supportsRumble = slot.capabilities.hasRumble || hw.hasTriggerRumble ||
-                                    model_->slotCarriesHapticSink(slot.id);
-        const bool supportsMic = !slot.bluetooth && model_->slotCarriesMicSource(slot.id);
-        const bool supportsSpeaker = !slot.bluetooth && model_->slotCarriesSpeakerSink(slot.id);
-
-        QVariantMap row;
-        row[QStringLiteral("slotId")] = slot.id;
-        row[QStringLiteral("name")] = slot.name;
-        row[QStringLiteral("bluetooth")] = slot.bluetooth;
-        row[QStringLiteral("usbDirect")] = slot.usbDirect;
-        row[QStringLiteral("pathSupported")] = slot.pathSupported;
-        row[QStringLiteral("pathPhase")] = tokens::pathPhaseToken(slot.pathPhase);
-        row[QStringLiteral("desiredPath")] = slot.desiredPath == reducer::PathChoice::Direct
-                                                 ? QStringLiteral("direct")
-                                                 : QStringLiteral("standard");
-        row[QStringLiteral("claimInProgress")] = claimInProgress;
-        row[QStringLiteral("directFailure")] = slot.directFailure.has_value()
-                                                   ? tokens::directFailureToken(*slot.directFailure)
-                                                   : QString();
-        row[QStringLiteral("waitingForController")] = slot.waitingForController;
-        row[QStringLiteral("bindable")] = slot.bindable;
-        row[QStringLiteral("registering")] = slot.registering;
-        row[QStringLiteral("verifiedModel")] = slot.verifiedModel;
-        row[QStringLiteral("batteryLevel")] = battLevel;
-        row[QStringLiteral("batteryStatus")] = battStatus;
-        row[QStringLiteral("supportsMotion")] = slot.capabilities.hasMotion;
-        row[QStringLiteral("supportsTouchpad")] = slot.capabilities.hasTouchpad;
-        row[QStringLiteral("supportsRumble")] = supportsRumble;
-        row[QStringLiteral("supportsTriggerEffects")] = hw.hasTriggerEffects;
-        row[QStringLiteral("supportsLightbar")] = slot.capabilities.hasLightbar;
-        row[QStringLiteral("supportsMic")] = supportsMic;
-        row[QStringLiteral("supportsSpeaker")] = supportsSpeaker;
-        row[QStringLiteral("statusKey")] = statusKey;
-        row[QStringLiteral("statusFixToken")] = statusFixToken;
-        row[QStringLiteral("bound")] = bound;
-        row[QStringLiteral("boundConnectionId")] = boundId;
-        row[QStringLiteral("boundLabel")] = boundLabel;
-        row[QStringLiteral("bindingStateToken")] = bindingStateToken;
-        out.append(row);
+        out.append(buildControllerCard(in));
     }
     return out;
 }
 
 QVariantMap AppViewModel::pcTelemetry(const QString& pcId) const {
-    QVariantMap out;
-    if (pcId.isEmpty()) { return out; }
-
+    if (pcId.isEmpty()) { return {}; }
     if (isMoonlightHost(pcId)) {
         for (const auto& row : model_->moonlight()->hostRows()) {
             if (row.id != pcId) { continue; }
-            const QString sessionToken = moonlightSessionState(pcId, QString());
-            const bool isLive = isMoonlightRowLive(sessionToken, row);
-            out[QStringLiteral("id")] = pcId;
-            out[QStringLiteral("kind")] = QStringLiteral("moonlight");
-            out[QStringLiteral("live")] = isLive;
-            out[QStringLiteral("phase")] = row.phaseToken;
-            out[QStringLiteral("boundSlots")] = model_->moonlight()->boundSlotCount(pcId);
-            out[QStringLiteral("maxControllers")] = reducer::kMoonlightMaxControllers;
-            out[QStringLiteral("appVersion")] = model_->moonlight()->serverAppVersion(pcId);
-            return out;
+            return buildMoonlightPcTelemetry(row, moonlightSessionState(pcId, QString()),
+                                             model_->moonlight()->boundSlotCount(pcId),
+                                             model_->moonlight()->serverAppVersion(pcId));
         }
-        return out;
+        return {};
     }
-
     const auto* conn = model_->wifi()->get(pcId);
-    if (conn == nullptr) { return out; }
-    out = hostDiagnosticsRow(hostSessionFactsOf(*conn));
-    out[QStringLiteral("kind")] = QStringLiteral("satellite");
-    if (const auto& caps = conn->lastCapabilities()) {
-        out[QStringLiteral("backendName")] = caps->backendId;
-        out[QStringLiteral("serverVersion")] = caps->serverVersion;
-    } else {
-        out[QStringLiteral("backendName")] = QString();
-        out[QStringLiteral("serverVersion")] = QString();
-    }
-    qulonglong wireSent = 0;
-    qulonglong wireRecv = 0;
-    if (const auto client = conn->client()) {
-        const auto counts = client->wireCounts();
-        for (const std::uint64_t n : counts.sent) { wireSent += static_cast<qulonglong>(n); }
-        for (const std::uint64_t n : counts.received) { wireRecv += static_cast<qulonglong>(n); }
-    }
-    out[QStringLiteral("wireSent")] = wireSent;
-    out[QStringLiteral("wireRecv")] = wireRecv;
-    return out;
+    return conn != nullptr ? buildSatellitePcTelemetry(*conn) : QVariantMap{};
 }
 
 QVariantMap AppViewModel::editConnectionAddress(const QString& pcId, const QString& address,
@@ -5762,17 +4067,18 @@ QVariantMap AppViewModel::editConnectionAddress(const QString& pcId, const QStri
 }
 
 QVariantMap AppViewModel::pcDetail(const QString& pcId) const {
-    QVariantMap m;
-    if (pcId.isEmpty()) { return m; }
+    if (pcId.isEmpty()) { return {}; }
 
-    // Moonlight host branch
     for (const auto& row : model_->moonlight()->hostRows()) {
         if (row.id != pcId) { continue; }
-        const QString sessionToken = moonlightSessionState(pcId, QString());
-        const bool isLive = isMoonlightRowLive(sessionToken, row);
-        const QString normalizedLinkState = normalizedMoonlightLinkState(isLive, row);
-        const int own = model_->moonlight()->boundSlotCount(pcId);
-        QVariantList boundList;
+        MoonlightPcDetailInput in;
+        in.row = row;
+        in.sessionToken = moonlightSessionState(pcId, QString());
+        in.trustToken = moonlightTrust(pcId);
+        in.runningAppName = moonlightRunningAppName(pcId);
+        in.refusalMessage = moonlightRefusalMessage(pcId);
+        in.ownSlots = model_->moonlight()->boundSlotCount(pcId);
+        in.remembered = model_->moonlight()->rememberedHostInfo(pcId);
         for (const auto& s : model_->state().slotList) {
             if (model_->moonlight()->boundHostFor(s.id) == pcId) {
                 QVariantMap b;
@@ -5781,68 +4087,23 @@ QVariantMap AppViewModel::pcDetail(const QString& pcId) const {
                 b[QStringLiteral("emulateName")] = s.emulateName;
                 b[QStringLiteral("usbDirect")] = s.usbDirect;
                 b[QStringLiteral("bluetooth")] = s.bluetooth;
-                boundList.append(b);
+                in.boundControllers.append(b);
             }
         }
-        const auto rememberedMoon = model_->moonlight()->rememberedHostInfo(pcId);
-        m[QStringLiteral("id")] = row.id;
-        m[QStringLiteral("kind")] = QStringLiteral("moonlight");
-        m[QStringLiteral("label")] = row.name.isEmpty() ? row.ip : row.name;
-        m[QStringLiteral("ip")] = row.ip;
-        m[QStringLiteral("hostname")] = QString();
-        m[QStringLiteral("httpPort")] =
-            rememberedMoon.has_value() ? rememberedMoon->httpPort : models::kMoonlightHttpPort;
-        m[QStringLiteral("remembered")] = rememberedMoon.has_value();
-        m[QStringLiteral("udpPort")] = 47989;
-        m[QStringLiteral("linkState")] = normalizedLinkState;
-        m[QStringLiteral("liveLink")] = isLive;
-        m[QStringLiteral("latencyText")] = QString();
-        m[QStringLiteral("latencySamples")] = 0;
-        m[QStringLiteral("maxControllers")] = reducer::kMoonlightMaxControllers;
-        m[QStringLiteral("ownSlots")] = own;
-        m[QStringLiteral("otherSlots")] = 0;
-        m[QStringLiteral("settledProtocol")] = 0;
-        m[QStringLiteral("compat")] = QStringLiteral("current");
-        m[QStringLiteral("mouseControlStatus")] = QStringLiteral("notSupported");
-        m[QStringLiteral("pointerRefused")] = false;
-        m[QStringLiteral("serverBusy")] = sessionToken == QLatin1String("busyOther");
-        m[QStringLiteral("backendAvailable")] = true;
-        m[QStringLiteral("lastCloseReason")] = -1;
-        m[QStringLiteral("serverVersion")] = QString();
-        m[QStringLiteral("backendName")] = QStringLiteral("moonlight");
-        m[QStringLiteral("hostMic")] = false;
-        m[QStringLiteral("hostSpeaker")] = false;
-        m[QStringLiteral("hostHapticAudio")] = false;
-        m[QStringLiteral("moonlightSessionState")] = sessionToken;
-        m[QStringLiteral("moonlightTrust")] = moonlightTrust(pcId);
-        m[QStringLiteral("moonlightAppName")] = row.appName;
-        m[QStringLiteral("moonlightRunningApp")] = moonlightRunningAppName(pcId);
-        m[QStringLiteral("moonlightRefusal")] = moonlightRefusalMessage(pcId);
-        m[QStringLiteral("discovered")] = row.discovered;
-        m[QStringLiteral("paired")] = row.paired;
-        m[QStringLiteral("boundControllers")] = boundList;
-        const auto vendorEnum =
-            dish::moonlight::parseVendorWireToken(row.vendorToken.toStdString());
-        m[QStringLiteral("vendorToken")] =
-            row.vendorToken.isEmpty() ? QStringLiteral("sunshine") : row.vendorToken;
-        m[QStringLiteral("vendorDisplayName")] =
-            QString::fromUtf8(dish::moonlight::vendorDisplayName(vendorEnum).data());
-        m[QStringLiteral("webUiUrl")] = pcWebUiUrl(row.id);
-        m[QStringLiteral("macAddress")] = macAddressForPc(row.id);
-        m[QStringLiteral("canWake")] = canWakePc(row.id);
-        m[QStringLiteral("supportsOtpPairing")] = row.supportsOtpPairing;
-        m[QStringLiteral("viewOnlyPermission")] = row.viewOnlyPermission;
-        m[QStringLiteral("hostSleepAllowed")] = false;
-        return m;
+        in.webUiUrl = pcWebUiUrl(row.id);
+        in.macAddress = macAddressForPc(row.id);
+        in.canWake = canWakePc(row.id);
+        return buildMoonlightPcDetail(in);
     }
 
-    // Satellite host branch
     const auto satRows = model_->connections()->connections().value();
     for (const auto& r : satRows) {
         if (QString::fromStdString(r.id) != pcId) { continue; }
         const auto* conn = model_->wifi()->get(pcId);
         const int ownSlots = hostBoundSlotCount(pcId);
-        QVariantList boundList;
+        SatellitePcDetailInput in;
+        in.row = r;
+        in.ownSlots = ownSlots;
         for (const auto& s : model_->state().slotList) {
             if (s.boundConnectionId.has_value() && *s.boundConnectionId == pcId) {
                 QVariantMap b;
@@ -5851,194 +4112,70 @@ QVariantMap AppViewModel::pcDetail(const QString& pcId) const {
                 b[QStringLiteral("emulateName")] = s.emulateName;
                 b[QStringLiteral("usbDirect")] = s.usbDirect;
                 b[QStringLiteral("bluetooth")] = s.bluetooth;
-                boundList.append(b);
+                in.boundControllers.append(b);
             }
         }
-        const auto mouseSv = reducer::mouseControlStatusToken(r.mouseControlStatus);
-        QString rememberedHostname;
-        int rememberedHttpPort = models::kDefaultHttpPort;
-        bool isRememberedSat = false;
         for (const auto& rem : model_->wifi()->remembered()) {
             if (rem.id == pcId) {
-                isRememberedSat = true;
-                rememberedHostname = rem.hostname;
-                rememberedHttpPort = rem.httpPort;
+                in.isRemembered = true;
+                in.rememberedHostname = rem.hostname;
+                in.rememberedHttpPort = rem.httpPort;
                 break;
             }
         }
-        m[QStringLiteral("id")] = pcId;
-        m[QStringLiteral("kind")] = QStringLiteral("satellite");
-        m[QStringLiteral("label")] = QString::fromStdString(r.label);
-        m[QStringLiteral("ip")] = QString::fromStdString(r.ip);
-        m[QStringLiteral("hostname")] = rememberedHostname;
-        m[QStringLiteral("httpPort")] = rememberedHttpPort;
-        m[QStringLiteral("remembered")] = isRememberedSat;
-        m[QStringLiteral("udpPort")] = r.udpPort;
-        m[QStringLiteral("linkState")] = tokens::linkStateToken(r.live);
-        m[QStringLiteral("chip")] = tokens::chipToken(r.chip);
-        m[QStringLiteral("liveLink")] = reducer::isLiveLink(r.live);
-        m[QStringLiteral("latencyText")] =
-            r.latencySamples > 0
-                ? QString::fromStdString(reducer::formatLatencyMs(r.latencyOneWayMs))
-                : QString();
-        m[QStringLiteral("latencySamples")] = r.latencySamples;
-        m[QStringLiteral("maxControllers")] = r.maxControllers;
-        m[QStringLiteral("ownSlots")] = ownSlots;
-        m[QStringLiteral("otherSlots")] = r.otherSlots;
-        m[QStringLiteral("settledProtocol")] = r.settledProtocol;
-        m[QStringLiteral("compat")] = tokens::compatToken(r.compat);
-        m[QStringLiteral("mouseControlStatus")] =
-            QString::fromUtf8(mouseSv.data(), static_cast<qsizetype>(mouseSv.size()));
-        m[QStringLiteral("pointerRefused")] = r.pointerRefused;
-        m[QStringLiteral("serverBusy")] = r.serverBusy;
-        m[QStringLiteral("backendAvailable")] = r.backendAvailable;
-        m[QStringLiteral("lastCloseReason")] = r.lastCloseReason;
-        m[QStringLiteral("serverVersion")] = QString::fromStdString(r.serverVersion);
-        m[QStringLiteral("backendName")] = QString::fromStdString(r.backendName);
-        m[QStringLiteral("hostMic")] = conn != nullptr && conn->hostMicAvailable();
-        m[QStringLiteral("hostSpeaker")] = conn != nullptr && conn->hostSpeakerAvailable();
-        m[QStringLiteral("hostHapticAudio")] = conn != nullptr && conn->hostHapticAudioAvailable();
-        m[QStringLiteral("moonlightSessionState")] = QString();
-        m[QStringLiteral("moonlightTrust")] = QString();
-        m[QStringLiteral("moonlightAppName")] = QString();
-        m[QStringLiteral("moonlightRunningApp")] = QString();
-        m[QStringLiteral("moonlightRefusal")] = QString();
-        m[QStringLiteral("discovered")] = true;
-        m[QStringLiteral("paired")] = r.live != reducer::UiLinkState::Stale &&
-                                      r.live != reducer::UiLinkState::Found &&
-                                      model_->wifi()->hasPersistedPairing(pcId);
-        m[QStringLiteral("boundControllers")] = boundList;
-        m[QStringLiteral("vendorToken")] = QStringLiteral("satellite");
-        m[QStringLiteral("vendorDisplayName")] = QStringLiteral("Dish Satellite");
-        m[QStringLiteral("webUiUrl")] = QString();
-        m[QStringLiteral("macAddress")] = macAddressForPc(pcId);
-        m[QStringLiteral("canWake")] = canWakePc(pcId);
-        m[QStringLiteral("supportsOtpPairing")] = false;
-        m[QStringLiteral("viewOnlyPermission")] = false;
-        m[QStringLiteral("hostSleepAllowed")] = false;
-        return m;
+        in.hostMic = conn != nullptr && conn->hostMicAvailable();
+        in.hostSpeaker = conn != nullptr && conn->hostSpeakerAvailable();
+        in.hostHapticAudio = conn != nullptr && conn->hostHapticAudioAvailable();
+        in.hasPersistedPairing = model_->wifi()->hasPersistedPairing(pcId);
+        in.macAddress = macAddressForPc(pcId);
+        in.canWake = canWakePc(pcId);
+        return buildSatellitePcDetail(in);
     }
 
-    // Discovered / unpaired Satellite host fallback so PcDetailPage can render
-    // active pairing status and actions before a sharedKey is persisted.
     if (const auto target = model_->wifi()->resolveServerTarget(pcId); target.has_value()) {
-        m[QStringLiteral("id")] = pcId;
-        m[QStringLiteral("kind")] = QStringLiteral("satellite");
-        m[QStringLiteral("label")] = target->name.isEmpty() ? target->ip : target->name;
-        m[QStringLiteral("ip")] = target->ip;
-        m[QStringLiteral("hostname")] = target->hostname;
-        m[QStringLiteral("httpPort")] = target->httpPort;
-        m[QStringLiteral("remembered")] = false;
-        m[QStringLiteral("udpPort")] = target->udpPort;
-        m[QStringLiteral("linkState")] = QStringLiteral("found");
-        m[QStringLiteral("chip")] = QStringLiteral("found");
-        m[QStringLiteral("liveLink")] = false;
-        m[QStringLiteral("latencyText")] = QString();
-        m[QStringLiteral("latencySamples")] = 0;
-        m[QStringLiteral("maxControllers")] = reducer::kDefaultSatelliteMaxControllers;
-        m[QStringLiteral("ownSlots")] = 0;
-        m[QStringLiteral("otherSlots")] = 0;
-        m[QStringLiteral("settledProtocol")] = 0;
-        m[QStringLiteral("compat")] = QStringLiteral("current");
-        m[QStringLiteral("mouseControlStatus")] = QStringLiteral("notSupported");
-        m[QStringLiteral("pointerRefused")] = false;
-        m[QStringLiteral("serverBusy")] = false;
-        m[QStringLiteral("backendAvailable")] = true;
-        m[QStringLiteral("lastCloseReason")] = -1;
-        m[QStringLiteral("serverVersion")] = QString();
-        m[QStringLiteral("backendName")] = QString();
-        m[QStringLiteral("hostMic")] = false;
-        m[QStringLiteral("hostSpeaker")] = false;
-        m[QStringLiteral("hostHapticAudio")] = false;
-        m[QStringLiteral("moonlightSessionState")] = QString();
-        m[QStringLiteral("moonlightTrust")] = QString();
-        m[QStringLiteral("moonlightAppName")] = QString();
-        m[QStringLiteral("moonlightRunningApp")] = QString();
-        m[QStringLiteral("moonlightRefusal")] = QString();
-        m[QStringLiteral("discovered")] = true;
-        m[QStringLiteral("paired")] = false;
-        m[QStringLiteral("boundControllers")] = QVariantList{};
-        return m;
+        return buildDiscoveredSatellitePcDetail(pcId, *target);
     }
-    return m;
+    return {};
 }
 
 QVariantMap AppViewModel::slotDetail(const QString& slotId) const {
-    QVariantMap m;
     const QString liveId = resolveLiveSlotId(slotId);
     const QString resolved = liveId.isEmpty() ? slotId : liveId;
     const auto* slot = slotById(resolved);
-    if (slot == nullptr) { return m; }
+    if (slot == nullptr) { return {}; }
     const QString moonHost = model_->moonlight()->boundHostFor(slot->id);
     const bool isMoon = !moonHost.isEmpty();
     const QString boundId = isMoon ? moonHost : slot->boundConnectionId.value_or(QString());
-    QString boundLabel;
-    bool live = false;
-    if (isMoon) {
-        boundLabel = moonlightHostLabel(model_, moonHost);
-        live = moonlightSessionState(moonHost, slot->id) == QLatin1String("live");
-    } else if (slot->boundStatus.has_value()) {
-        boundLabel = slot->boundStatus->label;
-        live = slot->bindingStatus() == reducer::BindingStatus::Confirmed;
-    }
     const auto hw = model_->slotHardware(slot->id);
-    m[QStringLiteral("slotId")] = slot->id;
-    m[QStringLiteral("resolvedSlotId")] = slot->id;
-    m[QStringLiteral("name")] = slot->name;
-    m[QStringLiteral("vendorId")] = slot->vendorId;
-    m[QStringLiteral("productId")] = slot->productId;
-    m[QStringLiteral("usbDirect")] = slot->usbDirect;
-    m[QStringLiteral("bluetooth")] = slot->bluetooth;
-    m[QStringLiteral("pathSupported")] = slot->pathSupported;
-    m[QStringLiteral("desiredPath")] = slot->desiredPath == reducer::PathChoice::Direct
-                                           ? QStringLiteral("direct")
-                                           : QStringLiteral("standard");
-    m[QStringLiteral("verifiedModel")] = slot->verifiedModel;
-    m[QStringLiteral("remappable")] = slot->remappable;
-    m[QStringLiteral("bindable")] = slot->bindable;
-    m[QStringLiteral("waitingForController")] = slot->waitingForController;
-    m[QStringLiteral("bound")] = !boundId.isEmpty();
-    m[QStringLiteral("boundConnectionId")] = boundId;
-    m[QStringLiteral("boundHostKind")] =
-        isMoon ? QStringLiteral("moonlight")
-               : (!boundId.isEmpty() ? QStringLiteral("satellite") : QString());
-    m[QStringLiteral("boundLabel")] = boundLabel;
-    m[QStringLiteral("boundLive")] = live;
-    const auto registration = slot->bindingStatus();
-    m[QStringLiteral("canRetryBinding")] =
-        !isMoon && (registration == reducer::BindingStatus::Full ||
-                    registration == reducer::BindingStatus::Refused ||
-                    registration == reducer::BindingStatus::BackendUnavailable ||
-                    registration == reducer::BindingStatus::ReplugFailed);
-    m[QStringLiteral("emulateName")] = slot->emulateName;
-    m[QStringLiteral("batteryLevel")] = slot->capabilities.batteryLevel;
-    m[QStringLiteral("batteryStatus")] = slot->capabilities.batteryStatus;
-    m[QStringLiteral("hasMotion")] = slot->capabilities.hasMotion;
-    m[QStringLiteral("hasTouchpad")] = slot->capabilities.hasTouchpad;
-    m[QStringLiteral("hasRumble")] = slot->capabilities.hasRumble;
-    m[QStringLiteral("hasTriggerRumble")] = hw.hasTriggerRumble;
-    m[QStringLiteral("hasLightbar")] = slot->capabilities.hasLightbar;
-    m[QStringLiteral("hasMic")] = model_->slotCarriesMicSource(slot->id);
-    m[QStringLiteral("hasSpeaker")] = model_->slotCarriesSpeakerSink(slot->id);
-    m[QStringLiteral("hasHapticAudio")] = model_->slotCarriesHapticSink(slot->id);
-    m[QStringLiteral("hasTriggerEffects")] = hw.hasTriggerEffects;
-    m[QStringLiteral("hasPlayerLeds")] = hw.hasPlayerLeds;
-    m[QStringLiteral("hasExtendedButtons")] = hw.hasExtendedButtons;
-    m[QStringLiteral("micArmed")] = slot->micArmed;
-    m[QStringLiteral("micMuted")] = slot->micMuted;
-    m[QStringLiteral("gamepadHz")] = slot->liveRates.gamepadHz;
-    m[QStringLiteral("directPollHz")] = slot->liveRates.directPollHz;
-    m[QStringLiteral("steamTrackpads")] = steamTrackpadsFor(slot->id);
-    m[QStringLiteral("trackpadPick")] = trackpadPickFor(slot->id);
-    m[QStringLiteral("trackpadPickChoices")] = trackpadPickChoicesFor(slot->id);
-    m[QStringLiteral("touchpadMode")] =
-        boundId.isEmpty() ? QStringLiteral("pad") : touchpadModeFor(boundId);
-    m[QStringLiteral("motionOn")] = motionEnabledFor(slot->id);
-    m[QStringLiteral("rumbleOn")] = rumbleEnabledFor(slot->id);
-    m[QStringLiteral("lightbarOn")] = lightbarEnabledFor(slot->id);
-    m[QStringLiteral("micOn")] = micEnabledFor(slot->id);
-    m[QStringLiteral("speakerOn")] = speakerEnabledFor(slot->id);
-    return m;
+
+    SlotDetailInput in;
+    in.slot = *slot;
+    in.isMoonlight = isMoon;
+    in.boundConnectionId = boundId;
+    if (isMoon) {
+        in.boundLabel = moonlightHostLabel(model_->moonlight()->hostRows(), moonHost);
+        in.boundLive = moonlightSessionState(moonHost, slot->id) == QLatin1String("live");
+    } else if (slot->boundStatus.has_value()) {
+        in.boundLabel = slot->boundStatus->label;
+        in.boundLive = slot->bindingStatus() == reducer::BindingStatus::Confirmed;
+    }
+    in.hasTriggerRumble = hw.hasTriggerRumble;
+    in.hasTriggerEffects = hw.hasTriggerEffects;
+    in.hasPlayerLeds = hw.hasPlayerLeds;
+    in.hasExtendedButtons = hw.hasExtendedButtons;
+    in.hasMic = model_->slotCarriesMicSource(slot->id);
+    in.hasSpeaker = model_->slotCarriesSpeakerSink(slot->id);
+    in.hasHapticAudio = model_->slotCarriesHapticSink(slot->id);
+    in.steamTrackpads = steamTrackpadsFor(slot->id);
+    in.trackpadPick = trackpadPickFor(slot->id);
+    in.trackpadPickChoices = trackpadPickChoicesFor(slot->id);
+    in.touchpadMode = boundId.isEmpty() ? QStringLiteral("pad") : touchpadModeFor(boundId);
+    in.motionOn = motionEnabledFor(slot->id);
+    in.rumbleOn = rumbleEnabledFor(slot->id);
+    in.lightbarOn = lightbarEnabledFor(slot->id);
+    in.micOn = micEnabledFor(slot->id);
+    in.speakerOn = speakerEnabledFor(slot->id);
+    return buildSlotDetail(in);
 }
 
 QString AppViewModel::slotPathPhase(const QString& slotId) const {
@@ -6050,76 +4187,8 @@ QString AppViewModel::slotPathPhase(const QString& slotId) const {
 }
 
 QVariantMap AppViewModel::sessionHeaderSummary() const {
-    const QVariantList pcs = unifiedPcCards();
-    int liveCount = 0;
-    int pairedCount = 0;
-    int connectingCount = 0;
-    int warningCount = 0;
-    int errorCount = 0;
-    QString firstLiveLabel;
-    QString firstPairedLabel;
-    QVariantList liveEntries;
-    for (const QVariant& v : pcs) {
-        const QVariantMap pc = v.toMap();
-        const QString state = pc.value(QStringLiteral("linkState")).toString();
-        const bool isLive = pc.value(QStringLiteral("liveLink")).toBool();
-        const bool isPaired = pc.value(QStringLiteral("paired")).toBool();
-        const bool busy = pc.value(QStringLiteral("serverBusy")).toBool();
-        const bool backendOk = pc.value(QStringLiteral("backendAvailable"), true).toBool();
-        if (isPaired) {
-            ++pairedCount;
-            if (firstPairedLabel.isEmpty()) {
-                firstPairedLabel = pc.value(QStringLiteral("label")).toString();
-            }
-        }
-        if (isLive) {
-            ++liveCount;
-            if (firstLiveLabel.isEmpty()) {
-                firstLiveLabel = pc.value(QStringLiteral("label")).toString();
-            }
-            if (state == QLatin1String("unstable") || !backendOk) { ++warningCount; }
-            liveEntries.append(pc);
-        } else if (state == QLatin1String("connecting")) {
-            ++connectingCount;
-            liveEntries.append(pc);
-        } else if ((state == QLatin1String("stale") || busy ||
-                    pc.value(QStringLiteral("moonlightSessionState")) ==
-                        QStringLiteral("dropped")) &&
-                   !pc.value(QStringLiteral("boundControllers")).toList().isEmpty()) {
-            liveEntries.append(pc);
-            ++errorCount;
-        }
-    }
-
-    QString stateToken = QStringLiteral("idle");
-    if (errorCount > 0) {
-        stateToken = QStringLiteral("error");
-    } else if (liveCount > 0 && warningCount > 0) {
-        stateToken = QStringLiteral("warning");
-    } else if (liveCount > 1) {
-        stateToken = QStringLiteral("multiLive");
-    } else if (liveCount == 1) {
-        stateToken =
-            streamingSlotCount_ > 0 ? QStringLiteral("streaming") : QStringLiteral("connectedIdle");
-    } else if (connectingCount > 0) {
-        stateToken = QStringLiteral("connecting");
-    }
-
-    QVariantMap out;
-    out[QStringLiteral("stateToken")] = stateToken;
-    out[QStringLiteral("liveCount")] = liveCount;
-    out[QStringLiteral("pairedCount")] = pairedCount;
-    out[QStringLiteral("totalCount")] = static_cast<int>(pcs.size());
-    out[QStringLiteral("streamingCount")] = streamingSlotCount_;
-    out[QStringLiteral("hasActiveStream")] =
-        streamingSlotCount_ > 0 || model_->moonlight()->hasActiveSession();
-    out[QStringLiteral("activeLabel")] = firstLiveLabel;
-    out[QStringLiteral("firstPairedLabel")] = firstPairedLabel;
-    out[QStringLiteral("hasWarning")] = warningCount > 0;
-    out[QStringLiteral("hasError")] = errorCount > 0;
-    out[QStringLiteral("keepAwakeReach")] = keepAwakeReach_;
-    out[QStringLiteral("entries")] = liveEntries;
-    return out;
+    return buildSessionHeaderSummary(unifiedPcCards(), streamingSlotCount_,
+                                     model_->moonlight()->hasActiveSession(), keepAwakeReach_);
 }
 
 bool AppViewModel::customConnectionBusy() const {
@@ -6271,52 +4340,22 @@ QVariantList AppViewModel::destinationCandidatesForSlot(const QString& slotId) c
 }
 
 QVariantMap AppViewModel::smartPreselectionForSlot(const QString& slotId) const {
-    QVariantMap out;
     const QString liveId = resolveLiveSlotId(slotId);
     const QString target = liveId.isEmpty() ? slotId : liveId;
     const auto* slot = slotById(target);
-    const QString boundMoon = model_->moonlight()->boundHostFor(target);
-    const QString boundSat = boundMoon.isEmpty() && slot != nullptr
-                                 ? slot->boundConnectionId.value_or(QString())
-                                 : QString();
-    const bool currentlyBound = !boundMoon.isEmpty() || !boundSat.isEmpty();
-
-    const QVariantList rawCandidates = destinationCandidatesForSlot(target);
-    std::vector<reducer::DestinationCandidate> candidates;
-    candidates.reserve(static_cast<std::size_t>(rawCandidates.size()));
-    for (const auto& entry : rawCandidates) {
-        const QVariantMap map = entry.toMap();
-        reducer::DestinationCandidate c;
-        c.id = map.value(QStringLiteral("id")).toString().toStdString();
-        c.kind = map.value(QStringLiteral("kind")).toString() == QLatin1String("moonlight")
-                     ? reducer::DestinationKind::Moonlight
-                     : reducer::DestinationKind::Satellite;
-        c.paired = map.value(QStringLiteral("paired")).toBool();
-        c.ready = map.value(QStringLiteral("ready")).toBool();
-        candidates.push_back(std::move(c));
-    }
-
-    const auto res = reducer::preselectUnboundDestination(currentlyBound, candidates);
-    out[QStringLiteral("autoSelected")] = res.autoSelected;
-    if (res.autoSelected) {
-        const QString hostId = QString::fromStdString(res.hostId);
-        const bool isMoon = res.hostKind == reducer::DestinationKind::Moonlight;
-        out[QStringLiteral("hostId")] = hostId;
-        out[QStringLiteral("hostKind")] =
-            isMoon ? QStringLiteral("moonlight") : QStringLiteral("satellite");
-        out[QStringLiteral("emulateType")] =
-            isMoon ? models::kMoonlightDeviceAuto : emulateCurrentTypeForHost(hostId, target);
-        out[QStringLiteral("hasLastUsed")] = isMoon ? false : hasPerPcEmulateMemory(hostId, target);
-    } else {
-        out[QStringLiteral("hostId")] =
-            currentlyBound ? (boundMoon.isEmpty() ? boundSat : boundMoon) : QString();
-        out[QStringLiteral("hostKind")] =
-            !boundMoon.isEmpty() ? QStringLiteral("moonlight")
-                                 : (!boundSat.isEmpty() ? QStringLiteral("satellite") : QString());
-        out[QStringLiteral("emulateType")] = 0;
-        out[QStringLiteral("hasLastUsed")] = false;
-    }
-    return out;
+    SmartPreselectionResultInput in;
+    in.boundMoonId = model_->moonlight()->boundHostFor(target);
+    in.boundSatId = in.boundMoonId.isEmpty() && slot != nullptr
+                        ? slot->boundConnectionId.value_or(QString())
+                        : QString();
+    in.currentlyBound = !in.boundMoonId.isEmpty() || !in.boundSatId.isEmpty();
+    in.rawCandidates = destinationCandidatesForSlot(target);
+    return buildSmartPreselection(
+        in,
+        [this, &target](const QString& hostId) {
+            return emulateCurrentTypeForHost(hostId, target);
+        },
+        [this, &target](const QString& hostId) { return hasPerPcEmulateMemory(hostId, target); });
 }
 
 bool AppViewModel::isVerifiedModel(const QString& slotId) const {
@@ -6746,7 +4785,7 @@ QVariantMap AppViewModel::moonlightBindingDiagnostics(const models::ControllerSl
     row[QStringLiteral("bound")] = true;
     row[QStringLiteral("hostKind")] = QStringLiteral("moonlight");
     row[QStringLiteral("hostId")] = hostId;
-    row[QStringLiteral("hostLabel")] = moonlightHostLabel(model_, hostId);
+    row[QStringLiteral("hostLabel")] = moonlightHostLabel(model_->moonlight()->hostRows(), hostId);
     row[QStringLiteral("touchpadPick")] = kTouchpadPickOff;
     row[QStringLiteral("solvedType")] = type;
     row[QStringLiteral("capabilities")] = capabilityForCandidate(
@@ -6912,289 +4951,39 @@ QVariantList AppViewModel::diagnosticsControllers() const {
     return out;
 }
 
-namespace {
-
-// The wire's controller type as the satellite's own catalog names it ("dualsense"), or its number
-// while no catalog is cached for the host.
-std::string controllerTypeName(const std::optional<models::CatalogDto>& catalog, int type) {
-    if (catalog.has_value()) {
-        for (const auto& known : catalog->controllerTypes) {
-            if (known.id == type && !known.slug.isEmpty()) { return known.slug.toStdString(); }
-        }
-    }
-    return std::to_string(type);
-}
-
-std::optional<std::string> nonEmpty(const QString& text) {
-    if (text.isEmpty()) { return std::nullopt; }
-    return text.toStdString();
-}
-
-composer::BundleCapabilities
-bundleCapabilitiesOf(const models::CapabilitiesDto& caps,
-                     const std::optional<models::CatalogDto>& catalog) {
-    composer::BundleCapabilities out;
-    out.serverVersion = caps.serverVersion.toStdString();
-    out.protocol = caps.protocolVersion;
-    for (const auto& backend : caps.backends) {
-        out.backends.push_back(composer::BundleCapabilitiesBackend{
-            backend.id.toStdString(), backend.supported, backend.available, backend.audio});
-    }
-    if (caps.hasControllerAudioBlock) {
-        out.controllerAudio = composer::BundleControllerAudio{
-            caps.controllerAudioEnabled, caps.controllerAudioMic, caps.controllerAudioSpeaker,
-            caps.controllerAudioHapticAudio};
-    }
-    if (catalog.has_value()) { out.catalogVersion = catalog->catalogVersion; }
-    return out;
-}
-
-std::optional<composer::BundleRtt> bundleRttOf(const net::SatelliteClient& client) {
-    const reducer::LatencySummary latency = client.latencySummary();
-    if (latency.samples <= 0) { return std::nullopt; }
-    return composer::BundleRtt{latency.rttP50Ms, latency.rttP99Ms, latency.samples};
-}
-
-composer::BundleInputState
-bundleInputStateOf(const input::GamepadInputProcessor::DeviceState& state) {
-    return composer::BundleInputState{state.wButtons, state.lx, state.ly, state.rx,
-                                      state.ry,       state.lt, state.rt, state.extButtons};
-}
-
-// An endpoint address as the bundle writes it; none where the interface has no such endpoint.
-std::optional<std::uint8_t> endpointAddressOf(int address) {
-    if (address < 0) { return std::nullopt; }
-    return static_cast<std::uint8_t>(address);
-}
-
-// The Direct path's view of the pad's own descriptors, read through its hub once per attach: the
-// claimed interface's endpoints and what the descriptors say, with the HID class driver's release
-// number standing in until the hub has answered.
-void addDescriptorFacts(composer::BundleHardware& hw, const source::usb::UsbDeviceInfo& device) {
-    const diagnostics::UsbHardwareFacts& facts = device.hardware;
-    hw.endpointsRead = device.endpointsRead;
-    hw.endpointIn = endpointAddressOf(device.endpointInAddress);
-    hw.endpointOut = endpointAddressOf(device.endpointOutAddress);
-    hw.bcdDevice = facts.bcdDevice.value_or(static_cast<std::uint16_t>(device.bcdDevice));
-    if (!facts.interfaces.empty()) { hw.interfaces = facts.interfaces; }
-    hw.descriptorSha256 = diagnostics::rawDescriptorsSha256(facts);
-}
-
-std::optional<composer::BundleBluetooth> bundleBluetoothOf(input::BluetoothLink link) {
-    switch (link) {
-    case input::BluetoothLink::Classic:
-        return composer::BundleBluetooth{"hid", "classic"};
-    case input::BluetoothLink::LowEnergy:
-        return composer::BundleBluetooth{"ble", "le"};
-    case input::BluetoothLink::None:
-        return std::nullopt;
-    }
-    return std::nullopt;
-}
-
-// A Moonlight binding's emulated-device pick, in the words its picker stores.
-std::string moonlightDeviceName(int deviceType) {
-    switch (deviceType) {
-    case models::kMoonlightDeviceXbox:
-        return "xbox";
-    case models::kMoonlightDevicePlayStation:
-        return "playStation";
-    case models::kMoonlightDeviceNintendo:
-        return "nintendo";
-    default:
-        return "auto";
-    }
-}
-
-struct LaneRow {
-    diagnostics::OutputLane lane;
-    reducer::FeedbackKind kind;
-    composer::BundleLane composer::BundleOutput::* field;
-};
-
-constexpr std::array<LaneRow, 5> kLaneRows{{
-    {diagnostics::OutputLane::Rumble, reducer::FeedbackKind::Rumble,
-     &composer::BundleOutput::rumble},
-    {diagnostics::OutputLane::Lightbar, reducer::FeedbackKind::Lightbar,
-     &composer::BundleOutput::lightbar},
-    {diagnostics::OutputLane::PlayerLeds, reducer::FeedbackKind::PlayerLeds,
-     &composer::BundleOutput::playerLeds},
-    {diagnostics::OutputLane::TriggerEffects, reducer::FeedbackKind::TriggerEffects,
-     &composer::BundleOutput::triggerEffects},
-    {diagnostics::OutputLane::MicLed, reducer::FeedbackKind::MicLed,
-     &composer::BundleOutput::micLed},
-}};
-
-} // namespace
-
 std::optional<composer::BundleOutput>
 AppViewModel::bundleOutputOf(const models::ControllerSlot& slot) const {
-    const SlotRouter* router = model_->router();
-    if (router == nullptr) { return std::nullopt; }
-    const reducer::SlotFeedbackInputs feedback = router->feedbackInputs(slot.id);
-    composer::BundleOutput output;
-    for (const LaneRow& row : kLaneRows) {
-        const reducer::FeedbackTarget target = reducer::resolveFeedbackTarget(feedback, row.kind);
-        const diagnostics::LaneSample sample = router->laneSample(slot.id, row.lane);
-        output.*row.field =
-            composer::BundleLane{std::string(diagnostics::feedbackTargetToken(target)), sample};
-    }
-    const audio::PadAudioRoute route = router->audioRouteForSlot(slot.id);
-    const std::string slotId = slot.id.toStdString();
-    const auto& engine = model_->speakerEngine();
-    if (route.speaker) {
-        const bool playing = engine.playingFor(slotId, source::audio::PlayoutLane::Speaker);
-        const bool refused =
-            engine.playbackRefused(slotId, source::audio::PlayoutLane::Speaker,
-                                   route.playbackDeviceName, route.playbackChannels);
-        output.speaker = composer::BundleVoice{diagnostics::voiceStateOf(playing, refused), true};
-    }
-    if (route.haptics) {
-        const bool playing = engine.playingFor(slotId, source::audio::PlayoutLane::Haptic);
-        const bool refused =
-            engine.playbackRefused(slotId, source::audio::PlayoutLane::Haptic,
-                                   route.playbackDeviceName, route.playbackChannels);
-        output.haptics = composer::BundleVoice{diagnostics::voiceStateOf(playing, refused), true};
-    }
-    return output;
+    return buildBundleOutput(slot, model_->router(), model_->speakerEngine());
 }
 
-// Every fact here is one the page already shows, or a count the app keeps for it. A pad's device
-// path is read only for the Bluetooth link it names.
 composer::BundleController
 AppViewModel::bundleControllerOf(const models::ControllerSlot& slot) const {
-    composer::BundleController c;
-    const auto identity = model_->attachedIdentity(slot.id);
-    if (identity.has_value() && identity->record.has_value()) {
-        c.record = identity->record->id;
-        c.verification =
-            std::string(controllerdb::verificationToken(identity->record->verification));
-        c.expectMismatch = identity->mismatches;
-    }
-    c.transport = slot.bluetooth ? "bluetooth" : "usb";
-    c.path = slot.usbDirect ? "direct" : "sdl";
-    c.hardware.vendorId = static_cast<std::uint16_t>(slot.vendorId);
-    c.hardware.productId = static_cast<std::uint16_t>(slot.productId);
-    const std::optional<source::usb::UsbDeviceInfo> device =
-        slot.usbDirect ? model_->directDeviceFor(slot.id) : std::nullopt;
-    if (device.has_value()) {
-        c.hardware.product = device->product;
-        c.hardware.manufacturer = device->manufacturer;
-        c.hardware.inputReportBytes = device->inputReportBytes;
-        c.hardware.outputReportBytes = device->outputReportBytes;
-        addDescriptorFacts(c.hardware, *device);
-        c.lastWrite = model_->lastDirectWrite(slot.id);
-    } else {
-        c.hardware.product = slot.name.toStdString();
-    }
-    c.outcomes = model_->padOutcomes()->outcomesFor(slot.id.toStdString());
-
-    const std::string deviceId = slot.id.toStdString();
-    composer::BundleInput padInput;
-    padInput.frames = model_->processor()->inputCounters(deviceId).gamepadEvents;
-    padInput.rateHz = slot.liveRates.gamepadHz;
-    const auto seen = model_->processor()->inspect(deviceId);
-    if (seen.wire.has_value()) { padInput.last = bundleInputStateOf(*seen.wire); }
-    c.input = padInput;
-    c.output = bundleOutputOf(slot);
-
-    const input::SDLGamepadBridge* bridge = model_->bridge();
-    if (slot.bluetooth && bridge != nullptr) {
-        for (const auto& pad : bridge->devices()) {
-            if (pad.id == slot.id) { c.bluetooth = bundleBluetoothOf(pad.bluetoothLink); }
-        }
-    }
-    return c;
+    return buildBundleController(
+        slot, [this](const QString& id) { return model_->attachedIdentity(id); },
+        [this](const QString& id) { return model_->directDeviceFor(id); },
+        [this](const QString& id) { return model_->lastDirectWrite(id); }, *model_->padOutcomes(),
+        *model_->processor(), model_->router(), model_->speakerEngine(), model_->bridge());
 }
 
 composer::BundleSession AppViewModel::bundleSessionOf(const net::WifiConnection& conn) const {
-    const std::optional<models::CatalogDto> catalog = model_->cachedCatalog(conn.id());
-    const auto& caps = conn.lastCapabilities();
-    composer::BundleSession session;
-    for (const auto& report : conn.slotReports()) {
-        composer::BundleSessionSlot slot;
-        slot.index = report.controllerIndex;
-        const auto identity = model_->attachedIdentity(report.slotId);
-        if (identity.has_value() && identity->record.has_value()) {
-            slot.record = identity->record->id;
-        }
-        slot.requestedType = controllerTypeName(catalog, report.requestedType);
-        if (report.appliedType.has_value()) {
-            slot.appliedType = controllerTypeName(catalog, *report.appliedType);
-        }
-        if (caps.has_value()) { slot.backend = nonEmpty(caps->backendId); }
-        slot.result = nonEmpty(report.applyResult);
-        slot.touchpadMode = std::string(proto::touchpadModeName(report.touchpadMode));
-        session.controllerSlots.push_back(std::move(slot));
-    }
-    const auto client = conn.client();
-    if (client) {
-        session.ack = bundleAckOf(*client);
-        session.rtt = bundleRttOf(*client);
-        session.wire = client->wireCounts();
-    }
-    return session;
+    return buildBundleSession(
+        conn, [this](const QString& id) { return model_->cachedCatalog(id); },
+        [this](const QString& id) { return model_->attachedIdentity(id); });
 }
 
 composer::BundleHost AppViewModel::bundleSatelliteOf(const composer::ConnectionRow& link) const {
     const QString id = QString::fromStdString(link.id);
-    const auto* conn = model_->wifi()->get(id);
-    const HostSessionFacts session =
-        conn != nullptr ? hostSessionFactsOf(*conn) : HostSessionFacts{};
-    composer::BundleHost host;
-    host.kind = "satellite";
-    host.protocol = session.live ? session.settledProtocol : 0;
-    host.link = hostCardRow(link, session).value(QStringLiteral("chip")).toString().toStdString();
-    host.mic = session.audio.mic;
-    host.speaker = session.audio.speaker;
-    host.hapticAudio = session.audio.hapticAudio;
-    if (conn != nullptr) {
-        host.session = bundleSessionOf(*conn);
-        const auto& caps = conn->lastCapabilities();
-        if (caps.has_value()) {
-            host.capabilities = bundleCapabilitiesOf(*caps, model_->cachedCatalog(id));
-        }
-    }
-    // An older Satellite is never asked; a link not asked otherwise (not live, or no report
-    // prepared) has nothing from the host itself.
-    if (conn != nullptr && satelliteIsOlder(*conn)) {
-        host.snapshotError = diagnostics::SnapshotError::OlderSatellite;
-        return host;
-    }
-    host.snapshotError = diagnostics::SnapshotError::Offline;
-    if (diagnosticsSession_ != nullptr) {
-        const auto& snaps = diagnosticsSession_->hostSnapshots();
-        const auto answered = snaps.find(link.id);
-        if (answered != snaps.end()) {
-            host.snapshotError = answered->second.error;
-            host.hostSnapshot = answered->second.snapshot;
-        }
-    }
-    return host;
+    return buildBundleSatellite(
+        link, model_->wifi()->get(id),
+        [this](const QString& cid) { return model_->cachedCatalog(cid); },
+        [this](const QString& sid) { return model_->attachedIdentity(sid); },
+        diagnosticsSession_.get());
 }
 
 composer::BundleHost AppViewModel::bundleMoonlightOf(const net::MoonlightHostRow& row) const {
-    composer::BundleHost host;
-    host.kind = "moonlight";
-    host.link = row.phaseToken.toStdString();
-    host.grantsKnown = false;
-    composer::BundleMoonlightInfo info;
-    info.appVersion = nonEmpty(model_->moonlight()->serverAppVersion(row.id));
-    host.version = info.appVersion;
-    host.moonlight = info;
-    composer::BundleSession session;
-    for (const auto& binding : model_->moonlight()->bindings()) {
-        if (binding.hostId != row.id) { continue; }
-        composer::BundleSessionSlot slot;
-        const auto identity = model_->attachedIdentity(binding.slotId);
-        if (identity.has_value() && identity->record.has_value()) {
-            slot.record = identity->record->id;
-        }
-        slot.requestedType = moonlightDeviceName(binding.controllerType);
-        session.controllerSlots.push_back(std::move(slot));
-    }
-    host.session = std::move(session);
-    return host;
+    return buildBundleMoonlight(
+        row, model_->moonlight()->serverAppVersion(row.id), model_->moonlight()->bindings(),
+        [this](const QString& sid) { return model_->attachedIdentity(sid); });
 }
 
 // Nothing that identifies a host (its name, its address, its keys) is written: the labels and
