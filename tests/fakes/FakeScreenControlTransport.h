@@ -252,8 +252,7 @@ class FakeScreenControlTransport final : public dish::source::screen::IScreenCon
         QObject* receiver,
         std::function<void(const dish::models::ScreenStreamResponseDto&)> cb) override {
         if (!pcIsLiveAndGranted(pcId)) { return false; }
-        createV8Calls_.push_back(
-            RecordedCreateV8{pcId, create, guarded(receiver, std::move(cb))});
+        createV8Calls_.push_back(RecordedCreateV8{pcId, create, guarded(receiver, std::move(cb))});
         return true;
     }
 
@@ -324,8 +323,7 @@ class FakeScreenControlTransport final : public dish::source::screen::IScreenCon
     std::vector<RecordedPanicMute> panicCalls_;
 
   private:
-    template <typename Fn>
-    static Fn guarded(QObject* receiver, Fn cb) {
+    template <typename Fn> static Fn guarded(QObject* receiver, Fn cb) {
         if (receiver == nullptr) { return cb; }
         QPointer<QObject> guard(receiver);
         return [guard, fn = std::move(cb)](const auto& arg) {

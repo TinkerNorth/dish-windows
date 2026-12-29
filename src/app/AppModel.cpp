@@ -21,7 +21,10 @@
 #include "core/reducer/SlotPathFields.h"
 #include "core/reducer/TouchpadRouting.h"
 #include "core/reducer/UsbTwinDedup.h"
+#include "source/net/WakeOnLanSender.h"
 #include "source/screen/ScreenMediaViewerAdapter.h"
+#include "source/system/PowerStatus.h"
+#include "source/system/UsbHostProbe.h"
 
 #include <algorithm>
 #include <chrono>
@@ -147,6 +150,7 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
       powerBridge_(std::make_unique<composer::PowerLifecycleBridge>(
           screenTransport_.get(), screenRegistry_.get(), mediaSupervisor_.get(), multiStream_.get(),
           castPoller_.get(), sleepMonitor_.get(), &screenClock_, screenScheduler_.get(), nullptr)),
+      bluetoothRadio_(std::make_unique<source::BluetoothRadioSource>(nullptr)),
       backgroundCoordinator_(std::make_unique<composer::BackgroundCoordinator>(
           &backgroundStore_, tray_.get(), notifier_.get(), nullptr)),
       sleepCoordinator_(std::make_unique<composer::SleepCoordinator>(
@@ -331,6 +335,51 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
                      &composer::BackgroundCoordinator::stopSoundRequested, this, [this] {
                          if (multiStream_ != nullptr) { multiStream_->stopBackgroundSound(); }
                      });
+    connections_->setMoonlightManager(&moonlight_);
+    if (powerBridge_ != nullptr) {
+        composer::HostPowerPort hostPower;
+        hostPower.macAddressForPc = [this](const QString& pcId) -> QString {
+            for (const auto& rem : wifi_->remembered()) {
+                if (rem.id == pcId && !rem.macAddress.isEmpty()) { return rem.macAddress; }
+            }
+            if (const auto moon = moonlight_.rememberedHostInfo(pcId);
+                moon.has_value() && !moon->macAddress.isEmpty()) {
+                return moon->macAddress;
+            }
+            for (const auto& row : moonlight_.hostRows()) {
+                if (row.id == pcId && !row.macAddress.isEmpty()) { return row.macAddress; }
+            }
+            return {};
+        };
+        hostPower.lastIpForPc = [this](const QString& pcId) -> QString {
+            for (const auto& rem : wifi_->remembered()) {
+                if (rem.id == pcId) { return rem.ip; }
+            }
+            if (const auto moon = moonlight_.rememberedHostInfo(pcId); moon.has_value()) {
+                return moon->ip;
+            }
+            return {};
+        };
+        hostPower.isMoonlightHost = [this](const QString& pcId) {
+            if (pcId.isEmpty()) { return false; }
+            for (const auto& row : moonlight_.hostRows()) {
+                if (row.id == pcId) { return true; }
+            }
+            return false;
+        };
+        hostPower.sendWakeOnLan = [](const std::string& mac, const std::string& lastIp) {
+            return source::net::WakeOnLanSender::sendMagicPacket(mac, lastIp);
+        };
+        hostPower.probeMoonlightHost = [this](const QString& pcId) { moonlight_.probeHost(pcId); };
+        hostPower.reconnectSatellite = [this](const QString& pcId) {
+            connections_->reconnectConnection(pcId);
+        };
+        hostPower.requestSatelliteSleep =
+            [this](const QString& pcId, std::function<void(int, bool, const QString&)> onResult) {
+                wifi_->requestHostSleep(pcId, std::move(onResult));
+            };
+        powerBridge_->setHostPowerPort(std::move(hostPower));
+    }
     if (multiStream_ != nullptr) {
         multiStream_->setAutoBindCallback(
             [this](const QString& pcId) { return autoBindUnboundControllers(pcId); });
@@ -566,6 +615,7 @@ AppModel::~AppModel() {
 
     bridge_->stop();
     if (powerBridge_ != nullptr) { powerBridge_->prepareQuitStopScreen(); }
+    bluetoothRadio_.reset();
     powerBridge_.reset();
     multiStream_.reset();
     mediaSupervisor_.reset();
@@ -608,6 +658,14 @@ AppModel::~AppModel() {
     usbGateway_.reset();
     controllerDbCoordinator_.reset();
     diagnosticsHandoff_.reset();
+}
+
+std::optional<diagnostics::PowerStatusBytes> AppModel::readPowerStatus() const {
+    return source::readPowerStatus();
+}
+
+std::optional<int> AppModel::countUsbHostControllers() const {
+    return source::countUsbHostControllers();
 }
 
 void AppModel::installRumbleHandlers() {

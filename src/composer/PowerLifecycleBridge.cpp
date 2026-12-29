@@ -6,6 +6,7 @@
 #include "composer/MediaPipelineSupervisor.h"
 #include "composer/MultiStreamController.h"
 #include "composer/ScreenSessionRegistry.h"
+#include "core/net/WakeOnLan.h"
 #include "core/screen/ScreenDecisions.h"
 #include "source/screen/CastTargetPoller.h"
 #include "source/screen/IScreenControlTransport.h"
@@ -241,6 +242,45 @@ void PowerLifecycleBridge::prepareQuitStopScreen(std::function<void()> onDone) {
     }
 
     if (onDone) { onDone(); }
+}
+
+QString PowerLifecycleBridge::macAddressForPc(const QString& pcId) const {
+    if (pcId.isEmpty() || !hostPower_.macAddressForPc) { return {}; }
+    return hostPower_.macAddressForPc(pcId);
+}
+
+bool PowerLifecycleBridge::canWakePc(const QString& pcId) const {
+    return dish::net::parseMacAddress(macAddressForPc(pcId).toStdString()).has_value();
+}
+
+bool PowerLifecycleBridge::wakePc(const QString& pcId) {
+    const QString mac = macAddressForPc(pcId);
+    if (mac.isEmpty() || !hostPower_.sendWakeOnLan) { return false; }
+    const QString lastIp = hostPower_.lastIpForPc ? hostPower_.lastIpForPc(pcId) : QString();
+    const bool sent = hostPower_.sendWakeOnLan(mac.toStdString(), lastIp.toStdString());
+    if (sent) {
+        const bool isMoon = hostPower_.isMoonlightHost && hostPower_.isMoonlightHost(pcId);
+        if (isMoon) {
+            if (hostPower_.probeMoonlightHost) { hostPower_.probeMoonlightHost(pcId); }
+        } else if (hostPower_.reconnectSatellite) {
+            hostPower_.reconnectSatellite(pcId);
+        }
+    }
+    return sent;
+}
+
+void PowerLifecycleBridge::putPcToSleep(const QString& pcId,
+                                        std::function<void(bool ok)> onResult) {
+    if (pcId.isEmpty()) { return; }
+    if (hostPower_.isMoonlightHost && hostPower_.isMoonlightHost(pcId)) { return; }
+    if (!hostPower_.requestSatelliteSleep) { return; }
+    QPointer<PowerLifecycleBridge> self(this);
+    hostPower_.requestSatelliteSleep(
+        pcId, [self, cb = std::move(onResult)](int httpStatus, bool reachable, const QString&) {
+            if (self == nullptr) { return; }
+            const bool ok = reachable && httpStatus >= 200 && httpStatus < 300;
+            if (cb) { cb(ok); }
+        });
 }
 
 } // namespace dish::composer

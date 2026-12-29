@@ -2,10 +2,6 @@
   "allowed_upward_includes": [],
   "allowed_core_qt_files": [],
   "allowed_module_sccs": [],
-  "allowed_qml_io_files": [
-    "src/qml/AppViewModel.cpp",
-    "src/qml/AppViewModel.h"
-  ],
   "allowed_async_raw_this_files": [],
   "allowed_non_ui_tr_counts": {
     "src/Network/MoonlightManager.cpp": 3,
@@ -19,8 +15,8 @@
   },
   "file_loc_ratchet": {
     "src/qml/AppShell.qml": 1480,
-    "src/qml/AppViewModel.cpp": 8060,
-    "src/qml/AppViewModel.h": 1437,
+    "src/qml/AppViewModel.cpp": 7390,
+    "src/qml/AppViewModel.h": 1357,
     "src/qml/DiagnosticsMaps.cpp": 638,
     "src/qml/DiagnosticsMaps.h": 186,
     "src/qml/DirectDxgiPresenter.cpp": 1115,

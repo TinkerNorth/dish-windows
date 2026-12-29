@@ -16,11 +16,23 @@
 #include <QObject>
 #include <QString>
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
 
+namespace dish::net {
+class MoonlightManager;
+} // namespace dish::net
+
 namespace dish::composer {
+
+enum class CustomConnectionErrorKind : std::uint8_t {
+    None,
+    InvalidAddress,
+    UnreachableAll,
+    TransportMessage,
+};
 
 class ConnectionCoordinator : public QObject {
     Q_OBJECT
@@ -28,6 +40,17 @@ class ConnectionCoordinator : public QObject {
     ConnectionCoordinator(net::WifiConnectionManager* wifi, net::ConnectionHub* hub,
                           QObject* parent = nullptr);
     ~ConnectionCoordinator() override;
+
+    void setMoonlightManager(net::MoonlightManager* moonlight) noexcept { moonlight_ = moonlight; }
+
+    bool customConnectionBusy() const noexcept { return customConnectionBusy_; }
+    bool addCustomConnection(const QString& transport, const QString& address,
+                             const QString& name = QString(),
+                             int udpPort = dish::models::kDefaultUdpPort);
+    bool addCustomConnectionAuto(const QString& address, const QString& name = QString(),
+                                 const QString& protocolOverride = QStringLiteral("auto"),
+                                 int udpPort = dish::models::kDefaultUdpPort);
+    void cancelCustomConnection();
 
     // Re-exposed by reference, never mirrored — the list is owned by the
     // composer, and a second copy here would be a two-writer race.
@@ -67,6 +90,11 @@ class ConnectionCoordinator : public QObject {
     // A Qt bridge for consumers that can't hold an Observable subscription. The
     // authoritative value is always connections().value().
     void connectionsChanged();
+    void customConnectionChanged();
+    void customConnectionFinished(bool ok, const QString& transport, const QString& targetId,
+                                  const QString& targetLabel, bool needsPairing,
+                                  dish::composer::CustomConnectionErrorKind errorKind,
+                                  const QString& transportErrorMessage);
 
   private:
     void refreshSessions();
@@ -76,6 +104,9 @@ class ConnectionCoordinator : public QObject {
 
     net::WifiConnectionManager* wifi_;
     net::ConnectionHub* hub_;
+    net::MoonlightManager* moonlight_ = nullptr;
+    bool customConnectionBusy_ = false;
+    std::uint64_t customConnGeneration_ = 0U;
 
     // Owned here; the composer only reads them.
     arch::Observable<std::vector<SessionSnapshot>> sessions_;

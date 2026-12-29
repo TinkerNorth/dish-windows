@@ -284,6 +284,7 @@ set(DISH_PURE_CORE_SOURCES
     src/core/input/UsbHidLayout.h
     src/core/input/WinUsbTopology.h
     src/core/input/InputReadout.h
+    src/core/input/SpecialKeyMap.h
     src/core/input/StickHealth.h
     src/core/library/FallbackArt.h
     src/core/library/GameLibraryFilter.h
@@ -508,6 +509,8 @@ set(DISH_IO_SOURCES
     src/source/system/UsbHostProbe.cpp
     src/source/system/BluetoothRadioProbe.h
     src/source/system/BluetoothRadioProbe.cpp
+    src/source/system/BluetoothRadioSource.h
+    src/source/system/BluetoothRadioSource.cpp
     src/source/system/WakeInhibitor.h
     src/source/system/WakeInhibitor.cpp
     src/source/system/ThreadPriority.h
@@ -706,10 +709,20 @@ set(DISH_COMPOSER_SOURCES
     src/composer/TrayController.cpp
     src/composer/AppLibraryCoordinator.h
     src/composer/AppLibraryCoordinator.cpp
+    src/composer/ApplyBindingCoordinator.h
+    src/composer/ApplyBindingCoordinator.cpp
     src/composer/AudioVideoSettingsController.h
     src/composer/AudioVideoSettingsController.cpp
+    src/composer/CaptureModeCoordinator.h
+    src/composer/CaptureModeCoordinator.cpp
+    src/composer/DesktopRemoteInputCoordinator.h
+    src/composer/DesktopRemoteInputCoordinator.cpp
+    src/composer/DiagnosticsSessionCoordinator.h
+    src/composer/DiagnosticsSessionCoordinator.cpp
     src/composer/InputOwnershipCoordinator.h
     src/composer/InputOwnershipCoordinator.cpp
+    src/composer/SlotIdentityTracker.h
+    src/composer/SlotIdentityTracker.cpp
     src/composer/MultiStreamTypes.h
     src/composer/ScreenSessionRegistry.h
     src/composer/ScreenSessionRegistry.cpp

@@ -336,6 +336,13 @@ set(DISH_TEST_SOURCES
     test_audio_video_settings_controller.cpp
     test_app_library_coordinator.cpp
     test_input_ownership_coordinator.cpp
+    test_special_key_map.cpp
+    test_desktop_remote_input.cpp
+    test_slot_identity_tracker.cpp
+    test_capture_mode_coordinator.cpp
+    test_apply_binding_coordinator.cpp
+    test_diagnostics_session_coordinator.cpp
+    test_bluetooth_radio_source.cpp
     test_performance_invariants.cpp
     test_architecture_purity.cpp)
 
@@ -361,7 +368,8 @@ add_executable(DishCoreTests
     test_capture_mode.cpp
     test_capability_solver.cpp
     test_moonlight_binding_reattach.cpp
-    test_screen_transient_clock.cpp)
+    test_screen_transient_clock.cpp
+    test_special_key_map.cpp)
 set_target_properties(DishCoreTests PROPERTIES
     AUTOMOC OFF
     AUTORCC OFF

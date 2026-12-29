@@ -135,3 +135,81 @@ TEST_CASE("PowerLifecycleBridge handles Win+L lock/unlock, sleep/resume within 1
     CHECK(doneCalls == 2);
     CHECK(transport.postCalls_.size() == postsAfterPause + 1U);
 }
+
+TEST_CASE("PowerLifecycleBridge handles Wake-on-LAN and remote Satellite sleep via HostPowerPort",
+          "[composer][power]") {
+    dish::test::ensureApp();
+    FakeClock clock(100'000, 1'000'000ULL);
+    FakeTimerScheduler scheduler(&clock);
+    FakeScreenControlTransport transport;
+    CastTargetPoller castPoller(&transport, &scheduler);
+    ScreenSessionRegistry registry(&transport, &castPoller, &clock, &scheduler);
+    MediaPipelineSupervisor media(&transport, std::make_unique<FakeMediaViewerPort>(),
+                                  std::make_unique<FakeSystemMediaControlsPort>(), nullptr, nullptr,
+                                  &clock, &scheduler);
+    MultiStreamController multiStream(&transport, &registry, &media, &castPoller);
+    PowerLifecycleBridge bridge(&transport, &registry, &media, &multiStream, &castPoller, nullptr,
+                                &clock, &scheduler);
+
+    std::vector<std::pair<std::string, std::string>> wolSent;
+    std::vector<QString> probedMoon;
+    std::vector<QString> reconnectedSat;
+    int sleepStatus = 200;
+    bool sleepReachable = true;
+    int sleepCalls = 0;
+
+    dish::composer::HostPowerPort port;
+    port.macAddressForPc = [](const QString& pcId) -> QString {
+        if (pcId == QLatin1String("sat-1")) { return QStringLiteral("AA:BB:CC:DD:EE:FF"); }
+        if (pcId == QLatin1String("moon-1")) { return QStringLiteral("11:22:33:44:55:66"); }
+        if (pcId == QLatin1String("bad-mac")) { return QStringLiteral("not-a-mac"); }
+        return {};
+    };
+    port.lastIpForPc = [](const QString& pcId) -> QString {
+        return pcId == QLatin1String("sat-1") ? QStringLiteral("192.168.1.50")
+                                              : QStringLiteral("192.168.1.60");
+    };
+    port.isMoonlightHost = [](const QString& pcId) { return pcId == QLatin1String("moon-1"); };
+    port.sendWakeOnLan = [&](const std::string& mac, const std::string& ip) {
+        wolSent.emplace_back(mac, ip);
+        return true;
+    };
+    port.probeMoonlightHost = [&](const QString& pcId) { probedMoon.push_back(pcId); };
+    port.reconnectSatellite = [&](const QString& pcId) { reconnectedSat.push_back(pcId); };
+    port.requestSatelliteSleep = [&](const QString&,
+                                     std::function<void(int, bool, const QString&)> cb) {
+        ++sleepCalls;
+        if (cb) { cb(sleepStatus, sleepReachable, QString()); }
+    };
+    bridge.setHostPowerPort(std::move(port));
+
+    CHECK(bridge.canWakePc(QStringLiteral("sat-1")));
+    CHECK(bridge.canWakePc(QStringLiteral("moon-1")));
+    CHECK_FALSE(bridge.canWakePc(QStringLiteral("bad-mac")));
+    CHECK_FALSE(bridge.canWakePc(QStringLiteral("unknown")));
+
+    REQUIRE(bridge.wakePc(QStringLiteral("sat-1")));
+    REQUIRE(reconnectedSat.size() == 1U);
+    CHECK(reconnectedSat[0] == QStringLiteral("sat-1"));
+    CHECK(probedMoon.empty());
+
+    REQUIRE(bridge.wakePc(QStringLiteral("moon-1")));
+    REQUIRE(probedMoon.size() == 1U);
+    CHECK(probedMoon[0] == QStringLiteral("moon-1"));
+    CHECK(wolSent.size() == 2U);
+
+    // Remote sleep: succeeds on 2xx Satellite, reports false on failure, ignores Moonlight.
+    bool gotOk = false;
+    bridge.putPcToSleep(QStringLiteral("sat-1"), [&](bool ok) { gotOk = ok; });
+    CHECK(sleepCalls == 1);
+    CHECK(gotOk);
+
+    sleepStatus = 500;
+    bridge.putPcToSleep(QStringLiteral("sat-1"), [&](bool ok) { gotOk = ok; });
+    CHECK(sleepCalls == 2);
+    CHECK_FALSE(gotOk);
+
+    bridge.putPcToSleep(QStringLiteral("moon-1"),
+                        [&](bool) { FAIL("Moonlight should not sleep"); });
+    CHECK(sleepCalls == 2);
+}

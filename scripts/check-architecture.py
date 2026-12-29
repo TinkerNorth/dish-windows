@@ -374,7 +374,6 @@ def check_repo(root: Path, ratchet_path: Path | None = None) -> list[str]:
 
     allow_edges: set[str] = set(ratchet.get("allowed_upward_includes", []))
     allow_core_qt: set[str] = set(ratchet.get("allowed_core_qt_files", []))
-    allow_qml_io: set[str] = set(ratchet.get("allowed_qml_io_files", []))
     allow_non_ui_tr: dict[str, int] = dict(ratchet.get("allowed_non_ui_tr_counts", {}))
     allow_raw_this: set[str] = set(ratchet.get("allowed_async_raw_this_files", []))
     allow_sccs: set[str] = set(ratchet.get("allowed_module_sccs", []))
@@ -393,7 +392,6 @@ def check_repo(root: Path, ratchet_path: Path | None = None) -> list[str]:
     errors: list[str] = []
     seen_edges: set[str] = set()
     seen_core_qt: set[str] = set()
-    seen_qml_io: set[str] = set()
     seen_raw_this: set[str] = set()
     seen_files: set[str] = set()
     observed_tr_counts: dict[str, int] = {}
@@ -492,11 +490,9 @@ def check_repo(root: Path, ratchet_path: Path | None = None) -> list[str]:
             if lay == "qml":
                 m = QML_IO_BAN_RE.search(code)
                 if m:
-                    seen_qml_io.add(rel)
-                    if rel not in allow_qml_io:
-                        errors.append(
-                            f"[ARCH-6] {rel}:{lineno}: forbidden OS/persistence API '{m.group(0)}' in src/qml/"
-                        )
+                    errors.append(
+                        f"[ARCH-6] {rel}:{lineno}: forbidden OS/persistence API '{m.group(0)}' in src/qml/"
+                    )
             if lay in ("core", "architecture"):
                 qm = CORE_QT_TOKEN_RE.search(code)
                 if qm:
@@ -576,10 +572,6 @@ def check_repo(root: Path, ratchet_path: Path | None = None) -> list[str]:
     for stale in sorted(allow_core_qt - seen_core_qt):
         errors.append(
             f"[RATCHET] Remove Qt-free core file from architecture-ratchet.json: {stale}"
-        )
-    for stale in sorted(allow_qml_io - seen_qml_io):
-        errors.append(
-            f"[RATCHET] Remove QML IO-free file from architecture-ratchet.json: {stale}"
         )
     for stale in sorted(allow_raw_this - seen_raw_this):
         errors.append(

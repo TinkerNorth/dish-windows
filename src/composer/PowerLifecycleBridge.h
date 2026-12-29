@@ -15,6 +15,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <string>
 
 namespace dish::source {
 class SleepMonitor;
@@ -30,6 +31,17 @@ namespace dish::composer {
 class MediaPipelineSupervisor;
 class MultiStreamController;
 class ScreenSessionRegistry;
+
+struct HostPowerPort {
+    std::function<QString(const QString& pcId)> macAddressForPc;
+    std::function<QString(const QString& pcId)> lastIpForPc;
+    std::function<bool(const QString& pcId)> isMoonlightHost;
+    std::function<bool(const std::string& mac, const std::string& lastIp)> sendWakeOnLan;
+    std::function<void(const QString& pcId)> probeMoonlightHost;
+    std::function<void(const QString& pcId)> reconnectSatellite;
+    std::function<void(const QString& pcId, std::function<void(int, bool, const QString&)>)>
+        requestSatelliteSleep;
+};
 
 class PowerLifecycleBridge : public QObject {
     Q_OBJECT
@@ -56,10 +68,18 @@ class PowerLifecycleBridge : public QObject {
     void prepareQuitStopScreen(std::function<void()> onDone = {});
     bool isShutDown() const noexcept { return shutDown_; }
 
+    // ── Wake-on-LAN & remote PC sleep ────────────────────────────────────────
+    void setHostPowerPort(HostPowerPort port) { hostPower_ = std::move(port); }
+    QString macAddressForPc(const QString& pcId) const;
+    bool canWakePc(const QString& pcId) const;
+    bool wakePc(const QString& pcId);
+    void putPcToSleep(const QString& pcId, std::function<void(bool ok)> onResult = {});
+
   signals:
     void releaseDesktopInputRequested();
 
   private:
+    HostPowerPort hostPower_;
     source::screen::IScreenControlTransport* transport_ = nullptr;
     ScreenSessionRegistry* registry_ = nullptr;
     MediaPipelineSupervisor* media_ = nullptr;

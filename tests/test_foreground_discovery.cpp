@@ -424,15 +424,16 @@ TEST_CASE("D-84/D-88 flows, Fluent buttons, session controls, and Connections IA
     CHECK(dishButton.find("foregroundColor: Theme.onSurface") != std::string::npos);
 
     const std::string appVmCpp = readText(root / "src/qml/AppViewModel.cpp");
-    CHECK(appVmCpp.find("shouldRevertDirectOnCancel") != std::string::npos);
-    CHECK(appVmCpp.find("setSlotPath(slotToRevert, QStringLiteral(\"standard\"))") !=
+    const std::string applyCpp = readText(root / "src/composer/ApplyBindingCoordinator.cpp");
+    CHECK(applyCpp.find("shouldRevertDirectOnCancel") != std::string::npos);
+    CHECK(applyCpp.find("port_.setSlotPath(slotToRevert, QStringLiteral(\"standard\"))") !=
           std::string::npos);
-    CHECK(appVmCpp.find("rollbackHalfAppliedBinding") != std::string::npos);
+    CHECK(applyCpp.find("rollbackHalfApplied") != std::string::npos);
     CHECK(appVmCpp.find("row.phaseToken == QLatin1String(\"launching\")") != std::string::npos);
     CHECK(appVmCpp.find("normalizedMoonlightLinkState(isLive, row)") != std::string::npos);
     CHECK(appVmCpp.find("AppViewModel::slotPathPhase") != std::string::npos);
     CHECK(appVmCpp.find("boundSlotFor(") == std::string::npos);
-    CHECK(appVmCpp.find("priorBindings") != std::string::npos);
+    CHECK(applyCpp.find("priorBindings") != std::string::npos);
 
     const std::string appVmH = readText(root / "src/qml/AppViewModel.h");
     CHECK(appVmH.find("Q_INVOKABLE QString slotPathPhase(const QString& slotId) const;") !=
@@ -511,14 +512,14 @@ TEST_CASE("binding editor retries refused controllers and keeps Xbox type zero",
     const fs::path root = repoRoot();
     const auto editor = readText(root / "src/qml/pages/EditBindingPage.qml");
     CHECK(editor.find("page.detail.canRetryBinding") != std::string::npos);
-    const auto vm = readText(root / "src/qml/AppViewModel.cpp");
-    const auto begin = vm.find("void AppViewModel::beginApplyBind()");
-    const auto end = vm.find("void AppViewModel::rollbackHalfAppliedBinding", begin);
+    const auto applyCpp = readText(root / "src/composer/ApplyBindingCoordinator.cpp");
+    const auto begin = applyCpp.find("void ApplyBindingCoordinator::beginBind()");
+    const auto end = applyCpp.find("void ApplyBindingCoordinator::rollbackHalfApplied", begin);
     REQUIRE(begin < end);
-    const auto bind = vm.substr(begin, end - begin);
-    CHECK(bind.find("applyType_ > 0") == std::string::npos);
-    CHECK(bind.find("forgetBinding(applySlotId_)") < bind.find("bindSlot(applySlotId_,"));
-    CHECK(bind.find("unbindSlot(applySlotId_)") < bind.find("bindSlot(applySlotId_,"));
+    const auto bind = applyCpp.substr(begin, end - begin);
+    CHECK(bind.find("activeReq_.type > 0") == std::string::npos);
+    CHECK(bind.find("forgetAndUnbindMoonlight(activeReq_.slotId)") <
+          bind.find("bindSatellite(activeReq_.slotId,"));
 }
 
 TEST_CASE("PC details, session popover and binding pickers count registered satellite slots",

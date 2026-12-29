@@ -54,6 +54,7 @@
 #include "core/controllerdb/AttachedRecords.h"
 #include "core/controllerdb/ControllerCatalog.h"
 #include "core/controllerdb/PadModel.h"
+#include "core/diagnostics/DeviceFacts.h"
 #include "core/diagnostics/ReportCapture.h"
 #include "core/diagnostics/WriteVerdict.h"
 #include "core/audio/AudioRefusal.h"
@@ -90,6 +91,7 @@
 #include "source/store/ThemePreferenceStore.h"
 #include "source/store/UpdatePreferenceStore.h"
 #include "source/store/UsbPathPreferenceStore.h"
+#include "source/system/BluetoothRadioSource.h"
 #include "source/system/DiagnosticsHandoff.h"
 #include "source/system/MachineIdentity.h"
 #include "source/system/SleepMonitor.h"
@@ -183,6 +185,11 @@ class AppModel : public QObject {
     const composer::MultiStreamController* multiStream() const { return multiStream_.get(); }
     composer::PowerLifecycleBridge* powerBridge() { return powerBridge_.get(); }
     const composer::PowerLifecycleBridge* powerBridge() const { return powerBridge_.get(); }
+    ports::IClock* screenClock() noexcept { return &screenClock_; }
+    ports::ITimerScheduler* screenScheduler() noexcept { return screenScheduler_.get(); }
+    source::BluetoothRadioSource* bluetoothRadio() { return bluetoothRadio_.get(); }
+    std::optional<diagnostics::PowerStatusBytes> readPowerStatus() const;
+    std::optional<int> countUsbHostControllers() const;
     bool hasActiveScreenOrSound() const {
         return mediaSupervisor_ != nullptr && mediaSupervisor_->hasActiveScreenOrSound();
     }
@@ -736,6 +743,7 @@ class AppModel : public QObject {
     std::unique_ptr<composer::MediaPipelineSupervisor> mediaSupervisor_;
     std::unique_ptr<composer::MultiStreamController> multiStream_;
     std::unique_ptr<composer::PowerLifecycleBridge> powerBridge_;
+    std::unique_ptr<source::BluetoothRadioSource> bluetoothRadio_;
 
     source::BackgroundPreferenceStore backgroundStore_;
     std::unique_ptr<composer::BackgroundCoordinator> backgroundCoordinator_;

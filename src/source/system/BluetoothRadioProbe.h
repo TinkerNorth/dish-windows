@@ -49,6 +49,8 @@ namespace dish::source {
 struct BluetoothRadioState {
     bool present = false;
     bool enabled = false;
+
+    constexpr bool operator==(const BluetoothRadioState&) const = default;
 };
 
 // present : a Bluetooth-class device exists (SetupAPI, GUID_DEVCLASS_BLUETOOTH)
