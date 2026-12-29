@@ -6,8 +6,7 @@
 namespace dish::ui {
 
 ShellNoticeCopy DesktopShellCopy::backgroundNotice(composer::BackgroundNoticeKind kind) {
-    switch (kind) {
-    case composer::BackgroundNoticeKind::StillRunning:
+    if (kind == composer::BackgroundNoticeKind::StillRunning) {
         return {tr("Dish is still running"),
                 tr("Controllers keep streaming. Quit from the tray icon.")};
     }
