@@ -67,6 +67,13 @@ struct AppShellHandles {
         postActionToast;
 };
 
+struct ConnectionTallySummary {
+    int live = 0;
+    int total = 0;
+    QString firstLabel;
+};
+
+ConnectionTallySummary computeConnectionTally(const QList<models::ConnectionSummary>& conns);
 QVariantMap deepLinkToVariantMap(const QString& rawUrl);
 QVariantMap computeRestoredWindowGeometry(const source::UiPreferenceStore& uiPrefs);
 QVariantMap computeRestoredPlayWindowGeometry(const source::UiPreferenceStore& uiPrefs, int hostX,

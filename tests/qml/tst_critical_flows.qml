@@ -707,5 +707,66 @@ Item {
             App.testSetReversePairingPhase("windowClosed");
             tryVerify(function () { return App.connections.reversePairingPhase === "windowClosed"; });
         }
+
+        function test_round4_all_10_split_subfacades_and_navigation() {
+            // Verify all 10 QML_FOREIGN sub-facades + PlayTelemetryModel + PlayUiController
+            // are reachable and live through the thin App root singleton.
+            verify(App.connections !== null && App.connections !== undefined);
+            verify(App.controllers !== null && App.controllers !== undefined);
+            verify(App.setup !== null && App.setup !== undefined);
+            verify(App.apply !== null && App.apply !== undefined);
+            verify(App.settings !== null && App.settings !== undefined);
+            verify(App.streamSettings !== null && App.streamSettings !== undefined);
+            verify(App.library !== null && App.library !== undefined);
+            verify(App.play !== null && App.play !== undefined);
+            verify(App.play.overlay !== null && App.play.overlay !== undefined);
+            verify(App.play.telemetry !== null && App.play.telemetry !== undefined);
+            verify(App.diagnostics !== null && App.diagnostics !== undefined);
+            verify(App.updates !== null && App.updates !== undefined);
+
+            // 1. Shell destination navigation + back-stack across all 4 destinations + subpages.
+            const shell = createTemporaryObject(shellComponent, root);
+            verify(shell !== null);
+            waitForRendering(shell);
+            shell.selectDestination(1);
+            tryVerify(function () { return shell.currentIndex === 1; });
+            shell.selectDestination(2);
+            tryVerify(function () { return shell.currentIndex === 2; });
+            shell.selectDestination(3);
+            tryVerify(function () { return shell.currentIndex === 3; });
+            shell.openDiagnostics();
+            tryVerify(function () { return shell.backVisible; });
+            compare(shell.handleBack(), true);
+            tryVerify(function () { return !shell.backVisible; });
+            shell.selectDestination(0);
+            tryVerify(function () { return shell.currentIndex === 0; });
+
+            // 2. Domain sub-facade state & commands: connections, controllers, setup, apply,
+            //    settings, streamSettings, library, diagnostics, updates, play.telemetry.
+            verify(App.connections.connectionModel !== null);
+            compare(App.connections.moonlightMaxControllers, 4);
+            verify(App.controllers.slotModel !== null);
+            compare(App.controllers.slotCount, 1);
+            verify(App.setup.hostSlotCapacityFor("mid:den-1") >= 4);
+            compare(App.apply.applyInFlight, false);
+            App.settings.setTelemetryHudMode("full");
+            compare(App.settings.telemetryHudMode, "full");
+            compare(App.settings.playTelemetryHudEnabled, true);
+            verify(App.streamSettings.globalStreamSettings !== null);
+            verify(App.library.gamesModel !== null && App.library.launchersModel !== null);
+            verify(App.diagnostics.machineModel.length > 0);
+            compare(App.updates.updatePhase, "idle");
+
+            // 3. PlayTelemetryHud reads live stats strictly via App.play.telemetry.
+            const win = createTemporaryObject(playWindowComponent, root);
+            verify(win !== null);
+            App.testOpenPlayWindow("steam:1091500", "Cyberpunk 2077", false);
+            tryVerify(function () { return win.visible; });
+            const stats = App.play.telemetry.screenStatsFor("mid:den-1");
+            verify(stats !== null && stats !== undefined);
+            App.settings.setTelemetryHudMode("off");
+            App.play.closePlayWindow();
+            tryVerify(function () { return !App.play.playWindowOpen; });
+        }
     }
 }

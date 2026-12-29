@@ -708,10 +708,10 @@ QVariantList buildAllBindingCards(const BindingCardsAssemblyInput& in) {
             const bool switching = reducer::slotPathSwitching(
                 slot.pathPhase, slot.desiredPath, slot.usbDirect, slot.liveRates.directPollHz,
                 slot.directFailure.has_value(), slot.waitingForController);
+            const bool satOk = card.satRow == nullptr ||
+                               (card.satRow->backendAvailable && !card.satRow->serverBusy);
             const bool live = reg == reducer::BindingStatus::Confirmed && !slot.registering &&
-                              !switching &&
-                              !(card.satRow != nullptr && !card.satRow->backendAvailable) &&
-                              !(card.satRow != nullptr && card.satRow->serverBusy);
+                              !switching && satOk;
             card.directProblemCount =
                 live && in.directProblemCount
                     ? in.directProblemCount(slot, QStringLiteral("satellite"), boundId, curType)

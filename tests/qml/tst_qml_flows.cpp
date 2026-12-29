@@ -1622,6 +1622,15 @@ class QmlFlowApp final : public QObject {
     Q_INVOKABLE void setLightbarEnabled(const QString&, bool) {}
     Q_INVOKABLE void setMicEnabled(const QString&, bool) {}
     Q_INVOKABLE void setSpeakerEnabled(const QString&, bool) {}
+    Q_INVOKABLE int hostSlotCapacityFor(const QString&) const { return 16; }
+    Q_INVOKABLE QVariantList diagnosticsHosts() const { return {}; }
+    Q_INVOKABLE QVariantList diagnosticsLog() const { return {}; }
+    Q_INVOKABLE QVariantList diagnosticsControllers() const { return {}; }
+    Q_INVOKABLE QVariantMap bindingDiagnostics(const QString&) const { return {}; }
+    Q_INVOKABLE QVariantMap controllerRecordFacts(const QString&) const { return {}; }
+    Q_INVOKABLE QVariantMap lastTestOutcome(const QString&) const { return {}; }
+    Q_INVOKABLE QString saveDiagnostics() { return {}; }
+    Q_INVOKABLE bool captureController(const QString&) { return false; }
 
   signals:
     void stateChanged();
@@ -1666,6 +1675,10 @@ class QmlFlowApp final : public QObject {
     void inputSnapshotChanged();
     void stickTestChanged();
     void controllerDbChanged();
+    void diagnosticsLogChanged();
+    void testOutcomesChanged();
+    void benchChanged();
+    void diagnosticsMailHandedOff(bool viaMailClient, const QString& fileName);
     void reportReadyChanged();
     void controllerCaptureChanged();
     void screenStateChanged();

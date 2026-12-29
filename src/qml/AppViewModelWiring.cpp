@@ -65,6 +65,17 @@ CapabilityHardwareFlags readHardwareFlags(const dish::AppModel* model, const QSt
 
 } // namespace
 
+ConnectionTallySummary computeConnectionTally(const QList<models::ConnectionSummary>& conns) {
+    ConnectionTallySummary tally;
+    for (const auto& c : conns) {
+        if (c.live != models::LinkState::Connected) { continue; }
+        ++tally.live;
+        if (tally.firstLabel.isEmpty()) { tally.firstLabel = c.label; }
+    }
+    tally.total = static_cast<int>(conns.size());
+    return tally;
+}
+
 QVariantMap deepLinkToVariantMap(const QString& rawUrl) {
     const auto parsed = net::parseDishDeepLink(rawUrl.toStdString());
     if (!parsed.has_value()) { return {}; }

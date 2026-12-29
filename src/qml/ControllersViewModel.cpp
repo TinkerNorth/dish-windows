@@ -43,7 +43,7 @@ void writeSwitch(Store* store, const QString& slotId, const QString& live, bool 
 }
 
 const auto kStdKey = [](const QString& s) { return s.toStdString(); };
-const auto kQtKey = [](const QString& s) -> const QString& { return s; };
+const auto kQtKey = [](const QString& s) { return s; };
 
 } // namespace
 
@@ -261,8 +261,9 @@ void ControllersViewModel::syncKnownSlotIdentities(
     const QList<models::ConnectionSummary>& connections) {
     const auto migrations = slotTracker_.sync(buildSlotIdentities());
     if (migrations.empty()) { return; }
-    const bool hasSwitches = ports_.motionStore && ports_.rumbleStore && ports_.lightbarStore &&
-                             ports_.micStore && ports_.speakerStore;
+    const bool hasSwitches = ports_.motionStore != nullptr && ports_.rumbleStore != nullptr &&
+                             ports_.lightbarStore != nullptr && ports_.micStore != nullptr &&
+                             ports_.speakerStore != nullptr;
     for (const auto& m : migrations) {
         if (m.wasUnbound && hasSwitches) {
             source::carrySlotSwitches({*ports_.motionStore, *ports_.rumbleStore,
@@ -287,7 +288,8 @@ void ControllersViewModel::setSlotPath(const QString& slotId, const QString& cho
                                                   : QList<input::SDLGamepadBridge::Device>{};
     auto vp = resolveSlotVidPid(devices, live.isEmpty() ? slotId : live);
     if (!vp.has_value()) {
-        if (const auto k = resolveKnownSlotTarget(slotId); k && (k->vendorId || k->productId)) {
+        if (const auto k = resolveKnownSlotTarget(slotId);
+            k.has_value() && (k->vendorId != 0 || k->productId != 0)) {
             vp = std::make_pair(k->vendorId, k->productId);
         }
     }

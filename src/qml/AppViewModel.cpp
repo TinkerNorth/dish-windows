@@ -77,7 +77,8 @@ AppViewModel::AppViewModel(dish::AppModel* model, QObject* parent)
                      &ConnectionsViewModel::notifyPairingFailed);
     QObject::connect(model_, &dish::AppModel::discoveryActiveChanged, this, [this] {
         connections_->notifyDiscoveryActiveChanged();
-        const QString next = summaryTextFor(tallyConnections(model_->state().connections));
+        const auto tally = computeConnectionTally(model_->state().connections);
+        const QString next = summaryTextFor(tally.live, tally.total);
         if (next != summaryText_) {
             summaryText_ = next;
             emit stateChanged();
@@ -163,41 +164,27 @@ AppViewModel::~AppViewModel() {
     updates_.reset();
 }
 
-AppViewModel::ConnectionTally
-AppViewModel::tallyConnections(const QList<models::ConnectionSummary>& conns) {
-    ConnectionTally tally;
-    for (const auto& c : conns) {
-        if (c.live != models::LinkState::Connected) { continue; }
-        ++tally.live;
-        if (tally.firstLabel.isEmpty()) { tally.firstLabel = c.label; }
-    }
-    tally.total = static_cast<int>(conns.size());
-    return tally;
+QString AppViewModel::statusTextFor(int live, int total, const QString& firstLabel) const {
+    if (live == 0 && total == 0) { return tr("No connections yet"); }
+    if (live == 0) { return tr("%n paired", "", total); }
+    return live == 1 ? firstLabel : tr("%n online", "", live);
 }
 
-QString AppViewModel::statusTextFor(const ConnectionTally& tally) const {
-    if (tally.live == 0 && tally.total == 0) { return tr("No connections yet"); }
-    if (tally.live == 0) { return tr("%n paired", "", tally.total); }
-    if (tally.live == 1) { return tally.firstLabel; }
-    return tr("%n online", "", tally.live);
-}
-
-QString AppViewModel::summaryTextFor(const ConnectionTally& tally) const {
-    if (tally.live == 0 && tally.total == 0) {
+QString AppViewModel::summaryTextFor(int live, int total) const {
+    if (live == 0 && total == 0) {
         return model_->isDiscoveryActive() ? tr("Looking for PCs on your network…")
                                            : tr("Add a connection");
     }
-    if (tally.live == 0) { return tr("%n paired", "", tally.total); }
-    return tr("%1 of %n online", "", tally.total).arg(tally.live);
+    return live == 0 ? tr("%n paired", "", total) : tr("%1 of %n online", "", total).arg(live);
 }
 
 void AppViewModel::onStateChanged() {
     const auto& st = model_->state();
     connections_->onModelStateChanged(st.connections, st.pairingTarget);
     controllers_->onModelStateChanged(st.slotList, st.connections);
-    const ConnectionTally tally = tallyConnections(st.connections);
-    statusText_ = statusTextFor(tally);
-    summaryText_ = summaryTextFor(tally);
+    const auto tally = computeConnectionTally(st.connections);
+    statusText_ = statusTextFor(tally.live, tally.total, tally.firstLabel);
+    summaryText_ = summaryTextFor(tally.live, tally.total);
     busy_ = st.busy;
     refreshHandheldDetection();
     emit stateChanged();

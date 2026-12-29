@@ -151,14 +151,8 @@ class AppViewModel : public QObject {
     void quitScreenStopFinished();
 
   private:
-    struct ConnectionTally {
-        int live = 0;
-        int total = 0;
-        QString firstLabel;
-    };
-    static ConnectionTally tallyConnections(const QList<models::ConnectionSummary>& conns);
-    QString statusTextFor(const ConnectionTally& tally) const;
-    QString summaryTextFor(const ConnectionTally& tally) const;
+    QString statusTextFor(int live, int total, const QString& firstLabel) const;
+    QString summaryTextFor(int live, int total) const;
     void onStateChanged();
     void refreshHandheldDetection();
     void syncInputOwnership();
