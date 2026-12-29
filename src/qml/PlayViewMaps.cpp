@@ -20,9 +20,12 @@
 #include "qml/ConnectionMaps.h"
 #include "qml/MultiStreamMaps.h"
 
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QLocale>
 #include <QUrl>
+
+#include <cmath>
 
 namespace dish::qml {
 
@@ -204,6 +207,25 @@ QVariantList buildAppRows(const QString& pcId, const QList<models::ScreenAppDto>
     return out;
 }
 
+QString formatPlaytimeMinutes(std::uint32_t minutes) {
+    if (minutes == 0U) { return {}; }
+    const QLocale loc;
+    if (minutes < 60U) {
+        return QCoreApplication::translate("dish::qml::PlayViewMaps", "%1 min")
+            .arg(loc.toString(minutes));
+    }
+    const double hours = static_cast<double>(minutes) / 60.0;
+    const QString value = hours >= 100.0
+                              ? loc.toString(static_cast<qulonglong>(std::llround(hours)))
+                              : loc.toString(hours, 'f', 1);
+    return QCoreApplication::translate("dish::qml::PlayViewMaps", "%1 h").arg(value);
+}
+
+QString formatInstallSizeBytes(std::uint64_t bytes) {
+    if (bytes == 0ULL) { return {}; }
+    return QLocale().formattedDataSize(static_cast<qint64>(bytes), 1);
+}
+
 QVariantMap libraryEntryToVariantMap(const QString& pcId, const dish::library::LibraryAppEntry& e) {
     const QString appId = QString::fromStdString(e.id);
     const QString name = QString::fromStdString(e.name);
@@ -234,11 +256,9 @@ QVariantMap libraryEntryToVariantMap(const QString& pcId, const dish::library::L
     m[QStringLiteral("lastPlayedEpochSec")] = static_cast<qlonglong>(e.lastPlayedEpochSec);
     m[QStringLiteral("lastPlayedText")] = formatLastPlayedRelative(e.lastPlayedEpochSec);
     m[QStringLiteral("playtimeMinutes")] = static_cast<int>(e.playtimeMinutes);
-    m[QStringLiteral("playtimeText")] =
-        QString::fromStdString(dish::library::formatPlaytimeMinutes(e.playtimeMinutes));
+    m[QStringLiteral("playtimeText")] = formatPlaytimeMinutes(e.playtimeMinutes);
     m[QStringLiteral("sizeOnDiskBytes")] = static_cast<qulonglong>(e.sizeOnDiskBytes);
-    m[QStringLiteral("sizeText")] =
-        QString::fromStdString(dish::library::formatInstallSizeBytes(e.sizeOnDiskBytes));
+    m[QStringLiteral("sizeText")] = formatInstallSizeBytes(e.sizeOnDiskBytes);
     m[QStringLiteral("releaseYear")] = e.releaseYear;
     m[QStringLiteral("genres")] = genreList;
     m[QStringLiteral("hasCoverArt")] = e.hasCoverArt;

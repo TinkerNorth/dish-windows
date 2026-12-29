@@ -31,10 +31,12 @@
 #include "core/reducer/UsbPathMachine.h"
 #include "core/thread/TrackedMutex.h"
 
+#include <QThreadPool>
+
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <functional>
-#include <future>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -294,7 +296,7 @@ class UsbGamepadManager {
     // already open.
     void startHardwareRead(const reducer::DirectPadKey& device, const UsbDeviceInfo& first);
     void collectHardware();
-    void applyHardware(const reducer::DirectPadKey& device, const UsbHardwareReading& reading);
+    bool applyHardware(const reducer::DirectPadKey& device, const UsbHardwareReading& reading);
     // Under mtx_: a scanned pad as the manager keeps it, with its device's pinned model and
     // whatever hardware has landed for it.
     UsbDeviceInfo keptPad(const reducer::DirectPadKey& pad, const reducer::DirectPadKey& device,
@@ -410,10 +412,17 @@ class UsbGamepadManager {
         ClaimedEndpoints endpoints;
     };
     std::map<reducer::DirectPadKey, PadHardware> padHardware_;
-    // A tracked device's read in flight, and the reads of devices gone since they started, kept
-    // until they finish so no destructor waits on a hub.
-    std::map<reducer::DirectPadKey, std::future<UsbHardwareReading>> hardwareReads_;
-    std::vector<std::future<UsbHardwareReading>> abandonedReads_;
+    // Bounded background pool + generation-guarded mailbox for async USB hub reads.
+    struct HardwareReadState {
+        thread::TrackedMutex mtx{"usb.hwreads"};
+        std::uint64_t nextGen = 0ULL;
+        std::map<reducer::DirectPadKey, std::uint64_t> activeGen;
+        std::vector<std::pair<reducer::DirectPadKey, UsbHardwareReading>> completed;
+        std::atomic<bool> alive{true};
+        std::atomic<std::size_t> pending{0U};
+    };
+    QThreadPool hardwarePool_;
+    std::shared_ptr<HardwareReadState> readState_;
     // In-memory prior-failure tracking per device (android keeps this on the
     // registry; we fold it in so the manager is self-contained).
     std::map<reducer::DirectPadKey, reducer::DirectClaimFailure> priorFailures_;

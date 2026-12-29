@@ -7,13 +7,16 @@
 // writer the bundle is printed with.
 
 #include "core/diagnostics/HostIdentity.h"
-#include "core/diagnostics/Json.h"
 #include "core/diagnostics/MailHandoff.h"
 #include "core/diagnostics/PadTestOutcomes.h"
 #include "core/diagnostics/WriteVerdict.h"
 #include "source/store/PadTestOutcomeStore.h"
+#include "source/system/DiagnosticsHandoff.h"
 
 #include <catch2/catch_test_macros.hpp>
+
+#include <QDateTime>
+#include <QTimeZone>
 
 #include <array>
 #include <cstdint>
@@ -98,16 +101,17 @@ TEST_CASE("test outcomes: the store keeps each slot's apart", "[diagnostics][out
 
 TEST_CASE("mail: the address and the attachment's name are the contract's", "[diagnostics][mail]") {
     CHECK(kSupportAddress == "support@tinkernorth.com");
-    CHECK(bundleFileName(CivilTime{2026, 11, 19, 21, 4, 11}) ==
-          "dish-diagnostics-dish-windows-20261119-210411.json");
+    const QDateTime local(QDate(2026, 11, 19), QTime(21, 4, 11));
+    CHECK(dish::source::bundleFileName(local) ==
+          QStringLiteral("dish-diagnostics-dish-windows-20261119-210411.json"));
 }
 
 TEST_CASE("mail: UTC times from epoch milliseconds", "[diagnostics][mail]") {
-    CHECK(isoUtc(0) == "1970-01-01T00:00:00Z");
-    CHECK(isoUtc(1763586251000) == "2025-11-19T21:04:11Z");
-    CHECK(isoUtc(1795122251000) == "2026-11-19T21:04:11Z");
-    CHECK(isoUtc(951782400000) == "2000-02-29T00:00:00Z");
-    CHECK(civilUtc(-1000) == CivilTime{1969, 12, 31, 23, 59, 59});
+    CHECK(dish::source::isoUtc(0) == "1970-01-01T00:00:00Z");
+    CHECK(dish::source::isoUtc(1763586251000) == "2025-11-19T21:04:11Z");
+    CHECK(dish::source::isoUtc(1795122251000) == "2026-11-19T21:04:11Z");
+    CHECK(dish::source::isoUtc(951782400000) == "2000-02-29T00:00:00Z");
+    CHECK(dish::source::isoUtc(-1000) == "1969-12-31T23:59:59Z");
 }
 
 TEST_CASE("mail: which way the mail goes after Simple MAPI answers", "[diagnostics][mail]") {
@@ -122,21 +126,29 @@ TEST_CASE("mail: which way the mail goes after Simple MAPI answers", "[diagnosti
 }
 
 TEST_CASE("mail: a mailto link encodes everything a URL could misread", "[diagnostics][mail]") {
-    CHECK(mailtoUrl("support@tinkernorth.com", "Dish diagnostics: a b", "line 1\nline 2 & 3") ==
-          "mailto:support@tinkernorth.com?subject=Dish%20diagnostics%3A%20a%20b"
-          "&body=line%201%0Aline%202%20%26%203");
-    CHECK(mailtoUrl("x@y", "s", "\xC3\xA4") == "mailto:x@y?subject=s&body=%C3%A4");
+    CHECK(dish::source::mailtoUrl(QStringLiteral("support@tinkernorth.com"),
+                                  QStringLiteral("Dish diagnostics: a b"),
+                                  QStringLiteral("line 1\nline 2 & 3")) ==
+          QByteArray("mailto:support@tinkernorth.com?subject=Dish%20diagnostics%3A%20a%20b"
+                     "&body=line%201%0Aline%202%20%26%203"));
+    CHECK(dish::source::mailtoUrl(QStringLiteral("x@y"), QStringLiteral("s"),
+                                  QString::fromUtf8("\xC3\xA4")) ==
+          QByteArray("mailto:x@y?subject=s&body=%C3%A4"));
 }
 
 TEST_CASE("mail: a long body is cut at a whole character to keep the link openable",
           "[diagnostics][mail]") {
-    const std::string body(5000, 'a');
-    const std::string url = mailtoUrl("x@y", "s", body, 100);
-    CHECK(url.size() == 100U);
+    const QString body(5000, QLatin1Char('a'));
+    const QByteArray url =
+        dish::source::mailtoUrl(QStringLiteral("x@y"), QStringLiteral("s"), body, 100);
+    CHECK(url.size() == 100);
     // "ä" is two bytes and six encoded characters: never half of one.
-    const std::string umlauts = mailtoUrl("x@y", "s", "\xC3\xA4\xC3\xA4", 27);
-    CHECK(umlauts == "mailto:x@y?subject=s&body=");
-    CHECK(mailtoUrl("x@y", "s", "\xC3\xA4\xC3\xA4", 33) == "mailto:x@y?subject=s&body=%C3%A4");
+    const QByteArray umlauts = dish::source::mailtoUrl(QStringLiteral("x@y"), QStringLiteral("s"),
+                                                       QString::fromUtf8("\xC3\xA4\xC3\xA4"), 27);
+    CHECK(umlauts == QByteArray("mailto:x@y?subject=s&body="));
+    CHECK(dish::source::mailtoUrl(QStringLiteral("x@y"), QStringLiteral("s"),
+                                  QString::fromUtf8("\xC3\xA4\xC3\xA4"),
+                                  33) == QByteArray("mailto:x@y?subject=s&body=%C3%A4"));
 }
 
 TEST_CASE("host identity: the machine's model from its firmware strings",
@@ -167,40 +179,4 @@ TEST_CASE("host identity: the build code reads the way Android's versionCode doe
     CHECK(buildCodeOf("10.12.3") == "101203");
     CHECK(buildCodeOf("2.8") == "2.8");
     CHECK(buildCodeOf("2.8.0-dev") == "2.8.0-dev");
-}
-
-TEST_CASE("json: values, ordered keys and two-space indentation", "[diagnostics][json]") {
-    Json object = Json::object();
-    object.set("b", 1);
-    object.set("a", "x");
-    object.set("n", Json());
-    object.set("t", true);
-    Json list = Json::array();
-    list.push(std::int64_t{1763586000000});
-    object.set("list", std::move(list));
-    object.set("empty", Json::array());
-    CHECK(object.dump() == "{\n"
-                           "  \"b\": 1,\n"
-                           "  \"a\": \"x\",\n"
-                           "  \"n\": null,\n"
-                           "  \"t\": true,\n"
-                           "  \"list\": [\n"
-                           "    1763586000000\n"
-                           "  ],\n"
-                           "  \"empty\": []\n"
-                           "}\n");
-    SECTION("a key set twice keeps its place and its last value") {
-        object.set("b", 2);
-        CHECK(object.find("b")->integerValue() == 2);
-        CHECK(object.dump().find("\"b\": 2") < object.dump().find("\"a\""));
-    }
-}
-
-TEST_CASE("json: strings are escaped, UTF-8 passes through", "[diagnostics][json]") {
-    CHECK(jsonQuoted("a\"b\\c") == "\"a\\\"b\\\\c\"");
-    CHECK(jsonQuoted("line\nnext\ttab") == "\"line\\nnext\\ttab\"");
-    CHECK(jsonQuoted(std::string("\x01", 1)) == "\"\\u0001\"");
-    CHECK(jsonQuoted("\xC3\xA4") == "\"\xC3\xA4\"");
-    CHECK(Json::orNull(std::optional<std::string>()).kind() == Json::Kind::Null);
-    CHECK(Json::orNull(std::optional<int>(3)).integerValue() == 3);
 }

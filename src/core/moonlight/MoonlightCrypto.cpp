@@ -4,11 +4,12 @@
 #include "core/moonlight/MoonlightCrypto.h"
 
 #include "core/Bits.h"
+#include "core/util/Hex.h"
 
 #include <openssl/bio.h>
 #include <openssl/evp.h>
 #include <openssl/pem.h>
-#include <openssl/rand.h>
+#include <sodium.h>
 
 #include <cstring>
 #include <memory>
@@ -517,43 +518,16 @@ bool rsaVerify(const std::string& publicKeyPem, const std::uint8_t* msg, std::si
 
 Bytes randomBytes(std::size_t n) {
     Bytes out(n);
-    if (n > 0 && RAND_bytes(out.data(), static_cast<int>(n)) != 1) {
-        out.assign(n, 0); // never hand back partially-initialised randomness
-    }
+    if (n > 0U) { randombytes_buf(out.data(), n); }
     return out;
 }
 
 std::string hexEncode(const std::uint8_t* data, std::size_t len) {
-    static const char* digits = "0123456789ABCDEF";
-    std::string out;
-    out.reserve(len * 2);
-    for (std::size_t i = 0; i < len; ++i) {
-        out.push_back(digits[bits::highNibble(data[i])]);
-        out.push_back(digits[bits::lowNibble(data[i])]);
-    }
-    return out;
+    return util::toHexUpper(data, len);
 }
 
-std::string hexEncode(const Bytes& data) { return hexEncode(data.data(), data.size()); }
+std::string hexEncode(const Bytes& data) { return util::toHexUpper(data); }
 
-std::optional<Bytes> hexDecode(const std::string& hex) {
-    if ((hex.size() % 2) != 0) { return std::nullopt; }
-    auto nibble = [](char c) -> int {
-        if (c >= '0' && c <= '9') { return c - '0'; }
-        if (c >= 'a' && c <= 'f') { return c - 'a' + 10; }
-        if (c >= 'A' && c <= 'F') { return c - 'A' + 10; }
-        return -1;
-    };
-    Bytes out;
-    out.reserve(hex.size() / 2);
-    for (std::size_t i = 0; i < hex.size(); i += 2) {
-        const int hi = nibble(hex[i]);
-        const int lo = nibble(hex[i + 1]);
-        if (hi < 0 || lo < 0) { return std::nullopt; }
-        out.push_back(
-            bits::fromNibbles(static_cast<std::uint8_t>(hi), static_cast<std::uint8_t>(lo)));
-    }
-    return out;
-}
+std::optional<Bytes> hexDecode(const std::string& hex) { return util::fromHex(hex); }
 
 } // namespace dish::moonlight::crypto

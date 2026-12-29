@@ -16,6 +16,7 @@
 #include "qml/ConnectionMaps.h"
 #include "qml/DiagnosticsMaps.h"
 #include "qml/RenderTokens.h"
+#include "source/diagnostics/DiagnosticsBundleJson.h"
 #include "source/system/DiagnosticsHandoff.h"
 
 #include <QClipboard>
@@ -534,7 +535,7 @@ std::optional<composer::BundleReport> DiagnosticsViewModel::reportOf(const QStri
 
 QString DiagnosticsViewModel::reportPreview(const QString& category, const QString& text,
                                             const QString& slotId) const {
-    return QString::fromStdString(composer::buildDiagnosticsBundle(
+    return QString::fromStdString(source::buildDiagnosticsBundle(
         diagnosticsBundleFacts(reportOf(category, text, slotId), slotId)));
 }
 

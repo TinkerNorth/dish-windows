@@ -18,15 +18,33 @@
 
 #pragma once
 
+#include "core/diagnostics/MailHandoff.h"
+
+#include <QByteArray>
+#include <QDateTime>
 #include <QObject>
 #include <QString>
 
 #include <atomic>
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <optional>
+#include <string>
 #include <thread>
 
 namespace dish::source {
+
+// "2026-11-19T21:04:11Z" from UTC epoch milliseconds.
+std::string isoUtc(std::int64_t epochMs);
+
+// "dish-diagnostics-dish-windows-20261119-210411.json", in the person's local time.
+QString bundleFileName(const QDateTime& local);
+
+// RFC 6068 mailto: URI, percent-encoded with QUrl and truncated at a whole Unicode codepoint
+// so the encoded URI stays within `maxLength` bytes.
+QByteArray mailtoUrl(const QString& to, const QString& subject, const QString& body,
+                     std::size_t maxLength = diagnostics::kMailtoMaxLength);
 
 // %LOCALAPPDATA%/Dish/diagnostics, "" when LOCALAPPDATA is unset.
 QString diagnosticsFolder();

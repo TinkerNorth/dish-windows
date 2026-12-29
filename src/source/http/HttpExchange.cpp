@@ -18,6 +18,8 @@
 namespace dish::http {
 namespace {
 
+constexpr std::size_t kMaxHeaderOverheadBytes = std::size_t{64} * 1024U;
+
 std::string_view viewOf(const QByteArray& bytes) {
     return {bytes.constData(), static_cast<std::size_t>(bytes.size())};
 }
@@ -46,6 +48,7 @@ class Exchange : public QObject {
     void onDisconnected();
     void onError(QAbstractSocket::SocketError error);
     void onDeadline();
+    bool drainSocketBounded();
     void readResponse(bool peerClosed);
     void fail(reducer::TransportFailure failure, const QString& error);
     void finish(HttpResult result);
@@ -114,13 +117,35 @@ void Exchange::send() {
     socket_->write(bytes.data(), static_cast<qint64>(bytes.size()));
 }
 
+bool Exchange::drainSocketBounded() {
+    if (request_.maxResponseBytes == 0U) {
+        received_.append(socket_->readAll());
+        return true;
+    }
+    const std::size_t maxWire = request_.maxResponseBytes + kMaxHeaderOverheadBytes;
+    const auto current = static_cast<std::size_t>(received_.size());
+    if (current > maxWire) {
+        fail(reducer::TransportFailure::Other,
+             QStringLiteral("the answer exceeded the size limit"));
+        return false;
+    }
+    const auto budget = static_cast<qint64>((maxWire - current) + 1U);
+    received_.append(socket_->read(budget));
+    if (static_cast<std::size_t>(received_.size()) > maxWire) {
+        fail(reducer::TransportFailure::Other,
+             QStringLiteral("the answer exceeded the size limit"));
+        return false;
+    }
+    return true;
+}
+
 void Exchange::onReadyRead() {
-    received_.append(socket_->readAll());
+    if (!drainSocketBounded()) { return; }
     readResponse(false);
 }
 
 void Exchange::onDisconnected() {
-    received_.append(socket_->readAll());
+    if (!drainSocketBounded()) { return; }
     readResponse(true);
 }
 
@@ -137,13 +162,18 @@ void Exchange::onDeadline() {
 }
 
 void Exchange::readResponse(bool peerClosed) {
-    wire::HttpParse parse = wire::parseHttpResponse(viewOf(received_), peerClosed);
+    wire::HttpParse parse =
+        wire::parseHttpResponse(viewOf(received_), peerClosed, request_.maxResponseBytes);
     switch (parse.state) {
     case wire::HttpParse::State::Incomplete:
         return;
     case wire::HttpParse::State::Malformed:
         fail(reducer::TransportFailure::Other,
              QStringLiteral("the answer was not a whole HTTP response"));
+        return;
+    case wire::HttpParse::State::TooLarge:
+        fail(reducer::TransportFailure::Other,
+             QStringLiteral("the answer exceeded the size limit"));
         return;
     case wire::HttpParse::State::Complete:
         finish(HttpResult{std::move(parse.response), reducer::TransportFailure::None, QString()});

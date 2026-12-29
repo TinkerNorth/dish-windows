@@ -40,8 +40,16 @@ DATA_BLOB entropyBlob() {
 // on every path, so a throw between the call and the copy cannot leak it.
 struct LocalBlob {
     DATA_BLOB blob{};
+    LocalBlob() = default;
+    LocalBlob(const LocalBlob&) = delete;
+    LocalBlob& operator=(const LocalBlob&) = delete;
+    LocalBlob(LocalBlob&&) = delete;
+    LocalBlob& operator=(LocalBlob&&) = delete;
     ~LocalBlob() {
-        if (blob.pbData != nullptr) { LocalFree(blob.pbData); }
+        if (blob.pbData != nullptr) {
+            if (blob.cbData > 0U) { ::SecureZeroMemory(blob.pbData, blob.cbData); }
+            LocalFree(blob.pbData);
+        }
     }
     QByteArray take() const {
         return {reinterpret_cast<const char*>(blob.pbData), static_cast<qsizetype>(blob.cbData)};

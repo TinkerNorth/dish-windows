@@ -11,6 +11,8 @@
 #include <QJsonObject>
 #include <QRandomGenerator>
 
+#include <array>
+
 namespace dish::repository {
 
 MoonlightHostRepository::MoonlightHostRepository(std::shared_ptr<QSettings> settings,
@@ -65,11 +67,13 @@ QString MoonlightHostRepository::getOrCreateUniqueId() {
     // Sixteen uppercase hex digits, the shape every GameStream host expects.
     // system() rather than global(): the id is long-lived identity, so it is
     // seeded from the OS entropy pool the way the key material above is.
-    QString fresh;
-    fresh.reserve(16);
-    auto* rng = QRandomGenerator::system();
-    static const char digits[] = "0123456789ABCDEF";
-    for (int i = 0; i < 16; ++i) { fresh.append(QLatin1Char(digits[rng->bounded(16)])); }
+    std::array<quint32, 2> words{};
+    QRandomGenerator::system()->fillRange(words.data(), static_cast<qsizetype>(words.size()));
+    const QString fresh =
+        QString::fromLatin1(QByteArray(reinterpret_cast<const char*>(words.data()),
+                                       static_cast<qsizetype>(sizeof(words)))
+                                .toHex()
+                                .toUpper());
     settings_->setValue(QLatin1String(keys::kMoonlightUniqueIdKey), fresh);
     return fresh;
 }

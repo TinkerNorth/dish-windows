@@ -87,24 +87,6 @@ inline bool containsAsciiIcase(std::string_view haystack, std::string_view needl
     return false;
 }
 
-inline std::string toLowerAscii(std::string_view in) {
-    std::string out(in.size(), '\0');
-    std::transform(in.begin(), in.end(), out.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return out;
-}
-
-inline std::string extractXmlTag(std::string_view xml, std::string_view tag) {
-    const std::string open = "<" + std::string(tag) + ">";
-    const std::string close = "</" + std::string(tag) + ">";
-    const std::size_t start = xml.find(open);
-    if (start == std::string_view::npos) { return {}; }
-    const std::size_t bodyStart = start + open.size();
-    const std::size_t end = xml.find(close, bodyStart);
-    if (end == std::string_view::npos) { return {}; }
-    return std::string(xml.substr(bodyStart, end - bodyStart));
-}
-
 inline std::uint32_t parseU32(std::string_view text, std::uint32_t fallback = 0U) noexcept {
     if (text.empty()) { return fallback; }
     std::uint32_t val = fallback;
@@ -113,55 +95,6 @@ inline std::uint32_t parseU32(std::string_view text, std::uint32_t fallback = 0U
 }
 
 } // namespace detail
-
-inline ServerInfoMetadata parseServerInfoXml(std::string_view xml) {
-    ServerInfoMetadata m{};
-    m.hostname = detail::extractXmlTag(xml, "hostname");
-    m.uniqueId = detail::extractXmlTag(xml, "uniqueid");
-    m.appVersion = detail::extractXmlTag(xml, "appversion");
-    m.gfeVersion = detail::extractXmlTag(xml, "GfeVersion");
-    m.macAddress = detail::extractXmlTag(xml, "mac");
-    m.serverSoftware = detail::extractXmlTag(xml, "ServerSoftware");
-    m.codecModeSupport = detail::parseU32(detail::extractXmlTag(xml, "ServerCodecModeSupport"), 0U);
-    m.httpsPort =
-        static_cast<int>(detail::parseU32(detail::extractXmlTag(xml, "HttpsPort"), 47984U));
-
-    const std::string permStr = detail::extractXmlTag(xml, "Permission");
-    if (!permStr.empty()) {
-        m.hasPermissionTag = true;
-        m.permissionMask = detail::parseU32(permStr, 0U);
-    }
-
-    const std::string lower = detail::toLowerAscii(xml);
-    m.isVibepolloMarker =
-        lower.find("vibepollo") != std::string::npos || lower.find("pyrowave") != std::string::npos;
-    m.isApolloMarker = lower.find("apollo") != std::string::npos ||
-                       lower.find("sudovda") != std::string::npos ||
-                       lower.find("otppair") != std::string::npos || m.hasPermissionTag;
-    m.isPunktfunkGameStream = lower.find("punktfunk") != std::string::npos;
-    m.isWolfMarker = lower.find("wolf") != std::string::npos;
-
-    m.supportsOtpPairing =
-        m.isApolloMarker || m.isVibepolloMarker || lower.find("otppair") != std::string::npos;
-    m.supportsVirtualDisplay = m.isApolloMarker || m.isVibepolloMarker ||
-                               lower.find("virtualdisplay") != std::string::npos ||
-                               lower.find("sudovda") != std::string::npos;
-    m.supportsDoubleRefresh = m.isApolloMarker || m.isVibepolloMarker ||
-                              lower.find("double_refresh") != std::string::npos;
-    m.supportsClipboard =
-        m.isApolloMarker || m.isVibepolloMarker || lower.find("clipboard") != std::string::npos;
-    m.supportsPyroWave =
-        (m.codecModeSupport & 0x78000000U) != 0U || lower.find("pyrowave") != std::string::npos;
-    m.supportsVrr1000Hz = m.isVibepolloMarker || lower.find("vrr") != std::string::npos;
-
-    const std::string maxPads = detail::extractXmlTag(xml, "MaxControllers");
-    if (!maxPads.empty()) {
-        m.maxControllers = std::clamp(static_cast<int>(detail::parseU32(maxPads, 4U)), 1, 16);
-    } else if (m.isApolloMarker || m.isVibepolloMarker || m.appVersion.rfind("7.1.431", 0) == 0U) {
-        m.maxControllers = 16;
-    }
-    return m;
-}
 
 inline VendorIdentity detectHostVendor(const ServerInfoMetadata& info,
                                        bool fromPunktfunkMdns = false,

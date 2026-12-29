@@ -5,8 +5,7 @@
 
 #include "Network/MoonlightControlChannel.h"
 #include "Network/MoonlightSession.h"
-#include "core/net/HostAddress.h"
-#include "core/net/IpLiterals.h"
+#include "source/net/HostAddressParser.h"
 #include "core/reducer/ForegroundDiscovery.h"
 #include "repository/MoonlightHostRepository.h"
 #include "source/connection/NvstreamDiscovery.h"
@@ -97,9 +96,8 @@ QString moonlightPhaseToken(moonlight::SessionPhase phase) {
 }
 
 QString generateMoonlightPin() {
-    // Four digits, uniform over 0000..9999, from the cryptographically seeded
-    // generator rather than the arithmetic one.
-    return QStringLiteral("%1").arg(QRandomGenerator::global()->bounded(10000), 4, 10,
+    // Four digits, uniform over 0000..9999, from the OS CSPRNG.
+    return QStringLiteral("%1").arg(QRandomGenerator::system()->bounded(10000), 4, 10,
                                     QLatin1Char('0'));
 }
 

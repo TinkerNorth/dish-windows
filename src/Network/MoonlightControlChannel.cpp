@@ -250,7 +250,7 @@ void MoonlightControlChannel::disconnect() {
 void MoonlightControlChannel::enqueueCommand(OutboundCommand& cmd) noexcept {
     if (!connected_.load(std::memory_order_acquire)) { return; }
     cmd.epoch = connectEpoch_.load(std::memory_order_acquire);
-    if (!outbound_.tryPush(cmd)) { return; }
+    if (!outbound_.push([&cmd](OutboundCommand& dst) noexcept { dst = cmd; })) { return; }
     // Dekker pair with waitForActivityOnRx: guarantees either MoonlightRx observes the item in
     // outbound_ before sleeping, or we observe rxSleeping_ == true and wake WSAPoll immediately.
     std::atomic_thread_fence(std::memory_order_seq_cst);
@@ -488,7 +488,7 @@ bool MoonlightControlChannel::sealAndQueueOnRx(const std::uint8_t* plaintext, st
 void MoonlightControlChannel::drainOutboundOnRx(std::uint32_t epoch) {
     bool queuedAny = false;
     OutboundCommand cmd;
-    while (outbound_.tryPop(cmd)) {
+    while (outbound_.pop(cmd)) {
         if (cmd.epoch != epoch) { continue; }
         if (sealAndQueueOnRx(cmd.pkt0.data(), cmd.len0)) { queuedAny = true; }
         if (cmd.count == 2 && sealAndQueueOnRx(cmd.pkt1.data(), cmd.len1)) { queuedAny = true; }
@@ -515,10 +515,10 @@ void MoonlightControlChannel::keepAliveIfDueOnRx() {
 
 void MoonlightControlChannel::waitForActivityOnRx(ENetSocket socket) {
     rxSleeping_.store(true, std::memory_order_relaxed);
-    // Dekker pair with enqueueCommand(): prevents the load of outbound_.hasReady() from hoisting
+    // Dekker pair with enqueueCommand(): prevents the load of outbound_.empty() from hoisting
     // above rxSleeping_.store(true) on either x64 or ARM64.
     std::atomic_thread_fence(std::memory_order_seq_cst);
-    if (!running_.load(std::memory_order_acquire) || outbound_.hasReady()) {
+    if (!running_.load(std::memory_order_acquire) || !outbound_.empty()) {
         rxSleeping_.store(false, std::memory_order_relaxed);
         return;
     }

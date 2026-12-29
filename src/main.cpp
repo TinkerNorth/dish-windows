@@ -8,31 +8,31 @@
 #include "UI/DishTokens.h"
 #include "UI/FontStacks.h"
 #include "UI/Theme.h"
-#include "core/net/DishDeepLink.h"
 #include "core/thread/TrackedMutex.h"
 #include "Util/Localization.h"
 #include "qml/QmlEntryPoint.h"
+#include "source/net/DeepLinkCodec.h"
 #include "source/store/InstallDefaults.h"
 #include "source/system/SingleInstanceGuard.h"
 #include "source/system/Win32TaskbarGateway.h"
 #include "update/UpdateHandoff.h"
 
+#include <QCommandLineOption>
+#include <QCommandLineParser>
 #include <QFont>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QLocale>
 #include <QString>
+#include <QStringList>
 #include <QTextStream>
 #include <QTranslator>
 
 #include <sodium.h>
 
-#include <algorithm>
-#include <cstddef>
 #include <cstdio>
 #include <memory>
-#include <string>
-#include <vector>
+#include <utility>
 
 // Pulls windows.h / shobjidl.h last so Win32 macros never reach Qt headers.
 #ifndef WIN32_LEAN_AND_MEAN
@@ -102,23 +102,37 @@ int runMain(int argc, char* argv[]) {
     // shell surface is created.
     ::SetCurrentProcessExplicitAppUserModelID(dish::source::Win32TaskbarGateway::kAppUserModelId);
 
-    std::vector<std::string> launchArgs;
-    launchArgs.reserve(argc > 0 ? static_cast<std::size_t>(argc) : 0U);
-    for (int i = 0; i < argc; ++i) { launchArgs.emplace_back(argv[i] != nullptr ? argv[i] : ""); }
-    const auto parsedDeepLink = dish::net::findDeepLinkArg(launchArgs);
-    const QString initialDeepLink =
-        parsedDeepLink.has_value() ? QString::fromStdString(*parsedDeepLink) : QString();
-    const bool startInBackground = dish::net::hasBackgroundArg(launchArgs);
-    const bool forceHandheld =
-        std::any_of(launchArgs.begin(), launchArgs.end(), [](const std::string& arg) {
-            return arg == "--handheld" || arg == "/handheld";
-        });
-
     // QGuiApplication, not QApplication: no QWidget is ever constructed, so the widgets module
     // stays out of the process. Constructed before SingleInstanceGuard so QLocalServer/Socket
     // can run its activation handoff cleanly without touching AppModel or SDL.
     QGuiApplication app(argc, argv);
     applyApplicationIdentity();
+
+    QCommandLineParser parser;
+    const QCommandLineOption backgroundOpt(QStringLiteral("background"));
+    const QCommandLineOption handheldOpt(QStringLiteral("handheld"));
+    parser.addOption(backgroundOpt);
+    parser.addOption(handheldOpt);
+    QStringList qtArgs = app.arguments();
+    bool forceHandheld = false;
+    for (QString& arg : qtArgs) {
+        if (arg.compare(QLatin1String("--background"), Qt::CaseInsensitive) == 0) {
+            arg = QStringLiteral("--background");
+        } else if (arg.compare(QLatin1String("/handheld"), Qt::CaseInsensitive) == 0) {
+            forceHandheld = true;
+            arg = QStringLiteral("--handheld");
+        }
+    }
+    parser.parse(qtArgs);
+    const bool startInBackground = parser.isSet(backgroundOpt);
+    forceHandheld = forceHandheld || parser.isSet(handheldOpt);
+    QString initialDeepLink;
+    for (const QString& pos : parser.positionalArguments()) {
+        if (dish::net::parseDishDeepLink(pos.toStdString()).has_value()) {
+            initialDeepLink = pos;
+            break;
+        }
+    }
 
     // Single-instance activation and dish:// protocol handoff (N-12). Runs after
     // UpdateHandoff::runStartupHandoff() so an OTA handoff never collides with it.
@@ -165,7 +179,7 @@ int runMain(int argc, char* argv[]) {
     }
     model->start();
     dish::qml::StartupOptions options;
-    options.initialDeepLink = initialDeepLink;
+    options.initialDeepLink = std::move(initialDeepLink);
     options.startInBackground = startInBackground;
     options.forceHandheld = forceHandheld;
     options.singleInstance = &singleInstance;

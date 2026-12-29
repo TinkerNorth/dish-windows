@@ -68,7 +68,7 @@ for d in json.load(open("vcpkg.json"))["dependencies"]:
 
 entries=()
 add() {
-    entries+=("{\"package\":{\"name\":\"$1\",\"commit\":\"$2\"}}")
+    entries+=("$1" "$2")
 }
 
 for port in "${ports[@]}"; do
@@ -97,5 +97,12 @@ qtbase=$(tag_commit "https://github.com/qt/qtbase" "v${qt}")
 [[ "$qtbase" =~ ^[0-9a-f]{40}$ ]] || fail "https://github.com/qt/qtbase has no tag v${qt}"
 add "https://github.com/qt/qtbase" "$qtbase"
 
-joined=$(IFS=,; echo "${entries[*]}")
-printf '{"results":[{"packages":[%s]}]}\n' "$joined"
+python3 -c '
+import json, sys
+args = sys.argv[1:]
+packages = [
+    {"package": {"name": args[i], "commit": args[i + 1]}}
+    for i in range(0, len(args), 2)
+]
+print(json.dumps({"results": [{"packages": packages}]}, separators=(",", ":")))
+' "${entries[@]}"

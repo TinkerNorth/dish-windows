@@ -8,7 +8,7 @@
 
 #include "Models/Models.h"
 #include "Network/HTTPClient.h"
-#include "Util/Hex.h"
+#include "core/util/Hex.h"
 #include "core/model/Protocol.h"
 #include "core/screen/ViewerIdentity.h"
 #include "core/wire/SessionCrypto.h"

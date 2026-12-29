@@ -18,6 +18,7 @@
 #include "core/reducer/FeedbackRouting.h"
 #include "qml/DiagnosticsMaps.h"
 #include "source/audio/SpeakerPlayoutEngine.h"
+#include "source/diagnostics/DiagnosticsBundleJson.h"
 #include "source/store/PadTestOutcomeStore.h"
 #include "source/system/DiagnosticsHandoff.h"
 
@@ -355,11 +356,8 @@ diagnosticsCaptureStateToken(const std::optional<diagnostics::CaptureProgress>& 
 }
 
 QString writeDiagnosticsBundleFile(const composer::BundleFacts& facts) {
-    const std::string bundle = composer::buildDiagnosticsBundle(facts);
-    const QDateTime now = QDateTime::currentDateTime();
-    const diagnostics::CivilTime local{now.date().year(), now.date().month(),  now.date().day(),
-                                       now.time().hour(), now.time().minute(), now.time().second()};
-    const QString name = QString::fromStdString(diagnostics::bundleFileName(local));
+    const std::string bundle = source::buildDiagnosticsBundle(facts);
+    const QString name = source::bundleFileName(QDateTime::currentDateTime());
     return source::saveDiagnosticsFile(source::diagnosticsFolder(), name,
                                        QByteArray::fromStdString(bundle));
 }

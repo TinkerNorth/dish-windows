@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 #include "source/connection/MdnsDiscovery.h"
+#include "source/connection/MdnsPacket.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -216,4 +217,33 @@ TEST_CASE("parseResponse rejects an rdlen that overruns the packet", "[mdns]") {
     put16(pkt, 0xFFFF); // rdlen — far past the packet end
     pkt.insert(pkt.end(), {10, 0, 0, 9});
     CHECK_FALSE(detail::parseResponse(pkt.data(), pkt.size()).has_value());
+}
+
+TEST_CASE("parseMdnsServices walks AR section and correlates multi-host PTR->SRV->A by owner",
+          "[mdns]") {
+    // Header: 2 AN (PTRs), 0 NS, 4 AR (2 SRVs + 2 A records in Additional section).
+    std::vector<std::uint8_t> pkt;
+    put16(pkt, 0);
+    put16(pkt, 0x8400);
+    put16(pkt, 0); // qd
+    put16(pkt, 2); // an
+    put16(pkt, 0); // ns
+    put16(pkt, 4); // ar
+    appendRr(pkt, "_satellite._udp.local", 12, ptrRdata("host-a._satellite._udp.local"));
+    appendRr(pkt, "_satellite._udp.local", 12, ptrRdata("host-b._satellite._udp.local"));
+    appendRr(pkt, "host-a._satellite._udp.local", 33, srvRdata(9876, "host-a.local"));
+    appendRr(pkt, "host-b._satellite._udp.local", 33, srvRdata(9888, "host-b.local"));
+    // Deliberately reverse A-record order so correlation must match SRV target to A owner.
+    appendRr(pkt, "host-b.local", 1, {192, 168, 1, 20});
+    appendRr(pkt, "host-a.local", 1, {192, 168, 1, 10});
+
+    const auto services = parseMdnsServices(pkt.data(), pkt.size());
+    REQUIRE(services.has_value());
+    REQUIRE(services->size() == 2U);
+    CHECK((*services)[0].instance == "host-a");
+    CHECK((*services)[0].ipv4 == QStringLiteral("192.168.1.10"));
+    CHECK((*services)[0].srvPort == 9876);
+    CHECK((*services)[1].instance == "host-b");
+    CHECK((*services)[1].ipv4 == QStringLiteral("192.168.1.20"));
+    CHECK((*services)[1].srvPort == 9888);
 }

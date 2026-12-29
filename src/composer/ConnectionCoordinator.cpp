@@ -5,7 +5,7 @@
 
 #include "Network/MoonlightManager.h"
 #include "core/net/AutoProbe.h"
-#include "core/net/HostAddress.h"
+#include "source/net/HostAddressParser.h"
 
 #include <QPointer>
 

@@ -10,7 +10,6 @@
 #include "Input/GamepadInputProcessor.h"
 #include "composer/HostSnapshotCollector.h"
 #include "core/diagnostics/DeviceFacts.h"
-#include "core/diagnostics/Json.h"
 #include "core/diagnostics/ReportCapture.h"
 #include "core/diagnostics/UsbDescriptors.h"
 #include "core/input/StickHealth.h"
@@ -78,8 +77,8 @@ class DiagnosticsSessionCoordinator : public QObject {
     std::optional<diagnostics::CaptureProgress> captureProgress() const noexcept {
         return captureProgress_;
     }
-    std::optional<diagnostics::Json> captureJsonFor(const QString& slotId,
-                                                    const QString& reportSlotId) const;
+    std::optional<std::string> captureJsonFor(const QString& slotId,
+                                              const QString& reportSlotId) const;
 
     // ── Support Report Preparation & Device Facts ────────────────────────────
     bool reportReady() const noexcept { return reportReady_; }

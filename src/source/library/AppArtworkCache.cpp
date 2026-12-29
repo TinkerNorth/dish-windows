@@ -23,26 +23,6 @@
 
 namespace dish::source::library {
 
-namespace {
-
-bool startsWithBytes(const QByteArray& data, const unsigned char* sig, qsizetype len) noexcept {
-    if (data.size() < len) { return false; }
-    for (qsizetype i = 0; i < len; ++i) {
-        if (static_cast<unsigned char>(data[i]) != sig[i]) { return false; }
-    }
-    return true;
-}
-
-bool startsWithAscii(const QByteArray& data, const char* sig, qsizetype len) noexcept {
-    if (data.size() < len) { return false; }
-    for (qsizetype i = 0; i < len; ++i) {
-        if (data[i] != sig[i]) { return false; }
-    }
-    return true;
-}
-
-} // namespace
-
 AppArtworkCache::AppArtworkCache(QString cacheDir, int memoryBudgetBytes, qint64 diskBudgetBytes)
     : cacheDir_(cacheDir.isEmpty() ? defaultCacheDirectory() : std::move(cacheDir)),
       diskBudgetBytes_(std::max<qint64>(diskBudgetBytes, 1024LL * 1024LL)),
@@ -56,30 +36,14 @@ QString AppArtworkCache::defaultCacheDirectory() {
 
 QString AppArtworkCache::cacheDirectory() const { return cacheDir_; }
 
-bool AppArtworkCache::hasValidImageMagic(const QByteArray& bytes) noexcept {
+bool AppArtworkCache::hasValidImageMagic(const QByteArray& bytes) {
     if (bytes.size() < 4) { return false; }
-    // PNG: 89 50 4E 47 0D 0A 1A 0A
-    static constexpr unsigned char kPng[8] = {0x89U, 0x50U, 0x4EU, 0x47U,
-                                              0x0DU, 0x0AU, 0x1AU, 0x0AU};
-    if (startsWithBytes(bytes, kPng, 8)) { return true; }
-    // JPEG: FF D8 FF
-    static constexpr unsigned char kJpg[3] = {0xFFU, 0xD8U, 0xFFU};
-    if (startsWithBytes(bytes, kJpg, 3)) { return true; }
-    // WebP: RIFF....WEBP
-    if (bytes.size() >= 12 && startsWithAscii(bytes, "RIFF", 4) && bytes[8] == 'W' &&
-        bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P') {
-        return true;
-    }
-    // GIF: GIF87a / GIF89a
-    if (bytes.size() >= 6 &&
-        (startsWithAscii(bytes, "GIF87a", 6) || startsWithAscii(bytes, "GIF89a", 6))) {
-        return true;
-    }
-    // BMP: BM
-    if (bytes[0] == 'B' && bytes[1] == 'M') { return true; }
-    // ICO: 00 00 01 00
-    static constexpr unsigned char kIco[4] = {0x00U, 0x00U, 0x01U, 0x00U};
-    return startsWithBytes(bytes, kIco, 4);
+    QBuffer buffer;
+    buffer.setData(bytes);
+    if (!buffer.open(QIODevice::ReadOnly)) { return false; }
+    const QByteArray fmt = QImageReader::imageFormat(&buffer).toLower();
+    return fmt == "png" || fmt == "jpeg" || fmt == "webp" || fmt == "gif" || fmt == "bmp" ||
+           fmt == "ico";
 }
 
 QSize AppArtworkCache::normalizeRequestedSize(const QSize& requestedSize) noexcept {

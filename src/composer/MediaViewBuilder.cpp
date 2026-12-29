@@ -3,7 +3,7 @@
 
 #include "composer/MediaViewBuilder.h"
 
-#include "Util/Hex.h"
+#include "core/util/Hex.h"
 #include "composer/ScreenSessionRegistry.h"
 #include "core/reducer/AudioVideoSettingsReducer.h"
 #include "core/screen/MediaCrypto.h"

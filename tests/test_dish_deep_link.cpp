@@ -5,18 +5,15 @@
 // allowed route, percent decoding, prefill-only custom-connection parsing,
 // and strict rejection of malformed, traversal, control-char, or unknown URIs.
 
-#include "core/net/DishDeepLink.h"
+#include "source/net/DeepLinkCodec.h"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <string>
-#include <vector>
 
 using dish::net::DeepLinkTarget;
 using dish::net::DishDeepLink;
-using dish::net::findDeepLinkArg;
 using dish::net::formatDishDeepLink;
-using dish::net::hasBackgroundArg;
 using dish::net::parseDishDeepLink;
 
 TEST_CASE("dish deep link: parses all canonical navigation routes", "[deeplink]") {
@@ -196,9 +193,14 @@ TEST_CASE("dish deep link: rejects non-allowlisted, mutating, traversal, and mal
     CHECK_FALSE(parseDishDeepLink("dish://home/extra").has_value());
     CHECK_FALSE(parseDishDeepLink("dish://pc/id/extra").has_value());
     CHECK_FALSE(parseDishDeepLink("dish://home\nmalicious").has_value());
+    CHECK_FALSE(parseDishDeepLink("dish://user@home").has_value());
+    CHECK_FALSE(parseDishDeepLink("dish://@home").has_value());
+    CHECK_FALSE(parseDishDeepLink("dish://home:80").has_value());
+    CHECK_FALSE(parseDishDeepLink("dish://home:").has_value());
+    CHECK_FALSE(parseDishDeepLink("dish://custom-connection?name=bad%0Aval").has_value());
 
-    const std::string huge = "dish://pc/" + std::string(3000U, 'a');
-    CHECK_FALSE(parseDishDeepLink(huge).has_value());
+    const std::string overCap = "dish://pc/" + std::string(512U, 'a');
+    CHECK_FALSE(parseDishDeepLink(overCap).has_value());
 }
 
 TEST_CASE("dish deep link: formatDishDeepLink round-trips through parseDishDeepLink",
@@ -236,16 +238,4 @@ TEST_CASE("dish deep link: formatDishDeepLink round-trips through parseDishDeepL
     const auto customReparsed = parseDishDeepLink(customFormatted);
     REQUIRE(customReparsed.has_value());
     CHECK(*customReparsed == customSat);
-}
-
-TEST_CASE("dish deep link: CLI argument helpers locate deep links and --background", "[deeplink]") {
-    const std::vector<std::string> args{"dish.exe", "--background", "dish://diagnostics"};
-    CHECK(hasBackgroundArg(args));
-    const auto found = findDeepLinkArg(args);
-    REQUIRE(found.has_value());
-    CHECK(*found == "dish://diagnostics");
-
-    const std::vector<std::string> plain{"dish.exe", "--unknown"};
-    CHECK_FALSE(hasBackgroundArg(plain));
-    CHECK_FALSE(findDeepLinkArg(plain).has_value());
 }

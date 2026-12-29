@@ -58,10 +58,6 @@ bool isSameDevice(const UsbDeviceInfo& a, const UsbDeviceInfo& b) {
     return a.vpKey() == b.vpKey() && a.devicePath == b.devicePath;
 }
 
-bool isReady(const std::future<UsbHardwareReading>& read) {
-    return read.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
-}
-
 void stampHardware(UsbDeviceInfo& info, const diagnostics::UsbHardwareFacts& facts,
                    const ClaimedEndpoints& endpoints) {
     info.hardware = facts;
@@ -232,11 +228,17 @@ class ClaimedPadPublisher {
 UsbGamepadManager::UsbGamepadManager(UsbDeviceGateway* gateway,
                                      input::GamepadInputProcessor* processor,
                                      UsbPathPreferenceStore* prefs, UsbDirectObserver* observer)
-    : gateway_(gateway), processor_(processor), prefs_(prefs), observer_(observer) {}
+    : gateway_(gateway), processor_(processor), prefs_(prefs), observer_(observer),
+      readState_(std::make_shared<HardwareReadState>()) {
+    hardwarePool_.setMaxThreadCount(2);
+}
 
 // Nothing else touches the manager while it is destroyed: a route table that still holds a worker
 // holds it stopped.
 UsbGamepadManager::~UsbGamepadManager() {
+    readState_->alive.store(false, std::memory_order_release);
+    hardwarePool_.clear();
+    hardwarePool_.waitForDone();
     for (auto& [syntheticId, claim] : claims_) {
         if (claim.worker != nullptr) { claim.worker->stop(); }
     }
@@ -447,8 +449,11 @@ bool UsbGamepadManager::tickDirectHealth() {
 }
 
 bool UsbGamepadManager::hasActiveDirectOrPending() const {
-    std::lock_guard<thread::TrackedMutex> lock(mtx_);
-    return !claims_.empty() || !hardwareReads_.empty() || !abandonedReads_.empty();
+    {
+        std::lock_guard<thread::TrackedMutex> lock(mtx_);
+        if (!claims_.empty()) { return true; }
+    }
+    return readState_->pending.load(std::memory_order_acquire) > 0U;
 }
 
 bool UsbGamepadManager::hasPendingDepartureConfirmation() const {
@@ -555,37 +560,61 @@ UsbDeviceInfo UsbGamepadManager::keptPad(const reducer::DirectPadKey& pad,
 
 void UsbGamepadManager::startHardwareRead(const reducer::DirectPadKey& device,
                                           const UsbDeviceInfo& first) {
-    std::future<UsbHardwareReading> read =
-        std::async(std::launch::async, &UsbDeviceGateway::readHardware, gateway_, first);
-    std::lock_guard<thread::TrackedMutex> lock(mtx_);
-    std::future<UsbHardwareReading>& slot = hardwareReads_[device];
-    if (slot.valid()) { abandonedReads_.push_back(std::move(slot)); }
-    slot = std::move(read);
+    std::uint64_t gen = 0ULL;
+    {
+        const std::lock_guard<thread::TrackedMutex> lock(readState_->mtx);
+        gen = ++readState_->nextGen;
+        readState_->activeGen[device] = gen;
+    }
+    readState_->pending.fetch_add(1U, std::memory_order_acq_rel);
+    struct HardwareReadJob {
+        reducer::DirectPadKey device;
+        UsbDeviceInfo first;
+    };
+    auto job = std::make_shared<HardwareReadJob>(HardwareReadJob{device, first});
+    hardwarePool_.start([state = readState_, gateway = gateway_, job = std::move(job), gen]() {
+        const thread::ScopedThreadRole role(thread::ThreadRole::Other);
+        if (!state->alive.load(std::memory_order_acquire)) {
+            state->pending.fetch_sub(1U, std::memory_order_acq_rel);
+            return;
+        }
+        UsbHardwareReading reading = gateway->readHardware(job->first);
+        bool stored = false;
+        {
+            const std::lock_guard<thread::TrackedMutex> lock(state->mtx);
+            const auto it = state->activeGen.find(job->device);
+            if (state->alive.load(std::memory_order_acquire) && it != state->activeGen.end() &&
+                it->second == gen) {
+                state->activeGen.erase(it);
+                state->completed.emplace_back(job->device, std::move(reading));
+                stored = true;
+            }
+        }
+        if (!stored) { state->pending.fetch_sub(1U, std::memory_order_acq_rel); }
+    });
 }
 
 // What the hubs answered since the last scan; a read of a device gone meanwhile is dropped.
 void UsbGamepadManager::collectHardware() {
     std::vector<std::pair<reducer::DirectPadKey, UsbHardwareReading>> landed;
     {
-        std::lock_guard<thread::TrackedMutex> lock(mtx_);
-        for (auto it = hardwareReads_.begin(); it != hardwareReads_.end();) {
-            if (!isReady(it->second)) {
-                ++it;
-                continue;
-            }
-            landed.emplace_back(it->first, it->second.get());
-            it = hardwareReads_.erase(it);
-        }
-        std::erase_if(abandonedReads_, isReady);
+        const std::lock_guard<thread::TrackedMutex> lock(readState_->mtx);
+        landed.swap(readState_->completed);
     }
-    for (const auto& [device, reading] : landed) { applyHardware(device, reading); }
-    if (!landed.empty() && observer_ != nullptr) { observer_->controllersChanged(); }
+    if (!landed.empty()) {
+        readState_->pending.fetch_sub(landed.size(), std::memory_order_acq_rel);
+    }
+    bool applied = false;
+    for (const auto& [device, reading] : landed) {
+        applied = applyHardware(device, reading) || applied;
+    }
+    if (applied && observer_ != nullptr) { observer_->controllersChanged(); }
 }
 
-void UsbGamepadManager::applyHardware(const reducer::DirectPadKey& device,
+bool UsbGamepadManager::applyHardware(const reducer::DirectPadKey& device,
                                       const UsbHardwareReading& reading) {
     std::lock_guard<thread::TrackedMutex> lock(mtx_);
-    if (devicePins_.find(device) == devicePins_.end()) { return; }
+    if (devicePins_.find(device) == devicePins_.end()) { return false; }
     for (auto& [pad, info] : devices_) {
         if (reducer::deviceKeyOf(pad) != device) { continue; }
         PadHardware hardware;
@@ -602,6 +631,7 @@ void UsbGamepadManager::applyHardware(const reducer::DirectPadKey& device,
             stampHardware(claim.device, hardware->second.facts, hardware->second.endpoints);
         }
     }
+    return true;
 }
 
 bool UsbGamepadManager::claimEnded(const reducer::DirectPadKey& device) const {
@@ -719,20 +749,26 @@ void UsbGamepadManager::onUsbGone(int vendorId, int productId) {
 
 void UsbGamepadManager::deviceGone(const reducer::DirectPadKey& device) {
     applyEvent(device, reducer::event::UsbUnplugged{});
-    std::lock_guard<thread::TrackedMutex> lock(mtx_);
-    eraseDevicePads(devices_, device);
-    eraseDevicePads(padHardware_, device);
-    devicePins_.erase(device);
-    const auto read = hardwareReads_.find(device);
-    if (read != hardwareReads_.end()) {
-        abandonedReads_.push_back(std::move(read->second));
-        hardwareReads_.erase(read);
+    {
+        std::lock_guard<thread::TrackedMutex> lock(mtx_);
+        eraseDevicePads(devices_, device);
+        eraseDevicePads(padHardware_, device);
+        devicePins_.erase(device);
+        missedScans_.erase(device);
+        eraseDevicePads(directScans_, device);
+        // A fresh plug-in should re-evaluate Direct rather than inherit a stale
+        // failure (android clears the registry's directFailed here).
+        priorFailures_.erase(device);
     }
-    missedScans_.erase(device);
-    eraseDevicePads(directScans_, device);
-    // A fresh plug-in should re-evaluate Direct rather than inherit a stale
-    // failure (android clears the registry's directFailed here).
-    priorFailures_.erase(device);
+    const std::lock_guard<thread::TrackedMutex> readLock(readState_->mtx);
+    readState_->activeGen.erase(device);
+    const std::size_t before = readState_->completed.size();
+    readState_->completed.erase(
+        std::remove_if(readState_->completed.begin(), readState_->completed.end(),
+                       [&device](const auto& entry) { return entry.first == device; }),
+        readState_->completed.end());
+    const std::size_t dropped = before - readState_->completed.size();
+    if (dropped > 0U) { readState_->pending.fetch_sub(dropped, std::memory_order_acq_rel); }
 }
 
 void UsbGamepadManager::fireTimeout(int vendorId, int productId) {

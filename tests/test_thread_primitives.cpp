@@ -4,7 +4,6 @@
 #include "core/thread/GraceEpoch.h"
 #include "core/thread/LatestValue.h"
 #include "core/thread/MpscQueue.h"
-#include "core/thread/MpscRing.h"
 #include "core/thread/Seqlock.h"
 #include "core/thread/SpscRing.h"
 #include "core/thread/WorkerWake.h"
@@ -419,36 +418,41 @@ TEST_CASE("a timed sleep takes the release a racing producer owed it",
     CHECK(std::chrono::steady_clock::now() - started >= std::chrono::milliseconds(25));
 }
 
-TEST_CASE("cache-line padding prevents false sharing in GraceEpoch, SpscRing, and MpscRing",
+TEST_CASE("cache-line padding prevents false sharing in GraceEpoch, SpscRing, and MpscQueue",
           "[thread-primitives][alignment]") {
     STATIC_REQUIRE(sizeof(dish::thread::GraceEpoch<4>) >= 4 * 64);
     STATIC_REQUIRE(sizeof(dish::thread::SpscRing<int, 4>) >= 2 * 64);
-    STATIC_REQUIRE(sizeof(dish::thread::MpscRing<int, 4>) >= 3 * 64);
+    STATIC_REQUIRE(sizeof(dish::thread::MpscQueue<int, 4>) >= 3 * 64);
 }
 
-TEST_CASE("MpscRing rejects when full and preserves per-producer order across concurrent threads",
-          "[thread-primitives][mpsc-ring]") {
-    dish::thread::MpscRing<int, 4> small;
-    for (int i = 0; i < 4; ++i) { CHECK(small.tryPush(i)); }
-    CHECK_FALSE(small.tryPush(99));
+TEST_CASE("MpscQueue rejects when full, reports pending state, and preserves per-producer order",
+          "[thread-primitives][mpsc-queue]") {
+    dish::thread::MpscQueue<int, 4> small;
+    CHECK_FALSE(small.hasPending());
+    for (int i = 0; i < 4; ++i) {
+        CHECK(small.push([i](int& dst) noexcept { dst = i; }));
+    }
+    CHECK(small.hasPending());
+    CHECK_FALSE(small.push([](int& dst) noexcept { dst = 99; }));
     for (int i = 0; i < 4; ++i) {
         int out = -1;
-        REQUIRE(small.tryPop(out));
+        REQUIRE(small.pop(out));
         CHECK(out == i);
     }
+    CHECK_FALSE(small.hasPending());
     int none = -1;
-    CHECK_FALSE(small.tryPop(none));
+    CHECK_FALSE(small.pop(none));
 
     constexpr int kProducers = 3;
     constexpr int kEach = 20'000;
-    dish::thread::MpscRing<std::uint64_t, 64> ring;
+    dish::thread::MpscQueue<std::uint64_t, 64> queue;
     std::vector<std::thread> producers;
     for (int p = 0; p < kProducers; ++p) {
-        producers.emplace_back([&ring, p] {
+        producers.emplace_back([&queue, p] {
             for (int i = 0; i < kEach;) {
                 const auto item =
                     (static_cast<std::uint64_t>(p) << 32U) | static_cast<std::uint64_t>(i);
-                if (ring.tryPush(item)) { ++i; }
+                if (queue.push([item](std::uint64_t& dst) noexcept { dst = item; })) { ++i; }
             }
         });
     }
@@ -457,7 +461,7 @@ TEST_CASE("MpscRing rejects when full and preserves per-producer order across co
     int popped = 0;
     std::uint64_t item = 0;
     while (popped < kProducers * kEach) {
-        if (!ring.tryPop(item)) { continue; }
+        if (!queue.pop(item)) { continue; }
         const auto producer = static_cast<std::size_t>(item >> 32U);
         const auto sequence = static_cast<std::int64_t>(item & 0xFFFFFFFFU);
         ordered = ordered && sequence == last[producer] + 1;

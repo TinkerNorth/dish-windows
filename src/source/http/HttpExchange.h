@@ -27,6 +27,8 @@ class QObject;
 
 namespace dish::http {
 
+inline constexpr std::size_t kDefaultMaxResponseBytes = std::size_t{8} * 1024U * 1024U;
+
 struct HttpRequest {
     // Host, port, path and query. The port is always spelled out.
     QUrl url;
@@ -37,6 +39,8 @@ struct HttpRequest {
     std::optional<QSslConfiguration> tls;
     // The whole exchange's deadline; 0 waits for as long as the peer takes.
     int timeoutMs = 0;
+    // Maximum response body size in bytes (0 = unlimited).
+    std::size_t maxResponseBytes = kDefaultMaxResponseBytes;
 };
 
 struct HttpResult {

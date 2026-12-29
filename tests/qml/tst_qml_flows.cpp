@@ -16,6 +16,7 @@
 #include "qml/AppLibraryModel.h"
 #include "qml/ConnectionListModel.h"
 #include "qml/PlayUiController.h"
+#include "qml/PlayViewMaps.h"
 #include "qml/SlotListModel.h"
 #include "qml/chrome/ThemeBridge.h"
 #include "qml/chrome/TokensBridge.h"
@@ -1175,10 +1176,8 @@ class QmlFlowApp final : public QObject {
             m[QStringLiteral("hdrSupported")] = e.hdrSupported;
             m[QStringLiteral("hasCustomSettings")] = e.hasCustomSettings;
             m[QStringLiteral("releaseYear")] = e.releaseYear;
-            m[QStringLiteral("playtimeText")] =
-                QString::fromStdString(dish::library::formatPlaytimeMinutes(e.playtimeMinutes));
-            m[QStringLiteral("sizeText")] =
-                QString::fromStdString(dish::library::formatInstallSizeBytes(e.sizeOnDiskBytes));
+            m[QStringLiteral("playtimeText")] = dish::qml::formatPlaytimeMinutes(e.playtimeMinutes);
+            m[QStringLiteral("sizeText")] = dish::qml::formatInstallSizeBytes(e.sizeOnDiskBytes);
             m[QStringLiteral("lastPlayedText")] =
                 e.lastPlayedEpochSec > 0 ? QStringLiteral("2026-12-20") : QString();
             QStringList gs;

@@ -54,7 +54,7 @@ class AppArtworkCache : public repository::IOfflineAppLibraryStore {
 
     // Magic-byte check for PNG, JPEG, WebP, BMP, GIF, and ICO payloads so error
     // responses or corrupt bytes never poison the cache.
-    static bool hasValidImageMagic(const QByteArray& bytes) noexcept;
+    static bool hasValidImageMagic(const QByteArray& bytes);
 
     // Decodes raw image bytes with aspect-preserving QImageReader::setScaledSize
     // downsampling bounded to requestedSize (and <= 1920x1080). Rejects payloads

@@ -11,16 +11,11 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QLoggingCategory>
+#include <QSaveFile>
 #include <QStorageInfo>
 #include <QThread>
 
 #include <utility>
-
-// Pulls windows.h, so it stays last: no Win32 macro may reach the Qt headers.
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
 
 namespace dish::update {
 
@@ -70,42 +65,18 @@ void removeTreeOrWarn(const QString& path) {
     }
 }
 
-// Write + FlushFileBuffers + MoveFileEx, so a power loss can leave the target
-// absent or complete but never half-written. Used for the ready.marker, which
-// is the commit record of the whole promote.
-bool writeFileDurably(const QString& path, const QByteArray& bytes) {
-    const QString tmpPath = path + QStringLiteral(".tmp");
-    const std::wstring tmpNative = QDir::toNativeSeparators(tmpPath).toStdWString();
-    const std::wstring finalNative = QDir::toNativeSeparators(path).toStdWString();
-
-    HANDLE handle = ::CreateFileW(tmpNative.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
-                                  FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (handle == INVALID_HANDLE_VALUE) { return false; }
-    DWORD written = 0;
-    const BOOL ok =
-        ::WriteFile(handle, bytes.constData(), static_cast<DWORD>(bytes.size()), &written, nullptr);
-    const bool complete = ok == TRUE && written == static_cast<DWORD>(bytes.size());
-    if (complete) { ::FlushFileBuffers(handle); }
-    ::CloseHandle(handle);
-    if (!complete) {
-        removeFileOrWarn(tmpPath);
-        return false;
-    }
-    const bool moved = retrying([&tmpNative, &finalNative] {
-        return ::MoveFileExW(tmpNative.c_str(), finalNative.c_str(), MOVEFILE_REPLACE_EXISTING) ==
-               TRUE;
+// Atomic write + flush + replace via QSaveFile wrapped in the retry loop, so a
+// power loss or brief AV handle leaves the target absent or complete, never half-written.
+bool writeFileAtomically(const QString& path, const QByteArray& bytes) {
+    return retrying([&path, &bytes] {
+        QSaveFile file(path);
+        if (!file.open(QIODevice::WriteOnly)) { return false; }
+        if (file.write(bytes) != bytes.size()) {
+            file.cancelWriting();
+            return false;
+        }
+        return file.commit();
     });
-    if (!moved) { removeFileOrWarn(tmpPath); }
-    return moved;
-}
-
-bool writeFilePlain(const QString& path, const QByteArray& bytes) {
-    QFile file(path);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) { return false; }
-    const qint64 n = file.write(bytes);
-    file.flush();
-    file.close();
-    return n == bytes.size();
 }
 
 QString trimmedValue(const QByteArray& line, qsizetype eq) {
@@ -263,8 +234,8 @@ std::optional<QString> FileStagingStore::promote(const QString& version, const Q
     // A byte snapshot of the manifest that described these bytes, so a support
     // request can show what the client was told at stage time.
     if (!manifestBytes.isEmpty() &&
-        !writeFilePlain(target + QLatin1Char('/') + QLatin1String(kManifestSnapshotName),
-                        manifestBytes)) {
+        !writeFileAtomically(target + QLatin1Char('/') + QLatin1String(kManifestSnapshotName),
+                             manifestBytes)) {
         qCWarning(lcDishUpdateStaging) << "manifest snapshot not written for" << version;
     }
 
@@ -275,8 +246,8 @@ std::optional<QString> FileStagingStore::promote(const QString& version, const Q
     marker.size = size;
     marker.stagedUtc = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
     // LAST, and durably: everything above is inert until this lands.
-    if (!writeFileDurably(target + QLatin1Char('/') + QLatin1String(kReadyMarkerName),
-                          serializeReadyMarker(marker))) {
+    if (!writeFileAtomically(target + QLatin1Char('/') + QLatin1String(kReadyMarkerName),
+                             serializeReadyMarker(marker))) {
         removeTreeOrWarn(target);
         return std::nullopt;
     }

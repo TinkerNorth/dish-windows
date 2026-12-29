@@ -11,7 +11,6 @@
 
 #include <algorithm>
 #include <cctype>
-#include <cmath>
 #include <cstdint>
 #include <set>
 #include <string>
@@ -141,7 +140,6 @@ inline bool matchesLibraryFilterChip(const LibraryAppEntry& entry, std::string_v
     if (chip == "installed") { return entry.installed; }
     if (chip == "running") { return entry.running; }
     if (chip == "custom_settings") { return entry.hasCustomSettings; }
-    if (chip == "favorites") { return entry.favorite; }
     return entry.source == chip;
 }
 
@@ -242,32 +240,6 @@ inline std::string deterministicFallbackMonogram(std::string_view title) {
 // in [0, 7] matching DishTokens::kFallbackPalette[8] (binding Errata C-02).
 inline int deterministicFallbackAccentIndex(std::string_view key) noexcept {
     return static_cast<int>(fallbackPaletteIndex(key));
-}
-
-inline std::string formatPlaytimeMinutes(std::uint32_t minutes) {
-    if (minutes == 0U) { return {}; }
-    if (minutes < 60U) { return std::to_string(minutes) + " min"; }
-    const double hours = static_cast<double>(minutes) / 60.0;
-    if (hours >= 100.0) {
-        const auto wholeHours = static_cast<std::uint64_t>(std::llround(hours));
-        return std::to_string(wholeHours) + " h";
-    }
-    const auto tenths = static_cast<std::uint64_t>(std::llround(hours * 10.0));
-    return std::to_string(tenths / 10ULL) + '.' + std::to_string(tenths % 10ULL) + " h";
-}
-
-inline std::string formatInstallSizeBytes(std::uint64_t bytes) {
-    if (bytes == 0ULL) { return {}; }
-    constexpr double kMiB = 1024.0 * 1024.0;
-    constexpr double kGiB = 1024.0 * 1024.0 * 1024.0;
-    if (static_cast<double>(bytes) >= kGiB) {
-        const auto tenths =
-            static_cast<std::uint64_t>(std::llround((static_cast<double>(bytes) / kGiB) * 10.0));
-        return std::to_string(tenths / 10ULL) + '.' + std::to_string(tenths % 10ULL) + " GB";
-    }
-    const double mb = std::max(1.0, static_cast<double>(bytes) / kMiB);
-    const auto wholeMb = static_cast<std::uint64_t>(std::llround(mb));
-    return std::to_string(wholeMb) + " MB";
 }
 
 } // namespace dish::library

@@ -13,7 +13,8 @@
 #include "Models/Models.h"
 #include "core/library/FallbackArt.h"
 #include "core/net/AutoProbe.h"
-#include "core/net/DishDeepLink.h"
+#include "source/net/DeepLinkCodec.h"
+#include "source/net/HostAddressParser.h"
 #include "core/reducer/HostDeduplication.h"
 #include "core/screen/SessionInputMode.h"
 #include "core/screen/StreamQuickSettings.h"
@@ -60,7 +61,21 @@ TEST_CASE("FNV-1a 64-bit ASCII-lowercase hash matches all 12 cross-repo golden v
     }
 
     CHECK(dish::library::fallbackMonogram("The Witcher 3") == "W3");
+    CHECK(dish::library::fallbackMonogram("Half-Life 2") == "H2");
+    CHECK(dish::library::fallbackMonogram("A Plague Tale") == "PT");
     CHECK(dish::library::fallbackMonogram("Cyberpunk 2077") == "C2");
+    CHECK(dish::library::fallbackMonogram("Cyberpunk") == "CY");
+    CHECK(dish::library::fallbackMonogram("Hades") == "HA");
+    CHECK(dish::library::fallbackMonogram("Portal") == "PO");
+    CHECK(dish::library::fallbackMonogram("The Matrix") == "MA");
+    CHECK(dish::library::fallbackMonogram("X") == "X");
+    CHECK(dish::library::fallbackMonogram("The") == "TH");
+    CHECK(dish::library::fallbackMonogram("\xC3\x9C"
+                                          "ber") == "\xC3\x9C"
+                                                    "B");
+    CHECK(dish::library::fallbackMonogram(
+              "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E\xE3\x82\xB2\xE3\x83\xBC\xE3\x83\xA0") ==
+          "\xE6\x97\xA5\xE6\x9C\xAC");
     CHECK(dish::library::fallbackMonogram("") == "?");
 }
 
@@ -170,10 +185,10 @@ TEST_CASE("Canonical 11-stop bitrate ladder, soundStrategy, HostDeduplication, a
 
     // AutoProbe Punktfunk default port 47990 and IPv6 ULA/link-local LAN classification.
     CHECK(dish::net::kPunktfunkDefaultPort == 47990);
-    CHECK(dish::net::isPrivateLanIpv6("fe80::1"));
-    CHECK(dish::net::isPrivateLanIpv6("fd12:3456:789a::1"));
-    CHECK(dish::net::isPrivateLanIpv6("fc00::1"));
-    CHECK_FALSE(dish::net::isPrivateLanIpv6("2001:4860:4860::8888"));
+    CHECK(dish::net::isPrivateHostLiteral("fe80::1"));
+    CHECK(dish::net::isPrivateHostLiteral("fd12:3456:789a::1"));
+    CHECK(dish::net::isPrivateHostLiteral("fc00::1"));
+    CHECK_FALSE(dish::net::isPrivateHostLiteral("2001:4860:4860::8888"));
     const auto ipv6Parsed = dish::net::parseAddressTarget("[fe80::1]:9443");
     CHECK(ipv6Parsed.valid);
     CHECK(ipv6Parsed.isLan);

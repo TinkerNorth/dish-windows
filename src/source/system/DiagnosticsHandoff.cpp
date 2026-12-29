@@ -5,6 +5,7 @@
 
 #include "core/diagnostics/MailHandoff.h"
 
+#include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
@@ -12,6 +13,7 @@
 #include <QProcess>
 #include <QSaveFile>
 #include <QStringList>
+#include <QTimeZone>
 #include <QUrl>
 
 #include <windows.h>
@@ -87,6 +89,44 @@ void openMailtoUrl(const QByteArray& url) {
 
 } // namespace
 
+std::string isoUtc(std::int64_t epochMs) {
+    return QDateTime::fromMSecsSinceEpoch(epochMs, QTimeZone::utc())
+        .toString(QStringLiteral("yyyy-MM-dd'T'HH:mm:ss'Z'"))
+        .toStdString();
+}
+
+QString bundleFileName(const QDateTime& local) {
+    return QStringLiteral("dish-diagnostics-") +
+           QString::fromLatin1(diagnostics::kAppName.data(),
+                               static_cast<qsizetype>(diagnostics::kAppName.size())) +
+           QLatin1Char('-') + local.toString(QStringLiteral("yyyyMMdd-HHmmss")) +
+           QStringLiteral(".json");
+}
+
+QByteArray mailtoUrl(const QString& to, const QString& subject, const QString& body,
+                     std::size_t maxLength) {
+    QUrl url;
+    url.setScheme(QStringLiteral("mailto"));
+    url.setPath(to);
+    QByteArray query = QByteArrayLiteral("subject=") + QUrl::toPercentEncoding(subject);
+    url.setQuery(QString::fromLatin1(query), QUrl::StrictMode);
+    const std::size_t baseLen = static_cast<std::size_t>(url.toEncoded().size());
+    constexpr std::size_t kBodyPrefixLen = 6U; // "&body="
+    if (baseLen + kBodyPrefixLen >= maxLength) { return url.toEncoded(); }
+    query.append("&body=");
+    std::size_t currentLen = baseLen + kBodyPrefixLen;
+    for (qsizetype i = 0; i < body.size();) {
+        const qsizetype step = (body.at(i).isHighSurrogate() && i + 1 < body.size()) ? 2 : 1;
+        const QByteArray piece = QUrl::toPercentEncoding(body.mid(i, step));
+        if (currentLen + static_cast<std::size_t>(piece.size()) > maxLength) { break; }
+        query.append(piece);
+        currentLen += static_cast<std::size_t>(piece.size());
+        i += step;
+    }
+    url.setQuery(QString::fromLatin1(query), QUrl::StrictMode);
+    return url.toEncoded();
+}
+
 QString diagnosticsFolder() {
     const QString base = qEnvironmentVariable("LOCALAPPDATA");
     if (base.isEmpty()) { return {}; }
@@ -156,9 +196,7 @@ void DiagnosticsHandoff::onMapiAnswered(const DiagnosticsMail& mail,
 }
 
 void DiagnosticsHandoff::openMailtoAndReveal(const DiagnosticsMail& mail) {
-    const std::string url = diagnostics::mailtoUrl(
-        mail.to.toStdString(), mail.subject.toStdString(), mail.body.toStdString());
-    shell_.openMailto(QByteArray::fromStdString(url));
+    shell_.openMailto(mailtoUrl(mail.to, mail.subject, mail.body));
     shell_.reveal(mail.attachmentPath);
 }
 

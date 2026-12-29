@@ -129,6 +129,14 @@ std::optional<RtspResponse> parseRtspResponse(const std::string& text) {
     return resp;
 }
 
+template <typename UInt> std::optional<UInt> parseUnsignedDec(std::string_view text) noexcept {
+    if (text.empty()) { return std::nullopt; }
+    UInt value = 0;
+    const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (ec != std::errc{} || end != text.data() + text.size()) { return std::nullopt; }
+    return value;
+}
+
 std::optional<std::size_t> rtspContentLength(const std::string& text) {
     const std::size_t end = headerEnd(text);
     const std::string block = text.substr(0, end == std::string::npos ? text.size() : end);
@@ -136,13 +144,7 @@ std::optional<std::size_t> rtspContentLength(const std::string& text) {
         const auto colon = line.find(':');
         if (colon == std::string::npos) { continue; }
         if (lowered(trim(line.substr(0, colon))) != "content-length") { continue; }
-        const std::string value = trim(line.substr(colon + 1));
-        if (value.empty()) { return std::nullopt; }
-        errno = 0;
-        char* stop = nullptr;
-        const unsigned long long parsed = std::strtoull(value.c_str(), &stop, 10);
-        if (stop == value.c_str() || errno != 0) { return std::nullopt; }
-        return static_cast<std::size_t>(parsed);
+        return parseUnsignedDec<std::size_t>(trim(line.substr(colon + 1)));
     }
     return std::nullopt;
 }
@@ -362,13 +364,9 @@ std::optional<int> setupServerPort(const RtspResponse& response) {
 std::optional<std::uint32_t> setupConnectData(const RtspResponse& response) {
     const auto connectData = response.option("X-SS-Connect-Data");
     if (!connectData.has_value()) { return std::nullopt; }
-    const std::string v = trim(*connectData);
-    if (v.empty()) { return std::nullopt; }
-    errno = 0;
-    char* end = nullptr;
-    const unsigned long long parsed = std::strtoull(v.c_str(), &end, 10);
-    if (end == v.c_str() || errno != 0) { return std::nullopt; }
-    return static_cast<std::uint32_t>(parsed & 0xFFFFFFFFULL);
+    const auto parsed = parseUnsignedDec<std::uint64_t>(trim(*connectData));
+    if (!parsed.has_value()) { return std::nullopt; }
+    return static_cast<std::uint32_t>(*parsed & 0xFFFFFFFFULL);
 }
 
 std::string setupPingPayload(const RtspResponse& response) {
@@ -396,17 +394,21 @@ DescribeEncryption parseDescribeEncryption(const RtspResponse& response) noexcep
 
     for (const auto& [key, val] : response.payloads) {
         if (key != "a") { continue; }
-        constexpr std::string_view kSupPrefix = "x-ss-general.encryptionSupported:";
-        constexpr std::string_view kReqPrefix = "x-ss-general.encryptionRequested:";
-        if (val.rfind(kSupPrefix, 0U) == 0U) {
-            if (const auto parsed = parseU32(std::string_view(val).substr(kSupPrefix.size()));
-                parsed.has_value()) {
-                out.supported = *parsed;
+        const std::string_view sv(val);
+        for (const std::string_view prefix :
+             {"x-ss-general.encryptionSupported:", "x-ml-general.encryptionSupported:"}) {
+            if (sv.starts_with(prefix)) {
+                if (const auto parsed = parseU32(sv.substr(prefix.size())); parsed.has_value()) {
+                    out.supported = *parsed;
+                }
             }
-        } else if (val.rfind(kReqPrefix, 0U) == 0U) {
-            if (const auto parsed = parseU32(std::string_view(val).substr(kReqPrefix.size()));
-                parsed.has_value()) {
-                out.requested = *parsed;
+        }
+        for (const std::string_view prefix :
+             {"x-ss-general.encryptionRequested:", "x-ml-general.encryptionRequested:"}) {
+            if (sv.starts_with(prefix)) {
+                if (const auto parsed = parseU32(sv.substr(prefix.size())); parsed.has_value()) {
+                    out.requested = *parsed;
+                }
             }
         }
     }

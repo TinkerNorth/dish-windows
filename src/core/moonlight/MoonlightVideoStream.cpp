@@ -51,9 +51,13 @@ bool invertSquareGf256(std::uint8_t* mat, std::size_t n) noexcept {
     return true;
 }
 
-bool buildVideoVandermondeParityInto(std::size_t k, std::size_t m, std::uint8_t* scratch,
-                                     std::size_t scratchCap, std::uint8_t* parityOut,
-                                     std::size_t parityCap) noexcept {
+} // namespace
+
+bool buildVandermondeParityInto(std::size_t dataShards, std::size_t parityShards,
+                                std::uint8_t* scratch, std::size_t scratchCap,
+                                std::uint8_t* parityOut, std::size_t parityCap) noexcept {
+    const std::size_t k = dataShards;
+    const std::size_t m = parityShards;
     if (k == 0U || m == 0U || (k + m) > kVideoMaxShardsPerBlock) { return false; }
     const std::size_t stride = k * 2U;
     if (scratch == nullptr || scratchCap < (k * stride) || parityOut == nullptr ||
@@ -90,8 +94,6 @@ bool buildVideoVandermondeParityInto(std::size_t k, std::size_t m, std::uint8_t*
     return true;
 }
 
-} // namespace
-
 bool computeVideoVandermondeParity(std::size_t dataShards, std::size_t parityShards,
                                    std::uint8_t* parityOut, std::size_t parityCap) {
     if (dataShards == 0U || parityShards == 0U ||
@@ -99,8 +101,8 @@ bool computeVideoVandermondeParity(std::size_t dataShards, std::size_t paritySha
         return false;
     }
     std::vector<std::uint8_t> scratch(dataShards * dataShards * 2U, 0U);
-    return buildVideoVandermondeParityInto(dataShards, parityShards, scratch.data(), scratch.size(),
-                                           parityOut, parityCap);
+    return buildVandermondeParityInto(dataShards, parityShards, scratch.data(), scratch.size(),
+                                      parityOut, parityCap);
 }
 
 bool encodeVideoRsParity(const std::uint8_t* const* dataShardsPtr, const std::size_t* dataLens,
@@ -301,9 +303,9 @@ bool MoonlightVideoStream::ensureParityMatrix(std::size_t dataShards,
     if (cachedDataShards_ == dataShards && cachedParityRows_ >= minParityRows) { return true; }
     const std::size_t targetParity =
         std::min(kVideoMaxShardsPerBlock - dataShards, std::max(minParityRows, std::size_t{32U}));
-    if (!buildVideoVandermondeParityInto(dataShards, targetParity, vandScratch_.data(),
-                                         vandScratch_.size(), parityMatrix_.data(),
-                                         parityMatrix_.size())) {
+    if (!buildVandermondeParityInto(dataShards, targetParity, vandScratch_.data(),
+                                    vandScratch_.size(), parityMatrix_.data(),
+                                    parityMatrix_.size())) {
         cachedDataShards_ = 0U;
         cachedParityRows_ = 0U;
         return false;

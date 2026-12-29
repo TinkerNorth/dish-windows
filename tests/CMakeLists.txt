@@ -55,9 +55,7 @@ set(DISH_TEST_SOURCES
     test_moonlight_touchpad_pick.cpp
     test_moonlight_pad_slots.cpp
     test_nvstream_discovery.cpp
-    test_atomic_counter.cpp
     test_hex.cpp
-    test_endian.cpp
     test_byte_boundaries.cpp
     test_bits.cpp
     test_models.cpp

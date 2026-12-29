@@ -10,6 +10,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <QByteArray>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QString>
 
 #include <optional>
@@ -18,7 +21,6 @@
 #include <vector>
 
 using dish::composer::SnapshotFetchReply;
-using dish::diagnostics::Json;
 using dish::source::connectionSnapshotFromBody;
 using dish::source::ConnectionSnapshotGateway;
 
@@ -49,19 +51,23 @@ struct ScriptedFetch {
 
 TEST_CASE("connection snapshot: the route's own document, value for value",
           "[diagnostics][snapshot]") {
-    const std::optional<Json> snapshot = connectionSnapshotFromBody(QByteArray(kSnapshotBody));
-    REQUIRE(snapshot.has_value());
-    CHECK(snapshot->find("format")->stringValue() == "satellite-connection-diagnostics.v1");
-    const Json* satellite = snapshot->find("satellite");
-    REQUIRE(satellite != nullptr);
-    CHECK(satellite->find("uptimeS")->kind() == Json::Kind::Integer);
-    CHECK(satellite->find("uptimeS")->integerValue() == 3600);
-    CHECK(satellite->find("protocol")->items().size() == 2);
-    CHECK(snapshot->find("counters")->find("rx")->find("input")->integerValue() == 12345);
-    CHECK(snapshot->find("rtt")->kind() == Json::Kind::Double);
-    CHECK(snapshot->find("rtt")->doubleValue() == 2.5);
-    CHECK(snapshot->find("grants")->kind() == Json::Kind::Null);
-    CHECK(snapshot->find("ok")->boolValue());
+    const std::optional<std::string> raw = connectionSnapshotFromBody(QByteArray(kSnapshotBody));
+    REQUIRE(raw.has_value());
+    const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromStdString(*raw));
+    REQUIRE(doc.isObject());
+    const QJsonObject snapshot = doc.object();
+    CHECK(snapshot[QStringLiteral("format")].toString() ==
+          QStringLiteral("satellite-connection-diagnostics.v1"));
+    const QJsonObject satellite = snapshot[QStringLiteral("satellite")].toObject();
+    CHECK(satellite[QStringLiteral("uptimeS")].toInteger() == 3600);
+    CHECK(satellite[QStringLiteral("protocol")].toArray().size() == 2);
+    CHECK(snapshot[QStringLiteral("counters")]
+              .toObject()[QStringLiteral("rx")]
+              .toObject()[QStringLiteral("input")]
+              .toInteger() == 12345);
+    CHECK(snapshot[QStringLiteral("rtt")].toDouble() == 2.5);
+    CHECK(snapshot[QStringLiteral("grants")].isNull());
+    CHECK(snapshot[QStringLiteral("ok")].toBool());
 }
 
 TEST_CASE("connection snapshot: anything else is no snapshot", "[diagnostics][snapshot]") {

@@ -203,4 +203,14 @@ TEST_CASE("Moonlight RTSP DESCRIBE negotiates SS_ENC_CONTROL_V2 | VIDEO | AUDIO"
     cfg.encryptionFlags = negotiated;
     const std::string sdp = dish::moonlight::buildAnnounceSdp(cfg);
     CHECK(sdp.find("x-ss-general.encryptionEnabled:7") != std::string::npos);
+
+    // Also accept x-ml-general prefix (cross-OS Sunshine/Moonlight parity).
+    const std::string mlReply = "RTSP/1.0 200 OK\r\nCSeq: 2\r\n\r\n"
+                                "a=x-ml-general.encryptionSupported:5\r\n"
+                                "a=x-ml-general.encryptionRequested:1\r\n";
+    const auto mlParsed = dish::moonlight::parseRtspResponse(mlReply);
+    REQUIRE(mlParsed.has_value());
+    const auto mlEnc = dish::moonlight::parseDescribeEncryption(*mlParsed);
+    CHECK(mlEnc.supported == 5U);
+    CHECK(mlEnc.requested == 1U);
 }

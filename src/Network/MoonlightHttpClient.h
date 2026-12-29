@@ -24,6 +24,7 @@
 
 #pragma once
 
+#include "core/moonlight/HostVendor.h"
 #include "core/moonlight/MoonlightIdentity.h"
 
 #include <QByteArray>
@@ -154,6 +155,10 @@ struct MoonlightApp {
 // Parse the /applist document's repeated <App><ID/><AppTitle/></App> nodes,
 // which the flat map above would collapse. Malformed entries are skipped.
 QList<MoonlightApp> parseMoonlightAppList(const QByteArray& body);
+
+// Build ServerInfoMetadata directly from an already-parsed QXmlStreamReader
+// /serverinfo response (no second XML pass).
+moonlight::ServerInfoMetadata serverInfoMetadataFrom(const MoonlightXmlResponse& resp);
 
 // Build a "key=value&..." query string, percent-encoding values.
 QString buildMoonlightQuery(const std::map<QString, QString>& query);

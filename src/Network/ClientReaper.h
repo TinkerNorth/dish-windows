@@ -9,14 +9,12 @@
 #pragma once
 
 #include "Network/SatelliteClient.h"
-#include "core/thread/TrackedMutex.h"
-#include "core/thread/WorkerWake.h"
+
+#include <QThreadPool>
 
 #include <atomic>
 #include <cstddef>
-#include <deque>
 #include <memory>
-#include <thread>
 
 namespace dish::net {
 
@@ -40,15 +38,8 @@ class ClientReaper {
     std::size_t pendingCount() const;
 
   private:
-    void workerLoop();
-
-    mutable thread::TrackedMutex mtx_{"wifi.reaper"};
-    std::deque<std::shared_ptr<SatelliteClient>> queue_;
-    std::atomic<bool> stopping_{false};
-    std::atomic<std::size_t> inFlight_{0U};
-    thread::WorkerWake wake_;
-    thread::WorkerWake drainedWake_;
-    std::thread worker_;
+    QThreadPool pool_;
+    std::atomic<std::size_t> pending_{0U};
 };
 
 } // namespace dish::net

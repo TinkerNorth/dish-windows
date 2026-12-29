@@ -5,7 +5,7 @@
 // invariants, host[:port] custom-connection parsing, loader state predicates,
 // and QML CTA / routing surface contracts.
 
-#include "core/net/HostAddress.h"
+#include "source/net/HostAddressParser.h"
 #include "core/reducer/ForegroundDiscovery.h"
 
 #include <catch2/catch_test_macros.hpp>

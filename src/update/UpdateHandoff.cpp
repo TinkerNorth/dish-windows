@@ -10,7 +10,9 @@
 
 #include <QDateTime>
 #include <QDir>
-#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
 #include <QSettings>
 #include <QString>
 
@@ -129,13 +131,19 @@ bool UpdateHandoff::recordAttempt(const StagedUpdate& staged) {
 
     // A human-readable copy beside the installer, for support: the registry
     // counter is the authority.
-    const QString json = QStringLiteral("{\"count\":%1,\"lastAttemptUtc\":\"%2\"}\n")
-                             .arg(attempts + 1)
-                             .arg(QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
-    QFile file(staged.dir + QLatin1Char('/') + QLatin1String(kApplyAttemptsName));
-    if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        file.write(json.toUtf8());
-        file.close();
+    const QJsonObject attemptObj{
+        {QStringLiteral("count"), attempts + 1},
+        {QStringLiteral("lastAttemptUtc"), QDateTime::currentDateTimeUtc().toString(Qt::ISODate)},
+    };
+    QByteArray payload = QJsonDocument(attemptObj).toJson(QJsonDocument::Compact);
+    payload.append('\n');
+    QSaveFile file(staged.dir + QLatin1Char('/') + QLatin1String(kApplyAttemptsName));
+    if (file.open(QIODevice::WriteOnly)) {
+        if (file.write(payload) == payload.size()) {
+            file.commit();
+        } else {
+            file.cancelWriting();
+        }
     }
     return true;
 }

@@ -40,10 +40,6 @@ inline bool isAsciiSpace(unsigned char c) noexcept {
     return c == ' ' || c == '\t' || c == '\r' || c == '\n';
 }
 
-inline bool isAsciiAlnum(unsigned char c) noexcept {
-    return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
-}
-
 inline char asciiUpper(unsigned char c) noexcept {
     return (c >= 'a' && c <= 'z') ? static_cast<char>(c - 32U) : static_cast<char>(c);
 }
@@ -84,8 +80,10 @@ inline void appendCodepointUpper(std::string_view s, std::size_t& pos, std::stri
 
 } // namespace detail
 
-// Derives a codepoint-safe 1-2 character uppercase monogram for fallback tiles,
-// stripping leading English articles ("The ", "A ", "An ") when followed by more words.
+// Derives a codepoint-safe 1-2 character uppercase monogram for fallback tiles:
+// strips a single leading English article ("the ", "an ", "a "), splits on
+// whitespace, takes the first codepoint of words 1 & 2 for multi-word titles,
+// and takes the first two codepoints of single-word titles.
 inline std::string fallbackMonogram(std::string_view rawTitle) {
     std::size_t start = 0U;
     while (start < rawTitle.size() &&
@@ -115,28 +113,35 @@ inline std::string fallbackMonogram(std::string_view rawTitle) {
         }
     }
 
-    std::string result;
-    bool inWord = false;
-    int charsAdded = 0;
-    for (std::size_t i = 0U; i < title.size() && charsAdded < 2;) {
-        const auto c = static_cast<unsigned char>(title[i]);
-        const bool isWordChar = (c >= 0x80U) || detail::isAsciiAlnum(c);
-        if (!isWordChar) {
-            inWord = false;
+    std::string_view word1;
+    std::string_view word2;
+    std::size_t i = 0U;
+    while (i < title.size() && word2.empty()) {
+        while (i < title.size() && detail::isAsciiSpace(static_cast<unsigned char>(title[i]))) {
             ++i;
-            continue;
         }
-        if (!inWord) {
-            inWord = true;
-            detail::appendCodepointUpper(title, i, result);
-            ++charsAdded;
-        } else {
+        if (i >= title.size()) { break; }
+        const std::size_t wStart = i;
+        while (i < title.size() && !detail::isAsciiSpace(static_cast<unsigned char>(title[i]))) {
             ++i;
+        }
+        if (word1.empty()) {
+            word1 = title.substr(wStart, i - wStart);
+        } else {
+            word2 = title.substr(wStart, i - wStart);
         }
     }
-    if (result.empty()) {
-        std::size_t pos = 0U;
-        detail::appendCodepointUpper(title, pos, result);
+
+    std::string result;
+    if (!word2.empty()) {
+        std::size_t p1 = 0U;
+        std::size_t p2 = 0U;
+        detail::appendCodepointUpper(word1, p1, result);
+        detail::appendCodepointUpper(word2, p2, result);
+    } else if (!word1.empty()) {
+        std::size_t p1 = 0U;
+        detail::appendCodepointUpper(word1, p1, result);
+        detail::appendCodepointUpper(word1, p1, result);
     }
     return result.empty() ? std::string("?") : result;
 }

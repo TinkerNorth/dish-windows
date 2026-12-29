@@ -1045,9 +1045,7 @@ void MoonlightSession::probe() {
             const bool hostAnswered = r.reachable && r.ok();
             if (hostAnswered) {
                 serverAppVersion_ = r.value(QStringLiteral("appversion"));
-                const std::string_view xmlView(r.rawBody.constData(),
-                                               static_cast<std::size_t>(r.rawBody.size()));
-                const auto meta = moonlight::parseServerInfoXml(xmlView);
+                const auto meta = serverInfoMetadataFrom(r);
                 const bool fromPunktfunk = host_.vendorToken == QLatin1String("punktfunk");
                 const auto vendor = moonlight::detectHostVendor(meta, fromPunktfunk);
                 if (!meta.macAddress.empty()) {
