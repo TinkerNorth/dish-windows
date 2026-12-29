@@ -224,4 +224,46 @@ dish::screen::DisplayProbeInfo probeDisplayForWindow(const QWindow* window) noex
     return info;
 }
 
+bool probePrimaryDisplayIsInternalPanel() noexcept {
+#ifdef _WIN32
+    HMONITOR primMon = ::MonitorFromPoint(POINT{0L, 0L}, MONITOR_DEFAULTTOPRIMARY);
+    if (primMon == nullptr) { return true; }
+    MONITORINFOEXW mi{};
+    mi.cbSize = sizeof(mi);
+    if (::GetMonitorInfoW(primMon, &mi) == FALSE) { return true; }
+    try {
+        UINT32 pathCount = 0U;
+        UINT32 modeCount = 0U;
+        if (::GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &pathCount, &modeCount) !=
+                ERROR_SUCCESS ||
+            pathCount == 0U) {
+            return true;
+        }
+        std::vector<DISPLAYCONFIG_PATH_INFO> paths(pathCount);
+        std::vector<DISPLAYCONFIG_MODE_INFO> modes(modeCount);
+        if (::QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &pathCount, paths.data(), &modeCount,
+                                 modes.data(), nullptr) != ERROR_SUCCESS) {
+            return true;
+        }
+        paths.resize(pathCount);
+        for (const DISPLAYCONFIG_PATH_INFO& path : paths) {
+            DISPLAYCONFIG_SOURCE_DEVICE_NAME srcName;
+            std::memset(&srcName, 0, sizeof(srcName));
+            srcName.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+            srcName.header.size = sizeof(DISPLAYCONFIG_SOURCE_DEVICE_NAME);
+            srcName.header.adapterId = path.sourceInfo.adapterId;
+            srcName.header.id = path.sourceInfo.id;
+            if (::DisplayConfigGetDeviceInfo(&srcName.header) != ERROR_SUCCESS) { continue; }
+            if (std::wcscmp(srcName.viewGdiDeviceName, mi.szDevice) != 0) { continue; }
+            const auto tech = static_cast<std::uint32_t>(path.targetInfo.outputTechnology);
+            return tech == static_cast<std::uint32_t>(DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL) ||
+                   tech == static_cast<std::uint32_t>(
+                               DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED) ||
+                   tech == static_cast<std::uint32_t>(DISPLAYCONFIG_OUTPUT_TECHNOLOGY_LVDS);
+        }
+    } catch (...) { return true; }
+#endif
+    return true;
+}
+
 } // namespace dish::source::screen

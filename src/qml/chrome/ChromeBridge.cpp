@@ -186,6 +186,25 @@ void ChromeBridge::applyPlayWindowChrome(QWindow* window) {
 #endif
 }
 
+void ChromeBridge::applyClickThroughHudWindow(QWindow* window) {
+#ifdef Q_OS_WIN
+    if (window == nullptr || window->handle() == nullptr) { return; }
+    auto* const hwnd = reinterpret_cast<HWND>(window->winId());
+    if (hwnd == nullptr) { return; }
+    const LONG_PTR exStyle = ::GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    const auto desired = static_cast<LONG_PTR>(
+        static_cast<ULONG_PTR>(exStyle) | static_cast<ULONG_PTR>(WS_EX_TRANSPARENT) |
+        static_cast<ULONG_PTR>(WS_EX_LAYERED) | static_cast<ULONG_PTR>(WS_EX_NOACTIVATE));
+    if (desired != exStyle) {
+        ::SetWindowLongPtrW(hwnd, GWL_EXSTYLE, desired);
+        ::SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                       SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
+#else
+    static_cast<void>(window);
+#endif
+}
+
 void ChromeBridge::refreshScreenReaderState() {
     const bool next = probeScreenReaderActive();
     if (m_screenReaderActive == next) { return; }

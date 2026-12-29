@@ -172,10 +172,6 @@
         <translation>Zatvoriti %1?</translation>
     </message>
     <message>
-        <source>The PC asks the app to close. Anything not saved in the app may be lost.</source>
-        <translation>Računar traži od aplikacije da se zatvori. Sve što nije sačuvano u aplikaciji može biti izgubljeno.</translation>
-    </message>
-    <message>
         <source>Cancel</source>
         <translation>Otkaži</translation>
     </message>
@@ -198,6 +194,38 @@
     <message>
         <source>Add to favorites</source>
         <translation>Dodaj u omiljene</translation>
+    </message>
+    <message numerus="yes">
+        <source>Closes %1 for all %n viewers. Unsaved progress may be lost.</source>
+        <translation>
+            <numerusform>Zatvara %1 za %n gledaoca. Nesačuvani napredak može biti izgubljen.</numerusform>
+            <numerusform>Zatvara %1 za sva %n gledaoca. Nesačuvani napredak može biti izgubljen.</numerusform>
+            <numerusform>Zatvara %1 za svih %n gledalaca. Nesačuvani napredak može biti izgubljen.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Closes %1 for %n viewer. Unsaved progress may be lost.</source>
+        <translation>
+            <numerusform>Zatvara %1 za %n gledaoca. Nesačuvani napredak može biti izgubljen.</numerusform>
+            <numerusform>Zatvara %1 za %n gledaoca. Nesačuvani napredak može biti izgubljen.</numerusform>
+            <numerusform>Zatvara %1 za %n gledalaca. Nesačuvani napredak može biti izgubljen.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Return to stream</source>
+        <translation>Vrati se na tok</translation>
+    </message>
+    <message>
+        <source>Join stream</source>
+        <translation>Pridruži se toku</translation>
+    </message>
+    <message>
+        <source>Start new screen</source>
+        <translation>Pokreni novi ekran</translation>
+    </message>
+    <message>
+        <source>Leave stream</source>
+        <translation>Napusti tok</translation>
     </message>
 </context>
 <context>
@@ -880,14 +908,6 @@
         <translation>Zvučnici TV-a</translation>
     </message>
     <message>
-        <source>Private listening</source>
-        <translation>Privatno slušanje</translation>
-    </message>
-    <message>
-        <source>Telemetry HUD on TV</source>
-        <translation>Telemetrija na TV-u</translation>
-    </message>
-    <message>
         <source>Switch game</source>
         <translation>Promijeni igru</translation>
     </message>
@@ -896,12 +916,24 @@
         <translation>Prebaci na ovaj uređaj</translation>
     </message>
     <message>
-        <source>Stop TV stream</source>
-        <translation>Zaustavi TV prenos</translation>
-    </message>
-    <message>
         <source>Close %1</source>
         <translation>Zatvori %1</translation>
+    </message>
+    <message>
+        <source>This device (private)</source>
+        <translation>Ovaj uređaj (privatno)</translation>
+    </message>
+    <message>
+        <source>TV telemetry</source>
+        <translation>TV telemetrija</translation>
+    </message>
+    <message>
+        <source>Audio stream</source>
+        <translation>Audio tok</translation>
+    </message>
+    <message>
+        <source>Stop casting</source>
+        <translation>Zaustavi emitovanje</translation>
     </message>
 </context>
 <context>
@@ -3122,6 +3154,17 @@
     </message>
 </context>
 <context>
+    <name>HandheldNavBar</name>
+    <message>
+        <source>Minimize</source>
+        <translation>Minimiziraj</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Zatvori</translation>
+    </message>
+</context>
+<context>
     <name>HelpScreen</name>
     <message>
         <source>CONCEPTS</source>
@@ -3631,8 +3674,40 @@
         <translation>Zatvoriti %1?</translation>
     </message>
     <message>
-        <source>The PC asks the app to close. Anything not saved in the app may be lost.</source>
-        <translation>Računar traži od aplikacije da se zatvori. Sve što nije sačuvano u aplikaciji može biti izgubljeno.</translation>
+        <source>Stopped on %1.</source>
+        <translation>Zaustavljeno na %1.</translation>
+    </message>
+    <message numerus="yes">
+        <source>Closes %1 for all %n viewers. Unsaved progress may be lost.</source>
+        <translation>
+            <numerusform>Zatvara %1 za %n gledaoca. Nesačuvani napredak može biti izgubljen.</numerusform>
+            <numerusform>Zatvara %1 za sva %n gledaoca. Nesačuvani napredak može biti izgubljen.</numerusform>
+            <numerusform>Zatvara %1 za svih %n gledalaca. Nesačuvani napredak može biti izgubljen.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Closes %1 for %n viewer. Unsaved progress may be lost.</source>
+        <translation>
+            <numerusform>Zatvara %1 za %n gledaoca. Nesačuvani napredak može biti izgubljen.</numerusform>
+            <numerusform>Zatvara %1 za %n gledaoca. Nesačuvani napredak može biti izgubljen.</numerusform>
+            <numerusform>Zatvara %1 za %n gledalaca. Nesačuvani napredak može biti izgubljen.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Return to stream</source>
+        <translation>Vrati se na tok</translation>
+    </message>
+    <message>
+        <source>Join stream</source>
+        <translation>Pridruži se toku</translation>
+    </message>
+    <message>
+        <source>Start new screen</source>
+        <translation>Pokreni novi ekran</translation>
+    </message>
+    <message>
+        <source>Leave stream</source>
+        <translation>Napusti tok</translation>
     </message>
 </context>
 <context>
@@ -4947,22 +5022,6 @@
         <translation>Odaberite kako otvoriti %1 bez prekidanja drugih gledalaca.</translation>
     </message>
     <message>
-        <source>Watch or play together</source>
-        <translation>Gledajte ili igrajte zajedno</translation>
-    </message>
-    <message>
-        <source>Join the active screen on %1 so everyone sees the same picture.</source>
-        <translation>Pridružite se aktivnom ekranu na %1 da svi vide istu sliku.</translation>
-    </message>
-    <message>
-        <source>My own virtual screen</source>
-        <translation>Moj vlastiti virtuelni ekran</translation>
-    </message>
-    <message>
-        <source>Create a private virtual display on %1 for this device.</source>
-        <translation>Kreirajte privatni virtuelni ekran na %1 za ovaj uređaj.</translation>
-    </message>
-    <message>
         <source>Windows shares active window focus across displays when using virtual screens.</source>
         <translation>Windows dijeli fokus aktivnog prozora između ekrana kada se koriste virtuelni ekrani.</translation>
     </message>
@@ -4973,6 +5032,58 @@
     <message>
         <source>Move the active session to this PC and end the other device&apos;s picture.</source>
         <translation>Premjestite aktivnu sesiju na ovaj računar i završite sliku na drugom uređaju.</translation>
+    </message>
+    <message>
+        <source>Start a separate virtual display on %1 for this device.</source>
+        <translation>Pokrenite poseban virtuelni ekran na %1 za ovaj uređaj.</translation>
+    </message>
+    <message>
+        <source>Install the Dish Virtual Display Driver in Satellite on %1 to start a separate screen.</source>
+        <translation>Instalirajte Dish upravljački program za virtuelni ekran u Satellite na %1 da pokrenete poseban ekran.</translation>
+    </message>
+    <message>
+        <source>Update the Dish Virtual Display Driver in Satellite on %1 to start a separate screen.</source>
+        <translation>Ažurirajte Dish upravljački program za virtuelni ekran u Satellite na %1 da pokrenete poseban ekran.</translation>
+    </message>
+    <message>
+        <source>The virtual display driver on %1 needs attention in Satellite.</source>
+        <translation>Upravljački program virtuelnog ekrana na %1 zahtijeva pažnju u Satelliteu.</translation>
+    </message>
+    <message>
+        <source>All virtual display slots on %1 are in use.</source>
+        <translation>Svi virtuelni ekrani na %1 su zauzeti.</translation>
+    </message>
+    <message>
+        <source>Separate virtual displays require Windows 10 or 11 on %1.</source>
+        <translation>Posebni virtuelni ekrani zahtijevaju Windows 10 ili 11 na %1.</translation>
+    </message>
+    <message>
+        <source>Separate virtual screens aren&apos;t available on %1 right now.</source>
+        <translation>Posebni virtuelni ekrani trenutno nisu dostupni na %1.</translation>
+    </message>
+    <message>
+        <source>Join stream</source>
+        <translation>Pridruži se toku</translation>
+    </message>
+    <message>
+        <source>Watch or play together on %1&apos;s active screen.</source>
+        <translation>Gledajte ili igrajte zajedno na aktivnom ekranu računara %1.</translation>
+    </message>
+    <message>
+        <source>Monitor</source>
+        <translation>Monitor</translation>
+    </message>
+    <message>
+        <source>Start new screen on %1</source>
+        <translation>Pokreni novi ekran na %1</translation>
+    </message>
+    <message>
+        <source>Stream this unused physical monitor on %1 independently.</source>
+        <translation>Strimuj ovaj nekorišteni fizički monitor na %1 zasebno.</translation>
+    </message>
+    <message>
+        <source>Start new screen</source>
+        <translation>Pokreni novi ekran</translation>
     </message>
 </context>
 <context>
@@ -5010,14 +5121,6 @@
         <translation>Pauziraj unos gostiju</translation>
     </message>
     <message>
-        <source>Resume</source>
-        <translation>Nastavi</translation>
-    </message>
-    <message>
-        <source>Pause</source>
-        <translation>Pauziraj</translation>
-    </message>
-    <message>
         <source>Your access: %1</source>
         <translation>Vaš pristup: %1</translation>
     </message>
@@ -5040,6 +5143,10 @@
     <message>
         <source>Only this PC is viewing right now.</source>
         <translation>Trenutno samo ovaj računar gleda.</translation>
+    </message>
+    <message>
+        <source>Resume guest input</source>
+        <translation>Nastavi unos gostiju</translation>
     </message>
 </context>
 <context>
@@ -5101,14 +5208,6 @@
         <translation>Kod se mijenja ako je ekran na satelitu osvježen.</translation>
     </message>
     <message>
-        <source>Enter the 4-digit PIN shown on the Satellite’s screen.</source>
-        <translation>Unesite četverocifreni PIN prikazan na ekranu satelita.</translation>
-    </message>
-    <message>
-        <source>Pairing PIN, 4 digits</source>
-        <translation>PIN za uparivanje, 4 cifre</translation>
-    </message>
-    <message>
         <source>This satellite&apos;s security identity changed. If it was reinstalled, forget it here and pair again.</source>
         <translation>Sigurnosni identitet ovog satelita se promijenio. Ako je ponovo instaliran, zaboravite ga ovdje i uparite ponovo.</translation>
     </message>
@@ -5145,16 +5244,24 @@
         <translation>Previše neuspješnih pokušaja. Pričekajte trenutak ili provjerite novi PIN na %1.</translation>
     </message>
     <message>
-        <source>Open Pair a device on %1 first to approve from there, or enter its PIN above.</source>
-        <translation>Prvo otvorite Upari uređaj na %1 da odobrite odande, ili unesite PIN iznad.</translation>
-    </message>
-    <message>
         <source>Too many pairing attempts. Wait %1 seconds, then try again.</source>
         <translation>Previše pokušaja uparivanja. Sačekajte %1 sekundi, pa pokušajte ponovo.</translation>
     </message>
     <message>
         <source>Too many pairing attempts. Wait a moment, then try again.</source>
         <translation>Previše pokušaja uparivanja. Sačekajte trenutak, pa pokušajte ponovo.</translation>
+    </message>
+    <message>
+        <source>Enter the 4- or 6-digit PIN shown on the Satellite’s screen.</source>
+        <translation>Unesite 4-cifreni ili 6-cifreni PIN prikazan na ekranu Satellitea.</translation>
+    </message>
+    <message>
+        <source>Pairing PIN, 4 or 6 digits</source>
+        <translation>PIN za uparivanje, 4 ili 6 cifara</translation>
+    </message>
+    <message>
+        <source>Click Open pairing window in Satellite on %1 first, or enter its PIN above.</source>
+        <translation>Prvo kliknite Otvori prozor za uparivanje u Satellite na %1, ili unesite njegov PIN iznad.</translation>
     </message>
 </context>
 <context>
@@ -5774,6 +5881,42 @@
         <source>Stream quality</source>
         <translation>Kvalitet prijenosa</translation>
     </message>
+    <message>
+        <source>Stopped on %1.</source>
+        <translation>Zaustavljeno na %1.</translation>
+    </message>
+    <message numerus="yes">
+        <source>Closes %1 for all %n viewers. Unsaved progress may be lost.</source>
+        <translation>
+            <numerusform>Zatvara %1 za %n gledaoca. Nesačuvani napredak može biti izgubljen.</numerusform>
+            <numerusform>Zatvara %1 za sva %n gledaoca. Nesačuvani napredak može biti izgubljen.</numerusform>
+            <numerusform>Zatvara %1 za svih %n gledalaca. Nesačuvani napredak može biti izgubljen.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Closes %1 for %n viewer. Unsaved progress may be lost.</source>
+        <translation>
+            <numerusform>Zatvara %1 za %n gledaoca. Nesačuvani napredak može biti izgubljen.</numerusform>
+            <numerusform>Zatvara %1 za %n gledaoca. Nesačuvani napredak može biti izgubljen.</numerusform>
+            <numerusform>Zatvara %1 za %n gledalaca. Nesačuvani napredak može biti izgubljen.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Return to stream</source>
+        <translation>Vrati se na tok</translation>
+    </message>
+    <message>
+        <source>Leave stream</source>
+        <translation>Napusti tok</translation>
+    </message>
+    <message>
+        <source>Join stream</source>
+        <translation>Pridruži se toku</translation>
+    </message>
+    <message>
+        <source>Start new screen</source>
+        <translation>Pokreni novi ekran</translation>
+    </message>
 </context>
 <context>
     <name>PlayAudioStreamDrawer</name>
@@ -5858,10 +6001,6 @@
         <translation>Audio tok</translation>
     </message>
     <message>
-        <source>Reset to Auto</source>
-        <translation>Vrati na Auto</translation>
-    </message>
-    <message>
         <source>Done</source>
         <translation>Gotovo</translation>
     </message>
@@ -5898,16 +6037,8 @@
         <translation>Zvuk toka</translation>
     </message>
     <message>
-        <source>With the screen</source>
-        <translation>Sa ekranom</translation>
-    </message>
-    <message>
         <source>Off</source>
         <translation>Isključeno</translation>
-    </message>
-    <message>
-        <source>With the screen plays PC sound here while watching. Off stops sending sound from the PC.</source>
-        <translation>Sa ekranom reprodukuje zvuk računara ovdje dok gledate. Isključeno prestaje slati zvuk sa računara.</translation>
     </message>
     <message>
         <source>This device</source>
@@ -5946,10 +6077,6 @@
         <translation>7.1 surround</translation>
     </message>
     <message>
-        <source>Stereo uses 128 kbps, 5.1 uses 256 kbps, and 7.1 uses 320 kbps Opus. Changing channel layout briefly reconnects.</source>
-        <translation>Stereo koristi 128 kbps, 5.1 koristi 256 kbps, a 7.1 koristi 320 kbps Opus. Promjena rasporeda kanala se nakratko ponovo povezuje.</translation>
-    </message>
-    <message>
         <source>PC sound capture</source>
         <translation>Snimanje zvuka računara</translation>
     </message>
@@ -5966,23 +6093,103 @@
         <translation>Dijeljeni</translation>
     </message>
     <message>
-        <source>Changes apply to this session immediately.</source>
-        <translation>Promjene se odmah primjenjuju na ovu sesiju.</translation>
-    </message>
-    <message>
         <source>Save audio for this game</source>
         <translation>Sačuvaj zvuk za ovu igru</translation>
-    </message>
-    <message>
-        <source>Saved audio settings for this game.</source>
-        <translation>Postavke zvuka su sačuvane za ovu igru.</translation>
     </message>
     <message>
         <source>Save audio for this PC</source>
         <translation>Sačuvaj zvuk za ovaj računar</translation>
     </message>
     <message>
-        <source>Saved audio settings for this PC.</source>
+        <source>%1 (%2)</source>
+        <translation>%1 (%2)</translation>
+    </message>
+    <message>
+        <source>Default output (%1)</source>
+        <translation>Zadani izlaz (%1)</translation>
+    </message>
+    <message>
+        <source>Auto · %1 on %2</source>
+        <translation>Automatski · %1 na %2</translation>
+    </message>
+    <message>
+        <source>Auto · %1 on this device</source>
+        <translation>Automatski · %1 na ovom uređaju</translation>
+    </message>
+    <message>
+        <source>Reconnecting audio…</source>
+        <translation>Ponovno povezivanje zvuka…</translation>
+    </message>
+    <message>
+        <source>Reset audio to default</source>
+        <translation>Vrati zvuk na zadano</translation>
+    </message>
+    <message>
+        <source>Output device</source>
+        <translation>Izlazni uređaj</translation>
+    </message>
+    <message>
+        <source>PC is capturing %1 from its current speakers. Switch to Virtual sound for %2.</source>
+        <translation>Računar snima %1 sa svojih trenutnih zvučnika. Prebacite na virtuelni zvuk za %2.</translation>
+    </message>
+    <message>
+        <source>Use Virtual sound</source>
+        <translation>Koristi virtuelni zvuk</translation>
+    </message>
+    <message>
+        <source>Bring sound here</source>
+        <translation>Prebaci zvuk ovdje</translation>
+    </message>
+    <message>
+        <source>PC sound routing is set on your Moonlight PC.</source>
+        <translation>Usmjeravanje zvuka na računaru se podešava na vašem Moonlight računaru.</translation>
+    </message>
+    <message>
+        <source>This device only</source>
+        <translation>Samo ovaj uređaj</translation>
+    </message>
+    <message>
+        <source>Here + PC speakers</source>
+        <translation>Ovdje + zvučnici računara</translation>
+    </message>
+    <message>
+        <source>PC speakers only</source>
+        <translation>Samo zvučnici računara</translation>
+    </message>
+    <message>
+        <source>Stereo uses 128 kbps, 5.1 uses 256 kbps, and 7.1 uses 320 kbps Opus. Switches live without interrupting video.</source>
+        <translation>Stereo koristi 128 kbps, 5.1 koristi 256 kbps, a 7.1 koristi 320 kbps Opus. Mijenja se uživo bez prekida videa.</translation>
+    </message>
+    <message>
+        <source>Stereo uses 128 kbps, 5.1 uses 256 kbps, and 7.1 uses 320 kbps Opus. Changes apply on reconnect.</source>
+        <translation>Stereo koristi 128 kbps, 5.1 koristi 256 kbps, a 7.1 koristi 320 kbps Opus. Promjene se primjenjuju pri ponovnom povezivanju.</translation>
+    </message>
+    <message>
+        <source>Hide advanced PC capture</source>
+        <translation>Sakrij napredno snimanje zvuka na računaru</translation>
+    </message>
+    <message>
+        <source>Advanced PC capture</source>
+        <translation>Napredno snimanje zvuka na računaru</translation>
+    </message>
+    <message>
+        <source>Audio source</source>
+        <translation>Izvor zvuka</translation>
+    </message>
+    <message>
+        <source>System default</source>
+        <translation>Zadano u sistemu</translation>
+    </message>
+    <message>
+        <source>App only</source>
+        <translation>Samo aplikacija</translation>
+    </message>
+    <message>
+        <source>Audio settings saved for this game.</source>
+        <translation>Postavke zvuka su sačuvane za ovu igru.</translation>
+    </message>
+    <message>
+        <source>Audio settings saved for this PC.</source>
         <translation>Postavke zvuka su sačuvane za ovaj računar.</translation>
     </message>
 </context>
@@ -6108,10 +6315,6 @@
         <translation>Promijeni aplikaciju</translation>
     </message>
     <message>
-        <source>Quick settings</source>
-        <translation>Brze postavke</translation>
-    </message>
-    <message>
         <source>Stats: Compact</source>
         <translation>Statistika: sažeto</translation>
     </message>
@@ -6156,16 +6359,8 @@
         <translation>Otkriven je visok gubitak paketa. Smanjenje brzine prijenosa može stabilizirati sliku.</translation>
     </message>
     <message>
-        <source>Picture stalled. Reconnect or lower bitrate in Quick settings.</source>
-        <translation>Slika je zastala. Ponovo se povežite ili smanjite brzinu prijenosa u brzim postavkama.</translation>
-    </message>
-    <message>
         <source>The PC cannot capture this display right now.</source>
         <translation>Računar trenutno ne može snimiti ovaj ekran.</translation>
-    </message>
-    <message>
-        <source>Open Quick settings</source>
-        <translation>Otvori brze postavke</translation>
     </message>
     <message>
         <source>Reconnect</source>
@@ -6210,6 +6405,18 @@
     <message>
         <source>Send Guide</source>
         <translation>Pošalji Guide</translation>
+    </message>
+    <message>
+        <source>Picture stalled. Reconnect or lower bitrate in Video stream.</source>
+        <translation>Slika je zastala. Ponovo se povežite ili smanjite brzinu prijenosa u Video toku.</translation>
+    </message>
+    <message>
+        <source>Open Video stream</source>
+        <translation>Otvori video tok</translation>
+    </message>
+    <message>
+        <source>Video stream</source>
+        <translation>Video tok</translation>
     </message>
 </context>
 <context>
@@ -6278,364 +6485,32 @@
 <context>
     <name>PlayQuickSettingsDrawer</name>
     <message>
-        <source>Stream settings</source>
-        <translation>Postavke prijenosa</translation>
-    </message>
-    <message>
-        <source>Reset to Auto</source>
-        <translation>Vrati na Automatski</translation>
-    </message>
-    <message>
         <source>Done</source>
         <translation>Gotovo</translation>
     </message>
     <message>
-        <source>Auto</source>
-        <translation>Automatski</translation>
+        <source>Video stream</source>
+        <translation>Video tok</translation>
     </message>
     <message>
-        <source>Bitrate limit</source>
-        <translation>Ograničenje protoka</translation>
+        <source>Reset video to default</source>
+        <translation>Vrati video na zadano</translation>
     </message>
     <message>
-        <source>20 Mbps</source>
-        <translation>20 Mbps</translation>
+        <source>Save video for this game</source>
+        <translation>Sačuvaj video za ovu igru</translation>
     </message>
     <message>
-        <source>50 Mbps</source>
-        <translation>50 Mbps</translation>
+        <source>Video settings saved for this game.</source>
+        <translation>Postavke videa su sačuvane za ovu igru.</translation>
     </message>
     <message>
-        <source>100 Mbps</source>
-        <translation>100 Mbps</translation>
+        <source>Save video for this PC</source>
+        <translation>Sačuvaj video za ovaj računar</translation>
     </message>
     <message>
-        <source>150 Mbps</source>
-        <translation>150 Mbps</translation>
-    </message>
-    <message>
-        <source>HDR</source>
-        <translation>HDR</translation>
-    </message>
-    <message>
-        <source>On</source>
-        <translation>Uključeno</translation>
-    </message>
-    <message>
-        <source>Off</source>
-        <translation>Isključeno</translation>
-    </message>
-    <message>
-        <source>Frame pacing</source>
-        <translation>Usklađivanje sličica</translation>
-    </message>
-    <message>
-        <source>Lowest latency</source>
-        <translation>Najmanje kašnjenje</translation>
-    </message>
-    <message>
-        <source>Balanced</source>
-        <translation>Uravnoteženo</translation>
-    </message>
-    <message>
-        <source>Video codec</source>
-        <translation>Video kodek</translation>
-    </message>
-    <message>
-        <source>AV1</source>
-        <translation>AV1</translation>
-    </message>
-    <message>
-        <source>HEVC</source>
-        <translation>HEVC</translation>
-    </message>
-    <message>
-        <source>H.264</source>
-        <translation>H.264</translation>
-    </message>
-    <message>
-        <source>Sound format</source>
-        <translation>Format zvuka</translation>
-    </message>
-    <message>
-        <source>Stereo</source>
-        <translation>Stereo</translation>
-    </message>
-    <message>
-        <source>5.1 surround</source>
-        <translation>5.1 surround</translation>
-    </message>
-    <message>
-        <source>7.1 surround</source>
-        <translation>7.1 surround</translation>
-    </message>
-    <message>
-        <source>This session</source>
-        <translation>Ova sesija</translation>
-    </message>
-    <message>
-        <source>Resolution</source>
-        <translation>Rezolucija</translation>
-    </message>
-    <message>
-        <source>720p</source>
-        <translation>720p</translation>
-    </message>
-    <message>
-        <source>1080p</source>
-        <translation>1080p</translation>
-    </message>
-    <message>
-        <source>1440p</source>
-        <translation>1440p</translation>
-    </message>
-    <message>
-        <source>4K</source>
-        <translation>4K</translation>
-    </message>
-    <message>
-        <source>Native display</source>
-        <translation>Izvorna rezolucija ekrana</translation>
-    </message>
-    <message>
-        <source>Frame rate</source>
-        <translation>Brzina sličica</translation>
-    </message>
-    <message>
-        <source>30 Hz</source>
-        <translation>30 Hz</translation>
-    </message>
-    <message>
-        <source>60 Hz</source>
-        <translation>60 Hz</translation>
-    </message>
-    <message>
-        <source>90 Hz</source>
-        <translation>90 Hz</translation>
-    </message>
-    <message>
-        <source>120 Hz</source>
-        <translation>120 Hz</translation>
-    </message>
-    <message>
-        <source>144 Hz</source>
-        <translation>144 Hz</translation>
-    </message>
-    <message>
-        <source>165 Hz</source>
-        <translation>165 Hz</translation>
-    </message>
-    <message>
-        <source>240 Hz</source>
-        <translation>240 Hz</translation>
-    </message>
-    <message>
-        <source>200 Mbps</source>
-        <translation>200 Mbps</translation>
-    </message>
-    <message>
-        <source>Smooth</source>
-        <translation>Glatko</translation>
-    </message>
-    <message>
-        <source>PyroWave</source>
-        <translation>PyroWave</translation>
-    </message>
-    <message>
-        <source>Color detail</source>
-        <translation>Detalji boja</translation>
-    </message>
-    <message>
-        <source>4:2:0</source>
-        <translation>4:2:0</translation>
-    </message>
-    <message>
-        <source>4:4:4</source>
-        <translation>4:4:4</translation>
-    </message>
-    <message>
-        <source>Display strategy</source>
-        <translation>Strategija ekrana</translation>
-    </message>
-    <message>
-        <source>Virtual display</source>
-        <translation>Virtuelni ekran</translation>
-    </message>
-    <message>
-        <source>Physical display</source>
-        <translation>Fizički ekran</translation>
-    </message>
-    <message>
-        <source>Input mode</source>
-        <translation>Režim unosa</translation>
-    </message>
-    <message>
-        <source>Game</source>
-        <translation>Igra</translation>
-    </message>
-    <message>
-        <source>Desktop</source>
-        <translation>Radna površina</translation>
-    </message>
-    <message>
-        <source>Changes apply to this session immediately.</source>
-        <translation>Promjene se odmah primjenjuju na ovu sesiju.</translation>
-    </message>
-    <message>
-        <source>Save for this game</source>
-        <translation>Sačuvaj za ovu igru</translation>
-    </message>
-    <message>
-        <source>Saved for this game.</source>
-        <translation>Sačuvano za ovu igru.</translation>
-    </message>
-    <message>
-        <source>Save for this PC</source>
-        <translation>Sačuvaj za ovaj računar</translation>
-    </message>
-    <message>
-        <source>Saved for this PC.</source>
-        <translation>Sačuvano za ovaj računar.</translation>
-    </message>
-    <message>
-        <source>Auto picks a fixed target bitrate for your resolution, frame rate, HDR, and codec. Changes apply on reconnect.</source>
-        <translation>Auto bira fiksnu ciljnu brzinu prijenosa za vašu rezoluciju, brzinu kadrova, HDR i kodek. Promjene važe pri ponovnom povezivanju.</translation>
-    </message>
-    <message>
-        <source>Hide bitrate guide</source>
-        <translation>Sakrij vodič brzina prijenosa</translation>
-    </message>
-    <message>
-        <source>What each bitrate means</source>
-        <translation>Šta znači svaka brzina prijenosa</translation>
-    </message>
-    <message>
-        <source>Adapts smoothly between 2 and 150 Mbps on Satellite based on display mode and Wi-Fi quality. On Moonlight hosts, picks a fixed target for the chosen mode.</source>
-        <translation>Glatko se prilagođava između 2 i 150 Mbps na Satellite-u prema načinu prikaza i kvalitetu Wi-Fi mreže. Na Moonlight računarima bira fiksni cilj za odabrani način.</translation>
-    </message>
-    <message>
-        <source>Very tight links or 720p at 30 fps over distant Wi-Fi or mobile hotspots.</source>
-        <translation>Veoma ograničene veze ili 720p pri 30 fps preko udaljenog Wi-Fi signala ili mobilne pristupne tačke.</translation>
-    </message>
-    <message>
-        <source>Light 720p at 60 fps or low-bandwidth 1080p at 30 fps.</source>
-        <translation>Lagani 720p pri 60 fps ili 1080p pri 30 fps za slabiji protok.</translation>
-    </message>
-    <message>
-        <source>Everyday 1080p at 60 fps on crowded 5 GHz Wi-Fi.</source>
-        <translation>Svakodnevni 1080p pri 60 fps na zauzetoj 5 GHz Wi-Fi mreži.</translation>
-    </message>
-    <message>
-        <source>Sharp 1080p at 60 to 120 fps or balanced 1440p at 60 fps.</source>
-        <translation>Oštar 1080p pri 60 do 120 fps ili uravnotežen 1440p pri 60 fps.</translation>
-    </message>
-    <message>
-        <source>Crisp 1440p at 120 fps or everyday 4K at 60 fps SDR.</source>
-        <translation>Jasan 1440p pri 120 fps ili svakodnevni 4K pri 60 fps SDR.</translation>
-    </message>
-    <message>
-        <source>High-detail 4K at 60 fps HDR10 on strong 5 or 6 GHz Wi-Fi.</source>
-        <translation>Detaljan 4K pri 60 fps HDR10 na snažnoj 5 ili 6 GHz Wi-Fi mreži.</translation>
-    </message>
-    <message>
-        <source>Fast-motion 4K at 60 to 120 fps HDR10 on Wi-Fi 6E/7 or Ethernet.</source>
-        <translation>Brzi 4K pri 60 do 120 fps HDR10 preko Wi-Fi 6E/7 ili Etherneta.</translation>
-    </message>
-    <message>
-        <source>Matches Satellite Auto ceiling. Reference 4K at 120 fps on wired gigabit Ethernet.</source>
-        <translation>Odgovara gornjoj granici Satellite Auto načina. Referentni 4K pri 120 fps na žičanom gigabitnom Ethernetu.</translation>
-    </message>
-    <message>
-        <source>Lifts cap above Auto for 4K high-refresh HDR10 on wired Ethernet.</source>
-        <translation>Podiže ograničenje iznad Auto načina za 4K visokog osvježavanja HDR10 na žičanom Ethernetu.</translation>
-    </message>
-    <message>
-        <source>Maximum wired LAN ceiling for 4K or 5K at 120 Hz and 4:4:4 desktop text.</source>
-        <translation>Maksimalna žičana LAN granica za 4K ili 5K pri 120 Hz i 4:4:4 tekst radne površine.</translation>
-    </message>
-    <message>
-        <source>Saved custom cap of %1 Mbps. Still adapts down during congestion on Satellite.</source>
-        <translation>Sačuvano prilagođeno ograničenje od %1 Mbps. I dalje se smanjuje tokom zagušenja na Satellite-u.</translation>
-    </message>
-    <message>
-        <source>5 Mbps</source>
-        <translation>5 Mbps</translation>
-    </message>
-    <message>
-        <source>10 Mbps</source>
-        <translation>10 Mbps</translation>
-    </message>
-    <message>
-        <source>35 Mbps</source>
-        <translation>35 Mbps</translation>
-    </message>
-    <message>
-        <source>80 Mbps</source>
-        <translation>80 Mbps</translation>
-    </message>
-    <message>
-        <source>250 Mbps</source>
-        <translation>250 Mbps</translation>
-    </message>
-    <message>
-        <source>%1 Mbps (Saved)</source>
-        <translation>%1 Mbps (sačuvano)</translation>
-    </message>
-    <message>
-        <source>Auto: Adapts smoothly between 2 and 150 Mbps on Satellite based on display mode and Wi-Fi quality. On Moonlight hosts, picks a fixed target for the chosen mode.</source>
-        <translation>Auto: Glatko se prilagođava između 2 i 150 Mbps na Satellite-u prema načinu prikaza i kvalitetu Wi-Fi mreže. Na Moonlight računarima bira fiksni cilj za odabrani način.</translation>
-    </message>
-    <message>
-        <source>5 Mbps: Very tight links or 720p at 30 fps over distant Wi-Fi or mobile hotspots.</source>
-        <translation>5 Mbps: Veoma ograničene veze ili 720p pri 30 fps preko udaljenog Wi-Fi signala ili mobilne pristupne tačke.</translation>
-    </message>
-    <message>
-        <source>10 Mbps: Light 720p at 60 fps or low-bandwidth 1080p at 30 fps.</source>
-        <translation>10 Mbps: Lagani 720p pri 60 fps ili 1080p pri 30 fps za slabiji protok.</translation>
-    </message>
-    <message>
-        <source>20 Mbps: Everyday 1080p at 60 fps on crowded 5 GHz Wi-Fi.</source>
-        <translation>20 Mbps: Svakodnevni 1080p pri 60 fps na zauzetoj 5 GHz Wi-Fi mreži.</translation>
-    </message>
-    <message>
-        <source>35 Mbps: Sharp 1080p at 60 to 120 fps or balanced 1440p at 60 fps.</source>
-        <translation>35 Mbps: Oštar 1080p pri 60 do 120 fps ili uravnotežen 1440p pri 60 fps.</translation>
-    </message>
-    <message>
-        <source>50 Mbps: Crisp 1440p at 120 fps or everyday 4K at 60 fps SDR.</source>
-        <translation>50 Mbps: Jasan 1440p pri 120 fps ili svakodnevni 4K pri 60 fps SDR.</translation>
-    </message>
-    <message>
-        <source>80 Mbps: High-detail 4K at 60 fps HDR10 on strong 5 or 6 GHz Wi-Fi.</source>
-        <translation>80 Mbps: Detaljan 4K pri 60 fps HDR10 na snažnoj 5 ili 6 GHz Wi-Fi mreži.</translation>
-    </message>
-    <message>
-        <source>100 Mbps: Fast-motion 4K at 60 to 120 fps HDR10 on Wi-Fi 6E/7 or Ethernet.</source>
-        <translation>100 Mbps: Brzi 4K pri 60 do 120 fps HDR10 preko Wi-Fi 6E/7 ili Etherneta.</translation>
-    </message>
-    <message>
-        <source>150 Mbps: Matches Satellite Auto ceiling. Reference 4K at 120 fps on wired gigabit Ethernet.</source>
-        <translation>150 Mbps: Odgovara gornjoj granici Satellite Auto načina. Referentni 4K pri 120 fps na žičanom gigabitnom Ethernetu.</translation>
-    </message>
-    <message>
-        <source>200 Mbps: Lifts cap above Auto for 4K high-refresh HDR10 on wired Ethernet.</source>
-        <translation>200 Mbps: Podiže ograničenje iznad Auto načina za 4K visokog osvježavanja HDR10 na žičanom Ethernetu.</translation>
-    </message>
-    <message>
-        <source>250 Mbps: Maximum wired LAN ceiling for 4K or 5K at 120 Hz and 4:4:4 desktop text.</source>
-        <translation>250 Mbps: Maksimalna žičana LAN granica za 4K ili 5K pri 120 Hz i 4:4:4 tekst radne površine.</translation>
-    </message>
-    <message>
-        <source>PC sound capture</source>
-        <translation>Snimanje zvuka računara</translation>
-    </message>
-    <message>
-        <source>Virtual</source>
-        <translation>Virtuelno</translation>
-    </message>
-    <message>
-        <source>Shared</source>
-        <translation>Dijeljeno</translation>
+        <source>Video settings saved for this PC.</source>
+        <translation>Postavke videa su sačuvane za ovaj računar.</translation>
     </message>
 </context>
 <context>
@@ -6687,6 +6562,53 @@
     <message>
         <source>Applying…</source>
         <translation>Primjena…</translation>
+    </message>
+</context>
+<context>
+    <name>PlaySurfaceHost</name>
+    <message>
+        <source>PC</source>
+        <translation>Računar</translation>
+    </message>
+    <message>
+        <source>Close app</source>
+        <translation>Zatvori aplikaciju</translation>
+    </message>
+    <message>
+        <source>Close %1?</source>
+        <translation>Zatvoriti %1?</translation>
+    </message>
+    <message numerus="yes">
+        <source>Closes %1 for all %n viewers. Unsaved progress may be lost.</source>
+        <translation>
+            <numerusform>Zatvara %1 za %n gledaoca. Nesačuvani napredak može biti izgubljen.</numerusform>
+            <numerusform>Zatvara %1 za sva %n gledaoca. Nesačuvani napredak može biti izgubljen.</numerusform>
+            <numerusform>Zatvara %1 za svih %n gledalaca. Nesačuvani napredak može biti izgubljen.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>The PC asks the app to close. Anything not saved in the app may be lost.</source>
+        <translation>Računar traži od aplikacije da se zatvori. Sve što nije sačuvano u aplikaciji može biti izgubljeno.</translation>
+    </message>
+    <message>
+        <source>The picture stops on every device when it has closed.</source>
+        <translation>Slika se zaustavlja na svim uređajima kada se zatvori.</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Otkaži</translation>
+    </message>
+    <message>
+        <source>Force close</source>
+        <translation>Prisilno zatvori</translation>
+    </message>
+    <message>
+        <source>Force close %1?</source>
+        <translation>Prisilno zatvoriti %1?</translation>
+    </message>
+    <message>
+        <source>Unsaved progress in %1 will be lost.</source>
+        <translation>Nesačuvani napredak u %1 će biti izgubljen.</translation>
     </message>
 </context>
 <context>
@@ -6912,38 +6834,6 @@
     <message>
         <source>%1 · %2</source>
         <translation>%1 · %2</translation>
-    </message>
-    <message>
-        <source>Close app</source>
-        <translation>Zatvori aplikaciju</translation>
-    </message>
-    <message>
-        <source>Close %1?</source>
-        <translation>Zatvoriti %1?</translation>
-    </message>
-    <message>
-        <source>The PC asks the app to close. Anything not saved in the app may be lost.</source>
-        <translation>Računar traži od aplikacije da se zatvori. Sve što nije sačuvano u aplikaciji može biti izgubljeno.</translation>
-    </message>
-    <message>
-        <source>The picture stops on every device when it has closed.</source>
-        <translation>Slika se zaustavlja na svakom uređaju kada se zatvori.</translation>
-    </message>
-    <message>
-        <source>Cancel</source>
-        <translation>Otkaži</translation>
-    </message>
-    <message>
-        <source>Force close</source>
-        <translation>Prisilno zatvori</translation>
-    </message>
-    <message>
-        <source>Force close %1?</source>
-        <translation>Prisilno zatvoriti %1?</translation>
-    </message>
-    <message>
-        <source>Unsaved progress in %1 will be lost.</source>
-        <translation>Nesačuvani napredak u %1 će biti izgubljen.</translation>
     </message>
 </context>
 <context>
@@ -7811,24 +7701,12 @@
         <translation>4K</translation>
     </message>
     <message>
-        <source>Native display</source>
-        <translation>Izvorna rezolucija ekrana</translation>
-    </message>
-    <message>
         <source>Auto</source>
         <translation>Automatski</translation>
     </message>
     <message>
         <source>%1 Hz</source>
         <translation>%1 Hz</translation>
-    </message>
-    <message>
-        <source>On</source>
-        <translation>Uključeno</translation>
-    </message>
-    <message>
-        <source>Off</source>
-        <translation>Isključeno</translation>
     </message>
     <message>
         <source>%1 Mbps</source>
@@ -7887,10 +7765,6 @@
         <translation>Virtuelni ekran</translation>
     </message>
     <message>
-        <source>Physical display</source>
-        <translation>Fizički ekran</translation>
-    </message>
-    <message>
         <source>Game</source>
         <translation>Igra</translation>
     </message>
@@ -7923,28 +7797,12 @@
         <translation>Rezolucija</translation>
     </message>
     <message>
-        <source>Frame rate</source>
-        <translation>Brzina sličica</translation>
-    </message>
-    <message>
         <source>HDR</source>
         <translation>HDR</translation>
     </message>
     <message>
-        <source>Bitrate limit</source>
-        <translation>Ograničenje protoka</translation>
-    </message>
-    <message>
         <source>Frame pacing</source>
         <translation>Usklađivanje sličica</translation>
-    </message>
-    <message>
-        <source>Video codec</source>
-        <translation>Video kodek</translation>
-    </message>
-    <message>
-        <source>Color detail</source>
-        <translation>Detalji boja</translation>
     </message>
     <message>
         <source>Sound format</source>
@@ -7953,14 +7811,6 @@
     <message>
         <source>Display strategy</source>
         <translation>Strategija ekrana</translation>
-    </message>
-    <message>
-        <source>Input mode</source>
-        <translation>Režim unosa</translation>
-    </message>
-    <message>
-        <source>Auto picks a fixed target bitrate for your resolution, frame rate, HDR, and codec. Changes apply on reconnect.</source>
-        <translation>Auto bira fiksnu ciljnu brzinu prijenosa za vašu rezoluciju, brzinu kadrova, HDR i kodek. Promjene važe pri ponovnom povezivanju.</translation>
     </message>
     <message>
         <source>Hide bitrate guide</source>
@@ -8081,6 +7931,54 @@
     <message>
         <source>Virtual audio device keeps PC speakers quiet; Shared plays on both.</source>
         <translation>Virtuelni audio uređaj drži zvučnike računara tihim; Dijeljeno reproducira na oba.</translation>
+    </message>
+    <message>
+        <source>Auto picks a fixed target bitrate for your resolution, refresh rate, HDR, and codec. Changes apply on reconnect.</source>
+        <translation>Automatski bira fiksnu ciljnu brzinu prijenosa za vašu rezoluciju, stopu osvježavanja, HDR i kodek. Promjene se primjenjuju pri ponovnom povezivanju.</translation>
+    </message>
+    <message>
+        <source>Native</source>
+        <translation>Izvorno</translation>
+    </message>
+    <message>
+        <source>On (HDR10)</source>
+        <translation>Uključeno (HDR10)</translation>
+    </message>
+    <message>
+        <source>Off (SDR)</source>
+        <translation>Isključeno (SDR)</translation>
+    </message>
+    <message>
+        <source>Physical monitor</source>
+        <translation>Fizički monitor</translation>
+    </message>
+    <message>
+        <source>Video</source>
+        <translation>Video</translation>
+    </message>
+    <message>
+        <source>Refresh rate</source>
+        <translation>Stopa osvježavanja</translation>
+    </message>
+    <message>
+        <source>Bitrate</source>
+        <translation>Brzina prijenosa</translation>
+    </message>
+    <message>
+        <source>Codec</source>
+        <translation>Kodek</translation>
+    </message>
+    <message>
+        <source>Color</source>
+        <translation>Boja</translation>
+    </message>
+    <message>
+        <source>Session mode</source>
+        <translation>Način sesije</translation>
+    </message>
+    <message>
+        <source>Audio</source>
+        <translation>Zvuk</translation>
     </message>
 </context>
 <context>
@@ -9046,6 +8944,10 @@
         <source>Controller disconnected. Unbound from %1.</source>
         <translation>Kontroler je isključen. Odvojen od %1.</translation>
     </message>
+    <message>
+        <source>This handheld&apos;s controls</source>
+        <translation>Kontrole ove ručne konzole</translation>
+    </message>
 </context>
 <context>
     <name>dish::composer::BackgroundCoordinator</name>
@@ -9113,8 +9015,8 @@
 <context>
     <name>dish::net::WifiConnectionManager</name>
     <message>
-        <source>Refusing to connect to a non-local address (%1).</source>
-        <translation>Odbijeno povezivanje na nelokalnu adresu (%1).</translation>
+        <source>PC unreachable. Check that it is powered on and on the same network.</source>
+        <translation>Računar nije dostupan. Provjerite je li uključen i na istoj mreži.</translation>
     </message>
     <message>
         <source>That machine is reachable, but no satellite is listening on it. Start Satellite there, then try again.</source>
@@ -9145,6 +9047,10 @@
         <translation>Ovaj satelit je prestar za ovu verziju aplikacije Dish. Ažurirajte satelit.</translation>
     </message>
     <message>
+        <source>This satellite&apos;s security identity changed. If it was reinstalled, forget it here and pair again.</source>
+        <translation>Sigurnosni identitet ovog satelita se promijenio. Ako je ponovo instaliran, zaboravite ga ovdje i uparite ponovo.</translation>
+    </message>
+    <message>
         <source>That PIN wasn&apos;t accepted. Check the code on the satellite and try again.</source>
         <translation>Taj PIN nije prihvaćen. Provjerite kod na satelitu i pokušajte ponovo.</translation>
     </message>
@@ -9161,20 +9067,20 @@
         <translation>Isteklo je vrijeme čekanja na odobrenje na satelitu. Pokušajte ponovo.</translation>
     </message>
     <message>
-        <source>The satellite accepted, but the controller link would not open. Try again.</source>
-        <translation>Satelit je prihvatio, ali veza kontrolera se nije otvorila. Pokušajte ponovo.</translation>
+        <source>Too many pairing attempts. Wait %1 seconds, then try again.</source>
+        <translation>Previše pokušaja uparivanja. Sačekajte %1 sekundi, pa pokušajte ponovo.</translation>
+    </message>
+    <message>
+        <source>Too many pairing attempts. Wait a moment, then try again.</source>
+        <translation>Previše pokušaja uparivanja. Sačekajte trenutak, pa pokušajte ponovo.</translation>
+    </message>
+    <message>
+        <source>Refusing to connect to a non-local address (%1).</source>
+        <translation>Odbijeno povezivanje na nelokalnu adresu (%1).</translation>
     </message>
     <message>
         <source>Satellite can only be reached over IPv4, and this address (%1) is IPv6. Scan again to find its IPv4 address.</source>
         <translation>Satellite je dostupan samo preko IPv4, a ova adresa (%1) je IPv6. Skenirajte ponovo da pronađete njegovu IPv4 adresu.</translation>
-    </message>
-    <message>
-        <source>This satellite&apos;s security identity changed. If it was reinstalled, forget it here and pair again.</source>
-        <translation>Sigurnosni identitet ovog satelita se promijenio. Ako je ponovo instaliran, zaboravite ga ovdje i uparite ponovo.</translation>
-    </message>
-    <message>
-        <source>PC is busy. Try again in a moment.</source>
-        <translation>Računar je zauzet. Pokušajte ponovo za trenutak.</translation>
     </message>
     <message>
         <source>Satellite can only be reached over IPv4, and %1 only resolved to IPv6.</source>
@@ -9193,8 +9099,8 @@
         <translation>Unesite ispravan UDP port između 1 i 65535.</translation>
     </message>
     <message>
-        <source>PC unreachable. Check that it is powered on and on the same network.</source>
-        <translation>Računar nije dostupan. Provjerite je li uključen i na istoj mreži.</translation>
+        <source>The satellite accepted, but the controller link would not open. Try again.</source>
+        <translation>Satelit je prihvatio, ali veza kontrolera se nije otvorila. Pokušajte ponovo.</translation>
     </message>
     <message>
         <source>Too many pairing attempts. Generate a fresh code on your PC and try again in %1 seconds.</source>
@@ -9205,12 +9111,12 @@
         <translation>Previše pokušaja uparivanja. Generišite novi kod na računaru i pokušajte ponovo.</translation>
     </message>
     <message>
-        <source>Too many pairing attempts. Wait %1 seconds, then try again.</source>
-        <translation>Previše pokušaja uparivanja. Sačekajte %1 sekundi, pa pokušajte ponovo.</translation>
+        <source>PC is busy. Try again in a moment.</source>
+        <translation>Računar je zauzet. Pokušajte ponovo za trenutak.</translation>
     </message>
     <message>
-        <source>Too many pairing attempts. Wait a moment, then try again.</source>
-        <translation>Previše pokušaja uparivanja. Sačekajte trenutak, pa pokušajte ponovo.</translation>
+        <source>Disconnected on %1.</source>
+        <translation>Prekinuta veza na %1.</translation>
     </message>
 </context>
 <context>
@@ -9334,10 +9240,6 @@
     <message>
         <source>This PC</source>
         <translation>Ovaj računar</translation>
-    </message>
-    <message>
-        <source>Another device</source>
-        <translation>Drugi uređaj</translation>
     </message>
 </context>
 <context>

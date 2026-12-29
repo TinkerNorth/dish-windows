@@ -20,8 +20,12 @@ Rectangle {
     property int currentIndex: 0
     property string prevTabGlyph: "LB"
     property string nextTabGlyph: "RB"
+    property bool showWindowControls: false
 
     signal tabSelected(int index)
+    signal minimizeRequested()
+    signal closeRequested()
+    signal dragWindowRequested()
 
     implicitHeight: Tokens.handheldNavBar
     color: Theme.surface
@@ -126,6 +130,55 @@ Rectangle {
                 font.pixelSize: Tokens.textMonoDetail
                 font.weight: Font.DemiBold
                 color: Theme.muted
+            }
+        }
+
+        AbstractButton {
+            id: minBtn
+            visible: navBar.showWindowControls
+            implicitWidth: Tokens.minTouch
+            implicitHeight: Tokens.minTouch
+            hoverEnabled: true
+            focusPolicy: Qt.NoFocus
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Minimize")
+            onClicked: navBar.minimizeRequested()
+
+            background: Rectangle {
+                radius: Tokens.radiusChip
+                color: minBtn.hovered ? Theme.primaryHover : "transparent"
+            }
+            contentItem: Item {
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: Tokens.s4
+                    height: 1
+                    color: Theme.onSurface
+                }
+            }
+        }
+
+        AbstractButton {
+            id: closeBtn
+            visible: navBar.showWindowControls
+            implicitWidth: Tokens.minTouch
+            implicitHeight: Tokens.minTouch
+            hoverEnabled: true
+            focusPolicy: Qt.NoFocus
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Close")
+            onClicked: navBar.closeRequested()
+
+            background: Rectangle {
+                radius: Tokens.radiusChip
+                color: closeBtn.hovered ? Theme.errorFill : "transparent"
+            }
+            contentItem: Text {
+                text: "×"
+                font.pixelSize: Tokens.textHeading
+                color: closeBtn.hovered ? Theme.error : Theme.onSurface
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
             }
         }
     }

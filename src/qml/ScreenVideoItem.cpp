@@ -16,6 +16,7 @@
 #include <QMetaObject>
 #include <QPointer>
 #include <QQuickWindow>
+#include <QScreen>
 #include <QSGGeometry>
 #include <QSGGeometryNode>
 #include <QSGMaterial>
@@ -26,6 +27,7 @@
 #include <QSGTexture>
 #include <rhi/qrhi.h>
 
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -553,7 +555,10 @@ class DisplayChangeEventFilter final : public QAbstractNativeEventFilter {
             return false;
         }
         const auto* msg = static_cast<const MSG*>(message);
-        if (msg->message == WM_DISPLAYCHANGE) { owner_->refreshDisplayHdr(); }
+        if (msg->message == WM_DISPLAYCHANGE || msg->message == WM_DPICHANGED ||
+            (msg->message == WM_ACTIVATE && LOWORD(msg->wParam) != WA_INACTIVE)) {
+            owner_->handleDisplayOrDpiEvent();
+        }
 #else
         static_cast<void>(eventType);
         static_cast<void>(message);
@@ -577,7 +582,10 @@ ScreenVideoItem::ScreenVideoItem(QQuickItem* parent)
             QMetaObject::invokeMethod(
                 self,
                 [self, hasPic, w, h, zeroCopy, hdr10] {
-                    if (self != nullptr) { self->updateMetadata(hasPic, w, h, zeroCopy, hdr10); }
+                    if (self != nullptr) {
+                        if (hasPic && zeroCopy) { self->fallbackBudget_.recordSuccess(); }
+                        self->updateMetadata(hasPic, w, h, zeroCopy, hdr10);
+                    }
                 },
                 Qt::QueuedConnection);
         },
@@ -595,6 +603,22 @@ ScreenVideoItem::ScreenVideoItem(QQuickItem* parent)
     if (auto* app = QCoreApplication::instance(); app != nullptr) {
         app->installNativeEventFilter(displayChangeFilter_.get());
     }
+    directRetryTimer_.setSingleShot(true);
+    directRetryTimer_.setTimerType(Qt::PreciseTimer);
+    directRetryTimer_.setInterval(
+        static_cast<int>(dish::screen::FallbackRecoveryBudget::kBackoffMs));
+    QObject::connect(&directRetryTimer_, &QTimer::timeout, this, [this] {
+        const auto nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                               std::chrono::steady_clock::now().time_since_epoch())
+                               .count();
+        if (fallbackBudget_.canRetry(nowMs)) {
+            syncDirectPresenter();
+        } else if (fallbackBudget_.shouldAutoRetry()) {
+            const std::int64_t rem =
+                std::max<std::int64_t>(1, fallbackBudget_.remainingBackoffMs(nowMs));
+            directRetryTimer_.start(static_cast<int>(rem));
+        }
+    });
     refreshDisplayHdr();
 }
 
@@ -617,7 +641,8 @@ void ScreenVideoItem::setSink(source::screen::ScreenVideoSink* sink) {
     if (sink_ != nullptr) { sink_->setFrameReadyCallback({}); }
     directWanted_.store(false, std::memory_order_release);
     directPresentAllowed_.store(false, std::memory_order_release);
-    directFallbackActive_ = false;
+    directRetryTimer_.stop();
+    fallbackBudget_.resetForDisplayEvent();
     if (directPresenter_ != nullptr) { directPresenter_->setSink(sink); }
     sink_ = sink;
     sinkChanged_ = true;
@@ -642,8 +667,20 @@ void ScreenVideoItem::refreshDisplayHdr() {
                      ? reinterpret_cast<void*>(win->winId())
                      : nullptr;
     const bool active = source::screen::probeDisplayHdr10(hwnd).hdrActive;
-    if (directPresenter_ != nullptr) { directPresenter_->setDisplayHdrActive(active); }
+    if (directPresenter_ != nullptr) {
+        directPresenter_->setDisplayHdrActive(active);
+        if (win != nullptr && win->screen() != nullptr) {
+            directPresenter_->setDisplayRefreshHz(win->screen()->refreshRate());
+        }
+    }
     if (displayHdrState_.update(active) && isStreamingVisible()) { update(); }
+}
+
+void ScreenVideoItem::handleDisplayOrDpiEvent() {
+    directRetryTimer_.stop();
+    fallbackBudget_.resetForDisplayEvent();
+    refreshDisplayHdr();
+    syncDirectPresenter();
 }
 
 QRectF ScreenVideoItem::computeAspectFitRect(const QSizeF& bounds, int videoWidth,
@@ -673,7 +710,8 @@ void ScreenVideoItem::reconnectWindowSignals(QQuickWindow* win) {
                                          &ScreenVideoItem::onFrameSwapped, Qt::QueuedConnection);
     windowVisibleConn_ = QObject::connect(win, &QWindow::visibleChanged, this, [this](bool vis) {
         if (vis) {
-            directFallbackActive_ = false;
+            directRetryTimer_.stop();
+            fallbackBudget_.resetForDisplayEvent();
             refreshDisplayHdr();
             syncDirectPresenter();
             kickIfStreamingVisible();
@@ -726,9 +764,11 @@ void ScreenVideoItem::itemChange(ItemChange change, const ItemChangeData& value)
 
 void ScreenVideoItem::geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry) {
     QQuickItem::geometryChange(newGeometry, oldGeometry);
-    if (directFallbackActive_ && (oldGeometry.width() < 2.0 || oldGeometry.height() < 2.0) &&
-        newGeometry.width() >= 2.0 && newGeometry.height() >= 2.0) {
-        directFallbackActive_ = false;
+    if (fallbackBudget_.isFallbackActive() &&
+        (oldGeometry.width() < 2.0 || oldGeometry.height() < 2.0) && newGeometry.width() >= 2.0 &&
+        newGeometry.height() >= 2.0) {
+        directRetryTimer_.stop();
+        fallbackBudget_.resetForDisplayEvent();
     }
     refreshVideoRect();
     syncDirectPresenter();
@@ -737,7 +777,12 @@ void ScreenVideoItem::geometryChange(const QRectF& newGeometry, const QRectF& ol
 void ScreenVideoItem::syncDirectPresenter() {
     if (directPresenter_ == nullptr) { return; }
     QQuickWindow* win = window();
-    const bool allowDirect = isStreamingVisible() && !overlayActive_ && !directFallbackActive_ &&
+    const auto nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                           std::chrono::steady_clock::now().time_since_epoch())
+                           .count();
+    const bool fallbackBlocked =
+        fallbackBudget_.isFallbackActive() && !fallbackBudget_.canRetry(nowMs);
+    const bool allowDirect = isStreamingVisible() && !overlayActive_ && !fallbackBlocked &&
                              win != nullptr && win->handle() != nullptr &&
                              (framePacingMode_ == QLatin1String("lowest_latency") ||
                               framePacingMode_ == QLatin1String("auto") ||
@@ -759,6 +804,9 @@ void ScreenVideoItem::syncDirectPresenter() {
     }
     directPresenter_->setFramePacing(mode);
     directPresenter_->setDisplayHdrActive(displayHdrState_.isActive());
+    if (win->screen() != nullptr) {
+        directPresenter_->setDisplayRefreshHz(win->screen()->refreshRate());
+    }
     if (!directPresenter_->attach(reinterpret_cast<void*>(win->winId()))) {
         directWanted_.store(false, std::memory_order_release);
         directPresentAllowed_.store(false, std::memory_order_release);
@@ -777,10 +825,16 @@ void ScreenVideoItem::syncDirectPresenter() {
 }
 
 void ScreenVideoItem::onDirectFallback() {
-    directFallbackActive_ = true;
+    const auto nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                           std::chrono::steady_clock::now().time_since_epoch())
+                           .count();
+    fallbackBudget_.recordFailure(nowMs);
     directWanted_.store(false, std::memory_order_release);
     directPresentAllowed_.store(false, std::memory_order_release);
     if (directPresenter_ != nullptr) { directPresenter_->setActive(false); }
+    if (!fallbackBudget_.isExhausted() && !directRetryTimer_.isActive()) {
+        directRetryTimer_.start();
+    }
     wakeGate_.resetArmed(false);
     update();
 }
@@ -805,7 +859,10 @@ void ScreenVideoItem::requestFrameRepaint() {
 void ScreenVideoItem::setOverlayActive(bool active) {
     if (overlayActive_ == active) { return; }
     overlayActive_ = active;
-    if (!active) { directFallbackActive_ = false; }
+    if (!active) {
+        directRetryTimer_.stop();
+        fallbackBudget_.resetForDisplayEvent();
+    }
     syncDirectPresenter();
     emit overlayActiveChanged();
     update();
@@ -814,7 +871,8 @@ void ScreenVideoItem::setOverlayActive(bool active) {
 void ScreenVideoItem::setFramePacingMode(const QString& mode) {
     if (framePacingMode_ == mode) { return; }
     framePacingMode_ = mode;
-    directFallbackActive_ = false;
+    directRetryTimer_.stop();
+    fallbackBudget_.resetForDisplayEvent();
     syncDirectPresenter();
     emit framePacingModeChanged();
     update();

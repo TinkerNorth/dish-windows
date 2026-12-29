@@ -64,6 +64,13 @@ class SDLGamepadBridge : public QObject {
     void setModelResolver(std::shared_ptr<const controllerdb::PadModelResolver> resolver) {
         resolver_ = std::move(resolver);
     }
+    // Test/bench seam ONLY: lets synthetic SDL_JoystickAttachVirtualEx rigs
+    // (HotPathRig, input_path_bench, lock-law tests) open virtual pads while
+    // production stays strictly false and rejects SDL_JoystickIsVirtual.
+    void setAllowSdlVirtualForTest(bool allow) noexcept {
+        allowSdlVirtualForTest_.store(allow, std::memory_order_release);
+    }
+
     void stop();
 
     // A snapshot of one attached device. Every field is classified once at
@@ -407,6 +414,7 @@ class SDLGamepadBridge : public QObject {
     // JOY event cases can gate the emit with no lock when capture is off (the
     // overwhelmingly common case).
     std::atomic<bool> captureEnabled_{false};
+    std::atomic<bool> allowSdlVirtualForTest_{false};
     std::atomic<bool> highRateActive_{false};
     std::atomic<bool> routedActive_{false};
     std::atomic<bool> idleSleeping_{false};

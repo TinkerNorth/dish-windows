@@ -48,11 +48,17 @@ enum class Placed : std::uint8_t { Ignored, Kept, Completed };
 class FrameStore {
   public:
     static constexpr std::size_t kSlots = 16;
+    static constexpr std::size_t kParitySlots = 4;
+    // Hard steady-state RAM cap per stream (DESK-EDGE-19, ERR-UX-13).
+    static constexpr std::size_t kMaxMemoryBytes = 48ULL * 1024ULL * 1024ULL;
     static constexpr std::uint64_t kLateAfterUs = 1000ULL;
 
     explicit FrameStore(std::uint32_t maxFrameBytes);
     FrameStore(const FrameStore&) = delete;
     FrameStore& operator=(const FrameStore&) = delete;
+
+    std::size_t allocatedBytes() const noexcept { return allocatedBytes_; }
+    std::size_t activeSlotCount() const noexcept { return activeSlots_; }
 
     Placed place(const VideoHeader& header, const std::uint8_t* shard, std::size_t len,
                  std::uint64_t nowUs) noexcept;
@@ -98,6 +104,7 @@ class FrameStore {
         std::uint16_t encode10us = 0;
         std::uint32_t captureAgeUs = 0;
         std::uint32_t blocksDone = 0;
+        std::uint32_t blockDoneMask = 0U;
         std::uint64_t firstArrivalUs = 0;
         ShardPlan plan{};
         std::array<std::uint8_t, kMaxBlocks> dataHeld{};
@@ -105,8 +112,13 @@ class FrameStore {
         std::array<std::uint64_t, kSeenWords> seen{};
         std::array<std::array<std::uint8_t, kMaxBlockDataShards>, kMaxBlocks> rows{};
         std::unique_ptr<std::uint8_t[]> data;
-        std::unique_ptr<std::uint8_t[]> parity;
+        // Index into shared parityPool_ (kNoParityPool = none attached). Zero per-packet allocs.
+        static constexpr std::uint8_t kNoParityPool = 0xFFU;
+        std::uint8_t parityPoolIdx = kNoParityPool;
 
+        bool isBlockDone(std::uint32_t block) const noexcept {
+            return block < 32U && ((blockDoneMask & (std::uint32_t{1U} << block)) != 0U);
+        }
         bool isPending() const noexcept {
             return state == State::Filling || state == State::Complete;
         }
@@ -114,6 +126,7 @@ class FrameStore {
             return ((seen[shard / kSeenWordBits] >> (shard % kSeenWordBits)) & 1ULL) != 0ULL;
         }
         std::uint32_t stillNeeded(std::uint32_t block) const noexcept {
+            if (isBlockDone(block)) { return 0U; }
             return plan.blockDataShards(block) - dataHeld[block] - parityHeld[block];
         }
     };
@@ -142,9 +155,15 @@ class FrameStore {
                                    std::uint32_t& frame) const noexcept;
     void handOver(Slot& slot) noexcept;
     std::uint32_t dropOlderThan(std::uint32_t frame) noexcept;
+    std::uint8_t* acquireParityBuffer(Slot& slot) noexcept;
+    void releaseParityBuffer(Slot& slot) noexcept;
 
     std::uint32_t maxFrameBytes_ = 0;
+    std::size_t activeSlots_ = 0;
+    std::size_t allocatedBytes_ = 0;
     std::unique_ptr<std::array<Slot, kSlots>> slots_;
+    std::array<std::unique_ptr<std::uint8_t[]>, kParitySlots> parityPool_{};
+    std::array<Slot*, kParitySlots> parityOwners_{};
 
     std::uint32_t highest_ = 0;
     std::uint32_t settled_ = 0;

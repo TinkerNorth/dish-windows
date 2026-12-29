@@ -16,6 +16,7 @@
 #include "qml/AppArtworkImageProvider.h"
 #include "qml/AppViewModel.h"
 #include "qml/ConnectionListModel.h"
+#include "qml/PlayUiController.h"
 #include "qml/ScreenVideoItem.h"
 #include "qml/SlotListModel.h"
 #include "qml/chrome/ChromeBridge.h"
@@ -244,6 +245,12 @@ void registerListModelTypes() {
     qmlRegisterUncreatableType<dish::input::GamepadNavBridge>(
         "Dish.Chrome", 1, 0, "GamepadNavBridge",
         QStringLiteral("GamepadNavBridge is owned by AppViewModel"));
+    qmlRegisterUncreatableType<dish::qml::AppLibraryModel>(
+        "Dish.Chrome", 1, 0, "AppLibraryModel",
+        QStringLiteral("AppLibraryModel is owned by AppViewModel"));
+    qmlRegisterUncreatableType<dish::qml::PlayUiController>(
+        "Dish.Chrome", 1, 0, "PlayUiController",
+        QStringLiteral("PlayUiController is owned by AppViewModel"));
     qmlRegisterType<dish::qml::ScreenVideoItem>("Dish.Chrome", 1, 0, "ScreenVideoItem");
 }
 
@@ -535,6 +542,8 @@ int runQmlApp(dish::AppModel& model, const StartupOptions& options) {
                          &appVm, &dish::qml::AppViewModel::setPointerLocked);
         QObject::connect(bridges.chrome, &dish::chrome::ChromeBridge::playModeToggleRequested,
                          &appVm, &dish::qml::AppViewModel::toggleSessionInputMode);
+        QObject::connect(&appVm, &dish::qml::AppViewModel::releaseDesktopInputRequested,
+                         bridges.chrome, &dish::chrome::ChromeBridge::releaseDesktopKeys);
     }
     registerAppSingleton(appVm);
 

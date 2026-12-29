@@ -251,3 +251,42 @@ TEST_CASE("lid window: stop releases the lid registration", "[sleep][lid][window
     monitor.stop();
     REQUIRE_FALSE(monitor.isWatchingTheLid());
 }
+
+TEST_CASE("S0ix console display power setting and Win+L session lock emit sleep/lock edges",
+          "[sleep][s0ix][lock][windows]") {
+    const PowerSetting displayOff(kDisplayState, 0U);
+    const PowerSetting displayOn(kDisplayState, 1U);
+    const PowerSetting displayDim(kDisplayState, 2U);
+    REQUIRE(WindowsPowerSleepMonitor::consoleDisplaySleepEdgeFor(displayOff.data()) == true);
+    REQUIRE(WindowsPowerSleepMonitor::consoleDisplaySleepEdgeFor(displayOn.data()) == false);
+    REQUIRE_FALSE(
+        WindowsPowerSleepMonitor::consoleDisplaySleepEdgeFor(displayDim.data()).has_value());
+
+    REQUIRE(WindowsPowerSleepMonitor::sessionChangeLockEdgeFor(0x7ULL) == true);
+    REQUIRE(WindowsPowerSleepMonitor::sessionChangeLockEdgeFor(0x8ULL) == false);
+    REQUIRE_FALSE(WindowsPowerSleepMonitor::sessionChangeLockEdgeFor(0x1ULL).has_value());
+
+    WindowsPowerSleepMonitor monitor;
+    EdgeSpy edges(&monitor);
+    std::vector<bool> lockEdges;
+    QObject::connect(&monitor, &WindowsPowerSleepMonitor::sessionLockedChanged,
+                     [&](bool locked) { lockEdges.push_back(locked); });
+
+    qintptr result = 0;
+    MSG s0ixSleep = settingChange(displayOff);
+    REQUIRE_FALSE(monitor.nativeEventFilter(kWindowsEvent, &s0ixSleep, &result));
+    MSG s0ixWake = settingChange(displayOn);
+    REQUIRE_FALSE(monitor.nativeEventFilter(kWindowsEvent, &s0ixWake, &result));
+
+    MSG lockMsg{};
+    lockMsg.message = 0x02B1U; // WM_WTSSESSION_CHANGE
+    lockMsg.wParam = 0x7U;     // WTS_SESSION_LOCK
+    REQUIRE_FALSE(monitor.nativeEventFilter(kWindowsEvent, &lockMsg, &result));
+    MSG unlockMsg{};
+    unlockMsg.message = 0x02B1U;
+    unlockMsg.wParam = 0x8U; // WTS_SESSION_UNLOCK
+    REQUIRE_FALSE(monitor.nativeEventFilter(kWindowsEvent, &unlockMsg, &result));
+
+    CHECK(edges.edges == std::vector<bool>{true, false, true, false});
+    CHECK(lockEdges == std::vector<bool>{true, false});
+}

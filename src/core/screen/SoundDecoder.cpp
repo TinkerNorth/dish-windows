@@ -47,6 +47,51 @@ constexpr std::array<unsigned char, 8> kWasapiMapping71 = {0U, 1U, 6U, 7U, 4U, 5
                                            kCoupled71, kWasapiMapping71.data(), &error);
 }
 
+// ERR-WIRE-02 / DESK-EDGE-12: AUDIO_FLAG_PCM16 wire order is unconditionally
+// RFC 7845 Vorbis. Remap in-place to Windows WAVEFORMATEXTENSIBLE order:
+//   5.1 Vorbis [FL, FC, FR, RL, RR, LFE]       -> WASAPI [FL, FR, FC, LFE, RL, RR]
+//   7.1 Vorbis [FL, FC, FR, SL, SR, RL, RR, LFE] -> WASAPI [FL, FR, FC, LFE, RL, RR, SL, SR]
+void remapVorbisSurroundToWasapi(std::int16_t* interleaved, std::uint32_t frames,
+                                 std::uint8_t channels) noexcept {
+    if (channels == 6U) {
+        for (std::uint32_t f = 0U; f < frames; ++f) {
+            std::int16_t* const s = interleaved + (static_cast<std::size_t>(f) * 6U);
+            const std::int16_t fl = s[0];
+            const std::int16_t fc = s[1];
+            const std::int16_t fr = s[2];
+            const std::int16_t rl = s[3];
+            const std::int16_t rr = s[4];
+            const std::int16_t lfe = s[5];
+            s[0] = fl;
+            s[1] = fr;
+            s[2] = fc;
+            s[3] = lfe;
+            s[4] = rl;
+            s[5] = rr;
+        }
+    } else if (channels == 8U) {
+        for (std::uint32_t f = 0U; f < frames; ++f) {
+            std::int16_t* const s = interleaved + (static_cast<std::size_t>(f) * 8U);
+            const std::int16_t fl = s[0];
+            const std::int16_t fc = s[1];
+            const std::int16_t fr = s[2];
+            const std::int16_t sl = s[3];
+            const std::int16_t sr = s[4];
+            const std::int16_t rl = s[5];
+            const std::int16_t rr = s[6];
+            const std::int16_t lfe = s[7];
+            s[0] = fl;
+            s[1] = fr;
+            s[2] = fc;
+            s[3] = lfe;
+            s[4] = rl;
+            s[5] = rr;
+            s[6] = sl;
+            s[7] = sr;
+        }
+    }
+}
+
 } // namespace
 
 void OpusDecoderDeleter::operator()(::OpusDecoder* decoder) const noexcept {
@@ -76,19 +121,23 @@ void SoundDecoder::setChannels(std::uint8_t channels) noexcept {
 
 void SoundDecoder::take(const SoundPacket& packet) noexcept {
     if (!isReady() || packet.seq == 0U || packet.primaryBytes == 0U) { return; }
-    if (packet.channels != 0U && packet.channels != channels_) { setChannels(packet.channels); }
+    bool layoutChanged = false;
+    if (packet.channels != 0U && packet.channels != channels_) {
+        setChannels(packet.channels);
+        layoutChanged = true;
+    }
     if (next_ != 0U && packet.seq != next_ && !isNewer32(packet.seq, next_)) { return; }
 
     const std::uint32_t asked = buffer_.mostAskedFrames() + kSoundPacketFrames;
     if (asked > leastDepth_) { setLeastDepth(asked); }
     adapt(packet);
 
-    const std::uint32_t missing = next_ == 0U ? 0U : (packet.seq - next_);
+    const std::uint32_t missing = (next_ == 0U || layoutChanged) ? 0U : (packet.seq - next_);
     const std::uint8_t* const primary = packet.bytes.data();
     if (missing > kMostConcealed) {
         startOver();
     } else if (missing != 0U) {
-        const std::uint32_t copied = packet.previousBytes != 0U ? 1U : 0U;
+        const std::uint32_t copied = (!layoutChanged && packet.previousBytes != 0U) ? 1U : 0U;
         for (std::uint32_t i = copied; i < missing; ++i) {
             decode(nullptr, 0U, packet.pcm16);
             ++concealed_;
@@ -135,6 +184,9 @@ void SoundDecoder::decode(const std::uint8_t* packet, std::size_t len, bool pcm1
         const auto frames = static_cast<std::uint32_t>(
             std::min<std::size_t>(len / frameBytes, kMaxOpusDecodeFrames));
         std::memcpy(samples_.data(), packet, static_cast<std::size_t>(frames) * frameBytes);
+        if (channels_ == 6U || channels_ == 8U) {
+            remapVorbisSurroundToWasapi(samples_.data(), frames, channels_);
+        }
         add(samples_, frames);
         return;
     }

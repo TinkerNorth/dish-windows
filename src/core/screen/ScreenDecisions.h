@@ -105,6 +105,7 @@ enum class CardStatus : std::uint8_t {
     CouldNotShowScreen,
     CastTargetGone,
     StreamConnectionLost,
+    AdminStopped,
     Stopped,
     AppClosed,
     Ready,

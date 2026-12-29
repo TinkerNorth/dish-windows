@@ -74,6 +74,9 @@ class MediaReceiveLoop {
     void setTargetFps(std::uint32_t fps) noexcept {
         if (lane_) { lane_->setTargetFps(fps); }
     }
+    void setAudioChannels(std::uint8_t channels) noexcept {
+        if (lane_) { lane_->setAudioChannels(channels); }
+    }
 
   private:
     void run() noexcept {
@@ -191,6 +194,10 @@ class SoundDecodeLoop {
     std::uint32_t soundEnginePeriodFrames() const noexcept { return output_.enginePeriodFrames(); }
     bool soundUsedAudioClient3() const noexcept { return output_.usedAudioClient3(); }
     std::uint32_t soundUnderruns() const noexcept { return playbackBuffer_.timesDry(); }
+    std::string activeEndpointFriendlyName() const { return output_.activeEndpointFriendlyName(); }
+    std::uint32_t activeEndpointChannels() const noexcept {
+        return output_.activeEndpointChannels();
+    }
 
   private:
     void run() noexcept {
@@ -240,6 +247,7 @@ struct ScreenViewer::Stream {
     Stream& operator=(const Stream&) = delete;
 
     std::uint32_t streamId = 0U;
+    std::uint32_t targetFps = 60U;
     std::string codec;
     std::string captureStrategy;
     dish::screen::StreamClock clock;
@@ -321,6 +329,7 @@ ScreenViewer::makeStream(const dish::screen::StreamOffer& offer,
     auto stream = std::make_shared<Stream>();
     Stream* const raw = stream.get();
     raw->streamId = offer.streamId;
+    raw->targetFps = offer.fps > 0U ? offer.fps : 60U;
     raw->codec = videoCodec;
     raw->captureStrategy = captureStrategy;
 
@@ -341,6 +350,7 @@ ScreenViewer::makeStream(const dish::screen::StreamOffer& offer,
         VideoDecoderLadder& ladder = ladders_[videoCodec];
         raw->decoder = std::make_unique<ScreenVideoDecoder>(
             videoCodec, raw->frames, liveCounters_, raw->clock, videoSink_, ladder, offer.hdr10);
+        raw->decoder->setTargetFps(offer.fps > 0U ? offer.fps : 60U);
         raw->decoder->start(raw->receiver.get(),
                             [](void* rx) { static_cast<MediaReceiveLoop*>(rx)->wake(); });
     }
@@ -366,10 +376,29 @@ void ScreenViewer::setSound(bool on) {
     if (stream_ && stream_->sound) { stream_->sound->setOn(on); }
 }
 
+void ScreenViewer::setAudioChannels(std::uint8_t channels) noexcept {
+    const std::shared_ptr<Stream> stream = current();
+    if (stream && stream->receiver) { stream->receiver->setAudioChannels(channels); }
+}
+
+std::string ScreenViewer::activeAudioEndpointName() const {
+    const Lock lock(guard_);
+    if (stream_ && stream_->sound) { return stream_->sound->activeEndpointFriendlyName(); }
+    return {};
+}
+
+std::uint32_t ScreenViewer::activeAudioEndpointChannels() const noexcept {
+    const Lock lock(guard_);
+    if (stream_ && stream_->sound) { return stream_->sound->activeEndpointChannels(); }
+    return 0U;
+}
+
 void ScreenViewer::updateTargetFps(std::uint32_t fps) {
     if (fps == 0U) { return; }
     const std::shared_ptr<Stream> stream = current();
+    if (stream) { stream->targetFps = fps; }
     if (stream && stream->receiver) { stream->receiver->setTargetFps(fps); }
+    if (stream && stream->decoder) { stream->decoder->setTargetFps(fps); }
 }
 
 void ScreenViewer::setStreamMetadata(const StreamDescriptorMetadata& meta) noexcept {
@@ -415,11 +444,19 @@ bool ScreenViewer::reconfigureVideoDecoder(const std::string& videoCodec, bool h
     if (oldDecoder) { oldDecoder->stop(); }
     videoSink_.clear();
 
+    // DESK-EDGE-15: Bump decoder epoch, drain stale frames back to givenBack
+    // (zero slot leak), reset hardware-first ladder, and wake LaneReceiver for IDR.
+    stream->frames.life.fetch_add(1U, std::memory_order_acq_rel);
+    dish::screen::ReadyFrame stale{};
+    while (stream->frames.ready.tryPop(stale)) { stream->frames.givenBack.tryPush(stale.slot); }
+    ladders_[videoCodec] = VideoDecoderLadder{};
     VideoDecoderLadder& ladder = ladders_[videoCodec];
     auto nextDecoder = std::make_unique<ScreenVideoDecoder>(
         videoCodec, stream->frames, liveCounters_, stream->clock, videoSink_, ladder, hdr10);
+    nextDecoder->setTargetFps(stream->targetFps > 0U ? stream->targetFps : 60U);
     nextDecoder->start(stream->receiver.get(),
                        [](void* rx) { static_cast<MediaReceiveLoop*>(rx)->wake(); });
+    stream->receiver->wake();
     {
         const Lock lock(guard_);
         if (stream_ != stream) {

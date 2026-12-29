@@ -167,6 +167,205 @@ std::uint16_t win32VkToUsbHid(std::uint32_t vk, bool extended, std::uint32_t sca
     }
 }
 
+std::uint16_t xtScanCodeToUsbHid(std::uint32_t makeCode, bool extended) noexcept {
+    if (extended) {
+        switch (makeCode) {
+        case 0x1CU:
+            return 0x58U; // KP Enter
+        case 0x1DU:
+            return 0xE4U; // RCtrl
+        case 0x35U:
+            return 0x54U; // KP Divide
+        case 0x38U:
+            return 0xE6U; // RAlt
+        case 0x47U:
+            return 0x4AU; // Home
+        case 0x48U:
+            return 0x52U; // Up
+        case 0x49U:
+            return 0x4BU; // PageUp
+        case 0x4BU:
+            return 0x50U; // Left
+        case 0x4DU:
+            return 0x4FU; // Right
+        case 0x4FU:
+            return 0x4DU; // End
+        case 0x50U:
+            return 0x51U; // Down
+        case 0x51U:
+            return 0x4EU; // PageDown
+        case 0x52U:
+            return 0x49U; // Insert
+        case 0x53U:
+            return 0x4CU; // Delete
+        case 0x5BU:
+            return 0xE3U; // LWin
+        case 0x5CU:
+            return 0xE7U; // RWin
+        case 0x5DU:
+            return 0x65U; // Menu
+        default:
+            return 0U;
+        }
+    }
+    switch (makeCode) {
+    case 0x01U:
+        return 0x29U; // Escape
+    case 0x02U:
+        return 0x1EU; // 1
+    case 0x03U:
+        return 0x1FU; // 2
+    case 0x04U:
+        return 0x20U; // 3
+    case 0x05U:
+        return 0x21U; // 4
+    case 0x06U:
+        return 0x22U; // 5
+    case 0x07U:
+        return 0x23U; // 6
+    case 0x08U:
+        return 0x24U; // 7
+    case 0x09U:
+        return 0x25U; // 8
+    case 0x0AU:
+        return 0x26U; // 9
+    case 0x0BU:
+        return 0x27U; // 0
+    case 0x0CU:
+        return 0x2DU; // Minus
+    case 0x0DU:
+        return 0x2EU; // Equal
+    case 0x0EU:
+        return 0x2AU; // Backspace
+    case 0x0FU:
+        return 0x2BU; // Tab
+    case 0x10U:
+        return 0x14U; // Q
+    case 0x11U:
+        return 0x1AU; // W (physical W regardless of AZERTY/QWERTZ)
+    case 0x12U:
+        return 0x08U; // E
+    case 0x13U:
+        return 0x15U; // R
+    case 0x14U:
+        return 0x17U; // T
+    case 0x15U:
+        return 0x1CU; // Y
+    case 0x16U:
+        return 0x18U; // U
+    case 0x17U:
+        return 0x0CU; // I
+    case 0x18U:
+        return 0x12U; // O
+    case 0x19U:
+        return 0x13U; // P
+    case 0x1AU:
+        return 0x2FU; // Left bracket
+    case 0x1BU:
+        return 0x30U; // Right bracket
+    case 0x1CU:
+        return 0x28U; // Enter
+    case 0x1DU:
+        return 0xE0U; // LCtrl
+    case 0x1EU:
+        return 0x04U; // A
+    case 0x1FU:
+        return 0x16U; // S
+    case 0x20U:
+        return 0x07U; // D
+    case 0x21U:
+        return 0x09U; // F
+    case 0x22U:
+        return 0x0AU; // G
+    case 0x23U:
+        return 0x0BU; // H
+    case 0x24U:
+        return 0x0DU; // J
+    case 0x25U:
+        return 0x0EU; // K
+    case 0x26U:
+        return 0x0FU; // L
+    case 0x27U:
+        return 0x33U; // Semicolon
+    case 0x28U:
+        return 0x34U; // Apostrophe
+    case 0x29U:
+        return 0x35U; // Grave accent
+    case 0x2AU:
+        return 0xE1U; // LShift
+    case 0x2BU:
+        return 0x31U; // Backslash
+    case 0x2CU:
+        return 0x1DU; // Z
+    case 0x2DU:
+        return 0x1BU; // X
+    case 0x2EU:
+        return 0x06U; // C
+    case 0x2FU:
+        return 0x19U; // V
+    case 0x30U:
+        return 0x05U; // B
+    case 0x31U:
+        return 0x11U; // N
+    case 0x32U:
+        return 0x10U; // M
+    case 0x33U:
+        return 0x36U; // Comma
+    case 0x34U:
+        return 0x37U; // Period
+    case 0x35U:
+        return 0x38U; // Slash
+    case 0x36U:
+        return 0xE5U; // RShift
+    case 0x37U:
+        return 0x55U; // KP Multiply
+    case 0x38U:
+        return 0xE2U; // LAlt
+    case 0x39U:
+        return 0x2CU; // Space
+    case 0x3AU:
+        return 0x39U; // CapsLock
+    case 0x3BU:
+    case 0x3CU:
+    case 0x3DU:
+    case 0x3EU:
+    case 0x3FU:
+    case 0x40U:
+    case 0x41U:
+    case 0x42U:
+    case 0x43U:
+    case 0x44U:
+        return static_cast<std::uint16_t>(0x3AU + (makeCode - 0x3BU)); // F1..F10
+    case 0x57U:
+        return 0x44U; // F11
+    case 0x58U:
+        return 0x45U; // F12
+    case 0x56U:
+        return 0x64U; // ISO Non-US Backslash
+    default:
+        return 0U;
+    }
+}
+
+NormalizedPointerPoint normalizeVirtualDesktopPoint(std::int32_t rawX, std::int32_t rawY,
+                                                    int virtLeft, int virtTop, int virtWidth,
+                                                    int virtHeight, int winLeft, int winTop,
+                                                    int winWidth, int winHeight) noexcept {
+    if (virtWidth <= 0 || virtHeight <= 0 || winWidth <= 0 || winHeight <= 0) {
+        return NormalizedPointerPoint{
+            std::clamp(static_cast<double>(rawX) / 65535.0, 0.0, 1.0),
+            std::clamp(static_cast<double>(rawY) / 65535.0, 0.0, 1.0),
+        };
+    }
+    const double screenX =
+        static_cast<double>(virtLeft) + (static_cast<double>(rawX) / 65535.0) * virtWidth;
+    const double screenY =
+        static_cast<double>(virtTop) + (static_cast<double>(rawY) / 65535.0) * virtHeight;
+    const double nx = (screenX - static_cast<double>(winLeft)) / static_cast<double>(winWidth);
+    const double ny = (screenY - static_cast<double>(winTop)) / static_cast<double>(winHeight);
+    return NormalizedPointerPoint{std::clamp(nx, 0.0, 1.0), std::clamp(ny, 0.0, 1.0)};
+}
+
 DesktopInputCapture::DesktopInputCapture(QObject* parent) : QObject(parent) {
     escHoldTimer_.setSingleShot(true);
     escHoldTimer_.setInterval(static_cast<int>(::dish::screen::kEscUnlockHoldUs / 1000ULL));
@@ -256,8 +455,17 @@ void DesktopInputCapture::setPointerLocked(bool locked) {
     }
     registerRawMouse(state_.pointerLocked);
     applyWin32ClipCursor(state_.pointerLocked);
-    if (!state_.pointerLocked) { releaseAllKeys(); }
+    if (!state_.pointerLocked) {
+        releaseHeldMouseButtons();
+        releaseAllKeys();
+    }
     emit pointerLockedChanged(state_.pointerLocked);
+}
+
+void DesktopInputCapture::releaseHeldMouseButtons() {
+    if (rawButtons_ == 0U) { return; }
+    rawButtons_ = 0U;
+    if (pointerRelCb_) { flushPendingRelative(0U, 0, 0, true, steadyNowUs()); }
 }
 
 void DesktopInputCapture::flushPendingRelative(std::uint8_t buttons, std::int16_t wheelV,
@@ -373,12 +581,16 @@ bool DesktopInputCapture::handleWin32Message(std::uint32_t message, std::uintptr
     constexpr std::uint32_t kWmKeyUp = 0x0101U;
     constexpr std::uint32_t kWmSysKeyDown = 0x0104U;
     constexpr std::uint32_t kWmSysKeyUp = 0x0105U;
+    constexpr std::uint32_t kWmCaptureChanged = 0x0215U;
+    constexpr std::uint32_t kWmWtsSessionChange = 0x02B1U;
     constexpr std::uint32_t kWmDpiChanged = 0x02E0U;
 
-    if (message == kWmKillFocus || (message == kWmActivateApp && wParam == 0U)) {
+    if (message == kWmKillFocus || message == kWmCaptureChanged || message == kWmWtsSessionChange ||
+        (message == kWmActivateApp && wParam == 0U)) {
         escHoldTimer_.stop();
         escHeld_ = false;
         setPointerLocked(false);
+        releaseHeldMouseButtons();
         releaseAllKeys();
         return false;
     }
@@ -461,7 +673,13 @@ bool DesktopInputCapture::handleWin32Message(std::uint32_t message, std::uintptr
             if (state_.pointerLocked && (pendingRelDx_ != 0 || pendingRelDy_ != 0)) {
                 flushPendingRelative(rawButtons_, 0, 0, false, steadyNowUs());
             }
-            const std::uint16_t hid = win32VkToUsbHid(vk, extended, scanCode);
+            // DESK-EDGE-23: In FPS Pointer Lock (Game Mode), map physical XT/AT
+            // scan codes first so WASD matches physical keys on AZERTY/QWERTZ.
+            std::uint16_t hid = 0U;
+            if (state_.pointerLocked && scanCode != 0U) {
+                hid = xtScanCodeToUsbHid(scanCode, extended);
+            }
+            if (hid == 0U) { hid = win32VkToUsbHid(vk, extended, scanCode); }
             if (hid != 0U) {
                 proto7::KeyboardEvent ev{};
                 ev.hidUsage = hid;
@@ -559,10 +777,30 @@ bool DesktopInputCapture::nativeEventFilter(const QByteArray& eventType, void* m
                     const bool isAbsolute = (static_cast<unsigned int>(m.usFlags) &
                                              static_cast<unsigned int>(MOUSE_MOVE_ABSOLUTE)) != 0U;
                     if (isAbsolute) {
-                        const double normX =
+                        const bool isVirtualDesktop =
+                            (static_cast<unsigned int>(m.usFlags) &
+                             static_cast<unsigned int>(MOUSE_VIRTUAL_DESKTOP)) != 0U;
+                        double normX =
                             std::clamp(static_cast<double>(m.lLastX) / 65535.0, 0.0, 1.0);
-                        const double normY =
+                        double normY =
                             std::clamp(static_cast<double>(m.lLastY) / 65535.0, 0.0, 1.0);
+                        if (isVirtualDesktop && targetHwnd != nullptr) {
+                            RECT rc{};
+                            if (::GetClientRect(targetHwnd, &rc) != FALSE) {
+                                POINT tl{rc.left, rc.top};
+                                POINT br{rc.right, rc.bottom};
+                                ::ClientToScreen(targetHwnd, &tl);
+                                ::ClientToScreen(targetHwnd, &br);
+                                const auto pt = normalizeVirtualDesktopPoint(
+                                    m.lLastX, m.lLastY, ::GetSystemMetrics(SM_XVIRTUALSCREEN),
+                                    ::GetSystemMetrics(SM_YVIRTUALSCREEN),
+                                    ::GetSystemMetrics(SM_CXVIRTUALSCREEN),
+                                    ::GetSystemMetrics(SM_CYVIRTUALSCREEN), tl.x, tl.y, br.x - tl.x,
+                                    br.y - tl.y);
+                                normX = pt.normX;
+                                normY = pt.normY;
+                            }
+                        }
                         emitAbsolutePointer(normX, normY, rawButtons_, wheelV, wheelH, true,
                                             btnChanged, wheelV != 0 || wheelH != 0);
                     } else {

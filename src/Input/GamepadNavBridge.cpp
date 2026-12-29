@@ -78,6 +78,8 @@ void GamepadNavBridge::setActiveControllerIdentity(int vendorId, int productId) 
     emit promptGlyphsChanged();
 }
 
+void GamepadNavBridge::resetUiState() noexcept { padUiStates_.fill(PadUiState{}); }
+
 void GamepadNavBridge::processButtons(std::uint16_t xusbButtons, std::int16_t lsX, std::int16_t lsY,
                                       std::uint64_t nowUs, std::uint32_t extButtons) {
     const bool lb = (xusbButtons & kXusbLb) != 0U;
@@ -98,16 +100,25 @@ void GamepadNavBridge::processButtons(std::uint16_t xusbButtons, std::int16_t ls
         emit modeToggleChordPressed();
     }
 
-    // 2. Game Mode unobstructed streaming: 100% pass-through (zero UI interception).
-    if (bypassUiNav_) {
-        prevButtons_ = xusbButtons;
-        prevStickDir_ = 0;
+    processUiButtonsForPad(0U, xusbButtons, lsX, lsY, nowUs);
+}
+
+void GamepadNavBridge::processUiButtonsForPad(std::size_t padSlot, std::uint16_t xusbButtons,
+                                              std::int16_t lsX, std::int16_t lsY,
+                                              std::uint64_t nowUs) {
+    if (padSlot >= kMaxUiPads) { return; }
+    PadUiState& pad = padUiStates_[padSlot];
+
+    // D-113 Tier-1 Desktop purity & unobstructed Game Mode: 100% pass-through.
+    if (!handheldMode_ || bypassUiNav_) {
+        pad.prevButtons = xusbButtons;
+        pad.prevStickDir = 0;
         return;
     }
 
     const auto pressed = static_cast<std::uint16_t>(static_cast<unsigned int>(xusbButtons) &
-                                                    ~static_cast<unsigned int>(prevButtons_));
-    prevButtons_ = xusbButtons;
+                                                    ~static_cast<unsigned int>(pad.prevButtons));
+    pad.prevButtons = xusbButtons;
 
     if ((pressed & kXusbLb) != 0U) { emit previousTabRequested(); }
     if ((pressed & kXusbRb) != 0U) { emit nextTabRequested(); }
@@ -116,8 +127,8 @@ void GamepadNavBridge::processButtons(std::uint16_t xusbButtons, std::int16_t ls
         emit confirmPressed();
     }
     if ((pressed & kXusbB) != 0U) {
-        // Emit ONLY backPressed() so AppShell.handleBack() owns single-hop Back
-        // unwinding without a duplicate synthesized Qt::Key_Escape double-pop.
+        // Emit ONLY backPressed() so AppShell.handleBack() / PlayOverlayStack owns
+        // single-hop Back unwinding without a duplicate synthesized Escape double-pop.
         emit backPressed();
     }
     if ((pressed & kXusbX) != 0U) { emit secondaryPressed(); }
@@ -135,10 +146,10 @@ void GamepadNavBridge::processButtons(std::uint16_t xusbButtons, std::int16_t ls
     }
 
     const bool shouldEmitDir =
-        dir != 0 && (dir != prevStickDir_ || (nowUs >= lastNavRepeatUs_ + kRepeatIntervalUs));
-    prevStickDir_ = dir;
+        dir != 0 && (dir != pad.prevStickDir || (nowUs >= pad.lastNavRepeatUs + kRepeatIntervalUs));
+    pad.prevStickDir = dir;
     if (shouldEmitDir) {
-        lastNavRepeatUs_ = nowUs;
+        pad.lastNavRepeatUs = nowUs;
         switch (dir) {
         case 1:
             synthesizeFocusKey(Qt::Key_Up);

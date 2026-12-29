@@ -17,6 +17,7 @@
 #include "core/screen/ReplayWindow.h"
 #include "core/screen/ScreenDecisions.h"
 #include "core/screen/ScreenWire.h"
+#include "core/screen/ShardRebuild.h"
 #include "core/screen/SoundDecoder.h"
 #include "core/screen/StreamClock.h"
 #include "core/screen/ViewerIdentity.h"
@@ -25,6 +26,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <opus.h>
+#include <opus_multistream.h>
 
 #include <array>
 #include <cmath>
@@ -886,4 +888,234 @@ TEST_CASE("computeAspectFit letterboxes and pillarboxes accurately", "[screen][a
     const auto empty = scr::computeAspectFit(1920.0, 1080.0, 0, 1080);
     CHECK(empty.width == 0.0);
     CHECK(empty.height == 0.0);
+}
+
+TEST_CASE("Live 8->6->2->8 real OpusMS decode, resampled AudioRenderFeeder, Vorbis PCM16 remap, "
+          "cross-channel RED suppression, and FrameStore <= 48 MiB cap",
+          "[screen][audio][surround][framestore]") {
+    // 1. FrameStore steady-state RAM cap <= 48 MiB even at kMaxFrameBytesLimit (DESK-EDGE-19).
+    {
+        scr::FrameStore store(scr::kMaxFrameBytesLimit);
+        CHECK(store.allocatedBytes() <= scr::FrameStore::kMaxMemoryBytes);
+        CHECK(store.activeSlotCount() >= 4U);
+    }
+
+    // 2. Wire byte 14 is AdminStopped (ERR-WIRE-13); CastTargetGone is client-local 255.
+    CHECK(scr::endReasonFromWireByte(14U) == scr::EndReason::AdminStopped);
+    CHECK(static_cast<std::uint8_t>(scr::EndReason::CastTargetGone) == 255U);
+
+    // 3. AudioHeader channel bits 2..3 round-trip (ERR-WIRE-20).
+    CHECK(scr::audioChannelsFromFlags(scr::audioFlagsForChannels(2U), 8U) == 2U);
+    CHECK(scr::audioChannelsFromFlags(scr::audioFlagsForChannels(6U), 2U) == 6U);
+    CHECK(scr::audioChannelsFromFlags(scr::audioFlagsForChannels(8U), 2U) == 8U);
+    CHECK(scr::audioChannelsFromFlags(0U, 6U) == 6U);
+
+    // 4. Real libopus multistream encode for 7.1, 5.1, and 2.0, switched live 8 -> 6 -> 2 -> 8
+    //    through SoundDecoder + PlaybackBuffer + AudioRenderFeeder (48 kHz AND 44.1 kHz!).
+    int err = OPUS_OK;
+    const std::array<unsigned char, 6> map51 = {0U, 1U, 4U, 5U, 2U, 3U};
+    const std::array<unsigned char, 8> map71 = {0U, 1U, 6U, 7U, 4U, 5U, 2U, 3U};
+    OpusEncoder* enc2 = opus_encoder_create(48000, 2, OPUS_APPLICATION_RESTRICTED_LOWDELAY, &err);
+    REQUIRE(err == OPUS_OK);
+    OpusMSEncoder* enc6 = opus_multistream_encoder_create(
+        48000, 6, 4, 2, map51.data(), OPUS_APPLICATION_RESTRICTED_LOWDELAY, &err);
+    REQUIRE(err == OPUS_OK);
+    OpusMSEncoder* enc8 = opus_multistream_encoder_create(
+        48000, 8, 5, 3, map71.data(), OPUS_APPLICATION_RESTRICTED_LOWDELAY, &err);
+    REQUIRE(err == OPUS_OK);
+
+    auto encodeMs = [&](std::uint8_t ch, std::uint32_t seq) {
+        std::vector<std::int16_t> pcm(static_cast<std::size_t>(scr::kSoundPacketFrames) * ch, 0);
+        for (std::size_t f = 0U; f < scr::kSoundPacketFrames; ++f) {
+            const auto sample = static_cast<std::int16_t>(
+                8000.0 *
+                std::sin(6.283185307179586 * 440.0 *
+                         static_cast<double>(seq * scr::kSoundPacketFrames + f) / 48000.0));
+            for (std::size_t c = 0U; c < ch; ++c) { pcm[f * ch + c] = sample; }
+        }
+        scr::SoundPacket pkt{};
+        pkt.seq = seq;
+        pkt.sendTimeUs = seq * scr::kSoundPacketUs;
+        pkt.channels = ch;
+        int n = 0;
+        if (ch == 2U) {
+            n = opus_encode(enc2, pcm.data(), static_cast<int>(scr::kSoundPacketFrames),
+                            pkt.bytes.data(), static_cast<opus_int32>(pkt.bytes.size()));
+        } else if (ch == 6U) {
+            n = opus_multistream_encode(enc6, pcm.data(), static_cast<int>(scr::kSoundPacketFrames),
+                                        pkt.bytes.data(),
+                                        static_cast<opus_int32>(pkt.bytes.size()));
+        } else {
+            n = opus_multistream_encode(enc8, pcm.data(), static_cast<int>(scr::kSoundPacketFrames),
+                                        pkt.bytes.data(),
+                                        static_cast<opus_int32>(pkt.bytes.size()));
+        }
+        REQUIRE(n > 0);
+        pkt.primaryBytes = static_cast<std::uint16_t>(n);
+        return pkt;
+    };
+
+    scr::PlaybackBuffer buffer;
+    scr::SoundDecoder decoder(buffer);
+    REQUIRE(decoder.isReady());
+    REQUIRE(decoder.supportsSurround());
+
+    scr::AudioRenderFeeder feeder441;
+    feeder441.configure(scr::MixFormatInfo{scr::MixSampleFormat::Float32, 44100U, 2U});
+    std::array<std::uint8_t, 512U * 2U * sizeof(float)> out441{};
+
+    std::uint32_t seq = 1U;
+    for (const std::uint8_t ch :
+         {std::uint8_t{8U}, std::uint8_t{6U}, std::uint8_t{2U}, std::uint8_t{8U}}) {
+        for (int i = 0; i < 6; ++i) {
+            const auto pkt = encodeMs(ch, seq++);
+            decoder.take(pkt);
+            feeder441.fill(buffer, out441.data(), 220U);
+        }
+        CHECK(decoder.channels() == ch);
+        CHECK(buffer.channels() == ch);
+    }
+
+    // 5. Cross-channel REDUNDANT suppression (ERR-WIRE-20): dropping seq before a channel switch
+    //    MUST NOT decode the previous layout's redundant payload with the new layout's decoder.
+    const auto prevRecovered = decoder.redundantRecovered();
+    auto switchedPkt = encodeMs(2U, seq + 1U); // skip `seq` to trigger RED check
+    switchedPkt.previousBytes = 24U;           // stale 8-ch RED payload attached
+    decoder.take(switchedPkt);
+    CHECK(decoder.channels() == 2U);
+    CHECK(decoder.redundantRecovered() == prevRecovered);
+
+    opus_encoder_destroy(enc2);
+    opus_multistream_encoder_destroy(enc6);
+    opus_multistream_encoder_destroy(enc8);
+
+    // 6. PCM16 Vorbis surround remap (ERR-WIRE-02):
+    //    5.1 Vorbis [FL, FC, FR, RL, RR, LFE] -> WASAPI [FL, FR, FC, LFE, RL, RR]
+    //    7.1 Vorbis [FL, FC, FR, SL, SR, RL, RR, LFE] -> WASAPI [FL, FR, FC, LFE, RL, RR, SL, SR]
+    {
+        // PlaybackBuffer primes until >= kMinDepthFrames (432 frames) are queued;
+        // send 8 x 64-frame PCM16 packets (512 frames, <= kMediaInnerMaxBytes) per layout.
+        constexpr std::uint32_t kPcmChunkFrames = 64U;
+
+        scr::PlaybackBuffer pcmBuf51;
+        scr::SoundDecoder pcmDec51(pcmBuf51);
+        const std::array<std::int16_t, 6> vorbis51 = {100, 200, 300, 400, 500, 600};
+        for (std::uint32_t s = 1U; s <= 8U; ++s) {
+            scr::SoundPacket pkt{};
+            pkt.seq = s;
+            pkt.sendTimeUs = s * scr::kSoundPacketUs;
+            pkt.channels = 6U;
+            pkt.pcm16 = true;
+            for (std::uint32_t f = 0U; f < kPcmChunkFrames; ++f) {
+                std::memcpy(pkt.bytes.data() + (static_cast<std::size_t>(f) * sizeof(vorbis51)),
+                            vorbis51.data(), sizeof(vorbis51));
+            }
+            pkt.primaryBytes = static_cast<std::uint16_t>(kPcmChunkFrames * sizeof(vorbis51));
+            pcmDec51.take(pkt);
+        }
+        std::array<std::int16_t, 6> wasapi51{};
+        REQUIRE(pcmBuf51.take(wasapi51.data(), 1U) == 1U);
+        CHECK(wasapi51 == std::array<std::int16_t, 6>{100, 300, 200, 600, 400, 500});
+
+        scr::PlaybackBuffer pcmBuf71;
+        scr::SoundDecoder pcmDec71(pcmBuf71);
+        const std::array<std::int16_t, 8> vorbis71 = {1, 2, 3, 4, 5, 6, 7, 8};
+        for (std::uint32_t s = 1U; s <= 8U; ++s) {
+            scr::SoundPacket pkt{};
+            pkt.seq = s;
+            pkt.sendTimeUs = s * scr::kSoundPacketUs;
+            pkt.channels = 8U;
+            pkt.pcm16 = true;
+            for (std::uint32_t f = 0U; f < kPcmChunkFrames; ++f) {
+                std::memcpy(pkt.bytes.data() + (static_cast<std::size_t>(f) * sizeof(vorbis71)),
+                            vorbis71.data(), sizeof(vorbis71));
+            }
+            pkt.primaryBytes = static_cast<std::uint16_t>(kPcmChunkFrames * sizeof(vorbis71));
+            pcmDec71.take(pkt);
+        }
+        std::array<std::int16_t, 8> wasapi71{};
+        REQUIRE(pcmBuf71.take(wasapi71.data(), 1U) == 1U);
+        CHECK(wasapi71 == std::array<std::int16_t, 8>{1, 3, 2, 8, 6, 7, 4, 5});
+    }
+}
+
+TEST_CASE("B7 FrameStore parity pool eviction never double-counts an already-reconstructed block",
+          "[screen][framestore][parity][b7]") {
+    // 130 data shards > kMaxBlockDataShards (128) => 2 blocks (65 even shards in block 0, 65 odd
+    // shards in block 1). Reconstruct block 0 via 64 data shards + 1 Cauchy parity shard (omitting
+    // shard 128), leaving block 1 incomplete. Saturate kParitySlots (4) with frames 2..5 so frame
+    // 1's parity buffer is evicted (resetting parityHeld[0] to 0). Delivering the late missing
+    // shard 128 for block 0 MUST be ignored (blockDoneMask prevents double-counting blocksDone and
+    // prematurely emitting an incomplete frame with uninitialized block 1 bytes!).
+    scr::FrameStore store(4096U);
+    constexpr std::uint32_t kShardBytes = 8U;
+    constexpr std::uint16_t kDataShards = 130U;
+    constexpr std::uint16_t kParityShards = 2U;
+    constexpr std::uint32_t kFrameBytes = kDataShards * kShardBytes;
+    scr::ShardPlan plan{};
+    REQUIRE(scr::planFrame(kFrameBytes, kDataShards, plan));
+    REQUIRE(plan.blocks == 2U);
+    REQUIRE(plan.shardBytes == kShardBytes);
+    REQUIRE(plan.blockDataShards(0U) == 65U);
+    REQUIRE(plan.blockDataShards(1U) == 65U);
+
+    std::vector<std::uint8_t> original(kFrameBytes);
+    for (std::size_t i = 0U; i < original.size(); ++i) {
+        original[i] = static_cast<std::uint8_t>((i * 37U + 13U) & 0xFFU);
+    }
+
+    // Compute exact Cauchy row-0 parity for block 0 (even shards, stride = 2 * kShardBytes).
+    std::array<std::uint8_t, kShardBytes> block0Parity0{};
+    scr::computeParityRow(original.data(), static_cast<std::size_t>(plan.blocks) * kShardBytes,
+                          plan.blockDataShards(0U), kShardBytes, 0U, block0Parity0.data());
+
+    auto makeHdr = [&](std::uint32_t frame, std::uint16_t shard) {
+        scr::VideoHeader h{};
+        h.keyframe = true;
+        h.frame = frame;
+        h.frameBytes = kFrameBytes;
+        h.dataShards = kDataShards;
+        h.parityShards = kParityShards;
+        h.shard = shard;
+        return h;
+    };
+
+    // Frame 1: deliver 64 of 65 even shards (omit shard 128) + block 0 row-0 parity (shard 130).
+    for (std::uint16_t s = 0U; s < 128U; s = static_cast<std::uint16_t>(s + 2U)) {
+        REQUIRE(store.place(makeHdr(1U, s), original.data() + (s * kShardBytes), kShardBytes,
+                            1000ULL + s) == scr::Placed::Kept);
+    }
+    REQUIRE(store.place(makeHdr(1U, kDataShards), block0Parity0.data(), kShardBytes, 1500ULL) ==
+            scr::Placed::Kept);
+
+    // Frames 2..5 each receive block 0 parity, saturating kParitySlots (4) and evicting frame 1's
+    // parity buffer (which zeroes frame 1's parityHeld).
+    for (std::uint32_t f = 2U; f <= 5U; ++f) {
+        REQUIRE(store.place(makeHdr(f, 0U), original.data(), kShardBytes, 2000ULL + f) ==
+                scr::Placed::Kept);
+        REQUIRE(store.place(makeHdr(f, kDataShards), block0Parity0.data(), kShardBytes,
+                            2100ULL + f) == scr::Placed::Kept);
+    }
+
+    // Late arrival of shard 128 (block 0's originally missing shard) MUST be ignored — NOT
+    // re-trigger finishBlock(0) and falsely emit frame 1 as Completed while block 1 is empty!
+    CHECK(store.place(makeHdr(1U, 128U), original.data() + (128U * kShardBytes), kShardBytes,
+                      3000ULL) == scr::Placed::Ignored);
+    scr::ReadyFrame premature{};
+    CHECK_FALSE(store.nextReady(premature));
+
+    // Deliver all 65 shards of block 1 (odd shards 1, 3, ..., 129); only the final shard completes
+    // frame 1, and the assembled frame matches `original` byte-for-byte (proving shard 128 was
+    // properly reconstructed before eviction AND block 1 was intact).
+    for (std::uint16_t s = 1U; s < 129U; s = static_cast<std::uint16_t>(s + 2U)) {
+        REQUIRE(store.place(makeHdr(1U, s), original.data() + (s * kShardBytes), kShardBytes,
+                            3100ULL + s) == scr::Placed::Kept);
+    }
+    CHECK(store.place(makeHdr(1U, 129U), original.data() + (129U * kShardBytes), kShardBytes,
+                      3500ULL) == scr::Placed::Completed);
+    scr::ReadyFrame ready{};
+    REQUIRE(store.nextReady(ready));
+    REQUIRE(ready.frame == 1U);
+    REQUIRE(ready.len == kFrameBytes);
+    CHECK(std::memcmp(ready.bytes, original.data(), kFrameBytes) == 0);
 }

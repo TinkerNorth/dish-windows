@@ -429,7 +429,8 @@ TEST_CASE("D-103 Protocol 7 ScreenPostDto serializes maxBitrateKbps=0 and audioC
     CHECK(qsObj.contains(QStringLiteral("audioChannels")));
     CHECK(qsObj.value(QStringLiteral("audioChannels")).toInt(-1) == 0);
     CHECK(qsObj.value(QStringLiteral("maxFps")).toInt() == 144);
-    CHECK(qsObj.value(QStringLiteral("hdr")).toString() == QLatin1String("on"));
+    // ERR-WIRE-05: canonical wire HDR token is "hdr10" | "sdr" | "auto" (never "on" | "off").
+    CHECK(qsObj.value(QStringLiteral("hdr")).toString() == QLatin1String("hdr10"));
     CHECK(qsObj.value(QStringLiteral("chroma")).toString() == QLatin1String("444"));
     CHECK(qsObj.value(QStringLiteral("displayStrategy")).toString() == QLatin1String("virtual"));
     // Untouched optional fields stay omitted (sparse).
@@ -623,4 +624,16 @@ TEST_CASE("Audio stream soundStrategy cascade, FastPath1 classification, JSON wi
     const auto loaded = perPc.overridesFor(QStringLiteral("pc-1"));
     REQUIRE(loaded.soundStrategy.has_value());
     CHECK(*loaded.soundStrategy == "loopback_shared");
+
+    // Handheld refresh presets (40/45/48 Hz) and canonical SDR wire emission.
+    for (const int hz : {40, 45, 48}) {
+        screen::StreamSettingsOverrides handheldFps;
+        handheldFps.refreshRateHz = hz;
+        const auto resolved = screen::resolveStreamSettings(handheldFps, {}, {}, {}, display, caps);
+        CHECK(resolved.effectiveFps == hz);
+        CHECK(resolved.effectiveRefreshRateX100 == hz * 100);
+    }
+    models::ScreenQuickSettingsPostDto sdrDto;
+    sdrDto.hdr = QStringLiteral("off");
+    CHECK(sdrDto.toJson().value(QStringLiteral("hdr")).toString() == QLatin1String("sdr"));
 }

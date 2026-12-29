@@ -213,6 +213,7 @@ class WifiConnectionManager : public QObject {
     bool requestHostSleep(const QString& id, HTTPClient::AckCb cb);
     // ── Protocol 8: Multi-Stream, Displays, Roster & TV Overlay routes ───────
     bool fetchScreenDisplays(const QString& id, HTTPClient::ScreenDisplaysCb cb);
+    bool fetchScreenStreams(const QString& id, HTTPClient::ScreenStreamsCb cb);
     bool createScreenStream(const QString& id, const QString& acceptLanguage,
                             const models::ScreenStreamCreateDto& create,
                             HTTPClient::ScreenStreamCb cb);
@@ -250,6 +251,10 @@ class WifiConnectionManager : public QObject {
     void connectionEvent(const dish::net::ConnectionEvent& evt);
     // Lets the hub roll a binding back when the server rejects a descriptor.
     void slotRegistrationFailed(const QString& slotId);
+    // Raised on authenticated CLOSE_REASON_KICKED (DESK-EDGE-07, PAD-3):
+    // pairing keys are preserved, local slot bindings for `connectionId` are
+    // cleared, and no automatic reconnect loop is scheduled.
+    void sessionKicked(const QString& connectionId, const QString& serverName);
     // A rejected FORWARD pair, with `reasonToken` one of "wrongPin" |
     // "versionMismatch" | "unreachable" | "pending". Separate from the toast so
     // the pairing sheet can stay open and mark the field inline. Deliberately not

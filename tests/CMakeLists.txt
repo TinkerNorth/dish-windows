@@ -319,6 +319,13 @@ set(DISH_TEST_SOURCES
     test_client_reaper.cpp
     test_multi_stream_v8.cpp
     test_app_library_model.cpp
+    test_virtual_pad_filter.cpp
+    test_play_overlay_stack.cpp
+    test_gamepad_ownership_reducer.cpp
+    test_audio_video_settings_reducer.cpp
+    test_multi_stream_session_reducer.cpp
+    test_gamepad_ui_routing.cpp
+    test_handheld_detection.cpp
     test_performance_invariants.cpp
     test_architecture_purity.cpp)
 
@@ -426,6 +433,17 @@ endif()
 add_executable(DishAllocLawTests CrtAssertToStderr.cpp test_allocation_laws.cpp)
 target_compile_definitions(DishAllocLawTests PRIVATE DISH_QM_DIR="${CMAKE_BINARY_DIR}")
 target_link_libraries(DishAllocLawTests
+    PRIVATE
+        dish_core
+        Catch2::Catch2WithMain
+        dish_warnings
+        dish_strict)
+
+# Opt-in real-Satellite loopback E2E harness (driven by scripts/e2e_local.ps1).
+# Always compiled so /W4 /WX keeps the wire assertions honest; skips cleanly
+# unless DISH_E2E_SATELLITE_HOST and DISH_E2E_SATELLITE_PORT are provided.
+add_executable(DishLiveSatelliteE2ETests CrtAssertToStderr.cpp test_live_satellite_e2e.cpp)
+target_link_libraries(DishLiveSatelliteE2ETests
     PRIVATE
         dish_core
         Catch2::Catch2WithMain

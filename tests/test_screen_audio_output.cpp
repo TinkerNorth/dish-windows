@@ -113,3 +113,23 @@ TEST_CASE("WASAPI mix format classifier and AudioRenderFeeder support 16/24/32-b
     CHECK(out32[0] == 1073741823);
     CHECK(out32[1] == -1073741823);
 }
+
+TEST_CASE("DESK-EDGE-10 WASAPI IAudioClient3 shared period floor >= 5 ms and channel masks",
+          "[screen][audio][wasapi]") {
+    // Sub-2ms drivers (e.g., 48-frame / 1 ms fundamental @ 48 kHz) MUST clamp up to >= 240 frames.
+    CHECK(ScreenAudioOutput::clampWasapiSharedPeriod(48U, 48U, 480U, 48000U) == 240U);
+    // Non-divisible fundamental aligns upward (e.g., 128-frame fundamental -> 256 frames >= 240).
+    CHECK(ScreenAudioOutput::clampWasapiSharedPeriod(128U, 128U, 512U, 48000U) == 256U);
+    // Already above floor stays untouched.
+    CHECK(ScreenAudioOutput::clampWasapiSharedPeriod(480U, 48U, 960U, 48000U) == 480U);
+    // Clamped to maxPeriod aligned down to fundamental if maxPeriod < floor.
+    CHECK(ScreenAudioOutput::clampWasapiSharedPeriod(48U, 48U, 192U, 48000U) == 192U);
+
+    // WAVEFORMATEXTENSIBLE dwChannelMask mapping: 5.1 BACK / 5.1 SIDE / 7.1 / Quad / Stereo.
+    CHECK(ScreenAudioOutput::effectiveChannelsFromMask(8U, 0x63FU) == 8U); // 7.1 surround
+    CHECK(ScreenAudioOutput::effectiveChannelsFromMask(8U, 0xFFU) == 8U);  // 7.1 wide
+    CHECK(ScreenAudioOutput::effectiveChannelsFromMask(6U, 0x3FU) == 6U);  // 5.1 back
+    CHECK(ScreenAudioOutput::effectiveChannelsFromMask(6U, 0x60FU) == 6U); // 5.1 side
+    CHECK(ScreenAudioOutput::effectiveChannelsFromMask(4U, 0x33U) == 4U);  // quad
+    CHECK(ScreenAudioOutput::effectiveChannelsFromMask(2U, 0x3U) == 2U);   // stereo
+}

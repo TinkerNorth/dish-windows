@@ -112,8 +112,11 @@ class ScreenViewer {
               const std::string& captureStrategy = {});
 
     void setSound(bool on);
+    void setAudioChannels(std::uint8_t channels) noexcept;
     void updateTargetFps(std::uint32_t fps);
     void setStreamMetadata(const StreamDescriptorMetadata& meta) noexcept;
+    std::string activeAudioEndpointName() const;
+    std::uint32_t activeAudioEndpointChannels() const noexcept;
     // Stops ONLY the video decoder and clears the video sink while keeping the
     // media UDP socket, LaneReceiver, ViewerIdentity, and SoundDecodeLoop alive
     // (Leave-keeps-Sound-Alone on unchanged stream.id).

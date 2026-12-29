@@ -93,7 +93,6 @@ constexpr DWORD kDefaultInputBufferBytes = 256UL * 1024UL;
 constexpr std::uint32_t kDefaultInitWidth = 1920U;
 constexpr std::uint32_t kDefaultInitHeight = 1080U;
 constexpr std::uint32_t kDefaultInitFps = 60U;
-constexpr LONGLONG kFrameTimeScale100ns = 100'000LL; // 10 ms per logical frame index
 constexpr std::size_t kNoSlot = std::numeric_limits<std::size_t>::max();
 
 std::atomic<std::uint64_t> g_nextSurfaceId{1ULL};
@@ -1181,6 +1180,31 @@ struct ScreenVideoDecoder::CodecSession {
     std::uint64_t cpuAllocDrops = 0U;
     dish::screen::DecoderLoad load;
 
+    struct FramePtsEntry {
+        std::int64_t pts100ns = -1LL;
+        std::uint32_t frameNum = 0U;
+    };
+    std::array<FramePtsEntry, 64> ptsRing_{};
+    std::size_t ptsRingCursor_ = 0U;
+    std::int64_t lastSamplePts100ns_ = 0LL;
+
+    std::int64_t recordInputPts(std::uint32_t frameNum, std::uint32_t fps) noexcept {
+        const std::int64_t dur = ScreenVideoDecoder::frameDuration100ns(fps);
+        const std::int64_t pts = lastSamplePts100ns_ + dur;
+        lastSamplePts100ns_ = pts;
+        ptsRing_[ptsRingCursor_] = FramePtsEntry{pts, frameNum};
+        ptsRingCursor_ = (ptsRingCursor_ + 1U) % ptsRing_.size();
+        return pts;
+    }
+
+    std::uint32_t lookupFrameForPts(std::int64_t sampleTime,
+                                    std::uint32_t fallbackFrame) const noexcept {
+        for (const auto& entry : ptsRing_) {
+            if (entry.pts100ns == sampleTime) { return entry.frameNum; }
+        }
+        return fallbackFrame;
+    }
+
     void recordFrameHdr(std::uint32_t frame, bool hdr10) noexcept {
         hdrTracker.recordFrame(frame, hdr10);
     }
@@ -2087,9 +2111,13 @@ void ScreenVideoDecoder::feedReadyFrames() noexcept {
                     std::memcpy(dst, ready.bytes, ready.len);
                     inBuf->Unlock();
                     if (SUCCEEDED(inBuf->SetCurrentLength(cbLen))) {
-                        inSample->SetSampleTime(static_cast<LONGLONG>(ready.frame) *
-                                                kFrameTimeScale100ns);
-                        inSample->SetSampleDuration(kFrameTimeScale100ns);
+                        const std::uint32_t fps = targetFps_.load(std::memory_order_acquire);
+                        const auto dur100ns =
+                            static_cast<LONGLONG>(ScreenVideoDecoder::frameDuration100ns(fps));
+                        const auto pts100ns =
+                            static_cast<LONGLONG>(session_->recordInputPts(ready.frame, fps));
+                        inSample->SetSampleTime(pts100ns);
+                        inSample->SetSampleDuration(dur100ns);
                         // Use wire-flagged keyframe bit directly in O(1) instead of scanning
                         // every P-frame Annex-B NAL unit on MediaDecode.
                         inSample->SetUINT32(kMfSampleExtensionCleanPoint, ready.keyframe ? 1U : 0U);
@@ -2228,8 +2256,7 @@ void ScreenVideoDecoder::drainDecodedFrames() noexcept {
         LONGLONG sampleTime = -1LL;
         std::uint32_t frameNum = session_->lastFedFrameNum;
         if (SUCCEEDED(currentSample->GetSampleTime(&sampleTime)) && sampleTime >= 0LL) {
-            frameNum = static_cast<std::uint32_t>((sampleTime + (kFrameTimeScale100ns / 2LL)) /
-                                                  kFrameTimeScale100ns);
+            frameNum = session_->lookupFrameForPts(static_cast<std::int64_t>(sampleTime), frameNum);
         }
 
         if (hasLatest) {

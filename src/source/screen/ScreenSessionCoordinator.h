@@ -85,9 +85,15 @@ struct PlayWindowSnapshot {
     bool audioReceiving = false;
     bool soundPlaying = false;
     int soundChannels = 0;
+    int soundCapturedChannels = 0;
     int soundBitrateKbps = 0;
     QString soundStrategyActive;
     bool soundStrategyLockedByHost = false;
+    bool soundRecovering = false;
+    QString soundOutputDeviceName;
+    int soundOutputDeviceChannels = 0;
+    QString v8AudioRoute;
+    QString v8AudioSource;
     double hostSoundPeriodMs = 0.0;
     int soundWaitingFrames = 0;
     int soundWantedFrames = 0;
@@ -201,19 +207,29 @@ class ScreenSessionCoordinator : public QObject {
     void applyLiveQuickSettings(const QString& pcId,
                                 const dish::screen::ResolvedStreamSettings& resolved,
                                 dish::screen::LiveApplyPath path);
+    void sendLegacyQuickSettingsPost(const QString& pcId,
+                                     const dish::screen::ResolvedStreamSettings& resolved,
+                                     dish::screen::LiveApplyPath path, bool soundAlone);
     void setReconfigureNotice(const QString& pcId, const QString& notice);
 
     // ── Protocol 8: Multi-Stream & TV Overlay control plane ──────────────────
     bool speaksMultiStreamV8(const QString& pcId) const;
     void refreshDisplays(const QString& pcId);
+    void refreshRosterV8(const QString& pcId);
     void createStreamV8(const QString& pcId, const QString& mode, const QString& displayId,
                         const QString& targetStreamId, const QString& appId = QString());
     void leaveStreamV8(const QString& pcId, bool stopApp = false);
+    void setAudioRouteV8(const QString& pcId, const QString& v8Route,
+                         const QString& audioSource = QString());
     void setStreamInputPolicyV8(const QString& pcId, const QString& streamId,
                                 const QString& inputPolicy);
     void setRosterPanicMuteV8(const QString& pcId, bool paused);
     void removeViewerStreamV8(const QString& pcId, const QString& streamId);
     void setTvOverlayMode(const QString& pcId, const QString& mode);
+
+    // System sleep / Modern Standby / Win+L lifecycle hooks.
+    void pauseForSleep();
+    void resumeFromSleep();
 
     // Best-effort graceful stop of picture & sound on application quit. When
     // `onDone` is supplied, invokes it once the stop POST finishes or a bounded
@@ -231,6 +247,8 @@ class ScreenSessionCoordinator : public QObject {
                            const QStringList& slotNames, bool pictureOpensHere);
     void soundEndingNotice(const QString& pcId, const QString& pcLabel, int noticeKind);
     void castTargetGone(const QString& pcId, const QString& targetId, const QString& targetName);
+    void multiStreamError(const QString& pcId, const QString& code, const QString& message,
+                          const QString& fallbackAttachDisplayId);
 
   private:
     friend class ScreenSessionCoordinatorTestAccess;
@@ -280,7 +298,11 @@ class ScreenSessionCoordinator : public QObject {
     dish::screen::ScreenWriteContext writeContextFor(const QString& pcId) const;
 
     bool ensureViewer();
-    std::optional<models::ViewerDto> buildViewerDto();
+    std::optional<models::ViewerDto> buildViewerDto(const QString& pcId = QString());
+    bool openOrUpdateViewerFromOffer(const QString& pcId, const models::ScreenStreamDto& stream,
+                                     bool serverWantsPic, bool serverWantsSound,
+                                     const models::ScreenStateDto* optionalState);
+    void tryResumePendingSleepSession(const QString& pcId);
     void seedRememberedGrants();
     void syncConnectionsFromPool();
     void onScreenGrantChanged(const QString& pcId);
@@ -338,6 +360,13 @@ class ScreenSessionCoordinator : public QObject {
     std::uint32_t activeStreamId_ = 0U;
     bool activeHasPicture_ = false;
     bool activeHasSound_ = false;
+    QString activeV8PcId_;
+    QString activeV8StreamId_;
+    std::int64_t activeV8CreatedAtMs_ = 0;
+    bool activeV8HasVideo_ = false;
+    bool activeV8HasAudio_ = false;
+    QString activeV8AudioRoute_;
+    QString activeV8AudioSource_;
     bool playWindowOpen_ = false;
     QString playWindowPcId_;
     bool playWindowVisible_ = false;
@@ -346,6 +375,11 @@ class ScreenSessionCoordinator : public QObject {
     bool displayAwakeHeld_ = false;
     QString lastSoundAlonePcId_;
     QString lastSoundAlonePcName_;
+    QString sleepResumePcId_;
+    bool sleepResumeHadPicture_ = false;
+    bool sleepResumeHadSound_ = false;
+    bool sleepResumeWasV8_ = false;
+    std::int64_t sleepResumeRequestedAtMs_ = 0;
 
     bool hasFirstFrame_ = false;
     int videoWidth_ = 0;

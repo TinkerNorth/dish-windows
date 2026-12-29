@@ -69,7 +69,7 @@ FocusScope {
                 radius: Tokens.radiusChip
                 color: cap.accent ? Theme.playPillActiveFill
                      : cap.hovered ? Theme.playPillHover
-                     : "transparent"
+                     : Theme.playPillKeySurface
                 border.width: 1
                 border.color: cap.accent ? Theme.playPillPrimary : Theme.playPillBorder
             }
@@ -117,7 +117,7 @@ FocusScope {
                     Layout.fillWidth: true
                     implicitHeight: Tokens.minTouch
                     radius: Tokens.radiusControl
-                    color: Theme.surface
+                    color: Theme.playPillKeySurface
                     border.width: 1
                     border.color: Theme.playPillBorder
 
@@ -126,7 +126,7 @@ FocusScope {
                         anchors.leftMargin: Tokens.s4
                         anchors.rightMargin: Tokens.s4
                         text: osk.bufferText.length > 0 ? osk.bufferText : qsTr("Type text to send to PC")
-                        color: osk.bufferText.length > 0 ? Theme.onSurface : Theme.muted
+                        color: osk.bufferText.length > 0 ? Theme.playPillText : Theme.playPillMuted
                         font.pixelSize: Tokens.textBody
                         verticalAlignment: Text.AlignVCenter
                         elide: Text.ElideLeft

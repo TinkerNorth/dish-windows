@@ -274,11 +274,28 @@ Kit.Page {
     }
 
     // The shell's leave guard calls this before replacing the stack.
+    function handleGamepadBack() {
+        if (wizard.applying)
+            return true;
+        if (discardConfirm.visible) {
+            discardConfirm.close();
+            return true;
+        }
+        if (wizard.step > 0) {
+            wizard.goBack();
+            return true;
+        }
+        wizard.cancel();
+        return true;
+    }
+
     function requestLeave(proceed) {
         if (!wizard.blocksLeave) {
             proceed();
             return;
         }
+        if (discardConfirm.visible)
+            return;
         wizard.pendingLeave = proceed;
         discardConfirm.open();
     }

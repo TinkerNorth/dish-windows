@@ -304,6 +304,13 @@ class AudioRenderFeeder {
             driftRatio_;
         std::uint32_t outOffset = 0U;
         while (outOffset < outFrames) {
+            // DESK-EDGE-08: Apply any pending producer flush and check channel
+            // transitions BEFORE computing neededIn so Catmull-Rom history
+            // receives its +3 seed frames without starving the block tail.
+            buffer.applyPendingFlush();
+            const std::uint32_t expectedCh = buffer.consumerChannels();
+            if (expectedCh != lastInChannels_) { resetHistory(expectedCh); }
+
             // Simulate exact phase recurrence so a single PlaybackBuffer::take()
             // supplies the whole output block (preserving mostAskedFrames and
             // counting underruns once per callback).

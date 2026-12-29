@@ -287,6 +287,19 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
                      [this] { republishTrayContext(); });
     QObject::connect(wifi_, &net::WifiConnectionManager::scanningChanged, this,
                      [this] { republishTrayContext(); });
+    QObject::connect(wifi_, &net::WifiConnectionManager::sessionKicked, this,
+                     [this](const QString& pcId, const QString&) {
+                         if (hub_ == nullptr || pcId.isEmpty()) { return; }
+                         const auto bindings = hub_->bindings();
+                         for (auto it = bindings.cbegin(); it != bindings.cend(); ++it) {
+                             if (it.value() == pcId) { hub_->unbind(it.key()); }
+                         }
+                         autoBoundByStreamSlots_.remove(pcId);
+                         if (lastAutoBoundPcId_ == pcId) {
+                             lastAutoBoundPcId_.clear();
+                             lastAutoBoundSlots_.clear();
+                         }
+                     });
     QObject::connect(backgroundCoordinator_,
                      &composer::BackgroundCoordinator::stopStreamingRequested, this,
                      &AppModel::stopAllStreaming);
@@ -803,8 +816,42 @@ source::screen::AutoBindResult AppModel::autoBindUnboundControllers(const QStrin
         result.slotNames.append(namesBySlot.value(slotId, slotId));
         --remaining;
     }
-    if (!toBind.isEmpty()) { hub_->bindBatch(toBind, pcId); }
+    if (!toBind.isEmpty()) {
+        hub_->bindBatch(toBind, pcId);
+        QStringList& tracked = autoBoundByStreamSlots_[pcId];
+        for (const QString& slotId : toBind) {
+            if (!tracked.contains(slotId)) { tracked.append(slotId); }
+        }
+        lastAutoBoundPcId_ = pcId;
+        lastAutoBoundSlots_ = toBind;
+    }
     return result;
+}
+
+void AppModel::undoAutoBoundControllers() {
+    if (hub_ == nullptr || lastAutoBoundSlots_.isEmpty()) { return; }
+    for (const QString& slotId : lastAutoBoundSlots_) {
+        if (hub_->bindings().value(slotId) == lastAutoBoundPcId_) { hub_->unbind(slotId); }
+    }
+    if (!lastAutoBoundPcId_.isEmpty()) {
+        auto& tracked = autoBoundByStreamSlots_[lastAutoBoundPcId_];
+        for (const QString& slotId : lastAutoBoundSlots_) { tracked.removeAll(slotId); }
+        if (tracked.isEmpty()) { autoBoundByStreamSlots_.remove(lastAutoBoundPcId_); }
+    }
+    lastAutoBoundPcId_.clear();
+    lastAutoBoundSlots_.clear();
+}
+
+void AppModel::releaseAutoBoundControllers(const QString& pcId) {
+    if (hub_ == nullptr || pcId.isEmpty()) { return; }
+    const QStringList tracked = autoBoundByStreamSlots_.take(pcId);
+    for (const QString& slotId : tracked) {
+        if (hub_->bindings().value(slotId) == pcId) { hub_->unbind(slotId); }
+    }
+    if (lastAutoBoundPcId_ == pcId) {
+        lastAutoBoundPcId_.clear();
+        lastAutoBoundSlots_.clear();
+    }
 }
 
 void AppModel::republishTaskbar() {
@@ -883,6 +930,7 @@ void AppModel::onSleepEffect(reducer::SleepEffect effect) {
         break;
     case reducer::SleepEffect::TearDown:
         sleeping_ = true;
+        if (screenCoordinator_ != nullptr) { screenCoordinator_->pauseForSleep(); }
         reconcileForegroundDiscovery();
         reconcileInputRateTimer();
         reconcileHighRateSession();
@@ -891,6 +939,7 @@ void AppModel::onSleepEffect(reducer::SleepEffect effect) {
         sleeping_ = false;
         // D-100: fast < 1.5 s reconnect after Windows Modern Standby / handheld resume.
         wifi_->autoReconnectAll();
+        if (screenCoordinator_ != nullptr) { screenCoordinator_->resumeFromSleep(); }
         reconcileForegroundDiscovery(/*forceRescan=*/true);
         reconcileInputRateTimer();
         reconcileHighRateSession();
@@ -1228,7 +1277,13 @@ void AppModel::appendSdlSlots(const QList<input::SDLGamepadBridge::Device>& sdlD
         s.vendorId = d.vendorId;
         s.productId = d.productId;
         s.hostBuiltIn = reducer::isHostBuiltInPad(d.vendorId, d.productId);
-        s.name = s.hostBuiltIn ? tr("This Steam Deck's controls") : d.name;
+        if (s.hostBuiltIn) {
+            s.name = reducer::isSteamDeckProductName(machine_.model.toStdString())
+                         ? tr("This Steam Deck's controls")
+                         : tr("This handheld's controls");
+        } else {
+            s.name = d.name;
+        }
         s.padIdentity = d.identity;
         s.capabilities.hasMotion = d.motionCapable;
         s.capabilities.hasLightbar = d.hasLightbar;

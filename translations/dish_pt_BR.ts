@@ -172,10 +172,6 @@
         <translation>Fechar %1?</translation>
     </message>
     <message>
-        <source>The PC asks the app to close. Anything not saved in the app may be lost.</source>
-        <translation>O PC pede para o app fechar. Tudo o que não foi salvo no app pode ser perdido.</translation>
-    </message>
-    <message>
         <source>Cancel</source>
         <translation>Cancelar</translation>
     </message>
@@ -198,6 +194,36 @@
     <message>
         <source>Add to favorites</source>
         <translation>Adicionar aos favoritos</translation>
+    </message>
+    <message numerus="yes">
+        <source>Closes %1 for all %n viewers. Unsaved progress may be lost.</source>
+        <translation>
+            <numerusform>Fecha %1 para %n espectador. O progresso não salvo pode ser perdido.</numerusform>
+            <numerusform>Fecha %1 para todos os %n espectadores. O progresso não salvo pode ser perdido.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Closes %1 for %n viewer. Unsaved progress may be lost.</source>
+        <translation>
+            <numerusform>Fecha %1 para %n espectador. O progresso não salvo pode ser perdido.</numerusform>
+            <numerusform>Fecha %1 para %n espectadores. O progresso não salvo pode ser perdido.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Return to stream</source>
+        <translation>Voltar à transmissão</translation>
+    </message>
+    <message>
+        <source>Join stream</source>
+        <translation>Entrar na transmissão</translation>
+    </message>
+    <message>
+        <source>Start new screen</source>
+        <translation>Iniciar nova tela</translation>
+    </message>
+    <message>
+        <source>Leave stream</source>
+        <translation>Sair da transmissão</translation>
     </message>
 </context>
 <context>
@@ -878,14 +904,6 @@
         <translation>Alto-falantes da TV</translation>
     </message>
     <message>
-        <source>Private listening</source>
-        <translation>Escuta privada</translation>
-    </message>
-    <message>
-        <source>Telemetry HUD on TV</source>
-        <translation>Telemetria na TV</translation>
-    </message>
-    <message>
         <source>Switch game</source>
         <translation>Trocar jogo</translation>
     </message>
@@ -894,12 +912,24 @@
         <translation>Trazer para este dispositivo</translation>
     </message>
     <message>
-        <source>Stop TV stream</source>
-        <translation>Parar transmissão na TV</translation>
-    </message>
-    <message>
         <source>Close %1</source>
         <translation>Fechar %1</translation>
+    </message>
+    <message>
+        <source>This device (private)</source>
+        <translation>Este dispositivo (privado)</translation>
+    </message>
+    <message>
+        <source>TV telemetry</source>
+        <translation>Telemetria na TV</translation>
+    </message>
+    <message>
+        <source>Audio stream</source>
+        <translation>Áudio da transmissão</translation>
+    </message>
+    <message>
+        <source>Stop casting</source>
+        <translation>Parar transmissão</translation>
     </message>
 </context>
 <context>
@@ -3112,6 +3142,17 @@
     </message>
 </context>
 <context>
+    <name>HandheldNavBar</name>
+    <message>
+        <source>Minimize</source>
+        <translation>Minimizar</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Fechar</translation>
+    </message>
+</context>
+<context>
     <name>HelpScreen</name>
     <message>
         <source>CONCEPTS</source>
@@ -3617,8 +3658,38 @@
         <translation>Fechar %1?</translation>
     </message>
     <message>
-        <source>The PC asks the app to close. Anything not saved in the app may be lost.</source>
-        <translation>O PC solicita que o aplicativo feche. Tudo o que não foi salvo no aplicativo pode ser perdido.</translation>
+        <source>Stopped on %1.</source>
+        <translation>Parado em %1.</translation>
+    </message>
+    <message numerus="yes">
+        <source>Closes %1 for all %n viewers. Unsaved progress may be lost.</source>
+        <translation>
+            <numerusform>Fecha %1 para %n espectador. O progresso não salvo pode ser perdido.</numerusform>
+            <numerusform>Fecha %1 para todos os %n espectadores. O progresso não salvo pode ser perdido.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Closes %1 for %n viewer. Unsaved progress may be lost.</source>
+        <translation>
+            <numerusform>Fecha %1 para %n espectador. O progresso não salvo pode ser perdido.</numerusform>
+            <numerusform>Fecha %1 para %n espectadores. O progresso não salvo pode ser perdido.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Return to stream</source>
+        <translation>Voltar à transmissão</translation>
+    </message>
+    <message>
+        <source>Join stream</source>
+        <translation>Entrar na transmissão</translation>
+    </message>
+    <message>
+        <source>Start new screen</source>
+        <translation>Iniciar nova tela</translation>
+    </message>
+    <message>
+        <source>Leave stream</source>
+        <translation>Sair da transmissão</translation>
     </message>
 </context>
 <context>
@@ -4930,22 +5001,6 @@
         <translation>Escolha como abrir %1 sem interromper outros espectadores.</translation>
     </message>
     <message>
-        <source>Watch or play together</source>
-        <translation>Assistir ou jogar juntos</translation>
-    </message>
-    <message>
-        <source>Join the active screen on %1 so everyone sees the same picture.</source>
-        <translation>Entre na tela ativa em %1 para que todos vejam a mesma imagem.</translation>
-    </message>
-    <message>
-        <source>My own virtual screen</source>
-        <translation>Minha própria tela virtual</translation>
-    </message>
-    <message>
-        <source>Create a private virtual display on %1 for this device.</source>
-        <translation>Cria uma tela virtual privada em %1 para este dispositivo.</translation>
-    </message>
-    <message>
         <source>Windows shares active window focus across displays when using virtual screens.</source>
         <translation>O Windows compartilha o foco da janela ativa entre telas ao usar telas virtuais.</translation>
     </message>
@@ -4956,6 +5011,58 @@
     <message>
         <source>Move the active session to this PC and end the other device&apos;s picture.</source>
         <translation>Move a sessão ativa para este PC e encerra a imagem no outro dispositivo.</translation>
+    </message>
+    <message>
+        <source>Start a separate virtual display on %1 for this device.</source>
+        <translation>Inicie uma tela virtual separada em %1 para este dispositivo.</translation>
+    </message>
+    <message>
+        <source>Install the Dish Virtual Display Driver in Satellite on %1 to start a separate screen.</source>
+        <translation>Instale o driver de tela virtual Dish no Satellite em %1 para iniciar uma tela separada.</translation>
+    </message>
+    <message>
+        <source>Update the Dish Virtual Display Driver in Satellite on %1 to start a separate screen.</source>
+        <translation>Atualize o driver de tela virtual Dish no Satellite em %1 para iniciar uma tela separada.</translation>
+    </message>
+    <message>
+        <source>The virtual display driver on %1 needs attention in Satellite.</source>
+        <translation>O driver de tela virtual em %1 precisa de atenção no Satellite.</translation>
+    </message>
+    <message>
+        <source>All virtual display slots on %1 are in use.</source>
+        <translation>Todos os espaços de tela virtual em %1 estão em uso.</translation>
+    </message>
+    <message>
+        <source>Separate virtual displays require Windows 10 or 11 on %1.</source>
+        <translation>Telas virtuais separadas exigem Windows 10 ou 11 em %1.</translation>
+    </message>
+    <message>
+        <source>Separate virtual screens aren&apos;t available on %1 right now.</source>
+        <translation>Telas virtuais separadas não estão disponíveis em %1 no momento.</translation>
+    </message>
+    <message>
+        <source>Join stream</source>
+        <translation>Entrar na transmissão</translation>
+    </message>
+    <message>
+        <source>Watch or play together on %1&apos;s active screen.</source>
+        <translation>Assista ou jogue junto na tela ativa de %1.</translation>
+    </message>
+    <message>
+        <source>Monitor</source>
+        <translation>Monitor</translation>
+    </message>
+    <message>
+        <source>Start new screen on %1</source>
+        <translation>Iniciar nova tela em %1</translation>
+    </message>
+    <message>
+        <source>Stream this unused physical monitor on %1 independently.</source>
+        <translation>Transmita este monitor físico não usado em %1 de forma independente.</translation>
+    </message>
+    <message>
+        <source>Start new screen</source>
+        <translation>Iniciar nova tela</translation>
     </message>
 </context>
 <context>
@@ -4993,14 +5100,6 @@
         <translation>Pausar entrada de convidados</translation>
     </message>
     <message>
-        <source>Resume</source>
-        <translation>Retomar</translation>
-    </message>
-    <message>
-        <source>Pause</source>
-        <translation>Pausar</translation>
-    </message>
-    <message>
         <source>Your access: %1</source>
         <translation>Seu acesso: %1</translation>
     </message>
@@ -5023,6 +5122,10 @@
     <message>
         <source>Only this PC is viewing right now.</source>
         <translation>Somente este PC está assistindo agora.</translation>
+    </message>
+    <message>
+        <source>Resume guest input</source>
+        <translation>Retomar entrada de convidados</translation>
     </message>
 </context>
 <context>
@@ -5084,14 +5187,6 @@
         <translation>O código muda se a tela do Satellite foi atualizada.</translation>
     </message>
     <message>
-        <source>Enter the 4-digit PIN shown on the Satellite’s screen.</source>
-        <translation>Digite o PIN de 4 dígitos exibido na tela do Satellite.</translation>
-    </message>
-    <message>
-        <source>Pairing PIN, 4 digits</source>
-        <translation>PIN de pareamento, 4 dígitos</translation>
-    </message>
-    <message>
         <source>This satellite&apos;s security identity changed. If it was reinstalled, forget it here and pair again.</source>
         <translation>A identidade de segurança deste satélite mudou. Se ele foi reinstalado, esqueça-o aqui e pareie de novo.</translation>
     </message>
@@ -5128,16 +5223,24 @@
         <translation>Muitas tentativas sem sucesso. Aguarde um momento ou verifique o novo PIN em %1.</translation>
     </message>
     <message>
-        <source>Open Pair a device on %1 first to approve from there, or enter its PIN above.</source>
-        <translation>Abra Parear um dispositivo em %1 primeiro para aprovar de lá, ou digite o PIN acima.</translation>
-    </message>
-    <message>
         <source>Too many pairing attempts. Wait %1 seconds, then try again.</source>
         <translation>Muitas tentativas de pareamento. Aguarde %1 segundos e tente novamente.</translation>
     </message>
     <message>
         <source>Too many pairing attempts. Wait a moment, then try again.</source>
         <translation>Muitas tentativas de pareamento. Aguarde um momento e tente novamente.</translation>
+    </message>
+    <message>
+        <source>Enter the 4- or 6-digit PIN shown on the Satellite’s screen.</source>
+        <translation>Digite o PIN de 4 ou 6 dígitos exibido na tela do Satellite.</translation>
+    </message>
+    <message>
+        <source>Pairing PIN, 4 or 6 digits</source>
+        <translation>PIN de pareamento, 4 ou 6 dígitos</translation>
+    </message>
+    <message>
+        <source>Click Open pairing window in Satellite on %1 first, or enter its PIN above.</source>
+        <translation>Clique primeiro em Abrir janela de pareamento no Satellite em %1, ou digite o PIN acima.</translation>
     </message>
 </context>
 <context>
@@ -5756,6 +5859,40 @@
         <source>Stream quality</source>
         <translation>Qualidade da transmissão</translation>
     </message>
+    <message>
+        <source>Stopped on %1.</source>
+        <translation>Parado em %1.</translation>
+    </message>
+    <message numerus="yes">
+        <source>Closes %1 for all %n viewers. Unsaved progress may be lost.</source>
+        <translation>
+            <numerusform>Fecha %1 para %n espectador. O progresso não salvo pode ser perdido.</numerusform>
+            <numerusform>Fecha %1 para todos os %n espectadores. O progresso não salvo pode ser perdido.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Closes %1 for %n viewer. Unsaved progress may be lost.</source>
+        <translation>
+            <numerusform>Fecha %1 para %n espectador. O progresso não salvo pode ser perdido.</numerusform>
+            <numerusform>Fecha %1 para %n espectadores. O progresso não salvo pode ser perdido.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Return to stream</source>
+        <translation>Voltar à transmissão</translation>
+    </message>
+    <message>
+        <source>Leave stream</source>
+        <translation>Sair da transmissão</translation>
+    </message>
+    <message>
+        <source>Join stream</source>
+        <translation>Entrar na transmissão</translation>
+    </message>
+    <message>
+        <source>Start new screen</source>
+        <translation>Iniciar nova tela</translation>
+    </message>
 </context>
 <context>
     <name>PlayAudioStreamDrawer</name>
@@ -5840,10 +5977,6 @@
         <translation>Fluxo de áudio</translation>
     </message>
     <message>
-        <source>Reset to Auto</source>
-        <translation>Redefinir para Auto</translation>
-    </message>
-    <message>
         <source>Done</source>
         <translation>Concluído</translation>
     </message>
@@ -5880,16 +6013,8 @@
         <translation>Som da transmissão</translation>
     </message>
     <message>
-        <source>With the screen</source>
-        <translation>Com a tela</translation>
-    </message>
-    <message>
         <source>Off</source>
         <translation>Desativado</translation>
-    </message>
-    <message>
-        <source>With the screen plays PC sound here while watching. Off stops sending sound from the PC.</source>
-        <translation>Com a tela reproduz o som do PC aqui enquanto você assiste. Desativado para de enviar som do PC.</translation>
     </message>
     <message>
         <source>This device</source>
@@ -5928,10 +6053,6 @@
         <translation>Surround 7.1</translation>
     </message>
     <message>
-        <source>Stereo uses 128 kbps, 5.1 uses 256 kbps, and 7.1 uses 320 kbps Opus. Changing channel layout briefly reconnects.</source>
-        <translation>Estéreo usa 128 kbps, 5.1 usa 256 kbps e 7.1 usa 320 kbps Opus. Alterar o layout de canais reconecta brevemente.</translation>
-    </message>
-    <message>
         <source>PC sound capture</source>
         <translation>Captura de som do PC</translation>
     </message>
@@ -5948,23 +6069,103 @@
         <translation>Compartilhado</translation>
     </message>
     <message>
-        <source>Changes apply to this session immediately.</source>
-        <translation>As alterações se aplicam imediatamente a esta sessão.</translation>
-    </message>
-    <message>
         <source>Save audio for this game</source>
         <translation>Salvar áudio para este jogo</translation>
-    </message>
-    <message>
-        <source>Saved audio settings for this game.</source>
-        <translation>Configurações de áudio salvas para este jogo.</translation>
     </message>
     <message>
         <source>Save audio for this PC</source>
         <translation>Salvar áudio para este PC</translation>
     </message>
     <message>
-        <source>Saved audio settings for this PC.</source>
+        <source>%1 (%2)</source>
+        <translation>%1 (%2)</translation>
+    </message>
+    <message>
+        <source>Default output (%1)</source>
+        <translation>Saída padrão (%1)</translation>
+    </message>
+    <message>
+        <source>Auto · %1 on %2</source>
+        <translation>Automático · %1 em %2</translation>
+    </message>
+    <message>
+        <source>Auto · %1 on this device</source>
+        <translation>Automático · %1 neste dispositivo</translation>
+    </message>
+    <message>
+        <source>Reconnecting audio…</source>
+        <translation>Reconectando áudio…</translation>
+    </message>
+    <message>
+        <source>Reset audio to default</source>
+        <translation>Redefinir áudio padrão</translation>
+    </message>
+    <message>
+        <source>Output device</source>
+        <translation>Dispositivo de saída</translation>
+    </message>
+    <message>
+        <source>PC is capturing %1 from its current speakers. Switch to Virtual sound for %2.</source>
+        <translation>O PC está capturando %1 dos alto-falantes atuais. Mude para som virtual para %2.</translation>
+    </message>
+    <message>
+        <source>Use Virtual sound</source>
+        <translation>Usar som virtual</translation>
+    </message>
+    <message>
+        <source>Bring sound here</source>
+        <translation>Trazer som para cá</translation>
+    </message>
+    <message>
+        <source>PC sound routing is set on your Moonlight PC.</source>
+        <translation>O roteamento de som do PC é configurado no seu PC Moonlight.</translation>
+    </message>
+    <message>
+        <source>This device only</source>
+        <translation>Apenas este dispositivo</translation>
+    </message>
+    <message>
+        <source>Here + PC speakers</source>
+        <translation>Aqui + alto-falantes do PC</translation>
+    </message>
+    <message>
+        <source>PC speakers only</source>
+        <translation>Apenas alto-falantes do PC</translation>
+    </message>
+    <message>
+        <source>Stereo uses 128 kbps, 5.1 uses 256 kbps, and 7.1 uses 320 kbps Opus. Switches live without interrupting video.</source>
+        <translation>Estéreo usa 128 kbps, 5.1 usa 256 kbps e 7.1 usa 320 kbps em Opus. Muda ao vivo sem interromper o vídeo.</translation>
+    </message>
+    <message>
+        <source>Stereo uses 128 kbps, 5.1 uses 256 kbps, and 7.1 uses 320 kbps Opus. Changes apply on reconnect.</source>
+        <translation>Estéreo usa 128 kbps, 5.1 usa 256 kbps e 7.1 usa 320 kbps em Opus. As alterações são aplicadas ao reconectar.</translation>
+    </message>
+    <message>
+        <source>Hide advanced PC capture</source>
+        <translation>Ocultar captura avançada do PC</translation>
+    </message>
+    <message>
+        <source>Advanced PC capture</source>
+        <translation>Captura avançada do PC</translation>
+    </message>
+    <message>
+        <source>Audio source</source>
+        <translation>Fonte de áudio</translation>
+    </message>
+    <message>
+        <source>System default</source>
+        <translation>Padrão do sistema</translation>
+    </message>
+    <message>
+        <source>App only</source>
+        <translation>Apenas aplicativo</translation>
+    </message>
+    <message>
+        <source>Audio settings saved for this game.</source>
+        <translation>Configurações de áudio salvas para este jogo.</translation>
+    </message>
+    <message>
+        <source>Audio settings saved for this PC.</source>
         <translation>Configurações de áudio salvas para este PC.</translation>
     </message>
 </context>
@@ -6090,10 +6291,6 @@
         <translation>Trocar app</translation>
     </message>
     <message>
-        <source>Quick settings</source>
-        <translation>Ajustes rápidos</translation>
-    </message>
-    <message>
         <source>Stats: Compact</source>
         <translation>Estatísticas: Compacto</translation>
     </message>
@@ -6138,16 +6335,8 @@
         <translation>Alta perda de pacotes detectada. Reduzir a taxa de bits pode estabilizar a imagem.</translation>
     </message>
     <message>
-        <source>Picture stalled. Reconnect or lower bitrate in Quick settings.</source>
-        <translation>A imagem travou. Reconecte ou reduza a taxa de bits nas Configurações rápidas.</translation>
-    </message>
-    <message>
         <source>The PC cannot capture this display right now.</source>
         <translation>O PC não consegue capturar esta tela no momento.</translation>
-    </message>
-    <message>
-        <source>Open Quick settings</source>
-        <translation>Abrir configurações rápidas</translation>
     </message>
     <message>
         <source>Reconnect</source>
@@ -6191,6 +6380,18 @@
     <message>
         <source>Send Guide</source>
         <translation>Enviar Guide</translation>
+    </message>
+    <message>
+        <source>Picture stalled. Reconnect or lower bitrate in Video stream.</source>
+        <translation>Imagem travada. Reconecte ou reduza a taxa de bits em Vídeo da transmissão.</translation>
+    </message>
+    <message>
+        <source>Open Video stream</source>
+        <translation>Abrir vídeo da transmissão</translation>
+    </message>
+    <message>
+        <source>Video stream</source>
+        <translation>Vídeo da transmissão</translation>
     </message>
 </context>
 <context>
@@ -6259,364 +6460,32 @@
 <context>
     <name>PlayQuickSettingsDrawer</name>
     <message>
-        <source>Stream settings</source>
-        <translation>Configurações de transmissão</translation>
-    </message>
-    <message>
-        <source>Reset to Auto</source>
-        <translation>Redefinir para Automático</translation>
-    </message>
-    <message>
         <source>Done</source>
         <translation>Concluído</translation>
     </message>
     <message>
-        <source>Auto</source>
-        <translation>Automático</translation>
+        <source>Video stream</source>
+        <translation>Vídeo da transmissão</translation>
     </message>
     <message>
-        <source>Bitrate limit</source>
-        <translation>Limite de taxa de bits</translation>
+        <source>Reset video to default</source>
+        <translation>Redefinir vídeo padrão</translation>
     </message>
     <message>
-        <source>20 Mbps</source>
-        <translation>20 Mbps</translation>
+        <source>Save video for this game</source>
+        <translation>Salvar vídeo para este jogo</translation>
     </message>
     <message>
-        <source>50 Mbps</source>
-        <translation>50 Mbps</translation>
+        <source>Video settings saved for this game.</source>
+        <translation>Configurações de vídeo salvas para este jogo.</translation>
     </message>
     <message>
-        <source>100 Mbps</source>
-        <translation>100 Mbps</translation>
+        <source>Save video for this PC</source>
+        <translation>Salvar vídeo para este PC</translation>
     </message>
     <message>
-        <source>150 Mbps</source>
-        <translation>150 Mbps</translation>
-    </message>
-    <message>
-        <source>HDR</source>
-        <translation>HDR</translation>
-    </message>
-    <message>
-        <source>On</source>
-        <translation>Ativado</translation>
-    </message>
-    <message>
-        <source>Off</source>
-        <translation>Desativado</translation>
-    </message>
-    <message>
-        <source>Frame pacing</source>
-        <translation>Cadência de quadros</translation>
-    </message>
-    <message>
-        <source>Lowest latency</source>
-        <translation>Menor latência</translation>
-    </message>
-    <message>
-        <source>Balanced</source>
-        <translation>Equilibrado</translation>
-    </message>
-    <message>
-        <source>Video codec</source>
-        <translation>Codec de vídeo</translation>
-    </message>
-    <message>
-        <source>AV1</source>
-        <translation>AV1</translation>
-    </message>
-    <message>
-        <source>HEVC</source>
-        <translation>HEVC</translation>
-    </message>
-    <message>
-        <source>H.264</source>
-        <translation>H.264</translation>
-    </message>
-    <message>
-        <source>Sound format</source>
-        <translation>Formato de som</translation>
-    </message>
-    <message>
-        <source>Stereo</source>
-        <translation>Estéreo</translation>
-    </message>
-    <message>
-        <source>5.1 surround</source>
-        <translation>Surround 5.1</translation>
-    </message>
-    <message>
-        <source>7.1 surround</source>
-        <translation>Surround 7.1</translation>
-    </message>
-    <message>
-        <source>This session</source>
-        <translation>Esta sessão</translation>
-    </message>
-    <message>
-        <source>Resolution</source>
-        <translation>Resolução</translation>
-    </message>
-    <message>
-        <source>720p</source>
-        <translation>720p</translation>
-    </message>
-    <message>
-        <source>1080p</source>
-        <translation>1080p</translation>
-    </message>
-    <message>
-        <source>1440p</source>
-        <translation>1440p</translation>
-    </message>
-    <message>
-        <source>4K</source>
-        <translation>4K</translation>
-    </message>
-    <message>
-        <source>Native display</source>
-        <translation>Tela nativa</translation>
-    </message>
-    <message>
-        <source>Frame rate</source>
-        <translation>Taxa de quadros</translation>
-    </message>
-    <message>
-        <source>30 Hz</source>
-        <translation>30 Hz</translation>
-    </message>
-    <message>
-        <source>60 Hz</source>
-        <translation>60 Hz</translation>
-    </message>
-    <message>
-        <source>90 Hz</source>
-        <translation>90 Hz</translation>
-    </message>
-    <message>
-        <source>120 Hz</source>
-        <translation>120 Hz</translation>
-    </message>
-    <message>
-        <source>144 Hz</source>
-        <translation>144 Hz</translation>
-    </message>
-    <message>
-        <source>165 Hz</source>
-        <translation>165 Hz</translation>
-    </message>
-    <message>
-        <source>240 Hz</source>
-        <translation>240 Hz</translation>
-    </message>
-    <message>
-        <source>200 Mbps</source>
-        <translation>200 Mbps</translation>
-    </message>
-    <message>
-        <source>Smooth</source>
-        <translation>Suave</translation>
-    </message>
-    <message>
-        <source>PyroWave</source>
-        <translation>PyroWave</translation>
-    </message>
-    <message>
-        <source>Color detail</source>
-        <translation>Detalhe de cor</translation>
-    </message>
-    <message>
-        <source>4:2:0</source>
-        <translation>4:2:0</translation>
-    </message>
-    <message>
-        <source>4:4:4</source>
-        <translation>4:4:4</translation>
-    </message>
-    <message>
-        <source>Display strategy</source>
-        <translation>Estratégia de tela</translation>
-    </message>
-    <message>
-        <source>Virtual display</source>
-        <translation>Tela virtual</translation>
-    </message>
-    <message>
-        <source>Physical display</source>
-        <translation>Tela física</translation>
-    </message>
-    <message>
-        <source>Input mode</source>
-        <translation>Modo de entrada</translation>
-    </message>
-    <message>
-        <source>Game</source>
-        <translation>Jogo</translation>
-    </message>
-    <message>
-        <source>Desktop</source>
-        <translation>Área de trabalho</translation>
-    </message>
-    <message>
-        <source>Changes apply to this session immediately.</source>
-        <translation>As alterações são aplicadas imediatamente a esta sessão.</translation>
-    </message>
-    <message>
-        <source>Save for this game</source>
-        <translation>Salvar para este jogo</translation>
-    </message>
-    <message>
-        <source>Saved for this game.</source>
-        <translation>Salvo para este jogo.</translation>
-    </message>
-    <message>
-        <source>Save for this PC</source>
-        <translation>Salvar para este PC</translation>
-    </message>
-    <message>
-        <source>Saved for this PC.</source>
-        <translation>Salvo para este PC.</translation>
-    </message>
-    <message>
-        <source>Auto picks a fixed target bitrate for your resolution, frame rate, HDR, and codec. Changes apply on reconnect.</source>
-        <translation>Auto escolhe uma taxa de bits fixa para sua resolução, taxa de quadros, HDR e codec. Aplicado ao reconectar.</translation>
-    </message>
-    <message>
-        <source>Hide bitrate guide</source>
-        <translation>Ocultar guia de taxa de bits</translation>
-    </message>
-    <message>
-        <source>What each bitrate means</source>
-        <translation>O que cada taxa de bits significa</translation>
-    </message>
-    <message>
-        <source>Adapts smoothly between 2 and 150 Mbps on Satellite based on display mode and Wi-Fi quality. On Moonlight hosts, picks a fixed target for the chosen mode.</source>
-        <translation>Adapta-se suavemente entre 2 e 150 Mbps no Satellite conforme o modo de exibição e a qualidade do Wi-Fi. Em anfitriões Moonlight, escolhe uma taxa fixa para o modo selecionado.</translation>
-    </message>
-    <message>
-        <source>Very tight links or 720p at 30 fps over distant Wi-Fi or mobile hotspots.</source>
-        <translation>Conexões muito limitadas ou 720p a 30 fps em Wi-Fi distante ou roteador móvel.</translation>
-    </message>
-    <message>
-        <source>Light 720p at 60 fps or low-bandwidth 1080p at 30 fps.</source>
-        <translation>720p leve a 60 fps ou 1080p a 30 fps com pouca largura de banda.</translation>
-    </message>
-    <message>
-        <source>Everyday 1080p at 60 fps on crowded 5 GHz Wi-Fi.</source>
-        <translation>1080p diário a 60 fps em Wi-Fi 5 GHz congestionado.</translation>
-    </message>
-    <message>
-        <source>Sharp 1080p at 60 to 120 fps or balanced 1440p at 60 fps.</source>
-        <translation>1080p nítido de 60 a 120 fps ou 1440p equilibrado a 60 fps.</translation>
-    </message>
-    <message>
-        <source>Crisp 1440p at 120 fps or everyday 4K at 60 fps SDR.</source>
-        <translation>1440p nítido a 120 fps ou 4K diário a 60 fps SDR.</translation>
-    </message>
-    <message>
-        <source>High-detail 4K at 60 fps HDR10 on strong 5 or 6 GHz Wi-Fi.</source>
-        <translation>4K detalhado a 60 fps HDR10 em Wi-Fi forte de 5 ou 6 GHz.</translation>
-    </message>
-    <message>
-        <source>Fast-motion 4K at 60 to 120 fps HDR10 on Wi-Fi 6E/7 or Ethernet.</source>
-        <translation>4K de movimento rápido de 60 a 120 fps HDR10 em Wi-Fi 6E/7 ou Ethernet.</translation>
-    </message>
-    <message>
-        <source>Matches Satellite Auto ceiling. Reference 4K at 120 fps on wired gigabit Ethernet.</source>
-        <translation>Equivale ao teto do Satellite Auto. 4K de referência a 120 fps em Ethernet gigabit.</translation>
-    </message>
-    <message>
-        <source>Lifts cap above Auto for 4K high-refresh HDR10 on wired Ethernet.</source>
-        <translation>Eleva o teto acima do Auto para 4K de alta taxa HDR10 em Ethernet cabeado.</translation>
-    </message>
-    <message>
-        <source>Maximum wired LAN ceiling for 4K or 5K at 120 Hz and 4:4:4 desktop text.</source>
-        <translation>Teto máximo em rede cabeada para 4K ou 5K a 120 Hz e texto de área de trabalho 4:4:4.</translation>
-    </message>
-    <message>
-        <source>Saved custom cap of %1 Mbps. Still adapts down during congestion on Satellite.</source>
-        <translation>Limite personalizado salvo de %1 Mbps. Ainda reduz automaticamente em congestionamento no Satellite.</translation>
-    </message>
-    <message>
-        <source>5 Mbps</source>
-        <translation>5 Mbps</translation>
-    </message>
-    <message>
-        <source>10 Mbps</source>
-        <translation>10 Mbps</translation>
-    </message>
-    <message>
-        <source>35 Mbps</source>
-        <translation>35 Mbps</translation>
-    </message>
-    <message>
-        <source>80 Mbps</source>
-        <translation>80 Mbps</translation>
-    </message>
-    <message>
-        <source>250 Mbps</source>
-        <translation>250 Mbps</translation>
-    </message>
-    <message>
-        <source>%1 Mbps (Saved)</source>
-        <translation>%1 Mbps (Salvo)</translation>
-    </message>
-    <message>
-        <source>Auto: Adapts smoothly between 2 and 150 Mbps on Satellite based on display mode and Wi-Fi quality. On Moonlight hosts, picks a fixed target for the chosen mode.</source>
-        <translation>Auto: Adapta-se suavemente entre 2 e 150 Mbps no Satellite conforme o modo de exibição e a qualidade do Wi-Fi. Em anfitriões Moonlight, escolhe uma taxa fixa para o modo selecionado.</translation>
-    </message>
-    <message>
-        <source>5 Mbps: Very tight links or 720p at 30 fps over distant Wi-Fi or mobile hotspots.</source>
-        <translation>5 Mbps: Conexões muito limitadas ou 720p a 30 fps em Wi-Fi distante ou roteador móvel.</translation>
-    </message>
-    <message>
-        <source>10 Mbps: Light 720p at 60 fps or low-bandwidth 1080p at 30 fps.</source>
-        <translation>10 Mbps: 720p leve a 60 fps ou 1080p a 30 fps com pouca largura de banda.</translation>
-    </message>
-    <message>
-        <source>20 Mbps: Everyday 1080p at 60 fps on crowded 5 GHz Wi-Fi.</source>
-        <translation>20 Mbps: 1080p diário a 60 fps em Wi-Fi 5 GHz congestionado.</translation>
-    </message>
-    <message>
-        <source>35 Mbps: Sharp 1080p at 60 to 120 fps or balanced 1440p at 60 fps.</source>
-        <translation>35 Mbps: 1080p nítido de 60 a 120 fps ou 1440p equilibrado a 60 fps.</translation>
-    </message>
-    <message>
-        <source>50 Mbps: Crisp 1440p at 120 fps or everyday 4K at 60 fps SDR.</source>
-        <translation>50 Mbps: 1440p nítido a 120 fps ou 4K diário a 60 fps SDR.</translation>
-    </message>
-    <message>
-        <source>80 Mbps: High-detail 4K at 60 fps HDR10 on strong 5 or 6 GHz Wi-Fi.</source>
-        <translation>80 Mbps: 4K detalhado a 60 fps HDR10 em Wi-Fi forte de 5 ou 6 GHz.</translation>
-    </message>
-    <message>
-        <source>100 Mbps: Fast-motion 4K at 60 to 120 fps HDR10 on Wi-Fi 6E/7 or Ethernet.</source>
-        <translation>100 Mbps: 4K de movimento rápido de 60 a 120 fps HDR10 em Wi-Fi 6E/7 ou Ethernet.</translation>
-    </message>
-    <message>
-        <source>150 Mbps: Matches Satellite Auto ceiling. Reference 4K at 120 fps on wired gigabit Ethernet.</source>
-        <translation>150 Mbps: Equivale ao teto do Satellite Auto. 4K de referência a 120 fps em Ethernet gigabit.</translation>
-    </message>
-    <message>
-        <source>200 Mbps: Lifts cap above Auto for 4K high-refresh HDR10 on wired Ethernet.</source>
-        <translation>200 Mbps: Eleva o teto acima do Auto para 4K de alta taxa HDR10 em Ethernet cabeado.</translation>
-    </message>
-    <message>
-        <source>250 Mbps: Maximum wired LAN ceiling for 4K or 5K at 120 Hz and 4:4:4 desktop text.</source>
-        <translation>250 Mbps: Teto máximo em rede cabeada para 4K ou 5K a 120 Hz e texto de área de trabalho 4:4:4.</translation>
-    </message>
-    <message>
-        <source>PC sound capture</source>
-        <translation>Captura de som do PC</translation>
-    </message>
-    <message>
-        <source>Virtual</source>
-        <translation>Virtual</translation>
-    </message>
-    <message>
-        <source>Shared</source>
-        <translation>Compartilhado</translation>
+        <source>Video settings saved for this PC.</source>
+        <translation>Configurações de vídeo salvas para este PC.</translation>
     </message>
 </context>
 <context>
@@ -6668,6 +6537,52 @@
     <message>
         <source>Applying…</source>
         <translation>Aplicando…</translation>
+    </message>
+</context>
+<context>
+    <name>PlaySurfaceHost</name>
+    <message>
+        <source>PC</source>
+        <translation>PC</translation>
+    </message>
+    <message>
+        <source>Close app</source>
+        <translation>Fechar aplicativo</translation>
+    </message>
+    <message>
+        <source>Close %1?</source>
+        <translation>Fechar %1?</translation>
+    </message>
+    <message numerus="yes">
+        <source>Closes %1 for all %n viewers. Unsaved progress may be lost.</source>
+        <translation>
+            <numerusform>Fecha %1 para %n espectador. O progresso não salvo pode ser perdido.</numerusform>
+            <numerusform>Fecha %1 para todos os %n espectadores. O progresso não salvo pode ser perdido.</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>The PC asks the app to close. Anything not saved in the app may be lost.</source>
+        <translation>O PC pede para o aplicativo fechar. Tudo o que não foi salvo pode ser perdido.</translation>
+    </message>
+    <message>
+        <source>The picture stops on every device when it has closed.</source>
+        <translation>A imagem para em todos os dispositivos quando for fechado.</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancelar</translation>
+    </message>
+    <message>
+        <source>Force close</source>
+        <translation>Forçar fechamento</translation>
+    </message>
+    <message>
+        <source>Force close %1?</source>
+        <translation>Forçar fechamento de %1?</translation>
+    </message>
+    <message>
+        <source>Unsaved progress in %1 will be lost.</source>
+        <translation>O progresso não salvo em %1 será perdido.</translation>
     </message>
 </context>
 <context>
@@ -6893,38 +6808,6 @@
     <message>
         <source>%1 · %2</source>
         <translation>%1 · %2</translation>
-    </message>
-    <message>
-        <source>Close app</source>
-        <translation>Fechar app</translation>
-    </message>
-    <message>
-        <source>Close %1?</source>
-        <translation>Fechar %1?</translation>
-    </message>
-    <message>
-        <source>The PC asks the app to close. Anything not saved in the app may be lost.</source>
-        <translation>O PC pede para o app fechar. Tudo o que não foi salvo no app pode ser perdido.</translation>
-    </message>
-    <message>
-        <source>The picture stops on every device when it has closed.</source>
-        <translation>A imagem para em todos os dispositivos quando ele fechar.</translation>
-    </message>
-    <message>
-        <source>Cancel</source>
-        <translation>Cancelar</translation>
-    </message>
-    <message>
-        <source>Force close</source>
-        <translation>Forçar fechamento</translation>
-    </message>
-    <message>
-        <source>Force close %1?</source>
-        <translation>Forçar o fechamento de %1?</translation>
-    </message>
-    <message>
-        <source>Unsaved progress in %1 will be lost.</source>
-        <translation>O progresso não salvo em %1 será perdido.</translation>
     </message>
 </context>
 <context>
@@ -7789,24 +7672,12 @@
         <translation>4K</translation>
     </message>
     <message>
-        <source>Native display</source>
-        <translation>Tela nativa</translation>
-    </message>
-    <message>
         <source>Auto</source>
         <translation>Automático</translation>
     </message>
     <message>
         <source>%1 Hz</source>
         <translation>%1 Hz</translation>
-    </message>
-    <message>
-        <source>On</source>
-        <translation>Ligado</translation>
-    </message>
-    <message>
-        <source>Off</source>
-        <translation>Desligado</translation>
     </message>
     <message>
         <source>%1 Mbps</source>
@@ -7865,10 +7736,6 @@
         <translation>Tela virtual</translation>
     </message>
     <message>
-        <source>Physical display</source>
-        <translation>Tela física</translation>
-    </message>
-    <message>
         <source>Game</source>
         <translation>Jogo</translation>
     </message>
@@ -7901,28 +7768,12 @@
         <translation>Resolução</translation>
     </message>
     <message>
-        <source>Frame rate</source>
-        <translation>Taxa de quadros</translation>
-    </message>
-    <message>
         <source>HDR</source>
         <translation>HDR</translation>
     </message>
     <message>
-        <source>Bitrate limit</source>
-        <translation>Limite de taxa de bits</translation>
-    </message>
-    <message>
         <source>Frame pacing</source>
         <translation>Cadência de quadros</translation>
-    </message>
-    <message>
-        <source>Video codec</source>
-        <translation>Codec de vídeo</translation>
-    </message>
-    <message>
-        <source>Color detail</source>
-        <translation>Detalhe de cor</translation>
     </message>
     <message>
         <source>Sound format</source>
@@ -7931,14 +7782,6 @@
     <message>
         <source>Display strategy</source>
         <translation>Estratégia de tela</translation>
-    </message>
-    <message>
-        <source>Input mode</source>
-        <translation>Modo de entrada</translation>
-    </message>
-    <message>
-        <source>Auto picks a fixed target bitrate for your resolution, frame rate, HDR, and codec. Changes apply on reconnect.</source>
-        <translation>Auto escolhe uma taxa de bits fixa para sua resolução, taxa de quadros, HDR e codec. Aplicado ao reconectar.</translation>
     </message>
     <message>
         <source>Hide bitrate guide</source>
@@ -8059,6 +7902,54 @@
     <message>
         <source>Virtual audio device keeps PC speakers quiet; Shared plays on both.</source>
         <translation>O dispositivo virtual mantém os alto-falantes do PC silenciosos; Compartilhado toca em ambos.</translation>
+    </message>
+    <message>
+        <source>Auto picks a fixed target bitrate for your resolution, refresh rate, HDR, and codec. Changes apply on reconnect.</source>
+        <translation>Automático escolhe uma taxa de bits fixa para sua resolução, taxa de atualização, HDR e codec. As alterações são aplicadas ao reconectar.</translation>
+    </message>
+    <message>
+        <source>Native</source>
+        <translation>Nativa</translation>
+    </message>
+    <message>
+        <source>On (HDR10)</source>
+        <translation>Ativado (HDR10)</translation>
+    </message>
+    <message>
+        <source>Off (SDR)</source>
+        <translation>Desativado (SDR)</translation>
+    </message>
+    <message>
+        <source>Physical monitor</source>
+        <translation>Monitor físico</translation>
+    </message>
+    <message>
+        <source>Video</source>
+        <translation>Vídeo</translation>
+    </message>
+    <message>
+        <source>Refresh rate</source>
+        <translation>Taxa de atualização</translation>
+    </message>
+    <message>
+        <source>Bitrate</source>
+        <translation>Taxa de bits</translation>
+    </message>
+    <message>
+        <source>Codec</source>
+        <translation>Codec</translation>
+    </message>
+    <message>
+        <source>Color</source>
+        <translation>Cor</translation>
+    </message>
+    <message>
+        <source>Session mode</source>
+        <translation>Modo de sessão</translation>
+    </message>
+    <message>
+        <source>Audio</source>
+        <translation>Áudio</translation>
     </message>
 </context>
 <context>
@@ -9022,6 +8913,10 @@
         <source>Controller disconnected. Unbound from %1.</source>
         <translation>Controle desconectado. Desvinculado de %1.</translation>
     </message>
+    <message>
+        <source>This handheld&apos;s controls</source>
+        <translation>Controles deste portátil</translation>
+    </message>
 </context>
 <context>
     <name>dish::composer::BackgroundCoordinator</name>
@@ -9089,8 +8984,8 @@
 <context>
     <name>dish::net::WifiConnectionManager</name>
     <message>
-        <source>Refusing to connect to a non-local address (%1).</source>
-        <translation>Recusando conectar a um endereço não local (%1).</translation>
+        <source>PC unreachable. Check that it is powered on and on the same network.</source>
+        <translation>PC inacessível. Verifique se está ligado e na mesma rede.</translation>
     </message>
     <message>
         <source>That machine is reachable, but no satellite is listening on it. Start Satellite there, then try again.</source>
@@ -9121,6 +9016,10 @@
         <translation>Este satélite é antigo demais para esta versão do Dish. Atualize o satélite.</translation>
     </message>
     <message>
+        <source>This satellite&apos;s security identity changed. If it was reinstalled, forget it here and pair again.</source>
+        <translation>A identidade de segurança deste satélite mudou. Se ele foi reinstalado, esqueça-o aqui e pareie de novo.</translation>
+    </message>
+    <message>
         <source>That PIN wasn&apos;t accepted. Check the code on the satellite and try again.</source>
         <translation>Esse PIN não foi aceito. Confira o código no satélite e tente novamente.</translation>
     </message>
@@ -9137,20 +9036,20 @@
         <translation>O tempo de espera pela aprovação no satélite se esgotou. Tente novamente.</translation>
     </message>
     <message>
-        <source>The satellite accepted, but the controller link would not open. Try again.</source>
-        <translation>O satélite aceitou, mas o link do controle não abriu. Tente novamente.</translation>
+        <source>Too many pairing attempts. Wait %1 seconds, then try again.</source>
+        <translation>Muitas tentativas de pareamento. Aguarde %1 segundos e tente novamente.</translation>
+    </message>
+    <message>
+        <source>Too many pairing attempts. Wait a moment, then try again.</source>
+        <translation>Muitas tentativas de pareamento. Aguarde um momento e tente novamente.</translation>
+    </message>
+    <message>
+        <source>Refusing to connect to a non-local address (%1).</source>
+        <translation>Recusando conectar a um endereço não local (%1).</translation>
     </message>
     <message>
         <source>Satellite can only be reached over IPv4, and this address (%1) is IPv6. Scan again to find its IPv4 address.</source>
         <translation>O Satellite só pode ser acessado por IPv4, e este endereço (%1) é IPv6. Busque de novo para encontrar o endereço IPv4 dele.</translation>
-    </message>
-    <message>
-        <source>This satellite&apos;s security identity changed. If it was reinstalled, forget it here and pair again.</source>
-        <translation>A identidade de segurança deste satélite mudou. Se ele foi reinstalado, esqueça-o aqui e pareie de novo.</translation>
-    </message>
-    <message>
-        <source>PC is busy. Try again in a moment.</source>
-        <translation>O PC está ocupado. Tente novamente em instantes.</translation>
     </message>
     <message>
         <source>Satellite can only be reached over IPv4, and %1 only resolved to IPv6.</source>
@@ -9169,8 +9068,8 @@
         <translation>Digite uma porta UDP válida entre 1 e 65535.</translation>
     </message>
     <message>
-        <source>PC unreachable. Check that it is powered on and on the same network.</source>
-        <translation>PC inacessível. Verifique se está ligado e na mesma rede.</translation>
+        <source>The satellite accepted, but the controller link would not open. Try again.</source>
+        <translation>O satélite aceitou, mas o link do controle não abriu. Tente novamente.</translation>
     </message>
     <message>
         <source>Too many pairing attempts. Generate a fresh code on your PC and try again in %1 seconds.</source>
@@ -9181,12 +9080,12 @@
         <translation>Muitas tentativas de pareamento. Gere um novo código no seu PC e tente novamente.</translation>
     </message>
     <message>
-        <source>Too many pairing attempts. Wait %1 seconds, then try again.</source>
-        <translation>Muitas tentativas de pareamento. Aguarde %1 segundos e tente novamente.</translation>
+        <source>PC is busy. Try again in a moment.</source>
+        <translation>O PC está ocupado. Tente novamente em instantes.</translation>
     </message>
     <message>
-        <source>Too many pairing attempts. Wait a moment, then try again.</source>
-        <translation>Muitas tentativas de pareamento. Aguarde um momento e tente novamente.</translation>
+        <source>Disconnected on %1.</source>
+        <translation>Desconectado em %1.</translation>
     </message>
 </context>
 <context>
@@ -9306,10 +9205,6 @@
     <message>
         <source>This PC</source>
         <translation>Este PC</translation>
-    </message>
-    <message>
-        <source>Another device</source>
-        <translation>Outro dispositivo</translation>
     </message>
 </context>
 <context>

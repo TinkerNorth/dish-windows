@@ -108,3 +108,24 @@ TEST_CASE("AspectFit computes exact letterbox/pillarbox videoRect for pointer no
     CHECK(letter.width == Catch::Approx(1600.0));
     CHECK(letter.height == Catch::Approx(900.0));
 }
+
+TEST_CASE("DESK-EDGE-23 XT scan code HID mapping and negative-origin virtual desktop normalization",
+          "[input][hid][multimon]") {
+    // Physical QWERTY WASD scan codes map to USB HID W/A/S/D regardless of OS layout
+    // (AZERTY/QWERTZ).
+    CHECK(dish::source::input::xtScanCodeToUsbHid(0x11U, false) == 0x1AU); // W
+    CHECK(dish::source::input::xtScanCodeToUsbHid(0x1EU, false) == 0x04U); // A
+    CHECK(dish::source::input::xtScanCodeToUsbHid(0x1FU, false) == 0x16U); // S
+    CHECK(dish::source::input::xtScanCodeToUsbHid(0x20U, false) == 0x07U); // D
+    CHECK(dish::source::input::xtScanCodeToUsbHid(0x36U, false) == 0xE5U); // RShift
+    CHECK(dish::source::input::xtScanCodeToUsbHid(0x48U, true) == 0x52U);  // Extended Up Arrow
+
+    // Two 1920x1080 monitors: left monitor spans [-1920, 0), primary spans [0, 1920).
+    // Virtual desktop: origin (-1920, 0), size (3840, 1080).
+    // Play window sits fullscreen on the left monitor at (-1920, 0, 1920, 1080).
+    // Raw absolute X = 16384 (25% of virtual desktop = -960 px) = center (0.5) of left monitor!
+    const auto pt = dish::source::input::normalizeVirtualDesktopPoint(16384, 32768, -1920, 0, 3840,
+                                                                      1080, -1920, 0, 1920, 1080);
+    CHECK(pt.normX == Catch::Approx(0.5).margin(0.002));
+    CHECK(pt.normY == Catch::Approx(0.5).margin(0.002));
+}

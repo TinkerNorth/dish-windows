@@ -44,6 +44,11 @@ void applyEndingStatus(EndReason reason, PlayCardDecision& out) {
         out.mark = CardMark::Ring;
         out.tone = CardTone::Muted;
         return;
+    case EndReason::AdminStopped:
+        out.status = CardStatus::AdminStopped;
+        out.mark = CardMark::Ring;
+        out.tone = CardTone::Warning;
+        return;
     case EndReason::Stopped:
     case EndReason::DisabledByHost:
         out.status = CardStatus::Stopped;
@@ -334,6 +339,7 @@ SoundEndingNotice soundEndingNoticeFor(EndedWhat what, EndReason reason, bool is
     case EndReason::AppExited:
     case EndReason::LaunchFailed:
     case EndReason::Closed:
+    case EndReason::AdminStopped:
     case EndReason::Stopped:
     case EndReason::DisabledByHost:
     case EndReason::Shutdown:

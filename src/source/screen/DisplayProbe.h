@@ -29,4 +29,9 @@ dish::screen::DisplayProbeInfo probeDisplayForWindow(const QWindow* window) noex
 // channel count via WASAPI IAudioClient::GetMixFormat(), clamped to 2, 6, or 8.
 int probeWasapiDefaultAudioChannels() noexcept;
 
+// True when Windows DisplayConfig reports the primary active monitor is an
+// internal/embedded panel (eDP / LVDS / internal), false when docked to an
+// external HDMI/DP monitor so Handheld Mode does not engage on a desktop TV.
+bool probePrimaryDisplayIsInternalPanel() noexcept;
+
 } // namespace dish::source::screen

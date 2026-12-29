@@ -233,9 +233,11 @@ set(DISH_CORE_SOURCES
     src/core/screen/ScreenDecisions.cpp
     src/core/screen/ScreenTelemetry.h
     src/core/screen/HdrColorMath.h
+    src/core/screen/DxgiPresenterPolicy.h
     src/core/screen/SessionInputMode.h
     src/core/screen/StreamQuickSettings.h
     src/core/screen/StreamDiagnostics.h
+    src/core/input/VirtualPadFilter.h
     src/core/library/FallbackArt.h
     src/core/library/GameLibraryFilter.h
     src/core/model/Protocol.h
@@ -249,8 +251,12 @@ set(DISH_CORE_SOURCES
     src/core/net/HostProtocolAdapter.h
     src/core/net/WakeOnLan.h
     src/core/net/WakeOnLan.cpp
+    src/core/reducer/AudioVideoSettingsReducer.h
+    src/core/reducer/GamepadOwnershipReducer.h
     src/core/reducer/HandheldMode.h
     src/core/reducer/HostDeduplication.h
+    src/core/reducer/MultiStreamSessionReducer.h
+    src/core/reducer/PlayOverlayStack.h
     # Auto-update: the release manifest grammar and the one version comparison
     # the updater is allowed to use.
     src/core/update/UpdateVersion.h
@@ -672,6 +678,18 @@ set(DISH_CORE_SOURCES
     src/composer/TrayComposer.h
     src/composer/TrayController.h
     src/composer/TrayController.cpp
+    src/composer/AppLibraryCoordinator.h
+    src/composer/AppLibraryCoordinator.cpp
+    src/composer/AudioVideoSettingsController.h
+    src/composer/AudioVideoSettingsController.cpp
+    src/composer/InputOwnershipCoordinator.h
+    src/composer/InputOwnershipCoordinator.cpp
+    src/composer/MediaPipelineSupervisor.h
+    src/composer/MediaPipelineSupervisor.cpp
+    src/composer/MultiStreamController.h
+    src/composer/MultiStreamController.cpp
+    src/composer/PowerLifecycleBridge.h
+    src/composer/PowerLifecycleBridge.cpp
     src/composer/ThemeController.h
     src/composer/ThemeController.cpp
     src/composer/CrashReportingBackend.h
@@ -725,6 +743,8 @@ set(DISH_CORE_SOURCES
     src/qml/ConnectionListModel.cpp
     src/qml/AppLibraryModel.h
     src/qml/AppLibraryModel.cpp
+    src/qml/PlayUiController.h
+    src/qml/PlayUiController.cpp
     src/qml/AppViewModel.h
     src/qml/AppViewModel.cpp
     # Split out of AppViewModel so the mapping is testable without AppModel.
@@ -1036,6 +1056,7 @@ qt_add_qml_module(Dish
         src/qml/PlayStatusBanner.qml
         src/qml/PlayTelemetryHud.qml
         src/qml/PlayVirtualKeyboard.qml
+        src/qml/PlaySurfaceHost.qml
         src/qml/ScreenPlaySurface.qml
         src/qml/ScreenPlayWindow.qml
         src/qml/UpdatePill.qml

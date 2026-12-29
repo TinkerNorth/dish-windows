@@ -103,6 +103,19 @@ class ScreenVideoDecoder {
     // Lock-free out-of-band HDR10 mode hint (e.g. Moonlight 0x010E HDR_MODE
     // packet). Immediately updates decoder HDR10/SDR tagging so mid-stream
     // HDR10 -> SDR transitions revert cleanly without waiting for reconnect.
+    // Pure Media Foundation 100 ns frame duration derived from negotiated FPS
+    // (DESK-EDGE-18: e.g. 166667 @ 60 Hz, 250000 @ 40 Hz, 208333 @ 48 Hz).
+    static constexpr std::int64_t frameDuration100ns(std::uint32_t fps) noexcept {
+        const std::uint32_t clamped = fps < 24U ? 24U : (fps > 360U ? 360U : fps);
+        return (10'000'000LL + static_cast<std::int64_t>(clamped / 2U)) /
+               static_cast<std::int64_t>(clamped);
+    }
+
+    void setTargetFps(std::uint32_t fps) noexcept {
+        if (fps > 0U) { targetFps_.store(fps, std::memory_order_release); }
+    }
+    std::uint32_t targetFps() const noexcept { return targetFps_.load(std::memory_order_acquire); }
+
     void setHostHdr10(bool hdr10) noexcept {
         hostHdr10Override_.store(hdr10 ? 1 : 0, std::memory_order_release);
         wake();
@@ -145,6 +158,7 @@ class ScreenVideoDecoder {
     std::shared_ptr<dish::thread::WorkerWake> wake_;
     std::atomic<bool> stopping_{false};
     std::atomic<int> hostHdr10Override_{-1}; // -1 = follow frame tags, 0 = SDR, 1 = HDR10
+    std::atomic<std::uint32_t> targetFps_{60U};
     std::atomic<VideoDecoderBackend> activeBackend_{VideoDecoderBackend::MediaFoundationSoftware};
 
     void* laneContext_ = nullptr;

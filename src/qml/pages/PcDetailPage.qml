@@ -41,6 +41,14 @@ Kit.Page {
         void page.screenRevision;
         return !page.isMoonlight ? App.pcScreenDetail(page.pcId) : ({ visible: false });
     }
+    readonly property var multiStreamInfo: {
+        void page.revision;
+        void page.screenRevision;
+        return (!page.isMoonlight && page.pcId.length > 0)
+            ? App.multiStreamInfoFor(page.pcId) : ({});
+    }
+    readonly property string primaryCtaToken: String(page.multiStreamInfo.primaryCta || "play")
+    readonly property string secondaryCtaToken: String(page.multiStreamInfo.secondaryCta || "")
     readonly property var pcStreamSettings: {
         void page.revision;
         void page.streamSettingsRevision;
@@ -271,6 +279,50 @@ Kit.Page {
         return "";
     }
 
+    function launchOrJoinApp(appId) {
+        if (!page.pcId)
+            return;
+        const decision = App.requestPlayOrJoin(page.pcId, appId || "");
+        if (decision && decision.action === "openJoinDialog") {
+            pcDetailMultiStreamJoinDialog.openFor(page.pcId, page.pcLabel, appId || "");
+        } else if (decision && decision.action === "openCompanionRemote") {
+            page.showOnPickerOpen = true;
+            App.setScreenTargetPickerOpen(page.pcId, true);
+        }
+    }
+
+    function ctaLabelFor(token) {
+        if (token === "returnToStream") return qsTr("Return to stream");
+        if (token === "leaveStream") return qsTr("Leave stream");
+        if (token === "joinStream") return qsTr("Join stream");
+        if (token === "startNewScreen") return qsTr("Start new screen");
+        return qsTr("Play");
+    }
+
+    function handleGamepadBack() {
+        if (pcDetailMultiStreamJoinDialog.visible) {
+            pcDetailMultiStreamJoinDialog.close();
+            return true;
+        }
+        if (page.showOnPickerOpen) {
+            page.showOnPickerOpen = false;
+            return true;
+        }
+        if (closeAppConfirm.visible) {
+            closeAppConfirm.close();
+            return true;
+        }
+        if (forceCloseAppConfirm.visible) {
+            forceCloseAppConfirm.close();
+            return true;
+        }
+        if (forgetConfirm.visible) {
+            forgetConfirm.close();
+            return true;
+        }
+        return false;
+    }
+
     function screenStatusText() {
         const st = String(page.screenDetail.cardStatus || "ready");
         if (st === "starting") return qsTr("Starting…");
@@ -285,6 +337,7 @@ Kit.Page {
         if (st === "couldNotShowScreen") return qsTr("Couldn't show the screen");
         if (st === "streamConnectionLost") return qsTr("Connection lost");
         if (st === "stopped") return qsTr("Stopped");
+        if (st === "adminStopped") return qsTr("Stopped on %1.").arg(page.pcLabel);
         if (st === "appClosed") return qsTr("App closed");
         return qsTr("Ready");
     }
@@ -734,6 +787,32 @@ Kit.Page {
                                 wrapMode: Text.WordWrap
                                 Layout.fillWidth: true
                             }
+
+                            Kit.DishButton {
+                                objectName: "pcDetailSessionPrimaryCta"
+                                visible: page.primaryCtaToken === "returnToStream"
+                                         || page.primaryCtaToken === "joinStream"
+                                         || page.primaryCtaToken === "startNewScreen"
+                                text: page.ctaLabelFor(page.primaryCtaToken)
+                                variant: Kit.DishButton.Primary
+                                size: Kit.DishButton.Small
+                                onClicked: page.launchOrJoinApp("")
+                            }
+
+                            Kit.DishButton {
+                                objectName: "pcDetailSessionSecondaryCta"
+                                visible: page.secondaryCtaToken === "leaveStream"
+                                         || page.secondaryCtaToken === "startNewScreen"
+                                text: page.ctaLabelFor(page.secondaryCtaToken)
+                                variant: Kit.DishButton.Outline
+                                size: Kit.DishButton.Small
+                                onClicked: {
+                                    if (page.secondaryCtaToken === "leaveStream")
+                                        App.leaveOwnStream(page.pcId);
+                                    else
+                                        pcDetailMultiStreamJoinDialog.openFor(page.pcId, page.pcLabel, "");
+                                }
+                            }
                         }
                     }
 
@@ -870,10 +949,16 @@ Kit.Page {
                                     }
 
                                     Kit.DishButton {
-                                        text: qsTr("Play")
+                                        text: appRow.isSelected && page.primaryCtaToken === "returnToStream"
+                                              ? qsTr("Return to stream")
+                                              : (page.primaryCtaToken === "joinStream"
+                                                 ? qsTr("Join stream")
+                                                 : (page.primaryCtaToken === "startNewScreen"
+                                                    ? qsTr("Start new screen")
+                                                    : qsTr("Play")))
                                         variant: appRow.isSelected ? Kit.DishButton.Outline : Kit.DishButton.Primary
                                         size: Kit.DishButton.Small
-                                        onClicked: App.playScreenApp(page.pcId, String(appRow.modelData.id || ""))
+                                        onClicked: page.launchOrJoinApp(String(appRow.modelData.id || ""))
                                     }
                                 }
                             }
@@ -937,7 +1022,7 @@ Kit.Page {
                                 glyph: "app-desktop"
                                 selected: String(page.screenDetail.videoOn || "none") === "self"
                                 onPicked: {
-                                    App.showScreenHere(page.pcId);
+                                    page.launchOrJoinApp("");
                                     page.showOnPickerOpen = false;
                                 }
                             }
@@ -1607,15 +1692,27 @@ Kit.Page {
         ]
     }
 
+    MultiStreamJoinDialog {
+        id: pcDetailMultiStreamJoinDialog
+        objectName: "pcDetailMultiStreamJoinDialog"
+    }
+
     Kit.ConfirmDialog {
         id: closeAppConfirm
+        readonly property int viewerCount: Math.max(
+            1, Number(page.multiStreamInfo.activeViewerCount
+                      || page.multiStreamInfo.activeStreams || 1))
         eyebrow: qsTr("Close app")
         heading: qsTr("Close %1?").arg(page.pendingCloseAppName)
-        bodyText: page.pendingCloseAppSelected
-            ? qsTr("The PC asks the app to close. Anything not saved in the app may be lost.")
-              + "\n\n"
-              + qsTr("The picture stops on every device when it has closed.")
-            : qsTr("The PC asks the app to close. Anything not saved in the app may be lost.")
+        bodyText: closeAppConfirm.viewerCount > 1
+            ? qsTr("Closes %1 for all %n viewers. Unsaved progress may be lost.",
+                   "", closeAppConfirm.viewerCount).arg(page.pendingCloseAppName)
+            : (page.pendingCloseAppSelected
+               ? qsTr("The PC asks the app to close. Anything not saved in the app may be lost.")
+                 + "\n\n"
+                 + qsTr("The picture stops on every device when it has closed.")
+               : qsTr("Closes %1 for %n viewer. Unsaved progress may be lost.",
+                      "", 1).arg(page.pendingCloseAppName))
         acceptText: qsTr("Close app")
         rejectText: qsTr("Cancel")
         destructiveAccept: true

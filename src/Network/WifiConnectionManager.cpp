@@ -1901,6 +1901,16 @@ bool WifiConnectionManager::fetchScreenDisplays(const QString& id,
     return true;
 }
 
+bool WifiConnectionManager::fetchScreenStreams(const QString& id, HTTPClient::ScreenStreamsCb cb) {
+    const WifiConnection* conn = connections_.value(id, nullptr);
+    if (conn == nullptr || conn->state() != SessionState::Live) { return false; }
+    const auto creds = credentialsFor(id);
+    if (!creds.has_value()) { return false; }
+    const models::DiscoveredServer server = conn->server();
+    http_->getScreenStreams(server.ip, server.httpPort, deviceId_, creds->proof, std::move(cb));
+    return true;
+}
+
 bool WifiConnectionManager::createScreenStream(const QString& id, const QString& acceptLanguage,
                                                const models::ScreenStreamCreateDto& create,
                                                HTTPClient::ScreenStreamCb cb) {
@@ -2102,11 +2112,19 @@ void WifiConnectionManager::handleServerClose(WifiConnection* conn,
         store_->forgetKey(id);
         break;
     case reducer::CloseAction::StayDown:
-        // replaced: a newer PUT already owns the session.
+        // replaced (newer PUT owns the session) or kicked by host admin (DESK-EDGE-07,
+        // PAD-3): preserve pairing keys and stay down with zero automatic retry loop.
         conn->markDisconnected();
+        if (reason == proto::kCloseReasonKicked) {
+            const QString displayName = server.name.isEmpty() ? conn->server().name : server.name;
+            const QString label = displayName.isEmpty() ? id : displayName;
+            emit sessionKicked(id, label);
+            emit connectionEvent(
+                {ConnectionEventKind::Error, server, tr("Disconnected on %1.").arg(label)});
+        }
         break;
     case reducer::CloseAction::RetryBackoff:
-        // shutdown or kicked, both transient.
+        // shutdown: transient, reconnect on the backoff curve.
         conn->markDisconnected();
         scheduleRetry(server, ConnectIntent::RetryAfterDeath);
         break;

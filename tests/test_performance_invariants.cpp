@@ -193,6 +193,7 @@ TEST_CASE("SDLGamepadBridge drops off 2,000 Hz pacing while an attached pad is u
     dish::test::ensureApp();
     dish::input::GamepadInputProcessor processor;
     dish::input::SDLGamepadBridge bridge(&processor);
+    bridge.setAllowSdlVirtualForTest(true);
     SDL_GetTicks64();
     bridge.start();
     REQUIRE(hp::pumpUntil([] { return SDL_WasInit(SDL_INIT_GAMECONTROLLER) != 0; }));

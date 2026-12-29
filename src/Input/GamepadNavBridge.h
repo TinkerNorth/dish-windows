@@ -16,6 +16,8 @@
 #include <QObject>
 #include <QString>
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 
 namespace dish::input {
@@ -33,6 +35,8 @@ class GamepadNavBridge : public QObject {
     Q_PROPERTY(QString nextTabGlyph READ nextTabGlyph NOTIFY promptGlyphsChanged)
 
   public:
+    static constexpr std::size_t kMaxUiPads = 16U;
+
     explicit GamepadNavBridge(QObject* parent = nullptr);
 
     bool handheldMode() const noexcept { return handheldMode_; }
@@ -51,10 +55,24 @@ class GamepadNavBridge : public QObject {
     // (LB+RB+Select+Start, Hold Start 800 ms, Select+Y) are monitored.
     void setStreamingUnobstructedGameMode(bool bypass) noexcept { bypassUiNav_ = bypass; }
 
-    // Feeds one controller state snapshot (called from GUI poll or throttled
-    // UI input tick, never blocking SdlInput).
+    // Feeds one controller state snapshot (single-pad legacy entry point).
     void processButtons(std::uint16_t xusbButtons, std::int16_t lsX, std::int16_t lsY,
                         std::uint64_t nowUs, std::uint32_t extButtons = 0U);
+
+    // Multi-pad UI navigation entry point: tracks per-pad edge/repeat state in a
+    // fixed array so Pad 2's idle reports never clobber Pad 1 (DESK-EDGE-06).
+    // Strictly a no-op when !handheldMode_ || bypassUiNav_ (D-113 Desktop purity).
+    void processUiButtonsForPad(std::size_t padSlot, std::uint16_t xusbButtons, std::int16_t lsX,
+                                std::int16_t lsY, std::uint64_t nowUs);
+
+    // Resets tracked UI edge/repeat state (e.g. on ownership mode transitions).
+    void resetUiState() noexcept;
+
+    // Discrete chord dispatchers invoked by InputOwnershipCoordinator after
+    // draining GamepadInputProcessor::consumePendingChords().
+    void emitCommandOverlayChord() { emit commandOverlayChordPressed(); }
+    void emitModeToggleChord() { emit modeToggleChordPressed(); }
+    void emitGuideChord() { emit guideChordPressed(); }
 
     QString confirmGlyph() const;
     QString backGlyph() const;
@@ -86,6 +104,12 @@ class GamepadNavBridge : public QObject {
     void guideChordPressed();
 
   private:
+    struct PadUiState {
+        std::uint16_t prevButtons = 0U;
+        std::uint64_t lastNavRepeatUs = 0ULL;
+        int prevStickDir = 0; // 0=center, 1=up, 2=down, 3=left, 4=right
+    };
+
     bool handheldMode_ = false;
     bool bypassUiNav_ = false;
     reducer::LayoutPreference pref_ = reducer::LayoutPreference::Auto;
@@ -93,9 +117,7 @@ class GamepadNavBridge : public QObject {
     reducer::PromptGlyphFamily glyphFamily_ = reducer::PromptGlyphFamily::Xbox;
     reducer::HandheldChordDetector chordDetector_;
     screen::ModeChordDetector modeChordDetector_;
-    std::uint16_t prevButtons_ = 0U;
-    std::uint64_t lastNavRepeatUs_ = 0ULL;
-    int prevStickDir_ = 0; // 0=center, 1=up, 2=down, 3=left, 4=right
+    std::array<PadUiState, kMaxUiPads> padUiStates_{};
 };
 
 } // namespace dish::input
