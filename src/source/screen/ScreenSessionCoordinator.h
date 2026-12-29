@@ -171,6 +171,7 @@ class ScreenSessionCoordinator : public QObject {
 
     // ── User actions (D-91 & D-94) ───────────────────────────────────────────
     void playApp(const QString& pcId, const QString& appId);
+    void playAppOnCast(const QString& pcId, const QString& appId, const QString& targetId);
     void showHere(const QString& pcId);
     void showOnCast(const QString& pcId, const QString& targetId);
     void stopPicture(const QString& pcId);

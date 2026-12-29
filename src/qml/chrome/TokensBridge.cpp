@@ -64,6 +64,12 @@ QFont TokensBridge::monoTabularFont() const {
     return f;
 }
 
+QFont TokensBridge::monoTabularSemiBoldFont() const {
+    QFont f = monoTabularFont();
+    f.setWeight(QFont::DemiBold);
+    return f;
+}
+
 void TokensBridge::setUserScale(qreal scale) {
     const qreal clamped = std::clamp(scale, 1.0, 1.5);
     if (std::abs(clamped - userScale_) < 0.001) { return; }

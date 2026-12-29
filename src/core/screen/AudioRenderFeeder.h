@@ -238,13 +238,13 @@ class AudioRenderFeeder {
                 const float clamped = std::clamp(mapped[c] * 8388607.0F, -8388608.0F, 8388607.0F);
                 const auto s = static_cast<std::int32_t>(clamped);
                 const auto u = static_cast<std::uint32_t>(s);
-                const std::size_t off = static_cast<std::size_t>(c) * 3U;
+                const auto off = static_cast<std::size_t>(c) * 3U;
                 out[off + 0U] = static_cast<std::uint8_t>(u & 0xFFU);
                 out[off + 1U] = static_cast<std::uint8_t>((u >> 8U) & 0xFFU);
                 out[off + 2U] = static_cast<std::uint8_t>((u >> 16U) & 0xFFU);
             }
             for (std::uint32_t c = direct; c < outCh; ++c) {
-                const std::size_t off = static_cast<std::size_t>(c) * 3U;
+                const auto off = static_cast<std::size_t>(c) * 3U;
                 out[off + 0U] = 0U;
                 out[off + 1U] = 0U;
                 out[off + 2U] = 0U;

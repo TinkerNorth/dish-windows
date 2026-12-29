@@ -358,11 +358,11 @@ inline std::optional<DishDeepLink> parseDishDeepLink(std::string_view raw) {
         DishDeepLink link;
         link.target = DeepLinkTarget::PairRelay;
         for (const auto& [k, v] : params) {
-            if (k == "code" && v.size() <= kMaxDeepLinkFieldLength) {
+            if ((k == "pin" || k == "code") && v.size() <= kMaxDeepLinkFieldLength) {
                 link.code = v;
             } else if ((k == "host" || k == "address") && v.size() <= kMaxDeepLinkFieldLength) {
                 link.host = v;
-            } else if (k == "name" && v.size() <= kMaxDeepLinkFieldLength) {
+            } else if ((k == "name" || k == "pc") && v.size() <= kMaxDeepLinkFieldLength) {
                 link.name = v;
             }
         }

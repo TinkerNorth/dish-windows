@@ -323,8 +323,8 @@ void MoonlightControlChannel::sendControllerBattery(std::uint8_t controllerNumbe
 
 void MoonlightControlChannel::sendKeyboardEvent(bool down, std::uint16_t keyCode,
                                                 std::uint8_t modifiers, std::uint8_t flags) {
-    const std::uint8_t vk = static_cast<std::uint8_t>(keyCode & 0xFFU);
-    const std::size_t wordIdx = static_cast<std::size_t>(vk >> 6U);
+    const auto vk = static_cast<std::uint8_t>(keyCode & 0xFFU);
+    const auto wordIdx = static_cast<std::size_t>(vk >> 6U);
     const std::uint64_t bit = std::uint64_t{1ULL} << (vk & 63U);
     if (down) {
         heldVkBits_[wordIdx].fetch_or(bit, std::memory_order_relaxed);

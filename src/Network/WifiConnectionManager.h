@@ -78,6 +78,7 @@ class WifiConnectionManager : public QObject {
     ~WifiConnectionManager() override;
 
     bool isScanning() const { return scanning_; }
+    QString deviceId() const { return deviceId_; }
     QString deviceName() const { return deviceName_; }
     void setDeviceName(const QString& name) {
         const QString trimmed = name.trimmed();

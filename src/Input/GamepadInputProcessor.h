@@ -194,6 +194,10 @@ class GamepadInputProcessor {
                              const BatterySample& sample) = 0;
         virtual void touchpad(DeviceIndex index, const DeviceId& id,
                               const TouchpadSample& sample) = 0;
+        // GUI-thread neutral zeroing path (e.g. when pausing remote gamepad forwarding
+        // while an overlay opens). Must NOT enter a device's single-writer GraceEpoch
+        // participant concurrently with the owning input thread.
+        virtual void sendNeutralReport(DeviceIndex /*index*/, const DeviceId& /*id*/) {}
 
       protected:
         InputSink() = default;
@@ -243,8 +247,8 @@ class GamepadInputProcessor {
 
     // Pauses forwarding of controller reports/motion/touchpad to remote PCs
     // while an interactive Play overlay/drawer/dialog is open so gamepad
-    // navigation never bleeds into the running game. Wait-free relaxed atomic.
-    void setRemoteGamepadPaused(bool paused) noexcept;
+    // navigation never bleeds into the running game.
+    void setRemoteGamepadPaused(bool paused);
     bool isRemoteGamepadPaused() const noexcept {
         return pauseRemoteGamepad_.load(std::memory_order_relaxed);
     }

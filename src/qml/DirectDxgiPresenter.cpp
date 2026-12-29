@@ -628,7 +628,20 @@ struct DirectDxgiPresenter::Impl {
                                   std::uint32_t srcH, bool srcHdr10, bool srcFullRange,
                                   const source::screen::ScreenVideoSink* videoSink,
                                   bool displayHdrActive, FramePacingMode mode,
-                                  std::atomic<bool>& tearingSupportedOut) noexcept {
+                                  std::atomic<bool>& tearingSupportedOut,
+                                  IDXGIKeyedMutex* inputKeyedMutex = nullptr) noexcept {
+        struct KeyedMutexReleaser {
+            IDXGIKeyedMutex* mtx = nullptr;
+            void releaseNow() noexcept {
+                if (mtx != nullptr) {
+                    mtx->ReleaseSync(0ULL);
+                    mtx = nullptr;
+                }
+            }
+            ~KeyedMutexReleaser() { releaseNow(); }
+        };
+        KeyedMutexReleaser keyedGuard{inputKeyedMutex};
+
         const int w = boundsW.load(std::memory_order_acquire);
         const int h = boundsH.load(std::memory_order_acquire);
         if (childHwnd == nullptr || w < 2 || h < 2 || srcW < 2U || srcH < 2U ||
@@ -649,6 +662,7 @@ struct DirectDxgiPresenter::Impl {
         Microsoft::WRL::ComPtr<ID3D11Texture2D> backBuffer;
         const HRESULT bbHr = swapChain->GetBuffer(0U, IID_PPV_ARGS(&backBuffer));
         if (FAILED(bbHr) || backBuffer == nullptr) {
+            keyedGuard.releaseNow();
             if (isDeviceLostHr(bbHr)) { resetAllD3D11(); }
             return false;
         }
@@ -689,6 +703,10 @@ struct DirectDxgiPresenter::Impl {
         stream.pInputSurface = inputView;
 
         const HRESULT bltHr = videoContext->VideoProcessorBlt(vp.Get(), outView, 0U, 1U, &stream);
+        // Release the decoder's shared keyed mutex immediately after VideoProcessorBlt,
+        // before TDR resetAllD3D11() (which clears cached surfaces) and before
+        // WaitForSingleObjectEx() / Present() so decoder ring slots never stall.
+        keyedGuard.releaseNow();
         if (FAILED(bltHr)) {
             if (isDeviceLostHr(bltHr)) { resetAllD3D11(); }
             return false;
@@ -763,16 +781,15 @@ struct DirectDxgiPresenter::Impl {
             return false;
         }
         CachedSurface* cached = openSurfaceOnThread(surface);
-        if (cached == nullptr) { return false; }
+        if (cached == nullptr || cached->keyedMutex == nullptr) { return false; }
 
-        if (cached->keyedMutex->AcquireSync(1ULL, 0UL) != S_OK) { return false; }
+        Microsoft::WRL::ComPtr<IDXGIKeyedMutex> mutex = cached->keyedMutex;
+        if (mutex->AcquireSync(1ULL, 0UL) != S_OK) { return false; }
         retainTextureCopyOnThread(cached->texture.Get(), surface.width, surface.height,
                                   surface.isP010, surface.isHdr10, surface.isFullRange);
-        const bool ok = presentInputViewOnThread(
-            cached->inputView.Get(), surface.width, surface.height, surface.isHdr10,
-            surface.isFullRange, videoSink, displayHdrActive, mode, tearingSupportedOut);
-        cached->keyedMutex->ReleaseSync(0ULL);
-        return ok;
+        return presentInputViewOnThread(cached->inputView.Get(), surface.width, surface.height,
+                                        surface.isHdr10, surface.isFullRange, videoSink,
+                                        displayHdrActive, mode, tearingSupportedOut, mutex.Get());
     }
 
     void hideChildAsync() noexcept {

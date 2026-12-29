@@ -112,9 +112,8 @@ std::optional<models::MoonlightHost> parseResponse(const std::uint8_t* p, std::s
     const std::uint16_t an = read16(p + 6);
     const std::uint16_t ns = read16(p + 8);
     const std::uint16_t ar = read16(p + 10);
-    const std::uint32_t totalRecords = static_cast<std::uint32_t>(an) +
-                                       static_cast<std::uint32_t>(ns) +
-                                       static_cast<std::uint32_t>(ar);
+    const auto totalRecords = static_cast<std::uint32_t>(an) + static_cast<std::uint32_t>(ns) +
+                              static_cast<std::uint32_t>(ar);
     std::size_t pos = 12;
 
     for (std::uint16_t i = 0; i < qd; ++i) {

@@ -47,6 +47,7 @@ class TokensBridge : public QObject {
     Q_PROPERTY(QString monoFamily READ monoFamily CONSTANT)
     Q_PROPERTY(QString sansFamily READ sansFamily CONSTANT)
     Q_PROPERTY(QFont monoTabularFont READ monoTabularFont NOTIFY textScaleChanged)
+    Q_PROPERTY(QFont monoTabularSemiBoldFont READ monoTabularSemiBoldFont NOTIFY textScaleChanged)
 
     // ── Text scale (Windows UISettings.TextScaleFactor 1.00–2.25 × user UI scale)
     Q_PROPERTY(qreal osTextScale READ osTextScale NOTIFY textScaleChanged)
@@ -230,6 +231,7 @@ class TokensBridge : public QObject {
     QString monoFamily() const;
     QString sansFamily() const;
     QFont monoTabularFont() const;
+    QFont monoTabularSemiBoldFont() const;
 
     qreal osTextScale() const { return osTextScale_; }
     qreal userScale() const { return userScale_; }

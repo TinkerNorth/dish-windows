@@ -125,14 +125,14 @@ void SoundDecoder::startOver() noexcept {
 
 void SoundDecoder::decode(const std::uint8_t* packet, std::size_t len, bool pcm16) noexcept {
     if (pcm16) {
-        const std::size_t frameBytes = static_cast<std::size_t>(channels_) * sizeof(std::int16_t);
-        const std::size_t expectedBytes = static_cast<std::size_t>(kSoundPacketFrames) * frameBytes;
+        const auto frameBytes = static_cast<std::size_t>(channels_) * sizeof(std::int16_t);
+        const auto expectedBytes = static_cast<std::size_t>(kSoundPacketFrames) * frameBytes;
         if (packet == nullptr || len < frameBytes) {
             std::memset(samples_.data(), 0, expectedBytes);
             add(samples_, kSoundPacketFrames);
             return;
         }
-        const std::uint32_t frames = static_cast<std::uint32_t>(
+        const auto frames = static_cast<std::uint32_t>(
             std::min<std::size_t>(len / frameBytes, kMaxOpusDecodeFrames));
         std::memcpy(samples_.data(), packet, static_cast<std::size_t>(frames) * frameBytes);
         add(samples_, frames);

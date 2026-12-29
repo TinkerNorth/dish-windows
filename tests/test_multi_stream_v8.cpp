@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// Protocol v8 Multi-Stream & Cast control plane tests: DTO parsing & emission,
-// v8 <-> legacy audio route translation, input policy badges, 429 pinBurned /
-// retryAfterSec defensive handling, and HTTPClient v8 endpoints.
+// Protocol v8 Multi-Stream & Cast control plane tests aligned with live
+// Satellite (`satellite/src/net/{screen_json,routes_client}.cpp`):
+//   - Canonical v8 <-> legacy audio route translation
+//   - Input policy display badges & CastTargetGone wire round-trip
+//   - Live Satellite nested `multiStream` object, numeric streamId, ownerRole,
+//     displaySourceId, displayKind, display kind, and object-or-null nativeDish
+//   - Defensive 429 pinBurned / retryAfterSec classification
+//   - HTTPClient v8 routes & exact JSON wire payloads (overlay, muted,
+//     displaySource, audio.route, takeOver, compact {ok:true} replies)
 
 #include "FakeSatelliteRest.h"
 #include "InstalledCatalog.h"
@@ -38,7 +44,7 @@ bool spinUntil(const std::function<bool()>& done, int limitMs = 2000) {
 
 } // namespace
 
-TEST_CASE("Protocol v8 constants, audio route translation, and input policy badges",
+TEST_CASE("Protocol v8 constants, canonical audio route translation, and input policy badges",
           "[protocol][v8][multistream]") {
     CHECK(dish::proto::kProtocolVersion == 8);
     CHECK(dish::proto::kProtocolVersionV8 == 8);
@@ -46,15 +52,21 @@ TEST_CASE("Protocol v8 constants, audio route translation, and input policy badg
     CHECK_FALSE(dish::proto::settledSpeaksV8(7));
 
     CHECK(dish::models::legacyAudioRouteToV8(QStringLiteral("picture")) ==
-          QStringLiteral("with_video"));
+          QStringLiteral("with_stream"));
     CHECK(dish::models::legacyAudioRouteToV8(QStringLiteral("device")) ==
-          QStringLiteral("private_here"));
-    CHECK(dish::models::legacyAudioRouteToV8(QStringLiteral("none")) == QStringLiteral("mute"));
-    CHECK(dish::models::v8AudioRouteToLegacy(QStringLiteral("with_video")) ==
+          QStringLiteral("device_only"));
+    CHECK(dish::models::legacyAudioRouteToV8(QStringLiteral("pc_only")) ==
+          QStringLiteral("pc_only"));
+    CHECK(dish::models::legacyAudioRouteToV8(QStringLiteral("both")) == QStringLiteral("both"));
+    CHECK(dish::models::legacyAudioRouteToV8(QStringLiteral("none")) == QStringLiteral("off"));
+
+    CHECK(dish::models::v8AudioRouteToLegacy(QStringLiteral("with_stream")) ==
           QStringLiteral("picture"));
-    CHECK(dish::models::v8AudioRouteToLegacy(QStringLiteral("private_here")) ==
+    CHECK(dish::models::v8AudioRouteToLegacy(QStringLiteral("both")) == QStringLiteral("picture"));
+    CHECK(dish::models::v8AudioRouteToLegacy(QStringLiteral("device_only")) ==
           QStringLiteral("device"));
-    CHECK(dish::models::v8AudioRouteToLegacy(QStringLiteral("mute")) == QStringLiteral("none"));
+    CHECK(dish::models::v8AudioRouteToLegacy(QStringLiteral("pc_only")) == QStringLiteral("none"));
+    CHECK(dish::models::v8AudioRouteToLegacy(QStringLiteral("off")) == QStringLiteral("none"));
 
     CHECK(dish::models::inputPolicyDisplayLabel(QStringLiteral("interactive")) ==
           QStringLiteral("Interactive"));
@@ -70,66 +82,90 @@ TEST_CASE("Protocol v8 constants, audio route translation, and input policy badg
     CHECK(dish::screen::endReasonFromWireByte(14U) == dish::screen::EndReason::CastTargetGone);
 }
 
-TEST_CASE(
-    "Protocol v8 ScreenStateDto parses capacity, streams, roster, displays, and CastTargetDto",
-    "[protocol][v8][models]") {
+TEST_CASE("Protocol v8 ScreenStateDto and CastTargetDto parse live Satellite wire JSON",
+          "[protocol][v8][models]") {
+    // Exact shape emitted by satellite/src/net/screen_json.cpp:screenStateJson().
     const QJsonObject stateObj = QJsonDocument::fromJson(R"({
         "epoch": 12,
-        "multiStream": true,
-        "myRole": "admin",
-        "myStreamId": "st-1",
-        "myInputPolicy": "interactive",
-        "capacity": {
-            "activeStreams": 2,
-            "maxStreams": 4,
-            "supportsVirtualDisplays": true
-        },
-        "displays": [
-            { "id": "disp-0", "label": "Primary Monitor", "width": 2560, "height": 1440, "refreshHz": 144, "hdr10": true, "primary": true, "isVirtual": false }
-        ],
-        "streams": [
-            { "streamId": "st-1", "deviceId": "dev-a", "deviceName": "Laptop", "role": "admin", "displayId": "disp-0", "inputPolicy": "interactive", "audioRoute": "with_video", "isSelf": true },
-            { "streamId": "st-2", "deviceId": "dev-b", "deviceName": "Living Room TV", "role": "guest", "displayId": "vdisp-1", "isVirtualDisplay": true, "inputPolicy": "gamepad_only", "audioRoute": "private_here", "isSelf": false }
-        ],
-        "roster": [
-            { "deviceId": "dev-a", "deviceName": "Laptop", "role": "admin", "streamId": "st-1", "inputPolicy": "interactive", "inputPaused": false, "isSelf": true, "controllersBound": 1 },
-            { "deviceId": "dev-b", "deviceName": "Living Room TV", "role": "guest", "streamId": "st-2", "inputPolicy": "gamepad_only", "inputPaused": true, "isSelf": false, "controllersBound": 2 }
-        ],
+        "protocolVersion": 8,
         "video": { "on": "self" },
-        "audio": { "on": "self", "route": "picture" }
+        "audio": { "on": "self", "route": "picture" },
+        "stream": { "id": 7, "port": 9877, "salt": "00112233445566778899aabbccddeeff" },
+        "multiStream": {
+            "maxStreams": 4,
+            "maxCastLanes": 2,
+            "maxVirtualDisplays": 2,
+            "activeVirtualDisplays": 1,
+            "panicMutedGuests": true,
+            "displays": [
+                { "id": "disp-0", "kind": "physical", "label": "Primary Monitor", "width": 2560, "height": 1440, "refreshHz": 144, "hdr10": true, "primary": true, "attachCount": 1 },
+                { "id": "vdisp-1", "kind": "virtual", "label": "Virtual 1", "width": 1920, "height": 1080, "refreshHz": 60, "hdr10": false, "primary": false, "attachCount": 1 }
+            ],
+            "streams": [
+                { "streamId": 7, "transport": "dish_udp", "state": "active", "ownerRole": "admin", "deviceId": "dev-a", "deviceName": "Laptop", "displaySourceId": "disp-0", "displayKind": "physical", "hasVideo": true, "hasAudio": true, "inputPolicy": "interactive", "audioRoute": "with_stream" },
+                { "streamId": 8, "transport": "dish_udp", "state": "active", "ownerRole": "guest", "deviceId": "dev-b", "deviceName": "Living Room TV", "displaySourceId": "vdisp-1", "displayKind": "virtual", "hasVideo": true, "hasAudio": true, "inputPolicy": "gamepad_only", "audioRoute": "device_only" }
+            ]
+        }
     })")
                                      .object();
 
     const auto st = dish::models::ScreenStateDto::fromJson(stateObj);
     CHECK(st.multiStream);
     CHECK(st.myRole == QStringLiteral("admin"));
-    CHECK(st.myStreamId == QStringLiteral("st-1"));
+    CHECK(st.myStreamId == QStringLiteral("7"));
+    CHECK(st.myInputPolicy == QStringLiteral("interactive"));
     REQUIRE(st.capacity.has_value());
     CHECK(st.capacity->activeStreams == 2);
     CHECK(st.capacity->maxStreams == 4);
+    CHECK(st.capacity->maxCastLanes == 2);
+    CHECK(st.capacity->maxVirtualDisplays == 2);
+    CHECK(st.capacity->activeVirtualDisplays == 1);
     CHECK(st.capacity->supportsVirtualDisplays);
-    REQUIRE(st.displays.size() == 1);
+    CHECK(st.capacity->supportsSimultaneousCast);
+    CHECK(st.capacity->panicMutedGuests);
+
+    REQUIRE(st.displays.size() == 2);
     CHECK(st.displays[0].hdr10);
+    CHECK_FALSE(st.displays[0].isVirtual);
+    CHECK(st.displays[1].isVirtual);
+    CHECK(st.displays[1].attachCount == 1);
+
     REQUIRE(st.streams.size() == 2);
+    CHECK(st.streams[0].streamId == QStringLiteral("7"));
+    CHECK(st.streams[0].numericId == 7U);
+    CHECK(st.streams[0].role == QStringLiteral("admin"));
+    CHECK(st.streams[0].isSelf);
+    CHECK(st.streams[1].streamId == QStringLiteral("8"));
+    CHECK(st.streams[1].numericId == 8U);
+    CHECK(st.streams[1].role == QStringLiteral("guest"));
+    CHECK(st.streams[1].displayId == QStringLiteral("vdisp-1"));
     CHECK(st.streams[1].isVirtualDisplay);
     CHECK(st.streams[1].inputPolicy == QStringLiteral("gamepad_only"));
-    REQUIRE(st.roster.size() == 2);
-    CHECK(st.roster[1].inputPaused);
-    CHECK(st.roster[1].controllersBound == 2);
 
+    // Synthesized roster carries panicMutedGuests onto non-admin guests.
+    REQUIRE(st.roster.size() == 2);
+    CHECK_FALSE(st.roster[0].inputPaused);
+    CHECK(st.roster[1].inputPaused);
+    CHECK(st.roster[1].streamId == QStringLiteral("8"));
+
+    // Exact shape emitted by satellite/src/net/screen_json.cpp:castDeviceJson().
     const QJsonObject targetsObj = QJsonDocument::fromJson(R"({
         "searching": false,
         "targets": [
-            { "id": "dish:tv1", "kind": "dish_tv", "name": "Living Room TV", "model": "Android TV", "ip": "192.168.1.90", "nativeDish": true, "capabilityTier": "ultra" },
-            { "id": "cast:tv1", "kind": "chromecast", "name": "Living Room TV", "model": "Chromecast", "ip": "192.168.1.90", "nativeDish": false }
+            { "id": "cast:tv1", "kind": "cast", "name": "Living Room TV", "model": "Chromecast with Google TV", "capabilityTier": "ultra", "nativeDish": { "deviceId": "tv-dev-1", "name": "Living Room TV", "online": true, "platform": "android_tv" } },
+            { "id": "cast:tv2", "kind": "cast", "name": "Bedroom TV", "model": "Chromecast", "capabilityTier": "cast-os", "nativeDish": null }
         ]
     })")
                                        .object();
     const auto targets = dish::models::CastTargetsDto::fromJson(targetsObj);
     REQUIRE(targets.targets.size() == 2);
     CHECK(targets.targets[0].nativeDish);
+    CHECK(targets.targets[0].deviceId == QStringLiteral("tv-dev-1"));
+    CHECK(targets.targets[0].nativeDishName == QStringLiteral("Living Room TV"));
+    CHECK(targets.targets[0].nativeDishOnline);
+    CHECK(targets.targets[0].nativeDishPlatform == QStringLiteral("android_tv"));
     CHECK(targets.targets[0].capabilityTier == QStringLiteral("ultra"));
-    CHECK(targets.targets[0].ip == QStringLiteral("192.168.1.90"));
+    CHECK_FALSE(targets.targets[1].nativeDish);
 }
 
 TEST_CASE("Defensive 429 pinBurned / retryAfterSec parsing classifies PairingOutcome cleanly",
@@ -158,7 +194,7 @@ TEST_CASE("Defensive 429 pinBurned / retryAfterSec parsing classifies PairingOut
     CHECK(plainAuth.retryAfterSec == 15);
 }
 
-TEST_CASE("HTTPClient routes Protocol v8 streams, displays, input-policy, panic-mute, and overlay",
+TEST_CASE("HTTPClient emits exact live Satellite Protocol v8 payloads for all v8 endpoints",
           "[protocol][v8][http]") {
     dish::test::ensureApp();
     auto* fake = new dish::test::FakeSatelliteRest;
@@ -168,57 +204,114 @@ TEST_CASE("HTTPClient routes Protocol v8 streams, displays, input-policy, panic-
         "GET", QStringLiteral("/api/screen/displays"),
         dish::test::CannedAnswer{
             200,
-            R"({"displays":[{"id":"d0","label":"Main","virtual":false,"width":2560,"height":1440}]})"});
+            R"({"epoch":5,"maxVirtualDisplays":2,"activeVirtualDisplays":0,"virtualDisplayDriver":{"installed":true},"displays":[{"id":"d0","kind":"physical","label":"Main","width":2560,"height":1440,"refreshHz":144,"hdr10":true,"primary":true,"attachCount":1}]})"});
     fake->answer(
         "POST", QStringLiteral("/api/screen/streams"),
         dish::test::CannedAnswer{
-            200,
-            R"({"streamId":"st-9","epoch":22,"video":{"on":"self"},"audio":{"on":"self","route":"picture"}})"});
-    fake->answer("POST", QStringLiteral("/api/screen/streams/st-9/input-policy"),
-                 dish::test::CannedAnswer{200, R"({"epoch":22,"myInputPolicy":"gamepad_only"})"});
-    fake->answer("POST", QStringLiteral("/api/screen/roster/panic-mute"),
-                 dish::test::CannedAnswer{200, R"({"epoch":22})"});
+            201,
+            R"({"ok":true,"stream":{"streamId":9,"transport":"dish_udp","ownerRole":"admin","displaySourceId":"vdisp-1","displayKind":"virtual","inputPolicy":"interactive","audioRoute":"with_stream"},"port":9877,"salt":"00112233445566778899aabbccddeeff","viewerTag":"01020304"})"});
     fake->answer(
-        "DELETE", QStringLiteral("/api/screen/streams/st-9"),
+        "PATCH", QStringLiteral("/api/screen/streams/9"),
         dish::test::CannedAnswer{
-            200, R"({"epoch":23,"video":{"on":"none"},"audio":{"on":"none","route":"picture"}})"});
+            200,
+            R"({"ok":true,"fastPath":true,"stream":{"streamId":9,"audioRoute":"device_only"}})"});
+    fake->answer(
+        "POST", QStringLiteral("/api/screen/streams/9/input-policy"),
+        dish::test::CannedAnswer{200, R"({"ok":true,"streamId":9,"inputPolicy":"gamepad_only"})"});
+    fake->answer("POST", QStringLiteral("/api/screen/roster/panic-mute"),
+                 dish::test::CannedAnswer{200, R"({"ok":true,"panicMutedGuests":false})"});
+    fake->answer("DELETE", QStringLiteral("/api/screen/streams/9"),
+                 dish::test::CannedAnswer{200, R"({"ok":true,"streamId":9})"});
     fake->answer("POST", QStringLiteral("/api/screen/overlay"),
-                 dish::test::CannedAnswer{200, R"({"ok":true})"});
+                 dish::test::CannedAnswer{200, R"({"ok":true,"overlay":"pinned"})"});
 
+    // 1. GET /api/screen/displays
     std::optional<dish::models::ScreenDisplaysDto> displays;
     http.getScreenDisplays(QStringLiteral("192.168.1.50"), 9443, QStringLiteral("dev-1"),
                            QStringLiteral("proof"),
                            [&](const dish::models::ScreenDisplaysDto& d) { displays = d; });
     REQUIRE(spinUntil([&] { return displays.has_value(); }));
+    CHECK(displays->supportsVirtualDisplays);
+    CHECK(displays->maxVirtualDisplays == 2);
     REQUIRE(displays->displays.size() == 1);
     CHECK(displays->displays[0].id == QStringLiteral("d0"));
+    CHECK_FALSE(displays->displays[0].isVirtual);
 
+    // 2. POST /api/screen/streams (nested displaySource + audio.route + takeOver)
     std::optional<dish::models::ScreenStreamResponseDto> created;
     dish::models::ScreenStreamCreateDto createReq;
     createReq.mode = QStringLiteral("virtual");
-    createReq.audioRoute = QStringLiteral("with_video");
+    createReq.audioRoute = QStringLiteral("with_stream");
+    createReq.inputPolicy = QStringLiteral("interactive");
     http.postScreenStream(QStringLiteral("192.168.1.50"), 9443, QStringLiteral("dev-1"),
                           QStringLiteral("proof"), QStringLiteral("en-US"), createReq,
                           [&](const dish::models::ScreenStreamResponseDto& r) { created = r; });
     REQUIRE(spinUntil([&] { return created.has_value(); }));
-    CHECK(created->streamId == QStringLiteral("st-9"));
+    CHECK(created->httpStatus == 201);
+    CHECK(created->streamId == QStringLiteral("9"));
+    REQUIRE(created->stream.has_value());
+    CHECK(created->stream->id == 9U);
+    CHECK(created->stream->port == 9877);
+    {
+        const auto& req = fake->requests().back();
+        const auto sent = QJsonDocument::fromJson(req.body).object();
+        CHECK(sent.value(QLatin1String("displaySource"))
+                  .toObject()
+                  .value(QLatin1String("mode"))
+                  .toString() == QStringLiteral("create_virtual"));
+        CHECK(sent.value(QLatin1String("audio"))
+                  .toObject()
+                  .value(QLatin1String("route"))
+                  .toString() == QStringLiteral("with_stream"));
+        CHECK(sent.value(QLatin1String("inputPolicy")).toString() == QStringLiteral("interactive"));
+    }
 
+    // 3. PATCH /api/screen/streams/9 (nested audio.route)
+    std::optional<dish::models::ScreenStreamResponseDto> patched;
+    dish::models::ScreenStreamPatchDto patchReq;
+    patchReq.audioRoute = QStringLiteral("device_only");
+    http.patchScreenStream(QStringLiteral("192.168.1.50"), 9443, QStringLiteral("9"),
+                           QStringLiteral("dev-1"), QStringLiteral("proof"),
+                           QStringLiteral("en-US"), patchReq,
+                           [&](const dish::models::ScreenStreamResponseDto& r) { patched = r; });
+    REQUIRE(spinUntil([&] { return patched.has_value(); }));
+    CHECK(patched->fastPath);
+    {
+        const auto& req = fake->requests().back();
+        const auto sent = QJsonDocument::fromJson(req.body).object();
+        CHECK(sent.value(QLatin1String("audio"))
+                  .toObject()
+                  .value(QLatin1String("route"))
+                  .toString() == QStringLiteral("device_only"));
+    }
+
+    // 4. POST /api/screen/streams/9/input-policy
     std::optional<dish::models::ScreenStateDto> policyState;
     http.postScreenStreamInputPolicy(
-        QStringLiteral("192.168.1.50"), 9443, QStringLiteral("st-9"),
-        QStringLiteral("gamepad_only"), QStringLiteral("dev-1"), QStringLiteral("proof"),
-        QStringLiteral("en-US"), [&](const dish::models::ScreenStateDto& s) { policyState = s; });
+        QStringLiteral("192.168.1.50"), 9443, QStringLiteral("9"), QStringLiteral("gamepad_only"),
+        QStringLiteral("dev-1"), QStringLiteral("proof"), QStringLiteral("en-US"),
+        [&](const dish::models::ScreenStateDto& s) { policyState = s; });
     REQUIRE(spinUntil([&] { return policyState.has_value(); }));
-    CHECK(policyState->myInputPolicy == QStringLiteral("gamepad_only"));
+    CHECK(policyState->reachable);
+    CHECK(policyState->httpStatus == 200);
 
+    // 5. POST /api/screen/roster/panic-mute (MUST send `"muted": false`, never `"paused"`)
     std::optional<dish::models::ScreenStateDto> panicState;
-    http.postScreenRosterPanicMute(QStringLiteral("192.168.1.50"), 9443, true,
+    http.postScreenRosterPanicMute(QStringLiteral("192.168.1.50"), 9443, false,
                                    QStringLiteral("dev-1"), QStringLiteral("proof"),
                                    QStringLiteral("en-US"),
                                    [&](const dish::models::ScreenStateDto& s) { panicState = s; });
     REQUIRE(spinUntil([&] { return panicState.has_value(); }));
     CHECK(panicState->reachable);
+    {
+        const auto& req = fake->requests().back();
+        const auto sent = QJsonDocument::fromJson(req.body).object();
+        REQUIRE(sent.contains(QLatin1String("muted")));
+        CHECK_FALSE(sent.value(QLatin1String("muted")).toBool(true));
+        CHECK_FALSE(sent.contains(QLatin1String("paused")));
+    }
 
+    // 6. POST /api/screen/overlay (MUST send `"overlay": "pinned"`, never `"mode"`)
     bool overlayOk = false;
     dish::models::ScreenOverlayPostDto ov;
     ov.mode = QStringLiteral("pinned");
@@ -228,12 +321,20 @@ TEST_CASE("HTTPClient routes Protocol v8 streams, displays, input-policy, panic-
                                overlayOk = (status == 200 && reachable);
                            });
     REQUIRE(spinUntil([&] { return overlayOk; }));
+    {
+        const auto& req = fake->requests().back();
+        const auto sent = QJsonDocument::fromJson(req.body).object();
+        CHECK(sent.value(QLatin1String("overlay")).toString() == QStringLiteral("pinned"));
+        CHECK_FALSE(sent.contains(QLatin1String("mode")));
+    }
 
+    // 7. DELETE /api/screen/streams/9
     std::optional<dish::models::ScreenStateDto> deleted;
-    http.deleteScreenStream(QStringLiteral("192.168.1.50"), 9443, QStringLiteral("st-9"),
+    http.deleteScreenStream(QStringLiteral("192.168.1.50"), 9443, QStringLiteral("9"),
                             QStringLiteral("dev-1"), QStringLiteral("proof"),
                             QStringLiteral("en-US"),
                             [&](const dish::models::ScreenStateDto& s) { deleted = s; });
     REQUIRE(spinUntil([&] { return deleted.has_value(); }));
-    CHECK(deleted->epoch == 23U);
+    CHECK(deleted->reachable);
+    CHECK(deleted->httpStatus == 200);
 }

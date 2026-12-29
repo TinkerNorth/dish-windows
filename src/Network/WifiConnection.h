@@ -86,6 +86,7 @@ class WifiConnection : public QObject {
         int controllerIndex = 0;
     };
     std::optional<SendTarget> sendTarget() const;
+    std::optional<SendTarget> sendTarget(const QString& slotId) const;
 
     // Rounded to the 0.1 ms display precision. 0 / 0 with no live session or an
     // unseeded window, and zeroed on teardown so a dead row shows no figure.

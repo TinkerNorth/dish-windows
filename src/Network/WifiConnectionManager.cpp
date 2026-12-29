@@ -263,6 +263,10 @@ void WifiConnectionManager::stopEverySession() {
         c->markDisconnected();
     }
     reaper_.drain();
+    // Detach every child WifiConnection (including any pending deleteLater() instances)
+    // from reaper_ so ~QObject::deleteChildren() running after member ~ClientReaper()
+    // can never dereference a destroyed ClientReaper.
+    for (auto* c : findChildren<WifiConnection*>()) { c->setReaper(nullptr); }
 }
 
 void WifiConnectionManager::startDiscovery() {
@@ -503,6 +507,7 @@ void WifiConnectionManager::dropTemporaryCustomConnection(const QString& id) {
     cancelPendingRetries(id);
     if (auto* taken = connections_.take(id)) {
         taken->markDisconnected();
+        taken->setReaper(nullptr);
         taken->deleteLater();
         emit poolChanged();
     }
@@ -1914,7 +1919,9 @@ bool WifiConnectionManager::deleteScreenStream(const QString& id, const QString&
     http_->deleteScreenStream(
         server.ip, server.httpPort, streamId, deviceId_, creds->proof, acceptLanguage,
         [this, id, done = std::move(cb)](const models::ScreenStateDto& state) {
-            recordScreenStateSuccess(id, state);
+            if (state.epoch > 0U || !state.apps.isEmpty() || !state.video.on.isEmpty()) {
+                recordScreenStateSuccess(id, state);
+            }
             if (done) { done(state); }
         },
         stopApp);
@@ -1933,7 +1940,9 @@ bool WifiConnectionManager::setScreenStreamInputPolicy(const QString& id, const 
     http_->postScreenStreamInputPolicy(
         server.ip, server.httpPort, streamId, inputPolicy, deviceId_, creds->proof, acceptLanguage,
         [this, id, done = std::move(cb)](const models::ScreenStateDto& state) {
-            recordScreenStateSuccess(id, state);
+            if (state.epoch > 0U || !state.apps.isEmpty() || !state.video.on.isEmpty()) {
+                recordScreenStateSuccess(id, state);
+            }
             if (done) { done(state); }
         });
     return true;
@@ -1950,7 +1959,9 @@ bool WifiConnectionManager::setScreenRosterPanicMute(const QString& id, bool pau
     http_->postScreenRosterPanicMute(
         server.ip, server.httpPort, paused, deviceId_, creds->proof, acceptLanguage,
         [this, id, done = std::move(cb)](const models::ScreenStateDto& state) {
-            recordScreenStateSuccess(id, state);
+            if (state.epoch > 0U || !state.apps.isEmpty() || !state.video.on.isEmpty()) {
+                recordScreenStateSuccess(id, state);
+            }
             if (done) { done(state); }
         });
     return true;
@@ -2233,6 +2244,8 @@ void WifiConnectionManager::forget(const QString& id) {
     userDisconnected_.remove(id);
     reconcileInFlight_.remove(id);
     if (auto* taken = connections_.take(id)) {
+        taken->markDisconnected();
+        taken->setReaper(nullptr);
         taken->deleteLater();
         emit poolChanged();
     }

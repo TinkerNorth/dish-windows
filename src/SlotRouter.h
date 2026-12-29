@@ -196,6 +196,8 @@ class SlotRouter final : public input::GamepadInputProcessor::InputSink,
                 std::uint32_t timestampDeltaUs) override;
     void battery(DeviceIndex index, const DeviceId& id, const BatterySample& sample) override;
     void touchpad(DeviceIndex index, const DeviceId& id, const TouchpadSample& sample) override;
+    // GUI-thread neutral zeroing (never enters device participant GraceEpoch).
+    void sendNeutralReport(DeviceIndex index, const DeviceId& id) override;
 
   private:
     static constexpr std::size_t kFeedbackKinds = 5;
@@ -213,6 +215,7 @@ class SlotRouter final : public input::GamepadInputProcessor::InputSink,
     };
     struct FeedbackRoute {
         QString connectionId;
+        int controllerIndex = 0;
         QString slotId;
         std::array<reducer::FeedbackTarget, kFeedbackKinds> targets{};
         std::optional<source::usb::UsbGamepadManager::DirectTarget> direct;
@@ -244,7 +247,7 @@ class SlotRouter final : public input::GamepadInputProcessor::InputSink,
         std::vector<MicRoute> mics;
         std::vector<FeedbackRoute> feedback;
         std::vector<MoonlightFeedbackRoute> moonlightFeedback;
-        const FeedbackRoute* feedbackFor(const QString& connectionId) const;
+        const FeedbackRoute* feedbackFor(const QString& connectionId, int controllerIndex) const;
         const FeedbackRoute* moonlightFeedbackFor(const std::string& hostId,
                                                   int controllerNumber) const;
         const MicRoute* micFor(const std::string& slotId) const;
@@ -281,7 +284,8 @@ class SlotRouter final : public input::GamepadInputProcessor::InputSink,
 
     // The receive thread's half: the session's route, read inside a bracket on its participant.
     template <typename Deliver>
-    void withFeedbackRoute(std::size_t participant, const QString& connectionId, Deliver&& deliver);
+    void withFeedbackRoute(std::size_t participant, const QString& connectionId,
+                           int controllerIndex, Deliver&& deliver);
     void routeRumble(const FeedbackRoute& route, std::uint16_t strong, std::uint16_t weak,
                      std::uint16_t durationMs);
     void writeRumble(const FeedbackRoute& route, std::uint16_t strong, std::uint16_t weak,

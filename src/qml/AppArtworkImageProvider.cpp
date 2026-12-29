@@ -30,10 +30,15 @@ struct AppArtworkProviderContext {
     std::mutex mutex;
     dish::AppModel* model = nullptr;
     std::shared_ptr<source::library::AppArtworkCache> cache;
+    struct PendingFetch {
+        std::function<void()> run;
+        std::function<void()> cancel;
+    };
+
     // Bounded 4-slot LIFO network fetch queue (GUI thread only) so rapidly
     // scrolled virtualized library grids prioritize currently visible tiles.
     int inFlightFetches = 0;
-    std::deque<std::function<void()>> lifoQueue;
+    std::deque<PendingFetch> lifoQueue;
 };
 
 namespace {
@@ -226,9 +231,9 @@ class AppArtworkResponse final : public QQuickImageResponse {
         while (ctx->inFlightFetches < AppArtworkProviderContext::kMaxConcurrentFetches &&
                !ctx->lifoQueue.empty()) {
             // LIFO: pop newest (most recently visible) tile first.
-            auto task = std::move(ctx->lifoQueue.back());
+            auto pending = std::move(ctx->lifoQueue.back());
             ctx->lifoQueue.pop_back();
-            task();
+            if (pending.run) { pending.run(); }
         }
     }
 
@@ -241,15 +246,22 @@ class AppArtworkResponse final : public QQuickImageResponse {
             completeWithFallback(state);
             return;
         }
-        ctx->lifoQueue.push_back(
-            [ctx, state = std::move(state), req = std::move(req), size, cachedEtag]() mutable {
-                fetchFromHostOnMainThread(std::move(ctx), std::move(state), std::move(req), size,
-                                          cachedEtag);
-            });
-        // Cap queued backlog so rapid scrolling across 500+ games drops oldest
-        // off-screen requests cleanly instead of piling up unbounded closures.
+        AppArtworkProviderContext::PendingFetch pending;
+        pending.cancel = [state]() { completeWithFallback(state); };
+        pending.run = [ctx, state = std::move(state), req = std::move(req), size,
+                       cachedEtag]() mutable {
+            fetchFromHostOnMainThread(std::move(ctx), std::move(state), std::move(req), size,
+                                      cachedEtag);
+        };
+        ctx->lifoQueue.push_back(std::move(pending));
+        // Cap queued backlog so rapid scrolling across 500+ games completes evicted
+        // off-screen responses with fallback instead of leaking QQuickImageResponse.
         constexpr std::size_t kMaxQueuedFetches = 64U;
-        while (ctx->lifoQueue.size() > kMaxQueuedFetches) { ctx->lifoQueue.pop_front(); }
+        while (ctx->lifoQueue.size() > kMaxQueuedFetches) {
+            auto evicted = std::move(ctx->lifoQueue.front());
+            ctx->lifoQueue.pop_front();
+            if (evicted.cancel) { evicted.cancel(); }
+        }
         pumpLifoQueueOnMainThread(ctx);
     }
 

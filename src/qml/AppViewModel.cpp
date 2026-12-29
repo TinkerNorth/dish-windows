@@ -2803,9 +2803,10 @@ void AppViewModel::onGamepadUiPollTick() {
                                        .count());
     const auto& w = *insp.wire;
     const bool playOpen = playWindowOpen();
-    gamepadNav_.setStreamingUnobstructedGameMode(playOpen && !playChromeInteractive_ &&
-                                                 sessionInputMode_ ==
-                                                     dish::screen::SessionInputMode::Game);
+    // Bypass GamepadNavBridge whenever Play is unobstructed (both Game Mode and
+    // Desktop Mode, where ControllerVirtualMouse owns stick/button input) so
+    // synthetic Arrow/Return keys never double-fire into ScreenPlayWindow.
+    gamepadNav_.setStreamingUnobstructedGameMode(playOpen && !playChromeInteractive_);
     gamepadNav_.processButtons(w.wButtons, w.lx, w.ly, nowUs, w.extButtons);
 
     if (playOpen && !playChromeInteractive_ &&
@@ -4768,8 +4769,7 @@ void AppViewModel::playScreenApp(const QString& pcId, const QString& appId) {
     if (auto* screen = model_->screenCoordinator(); screen != nullptr) {
         const auto dest = playDestinations_.value(pcId);
         if (dest.kind == QLatin1String("cast") && !dest.targetId.isEmpty()) {
-            screen->playApp(pcId, appId);
-            screen->showOnCast(pcId, dest.targetId);
+            screen->playAppOnCast(pcId, appId, dest.targetId);
         } else {
             screen->playApp(pcId, appId);
         }

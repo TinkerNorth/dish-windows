@@ -178,13 +178,22 @@ TEST_CASE("Canonical 11-stop bitrate ladder, soundStrategy, HostDeduplication, a
     CHECK(ipv6Parsed.valid);
     CHECK(ipv6Parsed.isLan);
 
-    // dish://pair-relay deep link parsing.
+    // dish://pair-relay deep link parsing (supports both pin/pc and legacy code/name).
     const auto relay =
         dish::net::parseDishDeepLink("dish://pair-relay?code=4821&host=192.168.1.50&name=GamingPC");
     REQUIRE(relay.has_value());
     CHECK(relay->target == dish::net::DeepLinkTarget::PairRelay);
     CHECK(relay->code == "4821");
     CHECK(relay->host == "192.168.1.50");
+    CHECK(relay->name == "GamingPC");
+
+    const auto tvRelay = dish::net::parseDishDeepLink(
+        "dish://pair-relay?v=1&host=192.168.1.50&pc=LivingRoomPC&pin=938214&protocol=satellite");
+    REQUIRE(tvRelay.has_value());
+    CHECK(tvRelay->target == dish::net::DeepLinkTarget::PairRelay);
+    CHECK(tvRelay->code == "938214");
+    CHECK(tvRelay->host == "192.168.1.50");
+    CHECK(tvRelay->name == "LivingRoomPC");
 
     // D-99 Virtual Mouse sticks: Right = cursor, Left = scroll (and swapSticks swaps them).
     dish::screen::ControllerVirtualMouse vm;

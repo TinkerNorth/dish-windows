@@ -21,9 +21,12 @@ void ClientReaper::retire(std::shared_ptr<SatelliteClient> client) {
     if (!client) { return; }
     {
         const std::lock_guard<thread::TrackedMutex> lock(mtx_);
+        // Increment inFlight_ under mtx_ before pushing onto queue_ so workerLoop()
+        // can never pop/decrement before retire() increments, and drain() can never
+        // observe queue_.empty() && inFlight_ == 0 while a retirement is still running.
+        inFlight_.fetch_add(1U, std::memory_order_acq_rel);
         queue_.push_back(std::move(client));
     }
-    inFlight_.fetch_add(1U, std::memory_order_acq_rel);
     wake_.notify();
 }
 

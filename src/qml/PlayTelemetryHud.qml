@@ -103,16 +103,14 @@ Item {
             Text {
                 visible: hud.isCompact && hud.displayCompact.length > 0
                 text: hud.displayCompact
-                font: Tokens.monoTabularFont
-                font.weight: Font.DemiBold
+                font: Tokens.monoTabularSemiBoldFont
                 color: Theme.telemetryHudText
             }
 
             Text {
                 visible: !hud.isCompact && hud.displayLine1.length > 0
                 text: hud.displayLine1
-                font: Tokens.monoTabularFont
-                font.weight: Font.DemiBold
+                font: Tokens.monoTabularSemiBoldFont
                 color: Theme.telemetryHudText
             }
 

@@ -531,7 +531,10 @@ Kit.Page {
                                             && !Theme.contrastThemeActive
                                         readonly property bool portraitInWide: pinCard.hasLoadedArt
                                             && pinCell.heroUrl.length === 0
-                                            && pinCell.artAspect === "portrait"
+                                            && (pinCell.artAspect === "2:3"
+                                                || pinCell.artAspect === "portrait"
+                                                || (pinCell.artAspect.length === 0
+                                                    && pinArtImg.implicitHeight > pinArtImg.implicitWidth))
 
                                         onActiveFocusChanged: {
                                             if (pinCard.activeFocus)

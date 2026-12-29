@@ -254,8 +254,8 @@ void GamepadInputProcessor::publishTouchpad(DeviceIndex index, const TouchpadSam
     if (touchpadSender_) { touchpadSender_(r->id, sample); }
 }
 
-void GamepadInputProcessor::setRemoteGamepadPaused(bool paused) noexcept {
-    const bool prev = pauseRemoteGamepad_.exchange(paused, std::memory_order_relaxed);
+void GamepadInputProcessor::setRemoteGamepadPaused(bool paused) {
+    const bool prev = pauseRemoteGamepad_.exchange(paused, std::memory_order_acq_rel);
     if (paused && !prev) { zeroAndSendAll(); }
 }
 
@@ -292,7 +292,7 @@ void GamepadInputProcessor::zeroAndSendAll() {
         }
         r.zeroGen.fetch_add(1, std::memory_order_release);
         const DeviceId id(text.chars.data(), text.length);
-        if (sink_ != nullptr) { sink_->report(static_cast<DeviceIndex>(i), id, DeviceState{}); }
+        if (sink_ != nullptr) { sink_->sendNeutralReport(static_cast<DeviceIndex>(i), id); }
         if (sender_) { sender_(id, 0, 0, 0, 0, 0, 0, 0, 0); }
     }
 }

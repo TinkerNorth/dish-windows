@@ -704,7 +704,22 @@ void ScreenSessionCoordinator::applyScreenStateReply(const QString& pcId,
         return;
     }
 
-    entry.liveState = state;
+    models::ScreenStateDto enriched = state;
+    if (wifi_ != nullptr && !wifi_->deviceId().isEmpty()) {
+        const QString selfId = wifi_->deviceId();
+        for (auto& st : enriched.streams) {
+            if (st.deviceId == selfId) {
+                st.isSelf = true;
+                if (enriched.myStreamId.isEmpty()) { enriched.myStreamId = st.streamId; }
+                if (enriched.myRole.isEmpty()) { enriched.myRole = st.role; }
+                if (enriched.myInputPolicy.isEmpty()) { enriched.myInputPolicy = st.inputPolicy; }
+            }
+        }
+        for (auto& r : enriched.roster) {
+            if (r.deviceId == selfId) { r.isSelf = true; }
+        }
+    }
+    entry.liveState = std::move(enriched);
     if (!state.apps.isEmpty()) { entry.rememberedApps = state.apps; }
 
     // Reconcile closing / stillRunning app status from authoritative server state.
@@ -1249,6 +1264,55 @@ void ScreenSessionCoordinator::playApp(const QString& pcId, const QString& appId
     emit changed();
 }
 
+void ScreenSessionCoordinator::playAppOnCast(const QString& pcId, const QString& appId,
+                                             const QString& targetId) {
+    if (pcId.isEmpty() || appId.isEmpty() || targetId.isEmpty() || shuttingDown_) { return; }
+    PcEntry& entry = entries_[pcId];
+    entry.localPictureEnding.reset();
+    entry.localEndingSetMs = 0;
+
+    if (!pcIsLiveAndGranted(pcId)) {
+        // Reconnect first; user can re-tap once live.
+        if (wifi_ != nullptr) {
+            for (const auto& rem : wifi_->remembered()) {
+                if (rem.id == pcId) {
+                    wifi_->reconnectRemembered(rem, net::ConnectIntent::UserInitiated);
+                    break;
+                }
+            }
+        }
+        emit changed();
+        return;
+    }
+
+    // Single atomic POST /api/screen with app + cast target: never flashes the
+    // local Play window or issues dual conflicting POSTs.
+    const auto ctx = writeContextFor(pcId);
+    dish::screen::ScreenDeltaWrite delta{};
+    delta.app = appId.toStdString();
+    delta.video = targetId.toStdString();
+    const bool keepSoundAlone = ctx.audioOn == dish::screen::PlaceKind::Self &&
+                                ctx.audioRoute == dish::screen::AudioRoute::Device;
+    if (!keepSoundAlone) { delta.audio = "picture"; }
+
+    if (playWindowPcId_ == pcId) {
+        playWindowOpen_ = false;
+        playWindowPcId_.clear();
+    }
+    if (awaitingRestartPcId_ == pcId) { clearAwaitingRestart(); }
+    if (activeViewerPcId_ == pcId && activeHasPicture_) {
+        activeHasPicture_ = false;
+        if (keepSoundAlone && viewer_ != nullptr) { viewer_->stopVideoPipelineOnly(); }
+    }
+
+    triggerAutoBind(pcId, /*pictureOpensHere=*/false);
+    sendDeltaWrite(pcId, delta, WritePurpose::ShowOnCast, targetId);
+    updateSmtcState();
+    updateDisplayAwake(steadyNowUs());
+    updateSoundAloneState();
+    emit changed();
+}
+
 void ScreenSessionCoordinator::executePendingPlayIfReady(const QString& pcId) {
     auto it = entries_.find(pcId);
     if (it == entries_.end()) { return; }
@@ -1765,6 +1829,13 @@ void ScreenSessionCoordinator::leaveStreamV8(const QString& pcId, bool stopApp) 
         pcId, myStreamId, acceptLanguageHeader(),
         [self, pcId](const models::ScreenStateDto& state) {
             if (self == nullptr || self->shuttingDown_) { return; }
+            // Live Satellite returns compact `{ ok: true, streamId }` on DELETE;
+            // refresh full state via GET /api/screen instead of wiping liveState.
+            if (state.reachable && state.httpStatus >= 200 && state.httpStatus < 300 &&
+                state.epoch == 0U && state.apps.isEmpty() && state.video.on.isEmpty()) {
+                self->requestScreenState(pcId);
+                return;
+            }
             self->applyScreenStateReply(pcId, state, WritePurpose::StopPicture, QString());
         },
         stopApp);
@@ -1777,12 +1848,17 @@ void ScreenSessionCoordinator::setStreamInputPolicyV8(const QString& pcId, const
         return;
     }
     QPointer<ScreenSessionCoordinator> self(this);
-    wifi_->setScreenStreamInputPolicy(pcId, streamId, inputPolicy, acceptLanguageHeader(),
-                                      [self, pcId](const models::ScreenStateDto& state) {
-                                          if (self == nullptr || self->shuttingDown_) { return; }
-                                          self->applyScreenStateReply(
-                                              pcId, state, WritePurpose::Generic, QString());
-                                      });
+    wifi_->setScreenStreamInputPolicy(
+        pcId, streamId, inputPolicy, acceptLanguageHeader(),
+        [self, pcId](const models::ScreenStateDto& state) {
+            if (self == nullptr || self->shuttingDown_) { return; }
+            if (state.reachable && state.httpStatus >= 200 && state.httpStatus < 300 &&
+                state.epoch == 0U && state.apps.isEmpty() && state.video.on.isEmpty()) {
+                self->requestScreenState(pcId);
+                return;
+            }
+            self->applyScreenStateReply(pcId, state, WritePurpose::Generic, QString());
+        });
 }
 
 void ScreenSessionCoordinator::setRosterPanicMuteV8(const QString& pcId, bool paused) {
@@ -1793,6 +1869,11 @@ void ScreenSessionCoordinator::setRosterPanicMuteV8(const QString& pcId, bool pa
     wifi_->setScreenRosterPanicMute(
         pcId, paused, acceptLanguageHeader(), [self, pcId](const models::ScreenStateDto& state) {
             if (self == nullptr || self->shuttingDown_) { return; }
+            if (state.reachable && state.httpStatus >= 200 && state.httpStatus < 300 &&
+                state.epoch == 0U && state.apps.isEmpty() && state.video.on.isEmpty()) {
+                self->requestScreenState(pcId);
+                return;
+            }
             self->applyScreenStateReply(pcId, state, WritePurpose::Generic, QString());
         });
 }
@@ -1807,6 +1888,11 @@ void ScreenSessionCoordinator::removeViewerStreamV8(const QString& pcId, const Q
         pcId, streamId, acceptLanguageHeader(),
         [self, pcId](const models::ScreenStateDto& state) {
             if (self == nullptr || self->shuttingDown_) { return; }
+            if (state.reachable && state.httpStatus >= 200 && state.httpStatus < 300 &&
+                state.epoch == 0U && state.apps.isEmpty() && state.video.on.isEmpty()) {
+                self->requestScreenState(pcId);
+                return;
+            }
             self->applyScreenStateReply(pcId, state, WritePurpose::Generic, QString());
         },
         /*stopApp=*/false);

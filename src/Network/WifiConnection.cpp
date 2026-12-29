@@ -683,7 +683,11 @@ bool WifiConnection::matchesAppliedView(const models::SessionViewDto& view) cons
 
 std::optional<WifiConnection::SendTarget> WifiConnection::sendTarget() const {
     if (!boundSlotId_.has_value()) { return std::nullopt; }
-    const auto it = slots_.find(*boundSlotId_);
+    return sendTarget(*boundSlotId_);
+}
+
+std::optional<WifiConnection::SendTarget> WifiConnection::sendTarget(const QString& slotId) const {
+    const auto it = slots_.find(slotId);
     if (it == slots_.end() || !it->second.registered) { return std::nullopt; }
     auto client = clientRef_.get();
     if (!client) { return std::nullopt; }

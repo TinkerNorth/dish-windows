@@ -640,7 +640,7 @@ void ScreenAudioOutput::runLoop() {
                     buffer_.reprimeConsumer();
                     notifySystemStopped(StopCause::OpenFailed);
                 } else {
-                    const DWORD delayMs = static_cast<DWORD>(kReopenBackoffMs[openFailures]);
+                    const auto delayMs = static_cast<DWORD>(kReopenBackoffMs[openFailures]);
                     ++openFailures;
                     ::WaitForSingleObject(impl_->wakeEvent, delayMs);
                 }

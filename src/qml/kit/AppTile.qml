@@ -34,7 +34,8 @@ AbstractButton {
         && tileArtImage.status === Image.Ready
         && !Theme.contrastThemeActive
     readonly property bool portraitInWideTile: tile.showingArt
-        && tile.artAspect === "portrait"
+        && (tile.artAspect === "2:3" || tile.artAspect === "portrait"
+            || (tile.artAspect.length === 0 && tileArtImage.implicitHeight > tileArtImage.implicitWidth))
         && tile.width > tile.height * 1.15
     readonly property bool showingFallbackGradient: !tile.showingArt
         && !tile.selected

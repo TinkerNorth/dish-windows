@@ -575,8 +575,9 @@ void HTTPClient::postScreenRosterPanicMute(const QString& ip, int port, bool pau
                                            const QString& acceptLanguage, ScreenStateCb cb) {
     const QString url =
         QStringLiteral("https://%1:%2/api/screen/roster/panic-mute").arg(ip).arg(port);
+    // Live Satellite (`routes_client.cpp:panicMuteV8Route`) reads `"muted"`.
     const QByteArray body =
-        QJsonDocument(QJsonObject{{"paused", paused}}).toJson(QJsonDocument::Compact);
+        QJsonDocument(QJsonObject{{"muted", paused}}).toJson(QJsonDocument::Compact);
     perform(url, "POST", body, deviceId, hmacProof, acceptLanguage, {},
             [cb = std::move(cb)](const RawReply& r) {
                 models::ScreenStateDto state;

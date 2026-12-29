@@ -147,10 +147,12 @@ void SlotRouter::attach() {
     }
 }
 
-const SlotRouter::FeedbackRoute*
-SlotRouter::RouteTable::feedbackFor(const QString& connectionId) const {
+const SlotRouter::FeedbackRoute* SlotRouter::RouteTable::feedbackFor(const QString& connectionId,
+                                                                     int controllerIndex) const {
     for (const FeedbackRoute& route : feedback) {
-        if (route.connectionId == connectionId) { return &route; }
+        if (route.connectionId == connectionId && route.controllerIndex == controllerIndex) {
+            return &route;
+        }
     }
     return nullptr;
 }
@@ -362,7 +364,7 @@ std::unique_ptr<const SlotRouter::RouteTable> SlotRouter::build(const QStringLis
         net::WifiConnection* conn =
             connectionId.isEmpty() ? nullptr : deps_.wifi->get(connectionId);
         if (conn == nullptr) { continue; }
-        auto target = conn->sendTarget();
+        auto target = conn->sendTarget(slotId);
         if (!target.has_value()) { continue; }
         table->mics.push_back(MicRoute{id, target->client, target->controllerIndex});
         if (!index.has_value()) { continue; }
@@ -383,6 +385,13 @@ std::unique_ptr<const SlotRouter::RouteTable> SlotRouter::build(const QStringLis
     for (auto it = bindings.cbegin(); it != bindings.cend(); ++it) {
         FeedbackRoute route = liveRoute(it.key());
         route.connectionId = it.value();
+        if (net::WifiConnection* conn = deps_.wifi->get(it.value())) {
+            if (const auto target = conn->sendTarget(it.key())) {
+                route.controllerIndex = target->controllerIndex;
+            } else if (const auto desc = conn->descriptorFor(it.key())) {
+                route.controllerIndex = desc->ctrlIdx;
+            }
+        }
         table->feedback.push_back(std::move(route));
     }
     if (deps_.moonlight != nullptr) {
@@ -549,6 +558,25 @@ SlotRouter::MicSender SlotRouter::micSenderForSlot(const QString& slotId) const 
     };
 }
 
+void SlotRouter::sendNeutralReport(DeviceIndex index, const DeviceId& /*id*/) {
+    std::shared_ptr<net::SatelliteClient> client;
+    std::shared_ptr<net::MoonlightHotRoute> moonlight;
+    int controllerIndex = 0;
+    {
+        const std::lock_guard<thread::TrackedMutex> lock(routesMtx_);
+        if (published_ == nullptr) { return; }
+        const InputRoute& route = published_->inputs[index];
+        client = route.client;
+        moonlight = route.moonlight;
+        controllerIndex = route.controllerIndex;
+    }
+    if (client) {
+        client->sendReport(controllerIndex, 0U, 0U, 0U, 0, 0, 0, 0, 0U);
+    } else if (moonlight) {
+        moonlight->forwardReport(0U, 0U, 0U, 0, 0, 0, 0);
+    }
+}
+
 void SlotRouter::sendBattery(const QString& slotId, std::uint8_t level, std::uint8_t status) {
     const std::string id = slotId.toStdString();
     std::shared_ptr<net::MoonlightHotRoute> moonlightRoute;
@@ -614,11 +642,13 @@ void SlotRouter::deliverMoonlightPlayerLedsFromRx(const std::string& hostId, int
 
 template <typename Deliver>
 void SlotRouter::withFeedbackRoute(std::size_t participant, const QString& connectionId,
-                                   Deliver&& deliver) {
+                                   int controllerIndex, Deliver&& deliver) {
     const thread::GraceGuard guard(grace_, participant);
     const RouteTable* table = table_.load(std::memory_order_acquire);
     if (table == nullptr) { return; }
-    if (const FeedbackRoute* route = table->feedbackFor(connectionId)) { deliver(*route); }
+    if (const FeedbackRoute* route = table->feedbackFor(connectionId, controllerIndex)) {
+        deliver(*route);
+    }
 }
 
 void SlotRouter::releaseSessionParticipant(const QString& connectionId) {
@@ -651,12 +681,13 @@ void SlotRouter::installFeedbackHandlers(net::WifiConnection& conn, const QStrin
                            connectionId](const net::SatelliteClient::RumbleMessage& rm) {
         const bool globalRumble =
             deps_.features == nullptr || deps_.features->rumbleForwardingEnabled();
-        withFeedbackRoute(participant, connectionId, [&](const FeedbackRoute& route) {
-            const auto command =
-                reducer::rumbleTheUserAllows({rm.strongMagnitude, rm.weakMagnitude, rm.durationMs},
-                                             globalRumble && route.rumbleOn);
-            routeRumble(route, command.strong, command.weak, command.durationMs);
-        });
+        withFeedbackRoute(participant, connectionId, rm.controllerIndex,
+                          [&](const FeedbackRoute& route) {
+                              const auto command = reducer::rumbleTheUserAllows(
+                                  {rm.strongMagnitude, rm.weakMagnitude, rm.durationMs},
+                                  globalRumble && route.rumbleOn);
+                              routeRumble(route, command.strong, command.weak, command.durationMs);
+                          });
     });
     conn.setLightbarHandler(
         [this, participant, connectionId](const net::SatelliteClient::LightbarMessage& lm) {
@@ -664,29 +695,30 @@ void SlotRouter::installFeedbackHandlers(net::WifiConnection& conn, const QStrin
             // the colour entirely, lock-free via the published FeedbackRoute.
             const bool globalLightbar =
                 deps_.features == nullptr || deps_.features->lightbarFollowGame();
-            withFeedbackRoute(participant, connectionId, [&](const FeedbackRoute& route) {
-                const auto color =
-                    lightbarColorFromLightbarMessage(lm, globalLightbar, route.lightbarOn);
-                if (!color) { return; }
-                routeLightbar(route, color->r, color->g, color->b);
-            });
+            withFeedbackRoute(
+                participant, connectionId, lm.controllerIndex, [&](const FeedbackRoute& route) {
+                    const auto color =
+                        lightbarColorFromLightbarMessage(lm, globalLightbar, route.lightbarOn);
+                    if (!color) { return; }
+                    routeLightbar(route, color->r, color->g, color->b);
+                });
         });
     conn.setTriggerEffectsHandler(
         [this, participant, connectionId](const net::SatelliteClient::TriggerEffectsMessage& tm) {
-            withFeedbackRoute(participant, connectionId, [&](const FeedbackRoute& route) {
-                routeTriggerEffects(route, tm.left, tm.right);
-            });
+            withFeedbackRoute(
+                participant, connectionId, tm.controllerIndex,
+                [&](const FeedbackRoute& route) { routeTriggerEffects(route, tm.left, tm.right); });
         });
     // The indicator bar. Deliberately NOT gated on the light-bar setting: that switch is about the
     // RGB colour following the game, and a player number is not a colour.
     conn.setPlayerLedsHandler([this, participant,
                                connectionId](const net::SatelliteClient::PlayerLedsMessage& pm) {
-        withFeedbackRoute(participant, connectionId,
+        withFeedbackRoute(participant, connectionId, pm.controllerIndex,
                           [&](const FeedbackRoute& route) { routePlayerLeds(route, pm.ledMask); });
     });
     conn.setMicLedHandler(
         [this, participant, connectionId](const net::SatelliteClient::MicLedMessage& mm) {
-            withFeedbackRoute(participant, connectionId,
+            withFeedbackRoute(participant, connectionId, mm.controllerIndex,
                               [&](const FeedbackRoute& route) { routeMicLed(route, mm.state); });
         });
     // Handed to the playout engine, which copies the frame onto its own thread and returns at

@@ -75,7 +75,7 @@ class TestScreenVideoItem : public QQuickItem {
     Q_PROPERTY(int cursorX READ cursorX CONSTANT)
     Q_PROPERTY(int cursorY READ cursorY CONSTANT)
     Q_PROPERTY(int cursorStandardShape READ cursorStandardShape CONSTANT)
-    Q_PROPERTY(QRectF videoRect READ videoRect NOTIFY frameChanged)
+    Q_PROPERTY(QRectF videoRect READ videoRect NOTIFY videoRectChanged)
 
   public:
     explicit TestScreenVideoItem(QQuickItem* parent = nullptr) : QQuickItem(parent) {}
@@ -111,6 +111,7 @@ class TestScreenVideoItem : public QQuickItem {
 
   signals:
     void frameChanged();
+    void videoRectChanged();
     void overlayChanged();
     void pacingChanged();
 
@@ -824,7 +825,10 @@ class QmlFlowApp final : public QObject {
     Q_INVOKABLE bool submitPairRelay(const QString&, const QString&, const QString& = QString()) {
         return true;
     }
-    Q_INVOKABLE void setScreenSoundLocalMuted(const QString&, bool) {}
+    Q_INVOKABLE void setScreenSoundLocalMuted(const QString&, bool muted) {
+        playMutedLocally_ = muted;
+        emit screenStateChanged();
+    }
     int targetPickerOpenCount() const { return targetPickerOpenCount_; }
     int joinSharedStreamCalls() const { return joinSharedStreamCalls_; }
     QString lastTvOverlayMode() const { return lastTvOverlayMode_; }
