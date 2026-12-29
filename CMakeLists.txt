@@ -296,18 +296,17 @@ set(DISH_PURE_CORE_SOURCES
     src/core/model/IdentityKey.h
     src/core/net/Tofu.h
     src/core/net/Tofu.cpp
-    src/core/net/IpLiterals.h
-    src/core/net/IpLiterals.cpp
     src/core/net/AutoProbe.h
     src/core/net/HostProtocolAdapter.h
     src/core/net/WakeOnLan.h
     src/core/net/WakeOnLan.cpp
-    src/core/net/HostAddress.h
     src/core/net/DishDeepLink.h
     src/core/update/UpdateVersion.h
     src/core/update/UpdateVersion.cpp
     src/core/update/UpdateManifest.h
     src/core/update/UpdateManifest.cpp
+    src/core/util/Hex.h
+    src/core/util/Hex.cpp
     src/core/controllerdb/ControllerRecord.h
     src/core/controllerdb/Vocabulary.h
     src/core/controllerdb/ControllerCatalog.h
@@ -324,17 +323,13 @@ set(DISH_PURE_CORE_SOURCES
     src/core/diagnostics/CrashReportingPort.h
     src/core/diagnostics/HostSnapshotPort.h
     src/core/diagnostics/DiagnosticsBundle.h
-    src/core/diagnostics/DiagnosticsBundle.cpp
     src/core/diagnostics/UsbDescriptors.h
     src/core/diagnostics/UsbDescriptors.cpp
     src/core/diagnostics/ReportCapture.h
-    src/core/diagnostics/ReportCapture.cpp
     src/core/diagnostics/WriteVerdict.h
     src/core/diagnostics/PadTestOutcomes.h
     src/core/diagnostics/MailHandoff.h
     src/core/diagnostics/HostIdentity.h
-    src/core/diagnostics/Json.h
-    src/core/diagnostics/Json.cpp
     src/core/diagnostics/ReportForm.h
     src/core/diagnostics/HostSnapshot.h
     src/core/diagnostics/WireCounters.h
@@ -414,8 +409,6 @@ set(DISH_PURE_CORE_SOURCES
 
 # Target 2: dish_io (Models, Util, repository, source, Network, Input, update)
 set(DISH_IO_SOURCES
-    src/Util/Hex.h
-    src/Util/Hex.cpp
     src/Util/HostBattery.h
     src/Util/HostBattery.cpp
     src/Util/Localization.h
@@ -566,6 +559,8 @@ set(DISH_IO_SOURCES
     src/source/screen/ScreenMediaViewerAdapter.cpp
     src/source/screen/CastTargetPoller.h
     src/source/screen/CastTargetPoller.cpp
+    src/source/connection/MdnsPacket.h
+    src/source/connection/MdnsPacket.cpp
     src/source/connection/NvstreamDiscovery.h
     src/source/connection/NvstreamDiscovery.cpp
     src/source/connection/PunktfunkDiscovery.h
@@ -577,6 +572,12 @@ set(DISH_IO_SOURCES
     src/source/connection/MdnsScan.cpp
     src/source/connection/DiscoveryGateway.h
     src/source/connection/DiscoveryGateway.cpp
+    src/source/diagnostics/DiagnosticsBundleJson.h
+    src/source/diagnostics/DiagnosticsBundleJson.cpp
+    src/source/net/DeepLinkCodec.h
+    src/source/net/DeepLinkCodec.cpp
+    src/source/net/HostAddressParser.h
+    src/source/net/HostAddressParser.cpp
     src/source/net/LinkKindProbe.h
     src/source/net/LinkKindProbe.cpp
     src/source/net/WakeOnLanSender.h

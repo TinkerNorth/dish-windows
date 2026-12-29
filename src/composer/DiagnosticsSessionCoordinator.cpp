@@ -4,6 +4,7 @@
 #include "composer/DiagnosticsSessionCoordinator.h"
 
 #include "core/input/InputReadout.h"
+#include "source/diagnostics/DiagnosticsBundleJson.h"
 
 #include <QDateTime>
 #include <QPointer>
@@ -160,13 +161,13 @@ void DiagnosticsSessionCoordinator::finishCapture(diagnostics::CaptureProgress p
     emit controllerCaptureChanged();
 }
 
-std::optional<diagnostics::Json>
+std::optional<std::string>
 DiagnosticsSessionCoordinator::captureJsonFor(const QString& slotId,
                                               const QString& reportSlotId) const {
     if (reportSlotId.isEmpty() || slotId != reportSlotId) { return std::nullopt; }
     const auto kept = captures_.find(slotId);
     if (kept == captures_.end()) { return std::nullopt; }
-    return diagnostics::captureJson(kept->second.hardware, kept->second.reports);
+    return source::captureJsonString(kept->second.hardware, kept->second.reports);
 }
 
 void DiagnosticsSessionCoordinator::readDeviceFacts() {

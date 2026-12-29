@@ -567,21 +567,26 @@ void UsbGamepadManager::startHardwareRead(const reducer::DirectPadKey& device,
         readState_->activeGen[device] = gen;
     }
     readState_->pending.fetch_add(1U, std::memory_order_acq_rel);
-    hardwarePool_.start([state = readState_, gateway = gateway_, device, first, gen]() {
+    struct HardwareReadJob {
+        reducer::DirectPadKey device;
+        UsbDeviceInfo first;
+    };
+    auto job = std::make_shared<HardwareReadJob>(HardwareReadJob{device, first});
+    hardwarePool_.start([state = readState_, gateway = gateway_, job = std::move(job), gen]() {
         const thread::ScopedThreadRole role(thread::ThreadRole::Other);
         if (!state->alive.load(std::memory_order_acquire)) {
             state->pending.fetch_sub(1U, std::memory_order_acq_rel);
             return;
         }
-        UsbHardwareReading reading = gateway->readHardware(first);
+        UsbHardwareReading reading = gateway->readHardware(job->first);
         bool stored = false;
         {
             const std::lock_guard<thread::TrackedMutex> lock(state->mtx);
-            const auto it = state->activeGen.find(device);
+            const auto it = state->activeGen.find(job->device);
             if (state->alive.load(std::memory_order_acquire) && it != state->activeGen.end() &&
                 it->second == gen) {
                 state->activeGen.erase(it);
-                state->completed.emplace_back(device, std::move(reading));
+                state->completed.emplace_back(job->device, std::move(reading));
                 stored = true;
             }
         }

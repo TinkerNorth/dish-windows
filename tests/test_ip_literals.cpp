@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
-#include "core/net/IpLiterals.h"
+#include "source/net/HostAddressParser.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -173,4 +173,21 @@ TEST_CASE("pickMoonlightResolvedAddress prefers private IPv4, falls back to IPv4
     CHECK(pickMoonlightResolvedAddress({"2001:4860:4860::8888", "[fd00::5]"}) ==
           std::optional<std::string>{"fd00::5"});
     CHECK_FALSE(pickMoonlightResolvedAddress({}).has_value());
+}
+
+TEST_CASE("parseAddressTarget classifies Tailscale/ULA as LAN and rejects octal/malformed literals",
+          "[iplit][security]") {
+    using dish::net::parseAddressTarget;
+
+    const auto tailscale = parseAddressTarget("100.64.0.1");
+    CHECK(tailscale.valid);
+    CHECK(tailscale.isLan);
+
+    const auto ula = parseAddressTarget("fd00::1");
+    CHECK(ula.valid);
+    CHECK(ula.isLan);
+
+    CHECK_FALSE(parseAddressTarget("010.8.8.8").valid);
+    CHECK_FALSE(parseAddressTarget("100.064.0.1").valid);
+    CHECK_FALSE(parseAddressTarget("fd00:garbage").valid);
 }

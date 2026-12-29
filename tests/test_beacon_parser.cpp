@@ -104,6 +104,12 @@ TEST_CASE("parseBeacon accepts a valid satellite beacon", "[discovery]") {
     REQUIRE(s->udpPort == 9876);
     REQUIRE(s->pairPort == 9878);
     REQUIRE(s->httpPort == 9877);
+
+    // Whitespace-formatted JSON beacons must parse identically to compact JSON.
+    const QString spaced = QStringLiteral(R"({ "service" : "satellite", "name" : "desk" })");
+    const auto s2 = LANDiscovery::parseBeacon(spaced, "10.0.0.2");
+    REQUIRE(s2.has_value());
+    CHECK(s2->name == "desk");
 }
 
 TEST_CASE("parseBeacon rejects payloads from other services", "[discovery]") {

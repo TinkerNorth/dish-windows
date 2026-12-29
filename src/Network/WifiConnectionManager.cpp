@@ -5,10 +5,9 @@
 
 #include "core/Bits.h"
 #include "PairingOutcome.h"
-#include "core/net/HostAddress.h"
-#include "core/net/IpLiterals.h"
+#include "source/net/HostAddressParser.h"
 #include "source/http/SatelliteTlsVerifier.h"
-#include "Util/Hex.h"
+#include "core/util/Hex.h"
 #include "core/reducer/Backoff.h"
 #include "core/reducer/CloseNotify.h"
 #include "core/reducer/ForegroundDiscovery.h"

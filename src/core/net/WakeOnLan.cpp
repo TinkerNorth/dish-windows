@@ -3,56 +3,46 @@
 
 #include "core/net/WakeOnLan.h"
 
+#include "core/util/Hex.h"
+
+#include <sodium.h>
+
 #include <algorithm>
-#include <cctype>
-#include <charconv>
 #include <cstring>
 
 namespace dish::net {
 
-namespace {
-
-int hexValue(char c) noexcept {
-    if (c >= '0' && c <= '9') { return c - '0'; }
-    if (c >= 'a' && c <= 'f') { return (c - 'a') + 10; }
-    if (c >= 'A' && c <= 'F') { return (c - 'A') + 10; }
-    return -1;
-}
-
-} // namespace
-
 std::optional<MacBytes> parseMacAddress(std::string_view text) noexcept {
-    std::array<char, 12> hex{};
-    std::size_t count = 0U;
-    for (const char c : text) {
-        if (c == ':' || c == '-' || c == '.' || c == ' ') { continue; }
-        if (hexValue(c) < 0 || count >= 12U) { return std::nullopt; }
-        hex[count++] = c;
-    }
-    if (count != 12U) { return std::nullopt; }
-
     MacBytes mac{};
+    std::size_t binLen = 0U;
+    const char* hexEnd = nullptr;
+    if (sodium_hex2bin(mac.data(), mac.size(), text.data(), text.size(), ":-. ", &binLen,
+                       &hexEnd) != 0 ||
+        binLen != kMacAddressBytes || hexEnd == nullptr) {
+        return std::nullopt;
+    }
+    const char* const end = text.data() + text.size();
+    while (hexEnd < end && (*hexEnd == ':' || *hexEnd == '-' || *hexEnd == '.' || *hexEnd == ' ')) {
+        ++hexEnd;
+    }
+    if (hexEnd != end) { return std::nullopt; }
     bool allZero = true;
     bool allOnes = true;
-    for (std::size_t i = 0U; i < kMacAddressBytes; ++i) {
-        const auto hi = static_cast<unsigned int>(hexValue(hex[i * 2U]));
-        const auto lo = static_cast<unsigned int>(hexValue(hex[(i * 2U) + 1U]));
-        mac[i] = static_cast<std::uint8_t>((hi << 4U) | lo);
-        if (mac[i] != 0x00U) { allZero = false; }
-        if (mac[i] != 0xFFU) { allOnes = false; }
+    for (const std::uint8_t b : mac) {
+        if (b != 0x00U) { allZero = false; }
+        if (b != 0xFFU) { allOnes = false; }
     }
     if (allZero || allOnes) { return std::nullopt; }
     return mac;
 }
 
 std::string formatMacAddress(const MacBytes& mac) {
-    static constexpr char kHex[] = "0123456789ABCDEF";
+    const std::string hex = util::toHexUpper(mac.data(), mac.size());
     std::string out;
     out.reserve(17U);
     for (std::size_t i = 0U; i < kMacAddressBytes; ++i) {
         if (i > 0U) { out.push_back(':'); }
-        out.push_back(kHex[(static_cast<unsigned int>(mac[i]) >> 4U) & 0x0FU]);
-        out.push_back(kHex[static_cast<unsigned int>(mac[i]) & 0x0FU]);
+        out.append(hex, i * 2U, 2U);
     }
     return out;
 }

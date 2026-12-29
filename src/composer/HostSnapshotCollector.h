@@ -12,7 +12,6 @@
 
 #include "core/diagnostics/HostSnapshot.h"
 #include "core/diagnostics/HostSnapshotPort.h"
-#include "core/diagnostics/Json.h"
 
 #include <cstddef>
 #include <functional>
@@ -26,8 +25,8 @@ namespace dish::composer {
 
 struct HostSnapshotOutcome {
     diagnostics::SnapshotError error = diagnostics::SnapshotError::Offline;
-    // The host's own document, present only when `error` is None.
-    std::optional<diagnostics::Json> snapshot;
+    // The host's own document (raw UTF-8 JSON object text), present only when `error` is None.
+    std::optional<std::string> snapshot;
 };
 
 // By the link's key (the connection's id in the app, never anything the bundle writes).

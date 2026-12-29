@@ -13,7 +13,8 @@
 #include "Models/Models.h"
 #include "core/library/FallbackArt.h"
 #include "core/net/AutoProbe.h"
-#include "core/net/DishDeepLink.h"
+#include "source/net/DeepLinkCodec.h"
+#include "source/net/HostAddressParser.h"
 #include "core/reducer/HostDeduplication.h"
 #include "core/screen/SessionInputMode.h"
 #include "core/screen/StreamQuickSettings.h"
@@ -184,10 +185,10 @@ TEST_CASE("Canonical 11-stop bitrate ladder, soundStrategy, HostDeduplication, a
 
     // AutoProbe Punktfunk default port 47990 and IPv6 ULA/link-local LAN classification.
     CHECK(dish::net::kPunktfunkDefaultPort == 47990);
-    CHECK(dish::net::isPrivateLanIpv6("fe80::1"));
-    CHECK(dish::net::isPrivateLanIpv6("fd12:3456:789a::1"));
-    CHECK(dish::net::isPrivateLanIpv6("fc00::1"));
-    CHECK_FALSE(dish::net::isPrivateLanIpv6("2001:4860:4860::8888"));
+    CHECK(dish::net::isPrivateHostLiteral("fe80::1"));
+    CHECK(dish::net::isPrivateHostLiteral("fd12:3456:789a::1"));
+    CHECK(dish::net::isPrivateHostLiteral("fc00::1"));
+    CHECK_FALSE(dish::net::isPrivateHostLiteral("2001:4860:4860::8888"));
     const auto ipv6Parsed = dish::net::parseAddressTarget("[fe80::1]:9443");
     CHECK(ipv6Parsed.valid);
     CHECK(ipv6Parsed.isLan);

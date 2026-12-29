@@ -16,7 +16,7 @@
 #include "composer/MediaPipelineSupervisor.h"
 #include "composer/MultiStreamController.h"
 #include "core/moonlight/MoonlightRtsp.h"
-#include "core/net/DishDeepLink.h"
+#include "source/net/DeepLinkCodec.h"
 #include "core/reducer/HostBuiltInPad.h"
 #include "core/screen/PlayLayout.h"
 #include "source/screen/DisplayProbe.h"

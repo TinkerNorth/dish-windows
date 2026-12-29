@@ -7,20 +7,18 @@
 
 #pragma once
 
-#include "core/diagnostics/Json.h"
-
 #include <functional>
 #include <optional>
 #include <string>
 
 namespace dish::composer {
 
-// The route's answer as the gateway read it: `snapshot` only when the body was
-// a JSON object of the connection-diagnostics format, already converted.
+// The route's answer as the gateway read it: `snapshot` holds the validated UTF-8
+// JSON object text only when the body matched the connection-diagnostics format.
 struct SnapshotFetchReply {
     int status = 0;
     bool timedOut = false;
-    std::optional<diagnostics::Json> snapshot;
+    std::optional<std::string> snapshot;
 };
 
 class HostSnapshotGateway {

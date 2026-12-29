@@ -9,6 +9,7 @@
 // mode & virtual mouse, Handheld Mode detection & chords, Wake-on-LAN, Stream
 // Quick Settings, and Stream Diagnostics.
 
+#include "Network/MoonlightHttpClient.h"
 #include "core/model/Protocol.h"
 #include "core/model/Protocol7Wire.h"
 #include "core/moonlight/HostVendor.h"
@@ -18,6 +19,7 @@
 #include "core/moonlight/MoonlightRtsp.h"
 #include "core/moonlight/MoonlightVideoStream.h"
 #include "core/net/AutoProbe.h"
+#include "source/net/HostAddressParser.h"
 #include "core/net/HostProtocolAdapter.h"
 #include "core/net/WakeOnLan.h"
 #include "core/reducer/HandheldMode.h"
@@ -413,11 +415,11 @@ TEST_CASE("MoonlightAudioStream RS(6,4) recovers 1- and 2-shard loss with AES-12
 }
 
 TEST_CASE("HostVendor, HostDeduplication, and AutoProbe prioritize accurately", "[d98][net]") {
-    const std::string apolloXml =
+    const QByteArray apolloXml =
         "<root><hostname>LivingRoom</hostname><appversion>7.1.431.0</appversion>"
         "<mac>AA:BB:CC:DD:EE:FF</mac><ServerSoftware>Apollo</ServerSoftware>"
         "<Permission>1</Permission><MaxControllers>16</MaxControllers></root>";
-    const auto meta = moonlight::parseServerInfoXml(apolloXml);
+    const auto meta = net::serverInfoMetadataFrom(net::parseMoonlightXml(apolloXml));
     const auto vendor = moonlight::detectHostVendor(meta);
     CHECK(vendor.vendor == moonlight::HostVendor::Apollo);
     CHECK(vendor.supportsOtpPairing);

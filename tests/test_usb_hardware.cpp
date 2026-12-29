@@ -5,16 +5,21 @@
 // measured usbHost (docs/diagnostics-bundle.md): the pure core on real bytes, shared with
 // dish-linux, and what Windows hands it, the hub's reading of the same pad.
 
-#include "core/diagnostics/Json.h"
 #include "core/diagnostics/ReportCapture.h"
 #include "core/diagnostics/UsbDescriptors.h"
 #include "core/diagnostics/UsbHost.h"
+#include "source/diagnostics/DiagnosticsBundleJson.h"
 #include "source/usb/UsbDeviceGateway.h"
 #include "source/usb/UsbHardwareReading.h"
 
 #include "UsbDescriptorFixtures.h"
 
 #include <catch2/catch_test_macros.hpp>
+
+#include <QByteArray>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 
 #include <array>
 #include <cstddef>
@@ -192,7 +197,8 @@ TEST_CASE("usb descriptors: a pad is named by the SHA-256 of its raw USB descrip
     CHECK(sha256Hex(bytesOf(kDualSenseReportDescriptor)) == kDualSenseReportDescriptorSha256);
     CHECK(sha256Hex(DescriptorBytes{}).empty());
     // The device descriptor, then every configuration in index order, as the bus delivered them.
-    CHECK(descriptorSha256Json(dualSenseFacts()).stringValue() == kDualSenseRawDescriptorsSha256);
+    CHECK(rawDescriptorsSha256(dualSenseFacts()) ==
+          std::optional<std::string>(kDualSenseRawDescriptorsSha256));
     UsbHardwareFacts hub;
     hub.raw = splitDescriptors(kRootHub2Descriptors.data(), kRootHub2Descriptors.size());
     CHECK(rawDescriptorsSha256(hub) == std::optional<std::string>(kRootHub2DescriptorsSha256));
@@ -202,8 +208,7 @@ TEST_CASE("usb descriptors: a pad is named by the SHA-256 of its raw USB descrip
         reportOnly.reportDescriptor =
             HidReportDescriptor{0, bytesOf(kDualSenseReportDescriptor), DescriptorSource::Os};
         CHECK_FALSE(rawDescriptorsSha256(reportOnly).has_value());
-        CHECK(descriptorSha256Json(reportOnly).kind() == Json::Kind::Null);
-        CHECK(descriptorSha256Json(UsbHardwareFacts{}).kind() == Json::Kind::Null);
+        CHECK_FALSE(rawDescriptorsSha256(UsbHardwareFacts{}).has_value());
     }
 }
 
@@ -226,12 +231,19 @@ TEST_CASE("usb descriptors: release numbers and bytes read as the bundle writes 
 
 namespace {
 
+QJsonObject captureObjectOf(const UsbHardwareFacts& facts,
+                            const std::vector<RestReport>& reports = {}) {
+    return QJsonDocument::fromJson(
+               QByteArray::fromStdString(dish::source::captureJsonString(facts, reports)))
+        .object();
+}
+
 // The capture's `strings` object for a pad with these indices and these texts.
-Json stringsFor(const UsbDeviceDescriptor& device, const std::string& manufacturer,
-                const std::string& product) {
+QJsonObject stringsFor(const UsbDeviceDescriptor& device, const std::string& manufacturer,
+                       const std::string& product) {
     UsbHardwareFacts facts;
     facts.strings = captureStrings(device, manufacturer, product);
-    return *captureJson(facts, {}).find("strings");
+    return captureObjectOf(facts)[QStringLiteral("strings")].toObject();
 }
 
 } // namespace
@@ -243,43 +255,43 @@ TEST_CASE("usb descriptors: a capture's strings are the maker's and the product'
     device.manufacturerIndex = 1;
     device.productIndex = 2;
     device.serialNumberIndex = 3;
-    const Json both = stringsFor(device, "Sony Interactive Entertainment", "Wireless Controller");
-    REQUIRE(both.find("manufacturer") != nullptr);
-    REQUIRE(both.find("product") != nullptr);
-    CHECK(both.find("manufacturer")->stringValue() == "Sony Interactive Entertainment");
-    CHECK(both.find("product")->stringValue() == "Wireless Controller");
-    CHECK(both.keys().size() == 2);
+    const QJsonObject both =
+        stringsFor(device, "Sony Interactive Entertainment", "Wireless Controller");
+    CHECK(both[QStringLiteral("manufacturer")].toString() ==
+          QStringLiteral("Sony Interactive Entertainment"));
+    CHECK(both[QStringLiteral("product")].toString() == QStringLiteral("Wireless Controller"));
+    CHECK(both.size() == 2);
     SECTION("a string that shares the serial number's index is the serial number") {
         device.productIndex = 3;
-        const Json strings = stringsFor(device, "Maker", "Unit 0042");
-        REQUIRE(strings.find("product") != nullptr);
-        CHECK(strings.find("manufacturer")->stringValue() == "Maker");
-        CHECK(strings.find("product")->kind() == Json::Kind::Null);
+        const QJsonObject strings = stringsFor(device, "Maker", "Unit 0042");
+        CHECK(strings[QStringLiteral("manufacturer")].toString() == QStringLiteral("Maker"));
+        CHECK(strings[QStringLiteral("product")].isNull());
     }
     SECTION("index 0 names no string, and an empty one is not reported") {
         device.manufacturerIndex = 0;
-        const Json strings = stringsFor(device, "Maker", "");
-        REQUIRE(strings.find("manufacturer") != nullptr);
-        REQUIRE(strings.find("product") != nullptr);
-        CHECK(strings.find("manufacturer")->kind() == Json::Kind::Null);
-        CHECK(strings.find("product")->kind() == Json::Kind::Null);
+        const QJsonObject strings = stringsFor(device, "Maker", "");
+        CHECK(strings[QStringLiteral("manufacturer")].isNull());
+        CHECK(strings[QStringLiteral("product")].isNull());
     }
 }
 
 TEST_CASE("usb descriptors: each interface is written with its endpoints", "[diagnostics][usb]") {
-    const Json interfaces = interfacesJson(dualSenseFacts().interfaces);
-    REQUIRE(interfaces.items().size() == 6);
-    const Json& hid = interfaces.items().back();
-    CHECK(hid.find("number")->integerValue() == 3);
-    CHECK(hid.find("alternate")->integerValue() == 0);
-    CHECK(hid.find("class")->stringValue() == "03");
-    CHECK(hid.find("subclass")->stringValue() == "00");
-    CHECK(hid.find("protocol")->stringValue() == "00");
-    const Json& in = hid.find("endpoints")->items().front();
-    CHECK(in.find("address")->stringValue() == "84");
-    CHECK(in.find("type")->stringValue() == "interrupt");
-    CHECK(in.find("maxPacketSize")->integerValue() == 64);
-    CHECK(in.find("interval")->integerValue() == 6);
+    const QJsonArray interfaces =
+        QJsonDocument::fromJson(QByteArray::fromStdString(dish::source::interfacesJsonString(
+                                    dualSenseFacts().interfaces)))
+            .array();
+    REQUIRE(interfaces.size() == 6);
+    const QJsonObject hid = interfaces.last().toObject();
+    CHECK(hid[QStringLiteral("number")].toInt() == 3);
+    CHECK(hid[QStringLiteral("alternate")].toInt() == 0);
+    CHECK(hid[QStringLiteral("class")].toString() == QStringLiteral("03"));
+    CHECK(hid[QStringLiteral("subclass")].toString() == QStringLiteral("00"));
+    CHECK(hid[QStringLiteral("protocol")].toString() == QStringLiteral("00"));
+    const QJsonObject in = hid[QStringLiteral("endpoints")].toArray().first().toObject();
+    CHECK(in[QStringLiteral("address")].toString() == QStringLiteral("84"));
+    CHECK(in[QStringLiteral("type")].toString() == QStringLiteral("interrupt"));
+    CHECK(in[QStringLiteral("maxPacketSize")].toInt() == 64);
+    CHECK(in[QStringLiteral("interval")].toInt() == 6);
 }
 
 TEST_CASE("capture: twenty reports at rest, then the capture disarms itself",
@@ -375,35 +387,34 @@ TEST_CASE("capture: arrival times move onto the wall clock by their age",
 
 TEST_CASE("capture: the file's usb-descriptors-v1 object", "[diagnostics][capture]") {
     const std::vector<RestReport> reports{RestReport{1763585999990, DescriptorBytes{0x01, 0x80}}};
-    const Json capture = captureJson(dualSenseFacts(), reports);
-    CHECK(capture.find("format")->stringValue() == "usb-descriptors-v1");
-    CHECK(capture.find("device")->stringValue() == "12010002000000404c05e60c0001010200"
-                                                   "01");
-    CHECK(capture.find("configuration")->stringValue().size() ==
-          2 * kDualSenseConfiguration.size());
-    const Json& strings = *capture.find("strings");
-    REQUIRE(strings.find("manufacturer") != nullptr);
-    REQUIRE(strings.find("product") != nullptr);
-    CHECK(strings.find("manufacturer")->stringValue() == "Sony Interactive Entertainment");
-    CHECK(strings.find("product")->stringValue() == "Wireless Controller");
-    const Json& descriptor = capture.find("hidReportDescriptors")->items().front();
-    CHECK(descriptor.find("interface")->integerValue() == 3);
-    CHECK(descriptor.find("source")->stringValue() == "device");
-    CHECK(descriptor.find("hex")->stringValue().rfind("05010905a101", 0) == 0);
-    const Json& rest = capture.find("restReports")->items().front();
-    CHECK(rest.find("atMs")->integerValue() == 1763585999990);
-    CHECK(rest.find("hex")->stringValue() == "0180");
+    const QJsonObject capture = captureObjectOf(dualSenseFacts(), reports);
+    CHECK(capture[QStringLiteral("format")].toString() == QStringLiteral("usb-descriptors-v1"));
+    CHECK(capture[QStringLiteral("device")].toString() ==
+          QStringLiteral("12010002000000404c05e60c000101020001"));
+    CHECK(capture[QStringLiteral("configuration")].toString().size() ==
+          static_cast<qsizetype>(2 * kDualSenseConfiguration.size()));
+    const QJsonObject strings = capture[QStringLiteral("strings")].toObject();
+    CHECK(strings[QStringLiteral("manufacturer")].toString() ==
+          QStringLiteral("Sony Interactive Entertainment"));
+    CHECK(strings[QStringLiteral("product")].toString() == QStringLiteral("Wireless Controller"));
+    const QJsonObject descriptor =
+        capture[QStringLiteral("hidReportDescriptors")].toArray().first().toObject();
+    CHECK(descriptor[QStringLiteral("interface")].toInt() == 3);
+    CHECK(descriptor[QStringLiteral("source")].toString() == QStringLiteral("device"));
+    CHECK(descriptor[QStringLiteral("hex")].toString().startsWith(QStringLiteral("05010905a101")));
+    const QJsonObject rest = capture[QStringLiteral("restReports")].toArray().first().toObject();
+    CHECK(rest[QStringLiteral("atMs")].toInteger() == 1763585999990);
+    CHECK(rest[QStringLiteral("hex")].toString() == QStringLiteral("0180"));
 
     SECTION("what the platform could not read is null, or empty") {
-        const Json none = captureJson(UsbHardwareFacts{}, {});
-        CHECK(none.find("device")->kind() == Json::Kind::Null);
-        CHECK(none.find("configuration")->kind() == Json::Kind::Null);
-        CHECK(none.find("hidReportDescriptors")->items().empty());
-        const Json& noStrings = *none.find("strings");
-        REQUIRE(noStrings.find("manufacturer") != nullptr);
-        CHECK(noStrings.find("manufacturer")->kind() == Json::Kind::Null);
-        CHECK(noStrings.find("product")->kind() == Json::Kind::Null);
-        CHECK(none.find("restReports")->items().empty());
+        const QJsonObject none = captureObjectOf(UsbHardwareFacts{});
+        CHECK(none[QStringLiteral("device")].isNull());
+        CHECK(none[QStringLiteral("configuration")].isNull());
+        CHECK(none[QStringLiteral("hidReportDescriptors")].toArray().isEmpty());
+        const QJsonObject noStrings = none[QStringLiteral("strings")].toObject();
+        CHECK(noStrings[QStringLiteral("manufacturer")].isNull());
+        CHECK(noStrings[QStringLiteral("product")].isNull());
+        CHECK(none[QStringLiteral("restReports")].toArray().isEmpty());
     }
 }
 
@@ -447,7 +458,7 @@ TEST_CASE("windows hardware: a refused report descriptor leaves none, and the pa
     CHECK_FALSE(facts.reportDescriptor.has_value());
     CHECK(rawDescriptorsSha256(facts) ==
           std::optional<std::string>(kDualSenseRawDescriptorsSha256));
-    CHECK(captureJson(facts, {}).find("hidReportDescriptors")->items().empty());
+    CHECK(captureObjectOf(facts)[QStringLiteral("hidReportDescriptors")].toArray().isEmpty());
 
     SECTION("an answer for another interface is not the claimed one's") {
         dish::source::usb::UsbHardwareReading other = dualSenseReading();

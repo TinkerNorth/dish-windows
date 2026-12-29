@@ -156,8 +156,7 @@ TEST_CASE("DiagnosticsSessionCoordinator drives input inspector, StickBench, 20-
     coord.prepareReport();
     REQUIRE(gateway.pending.size() == 2U);
 
-    auto okSnap = dish::diagnostics::Json::object();
-    okSnap.set("version", "2.9.0");
+    const std::string okSnap = R"({"version":"2.9.0"})";
 
     // Resolving stale generation 0 must NOT flip reportReady.
     gateway.resolve(0U, SnapshotFetchReply{200, false, okSnap});

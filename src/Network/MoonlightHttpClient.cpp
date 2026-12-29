@@ -14,6 +14,7 @@
 #include <QUrlQuery>
 #include <QXmlStreamReader>
 
+#include <algorithm>
 #include <utility>
 
 namespace dish::net {
@@ -37,6 +38,7 @@ MoonlightXmlResponse parseMoonlightXml(const QByteArray& body, int httpStatus) {
     resp.rawBody = body;
     QXmlStreamReader xml(body);
     QString currentTag;
+    QString currentText;
     while (!xml.atEnd()) {
         const auto token = xml.readNext();
         if (token == QXmlStreamReader::StartElement) {
@@ -48,16 +50,66 @@ MoonlightXmlResponse parseMoonlightXml(const QByteArray& body, int httpStatus) {
                 resp.statusMessage = attrs.value(QStringLiteral("status_message")).toString();
             } else {
                 currentTag = xml.name().toString();
+                currentText.clear();
             }
         } else if (token == QXmlStreamReader::Characters && !currentTag.isEmpty()) {
-            if (!xml.isWhitespace()) { resp.values[currentTag] = xml.text().toString(); }
+            currentText += xml.text();
         } else if (token == QXmlStreamReader::EndElement) {
+            if (!currentTag.isEmpty() && !currentText.trimmed().isEmpty()) {
+                resp.values[currentTag] = currentText;
+            }
             currentTag.clear();
+            currentText.clear();
         }
     }
     resp.resumeAvailable = resp.value(QStringLiteral("resume")) == QLatin1String("1");
     if (!xml.hasError()) { resp.reachable = true; }
     return resp;
+}
+
+moonlight::ServerInfoMetadata serverInfoMetadataFrom(const MoonlightXmlResponse& resp) {
+    moonlight::ServerInfoMetadata m{};
+    const auto field = [&resp](const char* tag) {
+        return resp.value(QLatin1String(tag)).toStdString();
+    };
+    m.hostname = field("hostname");
+    m.uniqueId = field("uniqueid");
+    m.appVersion = field("appversion");
+    m.gfeVersion = field("GfeVersion");
+    m.macAddress = field("mac");
+    m.serverSoftware = field("ServerSoftware");
+    m.codecModeSupport = moonlight::detail::parseU32(field("ServerCodecModeSupport"), 0U);
+    m.httpsPort = static_cast<int>(moonlight::detail::parseU32(field("HttpsPort"), 47984U));
+
+    const std::string permStr = field("Permission");
+    if (!permStr.empty()) {
+        m.hasPermissionTag = true;
+        m.permissionMask = moonlight::detail::parseU32(permStr, 0U);
+    }
+
+    const QByteArray lower = resp.rawBody.toLower();
+    const auto has = [&lower](const char* token) { return lower.contains(token); };
+    m.isVibepolloMarker = has("vibepollo") || has("pyrowave");
+    m.isApolloMarker = has("apollo") || has("sudovda") || has("otppair") || m.hasPermissionTag;
+    m.isPunktfunkGameStream = has("punktfunk");
+    m.isWolfMarker = has("wolf");
+
+    m.supportsOtpPairing = m.isApolloMarker || m.isVibepolloMarker || has("otppair");
+    m.supportsVirtualDisplay =
+        m.isApolloMarker || m.isVibepolloMarker || has("virtualdisplay") || has("sudovda");
+    m.supportsDoubleRefresh = m.isApolloMarker || m.isVibepolloMarker || has("double_refresh");
+    m.supportsClipboard = m.isApolloMarker || m.isVibepolloMarker || has("clipboard");
+    m.supportsPyroWave = (m.codecModeSupport & 0x78000000U) != 0U || has("pyrowave");
+    m.supportsVrr1000Hz = m.isVibepolloMarker || has("vrr");
+
+    const std::string maxPads = field("MaxControllers");
+    if (!maxPads.empty()) {
+        m.maxControllers =
+            std::clamp(static_cast<int>(moonlight::detail::parseU32(maxPads, 4U)), 1, 16);
+    } else if (m.isApolloMarker || m.isVibepolloMarker || m.appVersion.rfind("7.1.431", 0) == 0U) {
+        m.maxControllers = 16;
+    }
+    return m;
 }
 
 QList<MoonlightApp> parseMoonlightAppList(const QByteArray& body) {

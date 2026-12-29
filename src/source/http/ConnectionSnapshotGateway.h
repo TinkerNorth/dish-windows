@@ -2,19 +2,15 @@
 // Copyright (C) 2026 Dish contributors.
 //
 // The support report's thin edge to each Satellite's connection-diagnostics
-// route (docs/diagnostics-bundle.md, "The hosts, from both ends"). The request
-// itself is the network layer's, behind the Fetch seam, with its pin gate and
-// proof headers; this reads what came back. Only a JSON object of the
-// connection-diagnostics format becomes a snapshot, converted into the bundle's
-// own JSON so the Qt-free builder can embed and scrub it.
+// route (docs/diagnostics-bundle.md, "The hosts, from both ends"). Validates
+// that the body is a JSON object of the connection-diagnostics format and
+// returns compact UTF-8 JSON text for DiagnosticsBundleJson to embed & scrub.
 
 #pragma once
 
 #include "core/diagnostics/HostSnapshotPort.h"
-#include "core/diagnostics/Json.h"
 
 #include <QByteArray>
-#include <QJsonValue>
 #include <QString>
 
 #include <functional>
@@ -23,11 +19,9 @@
 
 namespace dish::source {
 
-// Every JSON value, numbers kept integral where they are whole.
-diagnostics::Json jsonFromQt(const QJsonValue& value);
-
-// The body as a snapshot: empty unless it is an object whose `format` is the route's own.
-std::optional<diagnostics::Json> connectionSnapshotFromBody(const QByteArray& body);
+// The body as validated compact UTF-8 JSON text: empty unless it is an object
+// whose `format` is the route's own.
+std::optional<std::string> connectionSnapshotFromBody(const QByteArray& body);
 
 class ConnectionSnapshotGateway : public composer::HostSnapshotGateway {
   public:

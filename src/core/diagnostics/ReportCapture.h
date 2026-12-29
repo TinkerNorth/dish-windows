@@ -9,7 +9,6 @@
 
 #pragma once
 
-#include "core/diagnostics/Json.h"
 #include "core/diagnostics/UsbDescriptors.h"
 
 #include <array>
@@ -136,12 +135,17 @@ struct RestReport {
 
 // Each kept report's arrival moved from the read loop's clock onto the wall clock: its age on the
 // first, read now, taken off the wall clock's now.
-std::vector<RestReport> restReportsOf(const std::vector<CapturedReport>& kept,
-                                      std::int64_t loopClockNowMs, std::int64_t wallClockNowMs);
-
-// `capture` for the pad the person picked: the hex of its 18-byte device descriptor and of every
-// configuration in index order, its strings by role (never the serial number), its report
-// descriptor and the reports at rest. A field the platform could not read is null.
-Json captureJson(const UsbHardwareFacts& hardware, const std::vector<RestReport>& reports);
+inline std::vector<RestReport> restReportsOf(const std::vector<CapturedReport>& kept,
+                                             std::int64_t loopClockNowMs,
+                                             std::int64_t wallClockNowMs) {
+    std::vector<RestReport> out;
+    out.reserve(kept.size());
+    for (const CapturedReport& report : kept) {
+        const std::int64_t ageMs = loopClockNowMs - report.atMs;
+        DescriptorBytes bytes(report.bytes.begin(), report.bytes.begin() + report.length);
+        out.push_back(RestReport{wallClockNowMs - ageMs, std::move(bytes)});
+    }
+    return out;
+}
 
 } // namespace dish::diagnostics

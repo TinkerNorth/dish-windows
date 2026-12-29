@@ -3,7 +3,7 @@
 
 #include "source/system/Win32TaskbarGateway.h"
 
-#include "core/net/DishDeepLink.h"
+#include "source/net/DeepLinkCodec.h"
 #include "update/UpdateHandoff.h"
 
 #include <QCoreApplication>
