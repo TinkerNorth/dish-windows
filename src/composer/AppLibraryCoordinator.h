@@ -1,27 +1,24 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// Owns unified Satellite + Moonlight app library state, offline artwork/metadata
-// caching, favorites, and surgical AppLibraryModel updates.
+// Pure QtCore-only coordinator owning unified Satellite + Moonlight app library
+// state, offline metadata persistence (via IOfflineAppLibraryStore), and
+// favorites. Emits typed data signals; QML models (AppLibraryModel) live
+// exclusively in src/qml/.
 
 #pragma once
 
 #include "Models/Models.h"
-#include "Network/MoonlightHost.h"
+#include "Models/MoonlightHost.h"
 #include "Network/MoonlightHttpClient.h"
-#include "qml/AppLibraryModel.h"
+#include "repository/OfflineAppLibraryStore.h"
 
 #include <QHash>
 #include <QList>
 #include <QObject>
-#include <QSet>
 #include <QString>
 
 #include <memory>
-
-namespace dish::source::library {
-class AppArtworkCache;
-} // namespace dish::source::library
 
 namespace dish::composer {
 
@@ -31,13 +28,7 @@ class AppLibraryCoordinator : public QObject {
   public:
     explicit AppLibraryCoordinator(QObject* parent = nullptr);
 
-    dish::qml::AppLibraryModel* gamesModel() noexcept { return &gamesModel_; }
-    dish::qml::AppLibraryModel* launchersModel() noexcept { return &launchersModel_; }
-
-    void setArtworkCache(std::shared_ptr<source::library::AppArtworkCache> cache);
-    std::shared_ptr<source::library::AppArtworkCache> artworkCache() const noexcept {
-        return artworkCache_;
-    }
+    void setOfflineStore(std::shared_ptr<repository::IOfflineAppLibraryStore> store);
 
     const QString& activePcId() const noexcept { return activePcId_; }
     void setActivePcId(const QString& pcId) { activePcId_ = pcId; }
@@ -63,19 +54,16 @@ class AppLibraryCoordinator : public QObject {
     }
     void purgeConnection(const QString& pcId);
 
-    void updateLiveStates(const QString& activeAppId, bool activeStarting, const QString& closingId,
-                          const QString& stillRunningId);
-    void setModelsApps(const QString& pcId, const QList<models::ScreenAppDto>& merged,
-                       const QSet<QString>& customSettingsIds);
+  signals:
+    void libraryChanged(const QString& pcId);
+    void favoriteChanged(const QString& pcId, const QString& appId, bool favorite);
 
   private:
-    dish::qml::AppLibraryModel gamesModel_;
-    dish::qml::AppLibraryModel launchersModel_;
     QString activePcId_;
     QHash<QString, models::ScreenLibraryDto> satelliteLibraries_;
     QHash<QString, bool> fetchInFlight_;
     QHash<QString, QList<net::MoonlightApp>> moonlightAppsByHost_;
-    std::shared_ptr<source::library::AppArtworkCache> artworkCache_;
+    std::shared_ptr<repository::IOfflineAppLibraryStore> offlineStore_;
 };
 
 } // namespace dish::composer

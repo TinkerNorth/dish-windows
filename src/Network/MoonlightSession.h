@@ -19,7 +19,7 @@
 #pragma once
 
 #include "Network/MoonlightControlChannel.h"
-#include "Network/MoonlightHost.h"
+#include "Models/MoonlightHost.h"
 #include "Network/MoonlightHttpClient.h"
 #include "Network/MoonlightMediaReceiver.h"
 #include "Network/MoonlightRtspClient.h"

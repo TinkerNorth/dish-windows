@@ -9,14 +9,15 @@
 
 #pragma once
 
-#include "Input/JoystickMapping.h" // CaptureKind + capture{Axis,Button,Hat}Passes
+#include "core/input/CaptureThresholds.h" // CaptureKind + capture{Axis,Button,Hat}Passes
 
+#include <cstdint>
 #include <string>
 #include <variant>
 
 namespace dish::input {
 
-enum class CapturePhase { Idle, Capturing };
+enum class CapturePhase : std::uint8_t { Idle, Capturing };
 
 // For an SDL raw joystick the slot id IS the "sdl:<iid>" device id, which is what
 // makes the deviceId == slotId filter below work. Both fields are empty in Idle.

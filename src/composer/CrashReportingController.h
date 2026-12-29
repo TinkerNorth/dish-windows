@@ -8,7 +8,7 @@
 #pragma once
 
 #include "architecture/Controller.h"
-#include "composer/CrashReportingBackend.h"
+#include "core/diagnostics/CrashReportingPort.h"
 #include "source/store/CrashReportingStore.h"
 
 namespace dish::composer {

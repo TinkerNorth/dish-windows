@@ -139,7 +139,7 @@ ReadyMarker parseReadyMarker(const QByteArray& text) {
             sawSchema = ok;
         } else if (key == "version") {
             marker.version = value;
-            sawVersion = isValidVersion(value);
+            sawVersion = isValidVersion(value.toStdString());
         } else if (key == "sha256") {
             marker.sha256 = value;
             sawSha = value.size() == 64;
@@ -170,7 +170,7 @@ QByteArray serializeReadyMarker(const ReadyMarker& marker) {
 std::optional<StagedUpdate> readStagedDir(const QString& dirPath) {
     const QFileInfo dirInfo(dirPath);
     const QString name = dirInfo.fileName();
-    if (!isValidVersion(name)) { return std::nullopt; }
+    if (!isValidVersion(name.toStdString())) { return std::nullopt; }
 
     QFile markerFile(dirPath + QLatin1Char('/') + QLatin1String(kReadyMarkerName));
     if (!markerFile.open(QIODevice::ReadOnly)) { return std::nullopt; }
@@ -225,7 +225,8 @@ std::optional<StagedUpdate> FileStagingStore::findStaged() {
     for (const QString& entry : entries) {
         auto staged = readStagedDir(ready.absoluteFilePath(entry));
         if (!staged.has_value()) { continue; }
-        if (!best.has_value() || isStrictlyNewer(staged->version, best->version)) {
+        if (!best.has_value() ||
+            isStrictlyNewer(staged->version.toStdString(), best->version.toStdString())) {
             best = std::move(staged);
         }
     }
@@ -234,7 +235,7 @@ std::optional<StagedUpdate> FileStagingStore::findStaged() {
 
 std::optional<QString> FileStagingStore::promote(const QString& version, const QString& sha256,
                                                  qint64 size, const QByteArray& manifestBytes) {
-    if (root_.isEmpty() || !isValidVersion(version)) { return std::nullopt; }
+    if (root_.isEmpty() || !isValidVersion(version.toStdString())) { return std::nullopt; }
 
     const QString partPath = partPathFor(version);
     const QFileInfo partInfo(partPath);
@@ -314,13 +315,15 @@ void FileStagingStore::sweep(const QString& currentVersion) {
     for (const QString& entry : entries) {
         const QString dirPath = ready.absoluteFilePath(entry);
         const auto staged = readStagedDir(dirPath);
+        const std::string curStd = currentVersion.toStdString();
         const bool obsolete =
-            !isValidVersion(currentVersion) || !isStrictlyNewer(entry, currentVersion);
+            !isValidVersion(curStd) || !isStrictlyNewer(entry.toStdString(), curStd);
         if (!staged.has_value() || obsolete) {
             removeTreeOrWarn(dirPath);
             continue;
         }
-        if (survivor.isEmpty() || isStrictlyNewer(staged->version, survivor)) {
+        if (survivor.isEmpty() ||
+            isStrictlyNewer(staged->version.toStdString(), survivor.toStdString())) {
             if (!survivor.isEmpty()) { removeTreeOrWarn(readyDirFor(survivor)); }
             survivor = staged->version;
         } else {

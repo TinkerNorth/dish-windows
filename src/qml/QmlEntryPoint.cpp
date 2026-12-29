@@ -3,7 +3,7 @@
 
 #include "qml/QmlEntryPoint.h"
 
-#include "AppModel.h"
+#include "app/AppModel.h"
 #include "Input/GamepadNavBridge.h"
 #include "Network/MoonlightControlChannel.h"
 #include "Network/MoonlightManager.h"
@@ -12,7 +12,8 @@
 #include "core/moonlight/MoonlightControl.h"
 #include "source/input/DesktopInputCapture.h"
 #include "source/library/AppArtworkCache.h"
-#include "source/screen/ScreenSessionCoordinator.h"
+#include "composer/MediaPipelineSupervisor.h"
+#include "composer/MultiStreamController.h"
 #include "qml/AppArtworkImageProvider.h"
 #include "qml/AppViewModel.h"
 #include "qml/ConnectionListModel.h"
@@ -274,9 +275,10 @@ struct ChromeBridges {
 // and Windows TextScaleFactor whenever QEvent::ThemeChange fires.
 class SystemThemeEventFilter : public QObject {
   public:
-    SystemThemeEventFilter(ChromeBridges bridges, dish::AppModel* model,
-                           std::shared_ptr<dish::chrome::FramelessWindowChrome*> chromeHolder,
-                           QObject* parent = nullptr)
+    SystemThemeEventFilter(
+        ChromeBridges bridges, dish::AppModel* model,
+        std::shared_ptr<std::unique_ptr<dish::chrome::FramelessWindowChrome>> chromeHolder,
+        QObject* parent = nullptr)
         : QObject(parent), bridges_(bridges), model_(model),
           chromeHolder_(std::move(chromeHolder)) {}
 
@@ -295,7 +297,9 @@ class SystemThemeEventFilter : public QObject {
             bridges_.chrome->setDark(dark);
             bridges_.chrome->setMicaActive(false);
         }
-        if (*chromeHolder_ != nullptr) { (*chromeHolder_)->applyWindowChromeStyle(dark, contrast); }
+        if (chromeHolder_ != nullptr && *chromeHolder_ != nullptr) {
+            (*chromeHolder_)->applyWindowChromeStyle(dark, contrast);
+        }
     }
 
   protected:
@@ -307,41 +311,122 @@ class SystemThemeEventFilter : public QObject {
   private:
     ChromeBridges bridges_;
     dish::AppModel* model_ = nullptr;
-    std::shared_ptr<dish::chrome::FramelessWindowChrome*> chromeHolder_;
+    std::shared_ptr<std::unique_ptr<dish::chrome::FramelessWindowChrome>> chromeHolder_;
+};
+
+class ScopedAppInstanceGuard {
+  public:
+    explicit ScopedAppInstanceGuard(dish::qml::AppViewModel* appVm) {
+        dish::chrome::AppViewModelForeign::setInstance(appVm);
+    }
+    ~ScopedAppInstanceGuard() { dish::chrome::AppViewModelForeign::setInstance(nullptr); }
+    ScopedAppInstanceGuard(const ScopedAppInstanceGuard&) = delete;
+    ScopedAppInstanceGuard& operator=(const ScopedAppInstanceGuard&) = delete;
+};
+
+class ScopedWindowChromeGuard {
+  public:
+    ScopedWindowChromeGuard(
+        std::shared_ptr<std::unique_ptr<dish::chrome::FramelessWindowChrome>> holder,
+        dish::chrome::ChromeBridge* bridge, dish::AppModel* model)
+        : holder_(std::move(holder)), bridge_(bridge), model_(model) {}
+
+    ~ScopedWindowChromeGuard() {
+        if (model_ != nullptr) {
+            if (auto* taskbar = model_->taskbar(); taskbar != nullptr) {
+                taskbar->attachWindow(nullptr);
+            }
+            if (auto* media = model_->mediaSupervisor(); media != nullptr) {
+                media->attachSmtcWindow(nullptr);
+                media->setTargetPlayWindow(nullptr);
+            }
+        }
+        if (bridge_ != nullptr) {
+            bridge_->setChrome(nullptr);
+            bridge_->setMediaSupervisor(nullptr);
+            bridge_->setMoonlightManager(nullptr);
+            bridge_->setDesktopInputCapture(nullptr);
+        }
+        if (holder_ != nullptr && *holder_ != nullptr) {
+            if (qApp != nullptr) { qApp->removeNativeEventFilter(holder_->get()); }
+            holder_->reset();
+        }
+    }
+
+    ScopedWindowChromeGuard(const ScopedWindowChromeGuard&) = delete;
+    ScopedWindowChromeGuard& operator=(const ScopedWindowChromeGuard&) = delete;
+
+  private:
+    std::shared_ptr<std::unique_ptr<dish::chrome::FramelessWindowChrome>> holder_;
+    dish::chrome::ChromeBridge* bridge_ = nullptr;
+    dish::AppModel* model_ = nullptr;
+};
+
+class ScopedViewModelSinksGuard {
+  public:
+    explicit ScopedViewModelSinksGuard(dish::qml::AppViewModel* appVm) : appVm_(appVm) {}
+    ~ScopedViewModelSinksGuard() {
+        if (appVm_ != nullptr) {
+            appVm_->setThemeAppliedSink({});
+            appVm_->setExternalOpenSink({});
+        }
+    }
+    ScopedViewModelSinksGuard(const ScopedViewModelSinksGuard&) = delete;
+    ScopedViewModelSinksGuard& operator=(const ScopedViewModelSinksGuard&) = delete;
+
+  private:
+    dish::qml::AppViewModel* appVm_ = nullptr;
+};
+
+class ScopedEventFilterGuard {
+  public:
+    ScopedEventFilterGuard(QCoreApplication* app, QObject* filter) : app_(app), filter_(filter) {
+        if (app_ != nullptr && filter_ != nullptr) { app_->installEventFilter(filter_); }
+    }
+    ~ScopedEventFilterGuard() {
+        if (app_ != nullptr && filter_ != nullptr) { app_->removeEventFilter(filter_); }
+    }
+    ScopedEventFilterGuard(const ScopedEventFilterGuard&) = delete;
+    ScopedEventFilterGuard& operator=(const ScopedEventFilterGuard&) = delete;
+
+  private:
+    QCoreApplication* app_ = nullptr;
+    QObject* filter_ = nullptr;
 };
 
 // Registered BY INSTANCE, not via QML_SINGLETON: under this target's LTCG (/GL) the generated
-// QQmlModuleRegistration static initializer is stripped. Parented to qApp so they outlive the
-// engine; CppOwnership so QML never deletes them.
-ChromeBridges registerChromeSingletons() {
-    ChromeBridges bridges{new dish::chrome::ChromeBridge(qApp), new dish::chrome::ThemeBridge(qApp),
-                          new dish::chrome::TokensBridge(qApp)};
+// QQmlModuleRegistration static initializer is stripped. Stack-owned in runQmlApp() so they
+// strictly outlive the QQmlApplicationEngine and tear down deterministically before AppModel dies.
+void registerChromeSingletons(ChromeBridges bridges) {
     QQmlEngine::setObjectOwnership(bridges.chrome, QQmlEngine::CppOwnership);
     QQmlEngine::setObjectOwnership(bridges.theme, QQmlEngine::CppOwnership);
     QQmlEngine::setObjectOwnership(bridges.tokens, QQmlEngine::CppOwnership);
     qmlRegisterSingletonInstance("Dish.Chrome", 1, 0, "ChromeBridge", bridges.chrome);
     qmlRegisterSingletonInstance("Dish.Chrome", 1, 0, "Theme", bridges.theme);
     qmlRegisterSingletonInstance("Dish.Chrome", 1, 0, "Tokens", bridges.tokens);
-    return bridges;
 }
 
 void registerAppSingleton(dish::qml::AppViewModel& appVm) {
     QQmlEngine::setObjectOwnership(&appVm, QQmlEngine::CppOwnership);
-    dish::chrome::AppViewModelForeign::setInstance(&appVm);
     qmlRegisterSingletonInstance("Dish.Chrome", 1, 0, "App", &appVm);
 }
 
-void wireWindowChrome(QQmlApplicationEngine& engine, ChromeBridges bridges, dish::AppModel& model,
-                      const std::shared_ptr<dish::chrome::FramelessWindowChrome*>& chromeHolder) {
+void wireWindowChrome(
+    QQmlApplicationEngine& engine, dish::qml::AppViewModel& appVm, ChromeBridges bridges,
+    dish::AppModel& model,
+    const std::shared_ptr<std::unique_ptr<dish::chrome::FramelessWindowChrome>>& chromeHolder) {
     QObject::connect(
-        &engine, &QQmlApplicationEngine::objectCreated, qApp,
+        &engine, &QQmlApplicationEngine::objectCreated, &appVm,
         [bridges, &model, chromeHolder](QObject* obj, const QUrl&) {
             auto* window = qobject_cast<QQuickWindow*>(obj);
             if (window == nullptr) { return; }
             if (window->handle() == nullptr) { window->create(); }
-            auto* chrome = new dish::chrome::FramelessWindowChrome(window, qApp);
-            *chromeHolder = chrome;
-            qApp->installNativeEventFilter(chrome);
+            if (*chromeHolder != nullptr && qApp != nullptr) {
+                qApp->removeNativeEventFilter(chromeHolder->get());
+            }
+            *chromeHolder = std::make_unique<dish::chrome::FramelessWindowChrome>(window);
+            auto* chrome = chromeHolder->get();
+            if (qApp != nullptr) { qApp->installNativeEventFilter(chrome); }
             if (bridges.chrome != nullptr) { bridges.chrome->setChrome(chrome); }
             const bool contrast = dish::ui::contrastThemeActive();
             const bool startupDark = dish::ui::activeAppearance() == dish::ui::Appearance::Dark;
@@ -354,16 +439,17 @@ void wireWindowChrome(QQmlApplicationEngine& engine, ChromeBridges bridges, dish
             if (window->handle() != nullptr) {
                 void* const hwnd = reinterpret_cast<void*>(window->winId());
                 model.taskbar()->attachWindow(hwnd);
-                if (model.screenCoordinator() != nullptr) {
-                    model.screenCoordinator()->attachSmtcWindow(hwnd);
+                if (model.mediaSupervisor() != nullptr) {
+                    model.mediaSupervisor()->attachSmtcWindow(hwnd);
                 }
             }
         },
         Qt::DirectConnection);
 }
 
-void wireViewModelSinks(dish::qml::AppViewModel& appVm, ChromeBridges bridges,
-                        const std::shared_ptr<dish::chrome::FramelessWindowChrome*>& chromeHolder) {
+void wireViewModelSinks(
+    dish::qml::AppViewModel& appVm, ChromeBridges bridges,
+    const std::shared_ptr<std::unique_ptr<dish::chrome::FramelessWindowChrome>>& chromeHolder) {
     appVm.setExternalOpenSink([](const QString& url) { return dish::ui::openExternalUrl(url); });
 
     appVm.setThemeAppliedSink([bridges, chromeHolder](bool dark) {
@@ -374,7 +460,9 @@ void wireViewModelSinks(dish::qml::AppViewModel& appVm, ChromeBridges bridges,
             bridges.chrome->setDark(dark);
             bridges.chrome->setMicaActive(false);
         }
-        if (*chromeHolder != nullptr) { (*chromeHolder)->applyWindowChromeStyle(dark, contrast); }
+        if (chromeHolder != nullptr && *chromeHolder != nullptr) {
+            (*chromeHolder)->applyWindowChromeStyle(dark, contrast);
+        }
     });
 
     if (bridges.tokens != nullptr) {
@@ -400,6 +488,7 @@ int runQmlApp(dish::AppModel& model, const StartupOptions& options) {
 
     // Declared before the engine so it outlives it.
     dish::qml::AppViewModel appVm(&model);
+    ScopedAppInstanceGuard appInstanceGuard(&appVm);
     appVm.setStartInBackground(options.startInBackground);
     appVm.setForceHandheld(options.forceHandheld);
     if (!options.initialDeepLink.isEmpty()) { appVm.setInitialDeepLink(options.initialDeepLink); }
@@ -409,7 +498,7 @@ int runQmlApp(dish::AppModel& model, const StartupOptions& options) {
                          &dish::qml::AppViewModel::handleActivation);
     }
 
-    auto* desktopCapture = new dish::source::input::DesktopInputCapture(qApp);
+    dish::source::input::DesktopInputCapture desktopCapture;
     auto mlModsFromHid = [](std::uint8_t hidMods) noexcept -> std::uint8_t {
         const auto m = static_cast<unsigned int>(hidMods);
         unsigned int out = 0U;
@@ -449,7 +538,7 @@ int runQmlApp(dish::AppModel& model, const StartupOptions& options) {
     auto mlPrevRelBtns = std::make_shared<std::uint8_t>(0U);
     auto mlPrevAbsBtns = std::make_shared<std::uint8_t>(0U);
 
-    desktopCapture->setKeyboardCallback(
+    desktopCapture.setKeyboardCallback(
         [&model, mlModsFromHid](const dish::proto7::KeyboardEvent& ev) {
             if (auto ctrl = model.moonlight()->activeMediaControlChannel();
                 ctrl != nullptr && ctrl->isConnected()) {
@@ -466,16 +555,15 @@ int runQmlApp(dish::AppModel& model, const StartupOptions& options) {
                 }
                 return;
             }
-            const auto snap = model.screenCoordinator() != nullptr
-                                  ? model.screenCoordinator()->playWindowSnapshot()
-                                  : dish::source::screen::PlayWindowSnapshot{};
+            const auto snap = model.multiStream() != nullptr ? model.multiStream()->playWindowView()
+                                                             : dish::composer::PlayWindowView{};
             if (!snap.open || snap.pcId.isEmpty()) { return; }
             if (auto* conn = model.wifi()->get(snap.pcId);
                 conn != nullptr && conn->client() != nullptr) {
                 conn->client()->sendKeyboard(ev);
             }
         });
-    desktopCapture->setPointerRelCallback(
+    desktopCapture.setPointerRelCallback(
         [&model, forwardMlButtons, mlPrevRelBtns](const dish::proto7::PointerRelEvent& ev) {
             if (auto ctrl = model.moonlight()->activeMediaControlChannel();
                 ctrl != nullptr && ctrl->isConnected()) {
@@ -489,16 +577,15 @@ int runQmlApp(dish::AppModel& model, const StartupOptions& options) {
                 if (ev.wheelH != 0) { ctrl->sendMouseScrollH(ev.wheelH); }
                 return;
             }
-            const auto snap = model.screenCoordinator() != nullptr
-                                  ? model.screenCoordinator()->playWindowSnapshot()
-                                  : dish::source::screen::PlayWindowSnapshot{};
+            const auto snap = model.multiStream() != nullptr ? model.multiStream()->playWindowView()
+                                                             : dish::composer::PlayWindowView{};
             if (!snap.open || snap.pcId.isEmpty()) { return; }
             if (auto* conn = model.wifi()->get(snap.pcId);
                 conn != nullptr && conn->client() != nullptr) {
                 conn->client()->sendPointerRel(ev);
             }
         });
-    desktopCapture->setPointerAbsCallback(
+    desktopCapture.setPointerAbsCallback(
         [&model, forwardMlButtons, mlPrevAbsBtns](const dish::proto7::PointerAbsEvent& ev) {
             if (auto ctrl = model.moonlight()->activeMediaControlChannel();
                 ctrl != nullptr && ctrl->isConnected()) {
@@ -522,9 +609,8 @@ int runQmlApp(dish::AppModel& model, const StartupOptions& options) {
                 }
                 return;
             }
-            const auto snap = model.screenCoordinator() != nullptr
-                                  ? model.screenCoordinator()->playWindowSnapshot()
-                                  : dish::source::screen::PlayWindowSnapshot{};
+            const auto snap = model.multiStream() != nullptr ? model.multiStream()->playWindowView()
+                                                             : dish::composer::PlayWindowView{};
             if (!snap.open || snap.pcId.isEmpty()) { return; }
             if (auto* conn = model.wifi()->get(snap.pcId);
                 conn != nullptr && conn->client() != nullptr) {
@@ -533,19 +619,25 @@ int runQmlApp(dish::AppModel& model, const StartupOptions& options) {
         });
 
     resolveStartupAppearance(model);
-    const ChromeBridges bridges = registerChromeSingletons();
-    if (bridges.chrome != nullptr) {
-        bridges.chrome->setScreenCoordinator(model.screenCoordinator());
-        bridges.chrome->setMoonlightManager(model.moonlight());
-        bridges.chrome->setDesktopInputCapture(desktopCapture);
-        QObject::connect(bridges.chrome, &dish::chrome::ChromeBridge::desktopPointerLockedChanged,
-                         &appVm, &dish::qml::AppViewModel::setPointerLocked);
-        QObject::connect(bridges.chrome, &dish::chrome::ChromeBridge::playModeToggleRequested,
-                         &appVm, &dish::qml::AppViewModel::toggleSessionInputMode);
-        QObject::connect(&appVm, &dish::qml::AppViewModel::releaseDesktopInputRequested,
-                         bridges.chrome, &dish::chrome::ChromeBridge::releaseDesktopKeys);
-    }
+    dish::chrome::ChromeBridge chromeBridge;
+    dish::chrome::ThemeBridge themeBridge;
+    dish::chrome::TokensBridge tokensBridge;
+    const ChromeBridges bridges{&chromeBridge, &themeBridge, &tokensBridge};
+    registerChromeSingletons(bridges);
+    chromeBridge.setMediaSupervisor(model.mediaSupervisor());
+    chromeBridge.setMoonlightManager(model.moonlight());
+    chromeBridge.setDesktopInputCapture(&desktopCapture);
+    QObject::connect(&chromeBridge, &dish::chrome::ChromeBridge::desktopPointerLockedChanged,
+                     &appVm, &dish::qml::AppViewModel::setPointerLocked);
+    QObject::connect(&chromeBridge, &dish::chrome::ChromeBridge::playModeToggleRequested, &appVm,
+                     &dish::qml::AppViewModel::toggleSessionInputMode);
+    QObject::connect(&appVm, &dish::qml::AppViewModel::releaseDesktopInputRequested, &chromeBridge,
+                     &dish::chrome::ChromeBridge::releaseDesktopKeys);
     registerAppSingleton(appVm);
+
+    auto chromeHolder = std::make_shared<std::unique_ptr<dish::chrome::FramelessWindowChrome>>();
+    ScopedWindowChromeGuard chromeGuard(chromeHolder, &chromeBridge, &model);
+    ScopedViewModelSinksGuard sinksGuard(&appVm);
 
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("brand"), new BrandGlyphImageProvider);
@@ -554,17 +646,16 @@ int runQmlApp(dish::AppModel& model, const StartupOptions& options) {
     appVm.setArtworkCache(artworkCache);
     engine.addImageProvider(QStringLiteral("app-art"),
                             new AppArtworkImageProvider(&model, artworkCache));
-    auto chromeHolder = std::make_shared<dish::chrome::FramelessWindowChrome*>(nullptr);
-    wireWindowChrome(engine, bridges, model, chromeHolder);
+    wireWindowChrome(engine, appVm, bridges, model, chromeHolder);
     wireViewModelSinks(appVm, bridges, chromeHolder);
 
-    auto* themeFilter = new SystemThemeEventFilter(bridges, &model, chromeHolder, qApp);
-    qApp->installEventFilter(themeFilter);
+    SystemThemeEventFilter themeFilter(bridges, &model, chromeHolder);
+    ScopedEventFilterGuard themeFilterGuard(qApp, &themeFilter);
 #if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
     if (auto* hints = QGuiApplication::styleHints()) {
         if (auto* accessibility = hints->accessibility()) {
             QObject::connect(accessibility, &QAccessibilityHints::contrastPreferenceChanged,
-                             themeFilter, [themeFilter] { themeFilter->syncFromSystem(); });
+                             &themeFilter, [&themeFilter] { themeFilter.syncFromSystem(); });
         }
     }
 #endif

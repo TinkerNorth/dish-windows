@@ -3,7 +3,7 @@
 
 #include "UI/CrashHandler.h"
 
-#include "composer/CrashRearmHook.h"
+#include "core/diagnostics/CrashRearmHook.h"
 
 #if defined(_WIN32)
 

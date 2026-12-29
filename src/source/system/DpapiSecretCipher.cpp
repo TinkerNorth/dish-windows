@@ -81,4 +81,8 @@ std::optional<QByteArray> DpapiSecretCipher::unprotect(const QByteArray& blob) c
     return out.take();
 }
 
+std::shared_ptr<SecretCipher> makeDefaultSecretCipher() {
+    return std::make_shared<DpapiSecretCipher>();
+}
+
 } // namespace dish::source

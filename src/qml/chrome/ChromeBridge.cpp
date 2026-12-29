@@ -4,11 +4,11 @@
 #include "qml/chrome/ChromeBridge.h"
 
 #include "Network/MoonlightManager.h"
+#include "composer/MediaPipelineSupervisor.h"
 #include "qml/ScreenVideoItem.h"
 #include "qml/chrome/FramelessWindowChrome.h"
 #include "source/input/DesktopInputCapture.h"
 #include "source/screen/DisplayProbe.h"
-#include "source/screen/ScreenSessionCoordinator.h"
 #include "source/screen/ScreenVideoDecoder.h"
 
 #include <QColorSpace>
@@ -95,13 +95,12 @@ void ChromeBridge::setChrome(FramelessWindowChrome* chrome) {
     m_chrome->setUpdatePillRect(m_updatePill);
 }
 
-void ChromeBridge::setScreenCoordinator(
-    dish::source::screen::ScreenSessionCoordinator* coordinator) {
-    if (m_screenCoordinator == coordinator) { return; }
-    m_screenCoordinator = coordinator;
-    if (m_screenCoordinator != nullptr) {
-        QObject::connect(m_screenCoordinator,
-                         &dish::source::screen::ScreenSessionCoordinator::videoSinkChanged, this,
+void ChromeBridge::setMediaSupervisor(dish::composer::MediaPipelineSupervisor* supervisor) {
+    if (m_mediaSupervisor == supervisor) { return; }
+    m_mediaSupervisor = supervisor;
+    if (m_mediaSupervisor != nullptr) {
+        QObject::connect(m_mediaSupervisor,
+                         &dish::composer::MediaPipelineSupervisor::videoSinkChanged, this,
                          &ChromeBridge::syncVideoItemSink);
     }
     syncVideoItemSink();
@@ -172,8 +171,8 @@ void ChromeBridge::applyPlayWindowChrome(QWindow* window) {
     if (window == nullptr || window->handle() == nullptr) { return; }
     auto* const hwnd = reinterpret_cast<HWND>(window->winId());
     if (hwnd == nullptr) { return; }
-    if (m_screenCoordinator != nullptr) {
-        m_screenCoordinator->setTargetPlayWindow(static_cast<void*>(hwnd));
+    if (m_mediaSupervisor != nullptr) {
+        m_mediaSupervisor->setTargetPlayWindow(static_cast<void*>(hwnd));
     }
     const BOOL darkMode = TRUE;
     ::DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &darkMode, sizeof(darkMode));
@@ -227,9 +226,7 @@ void ChromeBridge::syncVideoItemSink() {
     if (m_videoItem == nullptr) { return; }
     dish::source::screen::ScreenVideoSink* sink = nullptr;
     if (m_moonlight != nullptr) { sink = m_moonlight->activeMediaVideoSink(); }
-    if (sink == nullptr && m_screenCoordinator != nullptr) {
-        sink = m_screenCoordinator->videoSink();
-    }
+    if (sink == nullptr && m_mediaSupervisor != nullptr) { sink = m_mediaSupervisor->videoSink(); }
     m_videoItem->setSink(sink);
 }
 

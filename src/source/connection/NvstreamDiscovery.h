@@ -9,7 +9,7 @@
 
 #pragma once
 
-#include "Network/MoonlightHost.h"
+#include "Models/MoonlightHost.h"
 
 #include <QHash>
 #include <QList>

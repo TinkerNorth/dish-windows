@@ -6,6 +6,7 @@
 #include "update/UpdateTransportError.h"
 
 #include "core/update/UpdateManifest.h"
+#include "update/UpdateManifestJson.h"
 
 #include <QDir>
 #include <QFile>
@@ -108,7 +109,7 @@ void HttpManifestGateway::onManifestReply(QNetworkReply* reply) {
         return;
     }
     const QByteArray body = reply->readAll();
-    const auto parsed = UpdateManifest::parse(body);
+    const auto parsed = parseUpdateManifestJson(body);
     if (const auto* manifest = std::get_if<UpdateManifest>(&parsed)) {
         finish(ManifestFetchResult::ok(*manifest, body));
         return;

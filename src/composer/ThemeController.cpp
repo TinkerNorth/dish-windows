@@ -8,14 +8,18 @@
 namespace dish::composer {
 
 ThemeController::ThemeController(const arch::Observable<source::ThemeMode>& mode)
-    : ThemeController(
-          mode, [] { return ui::detectSystemAppearance(); },
-          [](ui::Appearance appearance) { ui::setActiveAppearance(appearance); }) {}
+    : ThemeController(mode, SystemReader{}, ApplySink{}) {}
 
 ThemeController::ThemeController(const arch::Observable<source::ThemeMode>& mode,
                                  SystemReader systemReader, ApplySink applySink)
     : arch::Controller<source::ThemeMode>(mode), systemReader_(std::move(systemReader)),
       applySink_(std::move(applySink)) {}
+
+void ThemeController::setHooks(SystemReader systemReader, ApplySink applySink) {
+    systemReader_ = std::move(systemReader);
+    applySink_ = std::move(applySink);
+    apply(upstream().value());
+}
 
 ui::Appearance ThemeController::resolve(source::ThemeMode mode) const {
     switch (mode) {

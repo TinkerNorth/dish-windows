@@ -9,7 +9,7 @@
 #pragma once
 
 #include "Models/Models.h"
-#include "Network/MoonlightHost.h"
+#include "Models/MoonlightHost.h"
 #include "Network/MoonlightHttpClient.h"
 #include "architecture/Observable.h"
 #include "composer/WakeStateComposer.h"
@@ -20,14 +20,15 @@
 #include "core/reducer/SlotIdentity.h"
 #include "core/reducer/UpdateMachine.h"
 #include "composer/AppLibraryCoordinator.h"
+#include "composer/ApplyBindingCoordinator.h"
 #include "composer/AudioVideoSettingsController.h"
+#include "composer/CaptureModeCoordinator.h"
 #include "composer/ConnectionsComposer.h"
-#include "composer/DiagnosticsBundle.h"
-#include "composer/HostSnapshotCollector.h"
+#include "composer/DesktopRemoteInputCoordinator.h"
+#include "composer/DiagnosticsSessionCoordinator.h"
 #include "composer/InputOwnershipCoordinator.h"
-#include "composer/MediaPipelineSupervisor.h"
-#include "composer/MultiStreamController.h"
-#include "composer/PowerLifecycleBridge.h"
+#include "composer/SlotIdentityTracker.h"
+#include "core/diagnostics/DiagnosticsBundle.h"
 #include "core/diagnostics/ReportCapture.h"
 #include "core/diagnostics/UsbDescriptors.h"
 #include "qml/AppLibraryModel.h"
@@ -35,6 +36,7 @@
 #include "qml/PlayUiController.h"
 #include "qml/SlotListModel.h"
 #include "source/http/ConnectionSnapshotGateway.h"
+#include "source/system/BluetoothRadioSource.h"
 #include "source/controllerdb/ControllerDbStore.h"
 #include "source/store/BackgroundPreferenceStore.h"
 #include "source/store/ControllerDbPreferenceStore.h"
@@ -50,7 +52,6 @@
 #include "core/screen/SessionInputMode.h"
 
 #include <QDateTime>
-#include <QFutureWatcher>
 #include <QObject>
 #include <QSet>
 #include <QString>
@@ -391,9 +392,9 @@ class AppViewModel : public QObject {
     Q_INVOKABLE void setPlayChromeInteractive(bool interactive);
     bool virtualMouseSwapSticks() const noexcept { return virtualMouseSwapSticks_; }
     Q_INVOKABLE void setVirtualMouseSwapSticks(bool swapped);
-    AppLibraryModel* gamesModel() { return library_.gamesModel(); }
-    AppLibraryModel* launchersModel() { return library_.launchersModel(); }
-    void setArtworkCache(std::shared_ptr<source::library::AppArtworkCache> cache);
+    AppLibraryModel* gamesModel() { return &gamesModel_; }
+    AppLibraryModel* launchersModel() { return &launchersModel_; }
+    void setArtworkCache(std::shared_ptr<repository::IOfflineAppLibraryStore> cache);
     Q_INVOKABLE void bindLibraryPc(const QString& pcId);
     Q_INVOKABLE void toggleAppFavorite(const QString& pcId, const QString& appId);
     Q_INVOKABLE QVariantMap screenStatsFor(const QString& pcId) const;
@@ -560,7 +561,7 @@ class AppViewModel : public QObject {
     bool applyInFlight() const;
     QString applyConnectionState() const;
     QString applyDestinationState() const;
-    int applyElapsedMs() const { return apply_.elapsedMsOnStep; }
+    int applyElapsedMs() const;
     bool applyCancellable() const;
 
     // A seam so dish_core need not link the exe-only ExternalLink and
@@ -826,7 +827,7 @@ class AppViewModel : public QObject {
                                          const QString& name = QString(),
                                          int udpPort = dish::models::kDefaultUdpPort);
     Q_INVOKABLE void cancelCustomConnection();
-    bool customConnectionBusy() const { return customConnectionBusy_; }
+    bool customConnectionBusy() const;
 
     double uiScale() const;
     Q_INVOKABLE void setUiScale(double scale);
@@ -1005,7 +1006,7 @@ class AppViewModel : public QObject {
     // file's path, or "" when it could not be written.
     Q_INVOKABLE QString saveDiagnostics();
     // ── Report a problem ─────────────────────────────────────────────────────
-    bool reportReady() const { return reportReady_; }
+    bool reportReady() const;
     // Asks every live Satellite for its own snapshot of the session, two seconds at most, and
     // reads the PC's power facts; reportReady turns true when the answers are in.
     Q_INVOKABLE void prepareReport();
@@ -1174,19 +1175,13 @@ class AppViewModel : public QObject {
     void publishPairingTarget(const dish::MainUiState& st);
     void onConnectionsChanged();
     void onTelemetryTick();
-    void onRawJoystickInput(const QString& deviceId, int kind, int index, int value);
-
-    // ── Apply sequencer internals ────────────────────────────────────────────
-    // Feeds the pure machine, stops the budgets it has outgrown, and fires
-    // applyFinished once on reaching a terminal phase.
-    void dispatchApply(const reducer::ApplyEvent& event);
-    void beginApplyBind();
-    void onApplyTick();
     const models::ControllerSlot* slotById(const QString& slotId) const;
 
     dish::AppModel* model_;
     SlotListModel slotModel_;
     ConnectionListModel connectionModel_;
+    AppLibraryModel gamesModel_;
+    AppLibraryModel launchersModel_;
     QTimer* telemetryTimer_;
     bool windowVisible_ = true;
     bool telemetryActive_ = false;
@@ -1213,10 +1208,6 @@ class AppViewModel : public QObject {
     QString pairingServerName_;
     QString pairingServerId_;
 
-    // Empty when no capture is running. The rawJoystickInput relay filters to it
-    // so only the capturing slot's page sees the event.
-    QString capturingSlotId_;
-
     // Edge detector for pairingSucceeded().
     int lastOnlineCount_ = 0;
 
@@ -1234,17 +1225,10 @@ class AppViewModel : public QObject {
     bool startWithWindows_ = false;
     bool startWithWindowsBlocked_ = false;
     QVariantMap pendingDeepLink_;
-    bool customConnectionBusy_ = false;
-    std::uint64_t customConnGeneration_ = 0;
 
-    // The probe enumerates SetupAPI + BluetoothFindFirstRadio, so it runs asynchronously on the
-    // thread pool with in-flight coalescing and never stalls the GUI thread.
-    void onBluetoothProbeFinished();
     bool bluetoothPresent_ = false;
     bool bluetoothEnabled_ = false;
-    bool bluetoothProbeInFlight_ = false;
-    bool bluetoothProbePending_ = false;
-    QFutureWatcher<std::pair<bool, bool>>* bluetoothProbeWatcher_ = nullptr;
+    arch::Observable<source::BluetoothRadioState>::Subscription bluetoothSub_;
 
     std::vector<reducer::SlotIdentityEntry> buildSlotIdentities() const;
     std::optional<reducer::SlotIdentityEntry> resolveKnownSlotTarget(const QString& slotId) const;
@@ -1253,46 +1237,9 @@ class AppViewModel : public QObject {
     void syncKnownSlotIdentities();
     int countDirectProblemsForSlot(const models::ControllerSlot& slot, const QString& hostKind,
                                    const QString& hostId, int type) const;
-    std::map<std::string, reducer::SlotIdentityEntry> lastKnownSlotIdentities_;
-    std::vector<std::string> prevLiveSlotIds_;
-    std::map<std::string, std::string> retiredTwinRedirect_;
-
-    // ── Apply sequencer state ────────────────────────────────────────────────
-    // The run's parameters are held so the Connection step can hand off to the
-    // Destination step without the caller re-supplying them.
-    struct ApplyRollback {
-        QString priorSlotId;
-        QString priorBoundConnectionId;
-        std::optional<models::MoonlightBinding> priorMoonlight;
-        QString displacedSlotId;
-        std::optional<int> priorTypeOnInitialSlot;
-        std::optional<int> priorTypeOnLiveSlot;
-        bool priorMotionOn = true;
-        bool priorRumbleOn = true;
-        std::optional<std::string> priorTouchpadMode;
-        bool priorMicOn = false;
-        bool priorSpeakerOn = true;
-        bool bindStarted = false;
-    };
-    void rollbackHalfAppliedBinding(const ApplyRollback& rollback, const QString& attemptedConnId,
-                                    const QString& activeSlotId, bool revertDirect,
-                                    const QString& slotToRevert);
-    reducer::ApplyState apply_;
-    ApplyRollback applyRollback_;
-    QString applySlotId_;
-    QString applyConnectionId_;
-    int applyType_ = 0;
-    bool applyMotionOn_ = true;
-    bool applyRumbleOn_ = true;
-    int applyTouchpadMode_ = 0;
-    // The store defaults, restated so an apply that never touched audio writes
-    // the same answer the stores would have given.
-    bool applyMicOn_ = false;
-    bool applySpeakerOn_ = true;
-    // The 20 s path budget, the 8 s bind budget, and the 250 ms elapsed tick.
-    QTimer* applyPathTimer_ = nullptr;
-    QTimer* applyBindTimer_ = nullptr;
-    QTimer* applyTickTimer_ = nullptr;
+    composer::SlotIdentityTracker slotTracker_;
+    composer::CaptureModeCoordinator captureMode_;
+    std::unique_ptr<composer::ApplyBindingCoordinator> applyCoordinator_;
 
     ExternalOpenSink externalOpenSink_;
     ThemeAppliedSink themeAppliedSink_;
@@ -1319,18 +1266,13 @@ class AppViewModel : public QObject {
     dish::input::GamepadNavBridge gamepadNav_;
     PlayUiController playUi_;
     composer::AudioVideoSettingsController avSettings_;
-    composer::MultiStreamController multiStream_;
     composer::InputOwnershipCoordinator inputOwnership_;
-    composer::MediaPipelineSupervisor mediaSupervisor_;
+    composer::DesktopRemoteInputCoordinator remoteInput_;
     composer::AppLibraryCoordinator library_;
-    composer::PowerLifecycleBridge powerBridge_;
     bool moonlightSwitchingSettings_ = false;
     bool forceHandheld_ = false;
     dish::screen::SessionInputMode sessionInputMode_ = dish::screen::SessionInputMode::Game;
     bool pointerLocked_ = false;
-    std::uint16_t kbdSeq_ = 0U;
-    std::uint16_t absPtrSeq_ = 0U;
-    std::uint8_t mlAbsButtons_ = 0U;
     bool moonlightPlayOpen_ = false;
     QString moonlightPlayHostId_;
     QString moonlightPlayAppId_;
@@ -1353,9 +1295,8 @@ class AppViewModel : public QObject {
 
     // The last /applist to arrive, keyed by the host it came from, so the picker
     // never renders one host's apps under another's name.
-    // A Moonlight binding writes a record and routes the pad; there is no
-    // descriptor to PUT and no liveness to wait on, so it settles at once.
-    void applyMoonlightBinding(const QString& slotId, const QString& hostId, int type);
+    // A Moonlight binding writes a record and routes the pad; returns refusal token or empty.
+    QString applyMoonlightBinding(const QString& slotId, const QString& hostId, int type);
     // Re-routes the standing Moonlight bindings whose pad is present and not yet
     // routed. A binding is an intent that outlives a session, so it is the pad
     // appearing that starts one, not the binding being saved.
@@ -1376,15 +1317,9 @@ class AppViewModel : public QObject {
                                             const QString& hostId) const;
     QVariantMap moonlightBindingDiagnostics(const models::ControllerSlot& slot,
                                             const QString& hostId) const;
-    // One poll: the snapshot, and the stick test's sample and clock.
-    void onInspectionTick();
-    void dropStickTest();
     void publishInputSnapshot(const QVariantMap& snapshot);
     void publishStickTest(std::int64_t nowMs);
 
-    QTimer* inspectionTimer_ = nullptr;
-    QString inspectedSlotId_;
-    input::StickBench stickBench_;
     QVariantMap inputSnapshot_;
     QVariantMap stickTest_;
     arch::Observable<std::vector<reducer::DiagnosticsEvent>>::Subscription diagnosticsLogSub_;
@@ -1405,28 +1340,9 @@ class AppViewModel : public QObject {
     composer::BundleHost bundleMoonlightOf(const net::MoonlightHostRow& row) const;
     QString writeDiagnosticsBundle(const composer::BundleFacts& facts);
     void readDeviceFacts();
-    void onHostSnapshots(int generation, composer::HostSnapshots snapshots);
-    // The gateway before the collector, which holds it by reference and must go first.
+    // The gateway before the coordinator, which holds it by reference and must go first.
     std::unique_ptr<source::ConnectionSnapshotGateway> snapshotGateway_;
-    std::unique_ptr<composer::HostSnapshotCollector> snapshotCollector_;
-    composer::HostSnapshots hostSnapshots_;
-    std::optional<diagnostics::PowerStatusBytes> powerStatus_;
-    std::optional<int> usbHostControllers_;
-    bool reportReady_ = false;
-    // A preparation answered after a newer one started is not the one on screen.
-    int reportGeneration_ = 0;
-    // The capture in progress, polled until its reports are in, and the captures taken this run.
-    struct StoredCapture {
-        diagnostics::UsbHardwareFacts hardware;
-        std::vector<diagnostics::RestReport> reports;
-    };
-    void onCaptureTick();
-    void finishCapture(diagnostics::CaptureProgress progress);
-    QTimer* captureTimer_ = nullptr;
-    QString captureSlotId_;
-    int capturePolls_ = 0;
-    std::optional<diagnostics::CaptureProgress> captureProgress_;
-    std::map<QString, StoredCapture> captures_;
+    std::unique_ptr<composer::DiagnosticsSessionCoordinator> diagnosticsSession_;
     arch::Observable<source::controllerdb::ControllerDbStatus>::Subscription controllerDbSub_;
     arch::Observable<source::ControllerDbPreferences>::Subscription controllerDbPrefsSub_;
     arch::Observable<source::PadTestOutcomeMap>::Subscription outcomesSub_;

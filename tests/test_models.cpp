@@ -537,70 +537,68 @@ TEST_CASE("the DualSense Edge is catalog type 4, slug dualsenseedge", "[models][
     // Wire constants (satellite docs/contract.md): the id and the slug are protocol
     // vocabulary, never localized.
     CHECK(proto::kControllerTypeDualSenseEdge == 4);
-    CHECK(dish::catalog::kSlugDualSenseEdge == QLatin1StringView("dualsenseedge"));
-    CHECK(dish::catalog::kFeatureExtendedButtons == QLatin1StringView("extendedButtons"));
+    CHECK(dish::catalog::kSlugDualSenseEdge == "dualsenseedge");
+    CHECK(dish::catalog::kFeatureExtendedButtons == "extendedButtons");
 }
 
 TEST_CASE("the bundled DualSense Edge is the DualSense with the four paddles",
           "[models][catalog]") {
     namespace cat = dish::catalog;
+    const auto containsSlug = [](const std::vector<std::string_view>& v, std::string_view s) {
+        return std::find(v.begin(), v.end(), s) != v.end();
+    };
     const auto edge = cat::typeFeatureSlugs(cat::kSlugDualSenseEdge);
     REQUIRE(edge.has_value());
     const auto dualsense = cat::typeFeatureSlugs(cat::kSlugDualSense);
     REQUIRE(dualsense.has_value());
-    CHECK(*edge == *dualsense + QStringList{cat::kFeatureExtendedButtons});
-    // No other bundled type renders a paddle, and the slug stays out of the
-    // protocol-1 vocabulary like the audio and feedback slugs do.
+    auto expectedEdge = *dualsense;
+    expectedEdge.push_back(cat::kFeatureExtendedButtons);
+    CHECK(*edge == expectedEdge);
     for (const auto& slug :
          {cat::kSlugXbox360, cat::kSlugDs4, cat::kSlugDualSense, cat::kSlugSwitchPro}) {
         const auto features = cat::typeFeatureSlugs(slug);
         REQUIRE(features.has_value());
-        CHECK_FALSE(features->contains(cat::kFeatureExtendedButtons));
+        CHECK_FALSE(containsSlug(*features, cat::kFeatureExtendedButtons));
     }
-    CHECK_FALSE(cat::knownFeatureSlugs().contains(cat::kFeatureExtendedButtons));
+    CHECK_FALSE(containsSlug(cat::knownFeatureSlugs(), cat::kFeatureExtendedButtons));
 }
 
 TEST_CASE("typeFeatureSlugsById resolves the Edge's id to the Edge, not the Xbox floor",
           "[models][catalog]") {
     namespace cat = dish::catalog;
-    CHECK(cat::typeFeatureSlugsById(proto::kControllerTypeDualSenseEdge) ==
-          *cat::typeFeatureSlugs(cat::kSlugDualSenseEdge));
-    CHECK(cat::typeFeatureSlugsById(proto::kControllerTypeDualSenseEdge)
-              .contains(cat::kFeatureTouchpad));
-    // The id after the Edge is still nobody's and still degrades to the floor.
+    const auto edgeById = cat::typeFeatureSlugsById(proto::kControllerTypeDualSenseEdge);
+    CHECK(edgeById == *cat::typeFeatureSlugs(cat::kSlugDualSenseEdge));
+    CHECK(std::find(edgeById.begin(), edgeById.end(), cat::kFeatureTouchpad) != edgeById.end());
     CHECK(cat::typeFeatureSlugsById(proto::kControllerTypeDualSenseEdge + 1) ==
           *cat::typeFeatureSlugs(cat::kSlugXbox360));
 }
 
 TEST_CASE("the bundled catalog offers audio on the two Sony types only", "[models][catalog]") {
-    // The type layer's offline truth: only the composite personas carry real
-    // audio endpoints, so xbox360 and switchpro must never gain the slugs by
-    // accident. Offering them for the Sony types cannot outrun the host, which
-    // gates audio on its own runtime switch.
     namespace cat = dish::catalog;
+    const auto containsSlug = [](const std::vector<std::string_view>& v, std::string_view s) {
+        return std::find(v.begin(), v.end(), s) != v.end();
+    };
     for (const auto& slug : {cat::kSlugDs4, cat::kSlugDualSense}) {
         const auto features = cat::typeFeatureSlugs(slug);
         REQUIRE(features.has_value());
-        CHECK(features->contains(cat::kFeatureMic));
-        CHECK(features->contains(cat::kFeatureSpeaker));
+        CHECK(containsSlug(*features, cat::kFeatureMic));
+        CHECK(containsSlug(*features, cat::kFeatureSpeaker));
     }
     for (const auto& slug : {cat::kSlugXbox360, cat::kSlugSwitchPro}) {
         const auto features = cat::typeFeatureSlugs(slug);
         REQUIRE(features.has_value());
-        CHECK_FALSE(features->contains(cat::kFeatureMic));
-        CHECK_FALSE(features->contains(cat::kFeatureSpeaker));
+        CHECK_FALSE(containsSlug(*features, cat::kFeatureMic));
+        CHECK_FALSE(containsSlug(*features, cat::kFeatureSpeaker));
     }
-    // And the audio slugs stay OUT of the protocol-1 vocabulary: they ride a
-    // whitelist of their own, the trigger-effects precedent audio follows.
-    CHECK_FALSE(cat::knownFeatureSlugs().contains(cat::kFeatureMic));
-    CHECK_FALSE(cat::knownFeatureSlugs().contains(cat::kFeatureSpeaker));
-    CHECK(cat::audioFeatureSlugs() ==
-          QStringList{cat::kFeatureMic, cat::kFeatureSpeaker, cat::kFeatureHapticAudio});
-    // Protocol 3: the haptic lanes ride the DualSense's endpoint alone; the
-    // DualShock 4 v2 function is headset-only.
-    CHECK(cat::typeFeatureSlugs(cat::kSlugDualSense)->contains(cat::kFeatureHapticAudio));
-    CHECK_FALSE(cat::typeFeatureSlugs(cat::kSlugDs4)->contains(cat::kFeatureHapticAudio));
-    CHECK_FALSE(cat::knownFeatureSlugs().contains(cat::kFeatureHapticAudio));
+    const auto known = cat::knownFeatureSlugs();
+    CHECK_FALSE(containsSlug(known, cat::kFeatureMic));
+    CHECK_FALSE(containsSlug(known, cat::kFeatureSpeaker));
+    CHECK(cat::audioFeatureSlugs() == std::vector<std::string_view>{cat::kFeatureMic,
+                                                                    cat::kFeatureSpeaker,
+                                                                    cat::kFeatureHapticAudio});
+    CHECK(containsSlug(*cat::typeFeatureSlugs(cat::kSlugDualSense), cat::kFeatureHapticAudio));
+    CHECK_FALSE(containsSlug(*cat::typeFeatureSlugs(cat::kSlugDs4), cat::kFeatureHapticAudio));
+    CHECK_FALSE(containsSlug(known, cat::kFeatureHapticAudio));
 }
 
 TEST_CASE("controllersJson builds the WHOLE desired array", "[models][descriptor]") {

@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: LGPL-3.0-or-later
+# Copyright (C) 2026 Dish contributors.
+"""Unit tests for scripts/check-architecture.py (ERR-R4-W01 & ERR-R4-W10)."""
+from __future__ import annotations
+
+import importlib.util
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+SPEC = importlib.util.spec_from_file_location("check_architecture", SCRIPT_DIR / "check-architecture.py")
+assert SPEC is not None and SPEC.loader is not None
+arch = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(arch)
+
+
+class StripCommentsAndStringsTests(unittest.TestCase):
+    def test_cpp14_digit_separators_do_not_start_char_literals(self) -> None:
+        src = (
+            "constexpr int a = 15'000;\n"
+            "constexpr int b = 0xFF'FF;\n"
+            "QVariantMap leaked;\n"
+        )
+        lines = arch.strip_comments_and_strings(src)
+        self.assertEqual(len(lines), 3)
+        self.assertIn("15'000", lines[0])
+        self.assertIn("0xFF'FF", lines[1])
+        self.assertIn("QVariantMap", lines[2])
+
+    def test_cpp11_raw_string_literals_stripped_preserving_lines(self) -> None:
+        src = (
+            'const char* a = R"(QVariantMap\n'
+            'tr("fake")\n'
+            ')";\n'
+            'const char* b = u8R"dish(QVariantList "inner" )dish";\n'
+            "QVariant realLeak;\n"
+        )
+        lines = arch.strip_comments_and_strings(src)
+        self.assertEqual(len(lines), 5)
+        self.assertNotIn("QVariantMap", lines[0])
+        self.assertNotIn("tr", lines[1])
+        self.assertNotIn("QVariantList", lines[3])
+        self.assertIn("QVariant realLeak", lines[4])
+
+    def test_comments_and_escaped_quotes_preserve_line_count(self) -> None:
+        src = (
+            'const char* s = "hello \\"QVariantMap\\"";\n'
+            "/* block\n"
+            "   QVariantList */\n"
+            "// QVariant\n"
+            "int ok = 1;\n"
+        )
+        lines = arch.strip_comments_and_strings(src)
+        self.assertEqual(len(lines), 5)
+        for idx in range(4):
+            self.assertNotIn("QVariant", lines[idx])
+        self.assertIn("int ok = 1;", lines[4])
+
+
+class AsyncCaptureParserTests(unittest.TestCase):
+    def test_multiline_balanced_parens_catches_raw_this_eq_and_ref(self) -> None:
+        cases = [
+            ("wifi_->getScreen(\n  pcId,\n  [this](int x) { return x; }\n);", [1]),
+            ("transport_->post(\n  pcId,\n  foo(1, 2),\n  [=](auto r) { use(r); }\n);", [1]),
+            ("QTimer::singleShot(\n  100,\n  [&]() { tick(); }\n);", [1]),
+            ("http_->send(pcId, [self = QPointer(this), &local](int) {});", [1]),
+            ("wifi_->getScreen(\n  pcId,\n  this,\n  [self = QPointer<MyClass>(this), pcId](int r) { (void)self; }\n);", []),
+            ("QTimer::singleShot(0, this, &MyClass::onTick);", []),
+            ("wifi_->getScreen(pcId, arr[0]);", []),
+        ]
+        for snippet, expected in cases:
+            with self.subTest(snippet=snippet):
+                lines = arch.strip_comments_and_strings(snippet)
+                self.assertEqual(arch.find_unsafe_async_lines(lines), expected)
+
+
+class CheckRepoRulesTests(unittest.TestCase):
+    def _make_repo(self, files: dict[str, str], ratchet: dict | None = None) -> tuple[Path, list[str]]:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        for rel, content in files.items():
+            p = root / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(content, encoding="utf-8")
+        if ratchet is not None:
+            rp = root / "scripts" / "architecture-ratchet.json"
+            rp.parent.mkdir(parents=True, exist_ok=True)
+            rp.write_text(json.dumps(ratchet), encoding="utf-8")
+        return root, arch.check_repo(root)
+
+    def test_arch1_composer_bans_qvariant_and_tr(self) -> None:
+        _, errs = self._make_repo({
+            "src/composer/Bad.cpp": "QVariantMap m;\nauto x = tr(\"hi\");\n",
+        })
+        self.assertTrue(any("[ARCH-1]" in e and "QVariantMap" in e for e in errs))
+        self.assertTrue(any("[ARCH-1]" in e and "tr(" in e for e in errs))
+
+    def test_arch2_core_bans_qt_tokens_and_external_includes(self) -> None:
+        _, errs = self._make_repo({
+            "src/Models/Models.h": "struct Foo {};\n",
+            "src/core/Bad.h": '#include "Models/Models.h"\nQString s;\n',
+        })
+        self.assertTrue(any("[ARCH-2]" in e and "QString" in e for e in errs))
+        self.assertTrue(any("[ARCH-2]" in e and "Models/Models.h" in e for e in errs))
+
+    def test_arch4_unknown_subdir_emits_clean_error_not_keyerror(self) -> None:
+        _, errs = self._make_repo({
+            "src/mystery/Foo.h": "struct Foo {};\n",
+        })
+        self.assertTrue(any("[ARCH-4]" in e and "unknown src/ layer 'mystery'" in e for e in errs))
+
+    def test_arch4_detects_module_scc_cycle(self) -> None:
+        _, errs = self._make_repo({
+            "src/source/A.h": '#include "source/B.h"\n',
+            "src/source/B.h": '#include "source/A.h"\n',
+        })
+        self.assertTrue(any("[ARCH-4] module include cycle" in e for e in errs))
+
+    def test_arch8_scopes_qml_cpp_cap_to_viewmodels_and_controllers(self) -> None:
+        big_presenter = "\n".join(f"// line {i}" for i in range(700)) + "\n"
+        big_vm = "\n".join(f"// line {i}" for i in range(700)) + "\n"
+        _, errs = self._make_repo({
+            "src/qml/ScreenVideoItem.cpp": big_presenter,
+            "src/qml/FooViewModel.cpp": big_vm,
+        })
+        self.assertFalse(any("ScreenVideoItem.cpp" in e for e in errs))
+        self.assertTrue(any("[ARCH-8]" in e and "FooViewModel.cpp" in e for e in errs))
+
+    def test_stale_ratchet_checked_on_all_seven_maps(self) -> None:
+        _, errs = self._make_repo(
+            {
+                "src/core/Clean.h": "struct Clean {};\n",
+                "src/Network/FewTr.cpp": 'auto a = tr("only one");\n',
+                "src/composer/Small.cpp": "int ok = 1;\n",
+                "src/qml/SmallViewModel.h": "Q_PROPERTY(int a READ a CONSTANT)\n",
+            },
+            ratchet={
+                "allowed_upward_includes": ["src/core/A.h -> src/Models/B.h"],
+                "allowed_core_qt_files": ["src/core/Clean.h"],
+                "allowed_non_ui_tr_counts": {"src/Network/FewTr.cpp": 3},
+                "allowed_async_raw_this_files": ["src/composer/Small.cpp"],
+                "allowed_module_sccs": ["source/A <-> source/B"],
+                "file_loc_ratchet": {"src/composer/Small.cpp": 650},
+                "facade_surface_ratchet": {"src/qml/SmallViewModel.h": {"props": 40, "invokables": 50}},
+            },
+        )
+        ratchet_errs = [e for e in errs if e.startswith("[RATCHET]")]
+        self.assertEqual(len(ratchet_errs), 7, msg=f"Expected 7 stale ratchet errors, got: {ratchet_errs}")
+
+
+if __name__ == "__main__":
+    unittest.main()

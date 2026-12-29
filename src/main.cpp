@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
-#include "AppModel.h"
+#include "app/AppModel.h"
 #include "Network/WinsockInit.h"
 #include "UI/CrashHandler.h"
+#include "UI/DesktopShellCopy.h"
 #include "UI/DishTokens.h"
 #include "UI/FontStacks.h"
+#include "UI/Theme.h"
 #include "core/net/DishDeepLink.h"
 #include "core/thread/TrackedMutex.h"
 #include "Util/Localization.h"
@@ -152,6 +154,15 @@ int runMain(int argc, char* argv[]) {
 
     // runQmlApp owns the engine and chrome, and exposes the model to QML as the `App` singleton.
     auto model = std::make_unique<dish::AppModel>();
+    model->themeController()->setHooks(
+        [] { return dish::ui::detectSystemAppearance(); },
+        [](dish::ui::Appearance appearance) { dish::ui::setActiveAppearance(appearance); });
+    if (auto* bg = model->background(); bg != nullptr) {
+        bg->setNoticeFormatter([](dish::composer::BackgroundNoticeKind kind) {
+            const auto copy = dish::ui::DesktopShellCopy::backgroundNotice(kind);
+            return std::pair{copy.title, copy.body};
+        });
+    }
     model->start();
     dish::qml::StartupOptions options;
     options.initialDeepLink = initialDeepLink;

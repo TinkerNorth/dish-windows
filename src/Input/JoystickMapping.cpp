@@ -40,26 +40,7 @@ std::uint8_t triggerValue(const JoystickSnapshot& snap, const TriggerSource& src
 
 } // namespace
 
-namespace {
-
-// ~half the int16 range, well above the ~10 % stick-flat noise floor, so a
-// resting axis (even a trigger resting at the negative extreme) never
-// self-assigns. Duplicated rather than referencing the bridge's default flat,
-// to keep this TU SDL-free.
-constexpr int kCaptureAxisThreshold = 16000;
-
-} // namespace
-
-bool captureAxisPasses(int value) {
-    const int mag = value < 0 ? -value : value;
-    return mag > kCaptureAxisThreshold;
-}
-
-bool captureButtonPasses() { return true; }
-
-bool captureHatPasses(int hatValue) {
-    return bits::lowByte(bits::asUint32(hatValue)) != hat::kCentered;
-}
+// Capture thresholds live inline in core/input/CaptureThresholds.h.
 
 namespace {
 

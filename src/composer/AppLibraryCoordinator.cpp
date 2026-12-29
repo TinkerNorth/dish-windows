@@ -3,36 +3,34 @@
 
 #include "composer/AppLibraryCoordinator.h"
 
-#include "source/library/AppArtworkCache.h"
+#include <utility>
 
 namespace dish::composer {
 
-AppLibraryCoordinator::AppLibraryCoordinator(QObject* parent)
-    : QObject(parent), gamesModel_(this), launchersModel_(this) {
-    gamesModel_.setGamesOnly(true);
-    launchersModel_.setLaunchersOnly(true);
-}
+AppLibraryCoordinator::AppLibraryCoordinator(QObject* parent) : QObject(parent) {}
 
-void AppLibraryCoordinator::setArtworkCache(
-    std::shared_ptr<source::library::AppArtworkCache> cache) {
-    artworkCache_ = std::move(cache);
+void AppLibraryCoordinator::setOfflineStore(
+    std::shared_ptr<repository::IOfflineAppLibraryStore> store) {
+    offlineStore_ = std::move(store);
 }
 
 void AppLibraryCoordinator::storeSatelliteLibrary(const QString& pcId,
                                                   const models::ScreenLibraryDto& lib) {
     satelliteLibraries_.insert(pcId, lib);
-    if (artworkCache_ != nullptr) { artworkCache_->saveLibraryMetadata(pcId, lib.apps); }
+    if (offlineStore_ != nullptr) { offlineStore_->saveLibraryMetadata(pcId, lib.apps); }
+    emit libraryChanged(pcId);
 }
 
 void AppLibraryCoordinator::loadOfflineFallbackIfMissing(const QString& pcId) {
-    if (pcId.isEmpty() || satelliteLibraries_.contains(pcId) || artworkCache_ == nullptr) {
+    if (pcId.isEmpty() || satelliteLibraries_.contains(pcId) || offlineStore_ == nullptr) {
         return;
     }
-    const auto offlineApps = artworkCache_->loadLibraryMetadata(pcId);
+    const auto offlineApps = offlineStore_->loadLibraryMetadata(pcId);
     if (!offlineApps.isEmpty()) {
         models::ScreenLibraryDto cached;
         cached.apps = offlineApps;
         satelliteLibraries_.insert(pcId, std::move(cached));
+        emit libraryChanged(pcId);
     }
 }
 
@@ -49,40 +47,23 @@ bool AppLibraryCoordinator::toggleFavorite(const QString& pcId, const QString& a
             }
         }
         satelliteLibraries_.insert(pcId, lib);
-        if (artworkCache_ != nullptr) { artworkCache_->saveLibraryMetadata(pcId, lib.apps); }
+        if (offlineStore_ != nullptr) { offlineStore_->saveLibraryMetadata(pcId, lib.apps); }
     }
-    if (activePcId_ == pcId) {
-        gamesModel_.setFavorite(appId, nextFav);
-        launchersModel_.setFavorite(appId, nextFav);
-    }
+    emit favoriteChanged(pcId, appId, nextFav);
     return nextFav;
 }
 
 void AppLibraryCoordinator::storeMoonlightApps(const QString& pcId, QList<net::MoonlightApp> apps) {
     moonlightAppsByHost_.insert(pcId, std::move(apps));
+    emit libraryChanged(pcId);
 }
 
 void AppLibraryCoordinator::purgeConnection(const QString& pcId) {
-    if (artworkCache_ != nullptr) { artworkCache_->purgeConnection(pcId); }
+    if (offlineStore_ != nullptr) { offlineStore_->purgeConnection(pcId); }
     satelliteLibraries_.remove(pcId);
     moonlightAppsByHost_.remove(pcId);
     fetchInFlight_.remove(pcId);
-}
-
-void AppLibraryCoordinator::updateLiveStates(const QString& activeAppId, bool activeStarting,
-                                             const QString& closingId,
-                                             const QString& stillRunningId) {
-    gamesModel_.updateLiveStates(activeAppId, activeStarting, closingId, stillRunningId);
-    launchersModel_.updateLiveStates(activeAppId, activeStarting, closingId, stillRunningId);
-}
-
-void AppLibraryCoordinator::setModelsApps(const QString& pcId,
-                                          const QList<models::ScreenAppDto>& merged,
-                                          const QSet<QString>& customSettingsIds) {
-    gamesModel_.setCustomSettingsAppIds(customSettingsIds);
-    launchersModel_.setCustomSettingsAppIds(customSettingsIds);
-    gamesModel_.setApps(pcId, merged);
-    launchersModel_.setApps(pcId, merged);
+    emit libraryChanged(pcId);
 }
 
 } // namespace dish::composer

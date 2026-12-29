@@ -14,9 +14,9 @@
 
 #pragma once
 
-#include "Network/MoonlightHost.h"
+#include "Models/MoonlightHost.h"
 #include "core/moonlight/MoonlightIdentity.h"
-#include "source/system/SecretCipher.h"
+#include "repository/SecretCipher.h"
 
 #include <QList>
 #include <QSettings>

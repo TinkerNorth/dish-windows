@@ -11,7 +11,7 @@
 
 #pragma once
 
-#include "Network/MoonlightHost.h"
+#include "Models/MoonlightHost.h"
 #include "Network/MoonlightHttpClient.h"
 #include "core/moonlight/MoonlightControl.h"
 #include "core/moonlight/MoonlightIdentity.h"

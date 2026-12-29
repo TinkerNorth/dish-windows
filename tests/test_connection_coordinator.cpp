@@ -207,3 +207,29 @@ TEST_CASE("coordinator: disconnect of an unknown id is a quiet no-op", "[coord][
     f.coord->disconnectConnection(midId("nope"));
     REQUIRE(f.coord->connections().value().size() == 1);
 }
+
+TEST_CASE("coordinator: addCustomConnectionAuto rejects empty/invalid addresses with typed "
+          "InvalidAddress and cancelCustomConnection clears busy state",
+          "[coord][custom]") {
+    Fixture f;
+    bool sawFinished = false;
+    bool finishedOk = true;
+    auto finishedKind = dish::composer::CustomConnectionErrorKind::None;
+    QObject::connect(f.coord.get(), &ConnectionCoordinator::customConnectionFinished, f.coord.get(),
+                     [&](bool ok, const QString&, const QString&, const QString&, bool,
+                         dish::composer::CustomConnectionErrorKind kind, const QString&) {
+                         sawFinished = true;
+                         finishedOk = ok;
+                         finishedKind = kind;
+                     });
+
+    CHECK_FALSE(f.coord->addCustomConnectionAuto(QStringLiteral("   ")));
+    CHECK(sawFinished);
+    CHECK_FALSE(finishedOk);
+    CHECK(finishedKind == dish::composer::CustomConnectionErrorKind::InvalidAddress);
+    CHECK_FALSE(f.coord->customConnectionBusy());
+
+    // Calling cancel when idle is a clean no-op.
+    f.coord->cancelCustomConnection();
+    CHECK_FALSE(f.coord->customConnectionBusy());
+}

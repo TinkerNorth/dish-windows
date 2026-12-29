@@ -9,6 +9,7 @@
 #include "Models/Models.h"
 #include "Network/ConnectionStore.h"
 #include "Network/WifiConnectionManager.h"
+#include "qml/MultiStreamMaps.h"
 
 #include "InstalledCatalog.h"
 #include "QSettingsFixture.h"
@@ -23,7 +24,7 @@
 
 using dish::models::DiscoveredServer;
 using dish::models::DiscoverySource;
-using dish::models::discoverySourceLabel;
+using dish::qml::discoverySourceLabel;
 using dish::test::makeSharedSettings;
 
 namespace {
@@ -53,7 +54,7 @@ TEST_CASE("discoverySourceLabel reads in the user's language", "[appvm][connecti
     const dish::test::InstalledCatalog german(QStringLiteral("de_DE"));
     REQUIRE(german.loaded);
     const QString inGerman =
-        german.lookup("dish::models::DiscoverySource", QStringLiteral("mDNS + broadcast"));
+        german.lookup("dish::qml::DiscoverySource", QStringLiteral("mDNS + broadcast"));
     REQUIRE_FALSE(inGerman.isEmpty());
 
     CHECK(discoverySourceLabel(DiscoverySource::Both).toStdString() == inGerman.toStdString());

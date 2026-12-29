@@ -14,7 +14,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include <QString>
+#include <cstdint>
+#include <string>
 
 #include <vector>
 
@@ -48,31 +49,32 @@ namespace ufx = dish::reducer::update_effect;
 
 namespace {
 
-const QString kSha = QString(64, QLatin1Char('a'));
+const std::string kSha(64, 'a');
 
-QString assetUrl(const QString& version) {
-    return QStringLiteral("https://github.com/TinkerNorth/dish-windows/releases/download/") +
-           version + QStringLiteral("/dish-setup.exe");
+std::string assetUrl(const std::string& version) {
+    return std::string("https://github.com/TinkerNorth/dish-windows/releases/download/") + version +
+           std::string("/dish-setup.exe");
 }
 
-UpdateManifest manifest(const QString& version, const QString& minimum = QStringLiteral("0.1.0"),
-                        qint64 size = 41943040) {
+UpdateManifest manifest(const std::string& version,
+                        const std::string& minimum = std::string("0.1.0"),
+                        std::int64_t size = 41943040) {
     UpdateManifest m;
     m.schema = 1;
-    m.product = QStringLiteral("dish-windows");
+    m.product = std::string("dish-windows");
     m.version = version;
-    m.channel = QStringLiteral("stable");
-    m.publishedAt = QStringLiteral("2026-08-03T14:21:07Z");
+    m.channel = std::string("stable");
+    m.publishedAt = std::string("2026-08-03T14:21:07Z");
     m.minimumSupportedVersion = minimum;
     m.releaseNotesUrl =
-        QStringLiteral("https://github.com/TinkerNorth/dish-windows/releases/tag/") + version;
+        std::string("https://github.com/TinkerNorth/dish-windows/releases/tag/") + version;
     m.setupAsset.url = assetUrl(version);
     m.setupAsset.sha256 = kSha;
     m.setupAsset.size = size;
     return m;
 }
 
-UpdateAsset asset(const QString& version, qint64 size = 41943040) {
+UpdateAsset asset(const std::string& version, std::int64_t size = 41943040) {
     UpdateAsset a;
     a.url = assetUrl(version);
     a.sha256 = kSha;
@@ -83,18 +85,17 @@ UpdateAsset asset(const QString& version, qint64 size = 41943040) {
 UpdateStatus base(UpdatePhase phase = UpdatePhase::Idle) {
     UpdateStatus s;
     s.phase = phase;
-    s.currentVersion = QStringLiteral("0.1.0");
+    s.currentVersion = std::string("0.1.0");
     return s;
 }
 
 // An Available status carrying the asset a manual or resumed download reuses.
-UpdateStatus available(const QString& version = QStringLiteral("0.2.0")) {
+UpdateStatus available(const std::string& version = std::string("0.2.0")) {
     UpdateStatus s = base(UpdatePhase::Available);
     s.availableVersion = version;
     s.availableAsset = asset(version);
-    s.totalBytes = static_cast<quint64>(s.availableAsset.size);
-    s.notesUrl =
-        QStringLiteral("https://github.com/TinkerNorth/dish-windows/releases/tag/") + version;
+    s.totalBytes = static_cast<std::uint64_t>(s.availableAsset.size);
+    s.notesUrl = std::string("https://github.com/TinkerNorth/dish-windows/releases/tag/") + version;
     return s;
 }
 
@@ -152,7 +153,7 @@ TEST_CASE("update machine: checks off means off from every phase", "[update][upd
     for (const UpdatePhase phase :
          {UpdatePhase::Idle, UpdatePhase::Checking, UpdatePhase::UpToDate, UpdatePhase::Available,
           UpdatePhase::Verifying, UpdatePhase::Ready, UpdatePhase::Failed}) {
-        const auto r = reduceUpdate(base(phase), uev::PrefsChanged{false, true, QString()});
+        const auto r = reduceUpdate(base(phase), uev::PrefsChanged{false, true, std::string()});
         CHECK(r.next.phase == UpdatePhase::Disabled);
         CHECK(r.next.error == UpdateError::None);
         CHECK_FALSE(r.next.checksEnabled);
@@ -166,7 +167,7 @@ TEST_CASE("update machine: turning checks off mid-download aborts the transfer",
     UpdateStatus s = available();
     s.phase = UpdatePhase::Downloading;
     s.receivedBytes = 1024;
-    const auto r = reduceUpdate(s, uev::PrefsChanged{false, true, QString()});
+    const auto r = reduceUpdate(s, uev::PrefsChanged{false, true, std::string()});
     CHECK(r.next.phase == UpdatePhase::Disabled);
     CHECK(r.next.receivedBytes == 0);
     const std::vector<UpdateEffect> expected{ufx::AbortDownload{}};
@@ -176,7 +177,7 @@ TEST_CASE("update machine: turning checks off mid-download aborts the transfer",
 TEST_CASE("update machine: re-enabling checks behaves like a cold start", "[update][update-fsm]") {
     UpdateStatus s = base(UpdatePhase::Disabled);
     s.checksEnabled = false;
-    const auto r = reduceUpdate(s, uev::PrefsChanged{true, true, QString()});
+    const auto r = reduceUpdate(s, uev::PrefsChanged{true, true, std::string()});
     CHECK(r.next.phase == UpdatePhase::Idle);
     const std::vector<UpdateEffect> expected{ufx::SweepStaging{},
                                              ufx::ScheduleNextCheck{kStartupDelayMs}};
@@ -187,11 +188,11 @@ TEST_CASE("update machine: turning auto-download on starts the announced downloa
           "[update][update-fsm]") {
     UpdateStatus s = available();
     s.autoDownload = false;
-    const auto r = reduceUpdate(s, uev::PrefsChanged{true, true, QString()});
+    const auto r = reduceUpdate(s, uev::PrefsChanged{true, true, std::string()});
     CHECK(r.next.phase == UpdatePhase::Downloading);
     CHECK(r.next.receivedBytes == 0);
-    const std::vector<UpdateEffect> expected{ufx::StartDownload{
-        assetUrl(QStringLiteral("0.2.0")), kSha, 41943040, QStringLiteral("0.2.0")}};
+    const std::vector<UpdateEffect> expected{
+        ufx::StartDownload{assetUrl(std::string("0.2.0")), kSha, 41943040, std::string("0.2.0")}};
     CHECK(r.effects == expected);
 }
 
@@ -201,7 +202,7 @@ TEST_CASE("update machine: auto-download stays parked while metered, portable or
         UpdateStatus s = available();
         s.autoDownload = false;
         s.metered = true;
-        const auto r = reduceUpdate(s, uev::PrefsChanged{true, true, QString()});
+        const auto r = reduceUpdate(s, uev::PrefsChanged{true, true, std::string()});
         CHECK(r.next.phase == UpdatePhase::Available);
         CHECK(r.effects.empty());
     }
@@ -209,16 +210,16 @@ TEST_CASE("update machine: auto-download stays parked while metered, portable or
         UpdateStatus s = available();
         s.autoDownload = false;
         s.portable = true;
-        const auto r = reduceUpdate(s, uev::PrefsChanged{true, true, QString()});
+        const auto r = reduceUpdate(s, uev::PrefsChanged{true, true, std::string()});
         CHECK(r.next.phase == UpdatePhase::Available);
         CHECK(r.effects.empty());
     }
     SECTION("skipped") {
         UpdateStatus s = available();
         s.autoDownload = false;
-        const auto r = reduceUpdate(s, uev::PrefsChanged{true, true, QStringLiteral("0.2.0")});
+        const auto r = reduceUpdate(s, uev::PrefsChanged{true, true, std::string("0.2.0")});
         CHECK(r.next.phase == UpdatePhase::Available);
-        CHECK(r.next.skippedVersion == QStringLiteral("0.2.0"));
+        CHECK(r.next.skippedVersion == std::string("0.2.0"));
         CHECK(r.effects.empty());
     }
 }
@@ -271,36 +272,35 @@ TEST_CASE("update machine: the offline gate answers without touching the network
 TEST_CASE("update machine: a newer manifest with auto-download starts the transfer",
           "[update][update-fsm]") {
     const auto r = reduceUpdate(base(UpdatePhase::Checking),
-                                uev::ManifestArrived{manifest(QStringLiteral("0.2.0"))});
+                                uev::ManifestArrived{manifest(std::string("0.2.0"))});
     CHECK(r.next.phase == UpdatePhase::Downloading);
-    CHECK(r.next.availableVersion == QStringLiteral("0.2.0"));
+    CHECK(r.next.availableVersion == std::string("0.2.0"));
     CHECK(r.next.totalBytes == 41943040u);
     CHECK(r.next.receivedBytes == 0);
     CHECK(r.next.consecutiveFailures == 0);
     CHECK(r.next.error == UpdateError::None);
     // /tag/0.2.0, not /tag/v0.2.0: bare tags are the release convention, and
     // a bare-only suffix is what catches a v creeping back into the fixture.
-    CHECK(r.next.notesUrl.endsWith(QStringLiteral("/tag/0.2.0")));
+    CHECK(r.next.notesUrl.ends_with("/tag/0.2.0"));
     CHECK_FALSE(r.next.required);
 
-    const std::vector<UpdateEffect> expected{ufx::PersistLastCheck{},
-                                             ufx::StartDownload{assetUrl(QStringLiteral("0.2.0")),
-                                                                kSha, 41943040,
-                                                                QStringLiteral("0.2.0")},
-                                             ufx::ScheduleNextCheck{kPeriodicIntervalMs}};
+    const std::vector<UpdateEffect> expected{
+        ufx::PersistLastCheck{},
+        ufx::StartDownload{assetUrl(std::string("0.2.0")), kSha, 41943040, std::string("0.2.0")},
+        ufx::ScheduleNextCheck{kPeriodicIntervalMs}};
     CHECK(r.effects == expected);
 }
 
 TEST_CASE("update machine: notify-only modes announce instead of downloading",
           "[update][update-fsm]") {
     const std::vector<UpdateEffect> expected{
-        ufx::PersistLastCheck{}, ufx::Notify{UpdateNotice::Available, QStringLiteral("0.2.0")},
+        ufx::PersistLastCheck{}, ufx::Notify{UpdateNotice::Available, std::string("0.2.0")},
         ufx::ScheduleNextCheck{kPeriodicIntervalMs}};
 
     SECTION("auto-download off") {
         UpdateStatus s = base(UpdatePhase::Checking);
         s.autoDownload = false;
-        const auto r = reduceUpdate(s, uev::ManifestArrived{manifest(QStringLiteral("0.2.0"))});
+        const auto r = reduceUpdate(s, uev::ManifestArrived{manifest(std::string("0.2.0"))});
         CHECK(r.next.phase == UpdatePhase::Available);
         CHECK_FALSE(r.next.meteredDeferred);
         CHECK(r.effects == expected);
@@ -308,7 +308,7 @@ TEST_CASE("update machine: notify-only modes announce instead of downloading",
     SECTION("metered link defers the auto-download") {
         UpdateStatus s = base(UpdatePhase::Checking);
         s.metered = true;
-        const auto r = reduceUpdate(s, uev::ManifestArrived{manifest(QStringLiteral("0.2.0"))});
+        const auto r = reduceUpdate(s, uev::ManifestArrived{manifest(std::string("0.2.0"))});
         CHECK(r.next.phase == UpdatePhase::Available);
         CHECK(r.next.meteredDeferred); // resumes by itself when the link changes
         CHECK(r.effects == expected);
@@ -316,7 +316,7 @@ TEST_CASE("update machine: notify-only modes announce instead of downloading",
     SECTION("a portable copy never applies anything") {
         UpdateStatus s = base(UpdatePhase::Checking);
         s.portable = true;
-        const auto r = reduceUpdate(s, uev::ManifestArrived{manifest(QStringLiteral("0.2.0"))});
+        const auto r = reduceUpdate(s, uev::ManifestArrived{manifest(std::string("0.2.0"))});
         CHECK(r.next.phase == UpdatePhase::Available);
         CHECK_FALSE(r.next.meteredDeferred);
         CHECK(r.effects == expected);
@@ -327,12 +327,11 @@ TEST_CASE("update machine: a manifest at or below the running version is UpToDat
           "[update][update-fsm]") {
     for (const char* version : {"0.1.0", "0.0.9"}) {
         UpdateStatus s = base(UpdatePhase::Checking);
-        s.availableVersion = QStringLiteral("0.2.0"); // a stale announcement
+        s.availableVersion = std::string("0.2.0"); // a stale announcement
         s.totalBytes = 1;
-        const auto r =
-            reduceUpdate(s, uev::ManifestArrived{manifest(QString::fromLatin1(version))});
+        const auto r = reduceUpdate(s, uev::ManifestArrived{manifest(std::string(version))});
         CHECK(r.next.phase == UpdatePhase::UpToDate);
-        CHECK(r.next.availableVersion.isEmpty());
+        CHECK(r.next.availableVersion.empty());
         CHECK(r.next.totalBytes == 0);
         const std::vector<UpdateEffect> expected{ufx::PersistLastCheck{},
                                                  ufx::ScheduleNextCheck{kPeriodicIntervalMs}};
@@ -344,46 +343,46 @@ TEST_CASE("update machine: the yank rule discards a stage the newest manifest di
           "[update][update-fsm]") {
     SECTION("the release was pulled: the manifest is older than the stage") {
         UpdateStatus s = base(UpdatePhase::Checking);
-        s.stagedVersion = QStringLiteral("0.3.0");
-        const auto r = reduceUpdate(s, uev::ManifestArrived{manifest(QStringLiteral("0.2.0"))});
-        CHECK(r.next.stagedVersion.isEmpty());
+        s.stagedVersion = std::string("0.3.0");
+        const auto r = reduceUpdate(s, uev::ManifestArrived{manifest(std::string("0.2.0"))});
+        CHECK(r.next.stagedVersion.empty());
         CHECK(r.next.phase == UpdatePhase::Downloading); // 0.2.0 is still newer than 0.1.0
         const std::vector<UpdateEffect> expected{
-            ufx::PersistLastCheck{}, ufx::DiscardStaged{QStringLiteral("0.3.0")},
-            ufx::StartDownload{assetUrl(QStringLiteral("0.2.0")), kSha, 41943040,
-                               QStringLiteral("0.2.0")},
+            ufx::PersistLastCheck{}, ufx::DiscardStaged{std::string("0.3.0")},
+            ufx::StartDownload{assetUrl(std::string("0.2.0")), kSha, 41943040,
+                               std::string("0.2.0")},
             ufx::ScheduleNextCheck{kPeriodicIntervalMs}};
         CHECK(r.effects == expected);
     }
     SECTION("the stage was superseded") {
         UpdateStatus s = base(UpdatePhase::Checking);
-        s.stagedVersion = QStringLiteral("0.2.0");
-        const auto r = reduceUpdate(s, uev::ManifestArrived{manifest(QStringLiteral("0.3.0"))});
-        CHECK(r.next.stagedVersion.isEmpty());
+        s.stagedVersion = std::string("0.2.0");
+        const auto r = reduceUpdate(s, uev::ManifestArrived{manifest(std::string("0.3.0"))});
+        CHECK(r.next.stagedVersion.empty());
         CHECK(r.next.phase == UpdatePhase::Downloading);
-        CHECK(r.effects.at(1) == UpdateEffect{ufx::DiscardStaged{QStringLiteral("0.2.0")}});
+        CHECK(r.effects.at(1) == UpdateEffect{ufx::DiscardStaged{std::string("0.2.0")}});
     }
     SECTION("the machine already caught up: nothing is kept") {
         UpdateStatus s = base(UpdatePhase::Checking);
-        s.currentVersion = QStringLiteral("0.3.0");
-        s.stagedVersion = QStringLiteral("0.3.0");
-        const auto r = reduceUpdate(s, uev::ManifestArrived{manifest(QStringLiteral("0.3.0"))});
+        s.currentVersion = std::string("0.3.0");
+        s.stagedVersion = std::string("0.3.0");
+        const auto r = reduceUpdate(s, uev::ManifestArrived{manifest(std::string("0.3.0"))});
         CHECK(r.next.phase == UpdatePhase::UpToDate);
-        CHECK(r.next.stagedVersion.isEmpty());
+        CHECK(r.next.stagedVersion.empty());
         const std::vector<UpdateEffect> expected{ufx::PersistLastCheck{},
-                                                 ufx::DiscardStaged{QStringLiteral("0.3.0")},
+                                                 ufx::DiscardStaged{std::string("0.3.0")},
                                                  ufx::ScheduleNextCheck{kPeriodicIntervalMs}};
         CHECK(r.effects == expected);
     }
     SECTION("a stage that IS the offered version survives untouched") {
         UpdateStatus s = base(UpdatePhase::Checking);
-        s.stagedVersion = QStringLiteral("0.2.0");
-        const auto r = reduceUpdate(s, uev::ManifestArrived{manifest(QStringLiteral("0.2.0"))});
+        s.stagedVersion = std::string("0.2.0");
+        const auto r = reduceUpdate(s, uev::ManifestArrived{manifest(std::string("0.2.0"))});
         CHECK(r.next.phase == UpdatePhase::Ready);
-        CHECK(r.next.stagedVersion == QStringLiteral("0.2.0"));
+        CHECK(r.next.stagedVersion == std::string("0.2.0"));
         CHECK(r.next.receivedBytes == r.next.totalBytes);
         const std::vector<UpdateEffect> expected{
-            ufx::PersistLastCheck{}, ufx::Notify{UpdateNotice::Ready, QStringLiteral("0.2.0")},
+            ufx::PersistLastCheck{}, ufx::Notify{UpdateNotice::Ready, std::string("0.2.0")},
             ufx::ScheduleNextCheck{kPeriodicIntervalMs}};
         CHECK(r.effects == expected);
     }
@@ -391,38 +390,38 @@ TEST_CASE("update machine: the yank rule discards a stage the newest manifest di
 
 TEST_CASE("update machine: a build below the supported minimum is required",
           "[update][update-fsm]") {
-    const auto r = reduceUpdate(
-        base(UpdatePhase::Checking),
-        uev::ManifestArrived{manifest(QStringLiteral("0.3.0"), QStringLiteral("0.2.0"))});
+    const auto r =
+        reduceUpdate(base(UpdatePhase::Checking),
+                     uev::ManifestArrived{manifest(std::string("0.3.0"), std::string("0.2.0"))});
     CHECK(r.next.required);
-    CHECK(r.next.minimumSupportedVersion == QStringLiteral("0.2.0"));
+    CHECK(r.next.minimumSupportedVersion == std::string("0.2.0"));
     REQUIRE(r.effects.size() >= 2);
     // The unsupported notice comes before the phase's own effects.
     CHECK(r.effects.at(1) ==
-          UpdateEffect{ufx::Notify{UpdateNotice::Unsupported, QStringLiteral("0.3.0")}});
+          UpdateEffect{ufx::Notify{UpdateNotice::Unsupported, std::string("0.3.0")}});
 }
 
 TEST_CASE("update machine: a skipped version is muted unless it is required",
           "[update][update-fsm]") {
     SECTION("muted") {
         UpdateStatus s = base(UpdatePhase::Checking);
-        s.skippedVersion = QStringLiteral("0.2.0");
-        const auto r = reduceUpdate(s, uev::ManifestArrived{manifest(QStringLiteral("0.2.0"))});
+        s.skippedVersion = std::string("0.2.0");
+        const auto r = reduceUpdate(s, uev::ManifestArrived{manifest(std::string("0.2.0"))});
         CHECK(r.next.phase == UpdatePhase::UpToDate);
-        CHECK(r.next.availableVersion.isEmpty());
+        CHECK(r.next.availableVersion.empty());
     }
     SECTION("a skip is ignored while the running build is unsupported") {
         UpdateStatus s = base(UpdatePhase::Checking);
-        s.skippedVersion = QStringLiteral("0.2.0");
+        s.skippedVersion = std::string("0.2.0");
         const auto r = reduceUpdate(
-            s, uev::ManifestArrived{manifest(QStringLiteral("0.2.0"), QStringLiteral("0.2.0"))});
+            s, uev::ManifestArrived{manifest(std::string("0.2.0"), std::string("0.2.0"))});
         CHECK(r.next.phase == UpdatePhase::Downloading);
         CHECK(r.next.required);
     }
     SECTION("skipping one version does not mute the next") {
         UpdateStatus s = base(UpdatePhase::Checking);
-        s.skippedVersion = QStringLiteral("0.2.0");
-        const auto r = reduceUpdate(s, uev::ManifestArrived{manifest(QStringLiteral("0.3.0"))});
+        s.skippedVersion = std::string("0.2.0");
+        const auto r = reduceUpdate(s, uev::ManifestArrived{manifest(std::string("0.3.0"))});
         CHECK(r.next.phase == UpdatePhase::Downloading);
     }
 }
@@ -432,7 +431,7 @@ TEST_CASE("update machine: a manifest that arrives outside a check is ignored",
     for (const UpdatePhase phase :
          {UpdatePhase::Idle, UpdatePhase::Ready, UpdatePhase::Downloading, UpdatePhase::Disabled}) {
         const auto r =
-            reduceUpdate(base(phase), uev::ManifestArrived{manifest(QStringLiteral("9.9.9"))});
+            reduceUpdate(base(phase), uev::ManifestArrived{manifest(std::string("9.9.9"))});
         CHECK(r.next.phase == phase);
         CHECK(r.effects.empty());
     }
@@ -452,7 +451,7 @@ TEST_CASE("update machine: a failed check backs off without losing a ready stage
     }
     SECTION("a verified stage still applies at the next start") {
         UpdateStatus s = base(UpdatePhase::Checking);
-        s.stagedVersion = QStringLiteral("0.2.0");
+        s.stagedVersion = std::string("0.2.0");
         s.totalBytes = 41943040;
         const auto r = reduceUpdate(s, uev::CheckFailed{UpdateError::Offline});
         CHECK(r.next.phase == UpdatePhase::Ready);
@@ -477,8 +476,8 @@ TEST_CASE("update machine: a manual download is allowed from Available only",
     const auto r = reduceUpdate(available(), uev::DownloadRequested{});
     CHECK(r.next.phase == UpdatePhase::Downloading);
     CHECK(r.next.error == UpdateError::None);
-    const std::vector<UpdateEffect> expected{ufx::StartDownload{
-        assetUrl(QStringLiteral("0.2.0")), kSha, 41943040, QStringLiteral("0.2.0")}};
+    const std::vector<UpdateEffect> expected{
+        ufx::StartDownload{assetUrl(std::string("0.2.0")), kSha, 41943040, std::string("0.2.0")}};
     CHECK(r.effects == expected);
 
     SECTION("a metered link does not block an explicit request") {
@@ -536,9 +535,9 @@ TEST_CASE("update machine: a finished download is verified from disk, never from
           "[update][update-fsm]") {
     UpdateStatus s = available();
     s.phase = UpdatePhase::Downloading;
-    const auto r = reduceUpdate(s, uev::DownloadFinished{QStringLiteral("C:/part")});
+    const auto r = reduceUpdate(s, uev::DownloadFinished{std::string("C:/part")});
     CHECK(r.next.phase == UpdatePhase::Verifying);
-    const std::vector<UpdateEffect> expected{ufx::VerifyAndPromote{QStringLiteral("0.2.0"), kSha}};
+    const std::vector<UpdateEffect> expected{ufx::VerifyAndPromote{std::string("0.2.0"), kSha}};
     CHECK(r.effects == expected);
 }
 
@@ -560,14 +559,14 @@ TEST_CASE("update machine: a verified promote lands Ready and sweeps", "[update]
     UpdateStatus s = available();
     s.phase = UpdatePhase::Verifying;
     s.consecutiveFailures = 4;
-    const auto r = reduceUpdate(s, uev::VerifyOk{QStringLiteral("C:/ready/0.2.0")});
+    const auto r = reduceUpdate(s, uev::VerifyOk{std::string("C:/ready/0.2.0")});
     CHECK(r.next.phase == UpdatePhase::Ready);
-    CHECK(r.next.stagedVersion == QStringLiteral("0.2.0"));
+    CHECK(r.next.stagedVersion == std::string("0.2.0"));
     CHECK(r.next.receivedBytes == r.next.totalBytes);
     CHECK(r.next.consecutiveFailures == 0);
     CHECK(r.next.error == UpdateError::None);
-    const std::vector<UpdateEffect> expected{
-        ufx::Notify{UpdateNotice::Ready, QStringLiteral("0.2.0")}, ufx::SweepStaging{}};
+    const std::vector<UpdateEffect> expected{ufx::Notify{UpdateNotice::Ready, std::string("0.2.0")},
+                                             ufx::SweepStaging{}};
     CHECK(r.effects == expected);
 }
 
@@ -578,17 +577,17 @@ TEST_CASE("update machine: bytes that fail the on-disk re-hash are discarded ent
     const auto r = reduceUpdate(s, uev::VerifyFailed{});
     CHECK(r.next.phase == UpdatePhase::Failed);
     CHECK(r.next.error == UpdateError::Corrupt);
-    CHECK(r.next.stagedVersion.isEmpty());
+    CHECK(r.next.stagedVersion.empty());
     // No resume, nothing partial kept: the next cycle starts from zero.
-    const std::vector<UpdateEffect> expected{ufx::DiscardStaged{QStringLiteral("0.2.0")},
+    const std::vector<UpdateEffect> expected{ufx::DiscardStaged{std::string("0.2.0")},
                                              ufx::ScheduleNextCheck{backoffDelayMs(1)}};
     CHECK(r.effects == expected);
 }
 
 TEST_CASE("update machine: verify results outside Verifying are ignored", "[update][update-fsm]") {
     CHECK(reduceUpdate(base(UpdatePhase::Ready), uev::VerifyFailed{}).effects.empty());
-    CHECK(reduceUpdate(base(UpdatePhase::Idle), uev::VerifyOk{QStringLiteral("C:/x")})
-              .effects.empty());
+    CHECK(
+        reduceUpdate(base(UpdatePhase::Idle), uev::VerifyOk{std::string("C:/x")}).effects.empty());
 }
 
 // ── Staging discovered out of band ──────────────────────────────────────────
@@ -598,13 +597,13 @@ TEST_CASE("update machine: a staged build found at startup goes straight to Read
     for (const UpdatePhase phase :
          {UpdatePhase::Idle, UpdatePhase::UpToDate, UpdatePhase::Failed}) {
         const auto r = reduceUpdate(
-            base(phase), uev::StagedFound{QStringLiteral("0.2.0"), QStringLiteral("C:/ready")});
+            base(phase), uev::StagedFound{std::string("0.2.0"), std::string("C:/ready")});
         CHECK(r.next.phase == UpdatePhase::Ready);
-        CHECK(r.next.stagedVersion == QStringLiteral("0.2.0"));
-        CHECK(r.next.availableVersion == QStringLiteral("0.2.0"));
+        CHECK(r.next.stagedVersion == std::string("0.2.0"));
+        CHECK(r.next.availableVersion == std::string("0.2.0"));
         CHECK(r.next.error == UpdateError::None);
         const std::vector<UpdateEffect> expected{
-            ufx::Notify{UpdateNotice::Ready, QStringLiteral("0.2.0")}};
+            ufx::Notify{UpdateNotice::Ready, std::string("0.2.0")}};
         CHECK(r.effects == expected);
     }
 }
@@ -614,27 +613,26 @@ TEST_CASE("update machine: a stage that is not usable is discarded on sight",
     SECTION("at or below the running version") {
         for (const char* version : {"0.1.0", "0.0.9"}) {
             const auto r = reduceUpdate(
-                base(), uev::StagedFound{QString::fromLatin1(version), QStringLiteral("C:/ready")});
-            CHECK(r.next.stagedVersion.isEmpty());
-            const std::vector<UpdateEffect> expected{
-                ufx::DiscardStaged{QString::fromLatin1(version)}};
+                base(), uev::StagedFound{std::string(version), std::string("C:/ready")});
+            CHECK(r.next.stagedVersion.empty());
+            const std::vector<UpdateEffect> expected{ufx::DiscardStaged{std::string(version)}};
             CHECK(r.effects == expected);
         }
     }
     SECTION("explicitly skipped") {
         UpdateStatus s = base();
-        s.skippedVersion = QStringLiteral("0.2.0");
+        s.skippedVersion = std::string("0.2.0");
         const auto r =
-            reduceUpdate(s, uev::StagedFound{QStringLiteral("0.2.0"), QStringLiteral("C:/ready")});
-        CHECK(r.next.stagedVersion.isEmpty());
-        const std::vector<UpdateEffect> expected{ufx::DiscardStaged{QStringLiteral("0.2.0")}};
+            reduceUpdate(s, uev::StagedFound{std::string("0.2.0"), std::string("C:/ready")});
+        CHECK(r.next.stagedVersion.empty());
+        const std::vector<UpdateEffect> expected{ufx::DiscardStaged{std::string("0.2.0")}};
         CHECK(r.effects == expected);
     }
     SECTION("an unparsable version") {
-        const auto r = reduceUpdate(
-            base(), uev::StagedFound{QStringLiteral("banana"), QStringLiteral("C:/ready")});
-        CHECK(r.next.stagedVersion.isEmpty());
-        const std::vector<UpdateEffect> expected{ufx::DiscardStaged{QStringLiteral("banana")}};
+        const auto r =
+            reduceUpdate(base(), uev::StagedFound{std::string("banana"), std::string("C:/ready")});
+        CHECK(r.next.stagedVersion.empty());
+        const std::vector<UpdateEffect> expected{ufx::DiscardStaged{std::string("banana")}};
         CHECK(r.effects == expected);
     }
 }
@@ -644,9 +642,9 @@ TEST_CASE("update machine: a stage found mid-cycle is recorded without a phase c
     for (const UpdatePhase phase :
          {UpdatePhase::Checking, UpdatePhase::Downloading, UpdatePhase::Disabled}) {
         const auto r = reduceUpdate(
-            base(phase), uev::StagedFound{QStringLiteral("0.2.0"), QStringLiteral("C:/ready")});
+            base(phase), uev::StagedFound{std::string("0.2.0"), std::string("C:/ready")});
         CHECK(r.next.phase == phase);
-        CHECK(r.next.stagedVersion == QStringLiteral("0.2.0"));
+        CHECK(r.next.stagedVersion == std::string("0.2.0"));
         CHECK(r.effects.empty());
     }
 }
@@ -654,11 +652,11 @@ TEST_CASE("update machine: a stage found mid-cycle is recorded without a phase c
 TEST_CASE("update machine: an invalidated stage clears Ready back to Idle",
           "[update][update-fsm]") {
     UpdateStatus s = base(UpdatePhase::Ready);
-    s.stagedVersion = QStringLiteral("0.2.0");
+    s.stagedVersion = std::string("0.2.0");
     s.receivedBytes = 41943040;
     const auto r = reduceUpdate(s, uev::StagedInvalidated{});
     CHECK(r.next.phase == UpdatePhase::Idle);
-    CHECK(r.next.stagedVersion.isEmpty());
+    CHECK(r.next.stagedVersion.empty());
     CHECK(r.next.receivedBytes == 0);
     CHECK(r.effects.empty());
 
@@ -672,17 +670,17 @@ TEST_CASE("update machine: an invalidated stage clears Ready back to Idle",
 TEST_CASE("update machine: skipping mutes, un-stages and stops the transfer",
           "[update][update-fsm]") {
     SECTION("from Available") {
-        const auto r = reduceUpdate(available(), uev::SkipRequested{QStringLiteral("0.2.0")});
+        const auto r = reduceUpdate(available(), uev::SkipRequested{std::string("0.2.0")});
         CHECK(r.next.phase == UpdatePhase::UpToDate);
-        CHECK(r.next.skippedVersion == QStringLiteral("0.2.0"));
-        CHECK(r.next.availableVersion.isEmpty());
+        CHECK(r.next.skippedVersion == std::string("0.2.0"));
+        CHECK(r.next.availableVersion.empty());
         CHECK(r.next.totalBytes == 0);
         CHECK(r.effects.empty());
     }
     SECTION("mid-download the transfer is aborted") {
         UpdateStatus s = available();
         s.phase = UpdatePhase::Downloading;
-        const auto r = reduceUpdate(s, uev::SkipRequested{QStringLiteral("0.2.0")});
+        const auto r = reduceUpdate(s, uev::SkipRequested{std::string("0.2.0")});
         CHECK(r.next.phase == UpdatePhase::UpToDate);
         const std::vector<UpdateEffect> expected{ufx::AbortDownload{}};
         CHECK(r.effects == expected);
@@ -690,31 +688,31 @@ TEST_CASE("update machine: skipping mutes, un-stages and stops the transfer",
     SECTION("an already staged build is discarded, not left to apply at boot") {
         UpdateStatus s = available();
         s.phase = UpdatePhase::Ready;
-        s.stagedVersion = QStringLiteral("0.2.0");
-        const auto r = reduceUpdate(s, uev::SkipRequested{QStringLiteral("0.2.0")});
+        s.stagedVersion = std::string("0.2.0");
+        const auto r = reduceUpdate(s, uev::SkipRequested{std::string("0.2.0")});
         CHECK(r.next.phase == UpdatePhase::UpToDate);
-        CHECK(r.next.stagedVersion.isEmpty());
-        const std::vector<UpdateEffect> expected{ufx::DiscardStaged{QStringLiteral("0.2.0")}};
+        CHECK(r.next.stagedVersion.empty());
+        const std::vector<UpdateEffect> expected{ufx::DiscardStaged{std::string("0.2.0")}};
         CHECK(r.effects == expected);
     }
     SECTION("a required update cannot be skipped") {
         UpdateStatus s = available();
         s.required = true;
-        const auto r = reduceUpdate(s, uev::SkipRequested{QStringLiteral("0.2.0")});
+        const auto r = reduceUpdate(s, uev::SkipRequested{std::string("0.2.0")});
         CHECK(r.next.phase == UpdatePhase::Available);
-        CHECK(r.next.skippedVersion.isEmpty());
+        CHECK(r.next.skippedVersion.empty());
         CHECK(r.effects.empty());
     }
     SECTION("an empty version is not a skip") {
-        const auto r = reduceUpdate(available(), uev::SkipRequested{QString()});
-        CHECK(r.next.skippedVersion.isEmpty());
+        const auto r = reduceUpdate(available(), uev::SkipRequested{std::string()});
+        CHECK(r.next.skippedVersion.empty());
         CHECK(r.effects.empty());
     }
     SECTION("skipping a version that is not the announced one only records the mute") {
-        const auto r = reduceUpdate(available(), uev::SkipRequested{QStringLiteral("0.9.0")});
+        const auto r = reduceUpdate(available(), uev::SkipRequested{std::string("0.9.0")});
         CHECK(r.next.phase == UpdatePhase::Available);
-        CHECK(r.next.skippedVersion == QStringLiteral("0.9.0"));
-        CHECK(r.next.availableVersion == QStringLiteral("0.2.0"));
+        CHECK(r.next.skippedVersion == std::string("0.9.0"));
+        CHECK(r.next.availableVersion == std::string("0.2.0"));
         CHECK(r.effects.empty());
     }
 }
@@ -730,8 +728,8 @@ TEST_CASE("update machine: leaving a metered link resumes a deferred download",
     CHECK(r.next.phase == UpdatePhase::Downloading);
     CHECK_FALSE(r.next.metered);
     CHECK_FALSE(r.next.meteredDeferred);
-    const std::vector<UpdateEffect> expected{ufx::StartDownload{
-        assetUrl(QStringLiteral("0.2.0")), kSha, 41943040, QStringLiteral("0.2.0")}};
+    const std::vector<UpdateEffect> expected{
+        ufx::StartDownload{assetUrl(std::string("0.2.0")), kSha, 41943040, std::string("0.2.0")}};
     CHECK(r.effects == expected);
 }
 
@@ -801,21 +799,21 @@ TEST_CASE("update machine: every phase-event pair is total", "[update][update-fs
         UpdatePhase::UpToDate,  UpdatePhase::Available, UpdatePhase::Downloading,
         UpdatePhase::Verifying, UpdatePhase::Ready,     UpdatePhase::Failed};
     const std::vector<dish::reducer::UpdateEvent> events{
-        uev::PrefsChanged{true, true, QString()},
-        uev::PrefsChanged{false, false, QStringLiteral("0.2.0")},
+        uev::PrefsChanged{true, true, std::string()},
+        uev::PrefsChanged{false, false, std::string("0.2.0")},
         uev::CheckRequested{UpdateTrigger::Periodic},
-        uev::ManifestArrived{manifest(QStringLiteral("0.2.0"))},
+        uev::ManifestArrived{manifest(std::string("0.2.0"))},
         uev::CheckFailed{UpdateError::Http},
         uev::DownloadRequested{},
         uev::DownloadStarted{10},
         uev::DownloadProgress{5},
-        uev::DownloadFinished{QStringLiteral("C:/part")},
+        uev::DownloadFinished{std::string("C:/part")},
         uev::DownloadFailed{UpdateError::Io},
-        uev::VerifyOk{QStringLiteral("C:/ready")},
+        uev::VerifyOk{std::string("C:/ready")},
         uev::VerifyFailed{},
-        uev::StagedFound{QStringLiteral("0.2.0"), QStringLiteral("C:/ready")},
+        uev::StagedFound{std::string("0.2.0"), std::string("C:/ready")},
         uev::StagedInvalidated{},
-        uev::SkipRequested{QStringLiteral("0.2.0")},
+        uev::SkipRequested{std::string("0.2.0")},
         uev::MeteredChanged{true},
         uev::ReachabilityChanged{false},
     };
@@ -823,7 +821,7 @@ TEST_CASE("update machine: every phase-event pair is total", "[update][update-fs
     for (const UpdatePhase phase : phases) {
         for (const auto& event : events) {
             const auto r = reduceUpdate(available(), event);
-            Q_UNUSED(r);
+            (void)r;
             const auto fromPhase = reduceUpdate(base(phase), event);
             // Total: a status always comes back, and the phase is one of the
             // nine.
@@ -845,7 +843,7 @@ namespace {
 
 UpdateStatus atVersion(const char* current, bool checksEnabled = true) {
     UpdateStatus s;
-    s.currentVersion = QString::fromLatin1(current);
+    s.currentVersion = std::string(current);
     s.checksEnabled = checksEnabled;
     s.phase = checksEnabled ? UpdatePhase::Idle : UpdatePhase::Disabled;
     return s;
@@ -855,23 +853,23 @@ UpdateStatus atVersion(const char* current, bool checksEnabled = true) {
 
 TEST_CASE("update handoff fold: a version that burned every attempt surfaces as failed",
           "[update][update-fsm][handoff]") {
-    const auto s = withQuarantinedHandoff(atVersion("2.1.0"), QStringLiteral("2.2.0"),
+    const auto s = withQuarantinedHandoff(atVersion("2.1.0"), std::string("2.2.0"),
                                           kMaxApplyAttemptsPerVersion);
     CHECK(s.phase == UpdatePhase::Failed);
     CHECK(s.error == UpdateError::ApplyFailed);
     // Named, because the manual download link is for a specific version.
-    CHECK(s.availableVersion == QStringLiteral("2.2.0"));
+    CHECK(s.availableVersion == std::string("2.2.0"));
 }
 
 TEST_CASE("update handoff fold: one attempt left is not a failure yet",
           "[update][update-fsm][handoff]") {
     // The stage is still on disk and the next launch may well install it, so
     // announcing a failure here would be wrong and would also hide the update.
-    const auto s = withQuarantinedHandoff(atVersion("2.1.0"), QStringLiteral("2.2.0"),
+    const auto s = withQuarantinedHandoff(atVersion("2.1.0"), std::string("2.2.0"),
                                           kMaxApplyAttemptsPerVersion - 1);
     CHECK(s.phase == UpdatePhase::Idle);
     CHECK(s.error == UpdateError::None);
-    CHECK(s.availableVersion.isEmpty());
+    CHECK(s.availableVersion.empty());
 }
 
 TEST_CASE("update handoff fold: a version this build already passed is stale record, not failure",
@@ -881,20 +879,20 @@ TEST_CASE("update handoff fold: a version this build already passed is stale rec
     // put an error on a build that is newer than the one that failed.
     for (const char* v : {"2.1.0", "2.0.9", "1.0.0"}) {
         INFO("handoff version " << v);
-        const auto s = withQuarantinedHandoff(atVersion("2.1.0"), QString::fromLatin1(v),
-                                              kMaxApplyAttemptsPerVersion);
+        const auto s =
+            withQuarantinedHandoff(atVersion("2.1.0"), std::string(v), kMaxApplyAttemptsPerVersion);
         CHECK(s.phase == UpdatePhase::Idle);
         CHECK(s.error == UpdateError::None);
-        CHECK(s.availableVersion.isEmpty());
+        CHECK(s.availableVersion.empty());
     }
 }
 
 TEST_CASE("update handoff fold: no handoff at all changes nothing",
           "[update][update-fsm][handoff]") {
-    const auto s = withQuarantinedHandoff(atVersion("2.1.0"), QString(), 99);
+    const auto s = withQuarantinedHandoff(atVersion("2.1.0"), std::string(), 99);
     CHECK(s.phase == UpdatePhase::Idle);
     CHECK(s.error == UpdateError::None);
-    CHECK(s.availableVersion.isEmpty());
+    CHECK(s.availableVersion.empty());
 }
 
 TEST_CASE("update handoff fold: checks off keeps Disabled but still names the failure",
@@ -903,8 +901,8 @@ TEST_CASE("update handoff fold: checks off keeps Disabled but still names the fa
     // phase does not move. The error and the version are still recorded: the
     // moment checks are switched back on, what happened is already known.
     const auto s = withQuarantinedHandoff(atVersion("2.1.0", /*checksEnabled=*/false),
-                                          QStringLiteral("2.2.0"), kMaxApplyAttemptsPerVersion);
+                                          std::string("2.2.0"), kMaxApplyAttemptsPerVersion);
     CHECK(s.phase == UpdatePhase::Disabled);
     CHECK(s.error == UpdateError::ApplyFailed);
-    CHECK(s.availableVersion == QStringLiteral("2.2.0"));
+    CHECK(s.availableVersion == std::string("2.2.0"));
 }

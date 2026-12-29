@@ -29,8 +29,16 @@ if (-not $clangFormat) {
 }
 Write-Output "Using $clangFormat ($DishClangFormatVersion)"
 
-$files = git ls-files 'src/*.cpp' 'src/*.h' 'tests/*.cpp' 'tests/*.h'
-if (-not $files) { throw 'git ls-files found no sources for the format gate' }
-& $clangFormat --dry-run --Werror $files
-if ($LASTEXITCODE -ne 0) { throw 'clang-format check failed' }
-Write-Output "clang-format: OK ($(@($files).Count) files)"
+$files = @(git ls-files 'src/*.cpp' 'src/*.h' 'tests/*.cpp' 'tests/*.h')
+if ($files.Count -eq 0) { throw 'git ls-files found no sources for the format gate' }
+# Batch invocations to stay well below Windows' 32,767-char CreateProcess command-line limit.
+$batchSize = 200
+$failed = $false
+for ($i = 0; $i -lt $files.Count; $i += $batchSize) {
+    $end = [Math]::Min($i + $batchSize - 1, $files.Count - 1)
+    $chunk = $files[$i..$end]
+    & $clangFormat --dry-run --Werror @chunk
+    if ($LASTEXITCODE -ne 0) { $failed = $true }
+}
+if ($failed) { throw 'clang-format check failed' }
+Write-Output "clang-format: OK ($($files.Count) files)"

@@ -15,7 +15,7 @@
 #include "FakeSatelliteRest.h"
 #include "FakeWifiEffects.h"
 #include "InstalledCatalog.h"
-#include "ScreenSessionCoordinatorTestAccess.h"
+#include "ScreenStackHarness.h"
 #include "Models/Models.h"
 #include "Network/ConnectionStore.h"
 #include "Network/HTTPClient.h"
@@ -23,7 +23,6 @@
 #include "Network/WifiConnectionManager.h"
 #include "Network/WinsockInit.h"
 #include "core/screen/ScreenDecisions.h"
-#include "source/screen/ScreenSessionCoordinator.h"
 #include "source/store/UiPreferenceStore.h"
 #include "wifi_connection_test_access.h"
 
@@ -51,11 +50,10 @@ using dish::net::ReversePairingPhase;
 using dish::net::SessionState;
 using dish::net::WifiConnectionManager;
 using dish::source::UiPreferenceStore;
-using dish::source::screen::ScreenSessionCoordinator;
-using dish::source::screen::ScreenSessionCoordinatorTestAccess;
 using dish::test::CannedAnswer;
 using dish::test::FakeSatelliteRest;
 using dish::test::FakeWifiEffects;
+using dish::test::ScreenStackHarness;
 
 bool spinUntil(const std::function<bool()>& done, int limitMs = 2000) {
     QElapsedTimer timer;
@@ -192,7 +190,7 @@ TEST_CASE("D-96 telemetry preference persists Off by default and reliable Close 
         }
     }
 
-    // 2. ScreenSessionCoordinator D-96 Leave stream, Close app -> 8 s stillRunning -> Force close
+    // 2. Decomposed Screen stack D-96 Leave stream, Close app -> 8 s stillRunning -> Force close
     //    (?force=true), and Mute / Unmute sound action state.
     QTemporaryDir storeDir;
     REQUIRE(storeDir.isValid());
@@ -203,10 +201,7 @@ TEST_CASE("D-96 telemetry preference persists Off by default and reliable Close 
     FakeWifiEffects fx;
     fx.allowLinks(true);
     WifiConnectionManager wifi(&store, http, fx.effects(), nullptr);
-    ScreenSessionCoordinator coord(&wifi, &store);
-
-    std::int64_t fakeNowMs = 10'000;
-    ScreenSessionCoordinatorTestAccess::setClock(coord, [&] { return fakeNowMs; });
+    ScreenStackHarness stack(&wifi, &store, 10'000);
 
     const DiscoveredServer pc = makeServer(QStringLiteral("pc-play-1"), QStringLiteral("Den PC"),
                                            QStringLiteral("127.0.0.1"));
@@ -238,8 +233,8 @@ TEST_CASE("D-96 telemetry preference persists Off by default and reliable Close 
                rest->allAnswered();
     }));
 
-    REQUIRE(ScreenSessionCoordinatorTestAccess::ensureViewer(coord));
-    const QString tag = ScreenSessionCoordinatorTestAccess::viewerTagHex(coord);
+    REQUIRE(stack.media.ensureViewer());
+    const QString tag = stack.media.viewerTagHex();
 
     auto makePlayingSteam = [&](int epoch, int streamId, const QString& audioOn) {
         return QStringLiteral(
@@ -260,10 +255,10 @@ TEST_CASE("D-96 telemetry preference persists Off by default and reliable Close 
     };
     rest->answerOnce("POST", QStringLiteral("/api/screen"),
                      CannedAnswer{200, makePlayingSteam(2, 501, QStringLiteral("self"))});
-    coord.playApp(pcId, QStringLiteral("steam"));
-    REQUIRE(spinUntil([&] { return coord.playWindowOpen() && rest->allAnswered(); }));
+    stack.multiStream.playApp(pcId, QStringLiteral("steam"));
+    REQUIRE(spinUntil([&] { return stack.media.playWindowOpen() && rest->allAnswered(); }));
 
-    auto snap = coord.playWindowSnapshot();
+    auto snap = stack.multiStream.playWindowView();
     CHECK(snap.open);
     CHECK(snap.codec == QStringLiteral("h264"));
     CHECK(snap.captureStrategy == QStringLiteral("virtual"));
@@ -272,9 +267,9 @@ TEST_CASE("D-96 telemetry preference persists Off by default and reliable Close 
     // Mute sets mutedLocally; Unmute (setSoundWithScreen) clears it.
     rest->answerOnce("POST", QStringLiteral("/api/screen"),
                      CannedAnswer{200, makePlayingSteam(3, 501, QStringLiteral("none"))});
-    coord.setSoundOff(pcId);
+    stack.multiStream.setSoundOff(pcId);
     REQUIRE(spinUntil([&] { return rest->allAnswered(); }));
-    CHECK(coord.playWindowSnapshot().mutedLocally);
+    CHECK(stack.multiStream.playWindowView().mutedLocally);
 
     // Close app sends DELETE /api/screen/apps/steam (no ?force=true).
     rest->answerOnce(
@@ -283,23 +278,23 @@ TEST_CASE("D-96 telemetry preference persists Off by default and reliable Close 
                           R"("name":"Steam Big Picture","running":true,"closing":true}],)"
                           R"("app":{"id":"steam","state":"running"},)"
                           R"("video":{"on":"self"},"audio":{"on":"none","route":"picture"}})"});
-    coord.closeApp(pcId, QStringLiteral("steam"));
+    stack.multiStream.closeApp(pcId, QStringLiteral("steam"));
     REQUIRE(spinUntil([&] { return rest->allAnswered(); }));
     CHECK(rest->requests().back().query.isEmpty());
-    CHECK(coord.playWindowSnapshot().closingApp);
+    CHECK(stack.multiStream.playWindowView().closingApp);
 
     // After 8 s grace timeout, transitions to persistent appStillRunning (stays past 3 s!).
-    fakeNowMs += dish::screen::kCloseAppStillRunningTimeoutMs;
-    ScreenSessionCoordinatorTestAccess::fireTransientTimeout(coord);
-    snap = coord.playWindowSnapshot();
+    stack.clock.advanceMs(dish::screen::kCloseAppStillRunningTimeoutMs);
+    stack.registry.fireTransientTimeoutForTest();
+    snap = stack.multiStream.playWindowView();
     CHECK_FALSE(snap.closingApp);
     CHECK(snap.appStillRunning);
     CHECK(snap.stillRunningAppId == QStringLiteral("steam"));
     CHECK(snap.stillRunningAppName == QStringLiteral("Steam Big Picture"));
 
-    fakeNowMs += 10'000;
-    ScreenSessionCoordinatorTestAccess::fireTransientTimeout(coord);
-    CHECK(coord.playWindowSnapshot().appStillRunning);
+    stack.clock.advanceMs(10'000);
+    stack.registry.fireTransientTimeoutForTest();
+    CHECK(stack.multiStream.playWindowView().appStillRunning);
 
     // Force close sends DELETE /api/screen/apps/steam?force=true!
     rest->answerOnce(
@@ -309,17 +304,17 @@ TEST_CASE("D-96 telemetry preference persists Off by default and reliable Close 
                           R"({"id":"steam","kind":"steamBigPicture",)"
                           R"("name":"Steam Big Picture","running":false}],)"
                           R"("video":{"on":"none"},"audio":{"on":"none","route":"picture"}})"});
-    coord.closeApp(pcId, QStringLiteral("steam"), /*force=*/true);
+    stack.multiStream.closeApp(pcId, QStringLiteral("steam"), /*force=*/true);
     REQUIRE(spinUntil([&] { return rest->allAnswered(); }));
     CHECK(rest->requests().back().query.queryItemValue(QStringLiteral("force")) ==
           QStringLiteral("true"));
-    CHECK_FALSE(coord.playWindowSnapshot().appStillRunning);
+    CHECK_FALSE(stack.multiStream.playWindowView().appStillRunning);
 
     // Leave stream sends POST /api/screen {"video":"none"} and keeps app running on PC.
     rest->answerOnce("POST", QStringLiteral("/api/screen"),
                      CannedAnswer{200, makePlayingSteam(6, 502, QStringLiteral("self"))});
-    coord.playApp(pcId, QStringLiteral("steam"));
-    REQUIRE(spinUntil([&] { return coord.playWindowOpen() && rest->allAnswered(); }));
+    stack.multiStream.playApp(pcId, QStringLiteral("steam"));
+    REQUIRE(spinUntil([&] { return stack.media.playWindowOpen() && rest->allAnswered(); }));
 
     rest->answerOnce(
         "POST", QStringLiteral("/api/screen"),
@@ -327,8 +322,8 @@ TEST_CASE("D-96 telemetry preference persists Off by default and reliable Close 
                           R"("name":"Steam Big Picture","running":true}],)"
                           R"("app":{"id":"steam","state":"running"},)"
                           R"("video":{"on":"none"},"audio":{"on":"none","route":"picture"}})"});
-    coord.closePlayWindow();
-    REQUIRE(spinUntil([&] { return !coord.playWindowOpen() && rest->allAnswered(); }));
+    stack.multiStream.closePlayWindow();
+    REQUIRE(spinUntil([&] { return !stack.media.playWindowOpen() && rest->allAnswered(); }));
     const QJsonObject leaveBody = QJsonDocument::fromJson(rest->requests().back().body).object();
     CHECK(leaveBody.value(QStringLiteral("video")).toString() == QStringLiteral("none"));
     CHECK_FALSE(leaveBody.contains(QStringLiteral("app")));

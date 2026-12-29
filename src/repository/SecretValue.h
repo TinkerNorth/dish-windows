@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "source/system/SecretCipher.h"
+#include "repository/SecretCipher.h"
 
 #include <QByteArray>
 #include <QLatin1String>

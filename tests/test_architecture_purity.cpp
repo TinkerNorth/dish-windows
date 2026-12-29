@@ -16,6 +16,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <set>
@@ -142,8 +143,8 @@ TEST_CASE("Hot-path subsystems contain zero raw std::mutex, QMutex, or std::cond
         srcDir / "source" / "usb",
     };
     const std::vector<fs::path> hotFiles = {
-        srcDir / "SlotRouter.h",
-        srcDir / "SlotRouter.cpp",
+        srcDir / "app" / "SlotRouter.h",
+        srcDir / "app" / "SlotRouter.cpp",
         srcDir / "Network" / "SatelliteClient.h",
         srcDir / "Network" / "SatelliteClient.cpp",
         srcDir / "Network" / "MoonlightControlChannel.h",
@@ -178,6 +179,11 @@ TEST_CASE("Hot-path subsystems contain zero raw std::mutex, QMutex, or std::cond
             CHECK(line.find("std::mutex") == std::string::npos);
             CHECK(line.find("QMutex") == std::string::npos);
             CHECK(line.find("std::condition_variable") == std::string::npos);
+            CHECK(line.find("Observable<") == std::string::npos);
+            CHECK(line.find("QVariant") == std::string::npos);
+            if (file.filename() == "DirectDxgiPresenter.cpp") {
+                CHECK(line.find("QMetaObject::invokeMethod") == std::string::npos);
+            }
         }
     };
 
@@ -200,6 +206,74 @@ TEST_CASE("Hot-path subsystems contain zero raw std::mutex, QMutex, or std::cond
     const std::string videoItemCpp = readText(srcDir / "qml" / "ScreenVideoItem.cpp");
     CHECK(videoItemCpp.find("frameSwapped") != std::string::npos);
     CHECK(videoItemCpp.find("wakeGate_.consumeWakeOnProduce()") != std::string::npos);
+}
+
+TEST_CASE("src/core and src/architecture contain zero Qt header includes",
+          "[architecture][core][purity]") {
+    const fs::path srcDir = repoRoot() / "src";
+    for (const auto& sub : {"architecture", "core"}) {
+        const fs::path dir = srcDir / sub;
+        REQUIRE(fs::exists(dir));
+        for (const auto& entry : fs::recursive_directory_iterator(dir)) {
+            if (!entry.is_regular_file()) { continue; }
+            const auto ext = entry.path().extension();
+            if (ext != ".h" && ext != ".hpp" && ext != ".cpp") { continue; }
+            std::ifstream in(entry.path());
+            REQUIRE(in.good());
+            std::string line;
+            int lineNo = 0;
+            while (std::getline(in, line)) {
+                ++lineNo;
+                const auto firstNonWs = line.find_first_not_of(" \t\r");
+                if (firstNonWs == std::string::npos) { continue; }
+                if (line.compare(firstNonWs, 8, "#include") != 0) { continue; }
+                INFO("core/architecture file: " << entry.path().string() << ":" << lineNo);
+                CHECK(line.find("<Q") == std::string::npos);
+                CHECK(line.find("<Qt") == std::string::npos);
+            }
+        }
+    }
+}
+
+TEST_CASE("src/composer contains zero qml/ includes, zero UI/ includes, zero QVariant, and zero "
+          "tr() calls",
+          "[architecture][composer][purity]") {
+    const fs::path composerDir = repoRoot() / "src" / "composer";
+    REQUIRE(fs::exists(composerDir));
+    auto containsTrCall = [](const std::string& s) {
+        std::size_t pos = 0;
+        while ((pos = s.find("tr(", pos)) != std::string::npos) {
+            if (pos == 0) { return true; }
+            const unsigned char prev = static_cast<unsigned char>(s[pos - 1]);
+            if (std::isalnum(prev) == 0 && prev != '_') { return true; }
+            pos += 3;
+        }
+        return false;
+    };
+    for (const auto& entry : fs::recursive_directory_iterator(composerDir)) {
+        if (!entry.is_regular_file()) { continue; }
+        const auto ext = entry.path().extension();
+        if (ext != ".h" && ext != ".cpp") { continue; }
+        std::ifstream in(entry.path());
+        REQUIRE(in.good());
+        std::string line;
+        int lineNo = 0;
+        while (std::getline(in, line)) {
+            ++lineNo;
+            const auto firstNonWs = line.find_first_not_of(" \t\r");
+            if (firstNonWs == std::string::npos) { continue; }
+            if (line.compare(firstNonWs, 2, "//") == 0) { continue; }
+            INFO("composer file: " << entry.path().string() << ":" << lineNo);
+            CHECK(line.find("\"qml/") == std::string::npos);
+            CHECK(line.find("\"UI/") == std::string::npos);
+            CHECK(line.find("<QtQuick") == std::string::npos);
+            CHECK(line.find("<QtQml") == std::string::npos);
+            CHECK(line.find("QGuiApplication") == std::string::npos);
+            CHECK(line.find("QVariant") == std::string::npos);
+            CHECK_FALSE(containsTrCall(line));
+            CHECK(line.find("QCoreApplication::translate") == std::string::npos);
+        }
+    }
 }
 
 TEST_CASE("Zero em-dashes in user-facing QML strings (D-102 copy hygiene)",

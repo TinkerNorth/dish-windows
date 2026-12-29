@@ -332,7 +332,7 @@ Item {
             //    -> confirm -> DELETE /api/screen/apps/{id}?force=true.
             const closeBtn = root.findObject(win.contentItem, "playOverlayCloseAppButton");
             verify(closeBtn !== null);
-            verify(closeBtn.visible);
+            tryVerify(function () { return closeBtn.visible; });
             closeBtn.clicked();
             tryVerify(function () { return win.anyConfirmOpen; });
             // Escape closes confirm dialog first without dismissing overlay.

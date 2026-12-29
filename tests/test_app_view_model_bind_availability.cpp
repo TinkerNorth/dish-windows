@@ -6,6 +6,7 @@
 // its network methods open real sockets the process would join on exit. So the
 // two-stage derivation it performs is replicated below and pinned here instead.
 
+#include "Models/CoreAdapters.h"
 #include "Models/Models.h"
 #include "core/reducer/PickerVisibility.h"
 

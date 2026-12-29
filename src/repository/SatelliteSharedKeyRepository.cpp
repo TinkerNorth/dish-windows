@@ -5,7 +5,6 @@
 
 #include "repository/SecretValue.h"
 #include "repository/SettingsKeys.h"
-#include "source/system/DpapiSecretCipher.h"
 
 #include <QLoggingCategory>
 
@@ -20,7 +19,7 @@ SatelliteSharedKeyRepository::SatelliteSharedKeyRepository(
     : settings_(settings
                     ? std::move(settings)
                     : std::make_shared<QSettings>(QStringLiteral("Dish"), QStringLiteral("Dish"))),
-      cipher_(cipher ? std::move(cipher) : std::make_shared<source::DpapiSecretCipher>()) {
+      cipher_(cipher ? std::move(cipher) : source::makeDefaultSecretCipher()) {
     std::lock_guard<std::mutex> lock(mutex_);
     wrapLegacyValues();
 }

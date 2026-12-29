@@ -18,6 +18,7 @@
 #include "Network/PairingOutcome.h"
 #include "core/model/Protocol.h"
 #include "core/screen/ScreenWire.h"
+#include "qml/MultiStreamMaps.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -68,11 +69,11 @@ TEST_CASE("Protocol v8 constants, canonical audio route translation, and input p
     CHECK(dish::models::v8AudioRouteToLegacy(QStringLiteral("pc_only")) == QStringLiteral("none"));
     CHECK(dish::models::v8AudioRouteToLegacy(QStringLiteral("off")) == QStringLiteral("none"));
 
-    CHECK(dish::models::inputPolicyDisplayLabel(QStringLiteral("interactive")) ==
+    CHECK(dish::qml::inputPolicyDisplayLabel(QStringLiteral("interactive")) ==
           QStringLiteral("Interactive"));
-    CHECK(dish::models::inputPolicyDisplayLabel(QStringLiteral("gamepad_only")) ==
+    CHECK(dish::qml::inputPolicyDisplayLabel(QStringLiteral("gamepad_only")) ==
           QStringLiteral("Gamepad only"));
-    CHECK(dish::models::inputPolicyDisplayLabel(QStringLiteral("view_only")) ==
+    CHECK(dish::qml::inputPolicyDisplayLabel(QStringLiteral("view_only")) ==
           QStringLiteral("View only"));
 
     // ERR-WIRE-13: wire byte 14 is AdminStopped; CastTargetGone is client-local 255.

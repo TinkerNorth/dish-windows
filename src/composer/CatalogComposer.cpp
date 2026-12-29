@@ -3,6 +3,7 @@
 
 #include "composer/CatalogComposer.h"
 
+#include "Models/CoreAdapters.h"
 #include "core/reducer/PickerVisibility.h"
 
 namespace dish::composer {

@@ -3,6 +3,7 @@
 
 #include "source/http/SatelliteCatalogRepository.h"
 
+#include "Models/CoreAdapters.h"
 #include "core/catalog/LegacyCatalogTranslator.h"
 
 #include "Network/HTTPClient.h"

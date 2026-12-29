@@ -2054,6 +2054,17 @@
     </message>
 </context>
 <context>
+    <name>DesktopShellCopy</name>
+    <message>
+        <source>Dish is still running</source>
+        <translation>Dish est toujours en cours d&apos;exécution</translation>
+    </message>
+    <message>
+        <source>Controllers keep streaming. Quit from the tray icon.</source>
+        <translation>Les manettes continuent de diffuser. Quittez depuis l&apos;icône de la zone de notification.</translation>
+    </message>
+</context>
+<context>
     <name>DiagnosticsPage</name>
     <message>
         <source>Diagnostics</source>
@@ -8919,47 +8930,6 @@
     </message>
 </context>
 <context>
-    <name>dish::composer::BackgroundCoordinator</name>
-    <message>
-        <source>Dish is still running</source>
-        <translation>Dish est toujours en cours d&apos;exécution</translation>
-    </message>
-    <message>
-        <source>Controllers keep streaming. Quit from the tray icon.</source>
-        <translation>Les manettes continuent de diffuser. Quittez depuis l&apos;icône de la zone de notification.</translation>
-    </message>
-</context>
-<context>
-    <name>dish::models::DiscoverySource</name>
-    <message>
-        <source>UDP broadcast</source>
-        <translation>Diffusion UDP</translation>
-    </message>
-    <message>
-        <source>mDNS</source>
-        <translation>mDNS</translation>
-    </message>
-    <message>
-        <source>mDNS + broadcast</source>
-        <translation>mDNS + diffusion</translation>
-    </message>
-</context>
-<context>
-    <name>dish::models::InputPolicy</name>
-    <message>
-        <source>Interactive</source>
-        <translation>Interactif</translation>
-    </message>
-    <message>
-        <source>Gamepad only</source>
-        <translation>Manette uniquement</translation>
-    </message>
-    <message>
-        <source>View only</source>
-        <translation>Affichage seul</translation>
-    </message>
-</context>
-<context>
     <name>dish::net::MoonlightManager</name>
     <message>
         <source>Could not reach a Moonlight host at %1:%2. Check the address and try again.</source>
@@ -9098,18 +9068,6 @@
         <source>The satellite sent an unreadable controller-type list.</source>
         <translation>Le satellite a envoyé une liste de types de manette illisible.</translation>
     </message>
-    <message>
-        <source>https://github.com/sponsors/TinkerNorth</source>
-        <translation>https://github.com/sponsors/TinkerNorth</translation>
-    </message>
-    <message>
-        <source>https://ko-fi.com/tinkernorth</source>
-        <translation>https://ko-fi.com/tinkernorth</translation>
-    </message>
-    <message>
-        <source>https://buymeacoffee.com/tinkernorth</source>
-        <translation>https://buymeacoffee.com/tinkernorth</translation>
-    </message>
     <message numerus="yes">
         <source>%n paired</source>
         <translation>
@@ -9205,6 +9163,36 @@
     <message>
         <source>This PC</source>
         <translation>Ce PC</translation>
+    </message>
+</context>
+<context>
+    <name>dish::qml::DiscoverySource</name>
+    <message>
+        <source>UDP broadcast</source>
+        <translation>Diffusion UDP</translation>
+    </message>
+    <message>
+        <source>mDNS</source>
+        <translation>mDNS</translation>
+    </message>
+    <message>
+        <source>mDNS + broadcast</source>
+        <translation>mDNS + diffusion</translation>
+    </message>
+</context>
+<context>
+    <name>dish::qml::InputPolicy</name>
+    <message>
+        <source>Interactive</source>
+        <translation>Interactif</translation>
+    </message>
+    <message>
+        <source>Gamepad only</source>
+        <translation>Manette uniquement</translation>
+    </message>
+    <message>
+        <source>View only</source>
+        <translation>Affichage seul</translation>
     </message>
 </context>
 <context>

@@ -7,7 +7,7 @@
 // three of them build.
 
 #include "Input/GamepadInputProcessor.h"
-#include "Network/MoonlightHost.h"
+#include "Models/MoonlightHost.h"
 #include "core/moonlight/MoonlightPadSlots.h"
 
 #include <catch2/catch_test_macros.hpp>

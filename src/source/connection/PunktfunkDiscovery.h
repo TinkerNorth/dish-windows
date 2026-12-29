@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "Network/MoonlightHost.h"
+#include "Models/MoonlightHost.h"
 #include "core/net/HostProtocolAdapter.h"
 
 #include <QList>

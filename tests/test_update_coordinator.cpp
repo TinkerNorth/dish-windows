@@ -94,19 +94,18 @@ void ensureApp() {
 }
 
 UpdateManifest manifest(const QString& version, const QString& minimum = QStringLiteral("0.1.0")) {
+    const std::string ver = version.toStdString();
     UpdateManifest m;
     m.schema = 1;
-    m.product = QStringLiteral("dish-windows");
-    m.version = version;
-    m.channel = QStringLiteral("stable");
-    m.publishedAt = QStringLiteral("2026-08-03T14:21:07Z");
-    m.minimumSupportedVersion = minimum;
-    m.releaseNotesUrl =
-        QStringLiteral("https://github.com/TinkerNorth/dish-windows/releases/tag/") + version;
+    m.product = "dish-windows";
+    m.version = ver;
+    m.channel = "stable";
+    m.publishedAt = "2026-08-03T14:21:07Z";
+    m.minimumSupportedVersion = minimum.toStdString();
+    m.releaseNotesUrl = "https://github.com/TinkerNorth/dish-windows/releases/tag/" + ver;
     m.setupAsset.url =
-        QStringLiteral("https://github.com/TinkerNorth/dish-windows/releases/download/") + version +
-        QStringLiteral("/dish-setup.exe");
-    m.setupAsset.sha256 = kSha;
+        "https://github.com/TinkerNorth/dish-windows/releases/download/" + ver + "/dish-setup.exe";
+    m.setupAsset.sha256 = kSha.toStdString();
     m.setupAsset.size = 41943040;
     return m;
 }
@@ -465,8 +464,8 @@ TEST_CASE("update coordinator: a whole cycle from check to ready", "[update][coo
 
     const UpdateStatus status = harness.coordinator->snapshot();
     CHECK(status.phase == UpdatePhase::Ready);
-    CHECK(status.availableVersion == QStringLiteral("0.2.0"));
-    CHECK(status.stagedVersion == QStringLiteral("0.2.0"));
+    CHECK(status.availableVersion == "0.2.0");
+    CHECK(status.stagedVersion == "0.2.0");
     CHECK(status.receivedBytes == status.totalBytes);
     CHECK(status.error == UpdateError::None);
     CHECK_FALSE(status.portable);
@@ -637,7 +636,7 @@ TEST_CASE("update coordinator: a staged build found at startup is announced",
     harness.coordinator->start();
 
     CHECK(harness.coordinator->snapshot().phase == UpdatePhase::Ready);
-    CHECK(harness.coordinator->snapshot().stagedVersion == QStringLiteral("0.2.0"));
+    CHECK(harness.coordinator->snapshot().stagedVersion == "0.2.0");
     CHECK(harness.noticeCount == 1);
 }
 
@@ -661,7 +660,7 @@ TEST_CASE("update coordinator: skipping mutes the version and discards its stage
     harness.coordinator->skipAvailableVersion();
     CHECK(harness.coordinator->snapshot().phase == UpdatePhase::UpToDate);
     CHECK(prefs->skippedVersion() == QStringLiteral("0.2.0"));
-    CHECK(harness.coordinator->snapshot().availableVersion.isEmpty());
+    CHECK(harness.coordinator->snapshot().availableVersion.empty());
 
     // And a second call with nothing announced is a no-op.
     harness.coordinator->skipAvailableVersion();
