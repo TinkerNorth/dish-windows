@@ -207,6 +207,12 @@ class QmlFlowApp final : public QObject {
 
     Q_PROPERTY(QString reversePairingPhase READ reversePairingPhase NOTIFY reversePairingChanged)
     Q_PROPERTY(QString reversePairingPin READ reversePairingPin NOTIFY reversePairingChanged)
+    Q_PROPERTY(QObject* updates READ selfFacade CONSTANT)
+    Q_PROPERTY(QObject* apply READ selfFacade CONSTANT)
+    Q_PROPERTY(QObject* settings READ selfFacade CONSTANT)
+    Q_PROPERTY(QObject* streamSettings READ selfFacade CONSTANT)
+    Q_PROPERTY(QObject* library READ selfFacade CONSTANT)
+
     Q_PROPERTY(
         QString reversePairingServerName READ reversePairingServerName NOTIFY reversePairingChanged)
     Q_PROPERTY(
@@ -337,6 +343,8 @@ class QmlFlowApp final : public QObject {
     Q_PROPERTY(QString lastAudioSourceV8 READ lastAudioSourceV8 NOTIFY actionLogChanged)
 
   public:
+    QObject* selfFacade() { return this; }
+
     explicit QmlFlowApp(QObject* parent = nullptr) : QObject(parent) {
         gamesModel_.setGamesOnly(true);
         launchersModel_.setLaunchersOnly(true);

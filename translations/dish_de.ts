@@ -9157,10 +9157,6 @@
         <translation>Dish Satellite, Sunshine, Apollo oder Punktfunk konnten unter dieser Adresse nicht erreicht werden.</translation>
     </message>
     <message>
-        <source>Applies on next launch.</source>
-        <translation>Wird beim nächsten Start angewendet.</translation>
-    </message>
-    <message>
         <source>This PC</source>
         <translation>Dieser PC</translation>
     </message>
@@ -9193,6 +9189,13 @@
     <message>
         <source>View only</source>
         <translation>Nur Ansicht</translation>
+    </message>
+</context>
+<context>
+    <name>dish::qml::StreamSettingsViewModel</name>
+    <message>
+        <source>Applies on next launch.</source>
+        <translation>Wird beim nächsten Start angewendet.</translation>
     </message>
 </context>
 <context>

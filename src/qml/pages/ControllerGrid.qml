@@ -221,7 +221,7 @@ Kit.CardGrid {
             const msg = qsTranslate("ControllersPage", "Unbound %1 from %2.").arg(snap.padName).arg(snap.hostLabel);
             page.shellApi.toast(msg, "success", qsTranslate("ControllersPage", "Undo"), function () {
                 const live = App.resolveLiveSlotId(snap.slotId) || snap.slotId;
-                App.applyBinding(live, snap.connId, snap.type, snap.path, snap.motion,
+                App.apply.applyBinding(live, snap.connId, snap.type, snap.path, snap.motion,
                                  snap.rumble, snap.touchpadMode, snap.mic, snap.speaker);
             });
         }

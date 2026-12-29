@@ -52,7 +52,7 @@ Kit.Page {
     readonly property var pcStreamSettings: {
         void page.revision;
         void page.streamSettingsRevision;
-        return page.pcId.length > 0 ? App.perPcStreamSettings(page.pcId) : ({});
+        return page.pcId.length > 0 ? App.streamSettings.perPcStreamSettings(page.pcId) : ({});
     }
     readonly property var telemetry: {
         void page.revision;
@@ -171,9 +171,9 @@ Kit.Page {
 
     Component.onCompleted: {
         page.syncBoundControllers();
-        App.refreshDisplayProbe();
+        App.streamSettings.refreshDisplayProbe();
         if (page.isMoonlight && page.pcId.length > 0) {
-            page.moonlightAppsList = App.moonlightAppsFor(page.pcId);
+            page.moonlightAppsList = App.library.moonlightAppsFor(page.pcId);
             App.probeMoonlightHost(page.pcId);
             if (Boolean(page.detail.paired))
                 App.refreshMoonlightApps(page.pcId);
@@ -211,11 +211,11 @@ Kit.Page {
         }
         function onMoonlightAppsChanged(id) {
             if (id === page.pcId)
-                page.moonlightAppsList = App.moonlightAppsFor(page.pcId);
+                page.moonlightAppsList = App.library.moonlightAppsFor(page.pcId);
         }
-        function onStreamSettingsChanged() { page.streamSettingsRevision += 1; }
         function onTelemetryChanged() { page.telemetryRevision += 1; }
     }
+    Connections { target: App.streamSettings; function onStreamSettingsChanged() { page.streamSettingsRevision += 1; } }
 
     Connections {
         target: App.connectionModel
@@ -1459,11 +1459,11 @@ Kit.Page {
                     isMoonlight: page.isMoonlight
                     compact: bodyColumn.width < Math.round(520 * Tokens.textScale)
                     settingsMap: page.pcStreamSettings
-                    autoDisplaySummary: App.autoDisplaySummary
+                    autoDisplaySummary: App.streamSettings.autoDisplaySummary
                     onSaveRequested: function (nextOverrides) {
-                        App.savePerPcStreamSettings(page.pcId, nextOverrides);
+                        App.streamSettings.savePerPcStreamSettings(page.pcId, nextOverrides);
                     }
-                    onResetRequested: App.resetPerPcStreamSettings(page.pcId)
+                    onResetRequested: App.streamSettings.resetPerPcStreamSettings(page.pcId)
                 }
             }
         }

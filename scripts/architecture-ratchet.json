@@ -15,8 +15,8 @@
   },
   "file_loc_ratchet": {
     "src/qml/AppShell.qml": 1480,
-    "src/qml/AppViewModel.cpp": 5185,
-    "src/qml/AppViewModel.h": 1357,
+    "src/qml/AppViewModel.cpp": 4360,
+    "src/qml/AppViewModel.h": 1120,
     "src/qml/DiagnosticsMaps.cpp": 638,
     "src/qml/DiagnosticsMaps.h": 186,
     "src/qml/DirectDxgiPresenter.cpp": 1115,
@@ -39,8 +39,8 @@
   },
   "facade_surface_ratchet": {
     "src/qml/AppViewModel.h": {
-      "props": 106,
-      "invokables": 274
+      "props": 72,
+      "invokables": 225
     }
   },
   "exempt_loc_files": [

@@ -347,7 +347,7 @@ Kit.Page {
             const msg = qsTr("Unbound %1 from %2.").arg(snap.padName).arg(snap.hostLabel);
             page.shellApi.toast(msg, "success", qsTr("Undo"), function () {
                 const live = App.resolveLiveSlotId(snap.slotId) || snap.slotId;
-                App.applyBinding(live, snap.connId, snap.type, snap.path, snap.motion,
+                App.apply.applyBinding(live, snap.connId, snap.type, snap.path, snap.motion,
                                  snap.rumble, snap.touchpadMode, snap.mic, snap.speaker);
             });
         }
@@ -499,7 +499,7 @@ Kit.Page {
                     page.shellApi.openSatellitePairing(pcId, pcLabel);
             }
         } else if (f === "updateDish") {
-            App.checkForUpdatesNow();
+            App.updates.checkForUpdatesNow();
             if (page.shellApi)
                 page.shellApi.selectDestination(3);
         } else if (f === "howToUpdate") {

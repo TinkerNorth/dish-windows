@@ -5,7 +5,7 @@
 // content stack, never a dialog. Layout law: the banner and the footer are
 // PINNED outside a scrolling body, centered in setupColumn (600 px), so the
 // primary action stays reachable at the 640x560 minimum. Review's single
-// App.applyBinding() carries every answer.
+// App.apply.applyBinding() carries every answer.
 
 // Bound: the host-row watcher's delegate reads the outer `wizard` id.
 pragma ComponentBehavior: Bound
@@ -69,7 +69,7 @@ Kit.Page {
     // Latched on a successful bind so the header dot and the blockers know the
     // wire is real before the pop lands.
     property bool applied: false
-    readonly property bool applying: App.applyInFlight
+    readonly property bool applying: App.apply.applyInFlight
 
     // Stage 1 Input, 2 Destination, 3 Binding — three pages live in stage 3,
     // which is why it also carries a sub-step indicator.
@@ -400,12 +400,11 @@ Kit.Page {
             hostBlocker.close();
     }
 
+    Connections { target: App; function onStateChanged() { wizard.refreshPadPresence(); } }
     Connections {
-        target: App
-
-        function onStateChanged() { wizard.refreshPadPresence(); }
+        target: App.apply
         function onApplyChanged() {
-            if (App.applyInFlight && !applyOverlay.visible)
+            if (App.apply.applyInFlight && !applyOverlay.visible)
                 applyOverlay.open();
         }
         function onApplyFinished(ok, reasonToken, directFellBack) {
@@ -643,26 +642,26 @@ Kit.Page {
         steps: [
             {
                 "label": qsTr("Connection"),
-                "meta": App.applyConnectionState === "skipped" ? qsTr("standard · kept")
+                "meta": App.apply.applyConnectionState === "skipped" ? qsTr("standard · kept")
                                                                : qsTr("switching path"),
                 // A step that never had to run reads done, not pending: it is
                 // settled, and a dimmed row implies something still owes work.
-                "state": App.applyConnectionState === "skipped" ? "done"
-                                                                : App.applyConnectionState
+                "state": App.apply.applyConnectionState === "skipped" ? "done"
+                                                                : App.apply.applyConnectionState
             },
             {
                 "label": qsTr("Destination"),
                 "meta": qsTr("sending descriptor"),
-                "state": App.applyDestinationState
+                "state": App.apply.applyDestinationState
             }
         ]
         // Cancel stays enabled across every in-flight apply step (D-84.1).
-        cancellable: App.applyCancellable
-        slowHint: (App.applyConnectionState === "active"
-                   && App.applyElapsedMs >= wizard.slowHintAfterMs)
+        cancellable: App.apply.applyCancellable
+        slowHint: (App.apply.applyConnectionState === "active"
+                   && App.apply.applyElapsedMs >= wizard.slowHintAfterMs)
                   ? qsTr("Windows can take up to 20 seconds to hand over the device.") : ""
 
-        onCancelRequested: App.cancelApply()
+        onCancelRequested: App.apply.cancelApply()
     }
 
     Kit.BlockerDialog {

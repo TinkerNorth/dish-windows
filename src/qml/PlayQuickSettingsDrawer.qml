@@ -30,7 +30,7 @@ FocusScope {
         void drawer.revision;
         if (!drawer.drawerOpen || drawer.pcId.length === 0)
             return ({});
-        return App.liveStreamSettings(drawer.pcId, drawer.appId);
+        return App.streamSettings.liveStreamSettings(drawer.pcId, drawer.appId);
     }
     readonly property bool isMoonlight: Boolean(drawer.liveMap && drawer.liveMap.isMoonlight)
     readonly property bool hasLiveVideoOverrides: Boolean(drawer.liveMap && drawer.liveMap.hasLiveVideoOverrides)
@@ -54,7 +54,7 @@ FocusScope {
     }
 
     Connections {
-        target: App
+        target: App.streamSettings
         enabled: drawer.drawerOpen
         function onStreamSettingsChanged() { drawer.revision += 1; }
         function onDisplayProbeChanged() { drawer.revision += 1; }
@@ -161,7 +161,7 @@ FocusScope {
                         if (drawer.pcId.length === 0)
                             return;
                         drawer.savedNoticeText = "";
-                        App.resetLiveVideoSettings(drawer.pcId, drawer.appId);
+                        App.streamSettings.resetLiveVideoSettings(drawer.pcId, drawer.appId);
                     }
                 }
 
@@ -188,7 +188,7 @@ FocusScope {
                     if (drawer.pcId.length === 0)
                         return;
                     drawer.savedNoticeText = "";
-                    App.applyLiveStreamSettings(drawer.pcId, drawer.appId, delta);
+                    App.streamSettings.applyLiveStreamSettings(drawer.pcId, drawer.appId, delta);
                 }
             }
 
@@ -209,7 +209,7 @@ FocusScope {
                     accent: enabled
                     text: qsTr("Save video for this game")
                     onClicked: {
-                        App.promoteLiveVideoSettingsToGame(drawer.pcId, drawer.appId);
+                        App.streamSettings.promoteLiveVideoSettingsToGame(drawer.pcId, drawer.appId);
                         drawer.savedNoticeText = qsTr("Video settings saved for this game.");
                     }
                 }
@@ -220,7 +220,7 @@ FocusScope {
                     accent: enabled
                     text: qsTr("Save video for this PC")
                     onClicked: {
-                        App.promoteLiveVideoSettingsToPc(drawer.pcId);
+                        App.streamSettings.promoteLiveVideoSettingsToPc(drawer.pcId);
                         drawer.savedNoticeText = qsTr("Video settings saved for this PC.");
                     }
                 }

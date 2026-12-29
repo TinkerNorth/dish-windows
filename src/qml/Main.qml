@@ -20,7 +20,7 @@ ApplicationWindow {
     minimumWidth: Tokens.windowMinWidth
     minimumHeight: Tokens.windowMinHeight
     readonly property bool hideAtLaunch:
-        App.startInBackground && !App.onboardingNeeded && App.runInBackground && App.trayAvailable
+        App.startInBackground && !App.onboardingNeeded && App.settings.runInBackground && App.settings.trayAvailable
     visible: !hideAtLaunch
     title: qsTr("Dish")
 
@@ -217,7 +217,7 @@ ApplicationWindow {
         if (root.active) {
             Tokens.refreshSystemPreferences();
             App.refreshBluetoothState();
-            App.refreshStartWithWindows();
+            App.settings.refreshStartWithWindows();
         }
     }
 

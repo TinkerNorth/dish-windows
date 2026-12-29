@@ -435,8 +435,8 @@ Item {
     readonly property bool backVisible: contentStack.depth > 1
                                         && !(_cur && _cur.suppressBack === true)
 
-    readonly property bool updateBadgeVisible: App.updatePhase === "available"
-                                               || App.updatePhase === "ready"
+    readonly property bool updateBadgeVisible: App.updates.updatePhase === "available"
+                                               || App.updates.updatePhase === "ready"
 
     readonly property bool railFocused: railHome.activeFocus || railControllers.activeFocus
                                         || railConnections.activeFocus || railAdd.activeFocus
@@ -745,7 +745,7 @@ Item {
                         width: Tokens.s3
                         height: Tokens.s3
                         radius: width / 2
-                        color: App.updateRequired ? Theme.warning : Theme.primary
+                        color: App.updates.updateRequired ? Theme.warning : Theme.primary
                         Accessible.ignored: true
                         x: (Tokens.railCompact - Tokens.s4) / 2 + Tokens.glyphSm / 2 - width / 2
                         y: (parent.height - Tokens.glyphSm) / 2 - height / 2
@@ -1384,7 +1384,7 @@ Item {
     Kit.NotificationToastHost {
         id: toastHost
         anchors.fill: parent
-        deferred: shell.modalDialogOpen || App.applyInFlight
+        deferred: shell.modalDialogOpen || App.apply.applyInFlight
         extraBottomMargin: {
             const cur = shell._cur;
             const key = "footer";
@@ -1412,7 +1412,7 @@ Item {
     }
 
     Connections {
-        target: App
+        target: App.updates
         function onUpdateNotice(token, version) {
             if (token === "ready")
                 toastHost.show(qsTr("Dish %1 is ready · restart when convenient.").arg(version),

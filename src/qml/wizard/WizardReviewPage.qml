@@ -33,7 +33,7 @@ ColumnLayout {
         // written to the remembered host before the bind that may start one.
         if (page.draft.hostIsMoonlight && page.draft.appId.length > 0)
             App.setMoonlightApp(page.draft.hostId, page.draft.appId, page.draft.appName);
-        App.applyBinding(page.draft.slotId, page.draft.hostId, page.draft.type,
+        App.apply.applyBinding(page.draft.slotId, page.draft.hostId, page.draft.type,
                          page.draft.desiredPath, page.draft.motionOn, page.draft.rumbleOn,
                          page.draft.touchpadModeToApply(), page.draft.micOn,
                          page.draft.speakerOn);

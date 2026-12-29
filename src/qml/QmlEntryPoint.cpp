@@ -15,11 +15,16 @@
 #include "composer/MediaPipelineSupervisor.h"
 #include "composer/MultiStreamController.h"
 #include "qml/AppArtworkImageProvider.h"
+#include "qml/AppLibraryViewModel.h"
 #include "qml/AppViewModel.h"
+#include "qml/ApplyBindingViewModel.h"
 #include "qml/ConnectionListModel.h"
 #include "qml/PlayUiController.h"
 #include "qml/ScreenVideoItem.h"
+#include "qml/SettingsViewModel.h"
 #include "qml/SlotListModel.h"
+#include "qml/StreamSettingsViewModel.h"
+#include "qml/UpdateViewModel.h"
 #include "qml/chrome/ChromeBridge.h"
 #include "qml/chrome/ForeignTypes.h"
 #include "qml/chrome/FramelessWindowChrome.h"
@@ -252,6 +257,21 @@ void registerListModelTypes() {
     qmlRegisterUncreatableType<dish::qml::PlayUiController>(
         "Dish.Chrome", 1, 0, "PlayUiController",
         QStringLiteral("PlayUiController is owned by AppViewModel"));
+    qmlRegisterUncreatableType<dish::qml::UpdateViewModel>(
+        "Dish.Chrome", 1, 0, "UpdateViewModel",
+        QStringLiteral("UpdateViewModel is owned by AppViewModel"));
+    qmlRegisterUncreatableType<dish::qml::ApplyBindingViewModel>(
+        "Dish.Chrome", 1, 0, "ApplyBindingViewModel",
+        QStringLiteral("ApplyBindingViewModel is owned by AppViewModel"));
+    qmlRegisterUncreatableType<dish::qml::SettingsViewModel>(
+        "Dish.Chrome", 1, 0, "SettingsViewModel",
+        QStringLiteral("SettingsViewModel is owned by AppViewModel"));
+    qmlRegisterUncreatableType<dish::qml::StreamSettingsViewModel>(
+        "Dish.Chrome", 1, 0, "StreamSettingsViewModel",
+        QStringLiteral("StreamSettingsViewModel is owned by AppViewModel"));
+    qmlRegisterUncreatableType<dish::qml::AppLibraryViewModel>(
+        "Dish.Chrome", 1, 0, "AppLibraryViewModel",
+        QStringLiteral("AppLibraryViewModel is owned by AppViewModel"));
     qmlRegisterType<dish::qml::ScreenVideoItem>("Dish.Chrome", 1, 0, "ScreenVideoItem");
 }
 
@@ -367,7 +387,9 @@ class ScopedViewModelSinksGuard {
     explicit ScopedViewModelSinksGuard(dish::qml::AppViewModel* appVm) : appVm_(appVm) {}
     ~ScopedViewModelSinksGuard() {
         if (appVm_ != nullptr) {
-            appVm_->setThemeAppliedSink({});
+            if (auto* settings = appVm_->settings(); settings != nullptr) {
+                settings->setThemeAppliedSink({});
+            }
             appVm_->setExternalOpenSink({});
         }
     }
@@ -408,6 +430,11 @@ void registerChromeSingletons(ChromeBridges bridges) {
 
 void registerAppSingleton(dish::qml::AppViewModel& appVm) {
     QQmlEngine::setObjectOwnership(&appVm, QQmlEngine::CppOwnership);
+    QQmlEngine::setObjectOwnership(appVm.updates(), QQmlEngine::CppOwnership);
+    QQmlEngine::setObjectOwnership(appVm.apply(), QQmlEngine::CppOwnership);
+    QQmlEngine::setObjectOwnership(appVm.settings(), QQmlEngine::CppOwnership);
+    QQmlEngine::setObjectOwnership(appVm.streamSettings(), QQmlEngine::CppOwnership);
+    QQmlEngine::setObjectOwnership(appVm.library(), QQmlEngine::CppOwnership);
     qmlRegisterSingletonInstance("Dish.Chrome", 1, 0, "App", &appVm);
 }
 
@@ -452,7 +479,7 @@ void wireViewModelSinks(
     const std::shared_ptr<std::unique_ptr<dish::chrome::FramelessWindowChrome>>& chromeHolder) {
     appVm.setExternalOpenSink([](const QString& url) { return dish::ui::openExternalUrl(url); });
 
-    appVm.setThemeAppliedSink([bridges, chromeHolder](bool dark) {
+    appVm.settings()->setThemeAppliedSink([bridges, chromeHolder](bool dark) {
         const bool contrast = dish::ui::contrastThemeActive();
         if (bridges.theme != nullptr) { bridges.theme->refresh(); }
         if (bridges.tokens != nullptr) { bridges.tokens->refreshArtColors(); }

@@ -21,10 +21,15 @@
 
 #include "Input/GamepadNavBridge.h"
 #include "qml/AppLibraryModel.h"
+#include "qml/AppLibraryViewModel.h"
 #include "qml/AppViewModel.h"
+#include "qml/ApplyBindingViewModel.h"
 #include "qml/ConnectionListModel.h"
 #include "qml/PlayUiController.h"
+#include "qml/SettingsViewModel.h"
 #include "qml/SlotListModel.h"
+#include "qml/StreamSettingsViewModel.h"
+#include "qml/UpdateViewModel.h"
 
 #include <QtQml/qqmlregistration.h>
 
@@ -86,6 +91,41 @@ struct PlayUiControllerForeign {
     QML_FOREIGN(dish::qml::PlayUiController)
     QML_NAMED_ELEMENT(PlayUiController)
     QML_UNCREATABLE("PlayUiController is owned by AppViewModel")
+};
+
+struct UpdateViewModelForeign {
+    Q_GADGET
+    QML_FOREIGN(dish::qml::UpdateViewModel)
+    QML_NAMED_ELEMENT(UpdateViewModel)
+    QML_UNCREATABLE("UpdateViewModel is owned by AppViewModel")
+};
+
+struct ApplyBindingViewModelForeign {
+    Q_GADGET
+    QML_FOREIGN(dish::qml::ApplyBindingViewModel)
+    QML_NAMED_ELEMENT(ApplyBindingViewModel)
+    QML_UNCREATABLE("ApplyBindingViewModel is owned by AppViewModel")
+};
+
+struct SettingsViewModelForeign {
+    Q_GADGET
+    QML_FOREIGN(dish::qml::SettingsViewModel)
+    QML_NAMED_ELEMENT(SettingsViewModel)
+    QML_UNCREATABLE("SettingsViewModel is owned by AppViewModel")
+};
+
+struct StreamSettingsViewModelForeign {
+    Q_GADGET
+    QML_FOREIGN(dish::qml::StreamSettingsViewModel)
+    QML_NAMED_ELEMENT(StreamSettingsViewModel)
+    QML_UNCREATABLE("StreamSettingsViewModel is owned by AppViewModel")
+};
+
+struct AppLibraryViewModelForeign {
+    Q_GADGET
+    QML_FOREIGN(dish::qml::AppLibraryViewModel)
+    QML_NAMED_ELEMENT(AppLibraryViewModel)
+    QML_UNCREATABLE("AppLibraryViewModel is owned by AppViewModel")
 };
 
 } // namespace dish::chrome

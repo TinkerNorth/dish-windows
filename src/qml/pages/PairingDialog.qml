@@ -353,7 +353,7 @@ Kit.ContentDialog {
                 spacing: Tokens.s3
 
                 Label {
-                    text: qsTr("Device name: %1").arg(App.deviceName)
+                    text: qsTr("Device name: %1").arg(App.settings.deviceName)
                     color: Theme.mutedStrong
                     font.pixelSize: Tokens.textDetail
                     elide: Text.ElideRight
@@ -367,7 +367,7 @@ Kit.ContentDialog {
                     variant: Kit.DishButton.Outline
                     size: Kit.DishButton.Small
                     onClicked: {
-                        renameInput.text = App.deviceName;
+                        renameInput.text = App.settings.deviceName;
                         pairDialog.renameOpen = true;
                         renameInput.forceActiveFocus();
                         renameInput.selectAll();
@@ -389,7 +389,7 @@ Kit.ContentDialog {
                     onAccepted: {
                         const trimmed = renameInput.text.trim();
                         if (trimmed.length > 0)
-                            App.setDeviceName(trimmed);
+                            App.settings.setDeviceName(trimmed);
                         pairDialog.renameOpen = false;
                         pinInput.forceActiveFocus();
                     }
@@ -401,7 +401,7 @@ Kit.ContentDialog {
                     size: Kit.DishButton.Small
                     enabled: renameInput.text.trim().length > 0
                     onClicked: {
-                        App.setDeviceName(renameInput.text.trim());
+                        App.settings.setDeviceName(renameInput.text.trim());
                         pairDialog.renameOpen = false;
                         pinInput.forceActiveFocus();
                     }

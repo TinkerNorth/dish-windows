@@ -218,7 +218,7 @@ Item {
             verify(renameField !== null);
             renameField.text = "Emir-Desktop";
             renameField.accepted();
-            compare(App.deviceName, "Emir-Desktop");
+            compare(App.settings.deviceName, "Emir-Desktop");
             compare(App.reversePairingPhase, "awaiting");
             compare(App.reversePairingPin, firstPin);
 
@@ -266,7 +266,7 @@ Item {
 
             // 1. Zero persistent chrome at rest over clean streaming video.
             compare(win.overlayVisible, false);
-            compare(App.playTelemetryHudEnabled, false);
+            compare(App.settings.playTelemetryHudEnabled, false);
             const hud = win.telemetryHud;
             verify(hud !== null);
             compare(hud.activeVisible, false);
@@ -313,7 +313,7 @@ Item {
             const telemetryBtn = root.findObject(win.contentItem, "playOverlayTelemetryButton");
             verify(telemetryBtn !== null);
             telemetryBtn.clicked();
-            compare(App.playTelemetryHudEnabled, true);
+            compare(App.settings.playTelemetryHudEnabled, true);
             tryVerify(function () { return hud.activeVisible; });
             compare(hud.enabled, false);
             compare(hud.displayLine1, "1920x1080 \u00B7 60 fps");
@@ -381,12 +381,12 @@ Item {
             compare(navBar.visible, false);
             compare(promptBar.visible, false);
 
-            App.setLayoutPreference("handheld");
+            App.settings.setLayoutPreference("handheld");
             tryVerify(function () { return App.handheldMode && navBar.visible && promptBar.visible; });
             compare(navBar.implicitHeight, Tokens.handheldNavBar);
             compare(promptBar.implicitHeight, Tokens.handheldPromptBar);
 
-            App.setLayoutPreference("desktop");
+            App.settings.setLayoutPreference("desktop");
             tryVerify(function () { return !App.handheldMode && !navBar.visible; });
 
             // 2. Play window: 3-mode HUD cycle (off -> compact -> full -> off),
@@ -401,13 +401,13 @@ Item {
 
             const telemetryBtn = root.findObject(win.contentItem, "playOverlayTelemetryButton");
             verify(telemetryBtn !== null);
-            compare(App.telemetryHudMode, "off");
+            compare(App.settings.telemetryHudMode, "off");
             telemetryBtn.clicked();
-            compare(App.telemetryHudMode, "compact");
+            compare(App.settings.telemetryHudMode, "compact");
             telemetryBtn.clicked();
-            compare(App.telemetryHudMode, "full");
+            compare(App.settings.telemetryHudMode, "full");
             telemetryBtn.clicked();
-            compare(App.telemetryHudMode, "off");
+            compare(App.settings.telemetryHudMode, "off");
 
             const modeBtn = root.findObject(win.contentItem, "playOverlayModeButton");
             verify(modeBtn !== null);
@@ -440,7 +440,7 @@ Item {
             verify(globalEditor !== null);
             verify(globalEditor.autoDisplaySummary.indexOf("144 Hz") >= 0);
 
-            App.saveGlobalStreamSettings({ refreshRateHz: 120, hdr: "on" });
+            App.streamSettings.saveGlobalStreamSettings({ refreshRateHz: 120, hdr: "on" });
             tryVerify(function () { return globalEditor.hasOverrides === true; });
             const globalResetBtn = root.findObject(globalEditor, "streamSettingsResetButton");
             verify(globalResetBtn !== null);
@@ -485,7 +485,7 @@ Item {
             const perGameEditor = root.findObject(inspector, "perGameStreamSettingsEditor");
             verify(perGameEditor !== null);
             compare(perGameEditor.hasOverrides, false);
-            App.savePerGameStreamSettings("mid:den-1", "steam:1091500", { refreshRateHz: 144 });
+            App.streamSettings.savePerGameStreamSettings("mid:den-1", "steam:1091500", { refreshRateHz: 144 });
             tryVerify(function () { return perGameEditor.hasOverrides === true; });
 
             const playBtn = root.findObject(inspector, "gameInspectorPlayButton");
@@ -535,12 +535,12 @@ Item {
             const savePc = root.findObject(qsDrawer, "videoStreamSaveForPc");
             verify(saveGame !== null && savePc !== null);
 
-            App.applyLiveStreamSettings("mid:den-1", "steam:1091500", { refreshRateHz: 240, displayStrategy: "virtual" });
+            App.streamSettings.applyLiveStreamSettings("mid:den-1", "steam:1091500", { refreshRateHz: 240, displayStrategy: "virtual" });
             tryVerify(function () { return saveGame.enabled && savePc.enabled; });
             verify(App.liveApplyCalls >= 1);
             saveGame.clicked();
             compare(App.promoteToGameCalls, 1);
-            App.applyLiveStreamSettings("mid:den-1", "steam:1091500", { displayStrategy: "virtual" });
+            App.streamSettings.applyLiveStreamSettings("mid:den-1", "steam:1091500", { displayStrategy: "virtual" });
             tryVerify(function () { return savePc.enabled; });
             savePc.clicked();
             compare(App.promoteToPcCalls, 1);
@@ -608,7 +608,7 @@ Item {
             tryVerify(function () { return audioDrawer.drawerOpen; });
 
             // D-113 / ERR-UX-09: Desktop Mode Gamepad B MUST NOT dismiss Play chrome!
-            App.setLayoutPreference("desktop");
+            App.settings.setLayoutPreference("desktop");
             compare(App.handheldMode, false);
             App.gamepadNav.backPressed();
             compare(audioDrawer.drawerOpen, true);
@@ -616,7 +616,7 @@ Item {
             compare(win.overlayVisible, false);
 
             // D-113: Handheld Mode Gamepad B unwinds Audio drawer -> keeps CommandOverlay open -> 2nd B dismisses overlay!
-            App.setLayoutPreference("handheld");
+            App.settings.setLayoutPreference("handheld");
             tryVerify(function () { return App.handheldMode; });
             App.gamepadNav.backPressed();
             tryVerify(function () { return !audioDrawer.drawerOpen; });

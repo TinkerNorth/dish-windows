@@ -137,7 +137,7 @@ ApplicationWindow {
         ChromeBridge.setDesktopInputMode(App.sessionInputMode);
         ChromeBridge.setDesktopInteractiveOverlayOpen(playWindow.interactiveOverlayOpen);
         App.setPlayChromeInteractive(playWindow.interactiveOverlayOpen);
-        App.refreshDisplayProbe();
+        App.streamSettings.refreshDisplayProbe();
         playWindow.geometryReady = true;
         App.setPlayWindowState(playWindow.visible, playWindow.visibility === Window.Minimized);
     }
@@ -232,7 +232,7 @@ ApplicationWindow {
     onScreenChanged: {
         if (playWindow.visible) {
             ChromeBridge.applyPlayWindowChrome(playWindow);
-            App.refreshDisplayProbe();
+            App.streamSettings.refreshDisplayProbe();
         }
     }
 
@@ -313,8 +313,8 @@ ApplicationWindow {
             id: telemetryHud
             objectName: "playTelemetryHud"
             pcId: playWindow.pcId
-            hudEnabled: App.playTelemetryHudEnabled
-            hudMode: App.telemetryHudMode
+            hudEnabled: App.settings.playTelemetryHudEnabled
+            hudMode: App.settings.telemetryHudMode
             overlayVisible: App.play.commandOverlayOpen
             stateMap: playWindow.stateMap
         }

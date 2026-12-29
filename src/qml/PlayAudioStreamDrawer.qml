@@ -177,7 +177,7 @@ FocusScope {
     function reloadFromStore() {
         if (drawer.pcId.length === 0)
             return;
-        const m = App.liveStreamSettings(drawer.pcId, drawer.appId);
+        const m = App.streamSettings.liveStreamSettings(drawer.pcId, drawer.appId);
         drawer.draftAudioChannels = Number(m.audioChannels || 0);
         drawer.draftSoundStrategy = String(m.soundStrategy || "auto");
         drawer.hasLiveAudioOverrides = Boolean(m.hasLiveAudioOverrides);
@@ -189,14 +189,14 @@ FocusScope {
         drawer.savedNoticeText = "";
         const delta = {};
         delta[key] = value;
-        App.applyLiveStreamSettings(drawer.pcId, drawer.appId, delta);
+        App.streamSettings.applyLiveStreamSettings(drawer.pcId, drawer.appId, delta);
     }
 
     function resetAudioToDefault() {
         if (drawer.pcId.length === 0)
             return;
         drawer.savedNoticeText = "";
-        App.resetLiveAudioSettings(drawer.pcId, drawer.appId);
+        App.streamSettings.resetLiveAudioSettings(drawer.pcId, drawer.appId);
     }
 
     onDrawerOpenChanged: {
@@ -216,7 +216,7 @@ FocusScope {
     }
 
     Connections {
-        target: App
+        target: App.streamSettings
         function onStreamSettingsChanged() {
             if (drawer.drawerOpen)
                 drawer.reloadFromStore();
@@ -750,7 +750,7 @@ FocusScope {
                     selected: enabled
                     text: qsTr("Save audio for this game")
                     onClicked: {
-                        App.promoteLiveAudioSettingsToGame(drawer.pcId, drawer.appId);
+                        App.streamSettings.promoteLiveAudioSettingsToGame(drawer.pcId, drawer.appId);
                         drawer.savedNoticeText = qsTr("Audio settings saved for this game.");
                     }
                 }
@@ -761,7 +761,7 @@ FocusScope {
                     selected: enabled
                     text: qsTr("Save audio for this PC")
                     onClicked: {
-                        App.promoteLiveAudioSettingsToPc(drawer.pcId);
+                        App.streamSettings.promoteLiveAudioSettingsToPc(drawer.pcId);
                         drawer.savedNoticeText = qsTr("Audio settings saved for this PC.");
                     }
                 }

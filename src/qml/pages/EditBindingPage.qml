@@ -118,14 +118,14 @@ Kit.Page {
     readonly property bool dirty: page.pathDirty || page.bindingDirty
 
     // N-14 leave guard read by AppShell.requestNavigation()
-    readonly property bool blocksLeave: page.dirty && !App.applyInFlight
+    readonly property bool blocksLeave: page.dirty && !App.apply.applyInFlight
 
     readonly property bool canApply: page.isBindable
                                      && page.draftHostId.length > 0
                                      && (page.draftType >= 0
                                          || (page.draftHostKind === "moonlight" && page.draftType !== -1))
                                      && !page.selectedMoonlightFull
-                                     && !App.applyInFlight
+                                     && !App.apply.applyInFlight
                                      && (!page.isBound || page.dirty || Boolean(page.detail.canRetryBinding)
                                          || page.applyErrorTitle.length > 0)
 
@@ -484,7 +484,7 @@ Kit.Page {
         applyOverlay.open();
         if (page.draftHostKind === "moonlight" && draftHelper.appId.length > 0)
             App.setMoonlightApp(page.draftHostId, draftHelper.appId, draftHelper.appName);
-        App.applyBinding(
+        App.apply.applyBinding(
             page.effectiveSlotId, page.draftHostId, page.draftType,
             page.draftPath, Boolean(page.detail.motionOn), Boolean(page.detail.rumbleOn),
             draftHelper.touchpadModeToApply(), Boolean(page.detail.micOn),
@@ -528,7 +528,7 @@ Kit.Page {
             if (allowUndo) {
                 page.shellApi.toast(msg, "success", qsTr("Undo"), function () {
                     const live = App.resolveLiveSlotId(snap.slotId) || snap.slotId;
-                    App.applyBinding(live, snap.connId, snap.type, snap.path, snap.motion,
+                    App.apply.applyBinding(live, snap.connId, snap.type, snap.path, snap.motion,
                                      snap.rumble, snap.touchpadMode, snap.mic, snap.speaker);
                 });
             } else {
@@ -556,7 +556,6 @@ Kit.Page {
     }
 
     Component.onCompleted: page.initFromLiveState()
-
     Connections {
         target: App
         function onStateChanged() { page.syncAfterTwinOrExternalMove(); }
@@ -574,7 +573,8 @@ Kit.Page {
         }
         function onForwardedFeaturesChanged() { page.revision += 1; }
         function onLightbarChanged() { page.revision += 1; }
-        function onApplyFinished(ok, reasonToken, directFellBack) {
+    }
+    Connections { target: App.apply; function onApplyFinished(ok, reasonToken, directFellBack) {
             applyOverlay.close();
             if (ok) {
                 const live = App.resolveLiveSlotId(page.slotId);
@@ -991,7 +991,7 @@ Kit.Page {
                     visible: page.isBound
                     text: qsTr("Unbind")
                     variant: Kit.DishButton.Destructive
-                    enabled: !App.applyInFlight
+                    enabled: !App.apply.applyInFlight
                     onClicked: {
                         if (page.isLive)
                             unbindConfirm.open();
@@ -1004,7 +1004,7 @@ Kit.Page {
                     visible: page.dirty
                     text: qsTr("Discard")
                     variant: Kit.DishButton.Outline
-                    enabled: !App.applyInFlight
+                    enabled: !App.apply.applyInFlight
                     onClicked: page.discardDraft()
                 }
 
@@ -1023,11 +1023,11 @@ Kit.Page {
     Kit.ApplyOverlay {
         id: applyOverlay
         steps: [
-            { label: qsTr("Input path"), meta: page.draftPath, state: App.applyConnectionState },
-            { label: qsTr("Destination"), meta: page.selectedHostLabel, state: App.applyDestinationState }
+            { label: qsTr("Input path"), meta: page.draftPath, state: App.apply.applyConnectionState },
+            { label: qsTr("Destination"), meta: page.selectedHostLabel, state: App.apply.applyDestinationState }
         ]
-        cancellable: App.applyCancellable
-        onCancelRequested: App.cancelApply()
+        cancellable: App.apply.applyCancellable
+        onCancelRequested: App.apply.cancelApply()
     }
 
     Kit.ConfirmDialog {

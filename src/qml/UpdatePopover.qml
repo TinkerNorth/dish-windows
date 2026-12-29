@@ -35,9 +35,9 @@ Popup {
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
-    readonly property bool busy: App.updatePhase === "downloading"
-                                 || App.updatePhase === "verifying"
-    readonly property bool ready: App.updatePhase === "ready"
+    readonly property bool busy: App.updates.updatePhase === "downloading"
+                                 || App.updates.updatePhase === "verifying"
+    readonly property bool ready: App.updates.updatePhase === "ready"
 
     background: Rectangle {
         radius: Tokens.radiusDialog
@@ -60,7 +60,7 @@ Popup {
         Label {
             Layout.fillWidth: true
             text: popover.ready ? qsTr("Restart to update")
-                 : popover.busy ? qsTr("Downloading Dish %1").arg(App.updateVersion)
+                 : popover.busy ? qsTr("Downloading Dish %1").arg(App.updates.updateVersion)
                  : qsTr("Update available")
             color: Theme.onSurface
             font.pixelSize: Tokens.textHeading
@@ -90,7 +90,7 @@ Popup {
                 Label {
                     Layout.fillWidth: true
                     visible: !popover.ready && !popover.busy
-                    text: qsTr("Dish %1 · %2").arg(App.updateVersion).arg(App.updateTotalText)
+                    text: qsTr("Dish %1 · %2").arg(App.updates.updateVersion).arg(App.updates.updateTotalText)
                     color: Theme.muted
                     font.family: Tokens.monoFamily
                     font.pixelSize: Tokens.textDetail
@@ -101,7 +101,7 @@ Popup {
                     Layout.fillWidth: true
                     visible: popover.ready
                     text: qsTr("Dish %1 is ready. Restart now, or it will be installed the next time Dish starts.")
-                          .arg(App.updateVersion)
+                          .arg(App.updates.updateVersion)
                     color: Theme.muted
                     font.pixelSize: Tokens.textSummary
                     wrapMode: Text.WordWrap
@@ -109,7 +109,7 @@ Popup {
 
                 Label {
                     Layout.fillWidth: true
-                    visible: !popover.ready && !popover.busy && App.updatePortable
+                    visible: !popover.ready && !popover.busy && App.updates.updatePortable
                     text: qsTr("You're running the portable version. Get the new zip from the releases page.")
                     color: Theme.muted
                     font.pixelSize: Tokens.textSummary
@@ -118,8 +118,8 @@ Popup {
 
                 Label {
                     Layout.fillWidth: true
-                    visible: !popover.ready && !popover.busy && !App.updatePortable
-                             && App.updateMeteredDeferred
+                    visible: !popover.ready && !popover.busy && !App.updates.updatePortable
+                             && App.updates.updateMeteredDeferred
                     text: qsTr("Waiting for an unmetered connection.")
                     color: Theme.muted
                     font.pixelSize: Tokens.textSummary
@@ -130,7 +130,7 @@ Popup {
                 // (e.g. portable zip or auto-download off) AND `ready`.
                 Kit.Callout {
                     Layout.fillWidth: true
-                    visible: (App.updatePhase === "available" || popover.ready) && App.updateRequired
+                    visible: (App.updates.updatePhase === "available" || popover.ready) && App.updates.updateRequired
                     tone: Kit.Callout.Warning
                     text: qsTr("This version is no longer supported.")
                 }
@@ -138,14 +138,14 @@ Popup {
                 Kit.DishProgressBar {
                     Layout.fillWidth: true
                     visible: popover.busy
-                    indeterminate: App.updateProgress < 0
-                    value: App.updateProgress
+                    indeterminate: App.updates.updateProgress < 0
+                    value: App.updates.updateProgress
                 }
 
                 Label {
                     Layout.fillWidth: true
                     visible: popover.busy
-                    text: qsTr("%1 of %2").arg(App.updateReceivedText).arg(App.updateTotalText)
+                    text: qsTr("%1 of %2").arg(App.updates.updateReceivedText).arg(App.updates.updateTotalText)
                     color: Theme.muted
                     font.family: Tokens.monoFamily
                     font.pixelSize: Tokens.textDetail
@@ -162,7 +162,7 @@ Popup {
                         text: qsTr("Restart now")
                         onClicked: {
                             popover.close();
-                            App.restartToApplyUpdate();
+                            App.updates.restartToApplyUpdate();
                         }
                     }
                     Kit.OutlineButton {
@@ -174,35 +174,35 @@ Popup {
                     // Portable copies never download: the releases page is the whole
                     // update path for them.
                     Kit.KitButton {
-                        visible: !popover.ready && !popover.busy && App.updatePortable
+                        visible: !popover.ready && !popover.busy && App.updates.updatePortable
                         text: qsTr("Open download page")
                         onClicked: {
                             popover.close();
-                            App.openReleaseNotes();
+                            App.updates.openReleaseNotes();
                         }
                     }
                     Kit.KitButton {
-                        visible: !popover.ready && !popover.busy && !App.updatePortable
+                        visible: !popover.ready && !popover.busy && !App.updates.updatePortable
                         text: qsTr("Download")
-                        onClicked: App.downloadUpdateNow()
+                        onClicked: App.updates.downloadUpdateNow()
                     }
 
                     Kit.OutlineButton {
                         visible: !popover.busy
                         text: qsTr("Release notes")
-                        onClicked: App.openReleaseNotes()
+                        onClicked: App.updates.openReleaseNotes()
                     }
                 }
 
                 // Hidden while the update is required: there is nothing to skip to.
                 Kit.OutlineButton {
                     Layout.alignment: Qt.AlignLeft
-                    visible: !popover.ready && !popover.busy && !App.updateRequired
+                    visible: !popover.ready && !popover.busy && !App.updates.updateRequired
                     size: Kit.DishButton.Small
                     text: qsTr("Skip this version")
                     onClicked: {
                         popover.close();
-                        App.skipUpdate();
+                        App.updates.skipUpdate();
                     }
                 }
             }

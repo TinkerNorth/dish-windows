@@ -9192,10 +9192,6 @@
         <translation>Nije moguće dosegnuti Dish Satellite, Sunshine, Apollo ili Punktfunk na toj adresi.</translation>
     </message>
     <message>
-        <source>Applies on next launch.</source>
-        <translation>Primjenjuje se pri sljedećem pokretanju.</translation>
-    </message>
-    <message>
         <source>This PC</source>
         <translation>Ovaj računar</translation>
     </message>
@@ -9228,6 +9224,13 @@
     <message>
         <source>View only</source>
         <translation>Samo gledanje</translation>
+    </message>
+</context>
+<context>
+    <name>dish::qml::StreamSettingsViewModel</name>
+    <message>
+        <source>Applies on next launch.</source>
+        <translation>Primjenjuje se pri sljedećem pokretanju.</translation>
     </message>
 </context>
 <context>

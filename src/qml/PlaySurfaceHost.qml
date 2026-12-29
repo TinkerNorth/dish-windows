@@ -235,8 +235,8 @@ FocusScope {
         showCloseApp: Boolean(host.stateMap.showCloseApp)
         appStillRunning: Boolean(host.stateMap.appStillRunning)
                          || Boolean(host.stateMap.stillRunningTransient)
-        telemetryEnabled: App.playTelemetryHudEnabled
-        telemetryMode: App.telemetryHudMode
+        telemetryEnabled: App.settings.playTelemetryHudEnabled
+        telemetryMode: App.settings.telemetryHudMode
         sessionInputMode: App.sessionInputMode
         pointerLocked: App.pointerLocked
         canSyncClipboard: Boolean(host.stateMap.canSyncClipboard)
@@ -267,13 +267,13 @@ FocusScope {
         onCloseAppRequested: App.play.openConfirm("closeApp", "closeApp")
         onForceCloseRequested: App.play.openConfirm("forceCloseApp", "closeApp")
         onToggleTelemetryRequested: {
-            const cur = App.telemetryHudMode;
+            const cur = App.settings.telemetryHudMode;
             if (cur === "off")
-                App.setTelemetryHudMode("compact");
+                App.settings.setTelemetryHudMode("compact");
             else if (cur === "compact")
-                App.setTelemetryHudMode("full");
+                App.settings.setTelemetryHudMode("full");
             else
-                App.setTelemetryHudMode("off");
+                App.settings.setTelemetryHudMode("off");
             commandOverlay.restartAutoHide();
         }
         onSoundActionRequested: {

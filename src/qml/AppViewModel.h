@@ -31,10 +31,14 @@
 #include "core/diagnostics/DiagnosticsBundle.h"
 #include "core/diagnostics/ReportCapture.h"
 #include "core/diagnostics/UsbDescriptors.h"
-#include "qml/AppLibraryModel.h"
+#include "qml/AppLibraryViewModel.h"
+#include "qml/ApplyBindingViewModel.h"
 #include "qml/ConnectionListModel.h"
 #include "qml/PlayUiController.h"
+#include "qml/SettingsViewModel.h"
 #include "qml/SlotListModel.h"
+#include "qml/StreamSettingsViewModel.h"
+#include "qml/UpdateViewModel.h"
 #include "source/http/ConnectionSnapshotGateway.h"
 #include "source/system/BluetoothRadioSource.h"
 #include "source/controllerdb/ControllerDbStore.h"
@@ -86,6 +90,13 @@ namespace dish::qml {
 class AppViewModel : public QObject {
     Q_OBJECT
 
+    // ── Sub-facades (CONSTANT pointers; QML_FOREIGN in ForeignTypes.h) ───────
+    Q_PROPERTY(dish::qml::UpdateViewModel* updates READ updates CONSTANT)
+    Q_PROPERTY(dish::qml::ApplyBindingViewModel* apply READ apply CONSTANT)
+    Q_PROPERTY(dish::qml::SettingsViewModel* settings READ settings CONSTANT)
+    Q_PROPERTY(dish::qml::StreamSettingsViewModel* streamSettings READ streamSettings CONSTANT)
+    Q_PROPERTY(dish::qml::AppLibraryViewModel* library READ library CONSTANT)
+
     // ── Dashboard header ─────────────────────────────────────────────────────
     Q_PROPERTY(QString statusText READ statusText NOTIFY stateChanged)
     Q_PROPERTY(QString summaryText READ summaryText NOTIFY stateChanged)
@@ -114,22 +125,6 @@ class AppViewModel : public QObject {
     Q_PROPERTY(dish::qml::SlotListModel* slotModel READ slotModel CONSTANT)
     Q_PROPERTY(dish::qml::ConnectionListModel* connectionModel READ connectionModel CONSTANT)
 
-    // ── Settings: appearance + diagnostics ───────────────────────────────────
-    // themeMode 0=Light 1=Dark 2=System, the SettingsPage chip order.
-    Q_PROPERTY(int themeMode READ themeMode WRITE setThemeMode NOTIFY themeModeChanged)
-    Q_PROPERTY(bool crashReportingEnabled READ crashReportingEnabled WRITE setCrashReportingEnabled
-                   NOTIFY crashReportingChanged)
-
-    // ── Settings: window ──────────────────────────────────────────────────────
-    Q_PROPERTY(bool runInBackground READ runInBackground WRITE setRunInBackground NOTIFY
-                   runInBackgroundChanged)
-    // False means the shell did not accept the tray icon, so the preference
-    // above cannot take effect and the row says so.
-    Q_PROPERTY(bool trayAvailable READ trayAvailable NOTIFY trayAvailableChanged)
-    Q_PROPERTY(bool startWithWindows READ startWithWindows WRITE setStartWithWindows NOTIFY
-                   startWithWindowsChanged)
-    Q_PROPERTY(
-        bool startWithWindowsBlocked READ startWithWindowsBlocked NOTIFY startWithWindowsChanged)
     Q_PROPERTY(bool startInBackground READ startInBackground CONSTANT)
 
     // ── About ─────────────────────────────────────────────────────────────────
@@ -168,11 +163,6 @@ class AppViewModel : public QObject {
     // ── First-run onboarding ─────────────────────────────────────────────────
     Q_PROPERTY(bool onboardingNeeded READ onboardingNeeded NOTIFY onboardingNeededChanged)
 
-    // ── Donate ───────────────────────────────────────────────────────────────
-    Q_PROPERTY(QString donateSponsorsUrl READ donateSponsorsUrl CONSTANT)
-    Q_PROPERTY(QString donateKofiUrl READ donateKofiUrl CONSTANT)
-    Q_PROPERTY(QString donateBmacUrl READ donateBmacUrl CONSTANT)
-
     // ── Shell header + rail ──────────────────────────────────────────────────
     // Counts only: the header sub-lines are assembled in QML so their words stay
     // in the qsTr catalogues.
@@ -195,7 +185,6 @@ class AppViewModel : public QObject {
     Q_PROPERTY(
         bool railCollapsed READ railCollapsed WRITE setRailCollapsed NOTIFY railCollapsedChanged)
     Q_PROPERTY(double uiScale READ uiScale WRITE setUiScale NOTIFY uiScaleChanged)
-    Q_PROPERTY(QString deviceName READ deviceName WRITE setDeviceName NOTIFY deviceNameChanged)
     Q_PROPERTY(bool lightbarFollowGame READ lightbarFollowGame WRITE setLightbarFollowGame NOTIFY
                    lightbarChanged)
     Q_PROPERTY(bool motionForwardingEnabled READ motionForwardingEnabled WRITE
@@ -205,67 +194,11 @@ class AppViewModel : public QObject {
     Q_PROPERTY(bool touchpadForwardingEnabled READ touchpadForwardingEnabled WRITE
                    setTouchpadForwardingEnabled NOTIFY forwardedFeaturesChanged)
 
-    // ── Settings: keep awake ─────────────────────────────────────────────────
-    // 0 Off, 1 While a controller is active, 2 While connected — the
-    // SettingsPage option order.
-    Q_PROPERTY(
-        int keepAwakeMode READ keepAwakeMode WRITE setKeepAwakeMode NOTIFY keepAwakePrefsChanged)
-    // Minutes of stillness before mode 1 lets go. Clamped 1..180 by the store.
-    Q_PROPERTY(int keepAwakeTimeoutMinutes READ keepAwakeTimeoutMinutes WRITE
-                   setKeepAwakeTimeoutMinutes NOTIFY keepAwakePrefsChanged)
-    // Whether the hold covers the screen as well as the machine.
-    Q_PROPERTY(bool keepDisplayAwake READ keepDisplayAwake WRITE setKeepDisplayAwake NOTIFY
-                   keepAwakePrefsChanged)
-
     // ── Bluetooth radio ──────────────────────────────────────────────────────
     // Two facts, not one: an absent adapter and a switched-off radio need
     // different copy, and only the second has an action.
     Q_PROPERTY(bool bluetoothPresent READ bluetoothPresent NOTIFY bluetoothChanged)
     Q_PROPERTY(bool bluetoothEnabled READ bluetoothEnabled NOTIFY bluetoothChanged)
-
-    // ── Apply sequencer ──────────────────────────────────────────────────────
-    // The Connection step can sit for 20 s while Windows hands the device over,
-    // which is why it is a step with an elapsed clock and an escape.
-    Q_PROPERTY(bool applyInFlight READ applyInFlight NOTIFY applyChanged)
-    // "pending" | "active" | "done" | "failed" | "skipped".
-    Q_PROPERTY(QString applyConnectionState READ applyConnectionState NOTIFY applyChanged)
-    Q_PROPERTY(QString applyDestinationState READ applyDestinationState NOTIFY applyChanged)
-    // Milliseconds on the current step.
-    Q_PROPERTY(int applyElapsedMs READ applyElapsedMs NOTIFY applyChanged)
-    // Only while the Connection step is active: aborting a claim falls back to
-    // Standard, but the REST round-trip cannot be cancelled at all.
-    Q_PROPERTY(bool applyCancellable READ applyCancellable NOTIFY applyChanged)
-
-    // ── Auto-updater ─────────────────────────────────────────────────────────
-    // Tokens only, never sentences: every word the user reads is composed in
-    // QML so it stays in the qsTr catalogues.
-    // "disabled"|"idle"|"checking"|"upToDate"|"available"|"downloading"|
-    // "verifying"|"ready"|"failed".
-    Q_PROPERTY(QString updatePhase READ updatePhase NOTIFY updateChanged)
-    // The target version, "" when there is nothing to offer.
-    Q_PROPERTY(QString updateVersion READ updateVersion NOTIFY updateChanged)
-    // 0..1, or -1 for indeterminate (verifying, or a length-less download).
-    Q_PROPERTY(double updateProgress READ updateProgress NOTIFY updateChanged)
-    Q_PROPERTY(QString updateReceivedText READ updateReceivedText NOTIFY updateChanged)
-    Q_PROPERTY(QString updateTotalText READ updateTotalText NOTIFY updateChanged)
-    // ""|"offline"|"http"|"manifestInvalid"|"corrupt"|"diskFull"|"io"|
-    // "stalled"|"applyFailed". Empty in every phase but failed.
-    Q_PROPERTY(QString updateErrorToken READ updateErrorToken NOTIFY updateChanged)
-    Q_PROPERTY(QString updateNotesUrl READ updateNotesUrl NOTIFY updateChanged)
-    // The running build is below the manifest's minimumSupportedVersion.
-    Q_PROPERTY(bool updateRequired READ updateRequired NOTIFY updateChanged)
-    // No uninstall.exe sibling: check and notify only, never download or apply.
-    Q_PROPERTY(bool updatePortable READ updatePortable NOTIFY updateChanged)
-    Q_PROPERTY(bool updateMeteredDeferred READ updateMeteredDeferred NOTIFY updateChanged)
-    // Invalid means never checked.
-    Q_PROPERTY(QDateTime updateLastCheck READ updateLastCheck NOTIFY updateChanged)
-    // The one-shot "updated to" moment: the version this run upgraded FROM,
-    // "" once acknowledged.
-    Q_PROPERTY(QString updatedFromVersion READ updatedFromVersion NOTIFY updateChanged)
-    Q_PROPERTY(bool updateChecksEnabled READ updateChecksEnabled WRITE setUpdateChecksEnabled NOTIFY
-                   updatePrefsChanged)
-    Q_PROPERTY(bool updateAutoDownload READ updateAutoDownload WRITE setUpdateAutoDownload NOTIFY
-                   updatePrefsChanged)
 
     // ── Controller database (docs/controller-db.md section 6) ────────────────
     // "Check for controller updates automatically", default on.
@@ -293,32 +226,23 @@ class AppViewModel : public QObject {
     Q_PROPERTY(bool playWindowOpen READ playWindowOpen NOTIFY screenStateChanged)
     Q_PROPERTY(QVariantMap playWindowState READ playWindowState NOTIFY screenStateChanged)
     Q_PROPERTY(bool hasActiveScreenOrSound READ hasActiveScreenOrSound NOTIFY screenStateChanged)
-    Q_PROPERTY(bool playTelemetryHudEnabled READ playTelemetryHudEnabled WRITE
-                   setPlayTelemetryHudEnabled NOTIFY playTelemetryHudEnabledChanged)
-    Q_PROPERTY(QString telemetryHudMode READ telemetryHudMode WRITE setTelemetryHudMode NOTIFY
-                   telemetryHudModeChanged)
-    Q_PROPERTY(QString layoutPreference READ layoutPreference WRITE setLayoutPreference NOTIFY
-                   layoutPreferenceChanged)
     Q_PROPERTY(bool handheldMode READ handheldMode NOTIFY handheldModeChanged)
     Q_PROPERTY(dish::input::GamepadNavBridge* gamepadNav READ gamepadNav CONSTANT)
     Q_PROPERTY(dish::qml::PlayUiController* play READ play CONSTANT)
-    Q_PROPERTY(QString clipboardSyncMode READ clipboardSyncMode WRITE setClipboardSyncMode NOTIFY
-                   clipboardSyncModeChanged)
     Q_PROPERTY(QString sessionInputMode READ sessionInputMode NOTIFY sessionInputModeChanged)
     Q_PROPERTY(bool pointerLocked READ pointerLocked NOTIFY pointerLockedChanged)
     Q_PROPERTY(
         bool playChromeInteractive READ playChromeInteractive NOTIFY playChromeInteractiveChanged)
-    Q_PROPERTY(bool virtualMouseSwapSticks READ virtualMouseSwapSticks WRITE
-                   setVirtualMouseSwapSticks NOTIFY virtualMouseSwapSticksChanged)
-    Q_PROPERTY(dish::qml::AppLibraryModel* gamesModel READ gamesModel CONSTANT)
-    Q_PROPERTY(dish::qml::AppLibraryModel* launchersModel READ launchersModel CONSTANT)
-    Q_PROPERTY(QString autoDisplaySummary READ autoDisplaySummary NOTIFY displayProbeChanged)
-    Q_PROPERTY(
-        QVariantMap globalStreamSettings READ globalStreamSettings NOTIFY streamSettingsChanged)
 
   public:
     explicit AppViewModel(dish::AppModel* model, QObject* parent = nullptr);
     ~AppViewModel() override;
+
+    UpdateViewModel* updates() { return updates_.get(); }
+    ApplyBindingViewModel* apply() { return apply_.get(); }
+    SettingsViewModel* settings() { return settings_.get(); }
+    StreamSettingsViewModel* streamSettings() { return streamSettings_.get(); }
+    AppLibraryViewModel* library() { return libraryVm_.get(); }
 
     QString statusText() const { return statusText_; }
     QString summaryText() const { return summaryText_; }
@@ -337,19 +261,6 @@ class AppViewModel : public QObject {
     SlotListModel* slotModel() { return &slotModel_; }
     ConnectionListModel* connectionModel() { return &connectionModel_; }
 
-    int themeMode() const;
-    // Q_INVOKABLE as well as the property WRITE: QML can only assign a WRITE
-    // accessor, and the pages call these as functions.
-    Q_INVOKABLE void setThemeMode(int mode);
-    bool crashReportingEnabled() const;
-    Q_INVOKABLE void setCrashReportingEnabled(bool enabled);
-    bool runInBackground() const;
-    Q_INVOKABLE void setRunInBackground(bool enabled);
-    bool trayAvailable() const;
-    bool startWithWindows() const;
-    bool startWithWindowsBlocked() const;
-    Q_INVOKABLE void setStartWithWindows(bool enabled);
-    Q_INVOKABLE void refreshStartWithWindows();
     bool startInBackground() const { return startInBackground_; }
     void setStartInBackground(bool startInBackground) { startInBackground_ = startInBackground; }
 
@@ -371,18 +282,10 @@ class AppViewModel : public QObject {
     bool playWindowOpen() const;
     QVariantMap playWindowState() const;
     bool hasActiveScreenOrSound() const;
-    bool playTelemetryHudEnabled() const;
-    Q_INVOKABLE void setPlayTelemetryHudEnabled(bool enabled);
-    QString telemetryHudMode() const;
-    Q_INVOKABLE void setTelemetryHudMode(const QString& mode);
-    QString layoutPreference() const;
-    Q_INVOKABLE void setLayoutPreference(const QString& pref);
     bool handheldMode() const;
     void setForceHandheld(bool force);
     dish::input::GamepadNavBridge* gamepadNav() { return &gamepadNav_; }
     dish::qml::PlayUiController* play() { return &playUi_; }
-    QString clipboardSyncMode() const;
-    Q_INVOKABLE void setClipboardSyncMode(const QString& mode);
     QString sessionInputMode() const;
     Q_INVOKABLE void setSessionInputMode(const QString& mode);
     Q_INVOKABLE void toggleSessionInputMode();
@@ -390,21 +293,9 @@ class AppViewModel : public QObject {
     Q_INVOKABLE void setPointerLocked(bool locked);
     bool playChromeInteractive() const noexcept { return playChromeInteractive_; }
     Q_INVOKABLE void setPlayChromeInteractive(bool interactive);
-    bool virtualMouseSwapSticks() const noexcept { return virtualMouseSwapSticks_; }
-    Q_INVOKABLE void setVirtualMouseSwapSticks(bool swapped);
-    AppLibraryModel* gamesModel() { return &gamesModel_; }
-    AppLibraryModel* launchersModel() { return &launchersModel_; }
     void setArtworkCache(std::shared_ptr<repository::IOfflineAppLibraryStore> cache);
-    Q_INVOKABLE void bindLibraryPc(const QString& pcId);
-    Q_INVOKABLE void toggleAppFavorite(const QString& pcId, const QString& appId);
     Q_INVOKABLE QVariantMap screenStatsFor(const QString& pcId) const;
     Q_INVOKABLE void undoAutoBind();
-    Q_INVOKABLE void resetLiveVideoSettings(const QString& pcId, const QString& appId);
-    Q_INVOKABLE void resetLiveAudioSettings(const QString& pcId, const QString& appId);
-    Q_INVOKABLE void promoteLiveVideoSettingsToGame(const QString& pcId, const QString& appId);
-    Q_INVOKABLE void promoteLiveVideoSettingsToPc(const QString& pcId);
-    Q_INVOKABLE void promoteLiveAudioSettingsToGame(const QString& pcId, const QString& appId);
-    Q_INVOKABLE void promoteLiveAudioSettingsToPc(const QString& pcId);
     // ── Protocol 8: Unified Cast Destination, Companion Remote & Multi-Stream
     Q_INVOKABLE QVariantMap playDestinationFor(const QString& pcId) const;
     Q_INVOKABLE void setPlayDestination(const QString& pcId, const QString& kind,
@@ -443,40 +334,9 @@ class AppViewModel : public QObject {
                                            int wheelH, bool hasMove, bool hasButtons,
                                            bool hasScroll);
     Q_INVOKABLE void syncClipboardNow();
-    Q_INVOKABLE QVariantList allAppsForPc(const QString& pcId) const;
     Q_INVOKABLE bool canWakePc(const QString& pcId) const;
     Q_INVOKABLE bool wakePc(const QString& pcId);
     Q_INVOKABLE void putPcToSleep(const QString& pcId);
-    Q_INVOKABLE QVariantMap streamQuickSettings(const QString& pcId) const;
-    Q_INVOKABLE void saveStreamQuickSettings(const QString& pcId, const QVariantMap& values);
-    Q_INVOKABLE void resetStreamQuickSettings(const QString& pcId);
-    // D-103 3-tier stream settings cascade (Global -> Per-PC -> Per-Game -> Live).
-    QString autoDisplaySummary() const;
-    Q_INVOKABLE void refreshDisplayProbe();
-    QVariantMap globalStreamSettings() const;
-    Q_INVOKABLE void saveGlobalStreamSettings(const QVariantMap& values);
-    Q_INVOKABLE void resetGlobalStreamSettings();
-    Q_INVOKABLE QVariantMap perPcStreamSettings(const QString& pcId) const;
-    Q_INVOKABLE void savePerPcStreamSettings(const QString& pcId, const QVariantMap& values);
-    Q_INVOKABLE void resetPerPcStreamSettings(const QString& pcId);
-    Q_INVOKABLE QVariantMap perGameStreamSettings(const QString& pcId, const QString& appId) const;
-    Q_INVOKABLE void savePerGameStreamSettings(const QString& pcId, const QString& appId,
-                                               const QVariantMap& values);
-    Q_INVOKABLE void resetPerGameStreamSettings(const QString& pcId, const QString& appId);
-    Q_INVOKABLE QVariantMap liveStreamSettings(const QString& pcId, const QString& appId) const;
-    Q_INVOKABLE void applyLiveStreamSettings(const QString& pcId, const QString& appId,
-                                             const QVariantMap& values);
-    Q_INVOKABLE void promoteLiveSettingsToGame(const QString& pcId, const QString& appId);
-    Q_INVOKABLE void promoteLiveSettingsToPc(const QString& pcId);
-    // D-104 rich offline game library & context menu.
-    Q_INVOKABLE void refreshAppLibrary(const QString& pcId);
-    Q_INVOKABLE bool isAppLibraryScanning(const QString& pcId) const;
-    Q_INVOKABLE QVariantMap appLibraryView(const QString& pcId, const QString& searchQuery,
-                                           const QString& filterChip,
-                                           const QString& sortMode) const;
-    Q_INVOKABLE QVariantList libraryAppContextMenuItems(bool running, bool closable,
-                                                        bool stillRunning, bool isDesktop) const;
-    Q_INVOKABLE QVariantList moonlightAppsFor(const QString& pcId) const;
     Q_INVOKABLE QString activeFramePacingMode() const;
     Q_INVOKABLE QString pcWebUiUrl(const QString& pcId) const;
     Q_INVOKABLE void openPcWebUi(const QString& pcId);
@@ -532,9 +392,6 @@ class AppViewModel : public QObject {
     QString reversePairingServerId() const;
     int reversePairingRemainingSec() const;
     int reversePairingRetryAfterSec() const;
-    QString donateSponsorsUrl() const;
-    QString donateKofiUrl() const;
-    QString donateBmacUrl() const;
 
     int slotCount() const { return slotCount_; }
     QString defaultPadSlotId() const { return defaultPadSlotId_; }
@@ -549,31 +406,14 @@ class AppViewModel : public QObject {
     bool lightbarFollowGame() const;
     Q_INVOKABLE void setLightbarFollowGame(bool followGame);
 
-    int keepAwakeMode() const;
-    Q_INVOKABLE void setKeepAwakeMode(int mode);
-    int keepAwakeTimeoutMinutes() const;
-    Q_INVOKABLE void setKeepAwakeTimeoutMinutes(int minutes);
-    bool keepDisplayAwake() const;
-    Q_INVOKABLE void setKeepDisplayAwake(bool enabled);
-
     bool bluetoothPresent() const { return bluetoothPresent_; }
     bool bluetoothEnabled() const { return bluetoothEnabled_; }
-    bool applyInFlight() const;
-    QString applyConnectionState() const;
-    QString applyDestinationState() const;
-    int applyElapsedMs() const;
-    bool applyCancellable() const;
 
     // A seam so dish_core need not link the exe-only ExternalLink and
     // NotificationQueue. Returns true when the open was handed off; unset in
     // tests, where the default falls back to QDesktopServices.
     using ExternalOpenSink = std::function<bool(const QString& url)>;
     void setExternalOpenSink(ExternalOpenSink sink) { externalOpenSink_ = std::move(sink); }
-
-    // Runs after setThemeMode so the QML palette and the native title bar follow
-    // the new mode (true == dark). Unset in tests.
-    using ThemeAppliedSink = std::function<void(bool dark)>;
-    void setThemeAppliedSink(ThemeAppliedSink sink) { themeAppliedSink_ = std::move(sink); }
 
     // ── Commands, forwarded verbatim to the AppModel surface ────────────────
 
@@ -831,8 +671,6 @@ class AppViewModel : public QObject {
 
     double uiScale() const;
     Q_INVOKABLE void setUiScale(double scale);
-    QString deviceName() const;
-    Q_INVOKABLE void setDeviceName(const QString& name);
     bool motionForwardingEnabled() const;
     Q_INVOKABLE void setMotionForwardingEnabled(bool enabled);
     bool rumbleForwardingEnabled() const;
@@ -899,55 +737,12 @@ class AppViewModel : public QObject {
     Q_INVOKABLE void toggleAllMics();
     QString micIndicator() const;
 
-    // ── Apply ────────────────────────────────────────────────────────────────
-    // The one write the binding surfaces make. Terminates in exactly one
-    // applyFinished, and is ignored while a run is already in flight.
-    Q_INVOKABLE void applyBinding(const QString& slotId, const QString& connectionId, int type,
-                                  const QString& desiredPath, bool motionOn, bool rumbleOn,
-                                  int touchpadMode, bool micOn, bool speakerOn);
-    // Accepted only while the Connection step is active.
-    Q_INVOKABLE void cancelApply();
-
     // The same discovery-source label discoveredServers() vends, by id.
     Q_INVOKABLE QString discoverySourceFor(const QString& serverId) const;
-
-    // ── Licenses page ────────────────────────────────────────────────────────
-    // The bundled third-party manifest as {name,version,license,url} rows.
-    Q_INVOKABLE QVariantList licenses() const;
 
     // ── Onboarding + external links ──────────────────────────────────────────
     Q_INVOKABLE void markOnboardingComplete();
     Q_INVOKABLE void openExternalUrl(const QString& url);
-
-    // ── Auto-updater ─────────────────────────────────────────────────────────
-    QString updatePhase() const;
-    QString updateVersion() const;
-    double updateProgress() const;
-    QString updateReceivedText() const;
-    QString updateTotalText() const;
-    QString updateErrorToken() const;
-    QString updateNotesUrl() const;
-    bool updateRequired() const { return update_.required; }
-    bool updatePortable() const { return update_.portable; }
-    bool updateMeteredDeferred() const { return update_.meteredDeferred; }
-    QDateTime updateLastCheck() const;
-    QString updatedFromVersion() const;
-    bool updateChecksEnabled() const { return update_.checksEnabled; }
-    Q_INVOKABLE void setUpdateChecksEnabled(bool enabled);
-    bool updateAutoDownload() const { return update_.autoDownload; }
-    Q_INVOKABLE void setUpdateAutoDownload(bool enabled);
-
-    Q_INVOKABLE void checkForUpdatesNow();
-    Q_INVOKABLE void downloadUpdateNow();
-    // Arms the restart and asks the window to close NORMALLY, so every existing
-    // close guard runs first; the staged installer is spawned from the
-    // aboutToQuit hook, never here.
-    Q_INVOKABLE void restartToApplyUpdate();
-    Q_INVOKABLE void skipUpdate();
-    // Falls back to the releases page when the manifest carried no notes URL,
-    // which is also the portable copy's "Open download page".
-    Q_INVOKABLE void openReleaseNotes();
-    Q_INVOKABLE void acknowledgeUpdated();
 
     // ── Diagnostics ──────────────────────────────────────────────────────────
     // One card per remembered or live satellite, keyed and named by its
@@ -1040,12 +835,7 @@ class AppViewModel : public QObject {
     void actionToast(const QString& message, const QString& severity, const QString& actionLabel,
                      const QString& actionToken);
 
-    void themeModeChanged();
-    void crashReportingChanged();
     void onboardingNeededChanged();
-    void runInBackgroundChanged();
-    void trayAvailableChanged();
-    void startWithWindowsChanged();
     // Raised by the tray item or single-instance IPC, which is the way back to
     // a hidden window, into deep-link targets, or out of the process.
     void showWindowRequested();
@@ -1079,13 +869,10 @@ class AppViewModel : public QObject {
     void deadzonesChanged();
     void railCollapsedChanged();
     void uiScaleChanged();
-    void deviceNameChanged();
 
     // Folds FeatureSettings::changed so an external mutation re-reads too.
     void lightbarChanged();
     void forwardedFeaturesChanged();
-
-    void keepAwakePrefsChanged();
 
     // The rising edge of a connection going live after a pair. Best-effort,
     // fired at most once per live transition.
@@ -1097,26 +884,11 @@ class AppViewModel : public QObject {
     void rawInputCaptured(const QString& slotId, int kind, int index, int value);
 
     void bluetoothChanged();
-    void applyChanged();
-
-    // Fired exactly once per run. reasonToken is "" on success, else "slotGone" |
-    // "hostUnreachable" | "bindRejected" | "cancelled". directFellBack means the
-    // Direct claim did not land and the pad streams over Standard, a warning
-    // rather than an error.
-    void applyFinished(bool ok, const QString& reasonToken, bool directFellBack);
 
     // Keyed by the stable discovered-server id the sheet opened for. reasonToken
     // is "wrongPin" | "versionMismatch" | "unreachable" | "pending". The toast
     // fires as well, and that duplication is intended.
     void pairingFailed(const QString& serverId, const QString& reasonToken);
-
-    void updateChanged();
-    void updatePrefsChanged();
-
-    // token is "ready" | "available" | "unsupported" | "updated"; edge-detected
-    // in the coordinator, so it fires once per version per session. Periodic
-    // check FAILURES never reach here: they live in Settings.
-    void updateNotice(const QString& token, const QString& version);
 
     // Once per resume after a lid-closed sleep paused a stream
     // (composer/SleepCoordinator). The toast is the shell's.
@@ -1136,20 +908,11 @@ class AppViewModel : public QObject {
     void controllerCaptureChanged();
     void screenStateChanged();
     void screenStatsChanged();
-    void playTelemetryHudEnabledChanged();
-    void telemetryHudModeChanged();
-    void layoutPreferenceChanged();
     void handheldModeChanged();
-    void clipboardSyncModeChanged();
     void sessionInputModeChanged();
     void pointerLockedChanged();
     void playChromeInteractiveChanged();
-    void virtualMouseSwapSticksChanged();
     void playDestinationChanged(const QString& pcId);
-    void streamQuickSettingsChanged(const QString& pcId);
-    void streamSettingsChanged();
-    void displayProbeChanged();
-    void appLibraryChanged(const QString& pcId);
     void raisePlayWindowRequested();
     void virtualKeyboardToggleRequested();
     void releaseDesktopInputRequested();
@@ -1180,8 +943,6 @@ class AppViewModel : public QObject {
     dish::AppModel* model_;
     SlotListModel slotModel_;
     ConnectionListModel connectionModel_;
-    AppLibraryModel gamesModel_;
-    AppLibraryModel launchersModel_;
     QTimer* telemetryTimer_;
     bool windowVisible_ = true;
     bool telemetryActive_ = false;
@@ -1222,8 +983,6 @@ class AppViewModel : public QObject {
     // Edge detector, so onboardingNeededChanged fires only on a real transition.
     bool onboardingNeeded_ = false;
     bool startInBackground_ = false;
-    bool startWithWindows_ = false;
-    bool startWithWindowsBlocked_ = false;
     QVariantMap pendingDeepLink_;
 
     bool bluetoothPresent_ = false;
@@ -1242,24 +1001,12 @@ class AppViewModel : public QObject {
     std::unique_ptr<composer::ApplyBindingCoordinator> applyCoordinator_;
 
     ExternalOpenSink externalOpenSink_;
-    ThemeAppliedSink themeAppliedSink_;
 
     // Held for the model's lifetime: dropping a subscription stops the store-side
     // republish from reaching the Qt NOTIFYs.
-    arch::Observable<source::ThemeMode>::Subscription themeSub_;
-    arch::Observable<bool>::Subscription crashSub_;
-    arch::Observable<source::BackgroundPreferences>::Subscription backgroundSub_;
     arch::Observable<source::OnboardingState>::Subscription onboardingSub_;
     arch::Observable<composer::WakeState>::Subscription keepAwakeSub_;
-    arch::Observable<reducer::KeepAwakePreferences>::Subscription keepAwakePrefsSub_;
     arch::Observable<source::LightbarEnabledMap>::Subscription lightbarSwitchSub_;
-
-    // The updater's whole surface is this one cached slice, republished by the
-    // coordinator; the prefs subscription only exists so an external write
-    // (the boot gate's quarantine mute) still reaches the toggles.
-    reducer::UpdateStatus update_;
-    arch::Observable<reducer::UpdateStatus>::Subscription updateSub_;
-    arch::Observable<source::UpdatePreferences>::Subscription updatePrefsSub_;
 
     // Shell-only state & Phase 0 cohesive collaborators.
     source::UiPreferenceStore uiPrefs_;
@@ -1269,6 +1016,11 @@ class AppViewModel : public QObject {
     composer::InputOwnershipCoordinator inputOwnership_;
     composer::DesktopRemoteInputCoordinator remoteInput_;
     composer::AppLibraryCoordinator library_;
+    std::unique_ptr<UpdateViewModel> updates_;
+    std::unique_ptr<ApplyBindingViewModel> apply_;
+    std::unique_ptr<SettingsViewModel> settings_;
+    std::unique_ptr<StreamSettingsViewModel> streamSettings_;
+    std::unique_ptr<AppLibraryViewModel> libraryVm_;
     bool moonlightSwitchingSettings_ = false;
     bool forceHandheld_ = false;
     dish::screen::SessionInputMode sessionInputMode_ = dish::screen::SessionInputMode::Game;
@@ -1279,16 +1031,12 @@ class AppViewModel : public QObject {
     QString moonlightPlayAppName_;
     bool moonlightSoundMuted_ = false;
     bool playChromeInteractive_ = false;
-    bool virtualMouseSwapSticks_ = false;
     struct PlayDestinationChoice {
         QString kind = QStringLiteral("this_device"); // "this_device" | "cast"
         QString targetId;
         QString label;
     };
     QHash<QString, PlayDestinationChoice> playDestinations_;
-    void syncLibraryModelsFor(const QString& pcId, bool liveStateOnly = false);
-    void dispatchLiveSettingsResult(const QString& pcId, const QString& appId,
-                                    const composer::LiveSettingsApplyResult& res);
     void refreshHandheldDetection();
     void syncInputOwnership();
     QString macAddressForPc(const QString& pcId) const;
