@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <thread>
 
@@ -69,6 +70,63 @@ class ScreenAudioOutput {
                       std::uint32_t sampleRate, std::uint16_t channels, bool extensibleFloat,
                       bool extensiblePcm) noexcept;
 
+    // DESK-EDGE-10: Enforces a >= 4-5 ms shared-mode IAudioClient3 engine period
+    // floor (240 frames @ 48 kHz, aligned up to fundamentalPeriod and bounded to
+    // [minPeriod, maxPeriod]) so sub-2ms drivers do not underrun on live switches.
+    static constexpr std::uint32_t clampWasapiSharedPeriod(std::uint32_t minPeriod,
+                                                           std::uint32_t fundamental,
+                                                           std::uint32_t maxPeriod,
+                                                           std::uint32_t sampleRate) noexcept {
+        if (minPeriod == 0U) { return 0U; }
+        const std::uint32_t safeRate = sampleRate > 0U ? sampleRate : 48000U;
+        const std::uint32_t targetFloor = (safeRate * 5U + 999U) / 1000U; // 5 ms (240 @ 48 kHz)
+        std::uint32_t chosen = minPeriod;
+        if (chosen < targetFloor) {
+            if (fundamental > 0U) {
+                const std::uint32_t steps = (targetFloor + fundamental - 1U) / fundamental;
+                chosen = std::max(minPeriod, steps * fundamental);
+            } else {
+                chosen = targetFloor;
+            }
+        }
+        if (maxPeriod > 0U && chosen > maxPeriod) {
+            if (fundamental > 0U) {
+                chosen = std::max(minPeriod, (maxPeriod / fundamental) * fundamental);
+            } else {
+                chosen = std::max(minPeriod, maxPeriod);
+            }
+        }
+        return chosen;
+    }
+
+    // DESK-EDGE-10: Maps WAVEFORMATEXTENSIBLE::dwChannelMask into an honest
+    // speaker channel count (5.1 BACK / 5.1 SIDE -> 6, 7.1 -> 8, QUAD -> 4).
+    static constexpr std::uint16_t effectiveChannelsFromMask(std::uint16_t rawChannels,
+                                                             std::uint32_t channelMask) noexcept {
+        if (channelMask == 0U) { return rawChannels; }
+        constexpr std::uint32_t kMaskQuad = 0x33U;
+        constexpr std::uint32_t kMask51Back = 0x3FU;
+        constexpr std::uint32_t kMask51Surround = 0x60FU;
+        constexpr std::uint32_t kMask71Surround = 0x63FU;
+        constexpr std::uint32_t kMask71Wide = 0xFFU;
+        if (channelMask == kMask71Surround || channelMask == kMask71Wide) {
+            return rawChannels >= 8U ? static_cast<std::uint16_t>(8U) : rawChannels;
+        }
+        if (channelMask == kMask51Back || channelMask == kMask51Surround) {
+            return rawChannels >= 6U ? static_cast<std::uint16_t>(6U) : rawChannels;
+        }
+        if (channelMask == kMaskQuad) {
+            return rawChannels >= 4U ? static_cast<std::uint16_t>(4U) : rawChannels;
+        }
+        return rawChannels;
+    }
+
+    // Active render endpoint metadata for PlayAudioStreamDrawer (D-110).
+    std::string activeEndpointFriendlyName() const;
+    std::uint32_t activeEndpointChannels() const noexcept {
+        return activeEndpointChannels_.load(std::memory_order_acquire);
+    }
+
     // Invoked when the active render endpoint is removed, disabled, the default
     // render device changes (e.g. headphones unplugged), or no render stream
     // can be opened. The caller must post {"audio":"none"} rather than
@@ -115,6 +173,7 @@ class ScreenAudioOutput {
     std::atomic<bool> systemStopFired_{false};
     std::atomic<std::uint32_t> enginePeriodFrames_{0U};
     std::atomic<bool> usedAudioClient3_{false};
+    std::atomic<std::uint32_t> activeEndpointChannels_{0U};
     std::thread thread_;
 };
 

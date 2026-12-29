@@ -92,7 +92,7 @@ FocusScope {
         if (overlay.diagnosticCode === "high_packet_loss")
             return qsTr("High packet loss detected. Lowering bitrate can steady the picture.");
         if (overlay.diagnosticCode === "stream_stalled")
-            return qsTr("Picture stalled. Reconnect or lower bitrate in Quick settings.");
+            return qsTr("Picture stalled. Reconnect or lower bitrate in Video stream.");
         if (overlay.diagnosticCode === "cannot_capture")
             return qsTr("The PC cannot capture this display right now.");
         return "";
@@ -100,10 +100,10 @@ FocusScope {
 
     readonly property string diagnosticButtonLabel: {
         if (overlay.diagnosticAction === 1)
-            return qsTr("Open Quick settings");
+            return qsTr("Open Video stream");
         if (overlay.diagnosticAction === 2)
             return qsTr("Reconnect");
-        return qsTr("Quick settings");
+        return qsTr("Video stream");
     }
 
     signal dismissed()
@@ -124,6 +124,25 @@ FocusScope {
     signal syncClipboardRequested()
     signal specialKeyRequested(string keyToken)
     signal switchAppRequested(string appId)
+
+    function focusControl(token) {
+        if (token === "video" && quickSettingsBtn.visible)
+            quickSettingsBtn.forceActiveFocus(Qt.TabFocusReason);
+        else if (token === "sound" && soundBtn.visible)
+            soundBtn.forceActiveFocus(Qt.TabFocusReason);
+        else if (token === "roster" && viewersBtn.visible)
+            viewersBtn.forceActiveFocus(Qt.TabFocusReason);
+        else if (token === "keyboard" && oskBtn.visible)
+            oskBtn.forceActiveFocus(Qt.TabFocusReason);
+        else if (token === "destination" && moveScreenBtn.visible)
+            moveScreenBtn.forceActiveFocus(Qt.TabFocusReason);
+        else if (token === "closeApp" && closeAppBtn.visible)
+            closeAppBtn.forceActiveFocus(Qt.TabFocusReason);
+        else if (token === "leave" && leaveStreamBtn.visible)
+            leaveStreamBtn.forceActiveFocus(Qt.TabFocusReason);
+        else
+            resumeBtn.forceActiveFocus(Qt.TabFocusReason);
+    }
 
     function summon(focusBar) {
         overlay.overlayOpen = true;
@@ -227,7 +246,7 @@ FocusScope {
                 text: btn.text
                 font.pixelSize: Tokens.textDetail
                 font.weight: Font.DemiBold
-                color: !btn.enabled ? Theme.disabledFg
+                color: !btn.enabled ? Theme.playPillDisabled
                      : btn.destructive ? Theme.playPillError
                      : btn.activeState ? Theme.playPillPrimary
                      : Theme.playPillText
@@ -525,7 +544,7 @@ FocusScope {
                 OverlayButton {
                     id: quickSettingsBtn
                     objectName: "playOverlayQuickSettingsButton"
-                    text: qsTr("Quick settings")
+                    text: qsTr("Video stream")
                     onClicked: overlay.openQuickSettingsRequested()
                 }
 

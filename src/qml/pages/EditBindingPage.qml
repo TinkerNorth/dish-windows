@@ -18,6 +18,7 @@ import "../kit" as Kit
 
 Kit.Page {
     id: page
+    objectName: "editBindingPage"
     title: page.isBound ? qsTr("Edit binding") : qsTr("New binding")
 
     property string slotId: ""
@@ -541,6 +542,8 @@ Kit.Page {
             action();
             return;
         }
+        if (leaveGuardDialog.visible)
+            return;
         page.pendingLeaveAction = action;
         leaveGuardDialog.open();
     }

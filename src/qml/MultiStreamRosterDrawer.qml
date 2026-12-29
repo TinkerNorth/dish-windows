@@ -31,7 +31,7 @@ FocusScope {
             return ({});
         return App.multiStreamInfoFor(drawer.pcId);
     }
-    readonly property bool isAdmin: String(drawer.info.myRole || "admin") === "admin"
+    readonly property bool isAdmin: String(drawer.info.myRole || "guest") === "admin"
     readonly property string myInputPolicyLabel: String(drawer.info.myInputPolicyLabel || qsTr("Interactive"))
     readonly property var rosterRows: drawer.info.roster || []
     readonly property var streamRows: drawer.info.streams || []
@@ -56,8 +56,10 @@ FocusScope {
     onDrawerOpenChanged: {
         if (drawer.drawerOpen) {
             drawer.revision += 1;
-            if (drawer.pcId.length > 0)
+            if (drawer.pcId.length > 0) {
+                App.refreshRoster(drawer.pcId);
                 App.refreshDisplays(drawer.pcId);
+            }
             closeDrawerBtn.forceActiveFocus(Qt.TabFocusReason);
         }
     }
@@ -124,7 +126,7 @@ FocusScope {
                 Layout.fillWidth: true
                 implicitHeight: panicCol.implicitHeight + Tokens.s4
                 radius: Tokens.radiusTile
-                color: drawer.anyGuestPaused ? Theme.playPillErrorFill : Theme.surfaceDim
+                color: drawer.anyGuestPaused ? Theme.playPillErrorFill : Theme.playPillKeySurface
                 border.width: 1
                 border.color: drawer.anyGuestPaused ? Theme.playPillError : Theme.playPillBorder
 
@@ -143,7 +145,7 @@ FocusScope {
                             text: drawer.anyGuestPaused
                                   ? qsTr("Guest input paused")
                                   : qsTr("Pause guest input")
-                            color: drawer.anyGuestPaused ? Theme.playPillError : Theme.onSurface
+                            color: drawer.anyGuestPaused ? Theme.playPillError : Theme.playPillText
                             font.pixelSize: Tokens.textDetail
                             font.weight: Font.DemiBold
                             wrapMode: Text.WordWrap
@@ -153,7 +155,7 @@ FocusScope {
                             objectName: "rosterPanicMuteButton"
                             size: Kit.DishButton.Small
                             variant: drawer.anyGuestPaused ? Kit.DishButton.Primary : Kit.DishButton.Outline
-                            text: drawer.anyGuestPaused ? qsTr("Resume") : qsTr("Pause")
+                            text: drawer.anyGuestPaused ? qsTr("Resume guest input") : qsTr("Pause guest input")
                             onClicked: App.setRosterPanicMute(drawer.pcId, !drawer.anyGuestPaused)
                         }
                     }
@@ -194,9 +196,9 @@ FocusScope {
                             Layout.fillWidth: true
                             implicitHeight: viewerCol.implicitHeight + Tokens.s6
                             radius: Tokens.radiusTile
-                            color: Theme.surface
+                            color: Theme.playPillKeySurface
                             border.width: 1
-                            border.color: viewerCard.viewerIsSelf ? Theme.primary : Theme.outline
+                            border.color: viewerCard.viewerIsSelf ? Theme.playPillPrimary : Theme.playPillBorder
 
                             ColumnLayout {
                                 id: viewerCol
@@ -213,7 +215,7 @@ FocusScope {
                                         text: viewerCard.viewerIsSelf
                                               ? qsTr("%1 (This PC)").arg(viewerCard.viewerName)
                                               : viewerCard.viewerName
-                                        color: Theme.onSurface
+                                        color: Theme.playPillText
                                         font.pixelSize: Tokens.textBase
                                         font.weight: Font.DemiBold
                                         elide: Text.ElideRight

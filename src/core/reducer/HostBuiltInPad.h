@@ -8,10 +8,23 @@
 
 #pragma once
 
+#include <algorithm>
+#include <cctype>
 #include <cstddef>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace dish::reducer {
+
+inline bool isSteamDeckProductName(std::string_view productName) {
+    if (productName.empty()) { return false; }
+    std::string lower(productName.size(), '\0');
+    std::transform(productName.begin(), productName.end(), lower.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return lower.find("steam deck") != std::string::npos ||
+           lower.find("jupiter") != std::string::npos || lower.find("galileo") != std::string::npos;
+}
 
 inline bool isHostBuiltInPad(int vendorId, int productId) {
     // Valve Steam Deck built-in controls (Neptune)
@@ -32,10 +45,17 @@ inline bool isHostBuiltInPad(int vendorId, int productId) {
     return false;
 }
 
-// The pad the setup wizard adopts when nothing seeded it: the first that is not the host's own,
-// else the first at all, else -1.
-inline int defaultPadIndex(const std::vector<bool>& hostBuiltIn) {
-    for (std::size_t i = 0; i < hostBuiltIn.size(); i++) {
+// The pad the setup wizard adopts when nothing seeded it: when preferBuiltIn is
+// true (e.g. Windows handheld mode), prefer the host's built-in controls;
+// otherwise prefer the first external controller, else the first at all, else -1.
+inline int defaultPadIndex(const std::vector<bool>& hostBuiltIn, bool preferBuiltIn = false) {
+    if (preferBuiltIn) {
+        for (std::size_t i = 0; i < hostBuiltIn.size(); ++i) {
+            if (hostBuiltIn[i]) { return static_cast<int>(i); }
+        }
+        return hostBuiltIn.empty() ? -1 : 0;
+    }
+    for (std::size_t i = 0; i < hostBuiltIn.size(); ++i) {
         if (!hostBuiltIn[i]) { return static_cast<int>(i); }
     }
     return hostBuiltIn.empty() ? -1 : 0;

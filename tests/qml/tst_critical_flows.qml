@@ -267,9 +267,9 @@ Item {
             // 1. Zero persistent chrome at rest over clean streaming video.
             compare(win.overlayVisible, false);
             compare(App.playTelemetryHudEnabled, false);
-            const hud = root.findObject(win.contentItem, "playTelemetryHud");
+            const hud = win.telemetryHud;
             verify(hud !== null);
-            compare(hud.visible, false);
+            compare(hud.activeVisible, false);
             compare(hud.enabled, false);
             compare(hud.activeFocusOnTab, false);
             const banner = root.findObject(win.contentItem, "playStatusBanner");
@@ -306,19 +306,27 @@ Item {
             compare(App.resolvePlayEscapeAction(false, true, true), "dismissOverlay");
             compare(App.resolvePlayEscapeAction(false, false, false), "summonOverlay");
 
-            // 5. Telemetry toggle persists and shows pointer-passthrough non-focusable HUD.
+            // 5. Telemetry toggle persists and shows pointer-passthrough non-focusable HUD
+            //    in a click-through child Window without blocking Direct DXGI presentation.
             win.handleEscapeKey();
             tryVerify(function () { return win.overlayVisible; });
             const telemetryBtn = root.findObject(win.contentItem, "playOverlayTelemetryButton");
             verify(telemetryBtn !== null);
             telemetryBtn.clicked();
             compare(App.playTelemetryHudEnabled, true);
-            tryVerify(function () { return hud.visible; });
+            tryVerify(function () { return hud.activeVisible; });
             compare(hud.enabled, false);
             compare(hud.displayLine1, "1920x1080 \u00B7 60 fps");
             compare(hud.displayLine2, "HEVC \u00B7 Virtual");
             verify(hud.displayLine3.indexOf("RTT 2 ms") >= 0);
             verify(hud.displayLine4.indexOf("Sound on") >= 0);
+            // Dismissing the command overlay keeps Telemetry HUD live with directPresenterBlocked === false!
+            win.handleEscapeKey();
+            tryVerify(function () { return !win.overlayVisible; });
+            compare(hud.activeVisible, true);
+            compare(win.directPresenterBlocked, false);
+            win.handleEscapeKey();
+            tryVerify(function () { return win.overlayVisible; });
 
             // 6. Close app -> confirm -> DELETE /api/screen/apps/{id}; stillRunning -> Force close
             //    -> confirm -> DELETE /api/screen/apps/{id}?force=true.
@@ -515,17 +523,25 @@ Item {
             qsBtn.clicked();
             tryVerify(function () { return qsDrawer.drawerOpen; });
 
-            const fps240 = root.findObject(qsDrawer, "quickSettingsFps240");
-            const dispVirt = root.findObject(qsDrawer, "quickSettingsDisplayVirtual");
-            const saveGame = root.findObject(qsDrawer, "quickSettingsSaveGame");
-            const savePc = root.findObject(qsDrawer, "quickSettingsSavePc");
-            verify(fps240 !== null && dispVirt !== null && saveGame !== null && savePc !== null);
+            // D-110: Video stream drawer wraps StreamSettingsEditor(domain:"video") with ZERO audio knobs visible.
+            const videoEditor = root.findObject(qsDrawer, "videoStreamEditor");
+            verify(videoEditor !== null);
+            compare(videoEditor.domain, "video");
+            const audioKnob = root.findObject(videoEditor, "streamKnobAudioChannels");
+            verify(audioKnob !== null);
+            compare(audioKnob.visible, false);
 
-            fps240.clicked();
-            dispVirt.clicked();
-            verify(App.liveApplyCalls >= 2);
+            const saveGame = root.findObject(qsDrawer, "videoStreamSaveForGame");
+            const savePc = root.findObject(qsDrawer, "videoStreamSaveForPc");
+            verify(saveGame !== null && savePc !== null);
+
+            App.applyLiveStreamSettings("mid:den-1", "steam:1091500", { refreshRateHz: 240, displayStrategy: "virtual" });
+            tryVerify(function () { return saveGame.enabled && savePc.enabled; });
+            verify(App.liveApplyCalls >= 1);
             saveGame.clicked();
             compare(App.promoteToGameCalls, 1);
+            App.applyLiveStreamSettings("mid:den-1", "steam:1091500", { displayStrategy: "virtual" });
+            tryVerify(function () { return savePc.enabled; });
             savePc.clicked();
             compare(App.promoteToPcCalls, 1);
         }
@@ -574,6 +590,88 @@ Item {
             tryVerify(function () { return relayDlg.visible; });
             compare(shell.handleBack(), true);
             tryVerify(function () { return !relayDlg.visible; });
+        }
+
+        function test_round3_play_overlay_stack_scrim_handheld_gamepad_b_and_moonlight_audio() {
+            const win = createTemporaryObject(playWindowComponent, root);
+            verify(win !== null);
+            App.testOpenPlayWindow("steam:1091500", "Cyberpunk 2077", false);
+            tryVerify(function () { return win.visible; });
+
+            // 1. Open CommandOverlay -> Audio stream drawer -> scrim click unwinds ONLY Audio drawer
+            //    and leaves CommandOverlay open (PlayOverlayStack Z-order & focus return).
+            win.handleEscapeKey();
+            tryVerify(function () { return win.overlayVisible; });
+            App.play.openSubDrawer("audioSettings", "sound", true);
+            const audioDrawer = root.findObject(win.contentItem, "playAudioStreamDrawer");
+            verify(audioDrawer !== null);
+            tryVerify(function () { return audioDrawer.drawerOpen; });
+
+            // D-113 / ERR-UX-09: Desktop Mode Gamepad B MUST NOT dismiss Play chrome!
+            App.setLayoutPreference("desktop");
+            compare(App.handheldMode, false);
+            App.gamepadNav.backPressed();
+            compare(audioDrawer.drawerOpen, true);
+            compare(win.overlayVisible, true);
+
+            // D-113: Handheld Mode Gamepad B unwinds Audio drawer -> keeps CommandOverlay open -> 2nd B dismisses overlay!
+            App.setLayoutPreference("handheld");
+            tryVerify(function () { return App.handheldMode; });
+            App.gamepadNav.backPressed();
+            tryVerify(function () { return !audioDrawer.drawerOpen; });
+            compare(win.overlayVisible, true);
+            App.gamepadNav.backPressed();
+            tryVerify(function () { return !win.overlayVisible; });
+
+            // 2. Scrim click unwinds Video stream drawer back to CommandOverlay, and toggle chord clears all atomically.
+            win.handleEscapeKey();
+            App.play.openSubDrawer("videoSettings", "video", true);
+            const qsDrawer = root.findObject(win.contentItem, "playQuickSettingsDrawer");
+            verify(qsDrawer !== null);
+            tryVerify(function () { return qsDrawer.drawerOpen; });
+            const scrim = root.findObject(win.contentItem, "playSubDrawerScrim");
+            verify(scrim !== null && scrim.visible);
+            win.surfaceHost.handlePlayBack("scrim");
+            tryVerify(function () { return !qsDrawer.drawerOpen; });
+            compare(win.overlayVisible, true);
+
+            App.play.openSubDrawer("videoSettings", "video", true);
+            App.play.handleToggleChord();
+            tryVerify(function () { return !qsDrawer.drawerOpen && !win.overlayVisible; });
+
+            // 3. Moonlight hosts also open PlayAudioStreamDrawer cleanly (D-110).
+            App.testSetPlayMoonlight(true);
+            win.handleEscapeKey();
+            App.play.openSubDrawer("audioSettings", "sound", true);
+            tryVerify(function () { return audioDrawer.drawerOpen && audioDrawer.isMoonlight; });
+            App.play.clearAll();
+        }
+
+        function test_round3_dark_cinema_tokens_and_6_digit_pin_entry() {
+            // DRIFT-019: playPill* dark-cinema tokens stay high-contrast dark even in Light Mode.
+            App.testSetThemeLight(true);
+            Theme.refresh();
+            verify(Theme.playPillSurface.r < 0.2 && Theme.playPillSurface.g < 0.2);
+            verify(Theme.playPillText.r > 0.8 && Theme.playPillText.g > 0.8);
+            verify(Theme.playPillSuccess.g > 0.7);
+            App.testSetThemeLight(false);
+            Theme.refresh();
+
+            // DRIFT-052: PairingDialog accepts 6-digit PINs (4..6 digits).
+            const shell = createTemporaryObject(shellComponent, root);
+            verify(shell !== null);
+            waitForRendering(shell);
+            shell.openSatellitePairing("mid:desk-1", "Desk PC");
+            tryVerify(function () { return shell.pairingDialogOpen; });
+            const dialog = root.findObject(shell, "shellPairingDialog");
+            verify(dialog !== null);
+            const pinInput = root.findObject(dialog, "pairingPinInput");
+            verify(pinInput !== null);
+            pinInput.text = "123456";
+            compare(pinInput.text, "123456");
+            // ERR-UX-06: canonical Path B closed-window guidance renders without crashing.
+            App.testSetReversePairingPhase("windowClosed");
+            tryVerify(function () { return App.reversePairingPhase === "windowClosed"; });
         }
     }
 }

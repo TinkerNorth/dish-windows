@@ -52,6 +52,8 @@ Item {
     property string pendingRelayCode: ""
     property string pendingRelayName: ""
     property bool modalDialogOpen: false
+    property bool shellInteractive: true
+    property var _focusStack: []
     readonly property Window hostWindow: Window.window
     readonly property Item hostOverlay: Overlay.overlay
     readonly property bool hasPendingDraft: Boolean(shell._cur && shell._cur.blocksLeave === true)
@@ -63,6 +65,45 @@ Item {
         : (shellMoonlightPairDialog.visible ? shellMoonlightPairDialog.hostId : "")
 
     signal pairingDialogClosed(string serverId, bool approved)
+
+    function closeTopOverlayPopup() {
+        const ov = shell.hostOverlay;
+        if (!ov)
+            return false;
+        const kids = ov.children;
+        let topPopup = null;
+        let topZ = -1e9;
+        for (let i = 0; i < kids.length; ++i) {
+            const c = kids[i];
+            if (!c || !c.visible)
+                continue;
+            const p = c.parent;
+            if (c.opened === true && typeof c.close === "function" && c.z >= topZ) {
+                topZ = c.z;
+                topPopup = c;
+            } else if (p && p.opened === true && typeof p.close === "function" && p.z >= topZ) {
+                topZ = p.z;
+                topPopup = p;
+            }
+        }
+        if (topPopup !== null) {
+            topPopup.close();
+            return true;
+        }
+        return false;
+    }
+
+    function popWithFocusRestore() {
+        contentStack.pop();
+        const prevFocus = shell._focusStack.length > 0 ? shell._focusStack.pop() : null;
+        if (prevFocus && prevFocus.visible && prevFocus.enabled
+                && typeof prevFocus.forceActiveFocus === "function") {
+            Qt.callLater(function () {
+                if (prevFocus && prevFocus.visible)
+                    prevFocus.forceActiveFocus(Qt.BacktabFocusReason);
+            });
+        }
+    }
 
     // Centralized Back unwinding for keyboard, gamepad B, and mouse back.
     function handleBack() {
@@ -82,12 +123,15 @@ Item {
             pairRelayDialog.close();
             return true;
         }
+        if (shell.closeTopOverlayPopup()) {
+            return true;
+        }
         if (shell._cur && typeof shell._cur.handleGamepadBack === "function"
                 && shell._cur.handleGamepadBack()) {
             return true;
         }
         if (shell.backVisible) {
-            shell.requestNavigation(function () { contentStack.pop(); });
+            shell.requestNavigation(function () { shell.popWithFocusRestore(); });
             return true;
         }
         return false;
@@ -280,13 +324,17 @@ Item {
 
         if (index === shell.currentIndex && contentStack.depth <= 1)
             return;
-        if (contentStack.depth > 1)
+        if (contentStack.depth > 1) {
+            shell._focusStack = [];
             contentStack.pop(null);
+        }
         shell.currentIndex = index;
         shell.currentTitle = shell.destinations[index].label;
     }
 
     function pushDetail(url, title, props) {
+        const win = shell.hostWindow;
+        shell._focusStack.push(win ? win.activeFocusItem : null);
         shell.currentTitle = title;
         contentStack.push(Qt.resolvedUrl(url), props || {});
     }
@@ -302,19 +350,30 @@ Item {
     }
 
     function openControllerDetail(slotId, title) {
+        if (contentStack.depth > 1 && shell._cur && shell._cur.objectName === "editBindingPage") {
+            shell.currentTitle = title || qsTr("Controller");
+            contentStack.replace(Qt.resolvedUrl("pages/ControllerPage.qml"), { slotId: slotId || "" });
+            return;
+        }
         shell.pushDetail("pages/ControllerPage.qml", title || qsTr("Controller"), { slotId: slotId || "" });
     }
 
     function openBindingEditor(slotId, hostId) {
+        if (contentStack.depth > 1 && shell._cur && shell._cur.objectName === "controllerPage") {
+            shell.currentTitle = qsTr("Edit binding");
+            contentStack.replace(Qt.resolvedUrl("pages/EditBindingPage.qml"),
+                                 { slotId: slotId || "", preselectedConnectionId: hostId || "" });
+            return;
+        }
         shell.pushDetail("pages/EditBindingPage.qml", qsTr("Edit binding"),
                          { slotId: slotId || "", preselectedConnectionId: hostId || "" });
     }
 
     function openSetupWizard(slotId) {
-        shell.selectDestination(0);
-        contentStack.push(Qt.resolvedUrl("wizard/SetupWizardPage.qml"),
-                          { seedSlotId: slotId || "" });
-        shell.currentTitle = qsTr("Set up Dish");
+        // Defer switching the underlying tab until the wizard finishes so cancelling
+        // returns the user to whichever tab they opened Setup from.
+        shell.pushDetail("wizard/SetupWizardPage.qml", qsTr("Set up Dish"),
+                         { seedSlotId: slotId || "" });
     }
 
     function requestNavigation(action) {
@@ -413,11 +472,6 @@ Item {
     }
 
     Connections {
-        target: ChromeBridge
-        function onNavigateBackRequested() { shell.handleBack(); }
-    }
-
-    Connections {
         target: App.gamepadNav
         function onPreviousTabRequested() {
             if (!App.handheldMode || shell.modalDialogOpen || App.playWindowOpen)
@@ -474,64 +528,89 @@ Item {
     // ── Dish 1.0 desktop keyboard shortcuts (D-63, D-65) ────────────────────
     Shortcut {
         sequence: "Ctrl+1"
+        enabled: shell.shellInteractive && !shell.modalDialogOpen
         onActivated: shell.requestNavigation(function () { shell.selectDestination(0); })
     }
     Shortcut {
         sequence: "Ctrl+2"
+        enabled: shell.shellInteractive && !shell.modalDialogOpen
         onActivated: shell.requestNavigation(function () { shell.selectDestination(1); })
     }
     Shortcut {
         sequence: "Ctrl+3"
+        enabled: shell.shellInteractive && !shell.modalDialogOpen
         onActivated: shell.requestNavigation(function () { shell.selectDestination(2); })
     }
     Shortcut {
         sequence: "Ctrl+4"
+        enabled: shell.shellInteractive && !shell.modalDialogOpen
         onActivated: shell.requestNavigation(function () { shell.selectDestination(3); })
     }
     Shortcut {
         sequence: "Ctrl+N"
+        enabled: shell.shellInteractive && !shell.modalDialogOpen
         onActivated: shell.requestNavigation(function () { shell.openSetupWizard(""); })
     }
     Shortcut {
         sequence: "Ctrl+,"
+        enabled: shell.shellInteractive && !shell.modalDialogOpen
         onActivated: shell.requestNavigation(function () { shell.selectDestination(3); })
     }
     Shortcut {
         sequence: "F5"
+        enabled: shell.shellInteractive && !shell.modalDialogOpen
         onActivated: App.rescanAll()
     }
     Shortcut {
         sequence: "Ctrl+R"
+        enabled: shell.shellInteractive && !shell.modalDialogOpen
         onActivated: App.rescanAll()
     }
     Shortcut {
         sequence: "F6"
+        enabled: shell.shellInteractive && !shell.modalDialogOpen
         onActivated: shell.cyclePane(1)
     }
     Shortcut {
         sequence: "Shift+F6"
+        enabled: shell.shellInteractive && !shell.modalDialogOpen
         onActivated: shell.cyclePane(-1)
     }
     Shortcut {
         sequence: "Alt+Left"
-        enabled: shell.backVisible
-        onActivated: shell.requestNavigation(function () { contentStack.pop(); })
+        enabled: shell.shellInteractive && !shell.modalDialogOpen
+        onActivated: shell.handleBack()
     }
     Shortcut {
         sequence: "Backspace"
-        enabled: shell.backVisible && !shell.isTextInputFocused()
-        onActivated: shell.requestNavigation(function () { contentStack.pop(); })
+        enabled: shell.shellInteractive && !shell.modalDialogOpen && !shell.isTextInputFocused()
+        onActivated: shell.handleBack()
+    }
+    Shortcut {
+        sequence: "Esc"
+        enabled: shell.shellInteractive && !shell.modalDialogOpen
+        onActivated: {
+            if (sessionPopover.opened) {
+                sessionPopover.close();
+            } else if (shell.closeTopOverlayPopup()) {
+                return;
+            } else if (shell._cur && typeof shell._cur.handleGamepadBack === "function") {
+                shell._cur.handleGamepadBack();
+            }
+        }
     }
 
     ColumnLayout {
         anchors.fill: parent
         spacing: Tokens.s0
 
-        // D-100 Windows Gaming Handheld 48 px top LB/RB navigation bar.
+        // D-100 Windows Gaming Handheld 48 px top LB/RB navigation bar with
+        // folded window controls so vertical chrome stays <= 28% at 560 px.
         Kit.HandheldNavBar {
             id: handheldNavBar
             objectName: "handheldNavBar"
             visible: App.handheldMode
+            showWindowControls: true
             Layout.fillWidth: true
             destinations: shell.destinations
             currentIndex: shell.currentIndex
@@ -539,6 +618,14 @@ Item {
             nextTabGlyph: App.gamepadNav ? App.gamepadNav.nextTabGlyph : "RB"
             onTabSelected: function (index) {
                 shell.requestNavigation(function () { shell.selectDestination(index); });
+            }
+            onMinimizeRequested: {
+                if (shell.hostWindow)
+                    shell.hostWindow.showMinimized();
+            }
+            onCloseRequested: {
+                if (shell.hostWindow)
+                    shell.hostWindow.close();
             }
         }
 
@@ -826,7 +913,7 @@ Item {
                             Accessible.role: Accessible.Button
                             Accessible.name: qsTr("Back")
 
-                            onClicked: shell.requestNavigation(function () { contentStack.pop(); })
+                            onClicked: shell.handleBack()
 
                             background: Item {
                                 Face.FocusFace {

@@ -85,6 +85,7 @@ class ChromeBridge : public QObject {
     // screen-reader probe, and ScreenVideoItem sink seam.
     Q_INVOKABLE void preparePlayWindowFormat(QWindow* window, bool hdr10);
     Q_INVOKABLE void applyPlayWindowChrome(QWindow* window);
+    Q_INVOKABLE void applyClickThroughHudWindow(QWindow* window);
     Q_INVOKABLE void refreshScreenReaderState();
     Q_INVOKABLE void attachScreenVideoItem(QObject* item);
     Q_INVOKABLE void attachDesktopInputWindow(QWindow* window);

@@ -4,6 +4,7 @@
 #include "source/usb/WinHidGateway.h"
 
 #include "core/input/HidTransport.h"
+#include "core/input/VirtualPadFilter.h"
 #include "core/input/UsbHidLayout.h"
 #include "core/input/UsbOutputReports.h"
 #include "core/input/UsbReportParsers.h"
@@ -268,7 +269,11 @@ std::optional<UsbDeviceInfo> probeInterface(const HidInterface& hid,
         const bool admitted =
             collectionMatchesParser(caps, model.parser) && pathCarriesPad(path, model);
         if (admitted) {
-            info = describeDevice(h, path, usbDeviceOf(hid.collection), attrs, caps, model);
+            const std::string usbAncestor = usbDeviceOf(hid.collection);
+            if (input::isPhysicalUsbHidAncestor(usbAncestor, path, attrs.VendorID,
+                                                attrs.ProductID)) {
+                info = describeDevice(h, path, usbAncestor, attrs, caps, model);
+            }
         }
     }
     CloseHandle(h);

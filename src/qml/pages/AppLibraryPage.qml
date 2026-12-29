@@ -37,6 +37,7 @@ Kit.Page {
     property bool inspectorOpen: false
     property string selectedAppId: ""
     property string focusedAppId: ""
+    property Item _inspectorOpener: null
 
     property string pendingCloseAppId: ""
     property string pendingCloseAppName: ""
@@ -155,15 +156,34 @@ Kit.Page {
         return src;
     }
 
+    function launchOrJoinApp(appId) {
+        if (!page.pcId || !appId)
+            return;
+        const decision = App.requestPlayOrJoin(page.pcId, appId);
+        if (decision && decision.action === "openJoinDialog")
+            libraryMultiStreamJoinDialog.openFor(page.pcId, page.pcLabel, appId);
+    }
+
     function openInspectorFor(appId) {
         if (!appId || appId.length === 0)
             return;
+        const win = page.Window.window;
+        page._inspectorOpener = win ? win.activeFocusItem : null;
         page.selectedAppId = appId;
         page.inspectorOpen = true;
     }
 
     function closeInspector() {
         page.inspectorOpen = false;
+        const opener = page._inspectorOpener;
+        page._inspectorOpener = null;
+        if (opener && opener.visible && opener.enabled
+                && typeof opener.forceActiveFocus === "function") {
+            Qt.callLater(function () {
+                if (opener && opener.visible)
+                    opener.forceActiveFocus(Qt.BacktabFocusReason);
+            });
+        }
     }
 
     function clearFilters() {
@@ -213,6 +233,10 @@ Kit.Page {
     }
 
     function handleGamepadBack() {
+        if (libraryMultiStreamJoinDialog.visible) {
+            libraryMultiStreamJoinDialog.close();
+            return true;
+        }
         if (page.inspectorOpen) {
             page.closeInspector();
             return true;
@@ -244,7 +268,7 @@ Kit.Page {
 
     function runAppContextAction(appId, appName, actionId) {
         if (actionId === "play") {
-            App.playScreenApp(page.pcId, appId);
+            page.launchOrJoinApp(appId);
         } else if (actionId === "gameSettings") {
             page.openInspectorFor(appId);
         } else if (actionId === "closeApp") {
@@ -540,7 +564,7 @@ Kit.Page {
                                             if (pinCard.activeFocus)
                                                 page.focusedAppId = pinCell.appId;
                                         }
-                                        onClicked: App.playScreenApp(page.pcId, pinCell.appId)
+                                        onClicked: page.launchOrJoinApp(pinCell.appId)
                                         Keys.onPressed: function (event) {
                                             if (event.key === Qt.Key_Menu
                                                     || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
@@ -764,7 +788,7 @@ Kit.Page {
                                 if (posterCard.activeFocus)
                                     page.focusedAppId = posterCell.appId;
                             }
-                            onClicked: App.playScreenApp(page.pcId, posterCell.appId)
+                            onClicked: page.launchOrJoinApp(posterCell.appId)
                             Keys.onPressed: function (event) {
                                 if (event.key === Qt.Key_Menu
                                         || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
@@ -1171,7 +1195,7 @@ Kit.Page {
                                 variant: Kit.DishButton.Primary
                                 onClicked: {
                                     if (page.selectedApp)
-                                        App.playScreenApp(page.pcId, String(page.selectedApp.id || ""));
+                                        page.launchOrJoinApp(String(page.selectedApp.id || ""));
                                 }
                             }
 
@@ -1290,11 +1314,23 @@ Kit.Page {
         }
     }
 
+    MultiStreamJoinDialog {
+        id: libraryMultiStreamJoinDialog
+        objectName: "libraryMultiStreamJoinDialog"
+    }
+
     Kit.ConfirmDialog {
         id: closeAppConfirm
+        readonly property int viewerCount: Math.max(
+            1, Number((page.pcId.length > 0
+                       ? App.multiStreamInfoFor(page.pcId).activeStreams : 1) || 1))
         eyebrow: qsTr("Close app")
         heading: qsTr("Close %1?").arg(page.pendingCloseAppName)
-        bodyText: qsTr("The PC asks the app to close. Anything not saved in the app may be lost.")
+        bodyText: closeAppConfirm.viewerCount > 1
+                  ? qsTr("Closes %1 for all %n viewers. Unsaved progress may be lost.",
+                         "", closeAppConfirm.viewerCount).arg(page.pendingCloseAppName)
+                  : qsTr("Closes %1 for %n viewer. Unsaved progress may be lost.",
+                         "", 1).arg(page.pendingCloseAppName)
         acceptText: qsTr("Close app")
         rejectText: qsTr("Cancel")
         destructiveAccept: true

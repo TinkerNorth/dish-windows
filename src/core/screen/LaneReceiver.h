@@ -62,6 +62,17 @@ class LaneReceiver {
     void setTargetFps(std::uint32_t fps) noexcept {
         targetFps_.store(fps, std::memory_order_release);
     }
+    // Lock-free live audio channel update when control plane confirms a
+    // 2.0 <-> 5.1 <-> 7.1 switch (fallback when AudioHeader bits 2..3 are 0).
+    void setAudioChannels(std::uint8_t channels) noexcept {
+        const std::uint8_t norm = (channels == 6U || channels == 8U)
+                                      ? channels
+                                      : static_cast<std::uint8_t>(kSoundChannels);
+        audioChannels_.store(norm, std::memory_order_release);
+    }
+    std::uint8_t audioChannels() const noexcept {
+        return audioChannels_.load(std::memory_order_acquire);
+    }
     std::uint64_t frameIntervalUs() const noexcept { return frameIntervalUs_; }
     std::uint64_t lateThresholdUs() const noexcept { return lateThresholdUs_; }
 
@@ -107,7 +118,8 @@ class LaneReceiver {
     LanePort port_;
     FrameStore frames_;
     bool hasPicture_ = false;
-    std::uint8_t audioChannels_ = kSoundChannels;
+    std::atomic<std::uint8_t> audioChannels_{static_cast<std::uint8_t>(kSoundChannels)};
+    std::uint8_t lastAudioChannels_ = static_cast<std::uint8_t>(kSoundChannels);
     std::uint32_t reportEveryFrames_ = 1U;
     std::atomic<std::uint32_t> targetFps_{60U};
     std::uint32_t appliedFps_ = 60U;

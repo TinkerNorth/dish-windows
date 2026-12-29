@@ -15,6 +15,7 @@
 #include "core/screen/StreamQuickSettings.h"
 #include "qml/AppLibraryModel.h"
 #include "qml/ConnectionListModel.h"
+#include "qml/PlayUiController.h"
 #include "qml/SlotListModel.h"
 #include "qml/chrome/ThemeBridge.h"
 #include "qml/chrome/TokensBridge.h"
@@ -143,6 +144,7 @@ class TestChromeBridge final : public QObject {
     Q_INVOKABLE void refreshScreenReaderState() {}
     Q_INVOKABLE void preparePlayWindowFormat(QObject* /*window*/, bool /*hdr10*/) {}
     Q_INVOKABLE void applyPlayWindowChrome(QObject* /*window*/) {}
+    Q_INVOKABLE void applyClickThroughHudWindow(QObject* /*window*/) {}
     Q_INVOKABLE void attachScreenVideoItem(QObject* /*item*/) {}
     Q_INVOKABLE void attachDesktopInputWindow(QObject* /*window*/) {}
     Q_INVOKABLE void setDesktopInputMode(const QString& /*mode*/) {}
@@ -289,6 +291,7 @@ class QmlFlowApp final : public QObject {
     Q_PROPERTY(QVariantMap stickTest READ stickTest NOTIFY stickTestChanged)
 
     Q_PROPERTY(bool playWindowOpen READ playWindowOpen NOTIFY screenStateChanged)
+    Q_PROPERTY(dish::qml::PlayUiController* play READ play CONSTANT)
     Q_PROPERTY(QVariantMap playWindowState READ playWindowState NOTIFY screenStateChanged)
     Q_PROPERTY(bool hasActiveScreenOrSound READ hasActiveScreenOrSound NOTIFY screenStateChanged)
     Q_PROPERTY(bool playTelemetryHudEnabled READ playTelemetryHudEnabled WRITE
@@ -364,6 +367,9 @@ class QmlFlowApp final : public QObject {
         playApplyingSettings_ = false;
         playSwitchingSettings_ = false;
         playMutedLocally_ = false;
+        playIsMoonlight_ = false;
+        playActiveViewerCount_ = 1;
+        play_.clearAll();
         playTelemetryHudEnabled_ = false;
         telemetryHudMode_ = QStringLiteral("off");
         layoutPreference_ = QStringLiteral("desktop");
@@ -477,6 +483,27 @@ class QmlFlowApp final : public QObject {
         playApplyingSettings_ = applying;
         playSwitchingSettings_ = switching;
         emit screenStateChanged();
+    }
+
+    Q_INVOKABLE void testSetPlayMoonlight(bool moonlight) {
+        playIsMoonlight_ = moonlight;
+        emit screenStateChanged();
+        emit streamSettingsChanged();
+    }
+
+    Q_INVOKABLE void testSetPlayViewerCount(int count) {
+        playActiveViewerCount_ = count;
+        emit screenStateChanged();
+    }
+
+    Q_INVOKABLE void testSetReversePairingPhase(const QString& phase) {
+        reversePhase_ = phase;
+        emit reversePairingChanged();
+    }
+
+    Q_INVOKABLE void testSetThemeLight(bool light) {
+        dish::ui::setActiveAppearance(light ? dish::ui::Appearance::Light
+                                            : dish::ui::Appearance::Dark);
     }
 
     // ── Property getters / setters ──────────────────────────────────────────
@@ -619,6 +646,7 @@ class QmlFlowApp final : public QObject {
     QVariantMap stickTest() const { return {}; }
 
     bool playWindowOpen() const { return playOpen_; }
+    dish::qml::PlayUiController* play() { return &play_; }
     bool hasActiveScreenOrSound() const { return playOpen_; }
     bool playTelemetryHudEnabled() const { return playTelemetryHudEnabled_; }
     Q_INVOKABLE void setPlayTelemetryHudEnabled(bool enabled) {
@@ -750,6 +778,31 @@ class QmlFlowApp final : public QObject {
                 {QStringLiteral("telemetryCompact"),
                  QStringLiteral("1920x1080 \u00B7 60 fps \u00B7 RTT 2 ms")}};
     }
+    Q_INVOKABLE void undoAutoBind() {}
+    Q_INVOKABLE void resetLiveVideoSettings(const QString& pcId, const QString&) {
+        for (const auto& k :
+             {QStringLiteral("resolution"), QStringLiteral("refreshRateHz"), QStringLiteral("hdr"),
+              QStringLiteral("maxBitrateKbps"), QStringLiteral("pacingMode"),
+              QStringLiteral("codec"), QStringLiteral("chroma"), QStringLiteral("displayStrategy"),
+              QStringLiteral("sessionMode")}) {
+            liveOverrides_.remove(k);
+        }
+        emit streamQuickSettingsChanged(pcId);
+        emit streamSettingsChanged();
+    }
+    Q_INVOKABLE void resetLiveAudioSettings(const QString& pcId, const QString&) {
+        for (const auto& k : {QStringLiteral("audioChannels"), QStringLiteral("soundStrategy")}) {
+            liveOverrides_.remove(k);
+        }
+        emit streamQuickSettingsChanged(pcId);
+        emit streamSettingsChanged();
+    }
+    Q_INVOKABLE void promoteLiveVideoSettingsToGame(const QString& pcId, const QString& appId) {
+        promoteLiveSettingsToGame(pcId, appId);
+    }
+    Q_INVOKABLE void promoteLiveVideoSettingsToPc(const QString& pcId) {
+        promoteLiveSettingsToPc(pcId);
+    }
     Q_INVOKABLE void promoteLiveAudioSettingsToGame(const QString& pcId, const QString& appId) {
         promoteLiveSettingsToGame(pcId, appId);
     }
@@ -811,6 +864,20 @@ class QmlFlowApp final : public QObject {
                              {QStringLiteral("isSelf"), false}}}}};
     }
     Q_INVOKABLE void refreshDisplays(const QString&) {}
+    Q_INVOKABLE void refreshRoster(const QString&) {}
+    Q_INVOKABLE QVariantMap requestPlayOrJoin(const QString& pcId,
+                                              const QString& appId = QString()) {
+        playScreenApp(pcId, appId);
+        return {{QStringLiteral("action"), QStringLiteral("play")},
+                {QStringLiteral("pcId"), pcId},
+                {QStringLiteral("appId"), appId}};
+    }
+    Q_INVOKABLE void startPhysicalDisplayStream(const QString&, const QString&,
+                                                const QString& = QString()) {}
+    Q_INVOKABLE void setScreenAudioRouteV8(const QString&, const QString&,
+                                           const QString& = QString()) {
+        emit screenStateChanged();
+    }
     Q_INVOKABLE void joinSharedStream(const QString&, const QString& = QString(),
                                       const QString& = QString()) {
         ++joinSharedStreamCalls_;
@@ -957,8 +1024,21 @@ class QmlFlowApp final : public QObject {
             merged.insert(it.key(), it.value());
         }
         QVariantMap m = baseResolvedSettings(merged);
+        m[QStringLiteral("liveOverrides")] = liveOverrides_;
         m[QStringLiteral("hasLiveOverrides")] = !liveOverrides_.isEmpty();
-        m[QStringLiteral("isMoonlight")] = false;
+        bool hasVideoOv = false;
+        bool hasAudioOv = false;
+        for (auto it = liveOverrides_.cbegin(); it != liveOverrides_.cend(); ++it) {
+            if (it.key() == QLatin1String("audioChannels") ||
+                it.key() == QLatin1String("soundStrategy")) {
+                hasAudioOv = true;
+            } else {
+                hasVideoOv = true;
+            }
+        }
+        m[QStringLiteral("hasLiveVideoOverrides")] = hasVideoOv;
+        m[QStringLiteral("hasLiveAudioOverrides")] = hasAudioOv;
+        m[QStringLiteral("isMoonlight")] = playIsMoonlight_;
         m[QStringLiteral("autoDisplaySummary")] = autoDisplaySummary();
         return m;
     }
@@ -1175,9 +1255,12 @@ class QmlFlowApp final : public QObject {
         out[QStringLiteral("switchingSettings")] = playSwitchingSettings_;
         out[QStringLiteral("mutedLocally")] = playMutedLocally_;
         out[QStringLiteral("hostSoundSupported")] = true;
-        const QString soundTok =
+        out[QStringLiteral("isSatellite")] = !playIsMoonlight_;
+        out[QStringLiteral("isMoonlight")] = playIsMoonlight_;
+        out[QStringLiteral("activeViewerCount")] = playActiveViewerCount_;
+        const QString soundTok = QStringLiteral("audioStream");
+        out[QStringLiteral("pillSoundAction")] =
             playMutedLocally_ ? QStringLiteral("unmute") : QStringLiteral("mute");
-        out[QStringLiteral("pillSoundAction")] = soundTok;
         out[QStringLiteral("soundAction")] = soundTok;
         out[QStringLiteral("showCloseApp")] = playAppKind_ != QLatin1String("desktop");
         out[QStringLiteral("hdrActive")] = false;
@@ -1629,6 +1712,7 @@ class QmlFlowApp final : public QObject {
     dish::qml::ConnectionListModel connectionModel_;
     dish::qml::AppLibraryModel gamesModel_;
     dish::qml::AppLibraryModel launchersModel_;
+    dish::qml::PlayUiController play_;
     bool pairedDesk_ = false;
     bool pairingActive_ = false;
     QString pairingServerId_;
@@ -1656,6 +1740,8 @@ class QmlFlowApp final : public QObject {
     bool playApplyingSettings_ = false;
     bool playSwitchingSettings_ = false;
     bool playMutedLocally_ = false;
+    bool playIsMoonlight_ = false;
+    int playActiveViewerCount_ = 1;
     bool playTelemetryHudEnabled_ = false;
     QString telemetryHudMode_ = QStringLiteral("off");
     QString layoutPreference_ = QStringLiteral("desktop");
@@ -1712,6 +1798,8 @@ class QuickFlowSetup final : public QObject {
             "Dish.Chrome", 1, 0, "AppLibraryModel", QStringLiteral("owned by App"));
         qmlRegisterUncreatableType<dish::input::GamepadNavBridge>(
             "Dish.Chrome", 1, 0, "GamepadNavBridge", QStringLiteral("owned by App"));
+        qmlRegisterUncreatableType<dish::qml::PlayUiController>(
+            "Dish.Chrome", 1, 0, "PlayUiController", QStringLiteral("owned by App"));
         qmlRegisterType<TestScreenVideoItem>("Dish.Chrome", 1, 0, "ScreenVideoItem");
 
         theme_ = new dish::chrome::ThemeBridge(this);
@@ -1746,6 +1834,7 @@ class QuickFlowSetup final : public QObject {
             {"PlayStatusBanner", "PlayStatusBanner.qml"},
             {"PlayTelemetryHud", "PlayTelemetryHud.qml"},
             {"PlayVirtualKeyboard", "PlayVirtualKeyboard.qml"},
+            {"PlaySurfaceHost", "PlaySurfaceHost.qml"},
             {"ScreenPlaySurface", "ScreenPlaySurface.qml"},
             {"ScreenPlayWindow", "ScreenPlayWindow.qml"},
             {"UpdatePill", "UpdatePill.qml"},

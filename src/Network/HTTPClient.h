@@ -54,6 +54,7 @@ class HTTPClient : public QObject {
     using ScreenStreamCb = std::function<void(const models::ScreenStreamResponseDto&)>;
     using ScreenTargetsCb = std::function<void(const models::CastTargetsDto&)>;
     using ScreenLibraryCb = std::function<void(const models::ScreenLibraryDto&)>;
+    using ScreenStreamsCb = std::function<void(const models::ScreenStreamsListDto&)>;
     using ArtReplyCb = std::function<void(int httpStatus, bool timedOut, const QByteArray& body,
                                           const QString& etag)>;
     using ArtMetaReplyCb = std::function<void(int httpStatus, bool timedOut, const QByteArray& body,
@@ -176,6 +177,9 @@ class HTTPClient : public QObject {
     // ── Protocol 8: Multi-Stream, Displays, Roster & TV Overlay REST routes ─
     void getScreenDisplays(const QString& ip, int port, const QString& deviceId,
                            const QString& hmacProof, ScreenDisplaysCb cb);
+    // Sole client roster endpoint (ERR-WIRE-09): GET /api/screen/streams.
+    void getScreenStreams(const QString& ip, int port, const QString& deviceId,
+                          const QString& hmacProof, ScreenStreamsCb cb);
     void postScreenStream(const QString& ip, int port, const QString& deviceId,
                           const QString& hmacProof, const QString& acceptLanguage,
                           const models::ScreenStreamCreateDto& create, ScreenStreamCb cb);

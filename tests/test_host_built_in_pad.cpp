@@ -36,3 +36,23 @@ TEST_CASE("with only the host's own controls present they are the default after 
 }
 
 TEST_CASE("no pads means no default", "[host-pad]") { CHECK(defaultPadIndex({}) == -1); }
+
+TEST_CASE("Windows handheld pads are recognized and defaultPadIndex honors preferBuiltIn "
+          "(DESK-EDGE-04)",
+          "[host-pad][handheld]") {
+    CHECK(isHostBuiltInPad(0x0B05, 0x1ABE)); // ROG Ally
+    CHECK(isHostBuiltInPad(0x17EF, 0x6182)); // Legion Go
+    CHECK(isHostBuiltInPad(0x0DB0, 0x1901)); // MSI Claw
+    CHECK(isHostBuiltInPad(0x2F24, 0x0135)); // GPD Win
+
+    CHECK(defaultPadIndex({false, true, false}, /*preferBuiltIn=*/true) == 1);
+    CHECK(defaultPadIndex({false, false}, /*preferBuiltIn=*/true) == 0);
+    CHECK(defaultPadIndex({}, /*preferBuiltIn=*/true) == -1);
+
+    CHECK(dish::reducer::isSteamDeckProductName("Jupiter"));
+    CHECK(dish::reducer::isSteamDeckProductName("Galileo"));
+    CHECK(dish::reducer::isSteamDeckProductName("Valve Steam Deck"));
+    CHECK_FALSE(dish::reducer::isSteamDeckProductName("ROG Ally RC71L"));
+    CHECK_FALSE(dish::reducer::isSteamDeckProductName("Lenovo Legion Go 8APU1"));
+    CHECK_FALSE(dish::reducer::isSteamDeckProductName("MSI Claw A1M"));
+}

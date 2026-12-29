@@ -41,6 +41,11 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <opus.h>
+#include <opus_multistream.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 #include <QString>
 
@@ -317,6 +322,92 @@ TEST_CASE("alloc law 2: SoundDecoder, PlaybackBuffer, and AudioRenderFeeder perf
     CHECK(decoder.concealedPackets() == 2ULL);
 }
 
+TEST_CASE("alloc law 2b: live 8->6->2->8 real OpusMS surround switch + PCM16 Vorbis remap + "
+          "resampled AudioRenderFeeder performs zero steady-state heap allocations",
+          "[alloc][laws][screen][surround]") {
+    int err = OPUS_OK;
+    const std::array<unsigned char, 6> map51 = {0U, 1U, 4U, 5U, 2U, 3U};
+    const std::array<unsigned char, 8> map71 = {0U, 1U, 6U, 7U, 4U, 5U, 2U, 3U};
+    OpusEncoder* enc2 = opus_encoder_create(48000, 2, OPUS_APPLICATION_RESTRICTED_LOWDELAY, &err);
+    REQUIRE(err == OPUS_OK);
+    OpusMSEncoder* enc6 = opus_multistream_encoder_create(
+        48000, 6, 4, 2, map51.data(), OPUS_APPLICATION_RESTRICTED_LOWDELAY, &err);
+    REQUIRE(err == OPUS_OK);
+    OpusMSEncoder* enc8 = opus_multistream_encoder_create(
+        48000, 8, 5, 3, map71.data(), OPUS_APPLICATION_RESTRICTED_LOWDELAY, &err);
+    REQUIRE(err == OPUS_OK);
+
+    auto makePkt = [&](std::uint8_t ch, std::uint32_t seq) {
+        std::vector<std::int16_t> pcm(
+            static_cast<std::size_t>(dish::screen::kSoundPacketFrames) * ch, 5000);
+        dish::screen::SoundPacket pkt{};
+        pkt.seq = seq;
+        pkt.sendTimeUs = seq * dish::screen::kSoundPacketUs;
+        pkt.channels = ch;
+        int n = 0;
+        if (ch == 2U) {
+            n = opus_encode(enc2, pcm.data(), static_cast<int>(dish::screen::kSoundPacketFrames),
+                            pkt.bytes.data(), static_cast<opus_int32>(pkt.bytes.size()));
+        } else if (ch == 6U) {
+            n = opus_multistream_encode(
+                enc6, pcm.data(), static_cast<int>(dish::screen::kSoundPacketFrames),
+                pkt.bytes.data(), static_cast<opus_int32>(pkt.bytes.size()));
+        } else {
+            n = opus_multistream_encode(
+                enc8, pcm.data(), static_cast<int>(dish::screen::kSoundPacketFrames),
+                pkt.bytes.data(), static_cast<opus_int32>(pkt.bytes.size()));
+        }
+        REQUIRE(n > 0);
+        pkt.primaryBytes = static_cast<std::uint16_t>(n);
+        return pkt;
+    };
+
+    std::vector<dish::screen::SoundPacket> sequence;
+    std::uint32_t seq = 1U;
+    for (const std::uint8_t ch :
+         {std::uint8_t{8U}, std::uint8_t{6U}, std::uint8_t{2U}, std::uint8_t{8U}}) {
+        for (int i = 0; i < 8; ++i) { sequence.push_back(makePkt(ch, seq++)); }
+    }
+    opus_encoder_destroy(enc2);
+    opus_multistream_encoder_destroy(enc6);
+    opus_multistream_encoder_destroy(enc8);
+
+    // Pre-allocate PCM16 7.1 Vorbis packet for zero-alloc remap verification.
+    dish::screen::SoundPacket pcm71{};
+    pcm71.seq = seq++;
+    pcm71.sendTimeUs = pcm71.seq * dish::screen::kSoundPacketUs;
+    pcm71.channels = 8U;
+    pcm71.pcm16 = true;
+    pcm71.primaryBytes = static_cast<std::uint16_t>(16U * 8U * sizeof(std::int16_t));
+    sequence.push_back(pcm71);
+
+    dish::screen::PlaybackBuffer buffer;
+    dish::screen::SoundDecoder decoder(buffer);
+    REQUIRE(decoder.isReady());
+    REQUIRE(decoder.supportsSurround());
+
+    dish::screen::AudioRenderFeeder feeder;
+    feeder.configure(
+        dish::screen::MixFormatInfo{dish::screen::MixSampleFormat::Float32, 44100U, 2U});
+    std::array<std::uint8_t, 480U * 2U * sizeof(float)> out{};
+
+    // Warm up one packet before measuring.
+    decoder.take(sequence.front());
+    feeder.fill(buffer, out.data(), 220U);
+
+    std::uint64_t allocs = 0U;
+    {
+        const ZeroAllocScope guard;
+        for (std::size_t i = 1U; i < sequence.size(); ++i) {
+            decoder.take(sequence[i]);
+            feeder.fill(buffer, out.data(), 220U);
+        }
+        allocs = guard.count();
+    }
+    CHECK(allocs == 0U);
+    CHECK(decoder.channels() == 8U);
+}
+
 TEST_CASE("alloc law 3: ScreenVideoSink triple buffer and ScreenVideoWakeGate perform zero "
           "steady-state heap allocations and zero steady-state GUI wakes",
           "[alloc][laws][screen]") {
@@ -577,6 +668,62 @@ TEST_CASE("alloc law 7: GamepadInputProcessor and SlotRouter perform zero steady
     CHECK(allocs == 0U);
     CHECK(motionForwarded == 64U);
     REQUIRE(dish::test::hotpath::pumpUntil([&] { return received.load() >= 60U; }));
+}
+
+TEST_CASE("alloc law 7b: 4-pad interleaved GamepadInputProcessor zero-leak chords and Win32 "
+          "wake event perform zero steady-state heap allocations",
+          "[alloc][laws][input][chords]") {
+    dish::input::GamepadInputProcessor proc;
+    std::uint64_t sentReports = 0U;
+    proc.setReportSender([&sentReports](const std::string&, std::uint16_t, std::uint8_t,
+                                        std::uint8_t, std::int16_t, std::int16_t, std::int16_t,
+                                        std::int16_t, std::uint32_t) { ++sentReports; });
+
+    proc.setChordsEnabled(true);
+    proc.setUiWakeActive(true);
+#ifdef _WIN32
+    REQUIRE(proc.wakeEventHandle() != nullptr);
+#endif
+
+    std::array<dish::input::GamepadInputProcessor::DeviceIndex, 4> pads{};
+    for (std::size_t i = 0U; i < pads.size(); ++i) {
+        const auto idx = proc.add("pad-" + std::to_string(i));
+        REQUIRE(idx.has_value());
+        pads[i] = *idx;
+    }
+
+    using Btn = dish::input::GamepadInputProcessor::Buttons;
+    constexpr std::uint16_t kOverlayChord = Btn::kBack | Btn::kStart;
+    std::uint64_t nowUs = 1'000'000ULL;
+
+    // Warm up initial latch before zero-alloc assertion.
+    dish::input::GamepadInputProcessor::DeviceState idle{};
+    for (const auto p : pads) { proc.publishAt(p, idle, nowUs); }
+    proc.acknowledgeWake();
+
+    std::uint64_t allocs = 0U;
+    std::uint32_t chordMask = 0U;
+    {
+        const ZeroAllocScope guard;
+        for (int round = 0; round < 24; ++round) {
+            nowUs += 100'000ULL;
+            for (std::size_t p = 0U; p < pads.size(); ++p) {
+                dish::input::GamepadInputProcessor::DeviceState st{};
+                if (p == 2U && round >= 2 && round <= 9) {
+                    st.wButtons = kOverlayChord;
+                } else if (round % 2 == 0) {
+                    st.wButtons = Btn::kA;
+                }
+                proc.publishAt(pads[p], st, nowUs);
+            }
+            chordMask |= proc.consumePendingChords();
+            proc.acknowledgeWake();
+        }
+        allocs = guard.count();
+    }
+    CHECK(allocs == 0U);
+    CHECK((chordMask & dish::input::GamepadInputProcessor::kChordToggleOverlay) != 0U);
+    CHECK(sentReports > 0U);
 }
 
 TEST_CASE("alloc law 8: SatelliteClient TX MpscQueue enqueue and ChaCha20-Poly1305 AEAD TX/RX "

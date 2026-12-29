@@ -155,6 +155,15 @@ void MoonlightMediaReceiver::videoRxLoop() {
     std::uint64_t nextPingUs = 0ULL;
     std::uint32_t pingSeq = 0U;
 
+    // DESK-EDGE-20: 1-second rolling 10 x 100 ms atomic accumulator for Moonlight
+    // Telemetry HUD bitrate and rendered FPS (0 locks, 0 heap allocations).
+    constexpr std::size_t kTelemetryBuckets = 10U;
+    constexpr std::uint64_t kTelemetryBucketUs = 100'000ULL;
+    std::array<std::uint64_t, kTelemetryBuckets> bucketBytes{};
+    std::array<std::uint64_t, kTelemetryBuckets> bucketShown{};
+    std::size_t bucketIdx = 0U;
+    std::uint64_t nextBucketUs = clock_.nowUs() + kTelemetryBucketUs;
+
     while (!stopping_.load(std::memory_order_seq_cst)) {
         const std::uint64_t nowUs = clock_.nowUs();
         if (nowUs >= nextPingUs) {
@@ -168,8 +177,10 @@ void MoonlightMediaReceiver::videoRxLoop() {
         for (std::size_t i = 0U; i < count; ++i) {
             if (!(batch.sender(i) == videoHost_)) { continue; }
             if (videoStream_ == nullptr) { continue; }
+            const std::size_t pktLen = batch.length(i);
+            bucketBytes[bucketIdx] += pktLen;
             moonlight::VideoFeedbackAction fb{};
-            videoStream_->onDatagram(batch.bytes(i), batch.length(i), clock_.nowUs(), fb);
+            videoStream_->onDatagram(batch.bytes(i), pktLen, clock_.nowUs(), fb);
             if (control_ != nullptr && control_->isConnected()) {
                 if (fb.sendFecStatus) { control_->sendFrameFecStatus(fb.fecStatus); }
                 if (fb.invalidateRefFrames) {
@@ -185,8 +196,33 @@ void MoonlightMediaReceiver::videoRxLoop() {
         while (decoderLink_.decoded.tryPop(decoded)) {
             if (decoded.shown) {
                 counters_.framesShown.fetch_add(1ULL, std::memory_order_relaxed);
+                ++bucketShown[bucketIdx];
             } else {
                 counters_.framesDropped.fetch_add(1ULL, std::memory_order_relaxed);
+            }
+        }
+
+        const std::uint64_t bucketNowUs = clock_.nowUs();
+        if (bucketNowUs >= nextBucketUs) {
+            std::uint64_t totalBytes = 0ULL;
+            std::uint64_t totalShown = 0ULL;
+            for (std::size_t b = 0U; b < kTelemetryBuckets; ++b) {
+                totalBytes += bucketBytes[b];
+                totalShown += bucketShown[b];
+            }
+            counters_.bitsPerSecond.store(totalBytes * 8ULL, std::memory_order_relaxed);
+            counters_.shownPerSecond.store(totalShown, std::memory_order_relaxed);
+            for (std::size_t rolled = 0U; bucketNowUs >= nextBucketUs; ++rolled) {
+                if (rolled == kTelemetryBuckets) {
+                    bucketBytes.fill(0ULL);
+                    bucketShown.fill(0ULL);
+                    nextBucketUs = bucketNowUs + kTelemetryBucketUs;
+                    break;
+                }
+                bucketIdx = (bucketIdx + 1U) % kTelemetryBuckets;
+                bucketBytes[bucketIdx] = 0ULL;
+                bucketShown[bucketIdx] = 0ULL;
+                nextBucketUs += kTelemetryBucketUs;
             }
         }
         counters_.decode10us.store(decoderLink_.decode10us.load(std::memory_order_relaxed),

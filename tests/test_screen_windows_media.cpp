@@ -9,6 +9,7 @@
 
 #include "Network/WinsockInit.h"
 #include "core/screen/AspectFit.h"
+#include "core/screen/DxgiPresenterPolicy.h"
 #include "core/screen/StreamClock.h"
 #include "core/screen/ViewerLink.h"
 #include "source/screen/ScreenAudioOutput.h"
@@ -634,4 +635,24 @@ TEST_CASE("ScreenAudioOutput::shouldStopOnEndpointLoss recovers HDMI switches an
         scr::ScreenAudioOutput::shouldStopOnEndpointLoss(Policy::AlwaysRecover, true, true));
     CHECK_FALSE(
         scr::ScreenAudioOutput::shouldStopOnEndpointLoss(Policy::AlwaysRecover, true, false));
+}
+
+TEST_CASE("DESK-EDGE-18 ScreenVideoDecoder frameDuration100ns and DxgiPresenterPolicy",
+          "[screen][windows][dxgi][pts]") {
+    CHECK(scr::ScreenVideoDecoder::frameDuration100ns(60U) == 166'667LL);
+    CHECK(scr::ScreenVideoDecoder::frameDuration100ns(40U) == 250'000LL);
+    CHECK(scr::ScreenVideoDecoder::frameDuration100ns(45U) == 222'222LL);
+    CHECK(scr::ScreenVideoDecoder::frameDuration100ns(48U) == 208'333LL);
+    CHECK(scr::ScreenVideoDecoder::frameDuration100ns(120U) == 83'333LL);
+
+    // Dynamic DXGI wait timeout >= 34 ms on 59.94/60 Hz and never < 34 ms on 240 Hz.
+    CHECK(dish::screen::frameWaitTimeoutMs(60.0) >= 34U);
+    CHECK(dish::screen::frameWaitTimeoutMs(40.0) >= 50U);
+    CHECK(dish::screen::frameWaitTimeoutMs(240.0) >= 34U);
+
+    // VRR-only tearing gate and HDR stream metadata preservation during SDR tone-map.
+    CHECK(dish::screen::allowTearingFor("lowest_latency", true));
+    CHECK_FALSE(dish::screen::allowTearingFor("lowest_latency", false));
+    CHECK_FALSE(dish::screen::allowTearingFor("balanced", true));
+    CHECK(dish::screen::shouldPreserveHdrStreamMetadata(true, false));
 }

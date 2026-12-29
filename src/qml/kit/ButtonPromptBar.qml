@@ -88,7 +88,7 @@ Rectangle {
         }
 
         PromptChip {
-            visible: promptBar.showSecondary
+            visible: promptBar.showSecondary && promptBar.secondaryLabel.length > 0
             glyphText: promptBar.secondaryGlyph
             actionText: promptBar.secondaryLabel
         }

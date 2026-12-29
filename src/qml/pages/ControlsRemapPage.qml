@@ -70,6 +70,14 @@ Kit.Page {
     StackView.onDeactivating: page.cancelCapture()
     onWindowActiveChanged: if (!page.windowActive) page.cancelCapture()
 
+    function handleGamepadBack() {
+        if (page.capturing) {
+            page.cancelCapture();
+            return true;
+        }
+        return false;
+    }
+
     // Esc is the universal "get me out of this mode" on Windows; without it the
     // Stop capture button is the only exit and it is 400px from the pointer.
     Shortcut {

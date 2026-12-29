@@ -24,8 +24,10 @@ LaneReceiver::LaneReceiver(const StreamOffer& offer, const StreamKeys& keys, Dec
                            SoundLink& sound, ViewerCounters& counters, const LanePort& port)
     : decoder_(decoder), sound_(sound), counters_(counters), port_(port),
       frames_(offer.maxFrameBytes), hasPicture_(offer.maxFrameBytes != 0U),
-      audioChannels_((offer.audioChannels == 6U || offer.audioChannels == 8U) ? offer.audioChannels
-                                                                              : kSoundChannels),
+      audioChannels_((offer.audioChannels == 6U || offer.audioChannels == 8U)
+                         ? offer.audioChannels
+                         : static_cast<std::uint8_t>(kSoundChannels)),
+      lastAudioChannels_(audioChannels_.load(std::memory_order_relaxed)),
       reportEveryFrames_(std::max(offer.reportEveryFrames, 1U)),
       targetFps_(offer.fps > 0U ? offer.fps : 60U), appliedFps_(offer.fps > 0U ? offer.fps : 60U),
       frameIntervalUs_(offer.fps > 0U ? (1'000'000ULL / offer.fps) : 16'667ULL),
@@ -182,15 +184,21 @@ void LaneReceiver::onAudio(const std::uint8_t* inner, std::size_t len,
     echo(audio.sendTimeUs, nowUs);
     SoundPacket* const slot = sound_.packets.claim();
     if (slot == nullptr) { return; }
+    const std::uint8_t fallbackCh = audioChannels_.load(std::memory_order_acquire);
+    const std::uint8_t pktCh = audioChannelsFromFlags(audio.flags, fallbackCh);
+    const bool layoutChanged = pktCh != lastAudioChannels_;
+    lastAudioChannels_ = pktCh;
+    // ERR-WIRE-20: never forward cross-channel REDUNDANT payload into the new layout's decoder.
+    const std::size_t prevBytes = layoutChanged ? 0U : audio.previousBytes;
     slot->seq = audio.seq;
     slot->sendTimeUs = audio.sendTimeUs;
     slot->primaryBytes = static_cast<std::uint16_t>(audio.primaryBytes);
-    slot->previousBytes = static_cast<std::uint16_t>(audio.previousBytes);
-    slot->channels = audioChannels_;
+    slot->previousBytes = static_cast<std::uint16_t>(prevBytes);
+    slot->channels = pktCh;
     slot->pcm16 = audio.pcm16;
     std::memcpy(slot->bytes.data(), audio.primary, audio.primaryBytes);
-    if (audio.previousBytes > 0U && audio.previous != nullptr) {
-        std::memcpy(slot->bytes.data() + audio.primaryBytes, audio.previous, audio.previousBytes);
+    if (prevBytes > 0U && audio.previous != nullptr) {
+        std::memcpy(slot->bytes.data() + audio.primaryBytes, audio.previous, prevBytes);
     }
     sound_.packets.publish();
     if (port_.soundReady != nullptr) { port_.soundReady(port_.context); }

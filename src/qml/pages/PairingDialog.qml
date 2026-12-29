@@ -51,7 +51,10 @@ Kit.ContentDialog {
     property string pinReason: ""
     property int rejections: 0
 
-    readonly property int pinLength: App.satellitePinDigits
+    readonly property int pinLength: Math.max(4, Math.min(6, Number(App.satellitePinDigits || 4)))
+    readonly property int reversePinLength: Math.max(4, Math.min(6, App.reversePairingPin.length > 0
+                                                                     ? App.reversePairingPin.length
+                                                                     : pairDialog.pinLength))
 
     readonly property string countdownText: {
         const total = Math.max(0, Number(App.reversePairingRemainingSec || 0));
@@ -90,7 +93,8 @@ Kit.ContentDialog {
     preferredWidth: 430
     rejectText: qsTr("Cancel")
     acceptText: pairDialog.submitting ? qsTr("Pairing…") : qsTr("Pair")
-    acceptEnabled: pinInput.text.length === pairDialog.pinLength && !pairDialog.submitting
+    acceptEnabled: (pinInput.text.length === 4 || pinInput.text.length === 6)
+                   && !pairDialog.submitting
 
     focus: true
 
@@ -121,7 +125,7 @@ Kit.ContentDialog {
 
     body: [
         Label {
-            text: qsTr("Enter the 4-digit PIN shown on the Satellite’s screen.")
+            text: qsTr("Enter the 4- or 6-digit PIN shown on the Satellite’s screen.")
             color: Theme.muted
             font.pixelSize: Tokens.textSummary
             lineHeight: 1.5
@@ -140,16 +144,17 @@ Kit.ContentDialog {
                 spacing: Tokens.s4
 
                 Repeater {
-                    model: pairDialog.pinLength
+                    model: pinInput.text.length > 4 ? 6 : pairDialog.pinLength
 
                     delegate: Rectangle {
                         id: cell
                         required property int index
 
+                        readonly property int cellCount: pinInput.text.length > 4 ? 6 : pairDialog.pinLength
                         readonly property bool armed: pinInput.activeFocus
                                                       && cell.index === Math.min(
                                                           pinInput.text.length,
-                                                          pairDialog.pinLength - 1)
+                                                          cell.cellCount - 1)
 
                         implicitWidth: Math.max(40, Math.round(Tokens.textHero * 1.6))
                         implicitHeight: Math.max(48, Math.round(Tokens.textHero * 2.0))
@@ -183,12 +188,11 @@ Kit.ContentDialog {
                 activeFocusOnTab: true
 
                 Accessible.role: Accessible.EditableText
-                Accessible.name: qsTr("Pairing PIN, 4 digits")
+                Accessible.name: qsTr("Pairing PIN, 4 or 6 digits")
                 Accessible.description: pairDialog.pinErrorText
 
                 onTextChanged: {
-                    const cleaned = pinInput.text.replace(/[^0-9]/g, "")
-                                                 .substring(0, pairDialog.pinLength);
+                    const cleaned = pinInput.text.replace(/[^0-9]/g, "").substring(0, 6);
                     if (cleaned !== pinInput.text)
                         pinInput.text = cleaned;
                     if (!pairDialog._clearingOnReject && pairDialog.pinRejected && cleaned.length > 0)
@@ -250,7 +254,7 @@ Kit.ContentDialog {
             Layout.bottomMargin: Tokens.s3
 
             Repeater {
-                model: 4
+                model: pairDialog.reversePinLength
                 delegate: Rectangle {
                     id: reverseCell
                     required property int index
@@ -294,7 +298,7 @@ Kit.ContentDialog {
                       : App.reversePairingPhase === "timedout"
                           ? qsTr("No approval. The code expired.")
                       : App.reversePairingPhase === "windowclosed"
-                          ? qsTr("Open Pair a device on %1 first to approve from there, or enter its PIN above.")
+                          ? qsTr("Click Open pairing window in Satellite on %1 first, or enter its PIN above.")
                                 .arg(pairDialog.serverName)
                       : App.reversePairingPhase === "ratelimited"
                           ? (App.reversePairingRetryAfterSec > 0

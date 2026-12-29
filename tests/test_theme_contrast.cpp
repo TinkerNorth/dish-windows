@@ -139,3 +139,27 @@ TEST_CASE("mutedStrong is readable enough to carry a reason line", "[theme][cont
     CHECK(contrastRatio(hcLight.mutedStrong, hcLight.surface) >=
           contrastRatio(hcLight.muted, hcLight.surface));
 }
+
+TEST_CASE("play-pill dark-cinema overlay tokens clear contrast in both Dark and Light modes "
+          "(DRIFT-019, DESK-EDGE-26)",
+          "[theme][contrast][d110]") {
+    const auto compositeOver = [](QRgb fg, QRgb bg) -> QRgb {
+        const double a = static_cast<double>(qAlpha(fg)) / 255.0;
+        const auto mix = [a](int f, int b) {
+            return static_cast<int>(std::lround((a * f) + ((1.0 - a) * b)));
+        };
+        return qRgb(mix(qRed(fg), qRed(bg)), mix(qGreen(fg), qGreen(bg)),
+                    mix(qBlue(fg), qBlue(bg)));
+    };
+
+    for (const auto& p : {darkPalette(), lightPalette()}) {
+        const QRgb pillBg = compositeOver(p.playPillSurface, p.pictureGround);
+        requireContrast(p.playPillText, pillBg, 4.5, "playPillText on playPillSurface");
+        requireContrast(p.playPillMuted, pillBg, 4.5, "playPillMuted on playPillSurface");
+        requireContrast(p.playPillSuccess, pillBg, 4.5, "playPillSuccess on playPillSurface");
+        requireContrast(p.playPillDisabled, pillBg, 3.0, "playPillDisabled on playPillSurface");
+        requireContrast(p.playPillText, p.playPillKeySurface, 4.5,
+                        "playPillText on playPillKeySurface");
+        requireContrast(p.qrModule, p.qrQuietZone, 20.0, "qrModule on qrQuietZone");
+    }
+}

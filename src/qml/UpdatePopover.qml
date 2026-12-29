@@ -32,7 +32,7 @@ Popup {
 
     modal: false
     dim: false
-    focus: false
+    focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
     readonly property bool busy: App.updatePhase === "downloading"

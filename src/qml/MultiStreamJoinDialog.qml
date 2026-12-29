@@ -2,9 +2,11 @@
 // Copyright (C) 2026 Dish contributors.
 //
 // MultiStreamJoinDialog: Protocol v8 multi-stream join chooser shown when
-// another device is already viewing a Satellite PC. Offers "Watch or play
-// together", "My own virtual screen" (when host supports virtual displays),
-// honest Windows shared-focus disclosure, and Admin "Take over".
+// another device is already viewing a Satellite PC. Offers "Join stream",
+// unused secondary physical monitor(s), "Start new screen" (virtual display,
+// enabled strictly when canCreateVirtualDisplay && activeVirtualDisplays <
+// maxVirtualDisplays, otherwise calm honest disabled explanation for
+// snake_case virtualDisplayUnavailableReason), and Admin "Take over".
 
 pragma ComponentBehavior: Bound
 
@@ -20,12 +22,53 @@ Kit.ContentDialog {
     property string pcId: ""
     property string pcLabel: qsTr("PC")
     property string appId: ""
-    property string otherViewerName: ""
-    property string otherStreamId: ""
-    property bool supportsVirtualDisplays: false
-    property bool isAdmin: false
-    property int activeStreams: 1
-    property int maxStreams: 1
+    property int revision: 0
+
+    readonly property var info: {
+        void dialog.revision;
+        return dialog.pcId.length > 0 ? App.multiStreamInfoFor(dialog.pcId) : ({});
+    }
+    readonly property string otherViewerName: String(dialog.info.otherActiveViewerName || "")
+    readonly property string otherStreamId: String(dialog.info.otherActiveStreamId || "")
+    readonly property bool isAdmin: String(dialog.info.myRole || "guest") === "admin"
+    readonly property int activeStreams: Number(dialog.info.activeStreams || 1)
+    readonly property int maxStreams: Math.max(1, Number(dialog.info.maxStreams || 1))
+    readonly property int maxVirtualDisplays: Number(dialog.info.maxVirtualDisplays || 0)
+    readonly property int activeVirtualDisplays: Number(dialog.info.activeVirtualDisplays || 0)
+    readonly property bool canCreateVirtualDisplay: Boolean(dialog.info.canCreateVirtualDisplay)
+                                                    && (dialog.maxVirtualDisplays <= 0
+                                                        || dialog.activeVirtualDisplays < dialog.maxVirtualDisplays)
+    readonly property string virtualUnavailableReason: String(dialog.info.virtualDisplayUnavailableReason
+                                                              || dialog.info.separateScreenReason || "")
+    readonly property var unusedPhysicalDisplays: {
+        const list = dialog.info.displays || [];
+        const out = [];
+        for (let i = 0; i < list.length; ++i) {
+            const d = list[i];
+            if (d && !Boolean(d.isVirtual) && Number(d.attachCount || 0) === 0
+                    && String(d.id || "").length > 0) {
+                out.push(d);
+            }
+        }
+        return out;
+    }
+
+    readonly property string virtualScreenDescription: {
+        if (dialog.canCreateVirtualDisplay)
+            return qsTr("Start a separate virtual display on %1 for this device.").arg(dialog.pcLabel);
+        const r = dialog.virtualUnavailableReason;
+        if (r === "driver_not_installed")
+            return qsTr("Install the Dish Virtual Display Driver in Satellite on %1 to start a separate screen.").arg(dialog.pcLabel);
+        if (r === "driver_outdated")
+            return qsTr("Update the Dish Virtual Display Driver in Satellite on %1 to start a separate screen.").arg(dialog.pcLabel);
+        if (r === "driver_unhealthy")
+            return qsTr("The virtual display driver on %1 needs attention in Satellite.").arg(dialog.pcLabel);
+        if (r === "limit_reached")
+            return qsTr("All virtual display slots on %1 are in use.").arg(dialog.pcLabel);
+        if (r === "os_unsupported")
+            return qsTr("Separate virtual displays require Windows 10 or 11 on %1.").arg(dialog.pcLabel);
+        return qsTr("Separate virtual screens aren't available on %1 right now.").arg(dialog.pcLabel);
+    }
 
     eyebrow: qsTr("Active session")
     heading: dialog.otherViewerName.length > 0
@@ -39,19 +82,19 @@ Kit.ContentDialog {
         dialog.pcId = targetPcId || "";
         dialog.pcLabel = (targetPcLabel && targetPcLabel.length > 0) ? targetPcLabel : qsTr("PC");
         dialog.appId = targetAppId || "";
-        const info = dialog.pcId.length > 0 ? App.multiStreamInfoFor(dialog.pcId) : ({});
-        dialog.otherViewerName = String(info.otherActiveViewerName || "");
-        dialog.otherStreamId = String(info.otherActiveStreamId || "");
-        dialog.supportsVirtualDisplays = Boolean(info.supportsVirtualDisplays);
-        dialog.isAdmin = String(info.myRole || "admin") === "admin";
-        dialog.activeStreams = Number(info.activeStreams || 1);
-        dialog.maxStreams = Math.max(1, Number(info.maxStreams || 1));
+        dialog.revision += 1;
         if (dialog.pcId.length > 0)
             App.refreshDisplays(dialog.pcId);
         dialog.open();
     }
 
     onOpened: joinTogetherBtn.forceActiveFocus(Qt.TabFocusReason)
+
+    Connections {
+        target: App
+        enabled: dialog.visible
+        function onScreenStateChanged() { dialog.revision += 1; }
+    }
 
     body: [
         Label {
@@ -66,28 +109,43 @@ Kit.ContentDialog {
             id: joinTogetherBtn
             objectName: "multiStreamJoinTogetherOption"
             Layout.fillWidth: true
-            title: qsTr("Watch or play together")
-            body: qsTr("Join the active screen on %1 so everyone sees the same picture.").arg(dialog.pcLabel)
-            KeyNavigation.down: virtualScreenBtn.visible ? virtualScreenBtn
-                                : (takeoverBtn.visible ? takeoverBtn : null)
+            title: qsTr("Join stream")
+            body: qsTr("Watch or play together on %1's active screen.").arg(dialog.pcLabel)
             onClicked: {
                 const targetPc = dialog.pcId;
                 const targetStream = dialog.otherStreamId;
-                const targetApp = dialog.appId;
                 dialog.close();
-                App.joinSharedStream(targetPc, targetStream, targetApp);
+                App.joinSharedStream(targetPc, targetStream, "");
+            }
+        },
+
+        Repeater {
+            model: dialog.unusedPhysicalDisplays
+            delegate: Kit.OptionCard {
+                id: physCard
+                required property var modelData
+                readonly property string dispId: String(physCard.modelData.id || "")
+                readonly property string dispLabel: String(physCard.modelData.label || qsTr("Monitor"))
+                Layout.fillWidth: true
+                title: qsTr("Start new screen on %1").arg(physCard.dispLabel)
+                body: qsTr("Stream this unused physical monitor on %1 independently.").arg(dialog.pcLabel)
+                onClicked: {
+                    const targetPc = dialog.pcId;
+                    const targetDisp = physCard.dispId;
+                    const targetApp = dialog.appId;
+                    dialog.close();
+                    App.startPhysicalDisplayStream(targetPc, targetDisp, targetApp);
+                }
             }
         },
 
         Kit.OptionCard {
             id: virtualScreenBtn
             objectName: "multiStreamVirtualScreenOption"
-            visible: dialog.supportsVirtualDisplays && dialog.activeStreams < dialog.maxStreams
             Layout.fillWidth: true
-            title: qsTr("My own virtual screen")
-            body: qsTr("Create a private virtual display on %1 for this device.").arg(dialog.pcLabel)
-            KeyNavigation.up: joinTogetherBtn
-            KeyNavigation.down: takeoverBtn.visible ? takeoverBtn : null
+            enabled: dialog.canCreateVirtualDisplay && dialog.activeStreams < dialog.maxStreams
+            title: qsTr("Start new screen")
+            body: dialog.virtualScreenDescription
             onClicked: {
                 const targetPc = dialog.pcId;
                 const targetApp = dialog.appId;
@@ -97,7 +155,7 @@ Kit.ContentDialog {
         },
 
         Kit.Callout {
-            visible: dialog.supportsVirtualDisplays
+            visible: dialog.canCreateVirtualDisplay
             Layout.fillWidth: true
             tone: Kit.Callout.Info
             text: qsTr("Windows shares active window focus across displays when using virtual screens.")
@@ -110,7 +168,6 @@ Kit.ContentDialog {
             Layout.fillWidth: true
             title: qsTr("Take over")
             body: qsTr("Move the active session to this PC and end the other device's picture.")
-            KeyNavigation.up: virtualScreenBtn.visible ? virtualScreenBtn : joinTogetherBtn
             onClicked: {
                 const targetPc = dialog.pcId;
                 const targetApp = dialog.appId;

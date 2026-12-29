@@ -93,6 +93,9 @@ class DirectDxgiPresenter {
     void setFramePacing(FramePacingMode mode) noexcept {
         pacingMode_.store(mode, std::memory_order_release);
     }
+    void setDisplayRefreshHz(double refreshHz) noexcept {
+        displayRefreshHz_.store(refreshHz > 0.0 ? refreshHz : 60.0, std::memory_order_release);
+    }
 
     // Hot path (MediaDecode thread via ScreenVideoSink::publish): wakes the
     // dedicated present thread directly with zero locks and zero allocations.
@@ -110,6 +113,7 @@ class DirectDxgiPresenter {
     std::atomic<bool> tearingSupported_{false};
     std::atomic<bool> displayHdrActive_{false};
     std::atomic<FramePacingMode> pacingMode_{FramePacingMode::Auto};
+    std::atomic<double> displayRefreshHz_{60.0};
 };
 
 } // namespace dish::qml

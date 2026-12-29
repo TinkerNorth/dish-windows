@@ -32,6 +32,7 @@ Face.ControlFace {
     property string overlayMode: "intro" // off | intro | pinned
 
     signal openRequested()
+    signal audioStreamRequested()
     signal switchGameRequested()
     signal pullHereRequested()
     signal stopTvRequested()
@@ -171,23 +172,23 @@ Face.ControlFace {
                 Layout.fillWidth: true
                 small: true
                 enabled: card.soundHereEnabled
-                options: [qsTr("TV speakers"), qsTr("Private listening")]
-                value: card.soundHereOn ? qsTr("Private listening") : qsTr("TV speakers")
+                options: [qsTr("TV speakers"), qsTr("This device (private)")]
+                value: card.soundHereOn ? qsTr("This device (private)") : qsTr("TV speakers")
                 onPicked: function (option) {
-                    const wantHere = option === qsTr("Private listening");
+                    const wantHere = option === qsTr("This device (private)");
                     if (wantHere !== card.soundHereOn)
                         card.soundHereToggled();
                 }
             }
         }
 
-        // Telemetry HUD on TV: Off | Intro | Always.
+        // TV telemetry: Off | Intro | Always.
         ColumnLayout {
             Layout.fillWidth: true
             spacing: Tokens.s2
 
             Label {
-                text: qsTr("Telemetry HUD on TV")
+                text: qsTr("TV telemetry")
                 font.pixelSize: Tokens.textCaption
                 color: Theme.mutedStrong
             }
@@ -215,6 +216,14 @@ Face.ControlFace {
             spacing: Tokens.s2
 
             Kit.DishButton {
+                objectName: "castingAudioStreamButton"
+                size: Kit.DishButton.Small
+                variant: Kit.DishButton.Outline
+                text: qsTr("Audio stream")
+                onClicked: card.audioStreamRequested()
+            }
+
+            Kit.DishButton {
                 objectName: "castingSwitchGameButton"
                 size: Kit.DishButton.Small
                 variant: Kit.DishButton.Outline
@@ -234,7 +243,7 @@ Face.ControlFace {
                 objectName: "castingStopTvButton"
                 size: Kit.DishButton.Small
                 variant: Kit.DishButton.Outline
-                text: qsTr("Stop TV stream")
+                text: qsTr("Stop casting")
                 onClicked: card.stopTvRequested()
             }
 

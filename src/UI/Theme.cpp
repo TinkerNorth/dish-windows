@@ -87,6 +87,15 @@ ThemePalette paletteFromDishTokens(const DishTokens::Palette& p,
         /*padOverlayStroke*/ c.padOverlayStroke,
         /*padOverlayHalo*/ c.padOverlayHalo,
         /*padOverlayActiveFill*/ c.padOverlayActiveFill,
+        /*playPillSurface*/ c.playPillSurface,
+        /*playPillText*/ c.playPillText,
+        /*playPillMuted*/ c.playPillMuted,
+        /*playPillSuccess*/ c.playPillSuccess,
+        /*playPillDisabled*/ c.playPillDisabled,
+        /*playPillKeySurface*/ c.playPillKeySurface,
+        /*playPillBorder*/ c.playPillBorder,
+        /*qrQuietZone*/ c.qrQuietZone,
+        /*qrModule*/ c.qrModule,
         /*hotlight*/ hotlight,
     };
 }
@@ -95,8 +104,8 @@ ThemePalette windowsContrastPalette(const WindowsSystemColors& sys) noexcept {
     const DishTokens::Palette p = DishTokens::paletteFromWindowsSystemColors(
         sys.window, sys.windowText, sys.buttonFace, sys.buttonText, sys.highlight,
         sys.highlightText, sys.grayText, sys.hotlight);
-    const DishTokens::ComponentPalette c =
-        DishTokens::componentPaletteForWindowsContrast(sys.window, sys.windowText, sys.highlight);
+    const DishTokens::ComponentPalette c = DishTokens::componentPaletteForWindowsContrast(
+        sys.window, sys.windowText, sys.highlight, sys.grayText, sys.buttonFace);
     return paletteFromDishTokens(p, c, p.hotlight);
 }
 
@@ -173,6 +182,15 @@ QRgb Theme::padOverlayFill = darkPalette().padOverlayFill;
 QRgb Theme::padOverlayStroke = darkPalette().padOverlayStroke;
 QRgb Theme::padOverlayHalo = darkPalette().padOverlayHalo;
 QRgb Theme::padOverlayActiveFill = darkPalette().padOverlayActiveFill;
+QRgb Theme::playPillSurface = darkPalette().playPillSurface;
+QRgb Theme::playPillText = darkPalette().playPillText;
+QRgb Theme::playPillMuted = darkPalette().playPillMuted;
+QRgb Theme::playPillSuccess = darkPalette().playPillSuccess;
+QRgb Theme::playPillDisabled = darkPalette().playPillDisabled;
+QRgb Theme::playPillKeySurface = darkPalette().playPillKeySurface;
+QRgb Theme::playPillBorder = darkPalette().playPillBorder;
+QRgb Theme::qrQuietZone = darkPalette().qrQuietZone;
+QRgb Theme::qrModule = darkPalette().qrModule;
 QRgb Theme::hotlight = darkPalette().hotlight;
 
 void setActivePalette(const ThemePalette& palette) {
@@ -228,6 +246,15 @@ void setActivePalette(const ThemePalette& palette) {
     Theme::padOverlayStroke = palette.padOverlayStroke;
     Theme::padOverlayHalo = palette.padOverlayHalo;
     Theme::padOverlayActiveFill = palette.padOverlayActiveFill;
+    Theme::playPillSurface = palette.playPillSurface;
+    Theme::playPillText = palette.playPillText;
+    Theme::playPillMuted = palette.playPillMuted;
+    Theme::playPillSuccess = palette.playPillSuccess;
+    Theme::playPillDisabled = palette.playPillDisabled;
+    Theme::playPillKeySurface = palette.playPillKeySurface;
+    Theme::playPillBorder = palette.playPillBorder;
+    Theme::qrQuietZone = palette.qrQuietZone;
+    Theme::qrModule = palette.qrModule;
     Theme::hotlight = palette.hotlight;
 }
 

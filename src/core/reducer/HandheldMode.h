@@ -48,6 +48,8 @@ struct HandheldDetectionInputs {
     int primaryScreenWidthPx = 0;
     int primaryScreenHeightPx = 0;
     double primaryScreenDiagonalInches = 0.0;
+    // False when a handheld is docked to an external HDMI/DP monitor (LH-XPLAT-09, DIV-WIN-08).
+    bool primaryIsInternalPanel = true;
 };
 
 inline bool isKnownHandheldProductName(std::string_view productName) {
@@ -77,15 +79,21 @@ inline bool resolveHandheldMode(const HandheldDetectionInputs& in) {
     if (in.userPreference == LayoutPreference::Handheld) { return true; }
     if (in.userPreference == LayoutPreference::Desktop) { return false; }
 
-    // Auto detection: known Windows handheld DMI product name, OR built-in
-    // handheld controller on a compact display (<= 9.5 in or <= 1920x1200).
+    // Docked external-monitor guardrail (LH-XPLAT-09, DIV-WIN-08): a handheld
+    // docked to an external display or > 9.5" monitor uses Desktop left rail.
+    if (!in.primaryIsInternalPanel) { return false; }
+    if (in.primaryScreenDiagonalInches > 9.5) { return false; }
+
+    // Auto detection: known Windows handheld DMI product name on its internal
+    // panel, OR built-in handheld controller on a compact display (<= 9.5 in or
+    // unknown diagonal with <= 1920x1200).
     if (isKnownHandheldProductName(in.dmiProductName)) { return true; }
     if (in.hasBuiltInPad) {
         if (in.primaryScreenDiagonalInches > 0.0 && in.primaryScreenDiagonalInches <= 9.5) {
             return true;
         }
-        if (in.primaryScreenWidthPx > 0 && in.primaryScreenWidthPx <= 1920 &&
-            in.primaryScreenHeightPx <= 1200) {
+        if (in.primaryScreenDiagonalInches <= 0.0 && in.primaryScreenWidthPx > 0 &&
+            in.primaryScreenWidthPx <= 1920 && in.primaryScreenHeightPx <= 1200) {
             return true;
         }
     }
@@ -117,7 +125,10 @@ inline constexpr PromptGlyphLabels promptGlyphLabelsFor(PromptGlyphFamily family
         return {"\xE2\x9C\x95", "\xE2\x97\x8B", "\xE2\x96\xA1", "\xE2\x96\xB3",
                 "L1",           "R1",           "Options",      "Create"};
     case PromptGlyphFamily::Nintendo:
-        return {"A", "B", "X", "Y", "L", "R", "+", "-"};
+        // Under SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS="0", Dish reads
+        // positional buttons (South=confirm, East=back, West=secondary, North=tertiary),
+        // which are physical B/A/Y/X on Nintendo controllers (LH-XPLAT-09).
+        return {"B", "A", "Y", "X", "L", "R", "+", "-"};
     case PromptGlyphFamily::SteamDeck:
         return {"A", "B", "X", "Y", "L1", "R1", "Menu", "View"};
     case PromptGlyphFamily::Xbox:

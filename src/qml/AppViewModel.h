@@ -19,15 +19,21 @@
 #include "core/reducer/ReversePairing.h"
 #include "core/reducer/SlotIdentity.h"
 #include "core/reducer/UpdateMachine.h"
-#include "qml/AppLibraryModel.h"
-#include "qml/ConnectionListModel.h"
-#include "qml/SlotListModel.h"
-#include "source/library/AppArtworkCache.h"
+#include "composer/AppLibraryCoordinator.h"
+#include "composer/AudioVideoSettingsController.h"
 #include "composer/ConnectionsComposer.h"
 #include "composer/DiagnosticsBundle.h"
+#include "composer/HostSnapshotCollector.h"
+#include "composer/InputOwnershipCoordinator.h"
+#include "composer/MediaPipelineSupervisor.h"
+#include "composer/MultiStreamController.h"
+#include "composer/PowerLifecycleBridge.h"
 #include "core/diagnostics/ReportCapture.h"
 #include "core/diagnostics/UsbDescriptors.h"
-#include "composer/HostSnapshotCollector.h"
+#include "qml/AppLibraryModel.h"
+#include "qml/ConnectionListModel.h"
+#include "qml/PlayUiController.h"
+#include "qml/SlotListModel.h"
 #include "source/http/ConnectionSnapshotGateway.h"
 #include "source/controllerdb/ControllerDbStore.h"
 #include "source/store/BackgroundPreferenceStore.h"
@@ -294,6 +300,7 @@ class AppViewModel : public QObject {
                    layoutPreferenceChanged)
     Q_PROPERTY(bool handheldMode READ handheldMode NOTIFY handheldModeChanged)
     Q_PROPERTY(dish::input::GamepadNavBridge* gamepadNav READ gamepadNav CONSTANT)
+    Q_PROPERTY(dish::qml::PlayUiController* play READ play CONSTANT)
     Q_PROPERTY(QString clipboardSyncMode READ clipboardSyncMode WRITE setClipboardSyncMode NOTIFY
                    clipboardSyncModeChanged)
     Q_PROPERTY(QString sessionInputMode READ sessionInputMode NOTIFY sessionInputModeChanged)
@@ -372,6 +379,7 @@ class AppViewModel : public QObject {
     bool handheldMode() const;
     void setForceHandheld(bool force);
     dish::input::GamepadNavBridge* gamepadNav() { return &gamepadNav_; }
+    dish::qml::PlayUiController* play() { return &playUi_; }
     QString clipboardSyncMode() const;
     Q_INVOKABLE void setClipboardSyncMode(const QString& mode);
     QString sessionInputMode() const;
@@ -383,12 +391,17 @@ class AppViewModel : public QObject {
     Q_INVOKABLE void setPlayChromeInteractive(bool interactive);
     bool virtualMouseSwapSticks() const noexcept { return virtualMouseSwapSticks_; }
     Q_INVOKABLE void setVirtualMouseSwapSticks(bool swapped);
-    AppLibraryModel* gamesModel() { return &gamesModel_; }
-    AppLibraryModel* launchersModel() { return &launchersModel_; }
+    AppLibraryModel* gamesModel() { return library_.gamesModel(); }
+    AppLibraryModel* launchersModel() { return library_.launchersModel(); }
     void setArtworkCache(std::shared_ptr<source::library::AppArtworkCache> cache);
     Q_INVOKABLE void bindLibraryPc(const QString& pcId);
     Q_INVOKABLE void toggleAppFavorite(const QString& pcId, const QString& appId);
     Q_INVOKABLE QVariantMap screenStatsFor(const QString& pcId) const;
+    Q_INVOKABLE void undoAutoBind();
+    Q_INVOKABLE void resetLiveVideoSettings(const QString& pcId, const QString& appId);
+    Q_INVOKABLE void resetLiveAudioSettings(const QString& pcId, const QString& appId);
+    Q_INVOKABLE void promoteLiveVideoSettingsToGame(const QString& pcId, const QString& appId);
+    Q_INVOKABLE void promoteLiveVideoSettingsToPc(const QString& pcId);
     Q_INVOKABLE void promoteLiveAudioSettingsToGame(const QString& pcId, const QString& appId);
     Q_INVOKABLE void promoteLiveAudioSettingsToPc(const QString& pcId);
     // ── Protocol 8: Unified Cast Destination, Companion Remote & Multi-Stream
@@ -402,14 +415,21 @@ class AppViewModel : public QObject {
     Q_INVOKABLE void moveScreenToDestination(const QString& pcId, const QString& kind,
                                              const QString& targetId = QString());
     Q_INVOKABLE QVariantMap multiStreamInfoFor(const QString& pcId) const;
+    Q_INVOKABLE QVariantMap requestPlayOrJoin(const QString& pcId,
+                                              const QString& appId = QString());
     Q_INVOKABLE void refreshDisplays(const QString& pcId);
+    Q_INVOKABLE void refreshRoster(const QString& pcId);
     Q_INVOKABLE void joinSharedStream(const QString& pcId,
                                       const QString& targetStreamId = QString(),
                                       const QString& appId = QString());
     Q_INVOKABLE void startVirtualDisplayStream(const QString& pcId,
                                                const QString& appId = QString());
+    Q_INVOKABLE void startPhysicalDisplayStream(const QString& pcId, const QString& displayId,
+                                                const QString& appId = QString());
     Q_INVOKABLE void takeoverStreamAdmin(const QString& pcId, const QString& appId = QString());
     Q_INVOKABLE void leaveOwnStream(const QString& pcId);
+    Q_INVOKABLE void setScreenAudioRouteV8(const QString& pcId, const QString& v8Route,
+                                           const QString& audioSource = QString());
     Q_INVOKABLE void setViewerInputPolicy(const QString& pcId, const QString& streamId,
                                           const QString& inputPolicy);
     Q_INVOKABLE void setRosterPanicMute(const QString& pcId, bool paused);
@@ -1131,6 +1151,9 @@ class AppViewModel : public QObject {
     void appLibraryChanged(const QString& pcId);
     void raisePlayWindowRequested();
     void virtualKeyboardToggleRequested();
+    void releaseDesktopInputRequested();
+    void multiStreamError(const QString& pcId, const QString& code, const QString& message,
+                          const QString& fallbackAttachDisplayId);
     void quitScreenStopFinished();
 
   private:
@@ -1291,22 +1314,17 @@ class AppViewModel : public QObject {
     arch::Observable<reducer::UpdateStatus>::Subscription updateSub_;
     arch::Observable<source::UpdatePreferences>::Subscription updatePrefsSub_;
 
-    // Shell-only state, so the store lives here rather than on AppModel.
+    // Shell-only state & Phase 0 cohesive collaborators.
     source::UiPreferenceStore uiPrefs_;
-    source::GlobalStreamSettingsStore globalStreamSettingsStore_;
-    source::PerPcStreamSettingsStore perPcStreamSettingsStore_;
-    source::PerGameStreamSettingsStore perGameStreamSettingsStore_;
-    dish::screen::DisplayProbeInfo cachedDisplayProbe_{};
-    dish::screen::StreamSettingsOverrides liveSessionOverrides_{};
-    dish::screen::ResolvedStreamSettings activeLiveResolved_{};
-    bool hasActiveLiveResolved_ = false;
-    bool moonlightSwitchingSettings_ = false;
-    QHash<QString, models::ScreenLibraryDto> satelliteLibraries_;
-    QHash<QString, bool> libraryFetchInFlight_;
     dish::input::GamepadNavBridge gamepadNav_;
-    dish::screen::ControllerVirtualMouse virtualMouse_;
-    QTimer* gamepadUiPollTimer_ = nullptr;
-    std::uint64_t lastGamepadPollUs_ = 0ULL;
+    PlayUiController playUi_;
+    composer::AudioVideoSettingsController avSettings_;
+    composer::MultiStreamController multiStream_;
+    composer::InputOwnershipCoordinator inputOwnership_;
+    composer::MediaPipelineSupervisor mediaSupervisor_;
+    composer::AppLibraryCoordinator library_;
+    composer::PowerLifecycleBridge powerBridge_;
+    bool moonlightSwitchingSettings_ = false;
     bool forceHandheld_ = false;
     dish::screen::SessionInputMode sessionInputMode_ = dish::screen::SessionInputMode::Game;
     bool pointerLocked_ = false;
@@ -1318,14 +1336,8 @@ class AppViewModel : public QObject {
     QString moonlightPlayAppId_;
     QString moonlightPlayAppName_;
     bool moonlightSoundMuted_ = false;
-    bool moonlightHadFirstFrame_ = false;
-    QTimer* moonlightStatsTimer_ = nullptr;
     bool playChromeInteractive_ = false;
     bool virtualMouseSwapSticks_ = false;
-    AppLibraryModel gamesModel_;
-    AppLibraryModel launchersModel_;
-    QString activeLibraryPcId_;
-    std::shared_ptr<source::library::AppArtworkCache> artworkCache_;
     struct PlayDestinationChoice {
         QString kind = QStringLiteral("this_device"); // "this_device" | "cast"
         QString targetId;
@@ -1333,11 +1345,10 @@ class AppViewModel : public QObject {
     };
     QHash<QString, PlayDestinationChoice> playDestinations_;
     void syncLibraryModelsFor(const QString& pcId, bool liveStateOnly = false);
-    void onMoonlightStatsTick();
-    void reconcileMoonlightStatsTimer();
+    void dispatchLiveSettingsResult(const QString& pcId, const QString& appId,
+                                    const composer::LiveSettingsApplyResult& res);
     void refreshHandheldDetection();
-    void reconcileGamepadUiPoll();
-    void onGamepadUiPollTick();
+    void syncInputOwnership();
     QString macAddressForPc(const QString& pcId) const;
 
     // The last /applist to arrive, keyed by the host it came from, so the picker
@@ -1351,7 +1362,6 @@ class AppViewModel : public QObject {
     void reattachMoonlightBindings();
 
     QString lastMoonlightAppsHostId_;
-    QHash<QString, QList<net::MoonlightApp>> moonlightAppsByHost_;
     dish::screen::HostStreamCapabilities hostCapabilitiesFor(const QString& pcId) const;
     dish::screen::ResolvedStreamSettings
     resolveStreamSettingsFor(const QString& pcId, const QString& appId,

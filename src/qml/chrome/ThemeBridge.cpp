@@ -94,20 +94,23 @@ QColor ThemeBridge::pictureGround() const {
     return QColor::fromRgba(dish::ui::Theme::pictureGround);
 }
 QColor ThemeBridge::playPillSurface() const {
-    return dish::ui::contrastThemeActive() ? surfaceFloating()
-                                           : QColor::fromRgba(DishTokens::kDark.surfaceFloating);
+    return QColor::fromRgba(dish::ui::Theme::playPillSurface);
 }
 QColor ThemeBridge::playPillBorder() const {
-    return dish::ui::contrastThemeActive() ? onSurface()
-                                           : QColor::fromRgba(DishTokens::kDark.outlineStrong);
+    return QColor::fromRgba(dish::ui::Theme::playPillBorder);
 }
-QColor ThemeBridge::playPillText() const {
-    return dish::ui::contrastThemeActive() ? onSurface()
-                                           : QColor::fromRgba(DishTokens::kDark.onSurface);
-}
+QColor ThemeBridge::playPillText() const { return QColor::fromRgba(dish::ui::Theme::playPillText); }
 QColor ThemeBridge::playPillMuted() const {
-    return dish::ui::contrastThemeActive() ? onSurface()
-                                           : QColor::fromRgba(DishTokens::kDark.muted);
+    return QColor::fromRgba(dish::ui::Theme::playPillMuted);
+}
+QColor ThemeBridge::playPillSuccess() const {
+    return QColor::fromRgba(dish::ui::Theme::playPillSuccess);
+}
+QColor ThemeBridge::playPillDisabled() const {
+    return QColor::fromRgba(dish::ui::Theme::playPillDisabled);
+}
+QColor ThemeBridge::playPillKeySurface() const {
+    return QColor::fromRgba(dish::ui::Theme::playPillKeySurface);
 }
 QColor ThemeBridge::playPillHover() const {
     return dish::ui::contrastThemeActive() ? hoverWash()
@@ -132,6 +135,8 @@ QColor ThemeBridge::playPillErrorFill() const {
     return dish::ui::contrastThemeActive() ? errorFill()
                                            : withAlphaF(DishTokens::kDark.error, 0.20);
 }
+QColor ThemeBridge::qrQuietZone() const { return QColor::fromRgba(dish::ui::Theme::qrQuietZone); }
+QColor ThemeBridge::qrModule() const { return QColor::fromRgba(dish::ui::Theme::qrModule); }
 QColor ThemeBridge::playTelemetrySurface() const { return telemetryHudScrim(); }
 QColor ThemeBridge::playTelemetryBorder() const { return telemetryHudBorder(); }
 QColor ThemeBridge::telemetryHudScrim() const {

@@ -226,11 +226,29 @@ class GamepadInputProcessor {
     void remove(const DeviceId& id);
     void setDeadzones(const DeviceId& id, const Deadzones& dz);
 
+    // Zero-leak streaming chord bits latched on the pad's hot thread and
+    // drained on the GUI thread via consumePendingChords().
+    static constexpr std::uint32_t kChordToggleOverlay = 1U << 0U;
+    static constexpr std::uint32_t kChordToggleInputMode = 1U << 1U;
+    static constexpr std::uint32_t kChordSendGuide = 1U << 2U;
+
+    static constexpr std::uint64_t kSelectStartHoldUs = 600'000ULL;
+    static constexpr std::uint64_t kStartModeHoldUs = 800'000ULL;
+
+    GamepadInputProcessor();
+    ~GamepadInputProcessor();
+    GamepadInputProcessor(const GamepadInputProcessor&) = delete;
+    GamepadInputProcessor& operator=(const GamepadInputProcessor&) = delete;
+    GamepadInputProcessor(GamepadInputProcessor&&) = delete;
+    GamepadInputProcessor& operator=(GamepadInputProcessor&&) = delete;
+
     // The hot path, on the device's own thread: no lock, no allocation.
     // publish forwards the report only when it differs, after the dead zones, from the last one
     // forwarded for the device; the first report after the device appears, or after remove(),
     // always goes.
     void publish(DeviceIndex index, const DeviceState& state);
+    // Deterministic-clock hot-path entry point (microseconds, monotonic).
+    void publishAt(DeviceIndex index, const DeviceState& state, std::uint64_t nowUs);
     // False when the rate limiter dropped the sample.
     bool publishMotion(DeviceIndex index, const MotionSample& sample);
     // Test seam taking an explicit `now` (microseconds, any monotonic basis).
@@ -252,6 +270,28 @@ class GamepadInputProcessor {
     bool isRemoteGamepadPaused() const noexcept {
         return pauseRemoteGamepad_.load(std::memory_order_relaxed);
     }
+
+    // Enables lock-free per-pad zero-leak chord detection across all pads while
+    // a Play window is open (LH-XPLAT-08).
+    void setChordsEnabled(bool enabled) noexcept;
+    bool chordsEnabled() const noexcept { return chordsEnabled_.load(std::memory_order_acquire); }
+
+    // Enables zero-alloc OS event wake on state changes when Handheld UI nav or
+    // Desktop Virtual Mouse needs GUI-thread processing (replaces 16 ms polling).
+    void setUiWakeActive(bool active) noexcept {
+        uiWakeActive_.store(active, std::memory_order_release);
+    }
+    bool uiWakeActive() const noexcept { return uiWakeActive_.load(std::memory_order_acquire); }
+
+    // Atomically drains all latched chord flags (kChordToggleOverlay | ...).
+    std::uint32_t consumePendingChords() noexcept {
+        return pendingChords_.exchange(0U, std::memory_order_acq_rel);
+    }
+
+    // Native OS wake handle (Win32 HANDLE) consumed by QWinEventNotifier on the
+    // GUI thread; nullptr on non-Windows platforms.
+    void* wakeEventHandle() const noexcept { return wakeEvent_; }
+    void acknowledgeWake() noexcept { wakeSignalled_.store(false, std::memory_order_release); }
 
     // Sends a neutral report to the report sender for every device, whatever it last sent; each
     // device's latch then holds the zeros, so its next report goes out unless it is neutral too.
@@ -314,6 +354,18 @@ class GamepadInputProcessor {
         DeviceState activityRef{};
         MotionGate gate{};
         std::optional<TouchpadSample> lastTouchpad;
+
+        // Single-writer per-DeviceIndex zero-leak chord state (hot thread only).
+        std::uint32_t ownChordResetGen = 0U;
+        bool chordOverlayLatched = false;
+        bool chordL5Latched = false;
+        bool chordGuideLatched = false;
+        bool chordSelectStartArmed = false;
+        bool chordSelectStartFired = false;
+        std::uint64_t chordSelectStartSinceUs = 0ULL;
+        bool chordStartHoldArmed = false;
+        bool chordStartHoldFired = false;
+        std::uint64_t chordStartHoldSinceUs = 0ULL;
     };
 
     bool idMatches(const Record& r, const DeviceId& id) const;
@@ -321,6 +373,8 @@ class GamepadInputProcessor {
     // The device's thread, catching up with a plugGen the cold side moved.
     static void syncOwner(Record& r);
     static std::int64_t steadyNanoTime();
+    void signalWake() noexcept;
+    void forwardState(DeviceIndex index, Record& r, const DeviceState& state);
 
     std::array<Record, kMaxDevices> records_;
     InputSink* sink_ = nullptr;
@@ -335,6 +389,12 @@ class GamepadInputProcessor {
     std::atomic<int> telSends_{0};
     std::atomic<std::uint64_t> telTotalSent_{0};
     std::atomic<bool> pauseRemoteGamepad_{false};
+    std::atomic<bool> chordsEnabled_{false};
+    std::atomic<std::uint32_t> chordResetGen_{0U};
+    std::atomic<bool> uiWakeActive_{false};
+    std::atomic<std::uint32_t> pendingChords_{0U};
+    std::atomic<bool> wakeSignalled_{false};
+    void* wakeEvent_ = nullptr;
 };
 
 std::int16_t scaleAxis(float v, float maxMagnitude);

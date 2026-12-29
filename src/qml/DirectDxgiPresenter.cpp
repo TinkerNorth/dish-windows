@@ -4,6 +4,7 @@
 #include "qml/DirectDxgiPresenter.h"
 
 #include "core/screen/AspectFit.h"
+#include "core/screen/DxgiPresenterPolicy.h"
 #include "core/thread/WorkerWake.h"
 #include "source/system/ThreadPriority.h"
 
@@ -439,10 +440,12 @@ struct DirectDxgiPresenter::Impl {
         return true;
     }
 
-    void syncHdrMetadataOnThread(const source::screen::ScreenVideoSink* videoSink,
-                                 bool useHdr10) noexcept {
+    void syncHdrMetadataOnThread(const source::screen::ScreenVideoSink* videoSink, bool srcHdr10,
+                                 bool swapchainHdr10) noexcept {
         if (swapChain4 == nullptr) { return; }
-        if (!useHdr10) {
+        const bool preserveStreamMeta =
+            dish::screen::shouldPreserveHdrStreamMetadata(srcHdr10, swapchainHdr10);
+        if (!preserveStreamMeta && !swapchainHdr10) {
             if (lastHdrMetaApplied) {
                 swapChain4->SetHDRMetaData(DXGI_HDR_METADATA_TYPE_NONE, 0U, nullptr);
                 if (videoContext2 != nullptr && vp != nullptr) {
@@ -481,7 +484,12 @@ struct DirectDxgiPresenter::Impl {
             dxgiMeta.MinMasteringLuminance = static_cast<UINT>(meta.minDisplayLuminance);
             dxgiMeta.MaxContentLightLevel = meta.maxContentLightLevel;
             dxgiMeta.MaxFrameAverageLightLevel = meta.maxFrameAverageLightLevel;
-            swapChain4->SetHDRMetaData(DXGI_HDR_METADATA_TYPE_HDR10, sizeof(dxgiMeta), &dxgiMeta);
+            if (swapchainHdr10) {
+                swapChain4->SetHDRMetaData(DXGI_HDR_METADATA_TYPE_HDR10, sizeof(dxgiMeta),
+                                           &dxgiMeta);
+            } else {
+                swapChain4->SetHDRMetaData(DXGI_HDR_METADATA_TYPE_NONE, 0U, nullptr);
+            }
             if (videoContext2 != nullptr && vp != nullptr) {
                 videoContext2->VideoProcessorSetStreamHDRMetaData(
                     vp.Get(), 0U, DXGI_HDR_METADATA_TYPE_HDR10, sizeof(dxgiMeta), &dxgiMeta);
@@ -627,7 +635,7 @@ struct DirectDxgiPresenter::Impl {
     bool presentInputViewOnThread(ID3D11VideoProcessorInputView* inputView, std::uint32_t srcW,
                                   std::uint32_t srcH, bool srcHdr10, bool srcFullRange,
                                   const source::screen::ScreenVideoSink* videoSink,
-                                  bool displayHdrActive, FramePacingMode mode,
+                                  bool displayHdrActive, FramePacingMode mode, double refreshHz,
                                   std::atomic<bool>& tearingSupportedOut,
                                   IDXGIKeyedMutex* inputKeyedMutex = nullptr) noexcept {
         struct KeyedMutexReleaser {
@@ -657,7 +665,7 @@ struct DirectDxgiPresenter::Impl {
             !ensureVideoProcessorOnThread(srcW, srcH, dstW, dstH)) {
             return false;
         }
-        syncHdrMetadataOnThread(videoSink, useHdr10);
+        syncHdrMetadataOnThread(videoSink, srcHdr10, useHdr10);
 
         Microsoft::WRL::ComPtr<ID3D11Texture2D> backBuffer;
         const HRESULT bbHr = swapChain->GetBuffer(0U, IID_PPV_ARGS(&backBuffer));
@@ -713,15 +721,16 @@ struct DirectDxgiPresenter::Impl {
         }
 
         // Wait on the swapchain latency waitable ONLY after VideoProcessorBlt
-        // succeeds and immediately before Present(). If WAIT_TIMEOUT occurs,
-        // skip Present() so we never exceed 1-frame latency or desync the waitable.
+        // succeeds and immediately before Present(). Dynamic timeout >= 34 ms
+        // prevents 30..59.94 Hz thrash (DESK-EDGE-16).
         if (frameWaitable != nullptr) {
-            const DWORD waitRes = ::WaitForSingleObjectEx(frameWaitable, 16UL, FALSE);
+            const auto waitMs = static_cast<DWORD>(dish::screen::frameWaitTimeoutMs(refreshHz));
+            const DWORD waitRes = ::WaitForSingleObjectEx(frameWaitable, waitMs, FALSE);
             if (waitRes == WAIT_TIMEOUT) { return true; }
         }
 
-        const bool allowTearing = swapTearing && (mode == FramePacingMode::LowestLatency ||
-                                                  mode == FramePacingMode::Auto);
+        // DESK-EDGE-16: Reserve DXGI_PRESENT_ALLOW_TEARING strictly for LowestLatency + VRR.
+        const bool allowTearing = swapTearing && (mode == FramePacingMode::LowestLatency);
         const UINT syncInterval = allowTearing ? 0U : 1U;
         const UINT presentFlags = allowTearing ? static_cast<UINT>(DXGI_PRESENT_ALLOW_TEARING) : 0U;
         const HRESULT presentHr = swapChain->Present(syncInterval, presentFlags);
@@ -733,7 +742,7 @@ struct DirectDxgiPresenter::Impl {
     }
 
     bool presentRetainedOnThread(const source::screen::ScreenVideoSink* videoSink,
-                                 bool displayHdrActive, FramePacingMode mode,
+                                 bool displayHdrActive, FramePacingMode mode, double refreshHz,
                                  std::atomic<bool>& tearingSupportedOut) noexcept {
         if (!hasRetainedFrame || retainedTex == nullptr) { return false; }
         const int w = boundsW.load(std::memory_order_acquire);
@@ -759,12 +768,12 @@ struct DirectDxgiPresenter::Impl {
         }
         return presentInputViewOnThread(retainedInputView.Get(), retainedW, retainedH,
                                         retainedHdr10, retainedFullRange, videoSink,
-                                        displayHdrActive, mode, tearingSupportedOut);
+                                        displayHdrActive, mode, refreshHz, tearingSupportedOut);
     }
 
     bool presentSharedOnThread(const source::screen::SharedVideoSurface& surface,
                                const source::screen::ScreenVideoSink* videoSink,
-                               bool displayHdrActive, FramePacingMode mode,
+                               bool displayHdrActive, FramePacingMode mode, double refreshHz,
                                std::atomic<bool>& tearingSupportedOut) noexcept {
         const int w = boundsW.load(std::memory_order_acquire);
         const int h = boundsH.load(std::memory_order_acquire);
@@ -784,12 +793,15 @@ struct DirectDxgiPresenter::Impl {
         if (cached == nullptr || cached->keyedMutex == nullptr) { return false; }
 
         Microsoft::WRL::ComPtr<IDXGIKeyedMutex> mutex = cached->keyedMutex;
-        if (mutex->AcquireSync(1ULL, 0UL) != S_OK) { return false; }
+        if (mutex->AcquireSync(1ULL, dish::screen::kDirectAcquireSyncTimeoutMs) != S_OK) {
+            return false;
+        }
         retainTextureCopyOnThread(cached->texture.Get(), surface.width, surface.height,
                                   surface.isP010, surface.isHdr10, surface.isFullRange);
         return presentInputViewOnThread(cached->inputView.Get(), surface.width, surface.height,
                                         surface.isHdr10, surface.isFullRange, videoSink,
-                                        displayHdrActive, mode, tearingSupportedOut, mutex.Get());
+                                        displayHdrActive, mode, refreshHz, tearingSupportedOut,
+                                        mutex.Get());
     }
 
     void hideChildAsync() noexcept {
@@ -838,7 +850,8 @@ struct DirectDxgiPresenter::Impl {
     }
 
     void presentLoop(std::atomic<bool>& activeFlag, std::atomic<bool>& tearingSupportedOut,
-                     std::atomic<bool>& displayHdrFlag, std::atomic<FramePacingMode>& pacingFlag) {
+                     std::atomic<bool>& displayHdrFlag, std::atomic<FramePacingMode>& pacingFlag,
+                     std::atomic<double>& refreshHzFlag) {
         dish::thread::setThreadRole(dish::thread::ThreadRole::MediaDecode);
         const source::ScopedThreadPriority priority(dish::thread::ThreadRole::MediaDecode);
 
@@ -892,6 +905,7 @@ struct DirectDxgiPresenter::Impl {
                     hasRetainedFrame) {
                     if (presentRetainedOnThread(s, displayHdrFlag.load(std::memory_order_acquire),
                                                 pacingFlag.load(std::memory_order_acquire),
+                                                refreshHzFlag.load(std::memory_order_acquire),
                                                 tearingSupportedOut)) {
                         showChildAsync(activeFlag);
                     }
@@ -912,7 +926,8 @@ struct DirectDxgiPresenter::Impl {
             if (frame.kind == source::screen::PresentedVideoFrame::Kind::SharedD3D11) {
                 const bool presented = presentSharedOnThread(
                     frame.gpu, s, displayHdrFlag.load(std::memory_order_acquire),
-                    pacingFlag.load(std::memory_order_acquire), tearingSupportedOut);
+                    pacingFlag.load(std::memory_order_acquire),
+                    refreshHzFlag.load(std::memory_order_acquire), tearingSupportedOut);
                 if (presented) {
                     showChildAsync(activeFlag);
                     notifyMetadataIfChanged(true, static_cast<int>(frame.gpu.width),
@@ -998,8 +1013,10 @@ bool DirectDxgiPresenter::attach(void* parentHwnd) {
     }
     impl_->childVisible.store(false, std::memory_order_release);
     impl_->stopRequested.store(false, std::memory_order_release);
-    impl_->presentThread = std::thread(
-        [this] { impl_->presentLoop(active_, tearingSupported_, displayHdrActive_, pacingMode_); });
+    impl_->presentThread = std::thread([this] {
+        impl_->presentLoop(active_, tearingSupported_, displayHdrActive_, pacingMode_,
+                           displayRefreshHz_);
+    });
     return true;
 #else
     static_cast<void>(parentHwnd);

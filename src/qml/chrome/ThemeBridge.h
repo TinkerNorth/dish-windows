@@ -63,12 +63,17 @@ class ThemeBridge : public QObject {
     Q_PROPERTY(QColor playPillBorder READ playPillBorder NOTIFY paletteChanged)
     Q_PROPERTY(QColor playPillText READ playPillText NOTIFY paletteChanged)
     Q_PROPERTY(QColor playPillMuted READ playPillMuted NOTIFY paletteChanged)
+    Q_PROPERTY(QColor playPillSuccess READ playPillSuccess NOTIFY paletteChanged)
+    Q_PROPERTY(QColor playPillDisabled READ playPillDisabled NOTIFY paletteChanged)
+    Q_PROPERTY(QColor playPillKeySurface READ playPillKeySurface NOTIFY paletteChanged)
     Q_PROPERTY(QColor playPillHover READ playPillHover NOTIFY paletteChanged)
     Q_PROPERTY(QColor playPillPrimary READ playPillPrimary NOTIFY paletteChanged)
     Q_PROPERTY(QColor playPillWarning READ playPillWarning NOTIFY paletteChanged)
     Q_PROPERTY(QColor playPillError READ playPillError NOTIFY paletteChanged)
     Q_PROPERTY(QColor playPillActiveFill READ playPillActiveFill NOTIFY paletteChanged)
     Q_PROPERTY(QColor playPillErrorFill READ playPillErrorFill NOTIFY paletteChanged)
+    Q_PROPERTY(QColor qrQuietZone READ qrQuietZone NOTIFY paletteChanged)
+    Q_PROPERTY(QColor qrModule READ qrModule NOTIFY paletteChanged)
     Q_PROPERTY(QColor playTelemetrySurface READ playTelemetrySurface NOTIFY paletteChanged)
     Q_PROPERTY(QColor playTelemetryBorder READ playTelemetryBorder NOTIFY paletteChanged)
     Q_PROPERTY(QColor telemetryHudScrim READ telemetryHudScrim NOTIFY paletteChanged)
@@ -151,12 +156,17 @@ class ThemeBridge : public QObject {
     QColor playPillBorder() const;
     QColor playPillText() const;
     QColor playPillMuted() const;
+    QColor playPillSuccess() const;
+    QColor playPillDisabled() const;
+    QColor playPillKeySurface() const;
     QColor playPillHover() const;
     QColor playPillPrimary() const;
     QColor playPillWarning() const;
     QColor playPillError() const;
     QColor playPillActiveFill() const;
     QColor playPillErrorFill() const;
+    QColor qrQuietZone() const;
+    QColor qrModule() const;
     QColor playTelemetrySurface() const;
     QColor playTelemetryBorder() const;
     QColor telemetryHudScrim() const;

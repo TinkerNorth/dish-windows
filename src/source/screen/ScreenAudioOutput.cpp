@@ -99,15 +99,54 @@ dish::screen::MixFormatInfo inspectMixFormat(const WAVEFORMATEX* fmt) noexcept {
     if (fmt == nullptr) { return {}; }
     bool extFloat = false;
     bool extPcm = false;
+    std::uint16_t channels = fmt->nChannels;
     if (fmt->wFormatTag == WAVE_FORMAT_EXTENSIBLE &&
         fmt->cbSize >= (sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX))) {
         const auto* ext = reinterpret_cast<const WAVEFORMATEXTENSIBLE*>(fmt);
         extFloat = (::IsEqualGUID(ext->SubFormat, kSubformatIeeeFloat) != FALSE);
         extPcm = (::IsEqualGUID(ext->SubFormat, kSubformatPcm) != FALSE);
+        channels = ScreenAudioOutput::effectiveChannelsFromMask(fmt->nChannels, ext->dwChannelMask);
     }
     return ScreenAudioOutput::classifyMixFormat(fmt->wFormatTag, fmt->wBitsPerSample,
-                                                fmt->nSamplesPerSec, fmt->nChannels, extFloat,
-                                                extPcm);
+                                                fmt->nSamplesPerSec, channels, extFloat, extPcm);
+}
+
+// PKEY_AudioEngine_DeviceFormat ({F19F064D-082C-4E27-BC73-6882A1BB8E4C}, 0)
+constexpr PROPERTYKEY kPkeyAudioEngineDeviceFormat = {
+    {0xF19F064DUL, 0x082CU, 0x4E27U, {0xBCU, 0x73U, 0x68U, 0x82U, 0xA1U, 0xBBU, 0x8EU, 0x4CU}},
+    0UL};
+
+struct EndpointNameSnapshot {
+    static constexpr std::size_t kMaxBytes = 192U;
+    std::array<char, kMaxBytes> utf8{};
+    std::uint16_t length = 0U;
+};
+
+void readDeviceFriendlyNameUtf8(IMMDevice* device, EndpointNameSnapshot& out) noexcept {
+    out = EndpointNameSnapshot{};
+    if (device == nullptr) { return; }
+    Microsoft::WRL::ComPtr<IPropertyStore> props;
+    if (FAILED(device->OpenPropertyStore(STGM_READ, &props)) || props == nullptr) { return; }
+    PROPVARIANT pv{};
+    ::PropVariantInit(&pv);
+    if (SUCCEEDED(props->GetValue(kPkeyDeviceFriendlyName, &pv)) && pv.vt == VT_LPWSTR &&
+        pv.pwszVal != nullptr) {
+        const int needed =
+            ::WideCharToMultiByte(CP_UTF8, 0UL, pv.pwszVal, -1, nullptr, 0, nullptr, nullptr);
+        if (needed > 1) {
+            std::array<char, EndpointNameSnapshot::kMaxBytes + 1U> buf{};
+            const int written = ::WideCharToMultiByte(
+                CP_UTF8, 0UL, pv.pwszVal, -1, buf.data(),
+                static_cast<int>(EndpointNameSnapshot::kMaxBytes), nullptr, nullptr);
+            if (written > 1) {
+                const auto copyLen = std::min<std::size_t>(static_cast<std::size_t>(written - 1),
+                                                           EndpointNameSnapshot::kMaxBytes);
+                std::memcpy(out.utf8.data(), buf.data(), copyLen);
+                out.length = static_cast<std::uint16_t>(copyLen);
+            }
+        }
+    }
+    ::PropVariantClear(&pv);
 }
 
 // Fixed-size trivially copyable snapshot published by MediaAudio runLoop() and
@@ -125,12 +164,22 @@ struct EndpointIdSnapshot {
 // Impl or signal a closed Win32 HANDLE.
 struct WatcherState {
     std::atomic<bool> endpointLost{false};
+    std::atomic<bool> formatReprobeNeeded{false};
     dish::thread::TrackedMutex wakeMtx{"screen.audio.wake"};
     bool detached = false;
     HANDLE wakeEvent = nullptr;
 
     void signalEndpointLost() noexcept {
         endpointLost.store(true, std::memory_order_release);
+        wakeWaiter();
+    }
+
+    void signalFormatReprobe() noexcept {
+        formatReprobeNeeded.store(true, std::memory_order_release);
+        wakeWaiter();
+    }
+
+    void wakeWaiter() noexcept {
         try {
             const std::lock_guard<dish::thread::TrackedMutex> lock(wakeMtx);
             if (!detached && wakeEvent != nullptr) { ::SetEvent(wakeEvent); }
@@ -226,8 +275,13 @@ class EndpointWatcher final : public IMMNotificationClient {
         return S_OK;
     }
 
-    HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR /*pwstrDeviceId*/,
-                                                     const PROPERTYKEY /*key*/) override {
+    HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR pwstrDeviceId,
+                                                     const PROPERTYKEY key) override {
+        if (key.pid == kPkeyAudioEngineDeviceFormat.pid &&
+            ::IsEqualGUID(key.fmtid, kPkeyAudioEngineDeviceFormat.fmtid) != FALSE &&
+            matchesActive(pwstrDeviceId)) {
+            if (state_ != nullptr) { state_->signalFormatReprobe(); }
+        }
         return S_OK;
     }
 
@@ -314,6 +368,24 @@ struct ScreenAudioOutput::Impl {
     HANDLE wakeEvent = nullptr;
     HANDLE audioEvent = nullptr;
     std::shared_ptr<WatcherState> watcherState;
+    dish::thread::Seqlock nameSeq;
+    dish::thread::AtomicWords<EndpointNameSnapshot> nameSnap;
+
+    void setEndpointName(const EndpointNameSnapshot& snap) noexcept {
+        nameSeq.beginWrite();
+        nameSnap.store(snap);
+        nameSeq.endWrite();
+    }
+
+    std::string readEndpointName() const {
+        EndpointNameSnapshot snap{};
+        for (int attempt = 0; attempt < 8; ++attempt) {
+            if (nameSeq.read([&] { snap = nameSnap.load(); })) {
+                return std::string(snap.utf8.data(), snap.length);
+            }
+        }
+        return {};
+    }
 
     ~Impl() {
         if (watcherState != nullptr) {
@@ -339,6 +411,14 @@ ScreenAudioOutput::ScreenAudioOutput(dish::screen::PlaybackBuffer& buffer,
       impl_(std::make_unique<Impl>()) {}
 
 ScreenAudioOutput::~ScreenAudioOutput() { stop(); }
+
+std::string ScreenAudioOutput::activeEndpointFriendlyName() const {
+#ifdef _WIN32
+    return impl_ ? impl_->readEndpointName() : std::string{};
+#else
+    return {};
+#endif
+}
 
 bool ScreenAudioOutput::start() {
 #ifdef _WIN32
@@ -448,6 +528,8 @@ void ScreenAudioOutput::runLoop() {
         bufferFrameCount = 0U;
         enginePeriodFrames_.store(0U, std::memory_order_release);
         usedAudioClient3_.store(false, std::memory_order_release);
+        activeEndpointChannels_.store(0U, std::memory_order_release);
+        impl_->setEndpointName(EndpointNameSnapshot{});
         watcher->setActiveEndpointId(nullptr, false);
         feeder.reset();
     };
@@ -455,6 +537,7 @@ void ScreenAudioOutput::runLoop() {
     const auto openStream = [&]() -> bool {
         teardownStream();
         watcherState->endpointLost.store(false, std::memory_order_release);
+        watcherState->formatReprobeNeeded.store(false, std::memory_order_release);
 
         Microsoft::WRL::ComPtr<IMMDevice> device;
         if (FAILED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device)) ||
@@ -463,6 +546,9 @@ void ScreenAudioOutput::runLoop() {
         }
 
         const bool isHeadphone = isHeadphoneOrHeadsetEndpoint(device.Get());
+        EndpointNameSnapshot nameSnap{};
+        readDeviceFriendlyNameUtf8(device.Get(), nameSnap);
+        impl_->setEndpointName(nameSnap);
         LPWSTR rawId = nullptr;
         if (SUCCEEDED(device->GetId(&rawId)) && rawId != nullptr) {
             std::size_t len = 0U;
@@ -509,12 +595,14 @@ void ScreenAudioOutput::runLoop() {
             if (SUCCEEDED(client3->GetSharedModeEnginePeriod(
                     mixFormat, &defaultPeriod, &fundamentalPeriod, &minPeriod, &maxPeriod)) &&
                 minPeriod > 0U) {
+                const UINT32 safePeriod = clampWasapiSharedPeriod(minPeriod, fundamentalPeriod,
+                                                                  maxPeriod, fmtInfo.sampleRate);
                 const HRESULT init3Hr = client3->InitializeSharedAudioStream(
-                    AUDCLNT_STREAMFLAGS_EVENTCALLBACK, minPeriod, mixFormat, nullptr);
+                    AUDCLNT_STREAMFLAGS_EVENTCALLBACK, safePeriod, mixFormat, nullptr);
                 if (SUCCEEDED(init3Hr)) {
                     initialized = true;
                     usedClient3 = true;
-                    chosenPeriod = minPeriod;
+                    chosenPeriod = safePeriod;
                 }
             }
         }
@@ -542,6 +630,7 @@ void ScreenAudioOutput::runLoop() {
         if (chosenPeriod == 0U) { chosenPeriod = bufferFrameCount; }
         enginePeriodFrames_.store(chosenPeriod, std::memory_order_release);
         usedAudioClient3_.store(usedClient3, std::memory_order_release);
+        activeEndpointChannels_.store(fmtInfo.channels, std::memory_order_release);
 
         // Pre-fill silence before Start so the first engine period never glitches.
         BYTE* initBuf = nullptr;
@@ -614,6 +703,20 @@ void ScreenAudioOutput::runLoop() {
             const bool wasHeadphone = activeEndpointIsHeadphone;
             if (wasActive || wantPlay) {
                 handleEndpointInvalidated(/*endpointSwitchedOrRemoved=*/true, wasHeadphone);
+            } else {
+                teardownStream();
+                buffer_.reprimeConsumer();
+                openFailures = 0U;
+            }
+            continue;
+        }
+
+        if (watcherState->formatReprobeNeeded.exchange(false, std::memory_order_acq_rel)) {
+            // Non-destructive mix-format change (e.g. Windows Sound settings 2.0 <-> 5.1/7.1):
+            // reopen cleanly without firing StopOnRemovableLoss (DESK-EDGE-10).
+            if (streamStarted || wantPlay) {
+                handleEndpointInvalidated(/*endpointSwitchedOrRemoved=*/false,
+                                          /*wasHeadphone=*/false);
             } else {
                 teardownStream();
                 buffer_.reprimeConsumer();

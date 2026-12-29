@@ -5,6 +5,17 @@
 
 #include "core/Bits.h"
 #include "core/input/Deadzones.h"
+#include "core/model/Protocol.h"
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 #include <chrono>
 #include <cstdlib>
@@ -35,6 +46,34 @@ template <typename Read> bool readWithRetry(Read&& read) {
 }
 
 } // namespace
+
+GamepadInputProcessor::GamepadInputProcessor() {
+#ifdef _WIN32
+    wakeEvent_ = ::CreateEventW(nullptr, FALSE, FALSE, nullptr);
+#endif
+}
+
+GamepadInputProcessor::~GamepadInputProcessor() {
+#ifdef _WIN32
+    if (wakeEvent_ != nullptr) {
+        ::CloseHandle(static_cast<HANDLE>(wakeEvent_));
+        wakeEvent_ = nullptr;
+    }
+#endif
+}
+
+void GamepadInputProcessor::signalWake() noexcept {
+#ifdef _WIN32
+    if (wakeEvent_ != nullptr && !wakeSignalled_.exchange(true, std::memory_order_acq_rel)) {
+        ::SetEvent(static_cast<HANDLE>(wakeEvent_));
+    }
+#endif
+}
+
+void GamepadInputProcessor::setChordsEnabled(bool enabled) noexcept {
+    const bool prev = chordsEnabled_.exchange(enabled, std::memory_order_acq_rel);
+    if (!enabled && prev) { chordResetGen_.fetch_add(1U, std::memory_order_release); }
+}
 
 void GamepadInputProcessor::setReportSender(ReportSender sender) { sender_ = std::move(sender); }
 
@@ -148,6 +187,15 @@ void GamepadInputProcessor::syncOwner(Record& r) {
         r.activityRef = DeviceState{};
         r.gate = MotionGate{};
         r.lastTouchpad.reset();
+        r.chordOverlayLatched = false;
+        r.chordL5Latched = false;
+        r.chordGuideLatched = false;
+        r.chordSelectStartArmed = false;
+        r.chordSelectStartFired = false;
+        r.chordSelectStartSinceUs = 0ULL;
+        r.chordStartHoldArmed = false;
+        r.chordStartHoldFired = false;
+        r.chordStartHoldSinceUs = 0ULL;
     }
     if (const std::uint32_t gen = r.zeroGen.load(std::memory_order_acquire); gen != r.ownZeroGen) {
         r.ownZeroGen = gen;
@@ -156,12 +204,33 @@ void GamepadInputProcessor::syncOwner(Record& r) {
     }
 }
 
+void GamepadInputProcessor::forwardState(DeviceIndex index, Record& r, const DeviceState& state) {
+    if (r.forwarded && r.lastForwarded == state) { return; }
+    r.forwarded = true;
+    r.lastForwarded = state;
+    telSends_.fetch_add(1, std::memory_order_relaxed);
+    telTotalSent_.fetch_add(1, std::memory_order_relaxed);
+    if (sink_ != nullptr) { sink_->report(index, r.id, state); }
+    if (sender_) {
+        sender_(r.id, state.wButtons, state.lt, state.rt, state.lx, state.ly, state.rx, state.ry,
+                state.extButtons);
+    }
+}
+
 void GamepadInputProcessor::publish(DeviceIndex index, const DeviceState& state) {
+    const auto nowUs = static_cast<std::uint64_t>(steadyNanoTime() / 1000LL);
+    publishAt(index, state, nowUs);
+}
+
+void GamepadInputProcessor::publishAt(DeviceIndex index, const DeviceState& state,
+                                      std::uint64_t nowUs) {
     Record* const r = recordAt(index);
     if (r == nullptr) { return; }
     syncOwner(*r);
     const DeviceState filtered =
         applyDeadzones(state, unpackDeadzones(r->deadzones.load(std::memory_order_relaxed)));
+    const bool uiWake = uiWakeActive_.load(std::memory_order_acquire);
+    const DeviceState prevWire = uiWake ? r->wire.load() : DeviceState{};
     r->seq.beginWrite();
     r->raw.store(state);
     r->wire.store(filtered);
@@ -173,17 +242,122 @@ void GamepadInputProcessor::publish(DeviceIndex index, const DeviceState& state)
     }
     r->gamepadEvents.fetch_add(1, std::memory_order_relaxed);
     telEvents_.fetch_add(1, std::memory_order_relaxed);
-    if (pauseRemoteGamepad_.load(std::memory_order_relaxed)) { return; }
-    if (r->forwarded && r->lastForwarded == filtered) { return; }
-    r->forwarded = true;
-    r->lastForwarded = filtered;
-    telSends_.fetch_add(1, std::memory_order_relaxed);
-    telTotalSent_.fetch_add(1, std::memory_order_relaxed);
-    if (sink_ != nullptr) { sink_->report(index, r->id, filtered); }
-    if (sender_) {
-        sender_(r->id, filtered.wButtons, filtered.lt, filtered.rt, filtered.lx, filtered.ly,
-                filtered.rx, filtered.ry, filtered.extButtons);
+
+    // Per-DeviceIndex lock-free zero-leak chord engine (LH-XPLAT-08).
+    // Runs on the pad's own thread with zero locks and zero allocations.
+    DeviceState outgoing = filtered;
+    bool emitShortStartTap = false;
+    std::uint32_t firedChords = 0U;
+    if (chordsEnabled_.load(std::memory_order_acquire)) {
+        const std::uint32_t resetGen = chordResetGen_.load(std::memory_order_acquire);
+        if (resetGen != r->ownChordResetGen) {
+            r->ownChordResetGen = resetGen;
+            r->chordOverlayLatched = false;
+            r->chordL5Latched = false;
+            r->chordGuideLatched = false;
+            r->chordSelectStartArmed = false;
+            r->chordSelectStartFired = false;
+            r->chordStartHoldArmed = false;
+            r->chordStartHoldFired = false;
+        }
+        const auto btns = static_cast<unsigned int>(filtered.wButtons);
+        const bool lb = (btns & Buttons::kLeftShoulder) != 0U;
+        const bool rb = (btns & Buttons::kRightShoulder) != 0U;
+        const bool select = (btns & Buttons::kBack) != 0U;
+        const bool start = (btns & Buttons::kStart) != 0U;
+        const bool btnY = (btns & Buttons::kY) != 0U;
+        const bool l5 = (filtered.extButtons & proto::kExtButtonLeftPaddle2) != 0U;
+
+        const bool fourBtn = lb && rb && select && start;
+        const bool selectStart = select && start && !lb && !rb;
+        const bool startSolo = start && !select && !lb && !rb;
+        const bool guideChord = select && btnY && !lb && !rb && !start;
+
+        unsigned int suppressMask = 0U;
+        if (fourBtn) {
+            suppressMask |=
+                Buttons::kLeftShoulder | Buttons::kRightShoulder | Buttons::kBack | Buttons::kStart;
+            if (!r->chordOverlayLatched) {
+                r->chordOverlayLatched = true;
+                firedChords |= kChordToggleOverlay;
+            }
+        } else {
+            r->chordOverlayLatched = false;
+        }
+
+        if (l5) {
+            outgoing.extButtons &= ~proto::kExtButtonLeftPaddle2;
+            if (!r->chordL5Latched) {
+                r->chordL5Latched = true;
+                firedChords |= kChordToggleOverlay;
+            }
+        } else {
+            r->chordL5Latched = false;
+        }
+
+        if (selectStart) {
+            suppressMask |= Buttons::kBack | Buttons::kStart;
+            if (!r->chordSelectStartArmed) {
+                r->chordSelectStartArmed = true;
+                r->chordSelectStartFired = false;
+                r->chordSelectStartSinceUs = nowUs;
+            } else if (!r->chordSelectStartFired && nowUs >= r->chordSelectStartSinceUs &&
+                       (nowUs - r->chordSelectStartSinceUs) >= kSelectStartHoldUs) {
+                r->chordSelectStartFired = true;
+                firedChords |= kChordToggleOverlay;
+            }
+        } else {
+            r->chordSelectStartArmed = false;
+            r->chordSelectStartFired = false;
+        }
+
+        if (startSolo) {
+            suppressMask |= Buttons::kStart;
+            if (!r->chordStartHoldArmed) {
+                r->chordStartHoldArmed = true;
+                r->chordStartHoldFired = false;
+                r->chordStartHoldSinceUs = nowUs;
+            } else if (!r->chordStartHoldFired && nowUs >= r->chordStartHoldSinceUs &&
+                       (nowUs - r->chordStartHoldSinceUs) >= kStartModeHoldUs) {
+                r->chordStartHoldFired = true;
+                firedChords |= kChordToggleInputMode;
+            }
+        } else {
+            if (r->chordStartHoldArmed && !r->chordStartHoldFired && !selectStart && !fourBtn) {
+                emitShortStartTap = true;
+            }
+            r->chordStartHoldArmed = false;
+            r->chordStartHoldFired = false;
+        }
+
+        if (guideChord) {
+            suppressMask |= Buttons::kBack | Buttons::kY;
+            if (!r->chordGuideLatched) {
+                r->chordGuideLatched = true;
+                firedChords |= kChordSendGuide;
+            }
+        } else {
+            r->chordGuideLatched = false;
+        }
+
+        outgoing.wButtons = static_cast<std::uint16_t>(btns & ~suppressMask);
+        if (firedChords != 0U) {
+            pendingChords_.fetch_or(firedChords, std::memory_order_acq_rel);
+            signalWake();
+        }
     }
+
+    if (uiWake && !(prevWire == filtered)) { signalWake(); }
+
+    if (pauseRemoteGamepad_.load(std::memory_order_acquire)) { return; }
+
+    if (emitShortStartTap) {
+        DeviceState tap = outgoing;
+        tap.wButtons =
+            static_cast<std::uint16_t>(static_cast<unsigned int>(tap.wButtons) | Buttons::kStart);
+        forwardState(index, *r, tap);
+    }
+    forwardState(index, *r, outgoing);
 }
 
 bool GamepadInputProcessor::publishMotionAt(DeviceIndex index, const MotionSample& sample,

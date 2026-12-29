@@ -66,6 +66,15 @@ void checkMatchesTokenPalette(const ThemePalette& actual, const DishTokens::Pale
     CHECK(actual.micChipLive == comp.micChipLive);
     CHECK(actual.artScrim == comp.artScrim);
     CHECK(actual.artOnScrim == comp.artOnScrim);
+    CHECK(actual.playPillSurface == comp.playPillSurface);
+    CHECK(actual.playPillText == comp.playPillText);
+    CHECK(actual.playPillMuted == comp.playPillMuted);
+    CHECK(actual.playPillSuccess == comp.playPillSuccess);
+    CHECK(actual.playPillDisabled == comp.playPillDisabled);
+    CHECK(actual.playPillKeySurface == comp.playPillKeySurface);
+    CHECK(actual.playPillBorder == comp.playPillBorder);
+    CHECK(actual.qrQuietZone == comp.qrQuietZone);
+    CHECK(actual.qrModule == comp.qrModule);
 }
 
 } // namespace
@@ -281,6 +290,32 @@ TEST_CASE("Windows Contrast Theme maps all 8 Win32 system colours through DishTo
     CHECK(dark.padOverlayStroke == DishTokens::kDarkComponents.padOverlayStroke);
     CHECK(dark.padOverlayHalo == DishTokens::kDarkComponents.padOverlayHalo);
     CHECK(dark.padOverlayActiveFill == DishTokens::kDarkComponents.padOverlayActiveFill);
+    CHECK(dark.playPillSurface == 0xEB0C1027u);
+    CHECK(dark.playPillSuccess == 0xFF4ADE80u);
+    CHECK(dark.playPillDisabled == 0xFF6C7799u);
+    CHECK(dark.playPillKeySurface == 0xFF242B3Du);
+    CHECK(dark.qrQuietZone == 0xFFFFFFFFu);
+    CHECK(dark.qrModule == 0xFF000000u);
+
+    // Light Mode MUST preserve dark-cinema playPill tokens verbatim (DRIFT-019, D-110).
+    const ThemePalette light = lightPalette();
+    CHECK(light.playPillSurface == DishTokens::kDarkComponents.playPillSurface);
+    CHECK(light.playPillText == DishTokens::kDarkComponents.playPillText);
+    CHECK(light.playPillMuted == DishTokens::kDarkComponents.playPillMuted);
+    CHECK(light.playPillSuccess == DishTokens::kDarkComponents.playPillSuccess);
+    CHECK(light.playPillDisabled == DishTokens::kDarkComponents.playPillDisabled);
+    CHECK(light.playPillKeySurface == DishTokens::kDarkComponents.playPillKeySurface);
+    CHECK(light.playPillBorder == DishTokens::kDarkComponents.playPillBorder);
+
+    // 5-arg Windows Contrast Theme component mapping (ERR-UX-03).
+    CHECK(contrast.playPillSurface == sys.window);
+    CHECK(contrast.playPillText == sys.windowText);
+    CHECK(contrast.playPillSuccess == sys.highlight);
+    CHECK(contrast.playPillDisabled == sys.grayText);
+    CHECK(contrast.playPillKeySurface == sys.buttonFace);
+    CHECK(contrast.playPillBorder == sys.windowText);
+    CHECK(contrast.qrQuietZone == 0xFFFFFFFFu);
+    CHECK(contrast.qrModule == 0xFF000000u);
 }
 
 TEST_CASE("DishTokens D-082 floating surface, radius, bar width, and shadows match Dish 1.0",

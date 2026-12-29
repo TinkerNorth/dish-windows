@@ -139,13 +139,19 @@ inline bool isValidResolutionToken(std::string_view v) noexcept {
     return v == "auto" || v == "720p" || v == "1080p" || v == "1440p" || v == "4k" || v == "native";
 }
 
-inline bool isValidRefreshPreset(int hz) noexcept {
-    return hz == 0 || hz == 30 || hz == 60 || hz == 90 || hz == 120 || hz == 144 || hz == 165 ||
-           hz == 240;
+inline constexpr bool isValidRefreshPreset(int hz) noexcept {
+    return hz == 0 || hz == 30 || hz == 40 || hz == 45 || hz == 48 || hz == 60 || hz == 90 ||
+           hz == 120 || hz == 144 || hz == 165 || hz == 240;
 }
 
-inline bool isValidHdrToken(std::string_view v) noexcept {
-    return v == "auto" || v == "on" || v == "off";
+inline constexpr bool isValidHdrToken(std::string_view v) noexcept {
+    return v == "auto" || v == "hdr10" || v == "sdr" || v == "on" || v == "off";
+}
+
+inline constexpr std::string_view canonicalHdrWireToken(std::string_view v) noexcept {
+    if (v == "hdr10" || v == "on") { return "hdr10"; }
+    if (v == "sdr" || v == "off") { return "sdr"; }
+    return "auto";
 }
 
 inline bool isValidPacingToken(std::string_view v) noexcept {
@@ -176,7 +182,7 @@ inline bool isValidSessionModeToken(std::string_view v) noexcept {
     return v == "auto" || v == "game" || v == "desktop";
 }
 
-inline int clampAudioChannelCount(int rawChannels) noexcept {
+inline constexpr int clampAudioChannelCount(int rawChannels) noexcept {
     if (rawChannels >= 8) { return 8; }
     if (rawChannels >= 6) { return 6; }
     return 2;
@@ -344,8 +350,8 @@ struct StreamQuickSettings {
         return maxFps > 0 ? maxFps : std::clamp(clientRefreshHz, 30, 360);
     }
     bool effectiveHdr(bool clientDisplayHdr, bool hostSupportsHdr) const noexcept {
-        if (hdr == "off") { return false; }
-        if (hdr == "on") { return hostSupportsHdr; }
+        if (hdr == "off" || hdr == "sdr") { return false; }
+        if (hdr == "on" || hdr == "hdr10") { return hostSupportsHdr; }
         return clientDisplayHdr && hostSupportsHdr;
     }
     int effectiveAudioChannels(int clientMixChannels, int hostMaxChannels) const noexcept {
@@ -661,11 +667,11 @@ resolveStreamSettings(const StreamSettingsOverrides& globalRaw,
             std::min(out.effectiveRefreshRateX100, out.effectiveFps * 100);
     }
 
-    // Resolve HDR10: Auto requires active Windows HDR + host HDR support; On forces
-    // HDR10 when host supports it; Off always requests SDR.
-    if (out.hdr == "off") {
+    // Resolve HDR10: Auto requires active Windows HDR + host HDR support; hdr10/on forces
+    // HDR10 when host supports it; sdr/off always requests SDR.
+    if (out.hdr == "off" || out.hdr == "sdr") {
         out.effectiveHdr10 = false;
-    } else if (out.hdr == "on") {
+    } else if (out.hdr == "on" || out.hdr == "hdr10") {
         out.effectiveHdr10 = hostCaps.supportsHdr;
     } else {
         out.effectiveHdr10 = display.hdrActive && hostCaps.supportsHdr;

@@ -44,6 +44,7 @@ class SleepMonitor : public QObject {
   signals:
     void preparingForSleep(bool starting);
     void lidPositionChanged(dish::reducer::LidPosition position);
+    void sessionLockedChanged(bool locked);
 };
 
 class WindowsPowerSleepMonitor final : public SleepMonitor, public QAbstractNativeEventFilter {
@@ -63,12 +64,21 @@ class WindowsPowerSleepMonitor final : public SleepMonitor, public QAbstractNati
     // Both doors land here: the filter (broadcasts to Qt's own windows) and
     // the lid window. `data` is the message's lParam.
     void onPowerBroadcast(quintptr powerEvent, qintptr data);
+    // Win+L / WTS_SESSION_LOCK & WTS_SESSION_UNLOCK handler (DESK-EDGE-23).
+    void onSessionChange(quintptr wtsEvent);
 
     // The edge a WM_POWERBROADCAST wParam means: true for PBT_APMSUSPEND, false
     // for the two resume events, nothing for everything else (battery and
     // power-source changes ride the same message). Pure, so the mapping is
     // pinned without a window.
     static std::optional<bool> edgeFor(unsigned long long powerEvent);
+
+    // Modern Standby (S0ix) GUID_CONSOLE_DISPLAY_STATE edge: 0 (off) -> true
+    // (sleeping/standby), 1 (on) -> false (awake), 2 (dimmed) -> std::nullopt.
+    static std::optional<bool> consoleDisplaySleepEdgeFor(const void* powerSetting);
+
+    // WTS_SESSION_LOCK (7) -> true (locked), WTS_SESSION_UNLOCK (8) -> false.
+    static std::optional<bool> sessionChangeLockEdgeFor(unsigned long long wtsEvent);
 
     // The lid position a PBT_POWERSETTINGCHANGE's POWERBROADCAST_SETTING
     // carries, or nothing when the setting is another one or malformed.
@@ -82,10 +92,12 @@ class WindowsPowerSleepMonitor final : public SleepMonitor, public QAbstractNati
     void stopWatchingTheLid();
 
     bool started_ = false;
-    // An HWND and an HPOWERNOTIFY, kept opaque so this header stays free of
+    // An HWND and HPOWERNOTIFY handles, kept opaque so this header stays free of
     // <windows.h>.
     void* lidWindow_ = nullptr;
     void* lidNotification_ = nullptr;
+    void* displayNotification_ = nullptr;
+    bool wtsRegistered_ = false;
 };
 
 } // namespace dish::source

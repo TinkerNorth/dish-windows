@@ -30,6 +30,23 @@ namespace dish::source::input {
 std::uint16_t win32VkToUsbHid(std::uint32_t vk, bool extended = false,
                               std::uint32_t scanCode = 0U) noexcept;
 
+// Pure XT/AT Set-1 physical scan code + extended flag -> USB HID Usage Page 0x07
+// (DESK-EDGE-23: ensures physical WASD on AZERTY/QWERTZ keyboards in Game Mode).
+std::uint16_t xtScanCodeToUsbHid(std::uint32_t makeCode, bool extended = false) noexcept;
+
+struct NormalizedPointerPoint {
+    double normX = 0.0;
+    double normY = 0.0;
+};
+
+// Pure multi-monitor MOUSE_MOVE_ABSOLUTE | MOUSE_VIRTUAL_DESKTOP normalizer
+// mapping 0..65535 virtual-desktop coordinates into [0, 1] window coordinates
+// across negative-origin multi-monitor setups (DESK-EDGE-23).
+NormalizedPointerPoint normalizeVirtualDesktopPoint(std::int32_t rawX, std::int32_t rawY,
+                                                    int virtLeft, int virtTop, int virtWidth,
+                                                    int virtHeight, int winLeft, int winTop,
+                                                    int winWidth, int winHeight) noexcept;
+
 class DesktopInputCapture : public QObject, public QAbstractNativeEventFilter {
     Q_OBJECT
   public:
@@ -60,8 +77,10 @@ class DesktopInputCapture : public QObject, public QAbstractNativeEventFilter {
     void setPointerRelCallback(PointerRelCallback cb) { pointerRelCb_ = std::move(cb); }
     void setPointerAbsCallback(PointerAbsCallback cb) { pointerAbsCb_ = std::move(cb); }
 
-    // Sends MSG_KEYBOARD with kKeyFlagReleaseAll so no modifier or key stays stuck.
+    // Sends MSG_KEYBOARD with kKeyFlagReleaseAll and flushes any held mouse
+    // buttons so no modifier, key, or mouse button stays stuck.
     void releaseAllKeys();
+    void releaseHeldMouseButtons();
 
     // Normalized 0..65535 absolute pointer helper for Desktop Mode QML MouseArea.
     void emitAbsolutePointer(double normX01, double normY01, std::uint8_t buttons,

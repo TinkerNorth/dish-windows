@@ -423,6 +423,7 @@ Kit.Page {
         if (st === "couldNotShowScreen") return qsTr("Couldn't show the screen");
         if (st === "streamConnectionLost") return qsTr("Connection lost");
         if (st === "stopped") return qsTr("Stopped");
+        if (st === "adminStopped") return qsTr("Stopped on %1.").arg(String(card.label || qsTr("PC")));
         if (st === "appClosed") return qsTr("App closed");
         return qsTr("Ready");
     }
@@ -588,6 +589,13 @@ Kit.Page {
                                                                true);
                                 }
                             }
+                            onAudioStreamRequested: {
+                                if (page.shellApi) {
+                                    page.shellApi.openPcDetail(String(pCell.modelData.id || ""),
+                                                               String(pCell.modelData.label || ""),
+                                                               true);
+                                }
+                            }
                             onSwitchGameRequested: {
                                 if (page.shellApi) {
                                     page.shellApi.openAppLibrary(String(pCell.modelData.id || ""),
@@ -634,6 +642,7 @@ Kit.Page {
                             soundNotSupported: Boolean(pCell.modelData.soundNotSupported)
                             soundOff: Boolean(pCell.modelData.soundOff)
                             showStop: Boolean(pCell.modelData.showStop)
+                                      && String(pCell.modelData.videoOn || "none") !== "other"
                             stopEnabled: Boolean(pCell.modelData.stopEnabled)
                             tilesEnabled: Boolean(pCell.modelData.tilesEnabled)
                             placeKind: String(pCell.modelData.videoOn || "none")
@@ -646,6 +655,13 @@ Kit.Page {
                             }
 
                             onOpenRequested: {
+                                if (page.shellApi) {
+                                    page.shellApi.openPcDetail(String(pCell.modelData.id || ""),
+                                                               String(pCell.modelData.label || ""),
+                                                               true);
+                                }
+                            }
+                            onAudioStreamRequested: {
                                 if (page.shellApi) {
                                     page.shellApi.openPcDetail(String(pCell.modelData.id || ""),
                                                                String(pCell.modelData.label || ""),
@@ -665,14 +681,10 @@ Kit.Page {
                             onAppClicked: function (appId) {
                                 const pcId = String(pCell.modelData.id || "");
                                 const pcLabel = String(pCell.modelData.label || "");
-                                const otherViewer = String(pCell.modelData.otherActiveViewerName || "");
-                                const isMulti = Boolean(pCell.modelData.multiStream);
-                                const videoOn = String(pCell.modelData.videoOn || "none");
-                                if (isMulti && otherViewer.length > 0 && videoOn !== "self") {
+                                const decision = App.requestPlayOrJoin(pcId, appId);
+                                if (decision && decision.action === "openJoinDialog") {
                                     homeMultiStreamJoinDialog.openFor(pcId, pcLabel, appId);
-                                    return;
                                 }
-                                App.playScreenApp(pcId, appId);
                             }
                             onSoundHereToggled: {
                                 App.setScreenSoundHere(String(pCell.modelData.id || ""),
@@ -850,9 +862,16 @@ Kit.Page {
 
     Kit.ConfirmDialog {
         id: homeCloseAppConfirm
+        readonly property int viewerCount: Math.max(
+            1, Number((page.pendingCloseCastPcId.length > 0
+                       ? App.multiStreamInfoFor(page.pendingCloseCastPcId).activeStreams : 1) || 1))
         eyebrow: qsTr("Close app")
         heading: qsTr("Close %1?").arg(page.pendingCloseCastAppName)
-        bodyText: qsTr("The PC asks the app to close. Anything not saved in the app may be lost.")
+        bodyText: homeCloseAppConfirm.viewerCount > 1
+                  ? qsTr("Closes %1 for all %n viewers. Unsaved progress may be lost.",
+                         "", homeCloseAppConfirm.viewerCount).arg(page.pendingCloseCastAppName)
+                  : qsTr("Closes %1 for %n viewer. Unsaved progress may be lost.",
+                         "", 1).arg(page.pendingCloseCastAppName)
         acceptText: qsTr("Close app")
         rejectText: qsTr("Cancel")
         destructiveAccept: true

@@ -18,6 +18,7 @@ import "../kit" as Kit
 
 Kit.Page {
     id: page
+    objectName: "controllerPage"
     title: page.controllerName
 
     property string slotId: ""

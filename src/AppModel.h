@@ -175,10 +175,13 @@ class AppModel : public QObject {
     composer::BackgroundCoordinator* background() { return backgroundCoordinator_; }
     // The suspend edge and the lid; the view model forwards its one notice.
     composer::SleepCoordinator* sleepCoordinator() { return sleepCoordinator_; }
+    source::SleepMonitor* sleepMonitor() { return sleepMonitor_.get(); }
     composer::TaskbarController* taskbar() { return &taskbarController_; }
     source::StartupGateway* startupGateway() { return startupGateway_.get(); }
     void setTaskbarApplyInFlight(bool inFlight);
     void stopAllStreaming();
+    void undoAutoBoundControllers();
+    void releaseAutoBoundControllers(const QString& pcId);
 
     // The auto-updater. The store is the reactive preference slice the Settings
     // page binds to; the coordinator owns the state machine, the timers and the
@@ -429,6 +432,9 @@ class AppModel : public QObject {
     void republishTrayContext();
     void republishTaskbar();
     source::screen::AutoBindResult autoBindUnboundControllers(const QString& pcId);
+    QStringList autoBoundSlotIdsForPc(const QString& pcId) const {
+        return autoBoundByStreamSlots_.value(pcId);
+    }
     void onHubChanged();
     // A connection's host grant for controller audio moved: every slot bound there re-folds its
     // descriptor, since the three audio caps are folded from the grant. Queued behind the
@@ -901,6 +907,9 @@ class AppModel : public QObject {
     // before the bench so no step falls due on a bench that is gone, and the bench before the
     // rest so a test still running gives its pad back while everything it writes through is
     // still there.
+    QHash<QString, QStringList> autoBoundByStreamSlots_;
+    QString lastAutoBoundPcId_;
+    QStringList lastAutoBoundSlots_;
     std::uint64_t rebuildCount_ = 0;
     std::unique_ptr<composer::QtBenchClock> benchClock_;
     std::unique_ptr<composer::FeedbackBenchCoordinator> bench_;

@@ -497,6 +497,19 @@ void HTTPClient::getScreenDisplays(const QString& ip, int port, const QString& d
     });
 }
 
+void HTTPClient::getScreenStreams(const QString& ip, int port, const QString& deviceId,
+                                  const QString& hmacProof, ScreenStreamsCb cb) {
+    const QString url = QStringLiteral("https://%1:%2/api/screen/streams").arg(ip).arg(port);
+    perform(url, "GET", {}, deviceId, hmacProof, {}, {}, [cb = std::move(cb)](const RawReply& r) {
+        models::ScreenStreamsListDto out;
+        if (r.reachable) { out = models::ScreenStreamsListDto::fromJson(parseObject(r.body)); }
+        out.httpStatus = r.status;
+        out.reachable = r.reachable;
+        out.pinMismatch = r.pinMismatch;
+        cb(out);
+    });
+}
+
 void HTTPClient::postScreenStream(const QString& ip, int port, const QString& deviceId,
                                   const QString& hmacProof, const QString& acceptLanguage,
                                   const models::ScreenStreamCreateDto& create, ScreenStreamCb cb) {

@@ -15,6 +15,7 @@
 
 #pragma once
 
+#include "core/screen/DxgiPresenterPolicy.h"
 #include "core/screen/HdrColorMath.h"
 #include "source/screen/ScreenVideoFrame.h"
 
@@ -24,6 +25,7 @@
 #include <QRectF>
 #include <QSizeF>
 #include <QString>
+#include <QTimer>
 #include <QtQml/qqmlregistration.h>
 
 #include <atomic>
@@ -89,6 +91,7 @@ class ScreenVideoItem : public QQuickItem {
     // (invoked on window/screen change or WM_DISPLAYCHANGE) and publishes
     // lock-free to the scene-graph render node.
     void refreshDisplayHdr();
+    void handleDisplayOrDpiEvent();
 
     // Pure aspect-fit letterboxing geometry helper (centered within `bounds`).
     static QRectF computeAspectFitRect(const QSizeF& bounds, int videoWidth, int videoHeight);
@@ -153,7 +156,8 @@ class ScreenVideoItem : public QQuickItem {
     std::unique_ptr<DirectDxgiPresenter> directPresenter_;
     std::atomic<bool> directWanted_{false};
     std::atomic<bool> directPresentAllowed_{false};
-    bool directFallbackActive_ = false;
+    dish::screen::FallbackRecoveryBudget fallbackBudget_{};
+    QTimer directRetryTimer_;
 };
 
 } // namespace dish::qml

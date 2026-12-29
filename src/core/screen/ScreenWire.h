@@ -81,6 +81,37 @@ inline constexpr std::uint8_t kCursorFlagHasShape = 0x02;
 inline constexpr std::uint8_t kCursorFlagStandardShape = 0x04;
 inline constexpr std::uint8_t kAudioFlagRedundant = 0x01;
 inline constexpr std::uint8_t kAudioFlagPcm16 = 0x02;
+inline constexpr std::uint8_t kAudioFlagChShift = 2U;
+inline constexpr std::uint8_t kAudioFlagChMask = 0x0CU;
+inline constexpr std::uint8_t kAudioChTagNegotiated = 0U;
+inline constexpr std::uint8_t kAudioChTag20 = 1U;
+inline constexpr std::uint8_t kAudioChTag51 = 2U;
+inline constexpr std::uint8_t kAudioChTag71 = 3U;
+
+inline constexpr std::uint8_t audioChannelsFromFlags(std::uint8_t flags,
+                                                     std::uint8_t fallback) noexcept {
+    const auto tag = static_cast<std::uint8_t>(
+        (static_cast<unsigned int>(flags) & static_cast<unsigned int>(kAudioFlagChMask)) >>
+        kAudioFlagChShift);
+    switch (tag) {
+    case kAudioChTag20:
+        return 2U;
+    case kAudioChTag51:
+        return 6U;
+    case kAudioChTag71:
+        return 8U;
+    case kAudioChTagNegotiated:
+    default:
+        return (fallback == 6U || fallback == 8U) ? fallback : 2U;
+    }
+}
+
+inline constexpr std::uint8_t audioFlagsForChannels(std::uint8_t channels) noexcept {
+    if (channels == 8U) { return static_cast<std::uint8_t>(kAudioChTag71 << kAudioFlagChShift); }
+    if (channels == 6U) { return static_cast<std::uint8_t>(kAudioChTag51 << kAudioFlagChShift); }
+    if (channels == 2U) { return static_cast<std::uint8_t>(kAudioChTag20 << kAudioFlagChShift); }
+    return 0U;
+}
 inline constexpr std::uint8_t kReportFlagGap = 0x01;
 inline constexpr std::uint8_t kReportFlagNeedKeyframe = 0x02;
 inline constexpr std::uint8_t kReportFlagBehind = 0x04;
@@ -146,8 +177,9 @@ enum class EndReason : std::uint8_t {
     Shutdown = 11,
     Restarted = 12,
     ViewerFailed = 13,
+    AdminStopped = 14,
     // Client-local Cast target disappearance (HTTP 404 unknownTarget); never sent on wire.
-    CastTargetGone = 14,
+    CastTargetGone = 255,
 };
 
 inline constexpr std::string_view endReasonName(EndReason reason) noexcept {
@@ -178,6 +210,8 @@ inline constexpr std::string_view endReasonName(EndReason reason) noexcept {
         return "restarted";
     case EndReason::ViewerFailed:
         return "viewerFailed";
+    case EndReason::AdminStopped:
+        return "adminStopped";
     case EndReason::CastTargetGone:
         return "castTargetGone";
     case EndReason::None:
@@ -186,10 +220,10 @@ inline constexpr std::string_view endReasonName(EndReason reason) noexcept {
     return {};
 }
 
-// Contract rule: any unknown reason maps to `stopped`.
+// Contract rule: wire bytes 1..14 map to known EndReasons; any unknown reason maps to `stopped`.
 inline constexpr EndReason endReasonFromWireByte(std::uint8_t byte) noexcept {
     if (byte >= static_cast<std::uint8_t>(EndReason::AppExited) &&
-        byte <= static_cast<std::uint8_t>(EndReason::CastTargetGone)) {
+        byte <= static_cast<std::uint8_t>(EndReason::AdminStopped)) {
         return static_cast<EndReason>(byte);
     }
     return EndReason::Stopped;
@@ -209,6 +243,7 @@ inline constexpr EndReason endReasonFromName(std::string_view name) noexcept {
     if (name == "shutdown") { return EndReason::Shutdown; }
     if (name == "restarted") { return EndReason::Restarted; }
     if (name == "viewerFailed") { return EndReason::ViewerFailed; }
+    if (name == "adminStopped") { return EndReason::AdminStopped; }
     if (name == "castTargetGone") { return EndReason::CastTargetGone; }
     return EndReason::Stopped;
 }
@@ -315,6 +350,7 @@ struct CursorHeader {
 };
 
 struct AudioHeader {
+    std::uint8_t flags = 0;
     std::uint32_t seq = 0;
     std::uint32_t sendTimeUs = 0;
     std::uint32_t captureAgeUs = 0;
@@ -557,6 +593,7 @@ inline bool decodeCursor(const std::uint8_t* inner, std::size_t len, CursorHeade
 
 inline bool decodeAudio(const std::uint8_t* inner, std::size_t len, AudioHeader& out) noexcept {
     if (inner == nullptr || len <= kAudioHeaderBytes || inner[0] != kKindAudio) { return false; }
+    out.flags = inner[1];
     const bool redundant = bits::anySet(inner[1], kAudioFlagRedundant);
     out.pcm16 = bits::anySet(inner[1], kAudioFlagPcm16);
     const std::size_t primaryBytes = bits::loadBe16(inner + 2);

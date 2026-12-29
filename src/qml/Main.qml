@@ -240,10 +240,26 @@ ApplicationWindow {
     WindowTitleBar {
         id: titleBar
         window: root
+        visible: !App.handheldMode
+        height: App.handheldMode ? 0 : Tokens.titleBarHeight
         railAutoCollapsed: shell.autoCollapsed
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
+    }
+
+    Connections {
+        target: ChromeBridge
+        function onNavigateBackRequested() {
+            if (appRoot.depth > 1) {
+                const top = appRoot.currentItem;
+                if (top && typeof top.handleBack === "function" && top.handleBack())
+                    return;
+                appRoot.pop();
+            } else {
+                shell.handleBack();
+            }
+        }
     }
 
     // Transparent, so the window's themed body shows through. A first-run flow
@@ -293,7 +309,10 @@ ApplicationWindow {
             }
         }
 
-        initialItem: AppShell { id: shell }
+        initialItem: AppShell {
+            id: shell
+            shellInteractive: appRoot.depth <= 1 && !App.playWindowOpen
+        }
 
         onDepthChanged: {
             if (appRoot.depth <= 1)
