@@ -9,7 +9,7 @@
 #include "FakeSatelliteRest.h"
 #include "FakeWifiEffects.h"
 #include "InstalledCatalog.h"
-#include "ScreenSessionCoordinatorTestAccess.h"
+#include "ScreenStackHarness.h"
 #include "Models/Models.h"
 #include "Network/ConnectionStore.h"
 #include "Network/HTTPClient.h"
@@ -22,7 +22,6 @@
 #include "core/screen/ScreenWire.h"
 #include "repository/ConnectionStore.h"
 #include "repository/RememberedScreenGrantRepository.h"
-#include "source/screen/ScreenSessionCoordinator.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -300,9 +299,8 @@ namespace dish::source::screen {} // namespace dish::source::screen
 
 namespace {
 
-using dish::source::screen::ScreenAudioOutput;
-using dish::source::screen::ScreenSessionCoordinator;
-using dish::source::screen::ScreenSessionCoordinatorTestAccess;
+using dish::source::screen::MediaStopCause;
+using dish::test::ScreenStackHarness;
 
 struct CoordinatorFixture {
     dish::net::WinsockInit winsock;
@@ -312,8 +310,7 @@ struct CoordinatorFixture {
     FakeSatelliteRest* rest = nullptr;
     HTTPClient* http = nullptr;
     std::unique_ptr<dish::net::WifiConnectionManager> wifi;
-    std::unique_ptr<ScreenSessionCoordinator> coord;
-    std::int64_t fakeNowMs = 100'000;
+    std::unique_ptr<ScreenStackHarness> stack;
 
     dish::models::DiscoveredServer pcA;
     dish::models::DiscoveredServer pcB;
@@ -354,10 +351,10 @@ struct CoordinatorFixture {
         effects.allowLinks(true);
         wifi = std::make_unique<dish::net::WifiConnectionManager>(store.get(), http,
                                                                   effects.effects(), nullptr);
-        coord = std::make_unique<ScreenSessionCoordinator>(wifi.get(), store.get(), nullptr);
-        ScreenSessionCoordinatorTestAccess::setClock(*coord, [this] { return fakeNowMs; });
+        stack = std::make_unique<ScreenStackHarness>(wifi.get(), store.get(), 100'000);
         QObject::connect(
-            coord.get(), &ScreenSessionCoordinator::soundEndingNotice, coord.get(),
+            &stack->registry, &dish::composer::ScreenSessionRegistry::soundEndingNotice,
+            &stack->registry,
             [this](const QString&, const QString&, int kind) { soundNotices.push_back(kind); });
 
         rest->answer("PUT", QStringLiteral("/api/connections"),
@@ -422,25 +419,25 @@ struct CoordinatorFixture {
 
 } // namespace
 
-TEST_CASE("ScreenSessionCoordinator handles 404 unknownTarget and 404 unknownApp via state.error",
+TEST_CASE("Screen stack handles 404 unknownTarget and 404 unknownApp via state.error",
           "[protocol][v6][coordinator]") {
     CoordinatorFixture f;
     f.connectPc(f.pcA);
 
     // 1. 404 {"error":"unknownTarget"} removes stale cast target, sets local ending, and re-polls.
-    ScreenSessionCoordinatorTestAccess::setCastTargets(
-        *f.coord, f.pcAId,
+    f.stack->castPoller.setTargetsForTest(
+        f.pcAId,
         {dish::models::CastTargetDto{QStringLiteral("cast:dead"), QStringLiteral("cast"),
                                      QStringLiteral("Old TV"), QStringLiteral("Chromecast")},
          dish::models::CastTargetDto{QStringLiteral("cast:live"), QStringLiteral("cast"),
                                      QStringLiteral("Living TV"), QStringLiteral("Chromecast")}});
     f.rest->answer("GET", QStringLiteral("/api/screen/targets"),
                    CannedAnswer{200, R"({"searching":false,"targets":[]})"});
-    f.coord->setTargetPickerOpen(f.pcAId, true);
+    f.stack->multiStream.setTargetPickerOpen(f.pcAId, true);
     REQUIRE(spinUntil([&] { return f.rest->allAnswered(); }));
     // Restore cast targets so we verify removal on 404 unknownTarget.
-    ScreenSessionCoordinatorTestAccess::setCastTargets(
-        *f.coord, f.pcAId,
+    f.stack->castPoller.setTargetsForTest(
+        f.pcAId,
         {dish::models::CastTargetDto{QStringLiteral("cast:dead"), QStringLiteral("cast"),
                                      QStringLiteral("Old TV"), QStringLiteral("Chromecast")},
          dish::models::CastTargetDto{QStringLiteral("cast:live"), QStringLiteral("cast"),
@@ -449,35 +446,35 @@ TEST_CASE("ScreenSessionCoordinator handles 404 unknownTarget and 404 unknownApp
     f.rest->hold();
     f.rest->answerOnce("POST", QStringLiteral("/api/screen"),
                        CannedAnswer{404, R"({"error":"unknownTarget"})"});
-    f.coord->showOnCast(f.pcAId, QStringLiteral("cast:dead"));
+    f.stack->multiStream.showOnCast(f.pcAId, QStringLiteral("cast:dead"));
     f.rest->releaseFirst("POST", QStringLiteral("/api/screen"));
     REQUIRE(spinUntil([&] {
         return f.rest->count("GET", QStringLiteral("/api/screen/targets")) > targetPollsBefore;
     }));
-    const auto afterTargetErr = f.coord->snapshotFor(f.pcAId);
+    const auto afterTargetErr = f.stack->multiStream.snapshotFor(f.pcAId);
     CHECK(afterTargetErr.localPictureEnding == dish::screen::EndReason::CastTargetGone);
     REQUIRE(afterTargetErr.castTargets.size() == 1);
     CHECK(afterTargetErr.castTargets.front().id == QStringLiteral("cast:live"));
     f.rest->release();
     REQUIRE(spinUntil([&] { return f.rest->allAnswered(); }));
-    f.coord->setTargetPickerOpen(f.pcAId, false);
+    f.stack->multiStream.setTargetPickerOpen(f.pcAId, false);
 
     // 2. 404 {"error":"unknownApp"} sets LaunchFailed, closes empty Play window, and refreshes GET.
     const long long getsBefore = f.rest->count("GET", QStringLiteral("/api/screen"));
     f.rest->answerOnce("POST", QStringLiteral("/api/screen"),
                        CannedAnswer{404, R"({"error":"unknownApp"})"});
-    f.coord->playApp(f.pcAId, QStringLiteral("goneApp"));
-    CHECK(f.coord->playWindowOpen());
+    f.stack->multiStream.playApp(f.pcAId, QStringLiteral("goneApp"));
+    CHECK(f.stack->media.playWindowOpen());
     REQUIRE(spinUntil([&] {
         return f.rest->count("GET", QStringLiteral("/api/screen")) > getsBefore &&
                f.rest->allAnswered();
     }));
-    CHECK_FALSE(f.coord->playWindowOpen());
-    CHECK(f.coord->snapshotFor(f.pcAId).localPictureEnding ==
+    CHECK_FALSE(f.stack->media.playWindowOpen());
+    CHECK(f.stack->multiStream.snapshotFor(f.pcAId).localPictureEnding ==
           dish::screen::EndReason::LaunchFailed);
 }
 
-TEST_CASE("ScreenSessionCoordinator guards orphaned-self cleanup behind writesInFlight",
+TEST_CASE("Screen stack guards orphaned-self cleanup behind writesInFlight",
           "[protocol][v6][coordinator]") {
     CoordinatorFixture f;
     f.connectPc(f.pcA);
@@ -499,8 +496,8 @@ TEST_CASE("ScreenSessionCoordinator guards orphaned-self cleanup behind writesIn
     // Trigger GET via epoch nudge, then user clicks Play (sets writesInFlight == 1).
     f.wifi->get(f.pcAId)->noteScreenEpochRead(0U);
     emit f.wifi->screenStateEpochChanged(f.pcAId, 2U);
-    f.coord->playApp(f.pcAId, QStringLiteral("desktop"));
-    CHECK(f.coord->playWindowOpen());
+    f.stack->multiStream.playApp(f.pcAId, QStringLiteral("desktop"));
+    CHECK(f.stack->media.playWindowOpen());
 
     const long long postsBefore = f.rest->count("POST", QStringLiteral("/api/screen"));
     const long long deliveredBefore = f.rest->delivered();
@@ -509,7 +506,7 @@ TEST_CASE("ScreenSessionCoordinator guards orphaned-self cleanup behind writesIn
     REQUIRE(spinUntil([&] { return f.rest->delivered() > deliveredBefore; }));
     // Must NOT send orphan cleanup {"video":"none"} and must NOT close the user's Play window!
     CHECK(f.rest->count("POST", QStringLiteral("/api/screen")) == postsBefore);
-    CHECK(f.coord->playWindowOpen());
+    CHECK(f.stack->media.playWindowOpen());
 
     // Release remaining held reply; now with no write in flight, a subsequent orphaned GET DOES
     // clean up.
@@ -538,14 +535,14 @@ TEST_CASE("ScreenSessionCoordinator guards orphaned-self cleanup behind writesIn
     CHECK_FALSE(cleanupBody.contains(QStringLiteral("audio")));
 }
 
-TEST_CASE("ScreenSessionCoordinator supports video-only stream gaining sound, END restarted, "
+TEST_CASE("Screen stack supports video-only stream gaining sound, END restarted, "
           "switch-PC, quit flush, and transient timers",
           "[protocol][v6][coordinator]") {
     CoordinatorFixture f;
     f.connectPc(f.pcA);
     f.connectPc(f.pcB);
-    REQUIRE(ScreenSessionCoordinatorTestAccess::ensureViewer(*f.coord));
-    const QString tag = ScreenSessionCoordinatorTestAccess::viewerTagHex(*f.coord);
+    REQUIRE(f.stack->media.ensureViewer());
+    const QString tag = f.stack->media.viewerTagHex();
 
     // 1. Open a video-only stream (audio on another device, stream.audio omitted).
     f.rest->answerOnce(
@@ -553,12 +550,12 @@ TEST_CASE("ScreenSessionCoordinator supports video-only stream gaining sound, EN
         CannedAnswer{200, f.makeSelfStreamState(101U, tag, /*withPic=*/true,
                                                 /*withAudioSelf=*/false, QStringLiteral("device"),
                                                 /*includeStreamAudio=*/false)});
-    f.coord->playApp(f.pcAId, QStringLiteral("desktop"));
+    f.stack->multiStream.playApp(f.pcAId, QStringLiteral("desktop"));
     REQUIRE(spinUntil([&] { return f.rest->allAnswered(); }));
-    REQUIRE(ScreenSessionCoordinatorTestAccess::activeStreamId(*f.coord) == 101U);
-    CHECK(ScreenSessionCoordinatorTestAccess::activeHasPicture(*f.coord));
-    CHECK_FALSE(ScreenSessionCoordinatorTestAccess::activeHasSound(*f.coord));
-    CHECK(ScreenSessionCoordinatorTestAccess::viewerSoundReady(*f.coord));
+    REQUIRE(f.stack->media.activeStreamId() == 101U);
+    CHECK(f.stack->media.activeHasPicture());
+    CHECK_FALSE(f.stack->media.activeHasSound());
+    CHECK(f.stack->media.viewerSoundReady());
 
     // 2. Host returns sound to the SAME stream.id (101): sound becomes active without stream reset.
     f.rest->answerOnce(
@@ -568,8 +565,8 @@ TEST_CASE("ScreenSessionCoordinator supports video-only stream gaining sound, EN
                                                 /*includeStreamAudio=*/true)});
     emit f.wifi->screenStateEpochChanged(f.pcAId, 11U);
     REQUIRE(spinUntil([&] { return f.rest->allAnswered(); }));
-    CHECK(ScreenSessionCoordinatorTestAccess::activeStreamId(*f.coord) == 101U);
-    CHECK(ScreenSessionCoordinatorTestAccess::activeHasSound(*f.coord));
+    CHECK(f.stack->media.activeStreamId() == 101U);
+    CHECK(f.stack->media.activeHasSound());
 
     // 3. OpenFailed audio stop posts {"audio":"none"} and shows CouldNotPlaySound without SMTC
     // pause.
@@ -579,14 +576,13 @@ TEST_CASE("ScreenSessionCoordinator supports video-only stream gaining sound, EN
         CannedAnswer{200, f.makeSelfStreamState(101U, tag, /*withPic=*/true,
                                                 /*withAudioSelf=*/false, QStringLiteral("none"),
                                                 /*includeStreamAudio=*/false)});
-    ScreenSessionCoordinatorTestAccess::triggerAudioSystemStopped(
-        *f.coord, f.pcAId, 101U, ScreenAudioOutput::StopCause::OpenFailed);
+    f.stack->media.triggerAudioSystemStoppedForTest(f.pcAId, 101U, MediaStopCause::OpenFailed);
     REQUIRE(spinUntil([&] {
         return f.rest->count("POST", QStringLiteral("/api/screen")) > postsBeforeAudioFail &&
                f.rest->allAnswered();
     }));
-    CHECK(f.coord->playWindowSnapshot().soundFailedTransient);
-    CHECK(ScreenSessionCoordinatorTestAccess::smtcPausedPcId(*f.coord).isEmpty());
+    CHECK(f.stack->multiStream.playWindowView().soundFailedTransient);
+    CHECK(f.stack->media.smtcPausedPcId().isEmpty());
 
     // 4. END restarted stops ended stream, keeps Play window open, ignores stale old stream.id,
     //    retries via bounded backoff, and adopts the new stream.id when it arrives.
@@ -597,16 +593,16 @@ TEST_CASE("ScreenSessionCoordinator supports video-only stream gaining sound, EN
         CannedAnswer{200, f.makeSelfStreamState(101U, tag, /*withPic=*/true,
                                                 /*withAudioSelf=*/true, QStringLiteral("picture"),
                                                 /*includeStreamAudio=*/true)});
-    ScreenSessionCoordinatorTestAccess::simulateRestartedEnd(*f.coord, f.pcAId, 101U);
-    CHECK(ScreenSessionCoordinatorTestAccess::activeStreamId(*f.coord) == 0U);
-    CHECK(f.coord->playWindowOpen());
-    CHECK(ScreenSessionCoordinatorTestAccess::awaitingRestartPcId(*f.coord) == f.pcAId);
+    f.stack->multiStream.simulateRestartedEndForTest(f.pcAId, 101U);
+    CHECK(f.stack->media.activeStreamId() == 0U);
+    CHECK(f.stack->media.playWindowOpen());
+    CHECK(QString::fromStdString(f.stack->registry.restartBackoff().pcId) == f.pcAId);
     REQUIRE(spinUntil([&] {
         return f.rest->count("GET", QStringLiteral("/api/screen")) == getsBeforeRestart + 1 &&
                f.rest->allAnswered();
     }));
-    CHECK(f.coord->playWindowOpen());
-    CHECK(ScreenSessionCoordinatorTestAccess::activeStreamId(*f.coord) == 0U);
+    CHECK(f.stack->media.playWindowOpen());
+    CHECK(f.stack->media.activeStreamId() == 0U);
 
     // Bounded backoff retry fires after 250 ms and receives replacement stream.id 102.
     f.rest->answerOnce(
@@ -614,15 +610,15 @@ TEST_CASE("ScreenSessionCoordinator supports video-only stream gaining sound, EN
         CannedAnswer{200, f.makeSelfStreamState(102U, tag, /*withPic=*/true,
                                                 /*withAudioSelf=*/true, QStringLiteral("picture"),
                                                 /*includeStreamAudio=*/true)});
-    f.fakeNowMs += 250;
-    ScreenSessionCoordinatorTestAccess::fireTransientTimeout(*f.coord);
+    f.stack->clock.advanceMs(250);
+    f.stack->registry.fireTransientTimeoutForTest();
     REQUIRE(spinUntil([&] {
         return f.rest->count("GET", QStringLiteral("/api/screen")) == getsBeforeRestart + 2 &&
                f.rest->allAnswered();
     }));
-    CHECK(ScreenSessionCoordinatorTestAccess::activeStreamId(*f.coord) == 102U);
-    CHECK(ScreenSessionCoordinatorTestAccess::awaitingRestartPcId(*f.coord).isEmpty());
-    CHECK(f.coord->playWindowOpen());
+    CHECK(f.stack->media.activeStreamId() == 102U);
+    CHECK(f.stack->registry.restartBackoff().pcId.empty());
+    CHECK(f.stack->media.playWindowOpen());
 
     // 5. Switching from PC A (video with attached sound) to PC B sends {"video":"none"} to PC A,
     //    NEVER {"audio":"none"}.
@@ -630,7 +626,7 @@ TEST_CASE("ScreenSessionCoordinator supports video-only stream gaining sound, EN
     f.rest->answer("POST", QStringLiteral("/api/screen"),
                    CannedAnswer{200, R"({"epoch":20,"apps":[],"video":{"on":"none"},)"
                                      R"("audio":{"on":"none","route":"picture"}})"});
-    f.coord->playApp(f.pcBId, QStringLiteral("desktop"));
+    f.stack->multiStream.playApp(f.pcBId, QStringLiteral("desktop"));
     REQUIRE(spinUntil([&] { return f.rest->allAnswered(); }));
     bool foundPcAStopVideo = false;
     for (std::size_t i = reqsBeforeSwitch; i < f.rest->requests().size(); ++i) {
@@ -645,7 +641,7 @@ TEST_CASE("ScreenSessionCoordinator supports video-only stream gaining sound, EN
     }
     CHECK(foundPcAStopVideo);
 
-    // 6. Close-app 10 s timeout fires via transientTimer_ even when picture is NOT here
+    // 6. Close-app 8 s timeout fires via transientTimer_ even when picture is NOT here
     // (Cast/idle),
     //    and localPictureEnding expires after 10 min via transientTimer_ while idle.
     f.rest->answerOnce("DELETE", QStringLiteral("/api/screen/apps/steamBigPicture"),
@@ -654,56 +650,57 @@ TEST_CASE("ScreenSessionCoordinator supports video-only stream gaining sound, EN
                                          R"("running":true,"closing":true}],)"
                                          R"("video":{"on":"cast","name":"TV"},)"
                                          R"("audio":{"on":"none","route":"picture"}})"});
-    f.coord->closeApp(f.pcAId, QStringLiteral("steamBigPicture"));
+    f.stack->multiStream.closeApp(f.pcAId, QStringLiteral("steamBigPicture"));
     REQUIRE(spinUntil([&] { return f.rest->allAnswered(); }));
-    CHECK(f.coord->snapshotFor(f.pcAId).closingApp);
-    CHECK(ScreenSessionCoordinatorTestAccess::transientTimerActive(*f.coord));
+    CHECK(f.stack->multiStream.snapshotFor(f.pcAId).closingApp);
+    CHECK(f.stack->registry.transientTimerActive());
 
-    f.fakeNowMs += dish::screen::kCloseAppStillRunningTimeoutMs;
-    ScreenSessionCoordinatorTestAccess::fireTransientTimeout(*f.coord);
-    CHECK_FALSE(f.coord->snapshotFor(f.pcAId).closingApp);
+    f.stack->clock.advanceMs(dish::screen::kCloseAppStillRunningTimeoutMs);
+    f.stack->registry.fireTransientTimeoutForTest();
+    CHECK_FALSE(f.stack->multiStream.snapshotFor(f.pcAId).closingApp);
 
     // Local ending from 404 unknownApp clears after 10 min via transientTimer_ while idle.
     f.rest->answerOnce("POST", QStringLiteral("/api/screen"),
                        CannedAnswer{404, R"({"error":"unknownApp"})"});
-    f.coord->playApp(f.pcAId, QStringLiteral("missingApp"));
+    f.stack->multiStream.playApp(f.pcAId, QStringLiteral("missingApp"));
     REQUIRE(spinUntil([&] {
-        return f.coord->snapshotFor(f.pcAId).localPictureEnding ==
+        return f.stack->multiStream.snapshotFor(f.pcAId).localPictureEnding ==
                    dish::screen::EndReason::LaunchFailed &&
                f.rest->allAnswered();
     }));
-    CHECK(ScreenSessionCoordinatorTestAccess::transientTimerActive(*f.coord));
+    CHECK(f.stack->registry.transientTimerActive());
 
-    f.fakeNowMs += (10LL * 60LL * 1000LL);
-    ScreenSessionCoordinatorTestAccess::fireTransientTimeout(*f.coord);
-    CHECK_FALSE(f.coord->snapshotFor(f.pcAId).localPictureEnding.has_value());
+    f.stack->clock.advanceMs(10LL * 60LL * 1000LL);
+    f.stack->registry.fireTransientTimeoutForTest();
+    CHECK_FALSE(f.stack->multiStream.snapshotFor(f.pcAId).localPictureEnding.has_value());
 }
 
-TEST_CASE("ScreenSessionCoordinator::shutdownForQuit sends video:none and flushes before callback",
-          "[protocol][v6][coordinator]") {
+TEST_CASE(
+    "PowerLifecycleBridge::prepareQuitStopScreen sends video:none and flushes before callback",
+    "[protocol][v6][coordinator]") {
     // Case 1: Active picture with attached sound -> sends {"video":"none"} and invokes onDone once
     // reply lands.
     {
         CoordinatorFixture f;
         f.connectPc(f.pcA);
-        REQUIRE(ScreenSessionCoordinatorTestAccess::ensureViewer(*f.coord));
-        const QString tag = ScreenSessionCoordinatorTestAccess::viewerTagHex(*f.coord);
+        REQUIRE(f.stack->media.ensureViewer());
+        const QString tag = f.stack->media.viewerTagHex();
 
         f.rest->answerOnce("POST", QStringLiteral("/api/screen"),
                            CannedAnswer{200, f.makeSelfStreamState(201U, tag, /*withPic=*/true,
                                                                    /*withAudioSelf=*/true,
                                                                    QStringLiteral("picture"),
                                                                    /*includeStreamAudio=*/true)});
-        f.coord->playApp(f.pcAId, QStringLiteral("desktop"));
+        f.stack->multiStream.playApp(f.pcAId, QStringLiteral("desktop"));
         REQUIRE(spinUntil([&] { return f.rest->allAnswered(); }));
-        REQUIRE(ScreenSessionCoordinatorTestAccess::activeStreamId(*f.coord) == 201U);
+        REQUIRE(f.stack->media.activeStreamId() == 201U);
 
         f.rest->hold();
         f.rest->answerOnce("POST", QStringLiteral("/api/screen"),
                            CannedAnswer{200, R"({"epoch":30,"apps":[],"video":{"on":"none"},)"
                                              R"("audio":{"on":"none","route":"picture"}})"});
         bool done = false;
-        f.coord->shutdownForQuit([&] { done = true; });
+        f.stack->power.prepareQuitStopScreen([&] { done = true; });
         CHECK_FALSE(done);
 
         const QJsonObject stopBody =
@@ -719,21 +716,21 @@ TEST_CASE("ScreenSessionCoordinator::shutdownForQuit sends video:none and flushe
     {
         CoordinatorFixture f;
         f.connectPc(f.pcA);
-        REQUIRE(ScreenSessionCoordinatorTestAccess::ensureViewer(*f.coord));
-        const QString tag = ScreenSessionCoordinatorTestAccess::viewerTagHex(*f.coord);
+        REQUIRE(f.stack->media.ensureViewer());
+        const QString tag = f.stack->media.viewerTagHex();
 
         f.rest->answerOnce("POST", QStringLiteral("/api/screen"),
                            CannedAnswer{200, f.makeSelfStreamState(202U, tag, /*withPic=*/false,
                                                                    /*withAudioSelf=*/true,
                                                                    QStringLiteral("device"),
                                                                    /*includeStreamAudio=*/true)});
-        f.coord->setSoundHere(f.pcAId, true);
+        f.stack->multiStream.setSoundHere(f.pcAId, true);
         REQUIRE(spinUntil([&] { return f.rest->allAnswered(); }));
-        REQUIRE(ScreenSessionCoordinatorTestAccess::activeStreamId(*f.coord) == 202U);
+        REQUIRE(f.stack->media.activeStreamId() == 202U);
 
         f.rest->hold();
         bool done = false;
-        f.coord->shutdownForQuit([&] { done = true; });
+        f.stack->power.prepareQuitStopScreen([&] { done = true; });
         CHECK_FALSE(done);
 
         const QJsonObject stopBody =
@@ -770,8 +767,8 @@ TEST_CASE("Leave stream keeps Sound Alone alive on same ViewerIdentity and setSo
           "[protocol][v6][leave][sound]") {
     CoordinatorFixture f;
     f.connectPc(f.pcA);
-    REQUIRE(ScreenSessionCoordinatorTestAccess::ensureViewer(*f.coord));
-    const QString tagBefore = ScreenSessionCoordinatorTestAccess::viewerTagHex(*f.coord);
+    REQUIRE(f.stack->media.ensureViewer());
+    const QString tagBefore = f.stack->media.viewerTagHex();
 
     // Active picture + Sound here (route = device).
     f.rest->answerOnce(
@@ -779,10 +776,10 @@ TEST_CASE("Leave stream keeps Sound Alone alive on same ViewerIdentity and setSo
         CannedAnswer{200, f.makeSelfStreamState(301U, tagBefore, /*withPic=*/true,
                                                 /*withAudioSelf=*/true, QStringLiteral("device"),
                                                 /*includeStreamAudio=*/true)});
-    f.coord->playApp(f.pcAId, QStringLiteral("desktop"));
+    f.stack->multiStream.playApp(f.pcAId, QStringLiteral("desktop"));
     REQUIRE(spinUntil([&] { return f.rest->allAnswered(); }));
-    REQUIRE(ScreenSessionCoordinatorTestAccess::activeHasPicture(*f.coord));
-    REQUIRE(ScreenSessionCoordinatorTestAccess::activeHasSound(*f.coord));
+    REQUIRE(f.stack->media.activeHasPicture());
+    REQUIRE(f.stack->media.activeHasSound());
 
     // Close Play window (Leave stream): video becomes "none", audio stays alive on SAME viewerTag!
     f.rest->answerOnce(
@@ -790,11 +787,11 @@ TEST_CASE("Leave stream keeps Sound Alone alive on same ViewerIdentity and setSo
         CannedAnswer{200, f.makeSelfStreamState(301U, tagBefore, /*withPic=*/false,
                                                 /*withAudioSelf=*/true, QStringLiteral("device"),
                                                 /*includeStreamAudio=*/true)});
-    f.coord->closePlayWindow();
+    f.stack->multiStream.closePlayWindow();
     REQUIRE(spinUntil([&] { return f.rest->allAnswered(); }));
-    CHECK_FALSE(f.coord->playWindowOpen());
-    CHECK(ScreenSessionCoordinatorTestAccess::activeHasSound(*f.coord));
-    CHECK(ScreenSessionCoordinatorTestAccess::viewerTagHex(*f.coord) == tagBefore);
+    CHECK_FALSE(f.stack->media.playWindowOpen());
+    CHECK(f.stack->media.activeHasSound());
+    CHECK(f.stack->media.viewerTagHex() == tagBefore);
 
     // setSoundWithScreen posts route = "picture" (never "follow").
     f.rest->answerOnce(
@@ -802,7 +799,7 @@ TEST_CASE("Leave stream keeps Sound Alone alive on same ViewerIdentity and setSo
         CannedAnswer{200, f.makeSelfStreamState(302U, tagBefore, /*withPic=*/false,
                                                 /*withAudioSelf=*/false, QStringLiteral("picture"),
                                                 /*includeStreamAudio=*/false)});
-    f.coord->setSoundWithScreen(f.pcAId);
+    f.stack->multiStream.setSoundWithScreen(f.pcAId);
     REQUIRE(spinUntil([&] { return f.rest->allAnswered(); }));
     const QJsonObject routeBody = QJsonDocument::fromJson(f.rest->requests().back().body).object();
     CHECK(routeBody.value(QStringLiteral("audio")).toString() == QStringLiteral("picture"));

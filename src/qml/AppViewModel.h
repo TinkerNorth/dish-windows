@@ -25,9 +25,6 @@
 #include "core/diagnostics/DiagnosticsBundle.h"
 #include "composer/HostSnapshotCollector.h"
 #include "composer/InputOwnershipCoordinator.h"
-#include "composer/MediaPipelineSupervisor.h"
-#include "composer/MultiStreamController.h"
-#include "composer/PowerLifecycleBridge.h"
 #include "core/diagnostics/ReportCapture.h"
 #include "core/diagnostics/UsbDescriptors.h"
 #include "qml/AppLibraryModel.h"
@@ -1321,11 +1318,8 @@ class AppViewModel : public QObject {
     dish::input::GamepadNavBridge gamepadNav_;
     PlayUiController playUi_;
     composer::AudioVideoSettingsController avSettings_;
-    composer::MultiStreamController multiStream_;
     composer::InputOwnershipCoordinator inputOwnership_;
-    composer::MediaPipelineSupervisor mediaSupervisor_;
     composer::AppLibraryCoordinator library_;
-    composer::PowerLifecycleBridge powerBridge_;
     bool moonlightSwitchingSettings_ = false;
     bool forceHandheld_ = false;
     dish::screen::SessionInputMode sessionInputMode_ = dish::screen::SessionInputMode::Game;

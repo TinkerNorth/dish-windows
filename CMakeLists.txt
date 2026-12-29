@@ -229,8 +229,10 @@ set(DISH_PURE_CORE_SOURCES
     src/core/moonlight/MoonlightSessionMachine.h
     src/core/moonlight/MoonlightBindingReattach.h
     # Protocol 6 screen & sound pure Qt-free media core.
+    src/core/ports/IClock.h
     src/core/screen/AspectFit.h
     src/core/screen/PlayLayout.h
+    src/core/screen/ScreenTransientClock.h
     src/core/screen/Secret.h
     src/core/screen/Gf256.h
     src/core/screen/Gf256.cpp
@@ -356,6 +358,7 @@ set(DISH_PURE_CORE_SOURCES
     src/core/reducer/HostDeduplication.h
     src/core/reducer/MultiStreamSessionReducer.h
     src/core/reducer/PlayOverlayStack.h
+    src/core/reducer/ScreenRestartBackoff.h
     src/core/reducer/RestOutcome.h
     src/core/reducer/Backoff.h
     src/core/reducer/KeepAwake.h
@@ -420,6 +423,8 @@ set(DISH_IO_SOURCES
     src/Util/Localization.cpp
     src/Models/Models.h
     src/Models/Models.cpp
+    src/Models/ScreenModels.h
+    src/Models/ScreenModels.cpp
     src/Models/MoonlightHost.h
     src/Models/MoonlightHost.cpp
     src/Models/CoreAdapters.h
@@ -515,6 +520,7 @@ set(DISH_IO_SOURCES
     src/source/system/SleepMonitor.cpp
     src/source/system/StartupRegistration.h
     src/source/system/StartupRegistration.cpp
+    src/source/system/QtTimerScheduler.h
     src/source/system/TaskbarGateway.h
     src/source/system/Win32TaskbarGateway.h
     src/source/system/Win32TaskbarGateway.cpp
@@ -551,8 +557,14 @@ set(DISH_IO_SOURCES
     src/source/screen/ScreenMediaControls.cpp
     src/source/screen/ScreenViewer.h
     src/source/screen/ScreenViewer.cpp
-    src/source/screen/ScreenSessionCoordinator.h
-    src/source/screen/ScreenSessionCoordinator.cpp
+    src/source/screen/IScreenControlTransport.h
+    src/source/screen/ScreenControlTransport.h
+    src/source/screen/ScreenControlTransport.cpp
+    src/source/screen/IScreenMediaViewerPort.h
+    src/source/screen/ScreenMediaViewerAdapter.h
+    src/source/screen/ScreenMediaViewerAdapter.cpp
+    src/source/screen/CastTargetPoller.h
+    src/source/screen/CastTargetPoller.cpp
     src/source/connection/NvstreamDiscovery.h
     src/source/connection/NvstreamDiscovery.cpp
     src/source/connection/PunktfunkDiscovery.h
@@ -564,6 +576,8 @@ set(DISH_IO_SOURCES
     src/source/connection/MdnsScan.cpp
     src/source/connection/DiscoveryGateway.h
     src/source/connection/DiscoveryGateway.cpp
+    src/source/net/LinkKindProbe.h
+    src/source/net/LinkKindProbe.cpp
     src/source/net/WakeOnLanSender.h
     src/source/net/WakeOnLanSender.cpp
     src/source/library/AppArtworkCache.h
@@ -696,10 +710,21 @@ set(DISH_COMPOSER_SOURCES
     src/composer/AudioVideoSettingsController.cpp
     src/composer/InputOwnershipCoordinator.h
     src/composer/InputOwnershipCoordinator.cpp
+    src/composer/MultiStreamTypes.h
+    src/composer/ScreenSessionRegistry.h
+    src/composer/ScreenSessionRegistry.cpp
+    src/composer/ScreenStateMerger.h
+    src/composer/ScreenStateMerger.cpp
+    src/composer/MediaViewBuilder.h
+    src/composer/MediaViewBuilder.cpp
     src/composer/MediaPipelineSupervisor.h
     src/composer/MediaPipelineSupervisor.cpp
+    src/composer/MultiStreamProjection.h
+    src/composer/MultiStreamProjection.cpp
     src/composer/MultiStreamController.h
     src/composer/MultiStreamController.cpp
+    src/composer/MultiStreamV8Actions.cpp
+    src/composer/MultiStreamMediaEvents.cpp
     src/composer/PowerLifecycleBridge.h
     src/composer/PowerLifecycleBridge.cpp
     src/composer/ThemeController.h
@@ -743,7 +768,13 @@ set(DISH_APP_QML_SOURCES
     src/qml/AppSettingsMaps.h
     src/qml/AppSettingsMaps.cpp
     src/qml/DiagnosticsMaps.h
-    src/qml/DiagnosticsMaps.cpp)
+    src/qml/DiagnosticsMaps.cpp
+    src/qml/MultiStreamMaps.h
+    src/qml/MultiStreamMaps.cpp
+    src/qml/PlayViewMaps.h
+    src/qml/PlayViewMaps.cpp
+    src/qml/StreamSettingsMaps.h
+    src/qml/StreamSettingsMaps.cpp)
 
 # Crash reporting (Sentry). Two gates, and only one of them is load-bearing.
 #
@@ -833,14 +864,12 @@ if(sentry_FOUND)
     target_compile_definitions(dish_io PRIVATE DISH_HAS_SENTRY=1)
     target_link_libraries(dish_io PRIVATE sentry::sentry)
 endif()
-# ERR-R4-09: Qt6::Network and Qt6::Gui stay PUBLIC on dish_io during C1-C2 and
-# flip PRIVATE in C3 once composer purification is complete.
+# ERR-R4-09: Qt6::Network and Qt6::Gui are PRIVATE to dish_io so dish_composer
+# is compile-time prevented from ever seeing QtGui or QtNetwork headers.
 target_link_libraries(dish_io
     PUBLIC
         dish_pure_core
         Qt6::Core
-        Qt6::Network
-        Qt6::Gui
         Opus::opus
         OpenSSL::Crypto
         enet
@@ -862,6 +891,8 @@ target_link_libraries(dish_io
         propsys
         advapi32
     PRIVATE
+        Qt6::Network
+        Qt6::Gui
         dish_warnings
         dish_strict)
 # GamepadNavBridge (src/Input/GamepadNavBridge.h) is registered via QML_FOREIGN.

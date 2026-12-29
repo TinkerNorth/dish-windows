@@ -3,10 +3,11 @@
 //
 // Owns the 3-tier StreamQuickSettings stores (Global -> Per-PC -> Per-Game ->
 // Live ephemeral overrides) and enforces strict compile-time Video vs Audio
-// domain isolation via AudioVideoSettingsReducer.
+// domain isolation via AudioVideoSettingsReducer. Purely typed: zero QVariant*.
 
 #pragma once
 
+#include "composer/MultiStreamTypes.h"
 #include "core/reducer/AudioVideoSettingsReducer.h"
 #include "core/screen/StreamQuickSettings.h"
 #include "source/store/StreamQuickSettingsStore.h"
@@ -14,7 +15,8 @@
 #include <QObject>
 #include <QSet>
 #include <QString>
-#include <QVariantMap>
+
+#include <functional>
 
 namespace dish::composer {
 
@@ -28,7 +30,13 @@ class AudioVideoSettingsController : public QObject {
     Q_OBJECT
 
   public:
+    using DisplayProbeFn = std::function<dish::screen::DisplayProbeInfo(void* hwnd)>;
+
     explicit AudioVideoSettingsController(QObject* parent = nullptr);
+    AudioVideoSettingsController(source::GlobalStreamSettingsStore globalStore,
+                                 source::PerPcStreamSettingsStore perPcStore,
+                                 source::PerGameStreamSettingsStore perGameStore,
+                                 DisplayProbeFn displayProbe, QObject* parent = nullptr);
 
     const dish::screen::DisplayProbeInfo& cachedDisplayProbe() const noexcept {
         return cachedDisplayProbe_;
@@ -46,26 +54,31 @@ class AudioVideoSettingsController : public QObject {
     void beginSessionWithResolved(const dish::screen::ResolvedStreamSettings& resolved);
     void clearLiveSession();
 
-    QVariantMap globalSettings(const dish::screen::HostStreamCapabilities& defaultCaps) const;
-    void saveGlobalSettings(const QVariantMap& values);
+    StreamSettingsTierSnapshot
+    globalSettings(const dish::screen::HostStreamCapabilities& defaultCaps) const;
+    void saveGlobalSettings(dish::screen::StreamSettingsOverrides overrides);
     void resetGlobalSettings();
 
-    QVariantMap perPcSettings(const QString& pcId,
-                              const dish::screen::HostStreamCapabilities& hostCaps) const;
-    void savePerPcSettings(const QString& pcId, const QVariantMap& values);
+    StreamSettingsTierSnapshot
+    perPcSettings(const QString& pcId, const dish::screen::HostStreamCapabilities& hostCaps) const;
+    void savePerPcSettings(const QString& pcId,
+                           const dish::screen::StreamSettingsOverrides& overrides);
     void resetPerPcSettings(const QString& pcId);
 
-    QVariantMap perGameSettings(const QString& pcId, const QString& appId,
-                                const dish::screen::HostStreamCapabilities& hostCaps) const;
-    void savePerGameSettings(const QString& pcId, const QString& appId, const QVariantMap& values);
+    StreamSettingsTierSnapshot
+    perGameSettings(const QString& pcId, const QString& appId,
+                    const dish::screen::HostStreamCapabilities& hostCaps) const;
+    void savePerGameSettings(const QString& pcId, const QString& appId,
+                             const dish::screen::StreamSettingsOverrides& overrides);
     void resetPerGameSettings(const QString& pcId, const QString& appId);
 
-    QVariantMap liveSettings(const QString& pcId, const QString& appId,
-                             const dish::screen::HostStreamCapabilities& hostCaps,
-                             bool isMoonlight) const;
+    StreamSettingsTierSnapshot liveSettings(const QString& pcId, const QString& appId,
+                                            const dish::screen::HostStreamCapabilities& hostCaps,
+                                            bool isMoonlight) const;
 
     LiveSettingsApplyResult applyLivePatch(const QString& pcId, const QString& appId,
-                                           const QVariantMap& values,
+                                           const dish::screen::StreamSettingsOverrides& patch,
+                                           bool clearAllWhenEmpty,
                                            const dish::screen::DisplayProbeInfo& display,
                                            const dish::screen::HostStreamCapabilities& hostCaps);
 
@@ -94,16 +107,11 @@ class AudioVideoSettingsController : public QObject {
         perGameStore_.migratePcId(oldPcId, newPcId);
     }
 
-    static dish::screen::StreamSettingsOverrides overridesFromVariantMap(const QVariantMap& values);
-    static QVariantMap overridesToVariantMap(const dish::screen::StreamSettingsOverrides& o);
-    static QVariantMap resolvedToVariantMap(const dish::screen::ResolvedStreamSettings& r);
-    static void attachHostCapsToVariantMap(QVariantMap& out,
-                                           const dish::screen::HostStreamCapabilities& c);
-
   private:
     source::GlobalStreamSettingsStore globalStore_;
     source::PerPcStreamSettingsStore perPcStore_;
     source::PerGameStreamSettingsStore perGameStore_;
+    DisplayProbeFn displayProbe_;
     dish::screen::DisplayProbeInfo cachedDisplayProbe_{};
     dish::screen::StreamSettingsOverrides liveOverrides_{};
     dish::screen::ResolvedStreamSettings activeLiveResolved_{};

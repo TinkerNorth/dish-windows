@@ -327,6 +327,15 @@ set(DISH_TEST_SOURCES
     test_gamepad_ui_routing.cpp
     test_handheld_detection.cpp
     test_app_model_lifecycle.cpp
+    test_screen_transient_clock.cpp
+    test_cast_target_poller.cpp
+    test_screen_session_registry.cpp
+    test_media_pipeline_supervisor.cpp
+    test_multi_stream_controller.cpp
+    test_power_lifecycle_bridge.cpp
+    test_audio_video_settings_controller.cpp
+    test_app_library_coordinator.cpp
+    test_input_ownership_coordinator.cpp
     test_performance_invariants.cpp
     test_architecture_purity.cpp)
 
@@ -336,6 +345,7 @@ add_executable(DishTests ${DISH_TEST_SOURCES})
 target_link_libraries(DishTests
     PRIVATE
         dish_app_qml
+        Qt6::Network
         Catch2::Catch2WithMain
         dish_warnings
         dish_strict)
@@ -350,7 +360,8 @@ add_executable(DishCoreTests
     test_sdl_motion_convert.cpp
     test_capture_mode.cpp
     test_capability_solver.cpp
-    test_moonlight_binding_reattach.cpp)
+    test_moonlight_binding_reattach.cpp
+    test_screen_transient_clock.cpp)
 set_target_properties(DishCoreTests PROPERTIES
     AUTOMOC OFF
     AUTORCC OFF
@@ -468,6 +479,7 @@ if(DISH_LOCK_STATS)
     target_link_libraries(DishLockLawTests
         PRIVATE
             dish_app_qml
+            Qt6::Network
             Catch2::Catch2WithMain
             dish_warnings
             dish_strict)
@@ -489,6 +501,7 @@ if(NOT DISH_ENABLE_ASAN)
     target_link_libraries(DishAllocLawTests
         PRIVATE
             dish_app_qml
+            Qt6::Network
             Catch2::Catch2WithMain
             dish_warnings
             dish_strict)
@@ -511,6 +524,7 @@ add_executable(DishLiveSatelliteE2ETests CrtAssertToStderr.cpp test_live_satelli
 target_link_libraries(DishLiveSatelliteE2ETests
     PRIVATE
         dish_app_qml
+        Qt6::Network
         Catch2::Catch2WithMain
         dish_warnings
         dish_strict)

@@ -235,7 +235,8 @@ TEST_CASE("src/core and src/architecture contain zero Qt header includes",
     }
 }
 
-TEST_CASE("src/composer contains zero qml/ includes, zero UI/ includes, and zero tr() calls",
+TEST_CASE("src/composer contains zero qml/ includes, zero UI/ includes, zero QVariant, and zero "
+          "tr() calls",
           "[architecture][composer][purity]") {
     const fs::path composerDir = repoRoot() / "src" / "composer";
     REQUIRE(fs::exists(composerDir));
@@ -268,6 +269,7 @@ TEST_CASE("src/composer contains zero qml/ includes, zero UI/ includes, and zero
             CHECK(line.find("<QtQuick") == std::string::npos);
             CHECK(line.find("<QtQml") == std::string::npos);
             CHECK(line.find("QGuiApplication") == std::string::npos);
+            CHECK(line.find("QVariant") == std::string::npos);
             CHECK_FALSE(containsTrCall(line));
             CHECK(line.find("QCoreApplication::translate") == std::string::npos);
         }

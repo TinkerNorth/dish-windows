@@ -2,22 +2,12 @@
   "allowed_upward_includes": [],
   "allowed_core_qt_files": [],
   "allowed_module_sccs": [],
-  "allowed_composer_qvariant_files": [
-    "src/composer/AudioVideoSettingsController.cpp",
-    "src/composer/AudioVideoSettingsController.h",
-    "src/composer/MediaPipelineSupervisor.cpp",
-    "src/composer/MediaPipelineSupervisor.h",
-    "src/composer/MultiStreamController.cpp",
-    "src/composer/MultiStreamController.h"
-  ],
   "allowed_qml_io_files": [
     "src/qml/AppViewModel.cpp",
     "src/qml/AppViewModel.h"
   ],
   "allowed_async_raw_this_files": [],
   "allowed_non_ui_tr_counts": {
-    "src/Models/Models.cpp": 4,
-    "src/Models/Models.h": 3,
     "src/Network/MoonlightManager.cpp": 3,
     "src/Network/PairingOutcome.cpp": 1,
     "src/Network/WifiConnectionManager.cpp": 27,
@@ -29,8 +19,8 @@
   },
   "file_loc_ratchet": {
     "src/qml/AppShell.qml": 1480,
-    "src/qml/AppViewModel.cpp": 8045,
-    "src/qml/AppViewModel.h": 1443,
+    "src/qml/AppViewModel.cpp": 8060,
+    "src/qml/AppViewModel.h": 1437,
     "src/qml/DiagnosticsMaps.cpp": 638,
     "src/qml/DiagnosticsMaps.h": 186,
     "src/qml/DirectDxgiPresenter.cpp": 1115,

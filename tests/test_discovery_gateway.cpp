@@ -4,6 +4,7 @@
 // The merge de-dupes by stable key: machineId, else ip:udpPort.
 
 #include "Models/Models.h"
+#include "qml/MultiStreamMaps.h"
 #include "source/connection/DiscoveryGateway.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -12,8 +13,8 @@
 
 using dish::models::DiscoveredServer;
 using dish::models::DiscoverySource;
-using dish::models::discoverySourceLabel;
 using dish::net::DiscoveryGateway;
+using dish::qml::discoverySourceLabel;
 
 namespace {
 DiscoveredServer server(const QString& name, const QString& ip, int udp = 9876) {

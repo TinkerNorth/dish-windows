@@ -13,9 +13,9 @@
 #include <QWindow>
 #include <QtQml/qqmlregistration.h>
 
-namespace dish::source::screen {
-class ScreenSessionCoordinator;
-} // namespace dish::source::screen
+namespace dish::composer {
+class MediaPipelineSupervisor;
+} // namespace dish::composer
 
 namespace dish::net {
 class MoonlightManager;
@@ -65,7 +65,7 @@ class ChromeBridge : public QObject {
     // published earlier are cached and flushed here — the first frames already
     // hit-test correctly.
     void setChrome(FramelessWindowChrome* chrome);
-    void setScreenCoordinator(dish::source::screen::ScreenSessionCoordinator* coordinator);
+    void setMediaSupervisor(dish::composer::MediaPipelineSupervisor* supervisor);
     void setMoonlightManager(dish::net::MoonlightManager* moonlight);
     void setDesktopInputCapture(dish::source::input::DesktopInputCapture* capture);
 
@@ -108,7 +108,7 @@ class ChromeBridge : public QObject {
     void syncVideoItemSink();
 
     FramelessWindowChrome* m_chrome = nullptr;
-    dish::source::screen::ScreenSessionCoordinator* m_screenCoordinator = nullptr;
+    dish::composer::MediaPipelineSupervisor* m_mediaSupervisor = nullptr;
     dish::net::MoonlightManager* m_moonlight = nullptr;
     dish::source::input::DesktopInputCapture* m_desktopCapture = nullptr;
     QPointer<dish::qml::ScreenVideoItem> m_videoItem;

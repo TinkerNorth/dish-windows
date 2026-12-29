@@ -5,14 +5,27 @@
 
 #include "source/screen/DisplayProbe.h"
 
+#include <utility>
+
 namespace dish::composer {
 
-AudioVideoSettingsController::AudioVideoSettingsController(QObject* parent) : QObject(parent) {
-    cachedDisplayProbe_ = source::screen::probeTargetDisplay(nullptr);
+AudioVideoSettingsController::AudioVideoSettingsController(QObject* parent)
+    : QObject(parent),
+      displayProbe_([](void* hwnd) { return source::screen::probeTargetDisplay(hwnd); }) {
+    cachedDisplayProbe_ = displayProbe_(nullptr);
+}
+
+AudioVideoSettingsController::AudioVideoSettingsController(
+    source::GlobalStreamSettingsStore globalStore, source::PerPcStreamSettingsStore perPcStore,
+    source::PerGameStreamSettingsStore perGameStore, DisplayProbeFn displayProbe, QObject* parent)
+    : QObject(parent), globalStore_(std::move(globalStore)), perPcStore_(std::move(perPcStore)),
+      perGameStore_(std::move(perGameStore)), displayProbe_(std::move(displayProbe)) {
+    if (displayProbe_) { cachedDisplayProbe_ = displayProbe_(nullptr); }
 }
 
 bool AudioVideoSettingsController::refreshDisplayProbe(void* hwnd) {
-    const auto next = source::screen::probeTargetDisplay(hwnd);
+    if (!displayProbe_) { return false; }
+    const auto next = displayProbe_(hwnd);
     if (next == cachedDisplayProbe_) { return false; }
     cachedDisplayProbe_ = next;
     return true;
@@ -45,205 +58,54 @@ void AudioVideoSettingsController::clearLiveSession() {
     hasActiveLiveResolved_ = false;
 }
 
-dish::screen::StreamSettingsOverrides
-AudioVideoSettingsController::overridesFromVariantMap(const QVariantMap& values) {
-    dish::screen::StreamSettingsOverrides o;
-    const auto readStr = [&](const char* key) -> std::optional<std::string> {
-        const QString k = QLatin1String(key);
-        if (!values.contains(k)) { return std::nullopt; }
-        const QVariant v = values.value(k);
-        if (v.isNull() || !v.isValid()) { return std::nullopt; }
-        const QString s = v.toString().trimmed();
-        if (s.isEmpty() || s == QLatin1String("inherit")) { return std::nullopt; }
-        return s.toStdString();
-    };
-    const auto readInt = [&](const char* key) -> std::optional<int> {
-        const QString k = QLatin1String(key);
-        if (!values.contains(k)) { return std::nullopt; }
-        const QVariant v = values.value(k);
-        if (v.isNull() || !v.isValid()) { return std::nullopt; }
-        if (v.typeId() == QMetaType::QString && v.toString() == QLatin1String("inherit")) {
-            return std::nullopt;
-        }
-        const int n = v.toInt();
-        if (n < 0) { return std::nullopt; }
-        return n;
-    };
-
-    o.resolution = readStr("resolution");
-    if (!o.resolution.has_value() && (values.contains(QStringLiteral("maxWidth")) ||
-                                      values.contains(QStringLiteral("maxHeight")))) {
-        const int mw = values.value(QStringLiteral("maxWidth"), 0).toInt();
-        const int mh = values.value(QStringLiteral("maxHeight"), 0).toInt();
-        if (mw > 0 || mh > 0) {
-            o.resolution = dish::screen::resolutionTokenFromDimensions(mw, mh);
-        } else {
-            o.resolution = std::string("auto");
-        }
-    }
-    o.refreshRateHz = readInt("refreshRateHz");
-    if (!o.refreshRateHz.has_value() && values.contains(QStringLiteral("maxFps"))) {
-        o.refreshRateHz = readInt("maxFps");
-    }
-    if (const auto rawHdr = readStr("hdr"); rawHdr.has_value()) {
-        o.hdr = std::string(
-            dish::reducer::hdrPreferenceWire(dish::reducer::parseHdrPreference(*rawHdr)));
-    }
-    o.maxBitrateKbps = readInt("maxBitrateKbps");
-    o.pacingMode = readStr("pacingMode");
-    o.codec = readStr("codec");
-    o.chroma = readStr("chroma");
-    o.audioChannels = readInt("audioChannels");
-    o.soundStrategy = readStr("soundStrategy");
-    o.displayStrategy = readStr("displayStrategy");
-    o.sessionMode = readStr("sessionMode");
-    o.sanitizeInPlace();
-    return o;
-}
-
-QVariantMap AudioVideoSettingsController::overridesToVariantMap(
-    const dish::screen::StreamSettingsOverrides& o) {
-    QVariantMap m;
-    if (o.resolution.has_value()) {
-        m[QStringLiteral("resolution")] = QString::fromStdString(*o.resolution);
-    }
-    if (o.refreshRateHz.has_value()) { m[QStringLiteral("refreshRateHz")] = *o.refreshRateHz; }
-    if (o.maxBitrateKbps.has_value()) { m[QStringLiteral("maxBitrateKbps")] = *o.maxBitrateKbps; }
-    if (o.hdr.has_value()) { m[QStringLiteral("hdr")] = QString::fromStdString(*o.hdr); }
-    if (o.codec.has_value()) { m[QStringLiteral("codec")] = QString::fromStdString(*o.codec); }
-    if (o.chroma.has_value()) { m[QStringLiteral("chroma")] = QString::fromStdString(*o.chroma); }
-    if (o.audioChannels.has_value()) { m[QStringLiteral("audioChannels")] = *o.audioChannels; }
-    if (o.soundStrategy.has_value()) {
-        m[QStringLiteral("soundStrategy")] = QString::fromStdString(*o.soundStrategy);
-    }
-    if (o.pacingMode.has_value()) {
-        m[QStringLiteral("pacingMode")] = QString::fromStdString(*o.pacingMode);
-    }
-    if (o.displayStrategy.has_value()) {
-        m[QStringLiteral("displayStrategy")] = QString::fromStdString(*o.displayStrategy);
-    }
-    if (o.sessionMode.has_value()) {
-        m[QStringLiteral("sessionMode")] = QString::fromStdString(*o.sessionMode);
-    }
-    return m;
-}
-
-QVariantMap
-AudioVideoSettingsController::resolvedToVariantMap(const dish::screen::ResolvedStreamSettings& r) {
-    QVariantMap m;
-    m[QStringLiteral("resolution")] = QString::fromStdString(r.resolution);
-    m[QStringLiteral("maxWidth")] = (r.resolution == "auto") ? 0 : r.effectiveWidth;
-    m[QStringLiteral("maxHeight")] = (r.resolution == "auto") ? 0 : r.effectiveHeight;
-    m[QStringLiteral("effectiveWidth")] = r.effectiveWidth;
-    m[QStringLiteral("effectiveHeight")] = r.effectiveHeight;
-    m[QStringLiteral("refreshRateHz")] = r.refreshRateHz;
-    m[QStringLiteral("maxFps")] = r.refreshRateHz;
-    m[QStringLiteral("effectiveFps")] = r.effectiveFps;
-    m[QStringLiteral("effectiveRefreshRateX100")] = r.effectiveRefreshRateX100;
-    m[QStringLiteral("hdr")] = QString::fromStdString(r.hdr);
-    m[QStringLiteral("effectiveHdr10")] = r.effectiveHdr10;
-    m[QStringLiteral("maxBitrateKbps")] = r.maxBitrateKbps;
-    m[QStringLiteral("effectiveMoonlightBitrateKbps")] = r.effectiveMoonlightBitrateKbps;
-    m[QStringLiteral("effectiveSatelliteAutoStartMbps")] =
-        r.effectiveSatelliteAutoBitrate.startMbps;
-    m[QStringLiteral("effectiveSatelliteAutoCeilingMbps")] =
-        r.effectiveSatelliteAutoBitrate.ceilingMbps;
-    m[QStringLiteral("pacingMode")] = QString::fromStdString(r.pacingMode);
-    m[QStringLiteral("effectivePacingMode")] = QString::fromStdString(r.effectivePacingMode);
-    m[QStringLiteral("codec")] = QString::fromStdString(r.codec);
-    m[QStringLiteral("chroma")] = QString::fromStdString(r.chroma);
-    m[QStringLiteral("effectiveChroma")] = QString::fromStdString(r.effectiveChroma);
-    m[QStringLiteral("audioChannels")] = r.audioChannels;
-    m[QStringLiteral("effectiveAudioChannels")] = r.effectiveAudioChannels;
-    m[QStringLiteral("soundStrategy")] = QString::fromStdString(r.soundStrategy);
-    m[QStringLiteral("displayStrategy")] = QString::fromStdString(r.displayStrategy);
-    m[QStringLiteral("sessionMode")] = QString::fromStdString(r.sessionMode);
-    const auto srcStr = [](dish::screen::StreamSettingSource s) {
-        const auto sv = dish::screen::streamSettingSourceName(s);
-        return QString::fromLatin1(sv.data(), static_cast<qsizetype>(sv.size()));
-    };
-    m[QStringLiteral("resolutionSource")] = srcStr(r.resolutionSource);
-    m[QStringLiteral("refreshRateSource")] = srcStr(r.refreshRateSource);
-    m[QStringLiteral("hdrSource")] = srcStr(r.hdrSource);
-    m[QStringLiteral("maxBitrateSource")] = srcStr(r.maxBitrateSource);
-    m[QStringLiteral("pacingModeSource")] = srcStr(r.pacingModeSource);
-    m[QStringLiteral("codecSource")] = srcStr(r.codecSource);
-    m[QStringLiteral("chromaSource")] = srcStr(r.chromaSource);
-    m[QStringLiteral("audioChannelsSource")] = srcStr(r.audioChannelsSource);
-    m[QStringLiteral("soundStrategySource")] = srcStr(r.soundStrategySource);
-    m[QStringLiteral("displayStrategySource")] = srcStr(r.displayStrategySource);
-    m[QStringLiteral("sessionModeSource")] = srcStr(r.sessionModeSource);
-    return m;
-}
-
-void AudioVideoSettingsController::attachHostCapsToVariantMap(
-    QVariantMap& out, const dish::screen::HostStreamCapabilities& c) {
-    out[QStringLiteral("supportsHdr")] = c.supportsHdr;
-    out[QStringLiteral("supportsVirtualDisplay")] = c.supportsVirtualDisplay;
-    out[QStringLiteral("supportsAv1")] = c.supportsAv1;
-    out[QStringLiteral("supportsHevc")] = c.supportsHevc;
-    out[QStringLiteral("supportsPyroWave")] = c.supportsPyroWave;
-    out[QStringLiteral("supportsChroma444")] = c.supportsChroma444;
-    out[QStringLiteral("isMoonlight")] = c.isMoonlight;
-    out[QStringLiteral("virtualDisplayMaxWidth")] = c.virtualDisplayMaxWidth;
-    out[QStringLiteral("virtualDisplayMaxHeight")] = c.virtualDisplayMaxHeight;
-    out[QStringLiteral("virtualDisplayMaxRefreshHz")] = c.virtualDisplayMaxRefreshHz;
-    out[QStringLiteral("physicalMaxRefreshHz")] = c.physicalMaxRefreshHz;
-    out[QStringLiteral("liveReconfigureSupported")] = c.liveReconfigureSupported;
-    out[QStringLiteral("maxAudioChannels")] = c.maxAudioChannels;
-}
-
-QVariantMap AudioVideoSettingsController::globalSettings(
+StreamSettingsTierSnapshot AudioVideoSettingsController::globalSettings(
     const dish::screen::HostStreamCapabilities& defaultCaps) const {
     const auto overrides = globalStore_.load();
-    const auto resolved = dish::screen::resolveStreamSettings(overrides, {}, {}, {},
-                                                              cachedDisplayProbe_, defaultCaps);
-    QVariantMap out = resolvedToVariantMap(resolved);
-    attachHostCapsToVariantMap(out, defaultCaps);
-    out[QStringLiteral("overrides")] = overridesToVariantMap(overrides);
-    out[QStringLiteral("hasOverrides")] = !overrides.isEmpty();
-    out[QStringLiteral("hasVideoOverrides")] =
-        !dish::reducer::videoOverrideFromLegacy(overrides).isEmpty();
-    out[QStringLiteral("hasAudioOverrides")] =
-        !dish::reducer::audioOverrideFromLegacy(overrides).isEmpty();
-    out[QStringLiteral("autoDisplaySummary")] = autoDisplaySummary();
-    return out;
+    StreamSettingsTierSnapshot snap;
+    snap.resolved = dish::screen::resolveStreamSettings(overrides, {}, {}, {}, cachedDisplayProbe_,
+                                                        defaultCaps);
+    snap.hostCaps = defaultCaps;
+    snap.overrides = overrides;
+    snap.hasOverrides = !overrides.isEmpty();
+    snap.hasVideoOverrides = !dish::reducer::videoOverrideFromLegacy(overrides).isEmpty();
+    snap.hasAudioOverrides = !dish::reducer::audioOverrideFromLegacy(overrides).isEmpty();
+    snap.isAllAuto = overrides.isEmpty();
+    snap.autoDisplaySummary = autoDisplaySummary();
+    return snap;
 }
 
-void AudioVideoSettingsController::saveGlobalSettings(const QVariantMap& values) {
-    auto overrides = overridesFromVariantMap(values);
+void AudioVideoSettingsController::saveGlobalSettings(
+    dish::screen::StreamSettingsOverrides overrides) {
+    overrides.sanitizeInPlace();
     overrides.stripRedundantAutoInPlace();
     globalStore_.save(overrides);
 }
 
 void AudioVideoSettingsController::resetGlobalSettings() { globalStore_.reset(); }
 
-QVariantMap AudioVideoSettingsController::perPcSettings(
+StreamSettingsTierSnapshot AudioVideoSettingsController::perPcSettings(
     const QString& pcId, const dish::screen::HostStreamCapabilities& hostCaps) const {
     const auto global = globalStore_.load();
     const auto perPc = perPcStore_.overridesFor(pcId);
-    const auto inherited =
+    StreamSettingsTierSnapshot snap;
+    snap.inherited =
         dish::screen::resolveStreamSettings(global, {}, {}, {}, cachedDisplayProbe_, hostCaps);
-    const auto resolved =
+    snap.resolved =
         dish::screen::resolveStreamSettings(global, perPc, {}, {}, cachedDisplayProbe_, hostCaps);
-    QVariantMap out = resolvedToVariantMap(resolved);
-    attachHostCapsToVariantMap(out, hostCaps);
-    out[QStringLiteral("overrides")] = overridesToVariantMap(perPc);
-    out[QStringLiteral("inherited")] = resolvedToVariantMap(inherited);
-    out[QStringLiteral("hasOverrides")] = !perPc.isEmpty();
-    out[QStringLiteral("hasVideoOverrides")] =
-        !dish::reducer::videoOverrideFromLegacy(perPc).isEmpty();
-    out[QStringLiteral("hasAudioOverrides")] =
-        !dish::reducer::audioOverrideFromLegacy(perPc).isEmpty();
-    out[QStringLiteral("isAllAuto")] = perPc.isEmpty() && global.isEmpty();
-    out[QStringLiteral("autoDisplaySummary")] = autoDisplaySummary();
-    return out;
+    snap.hostCaps = hostCaps;
+    snap.overrides = perPc;
+    snap.hasOverrides = !perPc.isEmpty();
+    snap.hasVideoOverrides = !dish::reducer::videoOverrideFromLegacy(perPc).isEmpty();
+    snap.hasAudioOverrides = !dish::reducer::audioOverrideFromLegacy(perPc).isEmpty();
+    snap.isAllAuto = perPc.isEmpty() && global.isEmpty();
+    snap.autoDisplaySummary = autoDisplaySummary();
+    return snap;
 }
 
-void AudioVideoSettingsController::savePerPcSettings(const QString& pcId,
-                                                     const QVariantMap& values) {
+void AudioVideoSettingsController::savePerPcSettings(
+    const QString& pcId, const dish::screen::StreamSettingsOverrides& overrides) {
     if (pcId.isEmpty()) { return; }
-    perPcStore_.saveOverrides(pcId, overridesFromVariantMap(values));
+    perPcStore_.saveOverrides(pcId, overrides);
 }
 
 void AudioVideoSettingsController::resetPerPcSettings(const QString& pcId) {
@@ -251,33 +113,32 @@ void AudioVideoSettingsController::resetPerPcSettings(const QString& pcId) {
     perPcStore_.resetOverrides(pcId);
 }
 
-QVariantMap AudioVideoSettingsController::perGameSettings(
+StreamSettingsTierSnapshot AudioVideoSettingsController::perGameSettings(
     const QString& pcId, const QString& appId,
     const dish::screen::HostStreamCapabilities& hostCaps) const {
     const auto global = globalStore_.load();
     const auto perPc = perPcStore_.overridesFor(pcId);
     const auto perGame = perGameStore_.overridesFor(pcId, appId);
-    const auto inherited =
+    StreamSettingsTierSnapshot snap;
+    snap.inherited =
         dish::screen::resolveStreamSettings(global, perPc, {}, {}, cachedDisplayProbe_, hostCaps);
-    const auto resolved = dish::screen::resolveStreamSettings(global, perPc, perGame, {},
-                                                              cachedDisplayProbe_, hostCaps);
-    QVariantMap out = resolvedToVariantMap(resolved);
-    attachHostCapsToVariantMap(out, hostCaps);
-    out[QStringLiteral("overrides")] = overridesToVariantMap(perGame);
-    out[QStringLiteral("inherited")] = resolvedToVariantMap(inherited);
-    out[QStringLiteral("hasOverrides")] = !perGame.isEmpty();
-    out[QStringLiteral("hasVideoOverrides")] =
-        !dish::reducer::videoOverrideFromLegacy(perGame).isEmpty();
-    out[QStringLiteral("hasAudioOverrides")] =
-        !dish::reducer::audioOverrideFromLegacy(perGame).isEmpty();
-    out[QStringLiteral("autoDisplaySummary")] = autoDisplaySummary();
-    return out;
+    snap.resolved = dish::screen::resolveStreamSettings(global, perPc, perGame, {},
+                                                        cachedDisplayProbe_, hostCaps);
+    snap.hostCaps = hostCaps;
+    snap.overrides = perGame;
+    snap.hasOverrides = !perGame.isEmpty();
+    snap.hasVideoOverrides = !dish::reducer::videoOverrideFromLegacy(perGame).isEmpty();
+    snap.hasAudioOverrides = !dish::reducer::audioOverrideFromLegacy(perGame).isEmpty();
+    snap.isAllAuto = perGame.isEmpty() && perPc.isEmpty() && global.isEmpty();
+    snap.autoDisplaySummary = autoDisplaySummary();
+    return snap;
 }
 
-void AudioVideoSettingsController::savePerGameSettings(const QString& pcId, const QString& appId,
-                                                       const QVariantMap& values) {
+void AudioVideoSettingsController::savePerGameSettings(
+    const QString& pcId, const QString& appId,
+    const dish::screen::StreamSettingsOverrides& overrides) {
     if (pcId.isEmpty() || appId.isEmpty()) { return; }
-    perGameStore_.saveOverrides(pcId, appId, overridesFromVariantMap(values));
+    perGameStore_.saveOverrides(pcId, appId, overrides);
 }
 
 void AudioVideoSettingsController::resetPerGameSettings(const QString& pcId, const QString& appId) {
@@ -285,39 +146,38 @@ void AudioVideoSettingsController::resetPerGameSettings(const QString& pcId, con
     perGameStore_.resetOverrides(pcId, appId);
 }
 
-QVariantMap
+StreamSettingsTierSnapshot
 AudioVideoSettingsController::liveSettings(const QString& pcId, const QString& appId,
                                            const dish::screen::HostStreamCapabilities& hostCaps,
                                            bool isMoonlight) const {
-    const auto resolved = resolveFor(pcId, appId, cachedDisplayProbe_, hostCaps, true);
-    QVariantMap out = resolvedToVariantMap(resolved);
-    attachHostCapsToVariantMap(out, hostCaps);
-    out[QStringLiteral("liveOverrides")] = overridesToVariantMap(liveOverrides_);
-    out[QStringLiteral("hasLiveOverrides")] = !liveOverrides_.isEmpty();
-    out[QStringLiteral("hasLiveVideoOverrides")] =
-        !dish::reducer::videoOverrideFromLegacy(liveOverrides_).isEmpty();
-    out[QStringLiteral("hasLiveAudioOverrides")] =
-        !dish::reducer::audioOverrideFromLegacy(liveOverrides_).isEmpty();
-    out[QStringLiteral("autoDisplaySummary")] = autoDisplaySummary();
-    out[QStringLiteral("isMoonlight")] = isMoonlight;
-    out[QStringLiteral("isAllAuto")] =
-        liveOverrides_.isEmpty() && perGameStore_.overridesFor(pcId, appId).isEmpty() &&
-        perPcStore_.overridesFor(pcId).isEmpty() && globalStore_.load().isEmpty();
-    return out;
+    StreamSettingsTierSnapshot snap;
+    snap.resolved = resolveFor(pcId, appId, cachedDisplayProbe_, hostCaps, true);
+    snap.hostCaps = hostCaps;
+    snap.overrides = liveOverrides_;
+    snap.hasOverrides = !liveOverrides_.isEmpty();
+    snap.hasVideoOverrides = !dish::reducer::videoOverrideFromLegacy(liveOverrides_).isEmpty();
+    snap.hasAudioOverrides = !dish::reducer::audioOverrideFromLegacy(liveOverrides_).isEmpty();
+    snap.autoDisplaySummary = autoDisplaySummary();
+    snap.isMoonlight = isMoonlight;
+    snap.isAllAuto = liveOverrides_.isEmpty() &&
+                     perGameStore_.overridesFor(pcId, appId).isEmpty() &&
+                     perPcStore_.overridesFor(pcId).isEmpty() && globalStore_.load().isEmpty();
+    return snap;
 }
 
-LiveSettingsApplyResult
-AudioVideoSettingsController::applyLivePatch(const QString& pcId, const QString& appId,
-                                             const QVariantMap& values,
-                                             const dish::screen::DisplayProbeInfo& display,
-                                             const dish::screen::HostStreamCapabilities& hostCaps) {
+LiveSettingsApplyResult AudioVideoSettingsController::applyLivePatch(
+    const QString& pcId, const QString& appId, const dish::screen::StreamSettingsOverrides& patch,
+    bool clearAllWhenEmpty, const dish::screen::DisplayProbeInfo& display,
+    const dish::screen::HostStreamCapabilities& hostCaps) {
     cachedDisplayProbe_ = display;
     const auto prev = hasActiveLiveResolved_ ? activeLiveResolved_
                                              : resolveFor(pcId, appId, display, hostCaps, true);
-    if (values.isEmpty()) {
+    if (clearAllWhenEmpty) {
         liveOverrides_ = dish::screen::StreamSettingsOverrides{};
     } else {
-        liveOverrides_.mergeFrom(overridesFromVariantMap(values));
+        auto clean = patch;
+        clean.sanitizeInPlace();
+        liveOverrides_.mergeFrom(clean);
     }
     const auto next = resolveFor(pcId, appId, display, hostCaps, true);
     const auto path = dish::screen::classifyLiveSettingsChange(prev, next);

@@ -12,7 +12,8 @@
 #include "core/moonlight/MoonlightControl.h"
 #include "source/input/DesktopInputCapture.h"
 #include "source/library/AppArtworkCache.h"
-#include "source/screen/ScreenSessionCoordinator.h"
+#include "composer/MediaPipelineSupervisor.h"
+#include "composer/MultiStreamController.h"
 #include "qml/AppArtworkImageProvider.h"
 #include "qml/AppViewModel.h"
 #include "qml/ConnectionListModel.h"
@@ -333,7 +334,7 @@ class ScopedWindowChromeGuard {
     ~ScopedWindowChromeGuard() {
         if (bridge_ != nullptr) {
             bridge_->setChrome(nullptr);
-            bridge_->setScreenCoordinator(nullptr);
+            bridge_->setMediaSupervisor(nullptr);
             bridge_->setMoonlightManager(nullptr);
             bridge_->setDesktopInputCapture(nullptr);
         }
@@ -412,8 +413,8 @@ void wireWindowChrome(
             if (window->handle() != nullptr) {
                 void* const hwnd = reinterpret_cast<void*>(window->winId());
                 model.taskbar()->attachWindow(hwnd);
-                if (model.screenCoordinator() != nullptr) {
-                    model.screenCoordinator()->attachSmtcWindow(hwnd);
+                if (model.mediaSupervisor() != nullptr) {
+                    model.mediaSupervisor()->attachSmtcWindow(hwnd);
                 }
             }
         },
@@ -528,9 +529,8 @@ int runQmlApp(dish::AppModel& model, const StartupOptions& options) {
                 }
                 return;
             }
-            const auto snap = model.screenCoordinator() != nullptr
-                                  ? model.screenCoordinator()->playWindowSnapshot()
-                                  : dish::source::screen::PlayWindowSnapshot{};
+            const auto snap = model.multiStream() != nullptr ? model.multiStream()->playWindowView()
+                                                             : dish::composer::PlayWindowView{};
             if (!snap.open || snap.pcId.isEmpty()) { return; }
             if (auto* conn = model.wifi()->get(snap.pcId);
                 conn != nullptr && conn->client() != nullptr) {
@@ -551,9 +551,8 @@ int runQmlApp(dish::AppModel& model, const StartupOptions& options) {
                 if (ev.wheelH != 0) { ctrl->sendMouseScrollH(ev.wheelH); }
                 return;
             }
-            const auto snap = model.screenCoordinator() != nullptr
-                                  ? model.screenCoordinator()->playWindowSnapshot()
-                                  : dish::source::screen::PlayWindowSnapshot{};
+            const auto snap = model.multiStream() != nullptr ? model.multiStream()->playWindowView()
+                                                             : dish::composer::PlayWindowView{};
             if (!snap.open || snap.pcId.isEmpty()) { return; }
             if (auto* conn = model.wifi()->get(snap.pcId);
                 conn != nullptr && conn->client() != nullptr) {
@@ -584,9 +583,8 @@ int runQmlApp(dish::AppModel& model, const StartupOptions& options) {
                 }
                 return;
             }
-            const auto snap = model.screenCoordinator() != nullptr
-                                  ? model.screenCoordinator()->playWindowSnapshot()
-                                  : dish::source::screen::PlayWindowSnapshot{};
+            const auto snap = model.multiStream() != nullptr ? model.multiStream()->playWindowView()
+                                                             : dish::composer::PlayWindowView{};
             if (!snap.open || snap.pcId.isEmpty()) { return; }
             if (auto* conn = model.wifi()->get(snap.pcId);
                 conn != nullptr && conn->client() != nullptr) {
@@ -600,7 +598,7 @@ int runQmlApp(dish::AppModel& model, const StartupOptions& options) {
     dish::chrome::TokensBridge tokensBridge;
     const ChromeBridges bridges{&chromeBridge, &themeBridge, &tokensBridge};
     registerChromeSingletons(bridges);
-    chromeBridge.setScreenCoordinator(model.screenCoordinator());
+    chromeBridge.setMediaSupervisor(model.mediaSupervisor());
     chromeBridge.setMoonlightManager(model.moonlight());
     chromeBridge.setDesktopInputCapture(&desktopCapture);
     QObject::connect(&chromeBridge, &dish::chrome::ChromeBridge::desktopPointerLockedChanged,

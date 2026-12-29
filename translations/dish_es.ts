@@ -8930,36 +8930,6 @@
     </message>
 </context>
 <context>
-    <name>dish::models::DiscoverySource</name>
-    <message>
-        <source>UDP broadcast</source>
-        <translation>Difusión UDP</translation>
-    </message>
-    <message>
-        <source>mDNS</source>
-        <translation>mDNS</translation>
-    </message>
-    <message>
-        <source>mDNS + broadcast</source>
-        <translation>mDNS + difusión</translation>
-    </message>
-</context>
-<context>
-    <name>dish::models::InputPolicy</name>
-    <message>
-        <source>Interactive</source>
-        <translation>Interactivo</translation>
-    </message>
-    <message>
-        <source>Gamepad only</source>
-        <translation>Solo mando</translation>
-    </message>
-    <message>
-        <source>View only</source>
-        <translation>Solo ver</translation>
-    </message>
-</context>
-<context>
     <name>dish::net::MoonlightManager</name>
     <message>
         <source>Could not reach a Moonlight host at %1:%2. Check the address and try again.</source>
@@ -9193,6 +9163,36 @@
     <message>
         <source>This PC</source>
         <translation>Este PC</translation>
+    </message>
+</context>
+<context>
+    <name>dish::qml::DiscoverySource</name>
+    <message>
+        <source>UDP broadcast</source>
+        <translation>Difusión UDP</translation>
+    </message>
+    <message>
+        <source>mDNS</source>
+        <translation>mDNS</translation>
+    </message>
+    <message>
+        <source>mDNS + broadcast</source>
+        <translation>mDNS + difusión</translation>
+    </message>
+</context>
+<context>
+    <name>dish::qml::InputPolicy</name>
+    <message>
+        <source>Interactive</source>
+        <translation>Interactivo</translation>
+    </message>
+    <message>
+        <source>Gamepad only</source>
+        <translation>Solo mando</translation>
+    </message>
+    <message>
+        <source>View only</source>
+        <translation>Solo ver</translation>
     </message>
 </context>
 <context>

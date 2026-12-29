@@ -3,123 +3,139 @@
 
 #include "composer/MultiStreamController.h"
 
-#include "Models/Models.h"
-#include "source/screen/ScreenSessionCoordinator.h"
+#include "composer/MediaPipelineSupervisor.h"
+#include "composer/MultiStreamProjection.h"
+#include "source/screen/CastTargetPoller.h"
+#include "source/screen/IScreenControlTransport.h"
 
-#include <QSet>
+#include <QPointer>
+
+#include <utility>
 
 namespace dish::composer {
 
-MultiStreamController::MultiStreamController(source::screen::ScreenSessionCoordinator* coordinator,
+MultiStreamController::MultiStreamController(source::screen::IScreenControlTransport* transport,
+                                             ScreenSessionRegistry* registry,
+                                             MediaPipelineSupervisor* media,
+                                             source::screen::CastTargetPoller* castPoller,
                                              QObject* parent)
-    : QObject(parent), coordinator_(coordinator) {}
+    : QObject(parent), transport_(transport), registry_(registry), media_(media),
+      castPoller_(castPoller) {
+    if (registry_ != nullptr) {
+        registry_->setPlayWindowContextFn([this]() -> std::pair<QString, std::uint32_t> {
+            if (media_ == nullptr) { return {}; }
+            return {media_->playWindowOpen() ? media_->playWindowPcId() : QString(),
+                    media_->activeStreamId()};
+        });
+        registry_->setActiveHasPictureFn(
+            [this]() { return media_ != nullptr && media_->activeHasPicture(); });
+        QObject::connect(registry_, &ScreenSessionRegistry::changed, this, [this] {
+            syncMediaSideEffects();
+            emit changed();
+        });
+        const auto onPcGone = [this](const QString& pcId) {
+            if (media_ != nullptr) {
+                if (media_->activeViewerPcId() == pcId) {
+                    clearV8SessionState();
+                    media_->stopActiveViewer(/*closePlayWin=*/true);
+                }
+                media_->clearPlayWindow(pcId);
+                media_->clearSmtcPausedIf(pcId);
+            }
+            syncMediaSideEffects();
+        };
+        QObject::connect(registry_, &ScreenSessionRegistry::pcRemoved, this, onPcGone);
+        QObject::connect(registry_, &ScreenSessionRegistry::pcLiveStateCleared, this, onPcGone);
+        QObject::connect(registry_, &ScreenSessionRegistry::stateReplyReadyForReconcile, this,
+                         &MultiStreamController::reconcileViewerForState);
+        QObject::connect(registry_, &ScreenSessionRegistry::pendingPlayReady, this,
+                         &MultiStreamController::playApp);
+        QObject::connect(registry_, &ScreenSessionRegistry::closePlayWindowOnError, this,
+                         [this](const QString& pcId) {
+                             if (media_ != nullptr && !media_->activeHasPicture()) {
+                                 media_->clearPlayWindow(pcId);
+                             }
+                         });
+        QObject::connect(registry_, &ScreenSessionRegistry::restartBackoffExhausted, this,
+                         [this](const QString& pcId) {
+                             if (media_ != nullptr && !media_->activeHasPicture()) {
+                                 media_->clearPlayWindow(pcId);
+                             }
+                         });
+    }
+    if (media_ != nullptr) {
+        QObject::connect(media_, &MediaPipelineSupervisor::changed, this,
+                         &MultiStreamController::changed);
+        QObject::connect(media_, &MediaPipelineSupervisor::firstFrameClearedSettingsTransients,
+                         this, [this] {
+                             if (registry_ != nullptr) {
+                                 registry_->transients().clearSettingsTransients();
+                             }
+                         });
+        QObject::connect(media_, &MediaPipelineSupervisor::audioSystemStopped, this,
+                         &MultiStreamController::onAudioSystemStopped);
+        QObject::connect(media_, &MediaPipelineSupervisor::smtcPlayRequested, this,
+                         &MultiStreamController::onSmtcPlayRequested);
+        QObject::connect(media_, &MediaPipelineSupervisor::smtcPauseRequested, this,
+                         &MultiStreamController::onSmtcPauseRequested);
+        QObject::connect(media_, &MediaPipelineSupervisor::decoderSpent, this,
+                         &MultiStreamController::onDecoderSpent);
+        QObject::connect(media_, &MediaPipelineSupervisor::streamEnded, this,
+                         &MultiStreamController::onStreamEnded);
+        QObject::connect(media_, &MediaPipelineSupervisor::streamSilent, this,
+                         [this](const QString& pcId) {
+                             if (registry_ != nullptr) { registry_->requestScreenState(pcId); }
+                         });
+    }
+    if (castPoller_ != nullptr) {
+        QObject::connect(castPoller_, &source::screen::CastTargetPoller::changed, this,
+                         &MultiStreamController::changed);
+    }
+}
+
+bool MultiStreamController::isVisibleInSession(const QString& pcId) const {
+    return registry_ != nullptr && registry_->isVisibleInSession(pcId);
+}
+
+bool MultiStreamController::speaksMultiStreamV8(const QString& pcId) const {
+    return registry_ != nullptr && registry_->speaksMultiStreamV8(pcId);
+}
+
+bool MultiStreamController::hasActiveScreenOrSound() const noexcept {
+    return media_ != nullptr && media_->hasActiveScreenOrSound();
+}
+
+PcScreenView MultiStreamController::snapshotFor(const QString& pcId) const {
+    if (registry_ == nullptr) { return PcScreenView{pcId}; }
+    return registry_->snapshotFor(pcId, media_ != nullptr && media_->holdsViewerFor(pcId));
+}
+
+PlayWindowView MultiStreamController::playWindowView() const {
+    if (registry_ == nullptr || media_ == nullptr) { return {}; }
+    return media_->playWindowView(*registry_, activeV8PcId_, activeV8StreamId_, activeV8AudioRoute_,
+                                  activeV8AudioSource_);
+}
+
+void MultiStreamController::clearV8SessionState() {
+    activeV8PcId_.clear();
+    activeV8StreamId_.clear();
+    activeV8CreatedAtMs_ = 0;
+    activeV8HasVideo_ = false;
+    activeV8HasAudio_ = false;
+    activeV8AudioRoute_.clear();
+    activeV8AudioSource_.clear();
+}
 
 dish::reducer::MultiStreamPcState
 MultiStreamController::buildReducerState(const QString& pcId, bool isMoonlightHost,
                                          bool localPlayOpen) const {
-    dish::reducer::MultiStreamPcState out{};
-    if (localPlayOpen) { out.phase = dish::reducer::MultiStreamPhase::LiveHere; }
-    if (coordinator_ == nullptr || pcId.isEmpty() || isMoonlightHost) { return out; }
-
-    out.speaksV8 = coordinator_->speaksMultiStreamV8(pcId);
-    const auto snap = coordinator_->snapshotFor(pcId);
-    out.screenGranted = snap.visibleInSession;
-    if (!snap.hasLiveState) { return out; }
-
-    const auto& st = snap.liveState;
-    const auto cap = st.capacity.value_or(models::ScreenMultiStreamCapacityDto{});
-    out.callerRole = dish::reducer::parseCallerRole(st.myRole.toStdString());
-    if (st.video.on == QLatin1String("self")) {
-        out.legacyVideoOn = dish::reducer::LegacyVideoOn::Self;
-    } else if (st.video.on == QLatin1String("other")) {
-        out.legacyVideoOn = dish::reducer::LegacyVideoOn::Other;
-    } else if (st.video.on == QLatin1String("cast")) {
-        out.legacyVideoOn = dish::reducer::LegacyVideoOn::Cast;
+    if (registry_ == nullptr || pcId.isEmpty()) {
+        dish::reducer::MultiStreamPcState out{};
+        if (localPlayOpen) { out.phase = dish::reducer::MultiStreamPhase::LiveHere; }
+        return out;
     }
-    if (st.video.on == QLatin1String("cast")) {
-        out.phase = dish::reducer::MultiStreamPhase::Casting;
-    } else if (localPlayOpen || st.video.on == QLatin1String("self") || !st.myStreamId.isEmpty()) {
-        out.phase = dish::reducer::MultiStreamPhase::LiveHere;
-    } else if (st.video.on == QLatin1String("other") || st.otherActiveVideoStreams > 0 ||
-               cap.otherActiveVideoStreams > 0) {
-        out.phase = dish::reducer::MultiStreamPhase::LiveElsewhere;
-    }
-
-    if (!st.myStreamId.isEmpty()) {
-        dish::reducer::ActiveV8Stream own{};
-        own.streamId = st.myStreamId.toStdString();
-        own.hasVideo = localPlayOpen || st.video.on == QLatin1String("self");
-        own.hasAudio = st.audio.on == QLatin1String("self");
-        out.ownStream = std::move(own);
-    }
-
-    out.maxStreams = static_cast<std::uint32_t>(std::max(1, cap.maxStreams));
-    out.maxVirtualDisplays = static_cast<std::uint32_t>(std::max(0, cap.maxVirtualDisplays));
-    out.activeVirtualDisplays = static_cast<std::uint32_t>(std::max(0, cap.activeVirtualDisplays));
-    out.activeStreamCount = static_cast<std::uint32_t>(std::max(
-        0, st.capacity.has_value() ? cap.activeStreams : static_cast<int>(st.streams.size())));
-    out.activeViewerCount = static_cast<std::uint32_t>(
-        std::max(0, st.activeViewerCount > 0 ? st.activeViewerCount : cap.activeViewerCount));
-    out.activeVideoStreams = static_cast<std::uint32_t>(
-        std::max(0, st.activeVideoStreams > 0 ? st.activeVideoStreams : cap.activeVideoStreams));
-    out.otherActiveVideoStreams = static_cast<std::uint32_t>(
-        std::max(0, st.otherActiveVideoStreams > 0 ? st.otherActiveVideoStreams
-                                                   : cap.otherActiveVideoStreams));
-    out.canJoinActiveStream = st.canJoinActiveStream || cap.canJoinActiveStream;
-    out.canCreateVirtualDisplay = st.canCreateVirtualDisplay || cap.canCreateVirtualDisplay;
-    out.hasUnusedPhysicalDisplay = st.hasUnusedPhysicalDisplay || cap.hasUnusedPhysicalDisplay;
-    out.canStartSeparateScreen = st.canStartSeparateScreen || cap.canStartSeparateScreen;
-    out.separateScreenReason =
-        (!st.separateScreenReason.isEmpty() ? st.separateScreenReason : cap.separateScreenReason)
-            .toStdString();
-    out.virtualDisplayUnavailableReason =
-        (!st.virtualDisplayUnavailableReason.isEmpty() ? st.virtualDisplayUnavailableReason
-                                                       : cap.virtualDisplayUnavailableReason)
-            .toStdString();
-    out.panicMutedGuests = cap.panicMutedGuests;
-
-    if (st.virtualDisplayDriver.has_value()) {
-        const auto& v = *st.virtualDisplayDriver;
-        out.vdd.installed = v.installed;
-        out.vdd.id = v.id.toStdString();
-        out.vdd.version = v.version.toStdString();
-        out.vdd.bundledVersion = v.bundledVersion.toStdString();
-        out.vdd.versionState = v.versionState.toStdString();
-        out.vdd.inDriverEncode = v.inDriverEncode;
-        out.vdd.maxRefreshHz = v.maxRefreshHz;
-        out.vdd.maxDisplays = v.maxDisplays;
-    }
-
-    for (const auto& d : st.displays) {
-        dish::reducer::DisplayInventoryEntry entry{};
-        entry.displayId = d.id.toStdString();
-        entry.label = d.label.toStdString();
-        entry.kind = d.isVirtual ? "virtual" : "physical";
-        entry.width = d.width;
-        entry.height = d.height;
-        entry.refreshHz = d.refreshHz;
-        entry.hdr = d.hdr10;
-        entry.attachCount = d.attachCount;
-        entry.isPrimary = d.primary;
-        out.displays.push_back(std::move(entry));
-    }
-    for (const auto& s : st.sessions) {
-        dish::reducer::DisplaySessionSummary sess{};
-        sess.displayId = s.displayId.toStdString();
-        sess.displayLabel = s.displayLabel.toStdString();
-        sess.displayKind = s.displayKind.toStdString();
-        sess.activeAppId = s.activeAppId.toStdString();
-        sess.activeAppName = s.activeAppName.toStdString();
-        sess.activeAppState = s.activeAppState.toStdString();
-        sess.viewerCount = static_cast<std::uint32_t>(std::max(0, s.viewerCount));
-        sess.joinable = s.joinable;
-        sess.isOwn = s.isOwn;
-        sess.hasAudio = s.hasAudio;
-        sess.includesCast = s.includesCast;
-        sess.castTargetName = s.castTargetName.toStdString();
-        out.sessions.push_back(std::move(sess));
-    }
-    return out;
+    return multistream_proj::buildReducerState(
+        snapshotFor(pcId), registry_->speaksMultiStreamV8(pcId), isMoonlightHost, localPlayOpen);
 }
 
 dish::reducer::MultiStreamCtaProjection
@@ -129,345 +145,428 @@ MultiStreamController::deriveCtaFor(const QString& pcId, bool isMoonlightHost,
                                         isMoonlightHost);
 }
 
-namespace {
+MultiStreamInfoView MultiStreamController::multiStreamInfoFor(const QString& pcId,
+                                                              bool isMoonlightHost) const {
+    if (registry_ == nullptr || pcId.isEmpty()) { return {}; }
+    return multistream_proj::buildMultiStreamInfo(
+        snapshotFor(pcId), registry_->speaksMultiStreamV8(pcId), isMoonlightHost);
+}
 
-QString ctaToken(dish::reducer::StreamCtaKind k) {
-    switch (k) {
-    case dish::reducer::StreamCtaKind::Play:
-        return QStringLiteral("play");
-    case dish::reducer::StreamCtaKind::JoinStream:
-        return QStringLiteral("joinStream");
-    case dish::reducer::StreamCtaKind::StartNewScreen:
-        return QStringLiteral("startNewScreen");
-    case dish::reducer::StreamCtaKind::ReturnToStream:
-        return QStringLiteral("returnToStream");
-    case dish::reducer::StreamCtaKind::LeaveStream:
-        return QStringLiteral("leaveStream");
-    case dish::reducer::StreamCtaKind::OpenRemote:
-        return QStringLiteral("openRemote");
-    case dish::reducer::StreamCtaKind::PullHere:
-        return QStringLiteral("pullHere");
-    case dish::reducer::StreamCtaKind::StopCasting:
-        return QStringLiteral("stopCasting");
-    case dish::reducer::StreamCtaKind::None:
-        break;
+std::vector<CastTargetView>
+MultiStreamController::dedupedCastTargetsFor(const QString& pcId, bool isMoonlightHost) const {
+    if (registry_ == nullptr || pcId.isEmpty()) { return {}; }
+    return multistream_proj::dedupeCastTargets(snapshotFor(pcId), isMoonlightHost);
+}
+
+void MultiStreamController::stopOtherPcMediaBeforeTaking(const QString& nextPcId) {
+    if (media_ == nullptr || registry_ == nullptr) { return; }
+    const QString prevPcId =
+        !media_->activeViewerPcId().isEmpty()
+            ? media_->activeViewerPcId()
+            : (media_->playWindowOpen() ? media_->playWindowPcId() : QString());
+    if (prevPcId.isEmpty() || prevPcId == nextPcId) { return; }
+    auto ctx = registry_->writeContextFor(prevPcId, media_->holdsViewerFor(prevPcId),
+                                          media_->activeStreamId());
+    if ((media_->activeViewerPcId() == prevPcId && media_->activeHasPicture()) ||
+        (media_->playWindowOpen() && media_->playWindowPcId() == prevPcId)) {
+        ctx.videoOn = dish::screen::PlaceKind::Self;
     }
-    return {};
-}
-
-QVariantMap defaultMultiStreamInfo() {
-    QVariantMap out;
-    out[QStringLiteral("supported")] = false;
-    out[QStringLiteral("activeStreams")] = 0;
-    out[QStringLiteral("activeViewerCount")] = 0;
-    out[QStringLiteral("primaryCta")] = QStringLiteral("play");
-    out[QStringLiteral("secondaryCta")] = QString();
-    out[QStringLiteral("showBareStopButton")] = true;
-    out[QStringLiteral("maxStreams")] = 1;
-    out[QStringLiteral("maxVirtualDisplays")] = 0;
-    out[QStringLiteral("activeVirtualDisplays")] = 0;
-    out[QStringLiteral("supportsVirtualDisplays")] = false;
-    out[QStringLiteral("canCreateVirtualDisplay")] = false;
-    out[QStringLiteral("hasUnusedPhysicalDisplay")] = false;
-    out[QStringLiteral("canStartSeparateScreen")] = false;
-    out[QStringLiteral("virtualDisplayUnavailableReason")] = QString();
-    out[QStringLiteral("separateScreenReason")] = QString();
-    out[QStringLiteral("virtualDisplayDriver")] = QVariantMap{
-        {QStringLiteral("installed"), false},
-        {QStringLiteral("version"), QString()},
-        {QStringLiteral("bundledVersion"), QString()},
-        {QStringLiteral("versionState"), QStringLiteral("notInstalled")},
-        {QStringLiteral("ready"), false},
-    };
-    // Least-privilege default: NEVER fabricate "admin" when unknown!
-    out[QStringLiteral("myRole")] = QStringLiteral("guest");
-    out[QStringLiteral("myStreamId")] = QString();
-    out[QStringLiteral("myInputPolicy")] = QStringLiteral("interactive");
-    out[QStringLiteral("myInputPolicyLabel")] =
-        models::inputPolicyDisplayLabel(QStringLiteral("interactive"));
-    out[QStringLiteral("displays")] = QVariantList{};
-    out[QStringLiteral("sessions")] = QVariantList{};
-    out[QStringLiteral("streams")] = QVariantList{};
-    out[QStringLiteral("roster")] = QVariantList{};
-    out[QStringLiteral("hasOtherActiveViewer")] = false;
-    out[QStringLiteral("otherActiveViewerName")] = QString();
-    out[QStringLiteral("otherActiveStreamId")] = QString();
-    out[QStringLiteral("otherActiveDisplayId")] = QString();
-    return out;
-}
-
-QVariantList buildDisplaysList(const models::ScreenStateDto& st) {
-    QVariantList displays;
-    for (const auto& d : st.displays) {
-        QVariantMap m;
-        m[QStringLiteral("id")] = d.id;
-        m[QStringLiteral("label")] = d.label;
-        m[QStringLiteral("width")] = d.width;
-        m[QStringLiteral("height")] = d.height;
-        m[QStringLiteral("refreshHz")] = d.refreshHz;
-        m[QStringLiteral("hdr10")] = d.hdr10;
-        m[QStringLiteral("primary")] = d.primary;
-        m[QStringLiteral("isVirtual")] = d.isVirtual;
-        m[QStringLiteral("attachCount")] = d.attachCount;
-        m[QStringLiteral("ownerDeviceId")] = d.ownerDeviceId;
-        m[QStringLiteral("ownerStreamId")] = d.ownerStreamId;
-        displays.append(m);
+    if (media_->activeViewerPcId() == prevPcId && media_->activeHasSound() &&
+        !media_->activeHasPicture()) {
+        ctx.audioOn = dish::screen::PlaceKind::Self;
+        ctx.audioRoute = dish::screen::AudioRoute::Device;
     }
-    return displays;
-}
-
-QVariantList buildSessionsList(const models::ScreenStateDto& st) {
-    QVariantList sessions;
-    for (const auto& s : st.sessions) {
-        QVariantMap m;
-        m[QStringLiteral("displayId")] = s.displayId;
-        m[QStringLiteral("displayLabel")] = s.displayLabel;
-        m[QStringLiteral("displayKind")] = s.displayKind;
-        m[QStringLiteral("activeAppId")] = s.activeAppId;
-        m[QStringLiteral("activeAppName")] = s.activeAppName;
-        m[QStringLiteral("activeAppState")] = s.activeAppState;
-        m[QStringLiteral("viewerCount")] = s.viewerCount;
-        m[QStringLiteral("joinable")] = s.joinable;
-        m[QStringLiteral("isOwn")] = s.isOwn;
-        m[QStringLiteral("hasAudio")] = s.hasAudio;
-        m[QStringLiteral("includesCast")] = s.includesCast;
-        m[QStringLiteral("castTargetName")] = s.castTargetName;
-        sessions.append(m);
+    const auto stopDelta =
+        dish::screen::writeForUserAct(dish::screen::UserAct::AnotherPcTookMedia, ctx);
+    if (registry_->restartBackoff().pcId == prevPcId.toStdString()) {
+        registry_->clearRestartBackoff();
     }
-    return sessions;
+    clearV8SessionState();
+    media_->stopActiveViewer(/*closePlayWin=*/true);
+    registry_->transients().clearPlayWindowTransients();
+    if (!stopDelta.empty()) { sendDeltaWrite(prevPcId, stopDelta, ScreenWritePurpose::SwitchAway); }
 }
 
-void populateStreamsFields(QVariantMap& out, const models::ScreenStateDto& st,
-                           const dish::reducer::MultiStreamPcState& rState) {
-    QVariantList streams;
-    QString otherName;
-    QString otherStreamId;
-    QString otherDisplayId;
-    for (const auto& s : st.streams) {
-        QVariantMap m;
-        m[QStringLiteral("streamId")] = s.streamId;
-        m[QStringLiteral("deviceId")] = s.deviceId;
-        m[QStringLiteral("deviceName")] = s.deviceName;
-        m[QStringLiteral("role")] = s.role;
-        m[QStringLiteral("displayId")] = s.displayId;
-        m[QStringLiteral("displayLabel")] = s.displayLabel;
-        m[QStringLiteral("isVirtualDisplay")] = s.isVirtualDisplay;
-        m[QStringLiteral("inputPolicy")] = s.inputPolicy;
-        m[QStringLiteral("inputPolicyLabel")] = models::inputPolicyDisplayLabel(s.inputPolicy);
-        m[QStringLiteral("audioRoute")] = s.audioRoute;
-        m[QStringLiteral("isSelf")] = s.isSelf;
-        m[QStringLiteral("appId")] = s.appId;
-        m[QStringLiteral("appName")] = s.appName;
-        streams.append(m);
-        if (!s.isSelf && otherName.isEmpty()) {
-            otherName = s.deviceName;
-            otherStreamId = s.streamId;
-            otherDisplayId = s.displayId;
+bool MultiStreamController::sendDeltaWrite(const QString& pcId,
+                                           const dish::screen::ScreenDeltaWrite& delta,
+                                           ScreenWritePurpose purpose,
+                                           const QString& requestedTarget) {
+    if (transport_ == nullptr || registry_ == nullptr || media_ == nullptr || shuttingDown_ ||
+        delta.empty() || !transport_->pcIsLiveAndGranted(pcId)) {
+        return false;
+    }
+
+    models::ScreenPostDto write;
+    if (delta.app.has_value()) { write.app = QString::fromStdString(*delta.app); }
+    if (delta.video.has_value()) { write.video = QString::fromStdString(*delta.video); }
+    if (delta.audio.has_value()) { write.audio = QString::fromStdString(*delta.audio); }
+
+    const bool addingPicture = delta.video.has_value() && *delta.video == "self" &&
+                               (!media_->holdsViewerFor(pcId) || !media_->activeHasPicture());
+    const bool addingSound = delta.audio.has_value() && *delta.audio == "self" &&
+                             (!media_->holdsViewerFor(pcId) || !media_->activeHasSound());
+    if (delta.keep.has_value() && !addingPicture && !addingSound) { write.keep = delta.keep; }
+
+    if (delta.needsViewer) {
+        const auto viewerDto = media_->buildViewerDto(pcId);
+        if (!viewerDto.has_value()) {
+            if (purpose == ScreenWritePurpose::PlayApp || purpose == ScreenWritePurpose::ShowHere) {
+                registry_->setLocalPictureEnding(pcId, dish::screen::EndReason::ViewerFailed);
+                media_->clearPlayWindow(pcId);
+                emit changed();
+            }
+            return false;
+        }
+        write.viewer = *viewerDto;
+    }
+
+    if (settingsResolver_ &&
+        (purpose == ScreenWritePurpose::PlayApp || purpose == ScreenWritePurpose::ShowHere)) {
+        const auto resolved =
+            settingsResolver_(pcId, requestedTarget, media_->probeTargetDisplay());
+        const auto qs =
+            multistream_proj::buildQuickSettingsPostDto(resolved, /*includeAllExplicit=*/false);
+        if (!qs.isEmpty()) { write.quickSettings = qs; }
+        if (resolved.sessionMode != "auto") {
+            write.sessionMode = QString::fromStdString(resolved.sessionMode);
         }
     }
-    if (otherDisplayId.isEmpty()) {
-        otherDisplayId = QString::fromStdString(dish::reducer::findJoinableDisplayId(rState));
+
+    ScreenPcEntry& entry = registry_->ensureEntry(pcId);
+    ++entry.writesInFlight;
+    QPointer<MultiStreamController> self(this);
+    const bool sent = transport_->postScreenAction(
+        pcId, ScreenSessionRegistry::acceptLanguageHeader(), write, this,
+        [self, pcId, purpose, requestedTarget](const models::ScreenStateDto& state) {
+            if (self == nullptr || self->shuttingDown_ || self->registry_ == nullptr) { return; }
+            if (auto* e = self->registry_->findMutableEntry(pcId);
+                e != nullptr && e->writesInFlight > 0) {
+                --e->writesInFlight;
+            }
+            const QString activePlayPc = (self->media_ != nullptr && self->media_->playWindowOpen())
+                                             ? self->media_->playWindowPcId()
+                                             : QString();
+            const std::uint32_t streamId =
+                self->media_ != nullptr ? self->media_->activeStreamId() : 0U;
+            self->registry_->applyScreenStateReply(pcId, state, purpose, requestedTarget,
+                                                   activePlayPc, streamId);
+        });
+    if (!sent && entry.writesInFlight > 0) { --entry.writesInFlight; }
+    return sent;
+}
+
+void MultiStreamController::playApp(const QString& pcId, const QString& appId) {
+    if (pcId.isEmpty() || appId.isEmpty() || shuttingDown_ || registry_ == nullptr ||
+        media_ == nullptr || transport_ == nullptr) {
+        return;
     }
-    out[QStringLiteral("streams")] = streams;
-    out[QStringLiteral("hasOtherActiveViewer")] = dish::reducer::hasOtherActiveViewer(rState);
-    out[QStringLiteral("otherActiveViewerName")] = otherName;
-    out[QStringLiteral("otherActiveStreamId")] = otherStreamId;
-    out[QStringLiteral("otherActiveDisplayId")] = otherDisplayId;
-}
-
-QVariantList buildRosterList(const models::ScreenStateDto& st, bool isAdmin) {
-    QVariantList roster;
-    for (const auto& r : st.roster) {
-        if (!isAdmin && !r.isSelf) { continue; }
-        QVariantMap m;
-        m[QStringLiteral("deviceId")] = r.deviceId;
-        m[QStringLiteral("deviceName")] = r.deviceName;
-        m[QStringLiteral("role")] = r.role;
-        m[QStringLiteral("streamId")] = r.streamId;
-        m[QStringLiteral("inputPolicy")] = r.inputPolicy;
-        m[QStringLiteral("inputPolicyLabel")] = models::inputPolicyDisplayLabel(r.inputPolicy);
-        m[QStringLiteral("inputPaused")] = r.inputPaused;
-        m[QStringLiteral("isSelf")] = r.isSelf;
-        m[QStringLiteral("controllersBound")] = r.controllersBound;
-        roster.append(m);
+    ScreenPcEntry& entry = registry_->ensureEntry(pcId);
+    registry_->clearLocalPictureEnding(pcId);
+    if (!transport_->pcIsLiveAndGranted(pcId)) {
+        entry.pendingAppId = appId;
+        transport_->reconnectRemembered(pcId);
+        emit changed();
+        return;
     }
-    return roster;
+
+    entry.pendingAppId.reset();
+    const auto ctx =
+        registry_->writeContextFor(pcId, media_->holdsViewerFor(pcId), media_->activeStreamId());
+    const auto delta =
+        dish::screen::writeForUserAct(dish::screen::UserAct::PlayAppTile, ctx, appId.toStdString());
+    if (delta.empty()) { return; }
+
+    const bool opensHere = delta.video.has_value() && *delta.video == "self";
+    const bool alreadyHere = media_->playWindowOpen() && media_->playWindowPcId() == pcId;
+    if (opensHere) {
+        stopOtherPcMediaBeforeTaking(pcId);
+        if (registry_->restartBackoff().pcId == pcId.toStdString()) {
+            registry_->clearRestartBackoff();
+        }
+        media_->openPlayWindowFor(pcId);
+    } else if (alreadyHere) {
+        emit raisePlayWindowRequested();
+    }
+
+    triggerAutoBind(pcId, opensHere || alreadyHere);
+    if (!sendDeltaWrite(pcId, delta, ScreenWritePurpose::PlayApp, appId) && opensHere) {
+        media_->clearPlayWindow(pcId);
+    }
+    syncMediaSideEffects();
+    emit changed();
 }
 
-} // namespace
+void MultiStreamController::playAppOnCast(const QString& pcId, const QString& appId,
+                                          const QString& targetId) {
+    if (pcId.isEmpty() || appId.isEmpty() || targetId.isEmpty() || shuttingDown_ ||
+        registry_ == nullptr || media_ == nullptr || transport_ == nullptr) {
+        return;
+    }
+    registry_->clearLocalPictureEnding(pcId);
+    if (!transport_->pcIsLiveAndGranted(pcId)) {
+        transport_->reconnectRemembered(pcId);
+        emit changed();
+        return;
+    }
 
-QVariantMap MultiStreamController::multiStreamInfoFor(const QString& pcId,
-                                                      bool isMoonlightHost) const {
-    QVariantMap out = defaultMultiStreamInfo();
-    if (coordinator_ == nullptr || pcId.isEmpty() || isMoonlightHost) { return out; }
-    const auto snap = coordinator_->snapshotFor(pcId);
-    out[QStringLiteral("supported")] = coordinator_->speaksMultiStreamV8(pcId);
-    if (!snap.hasLiveState) { return out; }
+    const auto ctx =
+        registry_->writeContextFor(pcId, media_->holdsViewerFor(pcId), media_->activeStreamId());
+    dish::screen::ScreenDeltaWrite delta{};
+    delta.app = appId.toStdString();
+    delta.video = targetId.toStdString();
+    const bool keepSoundAlone = ctx.audioOn == dish::screen::PlaceKind::Self &&
+                                ctx.audioRoute == dish::screen::AudioRoute::Device;
+    if (!keepSoundAlone) { delta.audio = "picture"; }
 
-    const auto& st = snap.liveState;
-    const auto cap = st.capacity.value_or(models::ScreenMultiStreamCapacityDto{});
-    const auto rState = buildReducerState(pcId, isMoonlightHost, snap.holdsViewer);
-    const auto cta = dish::reducer::derivePlayCta(rState, isMoonlightHost);
-    const bool videoActive =
-        (st.video.on == QLatin1String("self") || st.video.on == QLatin1String("other") ||
-         st.video.on == QLatin1String("cast"));
-    const int viewerCount =
-        std::max({static_cast<int>(rState.activeViewerCount), static_cast<int>(st.roster.size()),
-                  static_cast<int>(st.streams.size()), videoActive ? 1 : 0});
-
-    out[QStringLiteral("activeStreams")] = static_cast<int>(rState.activeStreamCount);
-    out[QStringLiteral("activeViewerCount")] = viewerCount;
-    out[QStringLiteral("primaryCta")] = ctaToken(cta.primary);
-    out[QStringLiteral("secondaryCta")] = ctaToken(cta.secondary);
-    out[QStringLiteral("showBareStopButton")] = cta.showBareStopButton;
-    out[QStringLiteral("maxStreams")] = static_cast<int>(rState.maxStreams);
-    out[QStringLiteral("maxVirtualDisplays")] = static_cast<int>(rState.maxVirtualDisplays);
-    out[QStringLiteral("activeVirtualDisplays")] = static_cast<int>(rState.activeVirtualDisplays);
-    out[QStringLiteral("supportsVirtualDisplays")] = cap.supportsVirtualDisplays;
-    out[QStringLiteral("canCreateVirtualDisplay")] = rState.canCreateVirtualDisplay;
-    out[QStringLiteral("hasUnusedPhysicalDisplay")] = rState.hasUnusedPhysicalDisplay;
-    out[QStringLiteral("canStartSeparateScreen")] = rState.canStartSeparateScreen;
-    out[QStringLiteral("virtualDisplayUnavailableReason")] =
-        QString::fromStdString(rState.virtualDisplayUnavailableReason);
-    out[QStringLiteral("separateScreenReason")] =
-        QString::fromStdString(rState.separateScreenReason);
-    out[QStringLiteral("virtualDisplayDriver")] = QVariantMap{
-        {QStringLiteral("installed"), rState.vdd.installed},
-        {QStringLiteral("version"), QString::fromStdString(rState.vdd.version)},
-        {QStringLiteral("bundledVersion"), QString::fromStdString(rState.vdd.bundledVersion)},
-        {QStringLiteral("versionState"), rState.vdd.versionState.empty()
-                                             ? QStringLiteral("notInstalled")
-                                             : QString::fromStdString(rState.vdd.versionState)},
-        {QStringLiteral("ready"), dish::reducer::isVirtualDisplayDriverReady(rState.vdd)},
-    };
-
-    const bool isAdmin = (rState.callerRole == dish::reducer::CallerRole::Admin);
-    const QString policy =
-        st.myInputPolicy.isEmpty() ? QStringLiteral("interactive") : st.myInputPolicy;
-    out[QStringLiteral("myRole")] = isAdmin ? QStringLiteral("admin") : QStringLiteral("guest");
-    out[QStringLiteral("myStreamId")] = st.myStreamId;
-    out[QStringLiteral("myInputPolicy")] = policy;
-    out[QStringLiteral("myInputPolicyLabel")] = models::inputPolicyDisplayLabel(policy);
-    out[QStringLiteral("displays")] = buildDisplaysList(st);
-    out[QStringLiteral("sessions")] = buildSessionsList(st);
-    populateStreamsFields(out, st, rState);
-    out[QStringLiteral("roster")] = buildRosterList(st, isAdmin);
-    return out;
-}
-
-QVariantList MultiStreamController::dedupedCastTargetsFor(const QString& pcId,
-                                                          bool isMoonlightHost) const {
-    QVariantList out;
-    if (coordinator_ == nullptr || pcId.isEmpty() || isMoonlightHost) { return out; }
-    const auto snap = coordinator_->snapshotFor(pcId);
-
-    QList<models::CastTargetDto> nativeTargets;
-    QList<models::CastTargetDto> castTargets;
-    for (const auto& t : snap.castTargets) {
-        if (t.nativeDish || t.kind == QLatin1String("dish_tv")) {
-            // ERR-WIRE-11: exclude offline Native Dish TVs from PlayDestinationSheet.
-            if (t.nativeDish && !t.nativeDishOnline) { continue; }
-            nativeTargets.append(t);
+    media_->clearPlayWindow(pcId);
+    if (registry_->restartBackoff().pcId == pcId.toStdString()) {
+        registry_->clearRestartBackoff();
+    }
+    if (media_->activeViewerPcId() == pcId && media_->activeHasPicture()) {
+        if (keepSoundAlone) {
+            media_->stopVideoPipelineOnly();
         } else {
-            castTargets.append(t);
+            media_->markActiveHasPicture(false);
         }
     }
 
-    QSet<QString> claimedIps;
-    QSet<QString> claimedNames;
-    for (const auto& t : nativeTargets) {
-        if (!t.ip.isEmpty()) { claimedIps.insert(t.ip.trimmed().toLower()); }
-        if (!t.name.isEmpty()) { claimedNames.insert(t.name.trimmed().toLower()); }
-        QVariantMap row;
-        row[QStringLiteral("id")] = t.id;
-        row[QStringLiteral("kind")] = QStringLiteral("dish_tv");
-        row[QStringLiteral("name")] = t.name.isEmpty() ? t.id : t.name;
-        row[QStringLiteral("model")] = t.model;
-        row[QStringLiteral("nativeDish")] = true;
-        row[QStringLiteral("online")] = t.nativeDishOnline;
-        row[QStringLiteral("capabilityTier")] = t.capabilityTier;
-        out.append(row);
+    triggerAutoBind(pcId, /*pictureOpensHere=*/false);
+    sendDeltaWrite(pcId, delta, ScreenWritePurpose::ShowOnCast, targetId);
+    syncMediaSideEffects();
+    emit changed();
+}
+
+void MultiStreamController::showHere(const QString& pcId) {
+    if (pcId.isEmpty() || shuttingDown_ || registry_ == nullptr || media_ == nullptr ||
+        transport_ == nullptr || !transport_->pcIsLiveAndGranted(pcId)) {
+        return;
     }
-    for (const auto& t : castTargets) {
-        const QString ipKey = t.ip.trimmed().toLower();
-        const QString nameKey = t.name.trimmed().toLower();
-        if ((!ipKey.isEmpty() && claimedIps.contains(ipKey)) ||
-            (!nameKey.isEmpty() && claimedNames.contains(nameKey))) {
-            continue;
+    registry_->clearLocalPictureEnding(pcId);
+    const auto ctx =
+        registry_->writeContextFor(pcId, media_->holdsViewerFor(pcId), media_->activeStreamId());
+    const auto delta = dish::screen::writeForUserAct(dish::screen::UserAct::ShowHere, ctx);
+    if (delta.empty()) { return; }
+
+    if (media_->playWindowOpen() && media_->playWindowPcId() == pcId) {
+        emit raisePlayWindowRequested();
+        return;
+    }
+    stopOtherPcMediaBeforeTaking(pcId);
+    media_->openPlayWindowFor(pcId);
+    triggerAutoBind(pcId, /*pictureOpensHere=*/true);
+    if (!sendDeltaWrite(pcId, delta, ScreenWritePurpose::ShowHere)) {
+        media_->clearPlayWindow(pcId);
+    }
+    syncMediaSideEffects();
+    emit changed();
+}
+
+void MultiStreamController::showOnCast(const QString& pcId, const QString& targetId) {
+    if (pcId.isEmpty() || targetId.isEmpty() || shuttingDown_ || registry_ == nullptr ||
+        media_ == nullptr || transport_ == nullptr || !transport_->pcIsLiveAndGranted(pcId)) {
+        return;
+    }
+    registry_->clearLocalPictureEnding(pcId);
+    const auto ctx =
+        registry_->writeContextFor(pcId, media_->holdsViewerFor(pcId), media_->activeStreamId());
+    const auto delta = dish::screen::writeForUserAct(dish::screen::UserAct::ShowOnCast, ctx,
+                                                     targetId.toStdString());
+    if (delta.empty()) { return; }
+
+    media_->clearPlayWindow(pcId);
+    if (registry_->restartBackoff().pcId == pcId.toStdString()) {
+        registry_->clearRestartBackoff();
+    }
+    if (media_->activeViewerPcId() == pcId && media_->activeHasPicture()) {
+        const bool keepSoundAlone = ctx.audioOn == dish::screen::PlaceKind::Self &&
+                                    ctx.audioRoute == dish::screen::AudioRoute::Device;
+        if (keepSoundAlone) {
+            media_->stopVideoPipelineOnly();
+        } else {
+            media_->markActiveHasPicture(false);
         }
-        QVariantMap row;
-        row[QStringLiteral("id")] = t.id;
-        row[QStringLiteral("kind")] = t.kind.isEmpty() ? QStringLiteral("chromecast") : t.kind;
-        row[QStringLiteral("name")] = t.name.isEmpty() ? t.id : t.name;
-        row[QStringLiteral("model")] = t.model;
-        row[QStringLiteral("nativeDish")] = false;
-        row[QStringLiteral("online")] = true;
-        row[QStringLiteral("capabilityTier")] = t.capabilityTier;
-        out.append(row);
     }
-    return out;
+    triggerAutoBind(pcId, /*pictureOpensHere=*/false);
+    sendDeltaWrite(pcId, delta, ScreenWritePurpose::ShowOnCast, targetId);
+    syncMediaSideEffects();
+    emit changed();
 }
 
-void MultiStreamController::refreshDisplays(const QString& pcId) {
-    if (coordinator_ != nullptr) { coordinator_->refreshDisplays(pcId); }
+void MultiStreamController::stopPicture(const QString& pcId) {
+    if (pcId.isEmpty() || shuttingDown_ || registry_ == nullptr || media_ == nullptr ||
+        transport_ == nullptr || !transport_->pcIsLiveAndGranted(pcId)) {
+        return;
+    }
+    const auto ctx =
+        registry_->writeContextFor(pcId, media_->holdsViewerFor(pcId), media_->activeStreamId());
+    const auto delta = dish::screen::writeForUserAct(dish::screen::UserAct::StopPicture, ctx);
+    media_->clearPlayWindow(pcId);
+    if (registry_->restartBackoff().pcId == pcId.toStdString()) {
+        registry_->clearRestartBackoff();
+    }
+    if (media_->activeViewerPcId() == pcId && media_->activeHasPicture() &&
+        !media_->activeHasSound()) {
+        clearV8SessionState();
+        media_->stopActiveViewer(/*closePlayWin=*/true);
+        registry_->transients().clearPlayWindowTransients();
+    }
+    if (!delta.empty()) { sendDeltaWrite(pcId, delta, ScreenWritePurpose::StopPicture); }
+    syncMediaSideEffects();
+    emit changed();
 }
 
-void MultiStreamController::refreshRoster(const QString& pcId) {
-    if (coordinator_ != nullptr) { coordinator_->refreshRosterV8(pcId); }
+void MultiStreamController::closePlayWindow() {
+    if (media_ == nullptr || registry_ == nullptr || !media_->playWindowOpen() ||
+        media_->playWindowPcId().isEmpty()) {
+        return;
+    }
+    const QString pcId = media_->playWindowPcId();
+    const auto ctx =
+        registry_->writeContextFor(pcId, media_->holdsViewerFor(pcId), media_->activeStreamId());
+    const auto delta = dish::screen::writeForUserAct(dish::screen::UserAct::LeavePlaySurface, ctx);
+    const bool keepSoundAlone = ctx.audioOn == dish::screen::PlaceKind::Self &&
+                                ctx.audioRoute == dish::screen::AudioRoute::Device;
+    media_->clearPlayWindow(pcId);
+    if (registry_->restartBackoff().pcId == pcId.toStdString()) {
+        registry_->clearRestartBackoff();
+    }
+    if (media_->activeViewerPcId() == pcId) {
+        if (keepSoundAlone) {
+            media_->stopVideoPipelineOnly();
+        } else {
+            clearV8SessionState();
+            media_->stopActiveViewer(/*closePlayWin=*/true);
+            registry_->transients().clearPlayWindowTransients();
+        }
+    }
+    if (!delta.empty() && transport_ != nullptr && transport_->pcIsLiveAndGranted(pcId)) {
+        sendDeltaWrite(pcId, delta, ScreenWritePurpose::StopPicture);
+    }
+    syncMediaSideEffects();
+    emit changed();
 }
 
-void MultiStreamController::joinSharedStream(const QString& pcId, const QString& displayId,
-                                             const QString& targetStreamId) {
-    if (coordinator_ != nullptr) {
-        // Satellite rejects `app` on `attach`/`join`; never send appId here.
-        coordinator_->createStreamV8(pcId, QStringLiteral("attach"), displayId, targetStreamId,
-                                     QString());
+void MultiStreamController::setSoundHere(const QString& pcId, bool on) {
+    if (pcId.isEmpty() || shuttingDown_ || registry_ == nullptr || media_ == nullptr ||
+        transport_ == nullptr || !transport_->pcIsLiveAndGranted(pcId)) {
+        return;
+    }
+    const auto act = on ? dish::screen::UserAct::SoundHereOn : dish::screen::UserAct::SoundHereOff;
+    const auto ctx =
+        registry_->writeContextFor(pcId, media_->holdsViewerFor(pcId), media_->activeStreamId());
+    const auto delta = dish::screen::writeForUserAct(act, ctx);
+    if (delta.empty()) { return; }
+    if (on) {
+        stopOtherPcMediaBeforeTaking(pcId);
+        media_->clearSmtcPausedIf(pcId);
+        media_->setMutedLocally(false);
+        media_->clearUserLocalSoundMuted();
+    } else {
+        media_->clearSmtcPausedIf(pcId);
+    }
+    sendDeltaWrite(pcId, delta, ScreenWritePurpose::SoundToggle);
+    syncMediaSideEffects();
+    emit changed();
+}
+
+void MultiStreamController::setSoundWithScreen(const QString& pcId) {
+    if (pcId.isEmpty() || shuttingDown_ || registry_ == nullptr || media_ == nullptr ||
+        transport_ == nullptr || !transport_->pcIsLiveAndGranted(pcId)) {
+        return;
+    }
+    const auto ctx =
+        registry_->writeContextFor(pcId, media_->holdsViewerFor(pcId), media_->activeStreamId());
+    const auto delta = dish::screen::writeForUserAct(dish::screen::UserAct::SoundWithScreen, ctx);
+    if (delta.empty()) { return; }
+    media_->clearSmtcPausedIf(pcId);
+    media_->setMutedLocally(false);
+    media_->clearUserLocalSoundMuted();
+    if (media_->activeHasSound()) { media_->setViewerSoundEnabled(pcId, true); }
+    sendDeltaWrite(pcId, delta, ScreenWritePurpose::SoundToggle);
+    syncMediaSideEffects();
+    emit changed();
+}
+
+void MultiStreamController::setSoundOff(const QString& pcId) {
+    if (pcId.isEmpty() || shuttingDown_ || registry_ == nullptr || media_ == nullptr ||
+        transport_ == nullptr || !transport_->pcIsLiveAndGranted(pcId)) {
+        return;
+    }
+    const auto ctx =
+        registry_->writeContextFor(pcId, media_->holdsViewerFor(pcId), media_->activeStreamId());
+    const auto delta = dish::screen::writeForUserAct(dish::screen::UserAct::SoundOff, ctx);
+    if (delta.empty()) { return; }
+    media_->clearSmtcPausedIf(pcId);
+    if (media_->playWindowOpen() && media_->playWindowPcId() == pcId) {
+        media_->setMutedLocally(true);
+        media_->clearUserLocalSoundMuted();
+        registry_->transients().armSoundOff(registry_->nowMs());
+        registry_->scheduleNextTransient();
+    }
+    sendDeltaWrite(pcId, delta, ScreenWritePurpose::SoundToggle);
+    syncMediaSideEffects();
+    emit changed();
+}
+
+void MultiStreamController::setLocalSoundMuted(const QString& pcId, bool muted) {
+    if (media_ != nullptr) { media_->setUserLocalSoundMuted(pcId, muted); }
+}
+
+void MultiStreamController::stopBackgroundSound() {
+    if (media_ == nullptr) { return; }
+    const QString pcId =
+        !media_->soundAlonePcId().isEmpty() ? media_->soundAlonePcId() : media_->smtcPausedPcId();
+    if (pcId.isEmpty()) { return; }
+    media_->clearSmtcPausedIf();
+    setSoundOff(pcId);
+}
+
+void MultiStreamController::closeApp(const QString& pcId, const QString& appId, bool force) {
+    if (registry_ != nullptr) { registry_->closeApp(pcId, appId, force); }
+}
+
+void MultiStreamController::dismissStillRunningBanner(const QString& pcId) {
+    if (registry_ != nullptr) { registry_->dismissStillRunningBanner(pcId); }
+}
+
+void MultiStreamController::cancelPendingPlay(const QString& pcId) {
+    if (registry_ != nullptr) { registry_->cancelPendingPlay(pcId); }
+}
+
+void MultiStreamController::setTargetPickerOpen(const QString& pcId, bool open) {
+    if (castPoller_ != nullptr) { castPoller_->setTargetPickerOpen(pcId, open); }
+}
+
+void MultiStreamController::setTvOverlayMode(const QString& pcId, const QString& mode) {
+    if (castPoller_ == nullptr || registry_ == nullptr) { return; }
+    const QString normalized = (mode == QLatin1String("off") || mode == QLatin1String("pinned"))
+                                   ? mode
+                                   : QStringLiteral("intro");
+    QString activeTarget;
+    if (auto* entry = registry_->findMutableEntry(pcId);
+        entry != nullptr && entry->liveState.has_value()) {
+        entry->liveState->overlayMode = normalized;
+        if (entry->liveState->video.on == QLatin1String("cast")) {
+            activeTarget = entry->liveState->video.target;
+        }
+    }
+    castPoller_->setTvOverlayMode(pcId, normalized, activeTarget);
+}
+
+void MultiStreamController::triggerAutoBind(const QString& pcId, bool pictureOpensHere) {
+    if (!autoBindCb_) { return; }
+    const AutoBindResult bound = autoBindCb_(pcId);
+    if (!bound.slotIds.isEmpty()) {
+        const QString label = transport_ != nullptr ? transport_->pcLabelFor(pcId) : pcId;
+        emit autoBindCompleted(pcId, label, bound.slotIds, bound.slotNames, pictureOpensHere);
     }
 }
 
-void MultiStreamController::startVirtualDisplayStream(const QString& pcId, const QString& appId) {
-    if (coordinator_ != nullptr) {
-        coordinator_->createStreamV8(pcId, QStringLiteral("create_virtual"), QString(), QString(),
-                                     appId);
-    }
-}
-
-void MultiStreamController::startPhysicalDisplayStream(const QString& pcId,
-                                                       const QString& displayId,
-                                                       const QString& appId) {
-    if (coordinator_ != nullptr) {
-        coordinator_->createStreamV8(pcId, QStringLiteral("attach"), displayId, QString(), appId);
-    }
-}
-
-void MultiStreamController::takeoverStreamAdmin(const QString& pcId, const QString& appId) {
-    if (coordinator_ != nullptr) {
-        coordinator_->createStreamV8(pcId, QStringLiteral("takeover"), QString(), QString(), appId);
-    }
-}
-
-void MultiStreamController::leaveOwnStream(const QString& pcId) {
-    if (coordinator_ != nullptr) { coordinator_->leaveStreamV8(pcId, /*stopApp=*/false); }
-}
-
-void MultiStreamController::setViewerInputPolicy(const QString& pcId, const QString& streamId,
-                                                 const QString& inputPolicy) {
-    if (coordinator_ != nullptr) {
-        coordinator_->setStreamInputPolicyV8(pcId, streamId, inputPolicy);
-    }
-}
-
-void MultiStreamController::setRosterPanicMute(const QString& pcId, bool paused) {
-    if (coordinator_ != nullptr) { coordinator_->setRosterPanicMuteV8(pcId, paused); }
-}
-
-void MultiStreamController::removeViewerFromStream(const QString& pcId, const QString& streamId) {
-    if (coordinator_ != nullptr) { coordinator_->removeViewerStreamV8(pcId, streamId); }
-}
-
-void MultiStreamController::setAudioRoute(const QString& pcId, const QString& v8Route,
-                                          const QString& audioSource) {
-    if (coordinator_ != nullptr) { coordinator_->setAudioRouteV8(pcId, v8Route, audioSource); }
+void MultiStreamController::syncMediaSideEffects() {
+    if (media_ == nullptr) { return; }
+    media_->updateSmtcState();
+    media_->updateDisplayAwake();
+    media_->updateSoundAloneState();
 }
 
 } // namespace dish::composer

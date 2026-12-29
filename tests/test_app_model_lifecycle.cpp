@@ -51,7 +51,10 @@ TEST_CASE("AppModel survives repeated construct, start, and ordered teardown cyc
         CHECK(model->wifi() != nullptr);
         CHECK(model->hub() != nullptr);
         CHECK(model->router() != nullptr);
-        CHECK(model->screenCoordinator() != nullptr);
+        CHECK(model->screenRegistry() != nullptr);
+        CHECK(model->mediaSupervisor() != nullptr);
+        CHECK(model->multiStream() != nullptr);
+        CHECK(model->powerBridge() != nullptr);
         model.reset();
         QCoreApplication::processEvents();
     }
@@ -86,7 +89,8 @@ TEST_CASE("PowerLifecycleBridge::prepareQuitStopScreen is strictly idempotent",
           "[lifecycle][power]") {
     dish::test::ensureApp();
 
-    dish::composer::PowerLifecycleBridge bridge(nullptr, nullptr);
+    dish::composer::PowerLifecycleBridge bridge(nullptr, nullptr, nullptr, nullptr, nullptr,
+                                                nullptr, nullptr, nullptr);
     CHECK_FALSE(bridge.isShutDown());
 
     int doneCalls = 0;

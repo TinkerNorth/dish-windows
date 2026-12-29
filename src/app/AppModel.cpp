@@ -21,6 +21,7 @@
 #include "core/reducer/SlotPathFields.h"
 #include "core/reducer/TouchpadRouting.h"
 #include "core/reducer/UsbTwinDedup.h"
+#include "source/screen/ScreenMediaViewerAdapter.h"
 
 #include <algorithm>
 #include <chrono>
@@ -112,8 +113,6 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
     : QObject(parent), store_(std::make_unique<net::ConnectionStore>()),
       wifi_(std::make_unique<net::WifiConnectionManager>(store_.get(), nullptr)),
       hub_(std::make_unique<net::ConnectionHub>(wifi_.get(), store_.get(), nullptr)),
-      screenCoordinator_(std::make_unique<source::screen::ScreenSessionCoordinator>(
-          wifi_.get(), store_.get(), nullptr)),
       connections_(
           std::make_unique<composer::ConnectionCoordinator>(wifi_.get(), hub_.get(), nullptr)),
       diagnosticsRecorder_(connections_->connections(), &diagnosticsLog_, &wallClockMs),
@@ -130,6 +129,24 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
       tray_(source::makeSystemTrayIcon()),
       notifier_(std::make_unique<source::TrayBalloonNotifier>(tray_.get())),
       sleepMonitor_(std::make_unique<source::WindowsPowerSleepMonitor>()),
+      screenScheduler_(std::make_unique<source::QtTimerScheduler>(nullptr)),
+      screenTransport_(std::make_unique<source::screen::ScreenControlTransport>(
+          wifi_.get(), store_.get(), nullptr)),
+      castPoller_(std::make_unique<source::screen::CastTargetPoller>(
+          screenTransport_.get(), screenScheduler_.get(), nullptr)),
+      screenRegistry_(std::make_unique<composer::ScreenSessionRegistry>(
+          screenTransport_.get(), castPoller_.get(), &screenClock_, screenScheduler_.get(),
+          nullptr)),
+      mediaSupervisor_(std::make_unique<composer::MediaPipelineSupervisor>(
+          screenTransport_.get(), std::make_unique<source::screen::ScreenMediaViewerAdapter>(),
+          std::make_unique<source::screen::WinSystemMediaControlsAdapter>(), &displayWakePort_,
+          &moonlight_, &screenClock_, screenScheduler_.get(), nullptr)),
+      multiStream_(std::make_unique<composer::MultiStreamController>(
+          screenTransport_.get(), screenRegistry_.get(), mediaSupervisor_.get(), castPoller_.get(),
+          nullptr)),
+      powerBridge_(std::make_unique<composer::PowerLifecycleBridge>(
+          screenTransport_.get(), screenRegistry_.get(), mediaSupervisor_.get(), multiStream_.get(),
+          castPoller_.get(), sleepMonitor_.get(), &screenClock_, screenScheduler_.get(), nullptr)),
       backgroundCoordinator_(std::make_unique<composer::BackgroundCoordinator>(
           &backgroundStore_, tray_.get(), notifier_.get(), nullptr)),
       sleepCoordinator_(std::make_unique<composer::SleepCoordinator>(
@@ -265,9 +282,7 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
                      &AppModel::runForegroundDiscoverySweep);
     windowVisibleSub_ = backgroundCoordinator_->windowVisible().subscribe(
         [this](bool visible) {
-            if (screenCoordinator_ != nullptr) {
-                screenCoordinator_->setMainWindowVisible(visible);
-            }
+            if (screenRegistry_ != nullptr) { screenRegistry_->setMainWindowVisible(visible); }
             reconcileForegroundDiscovery();
             reconcileInputRateTimer();
             reconcileHighRateSession();
@@ -314,21 +329,18 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
                      &AppModel::stopAllStreaming);
     QObject::connect(backgroundCoordinator_.get(),
                      &composer::BackgroundCoordinator::stopSoundRequested, this, [this] {
-                         if (screenCoordinator_ != nullptr) {
-                             screenCoordinator_->stopBackgroundSound();
-                         }
+                         if (multiStream_ != nullptr) { multiStream_->stopBackgroundSound(); }
                      });
-    if (screenCoordinator_ != nullptr) {
-        screenCoordinator_->setDisplayAwakeCallback(
-            [this](bool awake) { setScreenPictureAwake(awake); });
-        screenCoordinator_->setAutoBindCallback(
+    if (multiStream_ != nullptr) {
+        multiStream_->setAutoBindCallback(
             [this](const QString& pcId) { return autoBindUnboundControllers(pcId); });
-        QObject::connect(screenCoordinator_.get(),
-                         &source::screen::ScreenSessionCoordinator::soundAloneChanged, this,
-                         &AppModel::republishTrayContext);
-        QObject::connect(screenCoordinator_.get(),
-                         &source::screen::ScreenSessionCoordinator::changed, this,
+        QObject::connect(multiStream_.get(), &composer::MultiStreamController::changed, this,
                          &AppModel::reconcileHighRateSession);
+    }
+    if (mediaSupervisor_ != nullptr) {
+        QObject::connect(mediaSupervisor_.get(),
+                         &composer::MediaPipelineSupervisor::soundAloneChanged, this,
+                         &AppModel::republishTrayContext);
     }
     QObject::connect(backgroundCoordinator_.get(),
                      &composer::BackgroundCoordinator::toggleMicMuteRequested, this,
@@ -553,7 +565,14 @@ AppModel::~AppModel() {
     highResTimer_.setActive(false);
 
     bridge_->stop();
-    if (screenCoordinator_ != nullptr) { screenCoordinator_->shutdownForQuit(); }
+    if (powerBridge_ != nullptr) { powerBridge_->prepareQuitStopScreen(); }
+    powerBridge_.reset();
+    multiStream_.reset();
+    mediaSupervisor_.reset();
+    screenRegistry_.reset();
+    castPoller_.reset();
+    screenTransport_.reset();
+    screenScheduler_.reset();
     wifi_->cancelDiscovery();
     moonlight_.cancelDiscovery();
     for (const auto& row : moonlight_.hostRows()) { moonlight_.disconnectHost(row.id); }
@@ -796,14 +815,14 @@ void AppModel::republishTrayContext() {
     ctx.micArmed = !armedMicSlotIds_.empty();
     ctx.micMuted = micIndicator_ == reducer::MicIndicatorState::Muted;
     ctx.scanning = wifi_->isScanning() || moonlight_.isScanning();
-    if (screenCoordinator_ != nullptr) {
-        ctx.soundAlonePcName = screenCoordinator_->soundAlonePcName().toStdString();
+    if (mediaSupervisor_ != nullptr) {
+        ctx.soundAlonePcName = mediaSupervisor_->soundAlonePcName().toStdString();
     }
     trayContext_.set(ctx);
 }
 
-source::screen::AutoBindResult AppModel::autoBindUnboundControllers(const QString& pcId) {
-    source::screen::AutoBindResult result;
+composer::AutoBindResult AppModel::autoBindUnboundControllers(const QString& pcId) {
+    composer::AutoBindResult result;
     if (pcId.isEmpty() || wifi_ == nullptr || hub_ == nullptr) { return result; }
     const auto* conn = wifi_->get(pcId);
     if (conn == nullptr || conn->state() != net::SessionState::Live) { return result; }
@@ -953,7 +972,7 @@ void AppModel::onSleepEffect(reducer::SleepEffect effect) {
         break;
     case reducer::SleepEffect::TearDown:
         sleeping_ = true;
-        if (screenCoordinator_ != nullptr) { screenCoordinator_->pauseForSleep(); }
+        if (powerBridge_ != nullptr) { powerBridge_->pauseForSleep(); }
         reconcileForegroundDiscovery();
         reconcileInputRateTimer();
         reconcileHighRateSession();
@@ -962,7 +981,7 @@ void AppModel::onSleepEffect(reducer::SleepEffect effect) {
         sleeping_ = false;
         // D-100: fast < 1.5 s reconnect after Windows Modern Standby / handheld resume.
         wifi_->autoReconnectAll();
-        if (screenCoordinator_ != nullptr) { screenCoordinator_->resumeFromSleep(); }
+        if (powerBridge_ != nullptr) { powerBridge_->resumeFromSleep(); }
         reconcileForegroundDiscovery(/*forceRescan=*/true);
         reconcileInputRateTimer();
         reconcileHighRateSession();
@@ -1138,7 +1157,7 @@ void AppModel::reconcileInputRateTimer() {
 void AppModel::reconcileHighRateSession() {
     const bool awake = started_ && !sleeping_;
     const bool screenOrSound =
-        screenCoordinator_ != nullptr && screenCoordinator_->hasActiveScreenOrSound();
+        mediaSupervisor_ != nullptr && mediaSupervisor_->hasActiveScreenOrSound();
     const bool streaming =
         streamingSlotCount_.value() > 0 || moonlight_.hasActiveSession() || screenOrSound;
     const bool benchActive = bench_ != nullptr && bench_->anyRunning();

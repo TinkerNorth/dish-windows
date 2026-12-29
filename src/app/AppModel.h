@@ -21,7 +21,12 @@
 #include "composer/FeedbackBenchCoordinator.h"
 #include "composer/BackgroundCoordinator.h"
 #include "composer/CrashReportingController.h"
+#include "composer/MediaPipelineSupervisor.h"
+#include "composer/MultiStreamController.h"
+#include "composer/MultiStreamTypes.h"
+#include "composer/PowerLifecycleBridge.h"
 #include "composer/RumbleSwitchController.h"
+#include "composer/ScreenSessionRegistry.h"
 #include "composer/SleepCoordinator.h"
 #include "composer/TaskbarController.h"
 #include "composer/TrayComposer.h"
@@ -36,6 +41,7 @@
 #include "repository/RumblePreferenceRepository.h"
 #include "core/input/UsbReportParsers.h"
 #include "core/model/Protocol.h"
+#include "core/ports/IClock.h"
 #include "core/reducer/BindingPresence.h"
 #include "core/reducer/BatteryRouting.h"
 #include "core/reducer/BenchItems.h"
@@ -60,7 +66,10 @@
 #include "source/controllerdb/ControllerDbStore.h"
 #include "source/input/ControllerActivitySource.h"
 #include "source/inputrate/InputRateStore.h"
-#include "source/screen/ScreenSessionCoordinator.h"
+#include "source/screen/CastTargetPoller.h"
+#include "source/screen/IScreenMediaViewerPort.h"
+#include "source/screen/ScreenControlTransport.h"
+#include "source/system/QtTimerScheduler.h"
 #include "source/http/SatelliteCatalogRepository.h"
 #include "source/store/ControllerDbPreferenceStore.h"
 #include "source/store/ControllerTypeStore.h"
@@ -158,14 +167,24 @@ class AppModel : public QObject {
     // Read-only; the header's streaming pill subscribes to it.
     const arch::Observable<composer::WakeState>& wakeState() const { return wakeComposer_.state(); }
     void setScreenPictureAwake(bool awake) { screenPictureAwake_.set(awake); }
-    source::screen::ScreenSessionCoordinator* screenCoordinator() {
-        return screenCoordinator_.get();
+    source::screen::ScreenControlTransport* screenTransport() { return screenTransport_.get(); }
+    const source::screen::ScreenControlTransport* screenTransport() const {
+        return screenTransport_.get();
     }
-    const source::screen::ScreenSessionCoordinator* screenCoordinator() const {
-        return screenCoordinator_.get();
+    source::screen::CastTargetPoller* castPoller() { return castPoller_.get(); }
+    const source::screen::CastTargetPoller* castPoller() const { return castPoller_.get(); }
+    composer::ScreenSessionRegistry* screenRegistry() { return screenRegistry_.get(); }
+    const composer::ScreenSessionRegistry* screenRegistry() const { return screenRegistry_.get(); }
+    composer::MediaPipelineSupervisor* mediaSupervisor() { return mediaSupervisor_.get(); }
+    const composer::MediaPipelineSupervisor* mediaSupervisor() const {
+        return mediaSupervisor_.get();
     }
+    composer::MultiStreamController* multiStream() { return multiStream_.get(); }
+    const composer::MultiStreamController* multiStream() const { return multiStream_.get(); }
+    composer::PowerLifecycleBridge* powerBridge() { return powerBridge_.get(); }
+    const composer::PowerLifecycleBridge* powerBridge() const { return powerBridge_.get(); }
     bool hasActiveScreenOrSound() const {
-        return screenCoordinator_ != nullptr && screenCoordinator_->hasActiveScreenOrSound();
+        return mediaSupervisor_ != nullptr && mediaSupervisor_->hasActiveScreenOrSound();
     }
     FeatureSettings* featureSettings() { return featureSettings_.get(); }
 
@@ -435,7 +454,7 @@ class AppModel : public QObject {
     void republishStreamingCount();
     void republishTrayContext();
     void republishTaskbar();
-    source::screen::AutoBindResult autoBindUnboundControllers(const QString& pcId);
+    composer::AutoBindResult autoBindUnboundControllers(const QString& pcId);
     QStringList autoBoundSlotIdsForPc(const QString& pcId) const {
         return autoBoundByStreamSlots_.value(pcId);
     }
@@ -635,7 +654,6 @@ class AppModel : public QObject {
     std::unique_ptr<net::ConnectionStore> store_;
     std::unique_ptr<net::WifiConnectionManager> wifi_;
     std::unique_ptr<net::ConnectionHub> hub_;
-    std::unique_ptr<source::screen::ScreenSessionCoordinator> screenCoordinator_;
     std::unique_ptr<composer::ConnectionCoordinator> connections_;
     // Declaration order: the recorder subscribes to the coordinator's rows and
     // writes into the store, so it comes after both and is destroyed first.
@@ -695,6 +713,30 @@ class AppModel : public QObject {
     std::unique_ptr<source::Win32TrayIcon> tray_;
     std::unique_ptr<source::DesktopNotifier> notifier_;
     std::unique_ptr<source::SleepMonitor> sleepMonitor_;
+
+    // Protocol 6/7/8 screen, sound, Cast, and Multi-Stream stack. Declared after
+    // wifi_, store_, moonlight_, screenPictureAwake_, and sleepMonitor_ so every
+    // borrowed dependency strictly outlives its consumers.
+    class DisplayWakePortAdapter final : public source::screen::IDisplayWakePort {
+      public:
+        explicit DisplayWakePortAdapter(AppModel* owner) : owner_(owner) {}
+        void setDisplayAwake(bool awake) override {
+            if (owner_ != nullptr) { owner_->setScreenPictureAwake(awake); }
+        }
+
+      private:
+        AppModel* owner_ = nullptr;
+    };
+    ports::SystemClock screenClock_;
+    std::unique_ptr<source::QtTimerScheduler> screenScheduler_;
+    std::unique_ptr<source::screen::ScreenControlTransport> screenTransport_;
+    std::unique_ptr<source::screen::CastTargetPoller> castPoller_;
+    std::unique_ptr<composer::ScreenSessionRegistry> screenRegistry_;
+    DisplayWakePortAdapter displayWakePort_{this};
+    std::unique_ptr<composer::MediaPipelineSupervisor> mediaSupervisor_;
+    std::unique_ptr<composer::MultiStreamController> multiStream_;
+    std::unique_ptr<composer::PowerLifecycleBridge> powerBridge_;
+
     source::BackgroundPreferenceStore backgroundStore_;
     std::unique_ptr<composer::BackgroundCoordinator> backgroundCoordinator_;
     std::unique_ptr<composer::SleepCoordinator> sleepCoordinator_;
