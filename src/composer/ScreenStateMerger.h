@@ -33,9 +33,9 @@ void reconcileClosingAndStillRunning(ScreenPcEntry& entry, const models::ScreenS
 dish::screen::SoundEndingNotice extractNewSoundEndingNotice(ScreenPcEntry& entry,
                                                             const models::ScreenStateDto& state);
 
-bool mergeDisplaysDto(models::ScreenStateDto& target, const models::ScreenDisplaysDto& dto);
+bool mergeDisplaysDto(models::ScreenStateDto& st, const models::ScreenDisplaysDto& dto);
 
-void mergeRosterDto(models::ScreenStateDto& target, const models::ScreenStreamsListDto& dto,
+void mergeRosterDto(models::ScreenStateDto& st, const models::ScreenStreamsListDto& dto,
                     const QString& selfDeviceId);
 
 PcScreenView buildPcScreenView(const QString& pcId, const ScreenPcEntry* entry, bool holdsViewer,

@@ -39,12 +39,6 @@ std::uint64_t u64Or(const QJsonObject& obj, const char* key, std::uint64_t fallb
     return static_cast<std::uint64_t>(d);
 }
 
-double doubleOr(const QJsonObject& obj, const char* key, double fallback) {
-    const auto v = obj.value(QLatin1String(key));
-    if (v.isDouble()) { return v.toDouble(fallback); }
-    return fallback;
-}
-
 bool boolOr(const QJsonObject& obj, const char* key, bool fallback) {
     const auto v = obj.value(QLatin1String(key));
     if (v.isBool()) { return v.toBool(fallback); }

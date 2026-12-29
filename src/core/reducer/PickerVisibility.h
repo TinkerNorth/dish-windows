@@ -91,8 +91,8 @@ inline int seedControllerType(std::optional<int> userOverride,
 inline bool isFeatureOffered(const catalog::CatalogTypeFact& type, std::string_view featureSlug,
                              const std::vector<std::string_view>& known) {
     if (std::find(known.begin(), known.end(), featureSlug) == known.end()) { return false; }
-    const auto it = type.features.find(std::string(featureSlug));
-    return it != type.features.end() && it->second.supported;
+    const auto* feat = type.findFeature(featureSlug);
+    return feat != nullptr && feat->supported;
 }
 
 } // namespace dish::reducer

@@ -106,7 +106,11 @@ bool MultiStreamController::hasActiveScreenOrSound() const noexcept {
 }
 
 PcScreenView MultiStreamController::snapshotFor(const QString& pcId) const {
-    if (registry_ == nullptr) { return PcScreenView{pcId}; }
+    if (registry_ == nullptr) {
+        PcScreenView empty;
+        empty.pcId = pcId;
+        return empty;
+    }
     return registry_->snapshotFor(pcId, media_ != nullptr && media_->holdsViewerFor(pcId));
 }
 

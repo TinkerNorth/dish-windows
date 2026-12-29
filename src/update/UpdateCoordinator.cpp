@@ -272,10 +272,11 @@ void UpdateCoordinator::scanStaging() {
         if (staging == nullptr) { return; }
         auto staged = staging->findStaged();
         if (!staged.has_value()) { return; }
-        const std::string version = staged->version.toStdString();
-        const std::string dir = staged->dir.toStdString();
-        runOnMain(
-            [this, version, dir] { dispatch(reducer::update_event::StagedFound{version, dir}); });
+        const QString version = staged->version;
+        const QString dir = staged->dir;
+        runOnMain([this, version, dir] {
+            dispatch(reducer::update_event::StagedFound{version.toStdString(), dir.toStdString()});
+        });
     });
 }
 
@@ -455,8 +456,9 @@ void UpdateCoordinator::onDownloadFinished(const DownloadOutcome& outcome) {
 }
 
 void UpdateCoordinator::executeStartDownload(const reducer::update_effect::StartDownload& request) {
-    runOnWorker([this, request] {
-        const auto job = prepareDownload(request);
+    auto sharedReq = std::make_shared<reducer::update_effect::StartDownload>(request);
+    runOnWorker([this, sharedReq = std::move(sharedReq)] {
+        const auto job = prepareDownload(*sharedReq);
         if (!job.has_value()) { return; }
         startDownload(*job);
     });

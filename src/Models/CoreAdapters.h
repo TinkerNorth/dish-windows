@@ -50,12 +50,13 @@ inline catalog::CatalogTypeFact toCatalogTypeFact(const CatalogTypeDto& dto) {
     fact.slug = dto.slug.toStdString();
     fact.name = dto.name.toStdString();
     fact.shortName = dto.shortName.toStdString();
+    fact.features.reserve(static_cast<std::size_t>(dto.features.size()));
     for (auto it = dto.features.constBegin(); it != dto.features.constEnd(); ++it) {
         catalog::CatalogFeatureFact f;
         f.supported = it.value().supported;
         f.modes.reserve(static_cast<std::size_t>(it.value().modes.size()));
         for (const auto& m : it.value().modes) { f.modes.push_back(m.toStdString()); }
-        fact.features.emplace(it.key().toStdString(), std::move(f));
+        fact.features.push_back(catalog::CatalogFeatureEntry{it.key().toStdString(), std::move(f)});
     }
     if (dto.emulates.has_value()) {
         catalog::CatalogEmulatesFact e;
@@ -73,11 +74,11 @@ inline CatalogTypeDto fromCatalogTypeFact(const catalog::CatalogTypeFact& fact) 
     dto.slug = QString::fromStdString(fact.slug);
     dto.name = QString::fromStdString(fact.name);
     dto.shortName = QString::fromStdString(fact.shortName);
-    for (const auto& [k, f] : fact.features) {
+    for (const auto& entry : fact.features) {
         CatalogFeatureDto cf;
-        cf.supported = f.supported;
-        for (const auto& m : f.modes) { cf.modes.append(QString::fromStdString(m)); }
-        dto.features.insert(QString::fromStdString(k), std::move(cf));
+        cf.supported = entry.value.supported;
+        for (const auto& m : entry.value.modes) { cf.modes.append(QString::fromStdString(m)); }
+        dto.features.insert(QString::fromStdString(entry.key), std::move(cf));
     }
     if (fact.emulates.has_value()) {
         CatalogEmulatesDto ce;
@@ -88,11 +89,13 @@ inline CatalogTypeDto fromCatalogTypeFact(const catalog::CatalogTypeFact& fact) 
     return dto;
 }
 
-inline std::map<std::string, catalog::CatalogHostFeatureFact>
+inline std::vector<catalog::CatalogHostFeatureEntry>
 toHostFeatureFacts(const QHash<QString, CatalogHostFeatureDto>& hostFeatures) {
-    std::map<std::string, catalog::CatalogHostFeatureFact> out;
+    std::vector<catalog::CatalogHostFeatureEntry> out;
+    out.reserve(static_cast<std::size_t>(hostFeatures.size()));
     for (auto it = hostFeatures.constBegin(); it != hostFeatures.constEnd(); ++it) {
-        out.emplace(it.key().toStdString(), catalog::CatalogHostFeatureFact{it.value().supported});
+        out.push_back(catalog::CatalogHostFeatureEntry{
+            it.key().toStdString(), catalog::CatalogHostFeatureFact{it.value().supported}});
     }
     return out;
 }

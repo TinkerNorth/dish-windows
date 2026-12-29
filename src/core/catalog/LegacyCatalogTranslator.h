@@ -10,9 +10,9 @@
 #include "core/catalog/CatalogTypes.h"
 #include "core/model/Protocol.h"
 
-#include <map>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace dish::catalog {
 
@@ -21,8 +21,8 @@ inline constexpr int kCatalogVersionLegacyV1 = 1;
 
 namespace detail {
 
-inline std::map<std::string, CatalogFeatureFact> legacyFeatures(std::string_view slug) {
-    std::map<std::string, CatalogFeatureFact> out;
+inline std::vector<CatalogFeatureEntry> legacyFeatures(std::string_view slug) {
+    std::vector<CatalogFeatureEntry> out;
     const auto slugs = typeFeatureSlugs(slug);
     if (!slugs) { return out; }
     for (const auto featureSlug : *slugs) {
@@ -32,7 +32,7 @@ inline std::map<std::string, CatalogFeatureFact> legacyFeatures(std::string_view
             const auto ds4 = proto::touchpadModeName(proto::kTouchpadModeDs4);
             feature.modes.emplace_back(ds4.data(), ds4.size());
         }
-        out.emplace(std::string(featureSlug), std::move(feature));
+        out.push_back(CatalogFeatureEntry{std::string(featureSlug), std::move(feature)});
     }
     return out;
 }

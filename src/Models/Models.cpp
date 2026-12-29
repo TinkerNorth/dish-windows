@@ -23,22 +23,6 @@ int intOr(const QJsonObject& obj, const char* key, int fallback) {
     return fallback;
 }
 
-std::uint32_t u32Or(const QJsonObject& obj, const char* key, std::uint32_t fallback) {
-    const auto v = obj.value(QLatin1String(key));
-    if (!v.isDouble()) { return fallback; }
-    const double d = v.toDouble();
-    if (d < 0.0 || d > 4294967295.0) { return fallback; }
-    return static_cast<std::uint32_t>(d);
-}
-
-std::uint64_t u64Or(const QJsonObject& obj, const char* key, std::uint64_t fallback) {
-    const auto v = obj.value(QLatin1String(key));
-    if (!v.isDouble()) { return fallback; }
-    const double d = v.toDouble();
-    if (d < 0.0 || d > 9007199254740992.0) { return fallback; }
-    return static_cast<std::uint64_t>(d);
-}
-
 double doubleOr(const QJsonObject& obj, const char* key, double fallback) {
     const auto v = obj.value(QLatin1String(key));
     if (v.isDouble()) { return v.toDouble(fallback); }

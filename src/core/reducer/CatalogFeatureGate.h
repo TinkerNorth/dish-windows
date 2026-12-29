@@ -13,7 +13,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -21,9 +20,9 @@
 namespace dish::reducer {
 
 inline bool typeOffersTouchpadDs4(const catalog::CatalogTypeFact& type) {
-    const auto it = type.features.find(std::string(catalog::kFeatureTouchpad));
-    if (it == type.features.end()) { return false; }
-    return typeOffersDs4Touchpad(it->second.supported, it->second.modes);
+    const auto* feat = type.findFeature(catalog::kFeatureTouchpad);
+    if (feat == nullptr) { return false; }
+    return typeOffersDs4Touchpad(feat->supported, feat->modes);
 }
 
 inline bool catalogTypeOffersTouchpadDs4(const catalog::CatalogFact& catalog, int typeId) {
@@ -38,10 +37,12 @@ inline bool bundledTypeOffersTouchpadDs4(int typeId) {
     return std::find(slugs.begin(), slugs.end(), catalog::kFeatureTouchpad) != slugs.end();
 }
 
-inline bool hostAdvertisesMouseControl(
-    const std::map<std::string, catalog::CatalogHostFeatureFact>& hostFeatures) {
-    const auto it = hostFeatures.find(std::string(catalog::kHostFeatureMouseControl));
-    return it != hostFeatures.end() && it->second.supported;
+inline bool
+hostAdvertisesMouseControl(const std::vector<catalog::CatalogHostFeatureEntry>& hostFeatures) {
+    for (const auto& entry : hostFeatures) {
+        if (entry.key == catalog::kHostFeatureMouseControl) { return entry.value.supported; }
+    }
+    return false;
 }
 
 inline bool boundTypeOffersTouchpadDs4(int typeId,
