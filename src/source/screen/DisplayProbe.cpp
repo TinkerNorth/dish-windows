@@ -255,10 +255,11 @@ bool probePrimaryDisplayIsInternalPanel() noexcept {
             srcName.header.id = path.sourceInfo.id;
             if (::DisplayConfigGetDeviceInfo(&srcName.header) != ERROR_SUCCESS) { continue; }
             if (std::wcscmp(srcName.viewGdiDeviceName, mi.szDevice) != 0) { continue; }
-            const auto tech = path.targetInfo.outputTechnology;
-            return tech == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL ||
-                   tech == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED ||
-                   tech == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_LVDS;
+            const auto tech = static_cast<std::uint32_t>(path.targetInfo.outputTechnology);
+            return tech == static_cast<std::uint32_t>(DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL) ||
+                   tech == static_cast<std::uint32_t>(
+                               DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED) ||
+                   tech == static_cast<std::uint32_t>(DISPLAYCONFIG_OUTPUT_TECHNOLOGY_LVDS);
         }
     } catch (...) { return true; }
 #endif

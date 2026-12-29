@@ -260,9 +260,9 @@ std::uint16_t xtScanCodeToUsbHid(std::uint32_t makeCode, bool extended) noexcept
     case 0x19U:
         return 0x13U; // P
     case 0x1AU:
-        return 0x2FU; // [
+        return 0x2FU; // Left bracket
     case 0x1BU:
-        return 0x30U; // ]
+        return 0x30U; // Right bracket
     case 0x1CU:
         return 0x28U; // Enter
     case 0x1DU:
@@ -286,11 +286,11 @@ std::uint16_t xtScanCodeToUsbHid(std::uint32_t makeCode, bool extended) noexcept
     case 0x26U:
         return 0x0FU; // L
     case 0x27U:
-        return 0x33U; // ;
+        return 0x33U; // Semicolon
     case 0x28U:
-        return 0x34U; // '
+        return 0x34U; // Apostrophe
     case 0x29U:
-        return 0x35U; // `
+        return 0x35U; // Grave accent
     case 0x2AU:
         return 0xE1U; // LShift
     case 0x2BU:
@@ -310,11 +310,11 @@ std::uint16_t xtScanCodeToUsbHid(std::uint32_t makeCode, bool extended) noexcept
     case 0x32U:
         return 0x10U; // M
     case 0x33U:
-        return 0x36U; // ,
+        return 0x36U; // Comma
     case 0x34U:
-        return 0x37U; // .
+        return 0x37U; // Period
     case 0x35U:
-        return 0x38U; // /
+        return 0x38U; // Slash
     case 0x36U:
         return 0xE5U; // RShift
     case 0x37U:

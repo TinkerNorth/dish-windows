@@ -129,32 +129,33 @@ MultiStreamController::deriveCtaFor(const QString& pcId, bool isMoonlightHost,
                                         isMoonlightHost);
 }
 
-QVariantMap MultiStreamController::multiStreamInfoFor(const QString& pcId,
-                                                      bool isMoonlightHost) const {
-    auto ctaToken = [](dish::reducer::StreamCtaKind k) -> QString {
-        switch (k) {
-        case dish::reducer::StreamCtaKind::Play:
-            return QStringLiteral("play");
-        case dish::reducer::StreamCtaKind::JoinStream:
-            return QStringLiteral("joinStream");
-        case dish::reducer::StreamCtaKind::StartNewScreen:
-            return QStringLiteral("startNewScreen");
-        case dish::reducer::StreamCtaKind::ReturnToStream:
-            return QStringLiteral("returnToStream");
-        case dish::reducer::StreamCtaKind::LeaveStream:
-            return QStringLiteral("leaveStream");
-        case dish::reducer::StreamCtaKind::OpenRemote:
-            return QStringLiteral("openRemote");
-        case dish::reducer::StreamCtaKind::PullHere:
-            return QStringLiteral("pullHere");
-        case dish::reducer::StreamCtaKind::StopCasting:
-            return QStringLiteral("stopCasting");
-        case dish::reducer::StreamCtaKind::None:
-            break;
-        }
-        return {};
-    };
+namespace {
 
+QString ctaToken(dish::reducer::StreamCtaKind k) {
+    switch (k) {
+    case dish::reducer::StreamCtaKind::Play:
+        return QStringLiteral("play");
+    case dish::reducer::StreamCtaKind::JoinStream:
+        return QStringLiteral("joinStream");
+    case dish::reducer::StreamCtaKind::StartNewScreen:
+        return QStringLiteral("startNewScreen");
+    case dish::reducer::StreamCtaKind::ReturnToStream:
+        return QStringLiteral("returnToStream");
+    case dish::reducer::StreamCtaKind::LeaveStream:
+        return QStringLiteral("leaveStream");
+    case dish::reducer::StreamCtaKind::OpenRemote:
+        return QStringLiteral("openRemote");
+    case dish::reducer::StreamCtaKind::PullHere:
+        return QStringLiteral("pullHere");
+    case dish::reducer::StreamCtaKind::StopCasting:
+        return QStringLiteral("stopCasting");
+    case dish::reducer::StreamCtaKind::None:
+        break;
+    }
+    return {};
+}
+
+QVariantMap defaultMultiStreamInfo() {
     QVariantMap out;
     out[QStringLiteral("supported")] = false;
     out[QStringLiteral("activeStreams")] = 0;
@@ -192,61 +193,10 @@ QVariantMap MultiStreamController::multiStreamInfoFor(const QString& pcId,
     out[QStringLiteral("otherActiveViewerName")] = QString();
     out[QStringLiteral("otherActiveStreamId")] = QString();
     out[QStringLiteral("otherActiveDisplayId")] = QString();
+    return out;
+}
 
-    if (coordinator_ == nullptr || pcId.isEmpty() || isMoonlightHost) { return out; }
-    const auto snap = coordinator_->snapshotFor(pcId);
-    const bool v8 = coordinator_->speaksMultiStreamV8(pcId);
-    out[QStringLiteral("supported")] = v8;
-    if (!snap.hasLiveState) { return out; }
-
-    const auto& st = snap.liveState;
-    const auto cap = st.capacity.value_or(models::ScreenMultiStreamCapacityDto{});
-    const auto rState = buildReducerState(pcId, isMoonlightHost, snap.holdsViewer);
-    const auto cta = dish::reducer::derivePlayCta(rState, isMoonlightHost);
-    const int viewerCount =
-        std::max({static_cast<int>(rState.activeViewerCount), static_cast<int>(st.roster.size()),
-                  static_cast<int>(st.streams.size()),
-                  (st.video.on == QLatin1String("self") || st.video.on == QLatin1String("other") ||
-                   st.video.on == QLatin1String("cast"))
-                      ? 1
-                      : 0});
-
-    out[QStringLiteral("activeStreams")] = static_cast<int>(rState.activeStreamCount);
-    out[QStringLiteral("activeViewerCount")] = viewerCount;
-    out[QStringLiteral("primaryCta")] = ctaToken(cta.primary);
-    out[QStringLiteral("secondaryCta")] = ctaToken(cta.secondary);
-    out[QStringLiteral("showBareStopButton")] = cta.showBareStopButton;
-    out[QStringLiteral("maxStreams")] = static_cast<int>(rState.maxStreams);
-    out[QStringLiteral("maxVirtualDisplays")] = static_cast<int>(rState.maxVirtualDisplays);
-    out[QStringLiteral("activeVirtualDisplays")] = static_cast<int>(rState.activeVirtualDisplays);
-    out[QStringLiteral("supportsVirtualDisplays")] = cap.supportsVirtualDisplays;
-    out[QStringLiteral("canCreateVirtualDisplay")] = rState.canCreateVirtualDisplay;
-    out[QStringLiteral("hasUnusedPhysicalDisplay")] = rState.hasUnusedPhysicalDisplay;
-    out[QStringLiteral("canStartSeparateScreen")] = rState.canStartSeparateScreen;
-    out[QStringLiteral("virtualDisplayUnavailableReason")] =
-        QString::fromStdString(rState.virtualDisplayUnavailableReason);
-    out[QStringLiteral("separateScreenReason")] =
-        QString::fromStdString(rState.separateScreenReason);
-    out[QStringLiteral("virtualDisplayDriver")] = QVariantMap{
-        {QStringLiteral("installed"), rState.vdd.installed},
-        {QStringLiteral("version"), QString::fromStdString(rState.vdd.version)},
-        {QStringLiteral("bundledVersion"), QString::fromStdString(rState.vdd.bundledVersion)},
-        {QStringLiteral("versionState"), rState.vdd.versionState.empty()
-                                             ? QStringLiteral("notInstalled")
-                                             : QString::fromStdString(rState.vdd.versionState)},
-        {QStringLiteral("ready"), dish::reducer::isVirtualDisplayDriverReady(rState.vdd)},
-    };
-
-    const QString role = (rState.callerRole == dish::reducer::CallerRole::Admin)
-                             ? QStringLiteral("admin")
-                             : QStringLiteral("guest");
-    const QString policy =
-        st.myInputPolicy.isEmpty() ? QStringLiteral("interactive") : st.myInputPolicy;
-    out[QStringLiteral("myRole")] = role;
-    out[QStringLiteral("myStreamId")] = st.myStreamId;
-    out[QStringLiteral("myInputPolicy")] = policy;
-    out[QStringLiteral("myInputPolicyLabel")] = models::inputPolicyDisplayLabel(policy);
-
+QVariantList buildDisplaysList(const models::ScreenStateDto& st) {
     QVariantList displays;
     for (const auto& d : st.displays) {
         QVariantMap m;
@@ -263,8 +213,10 @@ QVariantMap MultiStreamController::multiStreamInfoFor(const QString& pcId,
         m[QStringLiteral("ownerStreamId")] = d.ownerStreamId;
         displays.append(m);
     }
-    out[QStringLiteral("displays")] = displays;
+    return displays;
+}
 
+QVariantList buildSessionsList(const models::ScreenStateDto& st) {
     QVariantList sessions;
     for (const auto& s : st.sessions) {
         QVariantMap m;
@@ -282,8 +234,11 @@ QVariantMap MultiStreamController::multiStreamInfoFor(const QString& pcId,
         m[QStringLiteral("castTargetName")] = s.castTargetName;
         sessions.append(m);
     }
-    out[QStringLiteral("sessions")] = sessions;
+    return sessions;
+}
 
+void populateStreamsFields(QVariantMap& out, const models::ScreenStateDto& st,
+                           const dish::reducer::MultiStreamPcState& rState) {
     QVariantList streams;
     QString otherName;
     QString otherStreamId;
@@ -318,8 +273,9 @@ QVariantMap MultiStreamController::multiStreamInfoFor(const QString& pcId,
     out[QStringLiteral("otherActiveViewerName")] = otherName;
     out[QStringLiteral("otherActiveStreamId")] = otherStreamId;
     out[QStringLiteral("otherActiveDisplayId")] = otherDisplayId;
+}
 
-    const bool isAdmin = (rState.callerRole == dish::reducer::CallerRole::Admin);
+QVariantList buildRosterList(const models::ScreenStateDto& st, bool isAdmin) {
     QVariantList roster;
     for (const auto& r : st.roster) {
         if (!isAdmin && !r.isSelf) { continue; }
@@ -335,7 +291,67 @@ QVariantMap MultiStreamController::multiStreamInfoFor(const QString& pcId,
         m[QStringLiteral("controllersBound")] = r.controllersBound;
         roster.append(m);
     }
-    out[QStringLiteral("roster")] = roster;
+    return roster;
+}
+
+} // namespace
+
+QVariantMap MultiStreamController::multiStreamInfoFor(const QString& pcId,
+                                                      bool isMoonlightHost) const {
+    QVariantMap out = defaultMultiStreamInfo();
+    if (coordinator_ == nullptr || pcId.isEmpty() || isMoonlightHost) { return out; }
+    const auto snap = coordinator_->snapshotFor(pcId);
+    out[QStringLiteral("supported")] = coordinator_->speaksMultiStreamV8(pcId);
+    if (!snap.hasLiveState) { return out; }
+
+    const auto& st = snap.liveState;
+    const auto cap = st.capacity.value_or(models::ScreenMultiStreamCapacityDto{});
+    const auto rState = buildReducerState(pcId, isMoonlightHost, snap.holdsViewer);
+    const auto cta = dish::reducer::derivePlayCta(rState, isMoonlightHost);
+    const bool videoActive =
+        (st.video.on == QLatin1String("self") || st.video.on == QLatin1String("other") ||
+         st.video.on == QLatin1String("cast"));
+    const int viewerCount =
+        std::max({static_cast<int>(rState.activeViewerCount), static_cast<int>(st.roster.size()),
+                  static_cast<int>(st.streams.size()), videoActive ? 1 : 0});
+
+    out[QStringLiteral("activeStreams")] = static_cast<int>(rState.activeStreamCount);
+    out[QStringLiteral("activeViewerCount")] = viewerCount;
+    out[QStringLiteral("primaryCta")] = ctaToken(cta.primary);
+    out[QStringLiteral("secondaryCta")] = ctaToken(cta.secondary);
+    out[QStringLiteral("showBareStopButton")] = cta.showBareStopButton;
+    out[QStringLiteral("maxStreams")] = static_cast<int>(rState.maxStreams);
+    out[QStringLiteral("maxVirtualDisplays")] = static_cast<int>(rState.maxVirtualDisplays);
+    out[QStringLiteral("activeVirtualDisplays")] = static_cast<int>(rState.activeVirtualDisplays);
+    out[QStringLiteral("supportsVirtualDisplays")] = cap.supportsVirtualDisplays;
+    out[QStringLiteral("canCreateVirtualDisplay")] = rState.canCreateVirtualDisplay;
+    out[QStringLiteral("hasUnusedPhysicalDisplay")] = rState.hasUnusedPhysicalDisplay;
+    out[QStringLiteral("canStartSeparateScreen")] = rState.canStartSeparateScreen;
+    out[QStringLiteral("virtualDisplayUnavailableReason")] =
+        QString::fromStdString(rState.virtualDisplayUnavailableReason);
+    out[QStringLiteral("separateScreenReason")] =
+        QString::fromStdString(rState.separateScreenReason);
+    out[QStringLiteral("virtualDisplayDriver")] = QVariantMap{
+        {QStringLiteral("installed"), rState.vdd.installed},
+        {QStringLiteral("version"), QString::fromStdString(rState.vdd.version)},
+        {QStringLiteral("bundledVersion"), QString::fromStdString(rState.vdd.bundledVersion)},
+        {QStringLiteral("versionState"), rState.vdd.versionState.empty()
+                                             ? QStringLiteral("notInstalled")
+                                             : QString::fromStdString(rState.vdd.versionState)},
+        {QStringLiteral("ready"), dish::reducer::isVirtualDisplayDriverReady(rState.vdd)},
+    };
+
+    const bool isAdmin = (rState.callerRole == dish::reducer::CallerRole::Admin);
+    const QString policy =
+        st.myInputPolicy.isEmpty() ? QStringLiteral("interactive") : st.myInputPolicy;
+    out[QStringLiteral("myRole")] = isAdmin ? QStringLiteral("admin") : QStringLiteral("guest");
+    out[QStringLiteral("myStreamId")] = st.myStreamId;
+    out[QStringLiteral("myInputPolicy")] = policy;
+    out[QStringLiteral("myInputPolicyLabel")] = models::inputPolicyDisplayLabel(policy);
+    out[QStringLiteral("displays")] = buildDisplaysList(st);
+    out[QStringLiteral("sessions")] = buildSessionsList(st);
+    populateStreamsFields(out, st, rState);
+    out[QStringLiteral("roster")] = buildRosterList(st, isAdmin);
     return out;
 }
 
