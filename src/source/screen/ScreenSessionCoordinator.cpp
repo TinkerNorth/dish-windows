@@ -1713,10 +1713,18 @@ void ScreenSessionCoordinator::refreshDisplays(const QString& pcId) {
         }
         auto it = self->entries_.find(pcId);
         if (it == self->entries_.end()) { return; }
-        if (!it->liveState.has_value()) { it->liveState = models::ScreenStateDto{}; }
-        if (it->liveState->displays != dto.displays) {
-            it->liveState->displays = dto.displays;
-            emit self->changed();
+        auto& liveState = it->liveState;
+        if (liveState.has_value()) {
+            if (liveState->displays != dto.displays) {
+                liveState->displays = dto.displays;
+                emit self->changed();
+            }
+        } else {
+            models::ScreenStateDto fresh;
+            fresh.displays = dto.displays;
+            const bool hasDisplays = !fresh.displays.isEmpty();
+            liveState = std::move(fresh);
+            if (hasDisplays) { emit self->changed(); }
         }
     });
 }

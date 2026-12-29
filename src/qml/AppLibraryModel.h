@@ -23,7 +23,7 @@
 
 namespace dish::qml {
 
-class AppLibraryModel final : public QAbstractListModel {
+class AppLibraryModel : public QAbstractListModel {
     Q_OBJECT
     Q_PROPERTY(int totalCount READ totalCount NOTIFY countsChanged)
     Q_PROPERTY(int count READ rowCount NOTIFY countsChanged)
@@ -35,7 +35,7 @@ class AppLibraryModel final : public QAbstractListModel {
     Q_PROPERTY(bool gamesOnly READ gamesOnly WRITE setGamesOnly NOTIFY filterChanged)
 
   public:
-    enum Roles : int {
+    enum Roles : std::uint16_t {
         AppIdRole = Qt::UserRole + 1,
         NameRole,
         KindRole,

@@ -677,11 +677,15 @@ void SatelliteClient::receiveLoop() {
             nfds = 2UL;
         }
         if (::WSAPoll(fds.data(), nfds, kReceivePollMs) <= 0) { continue; }
-        if (nfds == 2UL && ((fds[1].revents & POLLRDNORM) != 0)) {
+        if (nfds == 2UL && ((static_cast<unsigned int>(fds[1].revents) &
+                             static_cast<unsigned int>(POLLRDNORM)) != 0U)) {
             drainRxWake();
             if (!ackRunning_.load(std::memory_order_acquire)) { break; }
         }
-        if ((fds[0].revents & POLLRDNORM) == 0) { continue; }
+        if ((static_cast<unsigned int>(fds[0].revents) & static_cast<unsigned int>(POLLRDNORM)) ==
+            0U) {
+            continue;
+        }
         // Everything queued, then back to the wait: an empty socket answers WSAEWOULDBLOCK, and any
         // other error (an ICMP unreachable reported as WSAECONNRESET) is consumed by its call.
         for (;;) {

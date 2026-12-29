@@ -936,7 +936,7 @@ QString idStringOr(const QJsonObject& obj, const char* key) {
         const double d = v.toDouble();
         if (d >= 0.0) { return QString::number(static_cast<qulonglong>(d)); }
     }
-    return QString();
+    return {};
 }
 
 QString mapDisplayRequestMode(const QString& mode) {
