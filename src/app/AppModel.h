@@ -98,6 +98,7 @@
 #include <QFutureWatcher>
 #include <QHash>
 #include <QObject>
+#include <QPointer>
 #include <QSet>
 #include <QString>
 #include <QTimer>
@@ -136,11 +137,11 @@ class AppModel : public QObject {
     ~AppModel() override;
 
     net::ConnectionStore* store() { return store_.get(); }
-    net::WifiConnectionManager* wifi() { return wifi_; }
-    net::ConnectionHub* hub() { return hub_; }
+    net::WifiConnectionManager* wifi() { return wifi_.get(); }
+    net::ConnectionHub* hub() { return hub_.get(); }
     // The reactive/command surface the UI binds to. Hot-path binding and
     // routing still live on hub().
-    composer::ConnectionCoordinator* connections() { return connections_; }
+    composer::ConnectionCoordinator* connections() { return connections_.get(); }
     // The flight recorder behind the Diagnostics page: link and pad events,
     // oldest first and bounded, for this run only.
     const arch::Observable<std::vector<reducer::DiagnosticsEvent>>& diagnosticsLog() const {
@@ -150,21 +151,23 @@ class AppModel : public QObject {
     // Owns the host list, pairing and sessions for Sunshine/Apollo/Wolf hosts.
     net::MoonlightManager* moonlight() { return &moonlight_; }
     input::GamepadInputProcessor* processor() { return &processor_; }
-    input::SDLGamepadBridge* bridge() { return bridge_; }
+    input::SDLGamepadBridge* bridge() { return bridge_.get(); }
     composer::WakeStateController* wake() { return &wakeController_; }
     source::KeepAwakePreferenceStore* keepAwakeStore() { return &keepAwakeStore_; }
     // The derived wake intent, where `reach` is how far the hold reaches.
     // Read-only; the header's streaming pill subscribes to it.
     const arch::Observable<composer::WakeState>& wakeState() const { return wakeComposer_.state(); }
     void setScreenPictureAwake(bool awake) { screenPictureAwake_.set(awake); }
-    source::screen::ScreenSessionCoordinator* screenCoordinator() { return screenCoordinator_; }
+    source::screen::ScreenSessionCoordinator* screenCoordinator() {
+        return screenCoordinator_.get();
+    }
     const source::screen::ScreenSessionCoordinator* screenCoordinator() const {
-        return screenCoordinator_;
+        return screenCoordinator_.get();
     }
     bool hasActiveScreenOrSound() const {
         return screenCoordinator_ != nullptr && screenCoordinator_->hasActiveScreenOrSound();
     }
-    FeatureSettings* featureSettings() { return featureSettings_; }
+    FeatureSettings* featureSettings() { return featureSettings_.get(); }
 
     source::OnboardingPreferenceStore* onboardingStore() { return &onboardingStore_; }
     source::ThemePreferenceStore* themeStore() { return &themeStore_; }
@@ -173,9 +176,9 @@ class AppModel : public QObject {
     source::BackgroundPreferenceStore* backgroundStore() { return &backgroundStore_; }
     // The close policy, the tray's two commands and the window-visible fact the
     // tray item is derived from.
-    composer::BackgroundCoordinator* background() { return backgroundCoordinator_; }
+    composer::BackgroundCoordinator* background() { return backgroundCoordinator_.get(); }
     // The suspend edge and the lid; the view model forwards its one notice.
-    composer::SleepCoordinator* sleepCoordinator() { return sleepCoordinator_; }
+    composer::SleepCoordinator* sleepCoordinator() { return sleepCoordinator_.get(); }
     source::SleepMonitor* sleepMonitor() { return sleepMonitor_.get(); }
     composer::TaskbarController* taskbar() { return &taskbarController_; }
     source::StartupGateway* startupGateway() { return startupGateway_.get(); }
@@ -367,7 +370,7 @@ class AppModel : public QObject {
     // The answers to "Did it work?" after each pad test, this run only.
     source::PadTestOutcomeStore* padOutcomes() { return &padOutcomes_; }
     const source::MachineIdentity& machine() const { return machine_; }
-    source::DiagnosticsHandoff* diagnosticsHandoff() { return diagnosticsHandoff_; }
+    source::DiagnosticsHandoff* diagnosticsHandoff() { return diagnosticsHandoff_.get(); }
     // The support report's second cut: each pad's lanes and the targets they go to, its voices, and
     // the catalog cached per satellite. GUI thread.
     const SlotRouter* router() const { return router_.get(); }
@@ -630,10 +633,10 @@ class AppModel : public QObject {
     void applyBindingPresence();
 
     std::unique_ptr<net::ConnectionStore> store_;
-    net::WifiConnectionManager* wifi_;
-    net::ConnectionHub* hub_;
-    source::screen::ScreenSessionCoordinator* screenCoordinator_;
-    composer::ConnectionCoordinator* connections_;
+    std::unique_ptr<net::WifiConnectionManager> wifi_;
+    std::unique_ptr<net::ConnectionHub> hub_;
+    std::unique_ptr<source::screen::ScreenSessionCoordinator> screenCoordinator_;
+    std::unique_ptr<composer::ConnectionCoordinator> connections_;
     // Declaration order: the recorder subscribes to the coordinator's rows and
     // writes into the store, so it comes after both and is destroyed first.
     source::DiagnosticsLogStore diagnosticsLog_;
@@ -649,10 +652,10 @@ class AppModel : public QObject {
         std::make_shared<controllerdb::PadModelResolver>();
     controllerdb::CatalogPtr padModelsActive_;
     void refreshPadModels();
-    input::SDLGamepadBridge* bridge_;
-    FeatureSettings* featureSettings_;
-    QTimer* autoReconnectTimer_;
-    QTimer* foregroundDiscoveryTimer_;
+    std::unique_ptr<input::SDLGamepadBridge> bridge_;
+    std::unique_ptr<FeatureSettings> featureSettings_;
+    std::unique_ptr<QTimer> autoReconnectTimer_;
+    std::unique_ptr<QTimer> foregroundDiscoveryTimer_;
     bool started_ = false;
     bool sleeping_ = false;
     bool priorityDiscoveryActive_ = false;
@@ -693,8 +696,8 @@ class AppModel : public QObject {
     std::unique_ptr<source::DesktopNotifier> notifier_;
     std::unique_ptr<source::SleepMonitor> sleepMonitor_;
     source::BackgroundPreferenceStore backgroundStore_;
-    composer::BackgroundCoordinator* backgroundCoordinator_;
-    composer::SleepCoordinator* sleepCoordinator_;
+    std::unique_ptr<composer::BackgroundCoordinator> backgroundCoordinator_;
+    std::unique_ptr<composer::SleepCoordinator> sleepCoordinator_;
     arch::Observable<reducer::TrayContext> trayContext_{reducer::TrayContext{}};
     composer::TrayComposer trayComposer_;
     composer::TrayController trayController_;
@@ -715,7 +718,7 @@ class AppModel : public QObject {
 
     // A dedicated HTTPClient for the unauthenticated catalog GET, kept off the
     // session path so a catalog fetch never perturbs a live connection.
-    net::HTTPClient* catalogHttp_;
+    std::unique_ptr<net::HTTPClient> catalogHttp_;
     source::SatelliteCatalogRepository catalogRepo_;
     source::ControllerTypeStore typeStore_;
 
@@ -806,20 +809,27 @@ class AppModel : public QObject {
 
         // Fires on the GATEWAY READ THREAD (as does padBatteryChanged); queued
         // across so the store, the lamp and the engines are touched only on
-        // the main thread.
+        // the main thread. QPointer guards against teardown race.
         void padMicMuteChanged(const reducer::DirectPadKey& pad, bool muted) override {
-            AppModel* owner = owner_;
+            QPointer<AppModel> owner(owner_);
+            if (owner == nullptr) { return; }
             QMetaObject::invokeMethod(
-                owner, [owner, pad, muted] { owner->onPadMicMuteChanged(pad, muted); },
+                owner.data(),
+                [owner, pad, muted] {
+                    if (owner != nullptr) { owner->onPadMicMuteChanged(pad, muted); }
+                },
                 Qt::QueuedConnection);
         }
 
         void padBatteryChanged(const reducer::DirectPadKey& pad, std::uint8_t level,
                                std::uint8_t status) override {
-            AppModel* owner = owner_;
+            QPointer<AppModel> owner(owner_);
+            if (owner == nullptr) { return; }
             QMetaObject::invokeMethod(
-                owner,
-                [owner, pad, level, status] { owner->onPadBatteryChanged(pad, level, status); },
+                owner.data(),
+                [owner, pad, level, status] {
+                    if (owner != nullptr) { owner->onPadBatteryChanged(pad, level, status); }
+                },
                 Qt::QueuedConnection);
         }
 
@@ -833,12 +843,12 @@ class AppModel : public QObject {
     UsbObserver usbObserver_;
     std::unique_ptr<source::usb::UsbGamepadManager> usbManager_;
     source::usb::UsbDeviceNotification usbNotify_;
-    QFutureWatcher<std::vector<source::usb::UsbDeviceInfo>>* usbScanWatcher_ = nullptr;
+    std::unique_ptr<QFutureWatcher<std::vector<source::usb::UsbDeviceInfo>>> usbScanWatcher_;
     bool usbScanInFlight_ = false;
     bool usbScanPending_ = false;
-    QTimer* usbDepartureConfirmTimer_ = nullptr;
-    QTimer* usbDirectHealthTimer_ = nullptr;
-    QTimer* usbFallbackScanTimer_ = nullptr;
+    std::unique_ptr<QTimer> usbDepartureConfirmTimer_;
+    std::unique_ptr<QTimer> usbDirectHealthTimer_;
+    std::unique_ptr<QTimer> usbFallbackScanTimer_;
     std::vector<audio::AudioPadCandidate> lastAudioPadCandidates_;
     bool audioEndpointsDirty_ = true;
     source::WindowsSchedulerGateway schedulerGateway_;
@@ -880,7 +890,7 @@ class AppModel : public QObject {
     // by an unrelated change keeps the last measured numbers.
     std::unique_ptr<source::InputRateStore> inputRateStore_;
     arch::Observable<source::SlotInputRatesMap>::Subscription inputRatesSub_;
-    QTimer* inputRateTimer_;
+    std::unique_ptr<QTimer> inputRateTimer_;
     // Carries the SDL/HID stream rates only; directPollHz is filled separately
     // from usbPollRateHz_ at rebuild(). Main-thread-only.
     QHash<QString, models::SlotLiveRates> liveRatesBySlot_;
@@ -895,14 +905,14 @@ class AppModel : public QObject {
     source::ControllerDbPreferenceStore controllerDbPrefs_;
     std::unique_ptr<source::controllerdb::ControllerDbStore> controllerDbStore_;
     std::unique_ptr<source::controllerdb::HttpControllerDbGateway> controllerDbGateway_;
-    composer::ControllerDbCoordinator* controllerDbCoordinator_ = nullptr;
+    std::unique_ptr<composer::ControllerDbCoordinator> controllerDbCoordinator_;
     arch::Observable<source::controllerdb::ControllerDbStatus>::Subscription controllerDbSub_;
     // Refreshed at every rebuild: a pad keeps what it was matched to until it leaves.
     controllerdb::AttachedIdentities attachedIdentities_;
     void refreshAttachedIdentities();
     source::PadTestOutcomeStore padOutcomes_;
     source::MachineIdentity machine_;
-    source::DiagnosticsHandoff* diagnosticsHandoff_ = nullptr;
+    std::unique_ptr<source::DiagnosticsHandoff> diagnosticsHandoff_;
     // The Diagnostics bench drives pads through router_ and the audio gateway and records into
     // padOutcomes_; made once the router exists, and let go first in the destructor, the clock
     // before the bench so no step falls due on a bench that is gone, and the bench before the

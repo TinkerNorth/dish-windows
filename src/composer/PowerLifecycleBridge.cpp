@@ -32,6 +32,11 @@ void PowerLifecycleBridge::onSessionUnlocked() {
 }
 
 void PowerLifecycleBridge::prepareQuitStopScreen(std::function<void()> onDone) {
+    if (shutDown_) {
+        if (onDone) { onDone(); }
+        return;
+    }
+    shutDown_ = true;
     if (screenCoordinator_ == nullptr) {
         if (onDone) { onDone(); }
         return;

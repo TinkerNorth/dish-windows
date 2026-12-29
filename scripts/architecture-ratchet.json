@@ -14,9 +14,7 @@
     "src/qml/AppViewModel.cpp",
     "src/qml/AppViewModel.h"
   ],
-  "allowed_async_raw_this_files": [
-    "src/qml/AppViewModel.cpp"
-  ],
+  "allowed_async_raw_this_files": [],
   "allowed_non_ui_tr_counts": {
     "src/Models/Models.cpp": 4,
     "src/Models/Models.h": 3,
@@ -31,7 +29,7 @@
   },
   "file_loc_ratchet": {
     "src/qml/AppShell.qml": 1480,
-    "src/qml/AppViewModel.cpp": 8040,
+    "src/qml/AppViewModel.cpp": 8045,
     "src/qml/AppViewModel.h": 1443,
     "src/qml/DiagnosticsMaps.cpp": 638,
     "src/qml/DiagnosticsMaps.h": 186,

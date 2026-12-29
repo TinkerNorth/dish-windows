@@ -52,6 +52,7 @@ void applyOutputActuators(SlotRouter::SlotHardware& hw, input::usbparse::HidPars
 SlotRouter::SlotRouter(const Dependencies& deps) : deps_(deps) {}
 
 SlotRouter::~SlotRouter() {
+    if (deps_.processor != nullptr) { deps_.processor->setSink(nullptr); }
     moonlightFeedback_->router.store(nullptr, std::memory_order_seq_cst);
     table_.store(nullptr, std::memory_order_seq_cst);
     mics_->table.store(nullptr, std::memory_order_seq_cst);

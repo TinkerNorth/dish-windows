@@ -128,12 +128,18 @@ TEST_CASE("applyUsbPollRates and 1 Hz input rate ticks never trigger AppModel re
     int vmStateSignals = 0;
     int vmDeadzoneSignals = 0;
     int slotDataChanges = 0;
+    int slotModelResets = 0;
+    int slotRowsMutated = 0;
     QList<int> lastSlotRoles;
 
     QObject::connect(model.get(), &dish::AppModel::stateChanged, [&] { ++modelStateSignals; });
     QObject::connect(model.get(), &dish::AppModel::slotRatesChanged, [&] { ++modelRateSignals; });
     QObject::connect(&vm, &dish::qml::AppViewModel::stateChanged, [&] { ++vmStateSignals; });
     QObject::connect(&vm, &dish::qml::AppViewModel::deadzonesChanged, [&] { ++vmDeadzoneSignals; });
+    QObject::connect(vm.slotModel(), &QAbstractItemModel::modelAboutToBeReset,
+                     [&] { ++slotModelResets; });
+    QObject::connect(vm.slotModel(), &QAbstractItemModel::rowsInserted, [&] { ++slotRowsMutated; });
+    QObject::connect(vm.slotModel(), &QAbstractItemModel::rowsRemoved, [&] { ++slotRowsMutated; });
     QObject::connect(vm.slotModel(), &QAbstractItemModel::dataChanged,
                      [&](const QModelIndex&, const QModelIndex&, const QList<int>& roles) {
                          ++slotDataChanges;
@@ -162,6 +168,8 @@ TEST_CASE("applyUsbPollRates and 1 Hz input rate ticks never trigger AppModel re
     CHECK(modelStateSignals == 0);
     CHECK(vmStateSignals == 0);
     CHECK(vmDeadzoneSignals == 0);
+    CHECK(slotModelResets == 0);
+    CHECK(slotRowsMutated == 0);
     CHECK(modelRateSignals == 3);
     CHECK(slotDataChanges == 3);
     CHECK(lastSlotRoles.contains(dish::qml::SlotListModel::PollHzRole));
@@ -180,6 +188,8 @@ TEST_CASE("applyUsbPollRates and 1 Hz input rate ticks never trigger AppModel re
     CHECK(modelStateSignals == 0);
     CHECK(vmStateSignals == 0);
     CHECK(vmDeadzoneSignals == 0);
+    CHECK(slotModelResets == 0);
+    CHECK(slotRowsMutated == 0);
     CHECK(modelRateSignals == 4);
     CHECK(slotDataChanges == 4);
     CHECK(lastSlotRoles.contains(dish::qml::SlotListModel::GamepadHzRole));

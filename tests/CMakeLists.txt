@@ -326,6 +326,7 @@ set(DISH_TEST_SOURCES
     test_multi_stream_session_reducer.cpp
     test_gamepad_ui_routing.cpp
     test_handheld_detection.cpp
+    test_app_model_lifecycle.cpp
     test_performance_invariants.cpp
     test_architecture_purity.cpp)
 

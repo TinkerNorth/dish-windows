@@ -30,6 +30,7 @@ class PowerLifecycleBridge : public QObject {
     void onSessionLocked();
     void onSessionUnlocked();
     void prepareQuitStopScreen(std::function<void()> onDone);
+    bool isShutDown() const noexcept { return shutDown_; }
 
   signals:
     void releaseDesktopInputRequested();
@@ -37,6 +38,7 @@ class PowerLifecycleBridge : public QObject {
   private:
     source::screen::ScreenSessionCoordinator* screenCoordinator_ = nullptr;
     source::SleepMonitor* sleepMonitor_ = nullptr;
+    bool shutDown_ = false;
 };
 
 } // namespace dish::composer

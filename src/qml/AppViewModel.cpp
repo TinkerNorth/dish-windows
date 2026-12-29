@@ -3016,9 +3016,11 @@ bool AppViewModel::wakePc(const QString& pcId) {
 
 void AppViewModel::putPcToSleep(const QString& pcId) {
     if (pcId.isEmpty() || isMoonlightHost(pcId)) { return; }
-    model_->wifi()->requestHostSleep(pcId, [this](int httpStatus, bool reachable, const QString&) {
+    QPointer<AppViewModel> self(this);
+    model_->wifi()->requestHostSleep(pcId, [self](int httpStatus, bool reachable, const QString&) {
+        if (self == nullptr) { return; }
         if (!reachable || httpStatus < 200 || httpStatus >= 300) {
-            emit errorMessage(tr("Could not put the PC to sleep."));
+            emit self->errorMessage(tr("Could not put the PC to sleep."));
         }
     });
 }
@@ -6391,33 +6393,36 @@ bool AppViewModel::addCustomConnection(const QString& transport, const QString& 
         bool ok = true;
     };
     auto sync = std::make_shared<SyncTrack>();
+    QPointer<AppViewModel> self(this);
     if (cleanTransport == QLatin1String("moonlight")) {
         model_->moonlight()->probeCustomHost(
             address, name,
-            [this, gen, sync](const net::MoonlightManager::CustomMoonlightResult& res) {
-                if (gen != customConnGeneration_) { return; }
+            [self, gen, sync](const net::MoonlightManager::CustomMoonlightResult& res) {
+                if (self == nullptr || gen != self->customConnGeneration_) { return; }
                 sync->settled = true;
                 sync->ok = res.ok;
-                if (customConnectionBusy_) {
-                    customConnectionBusy_ = false;
-                    emit customConnectionChanged();
+                if (self->customConnectionBusy_) {
+                    self->customConnectionBusy_ = false;
+                    emit self->customConnectionChanged();
                 }
-                emit customConnectionFinished(res.ok, QStringLiteral("moonlight"), res.hostId,
-                                              res.hostLabel, res.needsPairing, res.errorMessage);
+                emit self->customConnectionFinished(res.ok, QStringLiteral("moonlight"), res.hostId,
+                                                    res.hostLabel, res.needsPairing,
+                                                    res.errorMessage);
             });
     } else {
         model_->wifi()->connectCustomAddress(
             address, name,
-            [this, gen, sync](const net::WifiConnectionManager::CustomSatelliteResult& res) {
-                if (gen != customConnGeneration_) { return; }
+            [self, gen, sync](const net::WifiConnectionManager::CustomSatelliteResult& res) {
+                if (self == nullptr || gen != self->customConnGeneration_) { return; }
                 sync->settled = true;
                 sync->ok = res.ok;
-                if (customConnectionBusy_) {
-                    customConnectionBusy_ = false;
-                    emit customConnectionChanged();
+                if (self->customConnectionBusy_) {
+                    self->customConnectionBusy_ = false;
+                    emit self->customConnectionChanged();
                 }
-                emit customConnectionFinished(res.ok, QStringLiteral("satellite"), res.serverId,
-                                              res.serverLabel, res.needsPairing, res.errorMessage);
+                emit self->customConnectionFinished(res.ok, QStringLiteral("satellite"),
+                                                    res.serverId, res.serverLabel, res.needsPairing,
+                                                    res.errorMessage);
             },
             udpPort);
     }

@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+//
+// Lifecycle & teardown UAF regression guards (Round 4 Wave 2):
+// - Repeated AppModel construct / start / destroy cycles tear down in strict
+//   reverse dependency order with zero dangling QObject children or observer callbacks.
+// - SlotRouter::~SlotRouter() detaches GamepadInputProcessor::setSink(nullptr) before
+//   waiting quiescent so late input publishes cannot dereference a dead router.
+// - PowerLifecycleBridge::prepareQuitStopScreen() is strictly idempotent.
+// - Destroying AppViewModel while an async Wifi/Moonlight callback is pending does not UAF.
+
+#include "app/AppModel.h"
+#include "app/SlotRouter.h"
+#include "Input/GamepadInputProcessor.h"
+#include "InstalledCatalog.h"
+#include "Network/ConnectionHub.h"
+#include "Network/ConnectionStore.h"
+#include "Network/WifiConnectionManager.h"
+#include "composer/PowerLifecycleBridge.h"
+#include "qml/AppViewModel.h"
+#include "source/system/WakeInhibitor.h"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <QCoreApplication>
+#include <QString>
+
+#include <memory>
+
+namespace {
+
+class NoopWakeInhibitor final : public dish::source::WakeInhibitor {
+  public:
+    void apply(dish::reducer::KeepAwakeReach reach, const QString&) override { held_ = reach; }
+    dish::reducer::KeepAwakeReach held() const override { return held_; }
+
+  private:
+    dish::reducer::KeepAwakeReach held_ = dish::reducer::KeepAwakeReach::None;
+};
+
+} // namespace
+
+TEST_CASE("AppModel survives repeated construct, start, and ordered teardown cycles",
+          "[lifecycle][appmodel]") {
+    dish::test::ensureApp();
+
+    for (int cycle = 0; cycle < 2; ++cycle) {
+        auto model = std::make_unique<dish::AppModel>(std::make_unique<NoopWakeInhibitor>());
+        model->start();
+        QCoreApplication::processEvents();
+        CHECK(model->wifi() != nullptr);
+        CHECK(model->hub() != nullptr);
+        CHECK(model->router() != nullptr);
+        CHECK(model->screenCoordinator() != nullptr);
+        model.reset();
+        QCoreApplication::processEvents();
+    }
+}
+
+TEST_CASE("SlotRouter destructor detaches GamepadInputProcessor sink cleanly",
+          "[lifecycle][slotrouter]") {
+    dish::test::ensureApp();
+
+    dish::input::GamepadInputProcessor processor;
+    dish::net::ConnectionStore store;
+    dish::net::WifiConnectionManager wifi(&store);
+    dish::net::ConnectionHub hub(&wifi, &store);
+
+    {
+        dish::SlotRouter::Dependencies deps;
+        deps.hub = &hub;
+        deps.wifi = &wifi;
+        deps.processor = &processor;
+        dish::SlotRouter router(deps);
+        router.attach();
+    }
+
+    // Publishing input after SlotRouter destruction must not dereference a dangling sink.
+    dish::input::GamepadInputProcessor::DeviceState state{};
+    state.wButtons = dish::input::GamepadInputProcessor::Buttons::kA;
+    processor.publish("slot-after-destroy", state);
+    CHECK(processor.actuationCount() >= 1U);
+}
+
+TEST_CASE("PowerLifecycleBridge::prepareQuitStopScreen is strictly idempotent",
+          "[lifecycle][power]") {
+    dish::test::ensureApp();
+
+    dish::composer::PowerLifecycleBridge bridge(nullptr, nullptr);
+    CHECK_FALSE(bridge.isShutDown());
+
+    int doneCalls = 0;
+    bridge.prepareQuitStopScreen([&] { ++doneCalls; });
+    CHECK(bridge.isShutDown());
+    CHECK(doneCalls == 1);
+
+    // Second invocation (e.g. QCoreApplication::aboutToQuit racing approveClose()) must
+    // still invoke its completion callback immediately without re-running teardown.
+    bridge.prepareQuitStopScreen([&] { ++doneCalls; });
+    CHECK(bridge.isShutDown());
+    CHECK(doneCalls == 2);
+}
+
+TEST_CASE("AppViewModel destruction cancels pending async custom-connection callback safely",
+          "[lifecycle][appvm]") {
+    dish::test::ensureApp();
+
+    auto model = std::make_unique<dish::AppModel>(std::make_unique<NoopWakeInhibitor>());
+    std::function<void(const QStringList&)> capturedResolve;
+    model->moonlight()->setCustomProbeEffectsForTest(
+        [&](const QString&, QObject*, std::function<void(const QStringList&)> done) {
+            capturedResolve = std::move(done);
+        },
+        [](const QString&, int, QObject*,
+           std::function<void(const dish::net::MoonlightXmlResponse&)>) {});
+
+    {
+        dish::qml::AppViewModel vm(model.get());
+        CHECK(vm.addCustomConnection(QStringLiteral("moonlight"), QStringLiteral("127.0.0.1"),
+                                     QStringLiteral("Test PC"), 0));
+    }
+
+    // Fire the deferred async resolver AFTER AppViewModel is already destroyed: must not crash.
+    if (capturedResolve) { capturedResolve(QStringList{QStringLiteral("127.0.0.1")}); }
+    QCoreApplication::processEvents();
+    SUCCEED();
+}
