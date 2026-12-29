@@ -47,7 +47,7 @@ Kit.ContentDialog {
     // Pre-fills fields from a dish://custom-connection deep link without ever
     // auto-connecting (N-12 zero-auto-mutation law).
     function openPrefilled(defaultTransport, prefillAddress, prefillName, prefillUdpPort) {
-        App.cancelCustomConnection();
+        App.connections.cancelCustomConnection();
         dialog.probing = false;
         const t = String(defaultTransport || "auto");
         dialog.transport = dialog.protocolTokens.indexOf(t) >= 0 ? t : "auto";
@@ -85,13 +85,13 @@ Kit.ContentDialog {
 
     onRejected: {
         if (dialog.probing)
-            App.cancelCustomConnection();
+            App.connections.cancelCustomConnection();
         dialog.probing = false;
     }
 
     onClosed: {
         if (dialog.probing)
-            App.cancelCustomConnection();
+            App.connections.cancelCustomConnection();
         dialog.probing = false;
         dialog.addressError = "";
         dialog.udpPortError = "";
@@ -122,7 +122,7 @@ Kit.ContentDialog {
         dialog.addressError = "";
         dialog.udpPortError = "";
         dialog.probing = true;
-        const started = App.addCustomConnectionAuto(addr, hostName, dialog.transport, udpPort);
+        const started = App.connections.addCustomConnectionAuto(addr, hostName, dialog.transport, udpPort);
         if (!started && dialog.probing) {
             dialog.probing = false;
             if (dialog.addressError.length === 0) {
@@ -132,7 +132,7 @@ Kit.ContentDialog {
     }
 
     Connections {
-        target: App
+        target: App.connections
         enabled: dialog.visible
 
         function onCustomConnectionFinished(ok, usedTransport, targetId, targetLabel, needsPairing, errorMessage) {

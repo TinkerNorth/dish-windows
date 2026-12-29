@@ -26,7 +26,7 @@ Kit.ContentDialog {
 
     readonly property var info: {
         void dialog.revision;
-        return dialog.pcId.length > 0 ? App.multiStreamInfoFor(dialog.pcId) : ({});
+        return dialog.pcId.length > 0 ? App.play.multiStreamInfoFor(dialog.pcId) : ({});
     }
     readonly property string otherViewerName: String(dialog.info.otherActiveViewerName || "")
     readonly property string otherStreamId: String(dialog.info.otherActiveStreamId || "")
@@ -84,14 +84,14 @@ Kit.ContentDialog {
         dialog.appId = targetAppId || "";
         dialog.revision += 1;
         if (dialog.pcId.length > 0)
-            App.refreshDisplays(dialog.pcId);
+            App.play.refreshDisplays(dialog.pcId);
         dialog.open();
     }
 
     onOpened: joinTogetherBtn.forceActiveFocus(Qt.TabFocusReason)
 
     Connections {
-        target: App
+        target: App.play
         enabled: dialog.visible
         function onScreenStateChanged() { dialog.revision += 1; }
     }
@@ -115,7 +115,7 @@ Kit.ContentDialog {
                 const targetPc = dialog.pcId;
                 const targetStream = dialog.otherStreamId;
                 dialog.close();
-                App.joinSharedStream(targetPc, targetStream, "");
+                App.play.joinSharedStream(targetPc, targetStream, "");
             }
         },
 
@@ -134,7 +134,7 @@ Kit.ContentDialog {
                     const targetDisp = physCard.dispId;
                     const targetApp = dialog.appId;
                     dialog.close();
-                    App.startPhysicalDisplayStream(targetPc, targetDisp, targetApp);
+                    App.play.startPhysicalDisplayStream(targetPc, targetDisp, targetApp);
                 }
             }
         },
@@ -150,7 +150,7 @@ Kit.ContentDialog {
                 const targetPc = dialog.pcId;
                 const targetApp = dialog.appId;
                 dialog.close();
-                App.startVirtualDisplayStream(targetPc, targetApp);
+                App.play.startVirtualDisplayStream(targetPc, targetApp);
             }
         },
 
@@ -172,7 +172,7 @@ Kit.ContentDialog {
                 const targetPc = dialog.pcId;
                 const targetApp = dialog.appId;
                 dialog.close();
-                App.takeoverStreamAdmin(targetPc, targetApp);
+                App.play.takeoverStreamAdmin(targetPc, targetApp);
             }
         }
     ]

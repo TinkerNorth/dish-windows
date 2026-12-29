@@ -14,6 +14,7 @@
 #include "core/diagnostics/DiagnosticsBundle.h"
 #include "core/diagnostics/WriteVerdict.h"
 #include "core/input/HidTransport.h"
+#include "source/controllerdb/ControllerDbStore.h"
 #include "source/usb/UsbDeviceGateway.h"
 
 #include <QString>
@@ -80,5 +81,12 @@ composer::BundleHost buildBundleMoonlight(const net::MoonlightHostRow& row,
                                           const QString& serverAppVersion,
                                           const QList<models::MoonlightBinding>& bindings,
                                           const AttachedIdentityLookup& attachedIdentity);
+
+std::string diagnosticsStringsLocale();
+composer::BundleControllerDb
+bundleControllerDbOf(const source::controllerdb::ControllerDbStatus& status);
+std::string_view
+diagnosticsCaptureStateToken(const std::optional<diagnostics::CaptureProgress>& progress);
+QString writeDiagnosticsBundleFile(const composer::BundleFacts& facts);
 
 } // namespace dish::qml

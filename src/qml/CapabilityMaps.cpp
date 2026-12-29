@@ -9,8 +9,12 @@
 #include "core/model/Protocol.h"
 #include "core/moonlight/MoonlightPadSlots.h"
 #include "core/reducer/CatalogFeatureGate.h"
+#include "core/reducer/ConnectionRows.h"
+#include "core/reducer/LatencyWindow.h"
 #include "core/reducer/PickerVisibility.h"
 #include "core/reducer/SlotIdentity.h"
+#include "qml/ConnectionMaps.h"
+#include "qml/RenderTokens.h"
 
 #include <string_view>
 #include <utility>
@@ -284,6 +288,139 @@ QVariantMap buildSmartPreselection(const SmartPreselectionResultInput& input,
         out[QStringLiteral("hasLastUsed")] = false;
     }
     return out;
+}
+
+QVariantList buildEmulateTypeRows(const QList<composer::PickableType>& types) {
+    QVariantList out;
+    out.reserve(types.size());
+    for (const auto& t : types) {
+        QVariantMap m;
+        m[QStringLiteral("type")] = t.type;
+        m[QStringLiteral("slug")] = t.slug;
+        m[QStringLiteral("name")] = t.name;
+        m[QStringLiteral("shortName")] = t.shortName;
+        m[QStringLiteral("description")] = t.description;
+        m[QStringLiteral("known")] = t.known;
+        out.append(m);
+    }
+    return out;
+}
+
+QVariantList buildMoonlightTypeOptions() {
+    const std::pair<int, const char*> options[] = {
+        {models::kMoonlightDeviceAuto, "auto"},
+        {models::kMoonlightDeviceXbox, "xbox"},
+        {models::kMoonlightDevicePlayStation, "playstation"},
+        {models::kMoonlightDeviceNintendo, "nintendo"},
+    };
+    QVariantList out;
+    for (const auto& [type, token] : options) {
+        QVariantMap m;
+        m[QStringLiteral("type")] = type;
+        m[QStringLiteral("token")] = QString::fromLatin1(token);
+        out.append(m);
+    }
+    return out;
+}
+
+QVariantMap buildSatelliteDestinationCandidate(const SatelliteDestinationInput& in) {
+    const auto& r = in.row;
+    const QString id = QString::fromStdString(r.id);
+    const bool liveLink = reducer::isLiveLink(r.live);
+    const bool atCapacity = (in.ownSlots + r.otherSlots) >= r.maxControllers;
+    const bool ready = !in.boundElsewhere && liveLink && (!atCapacity || in.isOwnBinding);
+    const bool available = !in.boundElsewhere && (liveLink || in.isOwnBinding);
+
+    QVariantMap m;
+    m[QStringLiteral("id")] = id;
+    m[QStringLiteral("kind")] = QStringLiteral("satellite");
+    m[QStringLiteral("label")] = QString::fromStdString(r.label);
+    m[QStringLiteral("ip")] = QString::fromStdString(r.ip);
+    m[QStringLiteral("udpPort")] = r.udpPort;
+    m[QStringLiteral("dotColor")] = tokens::dotToken(r.dotColor);
+    m[QStringLiteral("glyph")] = tokens::glyphToken(r.glyph);
+    m[QStringLiteral("linkState")] = tokens::linkStateToken(r.live);
+    m[QStringLiteral("chip")] = tokens::chipToken(r.chip);
+    m[QStringLiteral("liveLink")] = liveLink;
+    m[QStringLiteral("latencyText")] =
+        r.latencySamples > 0 ? QString::fromStdString(reducer::formatLatencyMs(r.latencyOneWayMs))
+                             : QString();
+    m[QStringLiteral("latencySamples")] = r.latencySamples;
+    m[QStringLiteral("tier")] = tokens::tierToken(r.tier);
+    m[QStringLiteral("compat")] = tokens::compatToken(r.compat);
+    m[QStringLiteral("ownSlots")] = in.ownSlots;
+    m[QStringLiteral("otherSlots")] = r.otherSlots;
+    m[QStringLiteral("maxControllers")] = r.maxControllers;
+    m[QStringLiteral("available")] = available;
+    m[QStringLiteral("paired")] = true;
+    m[QStringLiteral("ready")] = ready;
+    m[QStringLiteral("boundElsewhere")] = in.boundElsewhere;
+    m[QStringLiteral("isOwnBinding")] = in.isOwnBinding;
+    m[QStringLiteral("emulateType")] = in.emulateType;
+    m[QStringLiteral("hasLastUsed")] = in.hasLastUsed;
+    m[QStringLiteral("hostMic")] = in.hostMic;
+    m[QStringLiteral("hostSpeaker")] = false;
+    m[QStringLiteral("serverBusy")] = r.serverBusy;
+    m[QStringLiteral("backendAvailable")] = r.backendAvailable;
+    m[QStringLiteral("displacedSlotName")] =
+        (!in.isOwnBinding && !in.boundElsewhere && atCapacity) ? in.displacedSlotName : QString();
+    const auto mouseSv = reducer::mouseControlStatusToken(r.mouseControlStatus);
+    m[QStringLiteral("mouseControlStatus")] =
+        QString::fromUtf8(mouseSv.data(), static_cast<qsizetype>(mouseSv.size()));
+    return m;
+}
+
+QVariantMap buildMoonlightDestinationCandidate(const MoonlightDestinationInput& in) {
+    const auto& row = in.row;
+    const bool isLive = isMoonlightRowLive(in.session, row);
+    const QString normalizedLinkState = normalizedMoonlightLinkState(isLive, row);
+    const bool reachableState =
+        isLive || row.discovered || in.session == QLatin1String("joining") ||
+        in.session == QLatin1String("newSession") || in.session == QLatin1String("appsLoading") ||
+        in.session == QLatin1String("noApps");
+    const bool ready = row.paired && !in.blocksApply && !in.isProblem && reachableState;
+
+    QVariantMap m;
+    m[QStringLiteral("id")] = row.id;
+    m[QStringLiteral("kind")] = QStringLiteral("moonlight");
+    m[QStringLiteral("label")] = row.name.isEmpty() ? row.ip : row.name;
+    m[QStringLiteral("ip")] = row.ip;
+    m[QStringLiteral("dotColor")] =
+        isLive ? QStringLiteral("success")
+               : ((in.isProblem || in.blocksApply)
+                      ? QStringLiteral("warning")
+                      : (row.paired && row.discovered ? QStringLiteral("success")
+                                                      : QStringLiteral("muted")));
+    m[QStringLiteral("glyph")] = QStringLiteral("moonlight");
+    m[QStringLiteral("linkState")] = normalizedLinkState;
+    m[QStringLiteral("liveLink")] = isLive;
+    m[QStringLiteral("latencyText")] = QString();
+    m[QStringLiteral("latencySamples")] = 0;
+    m[QStringLiteral("tier")] =
+        tokens::tierToken(reducer::linkTierFor(reducer::ConnectionKind::Moonlight));
+    m[QStringLiteral("compat")] = QStringLiteral("current");
+    m[QStringLiteral("ownSlots")] = in.ownSlots;
+    m[QStringLiteral("otherSlots")] = 0;
+    m[QStringLiteral("maxControllers")] = reducer::kMoonlightMaxControllers;
+    m[QStringLiteral("available")] = true;
+    m[QStringLiteral("paired")] = row.paired;
+    m[QStringLiteral("discovered")] = row.discovered;
+    m[QStringLiteral("ready")] = ready;
+    m[QStringLiteral("boundElsewhere")] = false;
+    m[QStringLiteral("isOwnBinding")] = in.isOwnBinding;
+    m[QStringLiteral("emulateType")] =
+        in.isOwnBinding ? in.bindingType : models::kMoonlightDeviceAuto;
+    m[QStringLiteral("resolvedAutoType")] = in.resolvedAutoType;
+    m[QStringLiteral("hasLastUsed")] = false;
+    m[QStringLiteral("moonlightSessionState")] = in.session;
+    m[QStringLiteral("moonlightSessionBlocksApply")] = in.blocksApply;
+    m[QStringLiteral("moonlightSessionIsProblem")] = in.isProblem;
+    m[QStringLiteral("moonlightTrust")] = in.trust;
+    m[QStringLiteral("moonlightAppName")] = row.appName;
+    m[QStringLiteral("moonlightRunningApp")] = in.runningAppName;
+    m[QStringLiteral("moonlightRefusal")] = in.refusalMessage;
+    m[QStringLiteral("phase")] = row.phaseToken;
+    return m;
 }
 
 } // namespace dish::qml

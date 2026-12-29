@@ -11,6 +11,7 @@
 #include "app/SlotRouter.h"
 #include "core/controllerdb/Vocabulary.h"
 #include "core/diagnostics/HostSnapshot.h"
+#include "core/diagnostics/MailHandoff.h"
 #include "core/diagnostics/PadLanes.h"
 #include "core/diagnostics/UsbDescriptors.h"
 #include "core/model/Protocol.h"
@@ -18,6 +19,10 @@
 #include "qml/DiagnosticsMaps.h"
 #include "source/audio/SpeakerPlayoutEngine.h"
 #include "source/store/PadTestOutcomeStore.h"
+#include "source/system/DiagnosticsHandoff.h"
+
+#include <QDateTime>
+#include <QLocale>
 
 #include <array>
 #include <string>
@@ -312,6 +317,51 @@ composer::BundleHost buildBundleMoonlight(const net::MoonlightHostRow& row,
     }
     host.session = std::move(session);
     return host;
+}
+
+std::string diagnosticsStringsLocale() {
+    std::vector<std::string> languages;
+    for (const QString& language : QLocale().uiLanguages()) {
+        languages.push_back(language.toStdString());
+    }
+    return controllerdb::stringsLocaleFor(languages);
+}
+
+composer::BundleControllerDb
+bundleControllerDbOf(const source::controllerdb::ControllerDbStatus& status) {
+    composer::BundleControllerDb db;
+    db.bundledVersion = status.bundledVersion;
+    db.activeVersion = status.activeVersion;
+    db.source = status.source == controllerdb::DbSource::Cache ? "cache" : "bundled";
+    db.lastCheckAtMs = status.lastCheckAtMs;
+    if (status.lastCheckResult.has_value()) {
+        db.lastCheckResult = std::string(controllerdb::checkResultToken(*status.lastCheckResult));
+    }
+    return db;
+}
+
+std::string_view
+diagnosticsCaptureStateToken(const std::optional<diagnostics::CaptureProgress>& progress) {
+    if (!progress.has_value()) { return "idle"; }
+    switch (*progress) {
+    case diagnostics::CaptureProgress::Capturing:
+        return "capturing";
+    case diagnostics::CaptureProgress::Captured:
+        return "captured";
+    case diagnostics::CaptureProgress::Failed:
+        return "failed";
+    }
+    return "idle";
+}
+
+QString writeDiagnosticsBundleFile(const composer::BundleFacts& facts) {
+    const std::string bundle = composer::buildDiagnosticsBundle(facts);
+    const QDateTime now = QDateTime::currentDateTime();
+    const diagnostics::CivilTime local{now.date().year(), now.date().month(),  now.date().day(),
+                                       now.time().hour(), now.time().minute(), now.time().second()};
+    const QString name = QString::fromStdString(diagnostics::bundleFileName(local));
+    return source::saveDiagnosticsFile(source::diagnosticsFolder(), name,
+                                       QByteArray::fromStdString(bundle));
 }
 
 } // namespace dish::qml

@@ -11,6 +11,7 @@
 #include "Network/MoonlightHttpClient.h"
 #include "Network/MoonlightManager.h"
 #include "composer/ConnectionsComposer.h"
+#include "composer/DesktopRemoteInputCoordinator.h"
 #include "composer/MultiStreamTypes.h"
 #include "core/library/GameLibraryFilter.h"
 #include "core/moonlight/MoonlightSessionMachine.h"
@@ -23,10 +24,24 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+#include <functional>
+#include <memory>
 #include <optional>
+
+namespace dish::composer {
+class AppLibraryCoordinator;
+class AudioVideoSettingsController;
+class MediaPipelineSupervisor;
+class MultiStreamController;
+} // namespace dish::composer
+
+namespace dish::source {
+class UiPreferenceStore;
+} // namespace dish::source
 
 namespace dish::net {
 class MoonlightSession;
+class SatelliteClient;
 class WifiConnection;
 struct MoonlightStreamOptions;
 } // namespace dish::net
@@ -125,5 +140,88 @@ QVariantMap buildSatellitePlayWindowState(const SatellitePlayWindowInput& in);
 QVariantMap buildSatellitePlayCard(const SatellitePlayCardInput& in);
 QVariantMap buildMoonlightPlayCard(const MoonlightPlayCardInput& in);
 QVariantMap buildPcScreenDetail(const PcScreenDetailInput& in);
+
+composer::RemoteInputTransport makePlayRemoteInputTransport(
+    std::function<bool()> isMoonlightActive, net::MoonlightManager* moonlight,
+    composer::MultiStreamController* multiStream,
+    std::function<std::shared_ptr<net::SatelliteClient>(const QString&)> satelliteClient);
+
+QVariantMap buildPlayDestinationMap(const QString& pcId, bool isMoonlight, const QString& kind,
+                                    const QString& targetId, const QString& label,
+                                    const QString& thisDeviceLabel,
+                                    const composer::MultiStreamController* multiStream);
+
+enum class PlayCtaSideEffect {
+    None,
+    PlayApp,
+    ShowHere,
+    RaiseWindow,
+    RefreshDisplays,
+};
+
+struct PlayCtaOutcome {
+    QVariantMap result;
+    PlayCtaSideEffect effect = PlayCtaSideEffect::None;
+    bool alsoRaiseWindow = false;
+};
+
+PlayCtaOutcome decidePlayOrJoinOutcome(dish::reducer::StreamCtaKind primary, const QString& pcId,
+                                       const QString& appId, const QString& currentAppId);
+
+struct PlayCardsAssemblyInput {
+    std::vector<composer::ConnectionRow> satRows;
+    const composer::MultiStreamController* multiStream = nullptr;
+    const net::MoonlightManager* moonlight = nullptr;
+    const composer::AppLibraryCoordinator* library = nullptr;
+    const composer::AudioVideoSettingsController* avSettings = nullptr;
+    bool moonlightPlayOpen = false;
+    QString moonlightPlayHostId;
+    QString moonlightPlayAppId;
+    QString thisDeviceLabel;
+    std::function<const net::WifiConnection*(const QString&)> wifiConnection;
+    std::function<QVariantMap(const QString&)> playDestinationFor;
+    std::function<int(const QString&)> hostBoundSlotCount;
+    std::function<int(const QString&)> hostSlotCapacityFor;
+    std::function<QString(const QString&)> macAddressForPc;
+    std::function<bool(const QString&)> canWakePc;
+    std::function<QString(const QString&, const QString&)> moonlightSessionState;
+};
+
+QVariantList buildAllPlayCards(const PlayCardsAssemblyInput& in);
+
+struct PlayWindowStateAssemblyInput {
+    bool moonlightPlayOpen = false;
+    QString moonlightPlayHostId;
+    QString moonlightPlayAppId;
+    QString moonlightPlayAppName;
+    bool moonlightSwitchingSettings = false;
+    bool moonlightSoundMuted = false;
+    QString sessionInputMode;
+    bool pointerLocked = false;
+    QString framePacingMode;
+    const net::MoonlightManager* moonlight = nullptr;
+    const composer::MediaPipelineSupervisor* mediaSupervisor = nullptr;
+    const composer::MultiStreamController* multiStream = nullptr;
+    const composer::AudioVideoSettingsController* avSettings = nullptr;
+    const source::UiPreferenceStore* uiPrefs = nullptr;
+    std::function<const net::WifiConnection*(const QString&)> wifiConnection;
+    std::function<QVariantList(const QString&)> allAppsForPc;
+};
+
+QVariantMap buildPlayWindowStateFor(const PlayWindowStateAssemblyInput& in);
+QString resolveMoonlightLaunchTitle(const QString& pcId, const QString& appId,
+                                    const composer::AppLibraryCoordinator* library,
+                                    const net::MoonlightManager* moonlight);
+QVariantMap buildPcScreenDetailFor(
+    const QString& pcId, const std::vector<composer::ConnectionRow>& satRows,
+    const composer::MultiStreamController* multiStream,
+    const composer::AudioVideoSettingsController* avSettings,
+    const std::function<const net::WifiConnection*(const QString&)>& wifiConnection);
+bool isMoonlightPlayPhaseEnded(const std::optional<moonlight::SessionPhase>& phase) noexcept;
+dish::screen::ResolvedStreamSettings prepareMoonlightLaunchSettings(
+    const QString& pcId, const QString& appId, composer::MediaPipelineSupervisor* mediaSupervisor,
+    composer::MultiStreamController* multiStream,
+    composer::AudioVideoSettingsController* avSettings,
+    const std::function<dish::screen::HostStreamCapabilities(const QString&)>& hostCapabilitiesFor);
 
 } // namespace dish::qml

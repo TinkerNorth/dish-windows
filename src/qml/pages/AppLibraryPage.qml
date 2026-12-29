@@ -38,7 +38,7 @@ Kit.Page {
     readonly property var multiStreamInfo: {
         void page.libraryRevision;
         void page.screenRevision;
-        return page.pcId.length > 0 ? App.multiStreamInfoFor(page.pcId) : ({});
+        return page.pcId.length > 0 ? App.play.multiStreamInfoFor(page.pcId) : ({});
     }
     readonly property string primaryCtaToken: String(page.multiStreamInfo.primaryCta || "play")
     readonly property string secondaryCtaToken: String(page.multiStreamInfo.secondaryCta || "")
@@ -168,7 +168,7 @@ Kit.Page {
     function launchOrJoinApp(appId) {
         if (!page.pcId || !appId)
             return;
-        const decision = App.requestPlayOrJoin(page.pcId, appId);
+        const decision = App.play.requestPlayOrJoin(page.pcId, appId);
         if (decision && decision.action === "openJoinDialog") {
             libraryMultiStreamJoinDialog.openFor(page.pcId, page.pcLabel, appId);
         } else if (decision && decision.action === "openCompanionRemote" && page.shellApi) {
@@ -315,11 +315,8 @@ Kit.Page {
         page.syncModelFilters();
     }
 
-    Connections {
-        target: App
-        function onMoonlightAppsChanged(changedPcId) { if (changedPcId === page.pcId) page.libraryRevision += 1; }
-        function onScreenStateChanged() { page.libraryRevision += 1; }
-    }
+    Connections { target: App.connections; function onMoonlightAppsChanged(changedPcId) { if (changedPcId === page.pcId) page.libraryRevision += 1; } }
+    Connections { target: App.play; function onScreenStateChanged() { page.libraryRevision += 1; } }
     Connections {
         target: App.library
         function onAppLibraryChanged(changedPcId) { if (changedPcId.length === 0 || changedPcId === page.pcId) page.libraryRevision += 1; }
@@ -1221,7 +1218,7 @@ Kit.Page {
                                 variant: Kit.DishButton.Outline
                                 onClicked: {
                                     if (page.pcId.length > 0)
-                                        App.leaveOwnStream(page.pcId);
+                                        App.play.leaveOwnStream(page.pcId);
                                 }
                             }
 
@@ -1324,7 +1321,7 @@ Kit.Page {
                             Layout.fillWidth: true
                             tier: "game"
                             compact: true
-                            isMoonlight: App.isMoonlightHost(page.pcId)
+                            isMoonlight: App.connections.isMoonlightHost(page.pcId)
                             settingsMap: page.selectedGameSettings
                             autoDisplaySummary: App.streamSettings.autoDisplaySummary
                             onSaveRequested: function (nextOverrides) {
@@ -1363,7 +1360,7 @@ Kit.Page {
         onAccepted: {
             closeAppConfirm.close();
             if (page.pcId.length > 0 && page.pendingCloseAppId.length > 0)
-                App.closeScreenApp(page.pcId, page.pendingCloseAppId);
+                App.play.closeScreenApp(page.pcId, page.pendingCloseAppId);
         }
     }
 
@@ -1378,7 +1375,7 @@ Kit.Page {
         onAccepted: {
             forceCloseConfirm.close();
             if (page.pcId.length > 0 && page.pendingForceCloseAppId.length > 0)
-                App.forceCloseScreenApp(page.pcId, page.pendingForceCloseAppId);
+                App.play.closeScreenApp(page.pcId, page.pendingForceCloseAppId, true);
         }
     }
 }

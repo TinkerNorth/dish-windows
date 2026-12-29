@@ -19,9 +19,9 @@ Kit.Page {
     readonly property bool needsLiveTelemetry: true
 
     readonly property string headerTitle: qsTr("Controllers")
-    readonly property string headerSub: qsTr("%n connected", "", App.slotCount)
-                                        + " · " + qsTr("%n bound", "", App.boundSlotCount)
-    readonly property string headerDot: App.slotCount > 0 ? "success" : "muted"
+    readonly property string headerSub: qsTr("%n connected", "", App.controllers.slotCount)
+                                        + " · " + qsTr("%n bound", "", App.controllers.boundSlotCount)
+    readonly property string headerDot: App.controllers.slotCount > 0 ? "success" : "muted"
 
     property var hostShellApi: null
     readonly property var shellStack: StackView.view
@@ -52,7 +52,7 @@ Kit.Page {
 
         // C0 empty state when 0 controllers connected
         ColumnLayout {
-            visible: App.slotCount === 0
+            visible: App.controllers.slotCount === 0
             Layout.fillWidth: true
             spacing: Tokens.s4
 
@@ -75,13 +75,13 @@ Kit.Page {
 
         // Eligible USB Direct HID pads and wireless receivers (D-67, D-70)
         ColumnLayout {
-            visible: App.slotCount > 0
+            visible: App.controllers.slotCount > 0
             Layout.fillWidth: true
             spacing: Tokens.s4
 
             Repeater {
                 id: directOffers
-                model: App.slotModel
+                model: App.controllers.slotModel
                 delegate: Kit.DirectOfferCard {
                     id: directCard
                     required property string slotId
@@ -107,15 +107,15 @@ Kit.Page {
                     busy: directCard.claimInProgress
                     failureText: page.pathNoteText(directCard.pathPhase, directCard.directFailure,
                                                    directCard.waitingForController)
-                    onUseDirectRequested: App.setSlotPath(directCard.slotId, "direct")
-                    onStopReadingRequested: App.setSlotPath(directCard.slotId, "standard")
+                    onUseDirectRequested: App.controllers.setSlotPath(directCard.slotId, "direct")
+                    onStopReadingRequested: App.controllers.setSlotPath(directCard.slotId, "standard")
                 }
             }
         }
 
         // Hardware & capabilities ControllerCard grid (340 x 218 px at 1.0x)
         ColumnLayout {
-            visible: App.slotCount > 0
+            visible: App.controllers.slotCount > 0
             Layout.fillWidth: true
             spacing: Tokens.s4
 
@@ -125,7 +125,7 @@ Kit.Page {
 
                 Kit.SectionHeader { label: qsTr("Connected") }
                 Item { Layout.fillWidth: true }
-                Kit.LiveStat { text: qsTr("%n connected", "", App.slotCount) }
+                Kit.LiveStat { text: qsTr("%n connected", "", App.controllers.slotCount) }
             }
 
             ControllerGrid {

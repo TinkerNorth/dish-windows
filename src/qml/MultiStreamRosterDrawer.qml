@@ -29,7 +29,7 @@ FocusScope {
         void drawer.revision;
         if (!drawer.drawerOpen || drawer.pcId.length === 0)
             return ({});
-        return App.multiStreamInfoFor(drawer.pcId);
+        return App.play.multiStreamInfoFor(drawer.pcId);
     }
     readonly property bool isAdmin: String(drawer.info.myRole || "guest") === "admin"
     readonly property string myInputPolicyLabel: String(drawer.info.myInputPolicyLabel || qsTr("Interactive"))
@@ -59,15 +59,15 @@ FocusScope {
         if (drawer.drawerOpen) {
             drawer.revision += 1;
             if (drawer.pcId.length > 0) {
-                App.refreshRoster(drawer.pcId);
-                App.refreshDisplays(drawer.pcId);
+                App.play.refreshRoster(drawer.pcId);
+                App.play.refreshDisplays(drawer.pcId);
             }
             closeDrawerBtn.forceActiveFocus(Qt.TabFocusReason);
         }
     }
 
     Connections {
-        target: App
+        target: App.play
         enabled: drawer.drawerOpen
         function onScreenStateChanged() { drawer.revision += 1; }
     }
@@ -209,7 +209,7 @@ FocusScope {
                             objectName: "rosterPanicMuteButton"
                             activeTone: drawer.anyGuestPaused
                             text: drawer.anyGuestPaused ? qsTr("Resume guest input") : qsTr("Pause guest input")
-                            onClicked: App.setRosterPanicMute(drawer.pcId, !drawer.anyGuestPaused)
+                            onClicked: App.play.setRosterPanicMute(drawer.pcId, !drawer.anyGuestPaused)
                         }
                     }
                 }
@@ -329,7 +329,7 @@ FocusScope {
                                             text: drawer.policyLabels[index]
                                             activeTone: viewerCard.viewerPolicy === drawer.policyTokens[index]
                                             onClicked: {
-                                                App.setViewerInputPolicy(drawer.pcId,
+                                                App.play.setViewerInputPolicy(drawer.pcId,
                                                                          viewerCard.viewerStreamId,
                                                                          drawer.policyTokens[index]);
                                             }
@@ -347,7 +347,7 @@ FocusScope {
                                     DarkPillButton {
                                         destructiveTone: true
                                         text: qsTr("Remove viewer")
-                                        onClicked: App.removeViewerFromStream(drawer.pcId,
+                                        onClicked: App.play.removeViewerFromStream(drawer.pcId,
                                                                               viewerCard.viewerStreamId)
                                     }
                                 }

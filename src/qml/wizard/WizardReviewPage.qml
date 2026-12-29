@@ -32,7 +32,7 @@ ColumnLayout {
         // The app belongs to the SESSION rather than to this binding, so it is
         // written to the remembered host before the bind that may start one.
         if (page.draft.hostIsMoonlight && page.draft.appId.length > 0)
-            App.setMoonlightApp(page.draft.hostId, page.draft.appId, page.draft.appName);
+            App.connections.setMoonlightApp(page.draft.hostId, page.draft.appId, page.draft.appName);
         App.apply.applyBinding(page.draft.slotId, page.draft.hostId, page.draft.type,
                          page.draft.desiredPath, page.draft.motionOn, page.draft.rumbleOn,
                          page.draft.touchpadModeToApply(), page.draft.micOn,
@@ -53,7 +53,7 @@ ColumnLayout {
     property int accounting: 0
 
     readonly property string displacedPad: page.accounting >= 0
-                                         ? App.displacedSlotName(page.draft.hostId) : ""
+                                         ? App.setup.displacedSlotName(page.draft.hostId) : ""
 
     readonly property var sendChips: page.buildChips(["gamepad", "motion", "touchpad", "mouse"])
     readonly property var getChips: page.buildChips(["rumble", "lightbar"])

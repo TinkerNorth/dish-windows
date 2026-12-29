@@ -12,15 +12,27 @@
 #include "composer/ConnectionsComposer.h"
 
 #include <QList>
+#include <QSet>
 #include <QString>
 #include <QVariantList>
 #include <QVariantMap>
 
+#include <functional>
 #include <optional>
+#include <vector>
+
+namespace dish::composer {
+class ConnectionCoordinator;
+} // namespace dish::composer
 
 namespace dish::net {
 class WifiConnection;
+class WifiConnectionManager;
 } // namespace dish::net
+
+namespace dish::qml {
+class ConnectionListModel;
+} // namespace dish::qml
 
 namespace dish::qml {
 
@@ -71,5 +83,35 @@ QVariantMap buildSatellitePcTelemetry(const net::WifiConnection& conn);
 QVariantMap buildSessionHeaderSummary(const QVariantList& unifiedPcs, int streamingSlotCount,
                                       bool hasActiveMoonlightSession,
                                       const QString& keepAwakeReach);
+
+QVariantList buildPcContextMenuItems(bool paired, bool liveLink, bool connecting, bool pairing,
+                                     bool needsPairing, bool serverBusy, bool isMoonlight,
+                                     bool canOpenDetail);
+QVariantList buildMoonlightHostRows(const QList<net::MoonlightHostRow>& rows);
+QVariantList buildDiscoveredServerRows(const QList<models::DiscoveredServer>& discovered,
+                                       const QSet<QString>& persistedRowIds);
+
+struct PcDetailLookupContext {
+    const composer::ConnectionCoordinator* connections = nullptr;
+    const net::WifiConnectionManager* wifi = nullptr;
+    const net::MoonlightManager* moonlight = nullptr;
+    QList<models::ControllerSlot> slotList;
+    std::function<QString(const QString&, const QString&)> moonlightSessionState;
+    std::function<QString(const QString&)> moonlightTrust;
+    std::function<QString(const QString&)> moonlightRunningAppName;
+    std::function<QString(const QString&)> moonlightRefusalMessage;
+    std::function<int(const QString&)> hostBoundSlotCount;
+    std::function<QString(const QString&)> webUiUrl;
+    std::function<QString(const QString&)> macAddress;
+    std::function<bool(const QString&)> canWake;
+};
+
+QVariantMap buildPcDetailFor(const QString& pcId, const PcDetailLookupContext& ctx);
+QVariantList buildUnifiedPcCardsFor(const PcDetailLookupContext& ctx);
+QVariantList buildSavedConnectionCardsFor(
+    const ConnectionListModel& connectionModel, const net::WifiConnectionManager* wifi,
+    const net::MoonlightManager* moonlight,
+    const std::function<QString(const QString&, const QString&)>& moonlightSessionState,
+    bool availableOnly);
 
 } // namespace dish::qml

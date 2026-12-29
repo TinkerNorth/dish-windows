@@ -7,6 +7,9 @@
 #pragma once
 
 #include "Models/Models.h"
+#include "Network/MoonlightManager.h"
+#include "composer/CatalogComposer.h"
+#include "composer/ConnectionsComposer.h"
 #include "core/catalog/CatalogTypes.h"
 #include "core/reducer/ApplyBindingMachine.h"
 #include "core/reducer/CapabilitySolver.h"
@@ -14,6 +17,7 @@
 #include "core/reducer/SlotOccupancy.h"
 
 #include <QHash>
+#include <QList>
 #include <QString>
 #include <QVariantList>
 #include <QVariantMap>
@@ -79,5 +83,36 @@ struct SmartPreselectionResultInput {
 QVariantMap buildSmartPreselection(const SmartPreselectionResultInput& input,
                                    const std::function<int(const QString&)>& satTypeFor,
                                    const std::function<bool(const QString&)>& satHasMemoryFor);
+
+QVariantList buildEmulateTypeRows(const QList<composer::PickableType>& types);
+QVariantList buildMoonlightTypeOptions();
+
+struct SatelliteDestinationInput {
+    composer::ConnectionRow row;
+    int ownSlots = 0;
+    bool isOwnBinding = false;
+    bool boundElsewhere = false;
+    int emulateType = 0;
+    bool hasLastUsed = false;
+    bool hostMic = false;
+    QString displacedSlotName;
+};
+
+struct MoonlightDestinationInput {
+    net::MoonlightHostRow row;
+    QString session;
+    bool blocksApply = false;
+    bool isProblem = false;
+    int ownSlots = 0;
+    bool isOwnBinding = false;
+    int bindingType = 0;
+    int resolvedAutoType = 0;
+    QString trust;
+    QString runningAppName;
+    QString refusalMessage;
+};
+
+QVariantMap buildSatelliteDestinationCandidate(const SatelliteDestinationInput& in);
+QVariantMap buildMoonlightDestinationCandidate(const MoonlightDestinationInput& in);
 
 } // namespace dish::qml

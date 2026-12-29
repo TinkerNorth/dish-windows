@@ -3,9 +3,9 @@
 //
 // PlayDestinationSheet: Unified destination chooser ("This PC" vs discovered
 // TV / Cast targets). Activates 2 s /api/screen/targets auto-polling strictly
-// while open via App.setScreenTargetPickerOpen(pcId, true/false), deduplicates
+// while open via App.play.setScreenTargetPickerOpen(pcId, true/false), deduplicates
 // native "Dish on TV (Recommended)" over Chromecast via
-// App.dedupedCastTargetsFor(pcId), and explains honestly when a Moonlight /
+// App.play.dedupedCastTargetsFor(pcId), and explains honestly when a Moonlight /
 // Sunshine PC requires Dish Satellite to cast to a TV.
 
 pragma ComponentBehavior: Bound
@@ -33,7 +33,7 @@ Kit.ContentDialog {
         void sheet.revision;
         if (!sheet.visible || sheet.pcId.length === 0 || sheet.isMoonlight)
             return [];
-        return App.dedupedCastTargetsFor(sheet.pcId);
+        return App.play.dedupedCastTargetsFor(sheet.pcId);
     }
 
     eyebrow: qsTr("Play destination")
@@ -45,8 +45,8 @@ Kit.ContentDialog {
     function openFor(targetPcId, targetPcLabel) {
         sheet.pcId = targetPcId || "";
         sheet.pcLabel = (targetPcLabel && targetPcLabel.length > 0) ? targetPcLabel : qsTr("PC");
-        sheet.isMoonlight = sheet.pcId.length > 0 && App.isMoonlightHost(sheet.pcId);
-        const cur = sheet.pcId.length > 0 ? App.playDestinationFor(sheet.pcId) : ({});
+        sheet.isMoonlight = sheet.pcId.length > 0 && App.connections.isMoonlightHost(sheet.pcId);
+        const cur = sheet.pcId.length > 0 ? App.play.playDestinationFor(sheet.pcId) : ({});
         sheet.currentKind = String(cur.kind || "this_device");
         sheet.currentTargetId = String(cur.targetId || "");
         sheet.revision += 1;
@@ -56,7 +56,7 @@ Kit.ContentDialog {
     onAboutToShow: {
         if (!sheet.isMoonlight && sheet.pcId.length > 0 && !sheet.pollingActive) {
             sheet.pollingActive = true;
-            App.setScreenTargetPickerOpen(sheet.pcId, true);
+            App.play.setScreenTargetPickerOpen(sheet.pcId, true);
         }
     }
 
@@ -67,24 +67,24 @@ Kit.ContentDialog {
     onAboutToHide: {
         if (sheet.pollingActive && sheet.pcId.length > 0) {
             sheet.pollingActive = false;
-            App.setScreenTargetPickerOpen(sheet.pcId, false);
+            App.play.setScreenTargetPickerOpen(sheet.pcId, false);
         }
     }
 
     Component.onDestruction: {
         if (sheet.pollingActive && sheet.pcId.length > 0) {
             sheet.pollingActive = false;
-            App.setScreenTargetPickerOpen(sheet.pcId, false);
+            App.play.setScreenTargetPickerOpen(sheet.pcId, false);
         }
     }
 
     Connections {
-        target: App
+        target: App.play
         enabled: sheet.visible
         function onScreenStateChanged() { sheet.revision += 1; }
         function onPlayDestinationChanged(changedPcId) {
             if (changedPcId === sheet.pcId) {
-                const cur = App.playDestinationFor(sheet.pcId);
+                const cur = App.play.playDestinationFor(sheet.pcId);
                 sheet.currentKind = String(cur.kind || "this_device");
                 sheet.currentTargetId = String(cur.targetId || "");
                 sheet.revision += 1;

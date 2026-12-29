@@ -128,7 +128,7 @@ ApplicationWindow {
         geometrySaveTimer.stop();
         root.persistWindowGeometry();
         root.closeApproved = true;
-        if (App.hasActiveScreenOrSound) {
+        if (App.play.hasActiveScreenOrSound) {
             quitFlushFallbackTimer.start();
             App.prepareQuitStopScreen();
         } else {
@@ -138,12 +138,12 @@ ApplicationWindow {
     }
 
     function requestQuit() {
-        const hasActiveMedia = shell.hasActiveStream || App.hasActiveScreenOrSound;
+        const hasActiveMedia = shell.hasActiveStream || App.play.hasActiveScreenOrSound;
         const needsPrompt = hasActiveMedia || shell.hasPendingDraft;
         if (needsPrompt)
             root.restoreAndActivate();
         shell.requestNavigation(function () {
-            if (shell.hasActiveStream || App.hasActiveScreenOrSound) {
+            if (shell.hasActiveStream || App.play.hasActiveScreenOrSound) {
                 root.restoreAndActivate();
                 quitConfirm.open();
             } else {
@@ -216,7 +216,7 @@ ApplicationWindow {
     onActiveChanged: {
         if (root.active) {
             Tokens.refreshSystemPreferences();
-            App.refreshBluetoothState();
+            App.setup.refreshBluetoothState();
             App.settings.refreshStartWithWindows();
         }
     }
@@ -311,7 +311,7 @@ ApplicationWindow {
 
         initialItem: AppShell {
             id: shell
-            shellInteractive: appRoot.depth <= 1 && !App.playWindowOpen
+            shellInteractive: appRoot.depth <= 1 && !App.play.playWindowOpen
         }
 
         onDepthChanged: {
@@ -322,7 +322,7 @@ ApplicationWindow {
 
     Loader {
         id: playWindowLoader
-        active: App.playWindowOpen
+        active: App.play.playWindowOpen
         sourceComponent: Component {
             ScreenPlayWindow {
                 hostWindowX: Math.round(root.x)
@@ -338,8 +338,8 @@ ApplicationWindow {
         eyebrow: qsTr("Streaming")
         heading: qsTr("Stop streaming and quit?")
         bodyText: {
-            if (!shell.hasActiveStream && App.hasActiveScreenOrSound) {
-                if (App.playWindowOpen) {
+            if (!shell.hasActiveStream && App.play.hasActiveScreenOrSound) {
+                if (App.play.playWindowOpen) {
                     if (App.keepAwakeReach === "display")
                         return qsTr("The screen stream will stop, and the display will no longer be kept awake.");
                     return qsTr("The screen stream will stop.");

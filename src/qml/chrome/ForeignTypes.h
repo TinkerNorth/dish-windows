@@ -24,8 +24,14 @@
 #include "qml/AppLibraryViewModel.h"
 #include "qml/AppViewModel.h"
 #include "qml/ApplyBindingViewModel.h"
+#include "qml/BindingSetupViewModel.h"
 #include "qml/ConnectionListModel.h"
+#include "qml/ConnectionsViewModel.h"
+#include "qml/ControllersViewModel.h"
+#include "qml/DiagnosticsViewModel.h"
+#include "qml/PlayTelemetryModel.h"
 #include "qml/PlayUiController.h"
+#include "qml/PlayViewModel.h"
 #include "qml/SettingsViewModel.h"
 #include "qml/SlotListModel.h"
 #include "qml/StreamSettingsViewModel.h"
@@ -126,6 +132,48 @@ struct AppLibraryViewModelForeign {
     QML_FOREIGN(dish::qml::AppLibraryViewModel)
     QML_NAMED_ELEMENT(AppLibraryViewModel)
     QML_UNCREATABLE("AppLibraryViewModel is owned by AppViewModel")
+};
+
+struct ConnectionsViewModelForeign {
+    Q_GADGET
+    QML_FOREIGN(dish::qml::ConnectionsViewModel)
+    QML_NAMED_ELEMENT(ConnectionsViewModel)
+    QML_UNCREATABLE("ConnectionsViewModel is owned by AppViewModel")
+};
+
+struct ControllersViewModelForeign {
+    Q_GADGET
+    QML_FOREIGN(dish::qml::ControllersViewModel)
+    QML_NAMED_ELEMENT(ControllersViewModel)
+    QML_UNCREATABLE("ControllersViewModel is owned by AppViewModel")
+};
+
+struct BindingSetupViewModelForeign {
+    Q_GADGET
+    QML_FOREIGN(dish::qml::BindingSetupViewModel)
+    QML_NAMED_ELEMENT(BindingSetupViewModel)
+    QML_UNCREATABLE("BindingSetupViewModel is owned by AppViewModel")
+};
+
+struct PlayViewModelForeign {
+    Q_GADGET
+    QML_FOREIGN(dish::qml::PlayViewModel)
+    QML_NAMED_ELEMENT(PlayViewModel)
+    QML_UNCREATABLE("PlayViewModel is owned by AppViewModel")
+};
+
+struct PlayTelemetryModelForeign {
+    Q_GADGET
+    QML_FOREIGN(dish::qml::PlayTelemetryModel)
+    QML_NAMED_ELEMENT(PlayTelemetryModel)
+    QML_UNCREATABLE("PlayTelemetryModel is owned by PlayViewModel")
+};
+
+struct DiagnosticsViewModelForeign {
+    Q_GADGET
+    QML_FOREIGN(dish::qml::DiagnosticsViewModel)
+    QML_NAMED_ELEMENT(DiagnosticsViewModel)
+    QML_UNCREATABLE("DiagnosticsViewModel is owned by AppViewModel")
 };
 
 } // namespace dish::chrome

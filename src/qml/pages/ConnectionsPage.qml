@@ -29,10 +29,10 @@ Kit.Page {
         : ""
     readonly property string headerSub: page.pairedCount === 0
         ? (page.discoveryLive ? "" : qsTr("%n found", "", page.foundCount))
-        : qsTr("%n online", "", App.onlineCount) + " · "
+        : qsTr("%n online", "", App.connections.onlineCount) + " · "
           + qsTr("%n paired", "", page.pairedCount)
     readonly property string headerDot: page.pairedCount === 0 ? "muted"
-                                        : App.onlineCount > 0 ? "success" : "warning"
+                                        : App.connections.onlineCount > 0 ? "success" : "warning"
 
     readonly property string satelliteUrl: "https://dish.tinkernorth.com/downloads/satellite"
 
@@ -41,7 +41,7 @@ Kit.Page {
     readonly property var shellApi: hostShellApi ? hostShellApi : (shellStack ? shellStack.shellApi : null)
     readonly property bool needsPriorityDiscovery: true
     readonly property bool discoveryLive:
-        App.discoveryActive || App.scanning || App.moonlightScanActive
+        App.connections.discoveryActive || App.connections.scanning || App.connections.moonlightScanActive
 
     function applyPendingCustomPrefill() {
         if (!page.shellApi || typeof page.shellApi.consumeCustomPrefill !== "function")
@@ -92,13 +92,13 @@ Kit.Page {
     }
 
     function syncMoonlightPcs() {
-        const raw = App.moonlightHosts();
+        const raw = App.connections.moonlightHosts;
         const foundDetails = [];
         for (let i = 0; i < raw.length; ++i) {
             const pcId = String(raw[i].id || "");
             if (pcId.length === 0)
                 continue;
-            const d = App.pcDetail(pcId);
+            const d = App.connections.pcDetail(pcId);
             const entry = {
                 pcId: pcId,
                 kind: "moonlight",
@@ -126,7 +126,7 @@ Kit.Page {
     }
 
     function syncDiscoveredSatellites() {
-        const raw = App.discoveredServers;
+        const raw = App.connections.discoveredServers;
         const details = [];
         for (let i = 0; i < raw.length; ++i) {
             const satId = String(raw[i].id || "");
@@ -151,15 +151,15 @@ Kit.Page {
     Component.onCompleted: {
         page.syncMoonlightPcs();
         page.syncDiscoveredSatellites();
-        if (!App.scanning)
-            App.startDiscovery();
-        if (!App.moonlightScanActive)
-            App.startMoonlightDiscovery();
+        if (!App.connections.scanning)
+            App.connections.startDiscovery();
+        if (!App.connections.moonlightScanActive)
+            App.connections.startMoonlightDiscovery();
         page.applyPendingCustomPrefill();
     }
 
     Connections {
-        target: App
+        target: App.connections
         function onStateChanged() { page.syncMoonlightPcs(); }
         function onMoonlightHostsChanged() { page.syncMoonlightPcs(); }
         function onDiscoveredChanged() { page.syncDiscoveredSatellites(); }
@@ -191,8 +191,8 @@ Kit.Page {
                     text: qsTr("Scan again")
                     variant: Kit.DishButton.Outline
                     size: Kit.DishButton.Small
-                    enabled: !(App.scanning || App.moonlightScanActive)
-                    onClicked: App.rescanAll()
+                    enabled: !(App.connections.scanning || App.connections.moonlightScanActive)
+                    onClicked: App.connections.rescanAll()
                 }
             }
         }
@@ -330,8 +330,8 @@ Kit.Page {
                         required property string ip
 
                         readonly property bool isPairing:
-                            App.reversePairingPhase === "awaiting"
-                            && App.reversePairingServerId === foundSatCell.satId
+                            App.connections.reversePairingPhase === "awaiting"
+                            && App.connections.reversePairingServerId === foundSatCell.satId
 
                         Kit.PcCard {
                             id: foundSatCard
@@ -342,8 +342,8 @@ Kit.Page {
                             kindBadge: qsTr("Satellite")
                             metaText: foundSatCell.ip
                             statusToken: foundSatCell.isPairing ? "connecting" : "ready"
-                            statusLabel: foundSatCell.isPairing && App.reversePairingPin.length > 0
-                                         ? qsTr("Pairing… · %1").arg(App.reversePairingPin)
+                            statusLabel: foundSatCell.isPairing && App.connections.reversePairingPin.length > 0
+                                         ? qsTr("Pairing… · %1").arg(App.connections.reversePairingPin)
                                          : (foundSatCell.isPairing ? qsTr("Pairing…") : qsTr("Found"))
                             showSlotMeter: false
                             primaryActionLabel: foundSatCell.isPairing ? qsTr("Show pairing") : qsTr("Pair")
@@ -371,7 +371,7 @@ Kit.Page {
                                 else if (actionId === "open" && page.shellApi)
                                     page.shellApi.openPcDetail(foundSatCell.satId, foundSatCell.label);
                                 else if (actionId === "cancel")
-                                    App.cancelReversePairing();
+                                    App.connections.cancelReversePairing();
                             }
                         }
                     }
@@ -423,7 +423,7 @@ Kit.Page {
                             }
                             onPrimaryActionRequested: {
                                 if (foundMoonCell.pairing)
-                                    App.cancelMoonlightPairing(foundMoonCell.pcId);
+                                    App.connections.cancelMoonlightPairing(foundMoonCell.pcId);
                                 else if (page.shellApi)
                                     page.shellApi.openMoonlightPairing(foundMoonCell.pcId, foundMoonCell.label);
                             }
@@ -453,8 +453,8 @@ Kit.Page {
             spacing: Tokens.s6
 
             Kit.LiveStat {
-                text: qsTr("%n online", "", App.onlineCount) + " · "
-                      + qsTr("%n bindings", "", App.boundSlotCount)
+                text: qsTr("%n online", "", App.connections.onlineCount) + " · "
+                      + qsTr("%n bindings", "", App.controllers.boundSlotCount)
             }
             Kit.LiveStat {
                 text: qsTr("%n paired", "", page.pairedCount)

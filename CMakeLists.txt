@@ -779,8 +779,20 @@ set(DISH_APP_QML_SOURCES
     src/qml/AppLibraryViewModel.cpp
     src/qml/ApplyBindingViewModel.h
     src/qml/ApplyBindingViewModel.cpp
+    src/qml/BindingSetupViewModel.h
+    src/qml/BindingSetupViewModel.cpp
+    src/qml/ConnectionsViewModel.h
+    src/qml/ConnectionsViewModel.cpp
+    src/qml/ControllersViewModel.h
+    src/qml/ControllersViewModel.cpp
+    src/qml/DiagnosticsViewModel.h
+    src/qml/DiagnosticsViewModel.cpp
+    src/qml/PlayTelemetryModel.h
+    src/qml/PlayTelemetryModel.cpp
     src/qml/PlayUiController.h
     src/qml/PlayUiController.cpp
+    src/qml/PlayViewModel.h
+    src/qml/PlayViewModel.cpp
     src/qml/SettingsViewModel.h
     src/qml/SettingsViewModel.cpp
     src/qml/StreamSettingsViewModel.h
@@ -789,6 +801,8 @@ set(DISH_APP_QML_SOURCES
     src/qml/UpdateViewModel.cpp
     src/qml/AppViewModel.h
     src/qml/AppViewModel.cpp
+    src/qml/AppViewModelWiring.h
+    src/qml/AppViewModelWiring.cpp
     src/qml/AppSettingsMaps.h
     src/qml/AppSettingsMaps.cpp
     src/qml/CapabilityMaps.h

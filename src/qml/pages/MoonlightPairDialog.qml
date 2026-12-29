@@ -37,7 +37,7 @@ Kit.ContentDialog {
     onOpened: pairSheet.settled = false
 
     Connections {
-        target: App
+        target: App.connections
         function onMoonlightPairingFinished(id, ok) {
             if (!pairSheet.visible || id !== pairSheet.hostId)
                 return;
@@ -54,29 +54,29 @@ Kit.ContentDialog {
             return;
         pairSheet.rejected = false;
         pairSheet.settled = false;
-        App.pairMoonlightHostWithOtp(pairSheet.hostId, otpPinField.text.trim(),
+        App.connections.pairMoonlightHostWithOtp(pairSheet.hostId, otpPinField.text.trim(),
                                      otpPassField.text.trim());
     }
 
     onClosed: {
         if (!pairSheet.settled && pairSheet.hostId.length > 0)
-            App.cancelMoonlightPairing(pairSheet.hostId);
+            App.connections.cancelMoonlightPairing(pairSheet.hostId);
     }
 
     function openFor(id, name) {
         pairSheet.hostId = id;
         pairSheet.hostName = name;
-        const d = App.pcDetail(id);
+        const d = App.connections.pcDetail(id);
         pairSheet.vendorName = String(d.vendorDisplayName || qsTr("Sunshine"));
-        pairSheet.webUiUrl = String(d.webUiUrl || App.pcWebUiUrl(id) || "");
+        pairSheet.webUiUrl = String(d.webUiUrl || "");
         pairSheet.supportsOtp = Boolean(d.supportsOtpPairing);
         pairSheet.useOtpMode = false;
         pairSheet.rejected = false;
         pairSheet.settled = false;
-        pairSheet.pin = App.moonlightPairingPin();
+        pairSheet.pin = App.connections.moonlightPairingPin();
         otpPinField.clear();
         otpPassField.clear();
-        App.pairMoonlightHost(id, pairSheet.pin);
+        App.connections.pairMoonlightHost(id, pairSheet.pin);
         pairSheet.open();
     }
 
@@ -92,10 +92,10 @@ Kit.ContentDialog {
                 pairSheet.useOtpMode = nextOtp;
                 pairSheet.rejected = false;
                 if (nextOtp) {
-                    App.cancelMoonlightPairing(pairSheet.hostId);
+                    App.connections.cancelMoonlightPairing(pairSheet.hostId);
                 } else {
-                    pairSheet.pin = App.moonlightPairingPin();
-                    App.pairMoonlightHost(pairSheet.hostId, pairSheet.pin);
+                    pairSheet.pin = App.connections.moonlightPairingPin();
+                    App.connections.pairMoonlightHost(pairSheet.hostId, pairSheet.pin);
                 }
             }
         },
@@ -177,7 +177,7 @@ Kit.ContentDialog {
                 text: qsTr("Open web UI")
                 variant: Kit.DishButton.Outline
                 size: Kit.DishButton.Small
-                onClicked: App.openPcWebUi(pairSheet.hostId)
+                onClicked: { if (pairSheet.webUiUrl.length > 0) App.openExternalUrl(pairSheet.webUiUrl); }
             }
 
             Item { Layout.fillWidth: true }

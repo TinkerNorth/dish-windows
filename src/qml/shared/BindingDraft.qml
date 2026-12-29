@@ -75,7 +75,7 @@ QtObject {
     function rowsFor(candidateType) {
         if (draft.slotId.length === 0)
             return [];
-        return App.capabilityForCandidate(draft.slotId, candidateType, draft.hostKind,
+        return App.setup.capabilityForCandidate(draft.slotId, candidateType, draft.hostKind,
                                           draft.hostId, draft.desiredPath, draft.motionOn,
                                           draft.rumbleOn, draft.touchpadMode, draft.micOn,
                                           draft.speakerOn);
@@ -88,7 +88,7 @@ QtObject {
     function canonicalRowsFor(candidateType) {
         if (draft.slotId.length === 0)
             return [];
-        return App.canonicalCapabilityForCandidate(draft.slotId, candidateType, draft.hostKind,
+        return App.setup.canonicalCapabilityForCandidate(draft.slotId, candidateType, draft.hostKind,
                                                    draft.hostId, draft.desiredPath, draft.motionOn,
                                                    draft.rumbleOn, draft.touchpadMode, draft.micOn,
                                                    draft.speakerOn);
@@ -251,14 +251,14 @@ QtObject {
             return qsTr("Resolving from %1’s catalog…").arg(draft.hostName);
         }
         if (row.verdict === "off") {
-            if (row.feature === "motion" && !App.motionForwardingEnabled)
+            if (row.feature === "motion" && !App.controllers.motionForwardingEnabled)
                 return qsTr("Turned off globally in Settings.");
             if ((row.feature === "rumble" || row.feature === "triggerRumble" || row.feature === "hapticAudio")
-                && !App.rumbleForwardingEnabled)
+                && !App.controllers.rumbleForwardingEnabled)
                 return qsTr("Turned off globally in Settings.");
-            if ((row.feature === "touchpad" || row.feature === "mouse") && !App.touchpadForwardingEnabled)
+            if ((row.feature === "touchpad" || row.feature === "mouse") && !App.controllers.touchpadForwardingEnabled)
                 return qsTr("Turned off globally in Settings.");
-            if (row.feature === "lightbar" && !App.lightbarFollowGame)
+            if (row.feature === "lightbar" && !App.controllers.lightbarFollowGame)
                 return qsTr("Turned off globally in Settings.");
             if (row.feature === "touchpad" && draft.touchpadMode === 2)
                 return qsTr("Routed to mouse instead.");
@@ -346,7 +346,7 @@ QtObject {
         // the host already forwards: starting from Off would quietly turn its
         // touch off on Apply.
         if (kind === "satellite")
-            draft.touchpadMode = draft.touchpadModeForChoice(App.touchpadModeFor(id));
+            draft.touchpadMode = draft.touchpadModeForChoice(App.controllers.touchpadModeFor(id));
         draft.sanitize();
     }
 

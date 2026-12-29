@@ -26,12 +26,12 @@ Kit.Page {
 
     readonly property string resolvedSlotId: {
         void page.revision;
-        return App.resolveLiveSlotId(page.slotId);
+        return App.controllers.resolveLiveSlotId(page.slotId);
     }
     readonly property string effectiveSlotId: page.resolvedSlotId.length > 0
                                             ? page.resolvedSlotId
                                             : page.slotId
-    readonly property var detail: page.revision >= 0 ? App.slotDetail(page.effectiveSlotId) : ({})
+    readonly property var detail: page.revision >= 0 ? App.controllers.slotDetail(page.effectiveSlotId) : ({})
     readonly property bool isGone: !page.detail || String(page.detail.slotId || "").length === 0
     readonly property bool isBindable: !page.isGone && Boolean(page.detail.bindable)
     readonly property bool isBound: !page.isGone && Boolean(page.detail.bound)
@@ -104,7 +104,7 @@ Kit.Page {
     }
 
     function syncLiveSlotId() {
-        const nextId = App.resolveLiveSlotId(page.slotId);
+        const nextId = App.controllers.resolveLiveSlotId(page.slotId);
         if (nextId.length > 0 && nextId !== page.slotId)
             page.slotId = nextId;
         page.revision += 1;
@@ -113,12 +113,12 @@ Kit.Page {
     Component.onCompleted: page.syncLiveSlotId()
 
     Connections {
-        target: App
+        target: App.controllers
         function onStateChanged() { page.syncLiveSlotId(); }
-        function onMoonlightHostsChanged() { page.revision += 1; }
         function onForwardedFeaturesChanged() { page.revision += 1; }
         function onLightbarChanged() { page.revision += 1; }
     }
+    Connections { target: App.connections; function onMoonlightHostsChanged() { page.revision += 1; } }
 
     ColumnLayout {
         id: bodyColumn
@@ -329,7 +329,7 @@ Kit.Page {
                                    ? qsTr("Direct") : qsTr("Standard")
                             onPicked: function (option) {
                                 const chosen = option === qsTr("Direct") ? "direct" : "standard";
-                                App.setSlotPath(page.effectiveSlotId, chosen);
+                                App.controllers.setSlotPath(page.effectiveSlotId, chosen);
                                 page.revision += 1;
                             }
                         }
@@ -401,11 +401,11 @@ Kit.Page {
                         visible: page.steamTrackpads !== "none" && page.steamPickLabels.length > 0
                         options: page.steamPickLabels
                         value: page.trackpadLabel(String(page.detail.trackpadPick || "off"))
-                        enabled: App.touchpadForwardingEnabled
+                        enabled: App.controllers.touchpadForwardingEnabled
                         onPicked: function (option) {
                             const idx = page.steamPickLabels.indexOf(option);
                             if (idx >= 0 && idx < page.steamPickTokens.length) {
-                                App.setTrackpadPick(page.effectiveSlotId, page.steamPickTokens[idx]);
+                                App.controllers.setTrackpadPick(page.effectiveSlotId, page.steamPickTokens[idx]);
                                 page.revision += 1;
                             }
                         }
@@ -419,11 +419,11 @@ Kit.Page {
                                 String(page.detail.touchpadMode || "pad"));
                             return page.psTouchpadLabels[idx >= 0 ? idx : 1];
                         }
-                        enabled: App.touchpadForwardingEnabled && page.isBound
+                        enabled: App.controllers.touchpadForwardingEnabled && page.isBound
                         onPicked: function (option) {
                             const idx = page.psTouchpadLabels.indexOf(option);
                             if (idx >= 0 && page.isBound) {
-                                App.setTouchpadMode(String(page.detail.boundConnectionId || ""),
+                                App.controllers.setTouchpadMode(String(page.detail.boundConnectionId || ""),
                                                     page.psTouchpadTokens[idx]);
                                 page.revision += 1;
                             }
@@ -431,7 +431,7 @@ Kit.Page {
                     }
 
                     Kit.Callout {
-                        visible: !App.touchpadForwardingEnabled
+                        visible: !App.controllers.touchpadForwardingEnabled
                         tone: Kit.Callout.Info
                         text: qsTr("Off in Settings (Touchpad forwarding disabled).")
                         Layout.fillWidth: true
@@ -464,13 +464,13 @@ Kit.Page {
                         Layout.fillWidth: true
                         visible: Boolean(page.detail.hasMotion)
                         label: qsTr("Motion (gyro & accelerometer)")
-                        description: App.motionForwardingEnabled
+                        description: App.controllers.motionForwardingEnabled
                             ? qsTr("Forward gyro and accelerometer samples from this controller.")
                             : qsTr("Off in Settings › Forwarded features.")
-                        enabled: App.motionForwardingEnabled
+                        enabled: App.controllers.motionForwardingEnabled
                         checked: Boolean(page.detail.motionOn)
                         onToggled: function (checked) {
-                            App.setMotionEnabled(page.effectiveSlotId, checked);
+                            App.controllers.setMotionEnabled(page.effectiveSlotId, checked);
                             page.revision += 1;
                         }
                     }
@@ -479,13 +479,13 @@ Kit.Page {
                         Layout.fillWidth: true
                         visible: Boolean(page.detail.hasRumble)
                         label: qsTr("Rumble")
-                        description: App.rumbleForwardingEnabled
+                        description: App.controllers.rumbleForwardingEnabled
                             ? qsTr("Drive vibration motors on this controller from game feedback.")
                             : qsTr("Off in Settings › Forwarded features.")
-                        enabled: App.rumbleForwardingEnabled
+                        enabled: App.controllers.rumbleForwardingEnabled
                         checked: Boolean(page.detail.rumbleOn)
                         onToggled: function (checked) {
-                            App.setRumbleEnabled(page.effectiveSlotId, checked);
+                            App.controllers.setRumbleEnabled(page.effectiveSlotId, checked);
                             page.revision += 1;
                         }
                     }
@@ -509,7 +509,7 @@ Kit.Page {
                                 color: Theme.onSurface
                             }
                             Label {
-                                text: App.lightbarFollowGame
+                                text: App.controllers.lightbarFollowGame
                                     ? qsTr("Match this controller’s light bar colour to game lighting effects.")
                                     : qsTr("Off in Settings › Forwarded features.")
                                 font.pixelSize: Tokens.textDetail
@@ -521,13 +521,13 @@ Kit.Page {
 
                         Kit.SegmentedControl {
                             small: true
-                            enabled: App.lightbarFollowGame
+                            enabled: App.controllers.lightbarFollowGame
                             options: page.lightbarLabels
                             value: Boolean(page.detail.lightbarOn)
                                    ? page.lightbarLabels[0] : page.lightbarLabels[1]
                             Layout.alignment: Qt.AlignVCenter
                             onPicked: function (option) {
-                                App.setLightbarEnabled(page.effectiveSlotId,
+                                App.controllers.setLightbarEnabled(page.effectiveSlotId,
                                                        option === page.lightbarLabels[0]);
                                 page.revision += 1;
                             }
@@ -545,7 +545,7 @@ Kit.Page {
                             description: qsTr("Stream this controller’s built-in or headset microphone to the PC.")
                             checked: Boolean(page.detail.micOn)
                             onToggled: function (checked) {
-                                App.setMicEnabled(page.effectiveSlotId, checked);
+                                App.controllers.setMicEnabled(page.effectiveSlotId, checked);
                                 page.revision += 1;
                             }
                         }
@@ -557,7 +557,7 @@ Kit.Page {
                                      ? Kit.DishButton.Primary : Kit.DishButton.Outline
                             size: Kit.DishButton.Small
                             Layout.alignment: Qt.AlignVCenter
-                            onClicked: App.toggleSlotMicMute(page.effectiveSlotId)
+                            onClicked: App.controllers.toggleSlotMicMute(page.effectiveSlotId)
                         }
                     }
 
@@ -568,15 +568,15 @@ Kit.Page {
                         description: qsTr("Play game audio and HD haptics through this controller’s speaker or headset jack.")
                         checked: Boolean(page.detail.speakerOn)
                         onToggled: function (checked) {
-                            App.setSpeakerEnabled(page.effectiveSlotId, checked);
+                            App.controllers.setSpeakerEnabled(page.effectiveSlotId, checked);
                             page.revision += 1;
                         }
                     }
 
                     Kit.Callout {
-                        visible: (!App.motionForwardingEnabled && Boolean(page.detail.hasMotion))
-                                 || (!App.rumbleForwardingEnabled && Boolean(page.detail.hasRumble))
-                                 || (!App.lightbarFollowGame && Boolean(page.detail.hasLightbar))
+                        visible: (!App.controllers.motionForwardingEnabled && Boolean(page.detail.hasMotion))
+                                 || (!App.controllers.rumbleForwardingEnabled && Boolean(page.detail.hasRumble))
+                                 || (!App.controllers.lightbarFollowGame && Boolean(page.detail.hasLightbar))
                         tone: Kit.Callout.Info
                         text: qsTr("Some features are off globally in Settings › Forwarded features.")
                         Layout.fillWidth: true

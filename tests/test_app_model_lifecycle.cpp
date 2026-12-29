@@ -123,8 +123,9 @@ TEST_CASE("AppViewModel destruction cancels pending async custom-connection call
 
     {
         dish::qml::AppViewModel vm(model.get());
-        CHECK(vm.addCustomConnection(QStringLiteral("moonlight"), QStringLiteral("127.0.0.1"),
-                                     QStringLiteral("Test PC"), 0));
+        CHECK(vm.connections()->addCustomConnection(QStringLiteral("moonlight"),
+                                                    QStringLiteral("127.0.0.1"),
+                                                    QStringLiteral("Test PC"), 0));
     }
 
     // Fire the deferred async resolver AFTER AppViewModel is already destroyed: must not crash.

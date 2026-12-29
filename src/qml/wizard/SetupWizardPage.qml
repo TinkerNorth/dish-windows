@@ -133,7 +133,7 @@ Kit.Page {
     // component scope, and the alias below would then bind to itself.
     BindingDraft {
         id: bindingDraft
-        catalogFailed: App.emulateError.length > 0
+        catalogFailed: App.setup.emulateError.length > 0
     }
     readonly property BindingDraft draft: bindingDraft
 
@@ -190,14 +190,14 @@ Kit.Page {
             // A Moonlight host has no slot table of ours to count: it carries one
             // session for four controllers, and the ceiling is the protocol's.
             const taken = wizard.accounting >= 0
-                        ? App.moonlightBoundSlotCount(wizard.draft.hostId) : 0;
+                        ? App.setup.moonlightBoundSlotCount(wizard.draft.hostId) : 0;
             return qsTr("moonlight · %n free", "",
-                        Math.max(0, App.moonlightMaxControllers() - taken));
+                        Math.max(0, App.connections.moonlightMaxControllers - taken));
         }
-        const cap = App.hostSlotCapacityFor(wizard.draft.hostId);
+        const cap = App.setup.hostSlotCapacityFor(wizard.draft.hostId);
         const free = wizard.accounting >= 0
-                   ? Math.max(0, cap - App.hostBoundSlotCount(wizard.draft.hostId)
-                                     - App.hostOtherSlotCount(wizard.draft.hostId)) : 0;
+                   ? Math.max(0, cap - App.setup.hostBoundSlotCount(wizard.draft.hostId)
+                                     - App.setup.hostOtherSlotCount(wizard.draft.hostId)) : 0;
         if (free <= 0)
             return qsTr("satellite · 0 slots free");
         return qsTr("satellite · %n slots free", "", free);
@@ -360,7 +360,7 @@ Kit.Page {
         }
         // Re-resolved by (vid,pid): a Direct claim swapping the framework slot
         // for its synthetic twin is not a disappearance.
-        wizard.padMissing = App.resolveSlotIdForBind(wizard.draft.slotId).length === 0;
+        wizard.padMissing = App.controllers.resolveSlotIdForBind(wizard.draft.slotId).length === 0;
     }
 
     function noteHost(mine, live) {
@@ -373,7 +373,7 @@ Kit.Page {
 
     Component.onCompleted: {
         // Page 1's waiting state names the radio as a reason nothing appeared.
-        App.refreshBluetoothState();
+        App.setup.refreshBluetoothState();
         // Page 1 is pre-answered by its picker (the only place the pad's name and
         // claimability are known), so the wizard opens on page 2.
         if (wizard.seedSlotId.length > 0)
@@ -450,7 +450,7 @@ Kit.Page {
             visible: false
 
             Repeater {
-                model: App.connectionModel
+                model: App.connections.connectionModel
 
                 delegate: Item {
                     id: hostWatchRow
@@ -675,7 +675,7 @@ Kit.Page {
         hostName: wizard.draft.hostName
 
         onReconnectRequested: {
-            App.reconnectConnection(wizard.draft.hostId);
+            App.connections.reconnectConnection(wizard.draft.hostId);
             hostBlocker.close();
         }
     }

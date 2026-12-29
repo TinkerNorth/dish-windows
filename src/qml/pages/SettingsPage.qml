@@ -105,7 +105,7 @@ Kit.Page {
 
     // ── Controller database ──────────────────────────────────────────────────
     readonly property string controllerDbText: {
-        const db = App.controllerDb;
+        const db = App.diagnostics.controllerDb;
         if (db.checking)
             return qsTr("Checking for controller updates…");
         if (db.lastCheckAtMs <= 0)
@@ -140,14 +140,14 @@ Kit.Page {
 
     onVisibleChanged: {
         if (settingsPage.visible) {
-            App.refreshBluetoothState();
+            App.setup.refreshBluetoothState();
             App.settings.refreshStartWithWindows();
             App.streamSettings.refreshDisplayProbe();
         }
     }
 
     Component.onCompleted: {
-        App.refreshBluetoothState();
+        App.setup.refreshBluetoothState();
         App.settings.refreshStartWithWindows();
         App.streamSettings.refreshDisplayProbe();
     }
@@ -200,7 +200,7 @@ Kit.Page {
                                 id: deviceNameField
                                 Layout.fillWidth: true
                                 text: App.settings.deviceName
-                                placeholderText: App.machineModel
+                                placeholderText: App.diagnostics.machineModel
                                 Accessible.name: qsTr("Device name")
                                 onEditingFinished: App.settings.setDeviceName(deviceNameField.text)
                             }
@@ -213,7 +213,7 @@ Kit.Page {
                         }
                         Label {
                             Layout.fillWidth: true
-                            text: qsTr("%1 · %2").arg(App.machineModel).arg(App.osVersion)
+                            text: qsTr("%1 · %2").arg(App.diagnostics.machineModel).arg(App.diagnostics.osVersion)
                             color: Theme.muted
                             font.family: Tokens.monoFamily
                             font.pixelSize: Tokens.textDetail
@@ -448,8 +448,8 @@ Kit.Page {
                             Layout.fillWidth: true
                             label: qsTr("Motion")
                             description: qsTr("Allow gyro and accelerometer forwarding when a controller and binding have it on.")
-                            checked: App.motionForwardingEnabled
-                            onToggled: (checked) => App.setMotionForwardingEnabled(checked)
+                            checked: App.controllers.motionForwardingEnabled
+                            onToggled: (checked) => App.controllers.motionForwardingEnabled = checked
                         }
 
                         Rectangle {
@@ -462,8 +462,8 @@ Kit.Page {
                             Layout.fillWidth: true
                             label: qsTr("Rumble")
                             description: qsTr("Allow host vibration and haptics when a controller and binding have it on.")
-                            checked: App.rumbleForwardingEnabled
-                            onToggled: (checked) => App.setRumbleForwardingEnabled(checked)
+                            checked: App.controllers.rumbleForwardingEnabled
+                            onToggled: (checked) => App.controllers.rumbleForwardingEnabled = checked
                         }
 
                         Rectangle {
@@ -476,8 +476,8 @@ Kit.Page {
                             Layout.fillWidth: true
                             label: qsTr("Touchpad")
                             description: qsTr("Allow touchpad and mouse-control forwarding for controllers that have a touchpad.")
-                            checked: App.touchpadForwardingEnabled
-                            onToggled: (checked) => App.setTouchpadForwardingEnabled(checked)
+                            checked: App.controllers.touchpadForwardingEnabled
+                            onToggled: (checked) => App.controllers.touchpadForwardingEnabled = checked
                         }
 
                         Rectangle {
@@ -514,9 +514,9 @@ Kit.Page {
                             Kit.ComboButton {
                                 Layout.alignment: Qt.AlignVCenter
                                 options: [settingsPage.lightbarOn, settingsPage.lightbarOff]
-                                value: App.lightbarFollowGame ? settingsPage.lightbarOn
+                                value: App.controllers.lightbarFollowGame ? settingsPage.lightbarOn
                                                               : settingsPage.lightbarOff
-                                onPicked: (option) => App.setLightbarFollowGame(option === settingsPage.lightbarOn)
+                                onPicked: (option) => App.controllers.lightbarFollowGame = option === settingsPage.lightbarOn
                             }
                         }
                     }
@@ -668,9 +668,9 @@ Kit.Page {
                             }
                             Label {
                                 Layout.fillWidth: true
-                                text: !App.bluetoothPresent
+                                text: !App.setup.bluetoothPresent
                                       ? qsTr("No Bluetooth adapter detected on this PC.")
-                                      : App.bluetoothEnabled
+                                      : App.setup.bluetoothEnabled
                                         ? qsTr("Bluetooth is on. Pair wireless controllers in Windows Settings.")
                                         : qsTr("Bluetooth is turned off. Turn it on in Windows Settings to connect wireless controllers.")
                                 color: Theme.muted
@@ -680,11 +680,11 @@ Kit.Page {
                         }
 
                         Kit.OutlineButton {
-                            visible: App.bluetoothPresent
+                            visible: App.setup.bluetoothPresent
                             size: Kit.DishButton.Small
                             text: qsTr("Bluetooth settings")
                             Layout.alignment: Qt.AlignVCenter
-                            onClicked: App.openBluetoothSettings()
+                            onClicked: App.setup.openBluetoothSettings()
                         }
                     }
                 }
@@ -816,8 +816,8 @@ Kit.Page {
                             Layout.fillWidth: true
                             label: qsTr("Check for controller updates automatically")
                             description: qsTr("Ten seconds after it starts and every six hours, Dish asks dish.tinkernorth.com for a newer list of the controllers it recognises. The request carries no identifier; with this off, none is sent. See the privacy policy for details.")
-                            checked: App.controllerDbChecksEnabled
-                            onToggled: (checked) => App.setControllerDbChecksEnabled(checked)
+                            checked: App.diagnostics.controllerDbChecksEnabled
+                            onToggled: (checked) => App.diagnostics.setControllerDbChecksEnabled(checked)
                         }
                         RowLayout {
                             Layout.fillWidth: true
@@ -826,8 +826,8 @@ Kit.Page {
                             Kit.OutlineButton {
                                 size: Kit.DishButton.Small
                                 text: qsTr("Check now")
-                                enabled: App.controllerDbChecksEnabled && !App.controllerDb.checking
-                                onClicked: App.checkControllerDbNow()
+                                enabled: App.diagnostics.controllerDbChecksEnabled && !App.diagnostics.controllerDb.checking
+                                onClicked: App.diagnostics.checkControllerDbNow()
                             }
                             Label {
                                 Layout.fillWidth: true

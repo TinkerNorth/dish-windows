@@ -9064,10 +9064,6 @@
         <source>No connections yet</source>
         <translation>Nenhuma conexão ainda</translation>
     </message>
-    <message>
-        <source>The satellite sent an unreadable controller-type list.</source>
-        <translation>O satélite enviou uma lista de tipos de controle ilegível.</translation>
-    </message>
     <message numerus="yes">
         <source>%n paired</source>
         <translation>
@@ -9094,14 +9090,6 @@
         </translation>
     </message>
     <message>
-        <source>Couldn’t reach the satellite to load controller types.</source>
-        <translation>Não foi possível alcançar o satélite para carregar os tipos de controle.</translation>
-    </message>
-    <message>
-        <source>The satellite couldn’t provide controller types right now.</source>
-        <translation>O satélite não conseguiu fornecer os tipos de controle agora.</translation>
-    </message>
-    <message>
         <source>Couldn’t open browser</source>
         <translation>Não foi possível abrir o navegador</translation>
     </message>
@@ -9109,6 +9097,69 @@
         <source>Add a connection</source>
         <translation>Adicionar conexão</translation>
     </message>
+</context>
+<context>
+    <name>dish::qml::BindingSetupViewModel</name>
+    <message>
+        <source>The satellite sent an unreadable controller-type list.</source>
+        <translation>O satélite enviou uma lista de tipos de controle ilegível.</translation>
+    </message>
+    <message>
+        <source>Couldn’t reach the satellite to load controller types.</source>
+        <translation>Não foi possível alcançar o satélite para carregar os tipos de controle.</translation>
+    </message>
+    <message>
+        <source>The satellite couldn’t provide controller types right now.</source>
+        <translation>O satélite não conseguiu fornecer os tipos de controle agora.</translation>
+    </message>
+</context>
+<context>
+    <name>dish::qml::ConnectionsViewModel</name>
+    <message>
+        <source>Could not put the PC to sleep.</source>
+        <translation>Não foi possível colocar o PC em suspensão.</translation>
+    </message>
+    <message>
+        <source>Enter an IP address or host name.</source>
+        <translation>Digite um endereço IP ou nome de host.</translation>
+    </message>
+    <message>
+        <source>Could not reach Dish Satellite, Sunshine, Apollo, or Punktfunk at that address.</source>
+        <translation>Não foi possível alcançar Dish Satellite, Sunshine, Apollo ou Punktfunk nesse endereço.</translation>
+    </message>
+</context>
+<context>
+    <name>dish::qml::DiscoverySource</name>
+    <message>
+        <source>UDP broadcast</source>
+        <translation>Transmissão UDP</translation>
+    </message>
+    <message>
+        <source>mDNS</source>
+        <translation>mDNS</translation>
+    </message>
+    <message>
+        <source>mDNS + broadcast</source>
+        <translation>mDNS + transmissão</translation>
+    </message>
+</context>
+<context>
+    <name>dish::qml::InputPolicy</name>
+    <message>
+        <source>Interactive</source>
+        <translation>Interativo</translation>
+    </message>
+    <message>
+        <source>Gamepad only</source>
+        <translation>Apenas controle</translation>
+    </message>
+    <message>
+        <source>View only</source>
+        <translation>Somente visualização</translation>
+    </message>
+</context>
+<context>
+    <name>dish::qml::PlayViewModel</name>
     <message>
         <source>PC sound</source>
         <translation>Som do PC</translation>
@@ -9145,50 +9196,8 @@
         <translation>Som parado</translation>
     </message>
     <message>
-        <source>Could not put the PC to sleep.</source>
-        <translation>Não foi possível colocar o PC em suspensão.</translation>
-    </message>
-    <message>
-        <source>Enter an IP address or host name.</source>
-        <translation>Digite um endereço IP ou nome de host.</translation>
-    </message>
-    <message>
-        <source>Could not reach Dish Satellite, Sunshine, Apollo, or Punktfunk at that address.</source>
-        <translation>Não foi possível alcançar Dish Satellite, Sunshine, Apollo ou Punktfunk nesse endereço.</translation>
-    </message>
-    <message>
         <source>This PC</source>
         <translation>Este PC</translation>
-    </message>
-</context>
-<context>
-    <name>dish::qml::DiscoverySource</name>
-    <message>
-        <source>UDP broadcast</source>
-        <translation>Transmissão UDP</translation>
-    </message>
-    <message>
-        <source>mDNS</source>
-        <translation>mDNS</translation>
-    </message>
-    <message>
-        <source>mDNS + broadcast</source>
-        <translation>mDNS + transmissão</translation>
-    </message>
-</context>
-<context>
-    <name>dish::qml::InputPolicy</name>
-    <message>
-        <source>Interactive</source>
-        <translation>Interativo</translation>
-    </message>
-    <message>
-        <source>Gamepad only</source>
-        <translation>Apenas controle</translation>
-    </message>
-    <message>
-        <source>View only</source>
-        <translation>Somente visualização</translation>
     </message>
 </context>
 <context>

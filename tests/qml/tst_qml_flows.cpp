@@ -212,6 +212,15 @@ class QmlFlowApp final : public QObject {
     Q_PROPERTY(QObject* settings READ selfFacade CONSTANT)
     Q_PROPERTY(QObject* streamSettings READ selfFacade CONSTANT)
     Q_PROPERTY(QObject* library READ selfFacade CONSTANT)
+    Q_PROPERTY(QObject* connections READ selfFacade CONSTANT)
+    Q_PROPERTY(QObject* controllers READ selfFacade CONSTANT)
+    Q_PROPERTY(QObject* setup READ selfFacade CONSTANT)
+    Q_PROPERTY(QObject* diagnostics READ selfFacade CONSTANT)
+    Q_PROPERTY(QObject* play READ selfFacade CONSTANT)
+    Q_PROPERTY(dish::qml::PlayUiController* overlay READ overlay CONSTANT)
+    Q_PROPERTY(QObject* telemetry READ selfFacade CONSTANT)
+    Q_PROPERTY(QVariantList moonlightHosts READ moonlightHosts NOTIFY moonlightHostsChanged)
+    Q_PROPERTY(int moonlightMaxControllers READ moonlightMaxControllers CONSTANT)
 
     Q_PROPERTY(
         QString reversePairingServerName READ reversePairingServerName NOTIFY reversePairingChanged)
@@ -297,7 +306,6 @@ class QmlFlowApp final : public QObject {
     Q_PROPERTY(QVariantMap stickTest READ stickTest NOTIFY stickTestChanged)
 
     Q_PROPERTY(bool playWindowOpen READ playWindowOpen NOTIFY screenStateChanged)
-    Q_PROPERTY(dish::qml::PlayUiController* play READ play CONSTANT)
     Q_PROPERTY(QVariantMap playWindowState READ playWindowState NOTIFY screenStateChanged)
     Q_PROPERTY(bool hasActiveScreenOrSound READ hasActiveScreenOrSound NOTIFY screenStateChanged)
     Q_PROPERTY(bool playTelemetryHudEnabled READ playTelemetryHudEnabled WRITE
@@ -311,9 +319,10 @@ class QmlFlowApp final : public QObject {
     Q_PROPERTY(QString clipboardSyncMode READ clipboardSyncMode WRITE setClipboardSyncMode NOTIFY
                    clipboardSyncModeChanged)
     Q_PROPERTY(QString sessionInputMode READ sessionInputMode NOTIFY sessionInputModeChanged)
-    Q_PROPERTY(bool pointerLocked READ pointerLocked NOTIFY pointerLockedChanged)
     Q_PROPERTY(
-        bool playChromeInteractive READ playChromeInteractive NOTIFY playChromeInteractiveChanged)
+        bool pointerLocked READ pointerLocked WRITE setPointerLocked NOTIFY pointerLockedChanged)
+    Q_PROPERTY(bool playChromeInteractive READ playChromeInteractive WRITE setPlayChromeInteractive
+                   NOTIFY playChromeInteractiveChanged)
     Q_PROPERTY(bool virtualMouseSwapSticks READ virtualMouseSwapSticks WRITE
                    setVirtualMouseSwapSticks NOTIFY virtualMouseSwapSticksChanged)
     Q_PROPERTY(dish::qml::AppLibraryModel* gamesModel READ gamesModel CONSTANT)
@@ -658,7 +667,7 @@ class QmlFlowApp final : public QObject {
     QVariantMap stickTest() const { return {}; }
 
     bool playWindowOpen() const { return playOpen_; }
-    dish::qml::PlayUiController* play() { return &play_; }
+    dish::qml::PlayUiController* overlay() { return &play_; }
     bool hasActiveScreenOrSound() const { return playOpen_; }
     bool playTelemetryHudEnabled() const { return playTelemetryHudEnabled_; }
     Q_INVOKABLE void setPlayTelemetryHudEnabled(bool enabled) {
@@ -1493,6 +1502,7 @@ class QmlFlowApp final : public QObject {
     Q_INVOKABLE QVariantList bindingCards() const { return {}; }
     Q_INVOKABLE QVariantList controllerCards() const { return {}; }
     Q_INVOKABLE QVariantList moonlightHosts() const { return {}; }
+    int moonlightMaxControllers() const { return 4; }
     Q_INVOKABLE QVariantList moonlightApps() const { return {}; }
     Q_INVOKABLE QVariantList moonlightTypeOptions() const { return {}; }
     Q_INVOKABLE QVariantList deadzoneDevices() const { return {}; }

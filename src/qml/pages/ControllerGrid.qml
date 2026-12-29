@@ -18,7 +18,7 @@ Kit.CardGrid {
     ListModel { id: controllerModel }
 
     function syncControllerCards() {
-        const raw = App.controllerCards();
+        const raw = App.controllers.controllerCards();
         const nextIds = {};
         for (let i = 0; i < raw.length; ++i)
             nextIds[String(raw[i].slotId || "")] = true;
@@ -87,15 +87,15 @@ Kit.CardGrid {
     Component.onCompleted: page.syncControllerCards()
 
     Connections {
-        target: App
+        target: App.controllers
         function onStateChanged() { page.syncControllerCards(); }
-        function onMoonlightHostsChanged() { page.syncControllerCards(); }
         function onForwardedFeaturesChanged() { page.syncControllerCards(); }
         function onLightbarChanged() { page.syncControllerCards(); }
     }
+    Connections { target: App.connections; function onMoonlightHostsChanged() { page.syncControllerCards(); } }
 
     Connections {
-        target: App.connectionModel
+        target: App.connections.connectionModel
         function onNonLatencyChanged() { page.syncControllerCards(); }
     }
 
@@ -172,7 +172,7 @@ Kit.CardGrid {
 
     function controllerContextMenu(row) {
         const connected = !Boolean(row.waitingForController);
-        const raw = App.controllerContextMenuItems(
+        const raw = App.controllers.controllerContextMenuItems(
             connected, Boolean(row.bound), Boolean(row.bindable), Boolean(row.registering),
             Boolean(row.pathSupported) && !Boolean(row.bluetooth),
             String(row.desiredPath || "standard") === "direct",
@@ -195,12 +195,12 @@ Kit.CardGrid {
     }
 
     function unbindSlotWithUndo(row) {
-        const detail = App.slotDetail(row.slotId);
+        const detail = App.controllers.slotDetail(row.slotId);
         const connId = String(detail.boundConnectionId || row.boundConnectionId || "");
         const kind = String(detail.boundHostKind || "satellite");
         const savedType = kind === "moonlight"
-                          ? App.moonlightBindingType(row.slotId)
-                          : App.emulateCurrentTypeForHost(connId, row.slotId);
+                          ? App.setup.moonlightBindingType(row.slotId)
+                          : App.setup.emulateCurrentTypeForHost(connId, row.slotId);
         const tpStr = String(detail.touchpadMode || "pad");
         const tpMode = tpStr === "off" ? 0 : tpStr === "mouse" ? 2 : 1;
         const snap = {
@@ -216,11 +216,11 @@ Kit.CardGrid {
             padName: String(detail.name || row.name || ""),
             hostLabel: String(detail.boundLabel || row.boundLabel || qsTranslate("ControllersPage", "PC"))
         };
-        App.unbindSlot(row.slotId);
+        App.controllers.unbindSlot(row.slotId);
         if (page.shellApi && snap.connId.length > 0) {
             const msg = qsTranslate("ControllersPage", "Unbound %1 from %2.").arg(snap.padName).arg(snap.hostLabel);
             page.shellApi.toast(msg, "success", qsTranslate("ControllersPage", "Undo"), function () {
-                const live = App.resolveLiveSlotId(snap.slotId) || snap.slotId;
+                const live = App.controllers.resolveLiveSlotId(snap.slotId) || snap.slotId;
                 App.apply.applyBinding(live, snap.connId, snap.type, snap.path, snap.motion,
                                  snap.rumble, snap.touchpadMode, snap.mic, snap.speaker);
             });
@@ -235,7 +235,7 @@ Kit.CardGrid {
             if (page.shellApi)
                 page.shellApi.openBindingEditor(row.slotId, "");
         } else if (actionId === "switchToDirect") {
-            App.setSlotPath(row.slotId, "direct");
+            App.controllers.setSlotPath(row.slotId, "direct");
         } else if (actionId === "unbind") {
             if (String(row.bindingStateToken || "") === "streaming") {
                 page.pendingUnbindSlotId = row.slotId;
@@ -261,7 +261,7 @@ Kit.CardGrid {
             const targetId = page.pendingUnbindSlotId;
             unbindConfirm.close();
             if (targetId.length > 0)
-                App.unbindSlot(targetId);
+                App.controllers.unbindSlot(targetId);
         }
     }
 
@@ -336,7 +336,7 @@ Kit.CardGrid {
                 }
                 onFixActionRequested: {
                     if (cCell.statusFixToken === "switch")
-                        App.setSlotPath(cCell.slotId, "direct");
+                        App.controllers.setSlotPath(cCell.slotId, "direct");
                 }
                 onActionRequested: {
                     if (page.shellApi)

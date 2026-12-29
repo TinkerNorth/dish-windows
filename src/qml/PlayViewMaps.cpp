@@ -3,8 +3,16 @@
 
 #include "qml/PlayViewMaps.h"
 
+#include "Network/MoonlightControlChannel.h"
 #include "Network/MoonlightSession.h"
+#include "Network/SatelliteClient.h"
 #include "Network/WifiConnection.h"
+#include "composer/AppLibraryCoordinator.h"
+#include "composer/AudioVideoSettingsController.h"
+#include "composer/MediaPipelineSupervisor.h"
+#include "composer/MultiStreamController.h"
+#include "source/screen/DisplayProbe.h"
+#include "source/store/UiPreferenceStore.h"
 #include "core/library/FallbackArt.h"
 #include "core/model/Protocol.h"
 #include "core/moonlight/HostVendor.h"
@@ -1156,6 +1164,336 @@ QVariantMap buildPcScreenDetail(const PcScreenDetailInput& in) {
     out[QStringLiteral("castTargets")] = targets;
     out[QStringLiteral("castSearching")] = in.snap.castTargetsSearching;
     return out;
+}
+
+composer::RemoteInputTransport makePlayRemoteInputTransport(
+    std::function<bool()> isMoonlightActive, net::MoonlightManager* moonlight,
+    composer::MultiStreamController* multiStream,
+    std::function<std::shared_ptr<net::SatelliteClient>(const QString&)> satelliteClient) {
+    composer::RemoteInputTransport rt;
+    rt.isMoonlightActive = std::move(isMoonlightActive);
+    rt.sendMoonlightKey = [moonlight](bool down, std::uint16_t vk, std::uint8_t mlMods) {
+        if (moonlight == nullptr) { return; }
+        if (auto ctrl = moonlight->activeMediaControlChannel();
+            ctrl != nullptr && ctrl->isConnected()) {
+            ctrl->sendKeyboardEvent(down, vk, mlMods, 0U);
+        }
+    };
+    rt.sendMoonlightUtf8Text = [moonlight](const std::uint8_t* data, std::size_t len) {
+        if (moonlight == nullptr) { return; }
+        if (auto ctrl = moonlight->activeMediaControlChannel();
+            ctrl != nullptr && ctrl->isConnected()) {
+            ctrl->sendUtf8Text(data, len);
+        }
+    };
+    rt.sendMoonlightMouseAbs = [moonlight](std::int16_t x, std::int16_t y, std::int16_t refW,
+                                           std::int16_t refH) {
+        if (moonlight == nullptr) { return; }
+        if (auto ctrl = moonlight->activeMediaControlChannel();
+            ctrl != nullptr && ctrl->isConnected()) {
+            ctrl->sendMouseMoveAbs(x, y, refW, refH);
+        }
+    };
+    rt.sendMoonlightMouseButton = [moonlight](bool down, std::uint8_t mlBtn) {
+        if (moonlight == nullptr) { return; }
+        if (auto ctrl = moonlight->activeMediaControlChannel();
+            ctrl != nullptr && ctrl->isConnected()) {
+            ctrl->sendMouseButton(down, mlBtn);
+        }
+    };
+    rt.sendMoonlightScrollV = [moonlight](std::int16_t clicks) {
+        if (moonlight == nullptr) { return; }
+        if (auto ctrl = moonlight->activeMediaControlChannel();
+            ctrl != nullptr && ctrl->isConnected()) {
+            ctrl->sendMouseScrollV(clicks);
+        }
+    };
+    rt.sendMoonlightScrollH = [moonlight](std::int16_t clicks) {
+        if (moonlight == nullptr) { return; }
+        if (auto ctrl = moonlight->activeMediaControlChannel();
+            ctrl != nullptr && ctrl->isConnected()) {
+            ctrl->sendMouseScrollH(clicks);
+        }
+    };
+    const auto activeSatClient =
+        [multiStream,
+         satelliteClient = std::move(satelliteClient)]() -> std::shared_ptr<net::SatelliteClient> {
+        if (multiStream == nullptr || !satelliteClient) { return {}; }
+        const auto snap = multiStream->playWindowView();
+        return (snap.open && !snap.pcId.isEmpty()) ? satelliteClient(snap.pcId) : nullptr;
+    };
+    rt.sendSatelliteKey = [activeSatClient](const proto7::KeyboardEvent& ev) {
+        if (auto client = activeSatClient()) { client->sendKeyboard(ev); }
+    };
+    rt.sendSatelliteText = [activeSatClient](std::uint16_t seq, const std::uint8_t* data,
+                                             std::size_t len) {
+        if (auto client = activeSatClient()) { client->sendText(seq, data, len); }
+    };
+    rt.sendSatellitePointerAbs = [activeSatClient](const proto7::PointerAbsEvent& ev) {
+        if (auto client = activeSatClient()) { client->sendPointerAbs(ev); }
+    };
+    rt.sendSatelliteClipboard = [activeSatClient](const proto7::ClipboardChunk& chunk) {
+        if (auto client = activeSatClient()) { client->sendClipboardChunk(chunk); }
+    };
+    return rt;
+}
+
+QVariantMap buildPlayDestinationMap(const QString& pcId, bool isMoonlight, const QString& kind,
+                                    const QString& targetId, const QString& label,
+                                    const QString& thisDeviceLabel,
+                                    const composer::MultiStreamController* multiStream) {
+    QVariantMap out;
+    if (!pcId.isEmpty() && !isMoonlight && kind == QLatin1String("cast") && !targetId.isEmpty()) {
+        out[QStringLiteral("kind")] = QStringLiteral("cast");
+        out[QStringLiteral("targetId")] = targetId;
+        out[QStringLiteral("label")] = label.isEmpty() ? targetId : label;
+        out[QStringLiteral("isNativeDish")] = false;
+        if (multiStream != nullptr) {
+            for (const auto& t : multiStream->snapshotFor(pcId).castTargets) {
+                if (t.id == targetId) {
+                    out[QStringLiteral("label")] = t.name.isEmpty() ? t.id : t.name;
+                    out[QStringLiteral("isNativeDish")] = t.nativeDish;
+                    break;
+                }
+            }
+        }
+        return out;
+    }
+    out[QStringLiteral("kind")] = QStringLiteral("this_device");
+    out[QStringLiteral("targetId")] = QString();
+    out[QStringLiteral("label")] = thisDeviceLabel;
+    out[QStringLiteral("isNativeDish")] = false;
+    return out;
+}
+
+PlayCtaOutcome decidePlayOrJoinOutcome(dish::reducer::StreamCtaKind primary, const QString& pcId,
+                                       const QString& appId, const QString& currentAppId) {
+    PlayCtaOutcome outcome;
+    outcome.result[QStringLiteral("pcId")] = pcId;
+    outcome.result[QStringLiteral("appId")] = appId;
+    switch (primary) {
+    case dish::reducer::StreamCtaKind::ReturnToStream:
+        if (!appId.isEmpty() && currentAppId != appId) {
+            outcome.result[QStringLiteral("action")] = QStringLiteral("directPlay");
+            outcome.effect = PlayCtaSideEffect::PlayApp;
+            outcome.alsoRaiseWindow = true;
+            return outcome;
+        }
+        outcome.result[QStringLiteral("action")] = QStringLiteral("returnToStream");
+        outcome.effect = PlayCtaSideEffect::RaiseWindow;
+        return outcome;
+    case dish::reducer::StreamCtaKind::JoinStream:
+    case dish::reducer::StreamCtaKind::StartNewScreen:
+        outcome.result[QStringLiteral("action")] = QStringLiteral("openJoinDialog");
+        outcome.effect = PlayCtaSideEffect::RefreshDisplays;
+        return outcome;
+    case dish::reducer::StreamCtaKind::OpenRemote:
+        if (!appId.isEmpty()) {
+            outcome.result[QStringLiteral("action")] = QStringLiteral("directPlay");
+            outcome.effect = PlayCtaSideEffect::PlayApp;
+            return outcome;
+        }
+        outcome.result[QStringLiteral("action")] = QStringLiteral("openCompanionRemote");
+        return outcome;
+    case dish::reducer::StreamCtaKind::Play:
+    case dish::reducer::StreamCtaKind::None:
+    case dish::reducer::StreamCtaKind::LeaveStream:
+    case dish::reducer::StreamCtaKind::PullHere:
+    case dish::reducer::StreamCtaKind::StopCasting:
+        outcome.result[QStringLiteral("action")] = QStringLiteral("directPlay");
+        outcome.effect = appId.isEmpty() ? PlayCtaSideEffect::ShowHere : PlayCtaSideEffect::PlayApp;
+        return outcome;
+    }
+    outcome.result[QStringLiteral("action")] = QStringLiteral("directPlay");
+    outcome.effect = appId.isEmpty() ? PlayCtaSideEffect::ShowHere : PlayCtaSideEffect::PlayApp;
+    return outcome;
+}
+
+QVariantList buildAllPlayCards(const PlayCardsAssemblyInput& in) {
+    QVariantList out;
+    if (in.multiStream == nullptr) { return out; }
+    for (const auto& r : in.satRows) {
+        const QString pcId = QString::fromStdString(r.id);
+        if (!in.multiStream->isVisibleInSession(pcId)) { continue; }
+        SatellitePlayCardInput card;
+        card.row = r;
+        card.conn = in.wifiConnection ? in.wifiConnection(pcId) : nullptr;
+        card.snap = in.multiStream->snapshotFor(pcId);
+        card.multiStreamInfo = in.multiStream->multiStreamInfoFor(pcId, false);
+        card.playDestination = in.playDestinationFor ? in.playDestinationFor(pcId) : QVariantMap{};
+        card.activeControllerCount = in.hostBoundSlotCount ? in.hostBoundSlotCount(pcId) : 0;
+        card.maxControllers = in.hostSlotCapacityFor ? in.hostSlotCapacityFor(pcId) : 16;
+        card.canWake = in.canWakePc && in.canWakePc(pcId);
+        if (in.avSettings != nullptr) {
+            card.customizedApps = in.avSettings->customizedAppIdsForPc(pcId);
+        }
+        out.append(buildSatellitePlayCard(card));
+    }
+    if (in.moonlight == nullptr) { return out; }
+    QSet<QString> satIps;
+    QSet<QString> satMacs;
+    for (const auto& r : in.satRows) {
+        if (!r.ip.empty()) { satIps.insert(QString::fromStdString(r.ip)); }
+        const QString mac = in.macAddressForPc
+                                ? in.macAddressForPc(QString::fromStdString(r.id)).toUpper()
+                                : QString();
+        if (!mac.isEmpty()) { satMacs.insert(mac); }
+    }
+    for (const auto& row : in.moonlight->hostRows()) {
+        if (!row.paired) { continue; }
+        const QString mac = row.macAddress.toUpper();
+        if ((!row.ip.isEmpty() && satIps.contains(row.ip)) ||
+            (!mac.isEmpty() && satMacs.contains(mac))) {
+            continue;
+        }
+        MoonlightPlayCardInput card;
+        card.row = row;
+        card.sessionToken = in.moonlightSessionState ? in.moonlightSessionState(row.id, QString())
+                                                     : QStringLiteral("notPaired");
+        if (in.library != nullptr) { card.cachedApps = in.library->moonlightApps(row.id); }
+        if (card.cachedApps.isEmpty()) {
+            card.cachedApps = in.moonlight->cachedAppsForHost(row.id);
+        }
+        if (const auto hostInfo = in.moonlight->rememberedHostInfo(row.id); hostInfo.has_value()) {
+            card.preferredAppId = hostInfo->lastAppId;
+            card.preferredAppName = hostInfo->lastAppName;
+        }
+        card.moonlightPlayOpen = in.moonlightPlayOpen;
+        card.moonlightPlayHostId = in.moonlightPlayHostId;
+        card.moonlightPlayAppId = in.moonlightPlayAppId;
+        card.thisDeviceLabel = in.thisDeviceLabel;
+        card.activeControllerCount = in.hostBoundSlotCount ? in.hostBoundSlotCount(row.id) : 0;
+        card.maxControllers = in.hostSlotCapacityFor ? in.hostSlotCapacityFor(row.id) : 4;
+        card.canWake = in.canWakePc && in.canWakePc(row.id);
+        if (in.avSettings != nullptr) {
+            card.customizedApps = in.avSettings->customizedAppIdsForPc(row.id);
+        }
+        out.append(buildMoonlightPlayCard(card));
+    }
+    return out;
+}
+
+QVariantMap buildPlayWindowStateFor(const PlayWindowStateAssemblyInput& in) {
+    const QString hudMode =
+        in.uiPrefs != nullptr ? in.uiPrefs->telemetryHudMode() : QStringLiteral("off");
+    const bool canClip =
+        in.uiPrefs != nullptr && in.uiPrefs->clipboardSyncMode() != QLatin1String("off");
+
+    if (in.moonlightPlayOpen && !in.moonlightPlayHostId.isEmpty() && in.moonlight != nullptr) {
+        MoonlightPlayWindowInput w;
+        w.pcId = in.moonlightPlayHostId;
+        w.pcLabel = in.moonlightPlayHostId;
+        if (const auto info = in.moonlight->rememberedHostInfo(in.moonlightPlayHostId);
+            info.has_value()) {
+            w.pcLabel = info->name.isEmpty() ? info->ip : info->name;
+        }
+        w.appId = in.moonlightPlayAppId;
+        w.appName = in.moonlightPlayAppName;
+        w.session = in.moonlight->activeMediaSession();
+        w.phase = in.moonlight->sessionPhase(in.moonlightPlayHostId);
+        if (const auto* sink = in.moonlight->activeMediaVideoSink();
+            sink != nullptr && sink->hasFrame()) {
+            w.hasFrame = true;
+            w.frameWidth = static_cast<int>(sink->videoWidth());
+            w.frameHeight = static_cast<int>(sink->videoHeight());
+            w.frameHdr10 = sink->isHdr10();
+        }
+        if (in.mediaSupervisor != nullptr) {
+            w.counters = in.mediaSupervisor->moonlightMediaCounters(in.moonlightPlayHostId);
+        }
+        w.switchingSettings = in.moonlightSwitchingSettings;
+        w.soundMuted = in.moonlightSoundMuted;
+        w.displayAudioChannels =
+            in.avSettings != nullptr ? in.avSettings->cachedDisplayProbe().audioChannels : 2;
+        w.telemetryHudMode = hudMode;
+        w.sessionInputMode = in.sessionInputMode;
+        w.pointerLocked = in.pointerLocked;
+        w.framePacingMode = in.framePacingMode;
+        w.switchableApps =
+            in.allAppsForPc ? in.allAppsForPc(in.moonlightPlayHostId) : QVariantList{};
+        w.canSyncClipboard = canClip;
+        return buildMoonlightPlayWindowState(w);
+    }
+
+    if (in.multiStream == nullptr) { return {{QStringLiteral("open"), false}}; }
+    SatellitePlayWindowInput w;
+    w.snap = in.multiStream->playWindowView();
+    w.pcLabel = w.snap.pcId;
+    if (in.wifiConnection) {
+        if (const auto* conn = in.wifiConnection(w.snap.pcId); conn != nullptr) {
+            w.pcLabel = conn->server().name.isEmpty() ? conn->server().ip : conn->server().name;
+        }
+    }
+    w.telemetryHudMode = hudMode;
+    w.sessionInputMode = in.sessionInputMode;
+    w.pointerLocked = in.pointerLocked;
+    w.framePacingMode = in.framePacingMode;
+    w.switchableApps = in.allAppsForPc ? in.allAppsForPc(w.snap.pcId) : QVariantList{};
+    w.canSyncClipboard = canClip;
+    return buildSatellitePlayWindowState(w);
+}
+
+QString resolveMoonlightLaunchTitle(const QString& pcId, const QString& appId,
+                                    const composer::AppLibraryCoordinator* library,
+                                    const net::MoonlightManager* moonlight) {
+    QList<net::MoonlightApp> apps =
+        library != nullptr ? library->moonlightApps(pcId) : QList<net::MoonlightApp>{};
+    if (apps.isEmpty() && moonlight != nullptr) { apps = moonlight->cachedAppsForHost(pcId); }
+    for (const auto& a : apps) {
+        if (a.id == appId) { return a.title; }
+    }
+    if (moonlight != nullptr) {
+        if (const QString running = moonlight->runningAppName(pcId); !running.isEmpty()) {
+            return running;
+        }
+    }
+    return appId;
+}
+
+QVariantMap buildPcScreenDetailFor(
+    const QString& pcId, const std::vector<composer::ConnectionRow>& satRows,
+    const composer::MultiStreamController* multiStream,
+    const composer::AudioVideoSettingsController* avSettings,
+    const std::function<const net::WifiConnection*(const QString&)>& wifiConnection) {
+    if (multiStream == nullptr || pcId.isEmpty()) { return {{QStringLiteral("visible"), false}}; }
+    for (const auto& r : satRows) {
+        if (QString::fromStdString(r.id) != pcId) { continue; }
+        if (r.live == reducer::UiLinkState::Found) { break; }
+        PcScreenDetailInput in;
+        in.row = r;
+        in.conn = wifiConnection ? wifiConnection(pcId) : nullptr;
+        in.snap = multiStream->snapshotFor(pcId);
+        in.playWindowSnap = multiStream->playWindowView();
+        if (avSettings != nullptr) { in.customizedApps = avSettings->customizedAppIdsForPc(pcId); }
+        return buildPcScreenDetail(in);
+    }
+    return {{QStringLiteral("visible"), false}};
+}
+
+bool isMoonlightPlayPhaseEnded(const std::optional<moonlight::SessionPhase>& phase) noexcept {
+    return !phase.has_value() || *phase == moonlight::SessionPhase::Closed ||
+           *phase == moonlight::SessionPhase::Failed || *phase == moonlight::SessionPhase::Idle;
+}
+
+dish::screen::ResolvedStreamSettings prepareMoonlightLaunchSettings(
+    const QString& pcId, const QString& appId, composer::MediaPipelineSupervisor* mediaSupervisor,
+    composer::MultiStreamController* multiStream,
+    composer::AudioVideoSettingsController* avSettings,
+    const std::function<dish::screen::HostStreamCapabilities(const QString&)>&
+        hostCapabilitiesFor) {
+    if (mediaSupervisor != nullptr && multiStream != nullptr) {
+        if (mediaSupervisor->playWindowOpen()) { multiStream->closePlayWindow(); }
+        if (!mediaSupervisor->soundAlonePcId().isEmpty()) { multiStream->stopBackgroundSound(); }
+    }
+    void* hwnd = mediaSupervisor != nullptr ? mediaSupervisor->targetPlayWindow() : nullptr;
+    const auto display = source::screen::probeTargetDisplay(hwnd);
+    if (avSettings == nullptr) { return {}; }
+    avSettings->setCachedDisplayProbe(display);
+    const auto caps =
+        hostCapabilitiesFor ? hostCapabilitiesFor(pcId) : dish::screen::HostStreamCapabilities{};
+    const auto resolved = avSettings->resolveFor(pcId, appId, display, caps, false);
+    avSettings->beginSessionWithResolved(resolved);
+    return resolved;
 }
 
 } // namespace dish::qml

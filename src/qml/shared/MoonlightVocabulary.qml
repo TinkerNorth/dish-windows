@@ -62,7 +62,7 @@ QtObject {
     }
 
     // The four cards a page renders, in the order C++ vends them, each carrying
-    // the word it shows. `options` is App.moonlightTypeOptions(): {type, token}.
+    // the word it shows. `options` is App.setup.moonlightTypeOptions(): {type, token}.
     function typesFrom(options) {
         const out = [];
         for (let i = 0; i < options.length; ++i) {

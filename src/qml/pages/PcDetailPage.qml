@@ -35,17 +35,17 @@ Kit.Page {
     property string pendingForceCloseAppId: ""
     property string pendingForceCloseAppName: ""
 
-    readonly property var detail: page.revision >= 0 ? App.pcDetail(page.pcId) : ({})
+    readonly property var detail: page.revision >= 0 ? App.connections.pcDetail(page.pcId) : ({})
     readonly property var screenDetail: {
         void page.revision;
         void page.screenRevision;
-        return !page.isMoonlight ? App.pcScreenDetail(page.pcId) : ({ visible: false });
+        return !page.isMoonlight ? App.play.pcScreenDetail(page.pcId) : ({ visible: false });
     }
     readonly property var multiStreamInfo: {
         void page.revision;
         void page.screenRevision;
         return (!page.isMoonlight && page.pcId.length > 0)
-            ? App.multiStreamInfoFor(page.pcId) : ({});
+            ? App.play.multiStreamInfoFor(page.pcId) : ({});
     }
     readonly property string primaryCtaToken: String(page.multiStreamInfo.primaryCta || "play")
     readonly property string secondaryCtaToken: String(page.multiStreamInfo.secondaryCta || "")
@@ -58,23 +58,23 @@ Kit.Page {
         void page.revision;
         void page.latencyRevision;
         void page.telemetryRevision;
-        return page.isLive ? App.pcTelemetry(page.pcId) : ({});
+        return page.isLive ? App.connections.pcTelemetry(page.pcId) : ({});
     }
     readonly property string liveLatencyText: {
         void page.latencyRevision;
         if (page.isMoonlight)
             return "";
-        return App.connectionModel.latencyTextFor(page.pcId);
+        return App.connections.connectionModel.latencyTextFor(page.pcId);
     }
     readonly property bool isMoonlight: String(page.detail.kind || "") === "moonlight"
     readonly property string moonlightSessionState: String(page.detail.moonlightSessionState || "")
     readonly property string linkState: String(page.detail.linkState || "")
     readonly property bool satelliteReversePairingActive: !page.isMoonlight
         && page.pcId.length > 0
-        && App.reversePairingPhase === "awaiting"
-        && App.reversePairingServerId === page.pcId
+        && App.connections.reversePairingPhase === "awaiting"
+        && App.connections.reversePairingServerId === page.pcId
     readonly property string reversePairingCountdownText: {
-        const total = Math.max(0, Number(App.reversePairingRemainingSec || 0));
+        const total = Math.max(0, Number(App.connections.reversePairingRemainingSec || 0));
         const mins = Math.floor(total / 60);
         const secs = total % 60;
         return mins + ":" + (secs < 10 ? "0" : "") + secs;
@@ -174,9 +174,9 @@ Kit.Page {
         App.streamSettings.refreshDisplayProbe();
         if (page.isMoonlight && page.pcId.length > 0) {
             page.moonlightAppsList = App.library.moonlightAppsFor(page.pcId);
-            App.probeMoonlightHost(page.pcId);
+            App.connections.probeMoonlightHost(page.pcId);
             if (Boolean(page.detail.paired))
-                App.refreshMoonlightApps(page.pcId);
+                App.connections.refreshMoonlightApps(page.pcId);
         }
         if (page.scrollToScreen)
             Qt.callLater(function () { page.scrollToItem(screenSection); });
@@ -184,41 +184,39 @@ Kit.Page {
 
     onShowOnPickerOpenChanged: {
         if (!page.isMoonlight && page.pcId.length > 0)
-            App.setScreenTargetPickerOpen(page.pcId, page.showOnPickerOpen);
+            App.play.setScreenTargetPickerOpen(page.pcId, page.showOnPickerOpen);
     }
 
     StackView.onDeactivating: {
         page.showOnPickerOpen = false;
-        App.cancelPendingScreenPlay(page.pcId);
+        App.play.cancelPendingScreenPlay(page.pcId);
     }
 
     Component.onDestruction: {
         if (page.showOnPickerOpen)
-            App.setScreenTargetPickerOpen(page.pcId, false);
-        App.cancelPendingScreenPlay(page.pcId);
+            App.play.setScreenTargetPickerOpen(page.pcId, false);
+        App.play.cancelPendingScreenPlay(page.pcId);
     }
 
+    Connections { target: App.play; function onScreenStateChanged() { page.screenRevision += 1; } }
+    Connections { target: App.diagnostics; function onTelemetryChanged() { page.telemetryRevision += 1; } }
     Connections {
-        target: App
-        function onScreenStateChanged() { page.screenRevision += 1; }
+        target: App.connections
         function onStateChanged() { page.revision += 1; }
         function onMoonlightHostsChanged() {
             const wasPaired = Boolean(page.detail.paired);
             page.revision += 1;
-            if (page.isMoonlight && !wasPaired && Boolean(page.detail.paired)
-                    && page.moonlightAppsList.length === 0)
-                App.refreshMoonlightApps(page.pcId);
+            if (page.isMoonlight && !wasPaired && Boolean(page.detail.paired) && page.moonlightAppsList.length === 0)
+                App.connections.refreshMoonlightApps(page.pcId);
         }
         function onMoonlightAppsChanged(id) {
-            if (id === page.pcId)
-                page.moonlightAppsList = App.library.moonlightAppsFor(page.pcId);
+            if (id === page.pcId) page.moonlightAppsList = App.library.moonlightAppsFor(page.pcId);
         }
-        function onTelemetryChanged() { page.telemetryRevision += 1; }
     }
     Connections { target: App.streamSettings; function onStreamSettingsChanged() { page.streamSettingsRevision += 1; } }
 
     Connections {
-        target: App.connectionModel
+        target: App.connections.connectionModel
         function onNonLatencyChanged() { page.revision += 1; }
         function onLatencyChanged() { page.latencyRevision += 1; }
     }
@@ -282,12 +280,12 @@ Kit.Page {
     function launchOrJoinApp(appId) {
         if (!page.pcId)
             return;
-        const decision = App.requestPlayOrJoin(page.pcId, appId || "");
+        const decision = App.play.requestPlayOrJoin(page.pcId, appId || "");
         if (decision && decision.action === "openJoinDialog") {
             pcDetailMultiStreamJoinDialog.openFor(page.pcId, page.pcLabel, appId || "");
         } else if (decision && decision.action === "openCompanionRemote") {
             page.showOnPickerOpen = true;
-            App.setScreenTargetPickerOpen(page.pcId, true);
+            App.play.setScreenTargetPickerOpen(page.pcId, true);
         }
     }
 
@@ -387,11 +385,11 @@ Kit.Page {
     function openBindControllerForPc() {
         if (!page.shellApi)
             return;
-        if (App.slotCount === 0) {
+        if (App.controllers.slotCount === 0) {
             page.shellApi.openSetupWizard("");
             return;
         }
-        const cards = App.controllerCards();
+        const cards = App.controllers.controllerCards();
         let targetSlot = "";
         for (let i = 0; i < cards.length; ++i) {
             if (Boolean(cards[i].bindable) && !Boolean(cards[i].waitingForController)
@@ -401,7 +399,7 @@ Kit.Page {
             }
         }
         if (targetSlot.length === 0)
-            targetSlot = String(App.defaultPadSlotId || "");
+            targetSlot = String(App.controllers.defaultPadSlotId || "");
         if (targetSlot.length > 0)
             page.shellApi.openBindingEditor(targetSlot, page.pcId);
         else
@@ -457,7 +455,7 @@ Kit.Page {
                 udpPort = Number(rawUdp);
             }
         }
-        const res = App.editConnectionAddress(page.pcId, rawAddr, udpPort);
+        const res = App.connections.editConnectionAddress(page.pcId, rawAddr, udpPort);
         if (!res || !Boolean(res.ok)) {
             page.editAddressError = page.editAddressErrorText(String(res ? res.errorToken : ""));
             return;
@@ -575,21 +573,21 @@ Kit.Page {
                             visible: !page.isLive && Boolean(page.detail.canWake)
                             text: qsTr("Wake PC")
                             variant: Kit.DishButton.Outline
-                            onClicked: App.wakePc(page.pcId)
+                            onClicked: App.connections.wakePc(page.pcId)
                         }
 
                         Kit.DishButton {
                             visible: page.isLive && Boolean(page.detail.hostSleepAllowed)
                             text: qsTr("Put PC to sleep")
                             variant: Kit.DishButton.Outline
-                            onClicked: App.putPcToSleep(page.pcId)
+                            onClicked: App.connections.putPcToSleep(page.pcId)
                         }
 
                         Kit.DishButton {
                             visible: String(page.detail.webUiUrl || "").length > 0
                             text: qsTr("Open web UI")
                             variant: Kit.DishButton.Outline
-                            onClicked: App.openPcWebUi(page.pcId)
+                            onClicked: { if (String(page.detail.webUiUrl || "").length > 0) App.openExternalUrl(String(page.detail.webUiUrl || "")); }
                         }
 
                         Kit.DishButton {
@@ -617,16 +615,16 @@ Kit.Page {
                             onClicked: {
                                 if (page.isMoonlight) {
                                     if (page.isPairing)
-                                        App.cancelMoonlightPairing(page.pcId);
+                                        App.connections.cancelMoonlightPairing(page.pcId);
                                     else if (page.isLive || page.isConnecting)
-                                        App.disconnectMoonlightHost(page.pcId);
+                                        App.connections.disconnectMoonlightHost(page.pcId);
                                     else
-                                        App.connectMoonlightHost(page.pcId, "");
+                                        App.connections.connectMoonlightHost(page.pcId, "");
                                 } else {
                                     if (page.isLive || page.isConnecting)
-                                        App.disconnectConnection(page.pcId);
+                                        App.connections.disconnectConnection(page.pcId);
                                     else
-                                        App.reconnectConnection(page.pcId);
+                                        App.connections.reconnectConnection(page.pcId);
                                 }
                             }
                         }
@@ -656,7 +654,7 @@ Kit.Page {
                                 const addr = page.copyableAddress();
                                 if (addr.length === 0)
                                     return;
-                                App.copyToClipboard(addr);
+                                App.diagnostics.copyToClipboard(addr);
                                 if (page.shellApi)
                                     page.shellApi.toast(qsTr("Copied %1.").arg(addr), "success");
                             }
@@ -683,7 +681,7 @@ Kit.Page {
                     visible: page.satelliteReversePairingActive
                     tone: Kit.Callout.Info
                     text: qsTr("Pairing in progress · Code %1 · %2")
-                        .arg(App.reversePairingPin)
+                        .arg(App.connections.reversePairingPin)
                         .arg(page.reversePairingCountdownText)
                     Layout.fillWidth: true
 
@@ -808,7 +806,7 @@ Kit.Page {
                                 size: Kit.DishButton.Small
                                 onClicked: {
                                     if (page.secondaryCtaToken === "leaveStream")
-                                        App.leaveOwnStream(page.pcId);
+                                        App.play.leaveOwnStream(page.pcId);
                                     else
                                         pcDetailMultiStreamJoinDialog.openFor(page.pcId, page.pcLabel, "");
                                 }
@@ -1011,7 +1009,7 @@ Kit.Page {
                                 title: qsTr("Off")
                                 selected: String(page.screenDetail.videoOn || "none") === "none"
                                 onPicked: {
-                                    App.stopScreenPicture(page.pcId);
+                                    App.play.stopScreenPicture(page.pcId);
                                     page.showOnPickerOpen = false;
                                 }
                             }
@@ -1048,7 +1046,7 @@ Kit.Page {
                                     selected: String(page.screenDetail.videoOn || "none") === "cast"
                                               && String(page.screenDetail.castTargetId || "") === String(castRow.modelData.id || "")
                                     onPicked: {
-                                        App.showScreenOnCast(page.pcId, String(castRow.modelData.id || ""));
+                                        App.play.showScreenOnCast(page.pcId, String(castRow.modelData.id || ""));
                                         page.showOnPickerOpen = false;
                                     }
                                 }
@@ -1116,7 +1114,7 @@ Kit.Page {
                                 title: qsTr("With the screen")
                                 glyph: "sound"
                                 selected: String(page.screenDetail.audioRoute || "picture") === "picture"
-                                onPicked: App.setScreenSoundWithScreen(page.pcId)
+                                onPicked: App.play.setScreenSoundWithScreen(page.pcId)
                             }
 
                             Kit.SelectRow {
@@ -1126,7 +1124,7 @@ Kit.Page {
                                 glyph: "sound-here"
                                 selected: String(page.screenDetail.audioRoute || "") === "device"
                                           && String(page.screenDetail.audioOn || "") === "self"
-                                onPicked: App.setScreenSoundHere(page.pcId, true)
+                                onPicked: App.play.setScreenSoundHere(page.pcId, true)
                             }
 
                             Kit.SelectRow {
@@ -1145,7 +1143,7 @@ Kit.Page {
                                 title: qsTr("Off")
                                 glyph: "sound-off"
                                 selected: String(page.screenDetail.audioRoute || "") === "none"
-                                onPicked: App.setScreenSoundOff(page.pcId)
+                                onPicked: App.play.setScreenSoundOff(page.pcId)
                             }
                         }
                     }
@@ -1376,14 +1374,14 @@ Kit.Page {
                         text: qsTr("Refresh apps")
                         variant: Kit.DishButton.Outline
                         size: Kit.DishButton.Small
-                        onClicked: App.refreshMoonlightApps(page.pcId)
+                        onClicked: App.connections.refreshMoonlightApps(page.pcId)
                     }
                     Kit.DishButton {
                         visible: String(page.detail.moonlightRunningApp || "").length > 0
                         text: qsTr("Quit app")
                         variant: Kit.DishButton.Destructive
                         size: Kit.DishButton.Small
-                        onClicked: App.quitMoonlightApp(page.pcId)
+                        onClicked: App.connections.quitMoonlightApp(page.pcId)
                     }
                 }
             }
@@ -1415,7 +1413,7 @@ Kit.Page {
                                 title: String(appOptRow.modelData.title || "")
                                 subtitle: String(appOptRow.modelData.title || "") === String(page.detail.moonlightAppName || "")
                                           ? qsTr("Selected") : qsTr("Use for new sessions")
-                                onClicked: App.setMoonlightApp(page.pcId, String(appOptRow.modelData.id || ""),
+                                onClicked: App.connections.setMoonlightApp(page.pcId, String(appOptRow.modelData.id || ""),
                                                                String(appOptRow.modelData.title || ""))
                             }
 
@@ -1423,7 +1421,7 @@ Kit.Page {
                                 text: qsTr("Play")
                                 variant: Kit.DishButton.Primary
                                 size: Kit.DishButton.Small
-                                onClicked: App.playScreenApp(page.pcId, String(appOptRow.modelData.id || ""))
+                                onClicked: App.play.playScreenApp(page.pcId, String(appOptRow.modelData.id || ""))
                             }
                         }
                     }
@@ -1719,7 +1717,7 @@ Kit.Page {
         onAccepted: {
             closeAppConfirm.close();
             if (page.pcId.length > 0 && page.pendingCloseAppId.length > 0)
-                App.closeScreenApp(page.pcId, page.pendingCloseAppId);
+                App.play.closeScreenApp(page.pcId, page.pendingCloseAppId);
         }
     }
 
@@ -1734,7 +1732,7 @@ Kit.Page {
         onAccepted: {
             forceCloseAppConfirm.close();
             if (page.pcId.length > 0 && page.pendingForceCloseAppId.length > 0)
-                App.forceCloseScreenApp(page.pcId, page.pendingForceCloseAppId);
+                App.play.closeScreenApp(page.pcId, page.pendingForceCloseAppId, true);
         }
     }
 
@@ -1749,9 +1747,9 @@ Kit.Page {
         onAccepted: {
             forgetConfirm.close();
             if (page.isMoonlight)
-                App.forgetMoonlightHost(page.pcId);
+                App.connections.forgetMoonlightHost(page.pcId);
             else
-                App.forgetConnection(page.pcId);
+                App.connections.forgetConnection(page.pcId);
             if (page.shellStack && page.shellStack.depth > 1)
                 page.shellStack.pop();
         }

@@ -135,12 +135,15 @@ TEST_CASE("applyUsbPollRates and 1 Hz input rate ticks never trigger AppModel re
     QObject::connect(model.get(), &dish::AppModel::stateChanged, [&] { ++modelStateSignals; });
     QObject::connect(model.get(), &dish::AppModel::slotRatesChanged, [&] { ++modelRateSignals; });
     QObject::connect(&vm, &dish::qml::AppViewModel::stateChanged, [&] { ++vmStateSignals; });
-    QObject::connect(&vm, &dish::qml::AppViewModel::deadzonesChanged, [&] { ++vmDeadzoneSignals; });
-    QObject::connect(vm.slotModel(), &QAbstractItemModel::modelAboutToBeReset,
+    QObject::connect(vm.controllers(), &dish::qml::ControllersViewModel::deadzonesChanged,
+                     [&] { ++vmDeadzoneSignals; });
+    QObject::connect(vm.controllers()->slotModel(), &QAbstractItemModel::modelAboutToBeReset,
                      [&] { ++slotModelResets; });
-    QObject::connect(vm.slotModel(), &QAbstractItemModel::rowsInserted, [&] { ++slotRowsMutated; });
-    QObject::connect(vm.slotModel(), &QAbstractItemModel::rowsRemoved, [&] { ++slotRowsMutated; });
-    QObject::connect(vm.slotModel(), &QAbstractItemModel::dataChanged,
+    QObject::connect(vm.controllers()->slotModel(), &QAbstractItemModel::rowsInserted,
+                     [&] { ++slotRowsMutated; });
+    QObject::connect(vm.controllers()->slotModel(), &QAbstractItemModel::rowsRemoved,
+                     [&] { ++slotRowsMutated; });
+    QObject::connect(vm.controllers()->slotModel(), &QAbstractItemModel::dataChanged,
                      [&](const QModelIndex&, const QModelIndex&, const QList<int>& roles) {
                          ++slotDataChanges;
                          lastSlotRoles = roles;
@@ -174,9 +177,11 @@ TEST_CASE("applyUsbPollRates and 1 Hz input rate ticks never trigger AppModel re
     CHECK(slotDataChanges == 3);
     CHECK(lastSlotRoles.contains(dish::qml::SlotListModel::PollHzRole));
     CHECK_FALSE(lastSlotRoles.contains(dish::qml::SlotListModel::ClaimInProgressRole));
-    CHECK(vm.slotModel()
-              ->data(vm.slotModel()->index(0, 0), dish::qml::SlotListModel::PollHzRole)
-              .toInt() == 1001);
+    CHECK(
+        vm.controllers()
+            ->slotModel()
+            ->data(vm.controllers()->slotModel()->index(0, 0), dish::qml::SlotListModel::PollHzRole)
+            .toInt() == 1001);
 
     // 1 Hz input-rate ticks patch SlotListModel without stateChanged() or deadzonesChanged().
     dish::source::SlotInputRatesMap rates;
@@ -193,8 +198,10 @@ TEST_CASE("applyUsbPollRates and 1 Hz input rate ticks never trigger AppModel re
     CHECK(modelRateSignals == 4);
     CHECK(slotDataChanges == 4);
     CHECK(lastSlotRoles.contains(dish::qml::SlotListModel::GamepadHzRole));
-    CHECK(vm.slotModel()
-              ->data(vm.slotModel()->index(0, 0), dish::qml::SlotListModel::GamepadHzRole)
+    CHECK(vm.controllers()
+              ->slotModel()
+              ->data(vm.controllers()->slotModel()->index(0, 0),
+                     dish::qml::SlotListModel::GamepadHzRole)
               .toInt() == 250);
 }
 

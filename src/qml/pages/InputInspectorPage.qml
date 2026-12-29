@@ -28,29 +28,29 @@ Kit.Page {
     readonly property string headerTitle: qsTr("Controller inspector")
     readonly property string headerSub: page.slotName
 
-    readonly property var snapshot: App.inputSnapshot
-    readonly property var stickTest: App.stickTest
+    readonly property var snapshot: App.diagnostics.inputSnapshot
+    readonly property var stickTest: App.diagnostics.stickTest
     readonly property bool reporting: page.snapshot.hasReport === true
     readonly property bool testing: page.stickTest.phase === "running"
 
     // Bumped on every state move: benchItems is a call, not a binding
     // dependency, and a path switch can change its answer.
     property int revision: 0
-    readonly property var items: page.revision >= 0 ? App.benchItems(page.slotId) : []
+    readonly property var items: page.revision >= 0 ? App.diagnostics.benchItems(page.slotId) : []
 
     property int benchRevision: 0
-    readonly property var bench: page.benchRevision >= 0 ? App.benchState(page.slotId) : ({})
+    readonly property var bench: page.benchRevision >= 0 ? App.diagnostics.benchState(page.slotId) : ({})
     readonly property string running: page.bench.running || ""
     readonly property string asking: page.bench.asking || ""
     readonly property bool askingAboutSticks: page.asking.startsWith("stick.")
 
     property int outcomeRevision: 0
     readonly property var lastOutcome: page.outcomeRevision >= 0
-                                       ? App.lastTestOutcome(page.slotId) : ({})
+                                       ? App.diagnostics.lastTestOutcome(page.slotId) : ({})
 
+    Connections { target: App.controllers; function onStateChanged() { page.revision += 1; } }
     Connections {
-        target: App
-        function onStateChanged() { page.revision += 1; }
+        target: App.diagnostics
         function onTestOutcomesChanged() { page.outcomeRevision += 1; }
         function onBenchChanged() { page.benchRevision += 1; }
     }
@@ -148,8 +148,8 @@ Kit.Page {
         return qsTr("Level %1% · peak %2%").arg(page.bench.micMeter || 0).arg(page.bench.micPeak || 0);
     }
 
-    Component.onCompleted: App.startInputInspection(page.slotId)
-    Component.onDestruction: App.stopInputInspection()
+    Component.onCompleted: App.diagnostics.startInputInspection(page.slotId)
+    Component.onDestruction: App.diagnostics.stopInputInspection()
 
     function percent(fraction) {
         return qsTr("%1%").arg(Math.round(fraction * 100));
@@ -501,13 +501,13 @@ Kit.Page {
                             size: Kit.DishButton.Small
                             text: qsTr("Drift test (hands off the sticks)")
                             enabled: !page.testing
-                            onClicked: App.startStickTest("drift")
+                            onClicked: App.diagnostics.startStickTest("drift")
                         }
                         Kit.OutlineButton {
                             size: Kit.DishButton.Small
                             text: qsTr("Range test (sweep full circles)")
                             enabled: !page.testing
-                            onClicked: App.startStickTest("range")
+                            onClicked: App.diagnostics.startStickTest("range")
                         }
                     }
 
@@ -535,12 +535,12 @@ Kit.Page {
                         Kit.OutlineButton {
                             size: Kit.DishButton.Small
                             text: qsTr("Yes")
-                            onClicked: App.answerBenchTest(page.slotId, true)
+                            onClicked: App.diagnostics.answerBenchTest(page.slotId, true)
                         }
                         Kit.OutlineButton {
                             size: Kit.DishButton.Small
                             text: qsTr("No")
-                            onClicked: App.answerBenchTest(page.slotId, false)
+                            onClicked: App.diagnostics.answerBenchTest(page.slotId, false)
                         }
                     }
                 }
@@ -597,7 +597,7 @@ Kit.Page {
                                         size: Kit.DishButton.Small
                                         text: benchButton.modelData.label
                                         enabled: page.running.length === 0
-                                        onClicked: App.startBenchTest(page.slotId,
+                                        onClicked: App.diagnostics.startBenchTest(page.slotId,
                                                                       benchButton.modelData.test)
                                     }
                                 }
@@ -606,7 +606,7 @@ Kit.Page {
                                     visible: benchRow.modelData.item === "microphone"
                                              && page.running === "mic.level"
                                     text: qsTr("Stop")
-                                    onClicked: App.stopBenchTest(page.slotId)
+                                    onClicked: App.diagnostics.stopBenchTest(page.slotId)
                                 }
                             }
                             Label {
@@ -655,12 +655,12 @@ Kit.Page {
                         Kit.OutlineButton {
                             size: Kit.DishButton.Small
                             text: qsTr("Yes")
-                            onClicked: App.answerBenchTest(page.slotId, true)
+                            onClicked: App.diagnostics.answerBenchTest(page.slotId, true)
                         }
                         Kit.OutlineButton {
                             size: Kit.DishButton.Small
                             text: qsTr("No")
-                            onClicked: App.answerBenchTest(page.slotId, false)
+                            onClicked: App.diagnostics.answerBenchTest(page.slotId, false)
                         }
                     }
 

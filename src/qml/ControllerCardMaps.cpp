@@ -3,14 +3,27 @@
 
 #include "qml/ControllerCardMaps.h"
 
+#include "Models/CoreAdapters.h"
 #include "Models/MoonlightHost.h"
+#include "Network/WifiConnection.h"
 #include "UI/SlotLiveStats.h"
+#include "composer/StreamingSlotCount.h"
+#include "core/moonlight/MoonlightBindingReattach.h"
 #include "core/moonlight/MoonlightPadSlots.h"
+#include "core/reducer/CardContextMenu.h"
+#include "core/reducer/DirectPadKey.h"
+#include "core/reducer/HostBuiltInPad.h"
+#include "core/reducer/LatencyWindow.h"
 #include "core/reducer/PathChoice.h"
+#include "core/reducer/SlotOccupancy.h"
 #include "core/reducer/SlotPathFields.h"
 #include "qml/AppSettingsMaps.h"
+#include "qml/ConnectionMaps.h"
 #include "qml/RenderTokens.h"
 
+#include <QSet>
+
+#include <algorithm>
 #include <map>
 
 namespace dish::qml {
@@ -51,6 +64,163 @@ QVariantMap triggerSourceToMap(const input::TriggerSource& src) {
                                     : QStringLiteral("axis");
     m[QStringLiteral("index")] = src.index;
     return m;
+}
+
+namespace {
+
+QString controllerActionToken(reducer::ControllerContextAction action) {
+    switch (action) {
+    case reducer::ControllerContextAction::Open:
+        return QStringLiteral("open");
+    case reducer::ControllerContextAction::SwitchToDirect:
+        return QStringLiteral("switchToDirect");
+    case reducer::ControllerContextAction::Bind:
+        return QStringLiteral("bind");
+    case reducer::ControllerContextAction::OpenBinding:
+        return QStringLiteral("openBinding");
+    case reducer::ControllerContextAction::Unbind:
+        return QStringLiteral("unbind");
+    }
+    return {};
+}
+
+QString bindingActionToken(reducer::BindingContextAction action) {
+    switch (action) {
+    case reducer::BindingContextAction::Open:
+        return QStringLiteral("open");
+    case reducer::BindingContextAction::Pair:
+        return QStringLiteral("pair");
+    case reducer::BindingContextAction::Reconnect:
+        return QStringLiteral("reconnect");
+    case reducer::BindingContextAction::SwitchToDirect:
+        return QStringLiteral("switchToDirect");
+    case reducer::BindingContextAction::Allow:
+        return QStringLiteral("allow");
+    case reducer::BindingContextAction::SeeWhy:
+        return QStringLiteral("seeWhy");
+    case reducer::BindingContextAction::SeeAll:
+        return QStringLiteral("seeAll");
+    case reducer::BindingContextAction::BindElsewhere:
+        return QStringLiteral("bindElsewhere");
+    case reducer::BindingContextAction::TryAgain:
+        return QStringLiteral("tryAgain");
+    case reducer::BindingContextAction::EditBinding:
+        return QStringLiteral("editBinding");
+    case reducer::BindingContextAction::Unbind:
+        return QStringLiteral("unbind");
+    }
+    return {};
+}
+
+reducer::BindingMenuFix bindingFixFromToken(const QString& token) {
+    if (token == QLatin1String("pair")) { return reducer::BindingMenuFix::Pair; }
+    if (token == QLatin1String("reconnect")) { return reducer::BindingMenuFix::Reconnect; }
+    if (token == QLatin1String("switch") || token == QLatin1String("switchToDirect")) {
+        return reducer::BindingMenuFix::SwitchToDirect;
+    }
+    if (token == QLatin1String("allow")) { return reducer::BindingMenuFix::Allow; }
+    if (token == QLatin1String("seeWhy")) { return reducer::BindingMenuFix::SeeWhy; }
+    if (token == QLatin1String("seeAll")) { return reducer::BindingMenuFix::SeeAll; }
+    if (token == QLatin1String("bindElsewhere")) { return reducer::BindingMenuFix::BindElsewhere; }
+    if (token == QLatin1String("tryAgain")) { return reducer::BindingMenuFix::TryAgain; }
+    return reducer::BindingMenuFix::None;
+}
+
+} // namespace
+
+QVariantMap buildSlotRemapMap(const input::JoystickRemap& r) {
+    QVariantMap out;
+    using Btn = input::RemapButton;
+    const auto btn = [&](Btn b) { return r.buttons[static_cast<int>(b)]; };
+    out[QStringLiteral("a")] = btn(Btn::A);
+    out[QStringLiteral("b")] = btn(Btn::B);
+    out[QStringLiteral("x")] = btn(Btn::X);
+    out[QStringLiteral("y")] = btn(Btn::Y);
+    out[QStringLiteral("dpadUp")] = btn(Btn::DpadUp);
+    out[QStringLiteral("dpadDown")] = btn(Btn::DpadDown);
+    out[QStringLiteral("dpadLeft")] = btn(Btn::DpadLeft);
+    out[QStringLiteral("dpadRight")] = btn(Btn::DpadRight);
+    out[QStringLiteral("leftShoulder")] = btn(Btn::LeftShoulder);
+    out[QStringLiteral("rightShoulder")] = btn(Btn::RightShoulder);
+    out[QStringLiteral("back")] = btn(Btn::Back);
+    out[QStringLiteral("start")] = btn(Btn::Start);
+    out[QStringLiteral("leftThumb")] = btn(Btn::LeftThumb);
+    out[QStringLiteral("rightThumb")] = btn(Btn::RightThumb);
+    out[QStringLiteral("leftStickX")] = r.leftStickX;
+    out[QStringLiteral("leftStickY")] = r.leftStickY;
+    out[QStringLiteral("rightStickX")] = r.rightStickX;
+    out[QStringLiteral("rightStickY")] = r.rightStickY;
+    out[QStringLiteral("leftTrigger")] = triggerSourceToMap(r.leftTrigger);
+    out[QStringLiteral("rightTrigger")] = triggerSourceToMap(r.rightTrigger);
+    out[QStringLiteral("hatIndex")] = r.hatIndex;
+    out[QStringLiteral("invertLeftY")] = r.invertLeftY;
+    out[QStringLiteral("invertRightY")] = r.invertRightY;
+    return out;
+}
+
+QVariantList buildControllerContextMenuItems(bool connected, bool bound, bool bindable,
+                                             bool registering, bool pathSupported,
+                                             bool directDesired, bool claimInProgress) {
+    reducer::ControllerMenuState st;
+    st.connected = connected;
+    st.bound = bound;
+    st.bindable = bindable;
+    st.registering = registering;
+    st.pathSupported = pathSupported;
+    st.directDesired = directDesired;
+    st.claimInProgress = claimInProgress;
+    const auto items = reducer::deriveControllerContextMenu(st);
+    QVariantList out;
+    out.reserve(static_cast<qsizetype>(items.size()));
+    for (const auto& item : items) {
+        QVariantMap row;
+        row[QStringLiteral("id")] = controllerActionToken(item.action);
+        row[QStringLiteral("group")] = static_cast<int>(item.group);
+        row[QStringLiteral("destructive")] = item.destructive;
+        out.append(row);
+    }
+    return out;
+}
+
+QVariantList buildBindingContextMenuItems(const QString& fixToken) {
+    reducer::BindingMenuState st;
+    st.fix = bindingFixFromToken(fixToken);
+    const auto items = reducer::deriveBindingContextMenu(st);
+    QVariantList out;
+    out.reserve(static_cast<qsizetype>(items.size()));
+    for (const auto& item : items) {
+        QVariantMap row;
+        row[QStringLiteral("id")] = bindingActionToken(item.action);
+        row[QStringLiteral("group")] = static_cast<int>(item.group);
+        row[QStringLiteral("destructive")] = item.destructive;
+        out.append(row);
+    }
+    return out;
+}
+
+int computeSdlUnitKey(const QList<input::SDLGamepadBridge::Device>& devices, const QString& slotId,
+                      int vendorId, int productId) {
+    int unit = 0;
+    for (const auto& d : devices) {
+        if (d.bluetooth || d.vendorId != vendorId || d.productId != productId) { continue; }
+        if (d.id == slotId) { return unit; }
+        ++unit;
+    }
+    return -1;
+}
+
+std::optional<std::pair<int, int>>
+resolveSlotVidPid(const QList<input::SDLGamepadBridge::Device>& devices, const QString& slotId) {
+    if (const auto pad = reducer::parseDirectSlotId(slotId.toStdString())) {
+        return std::make_pair(pad->vendorId, pad->productId);
+    }
+    for (const auto& d : devices) {
+        if (d.id == slotId) {
+            if (d.vendorId == 0 || d.productId == 0) { return std::nullopt; }
+            return std::make_pair(d.vendorId, d.productId);
+        }
+    }
+    return std::nullopt;
 }
 
 MoonlightPadFacts moonlightPadFactsOf(const models::ControllerSlot* slot) {
@@ -393,6 +563,309 @@ QVariantMap buildSlotDetail(const SlotDetailInput& in) {
     m[QStringLiteral("micOn")] = in.micOn;
     m[QStringLiteral("speakerOn")] = in.speakerOn;
     return m;
+}
+
+std::vector<reducer::SlotIdentityEntry>
+buildSlotIdentityList(const QList<models::ControllerSlot>& slotList,
+                      const QList<input::SDLGamepadBridge::Device>& devices,
+                      const net::MoonlightManager* moonlight) {
+    std::vector<reducer::SlotIdentityEntry> out;
+    out.reserve(static_cast<std::size_t>(slotList.size()));
+    std::map<std::pair<int, int>, int> fallbackUnitCount;
+    for (const auto& s : slotList) {
+        reducer::SlotIdentityEntry e;
+        e.id = s.id.toStdString();
+        e.vendorId = s.vendorId;
+        e.productId = s.productId;
+        e.usbDirect = s.usbDirect;
+        e.bluetooth = s.bluetooth;
+        e.bindable = s.bindable;
+        if (s.boundConnectionId.has_value()) {
+            e.boundConnectionId = s.boundConnectionId->toStdString();
+        } else if (moonlight != nullptr) {
+            const QString moonHost = moonlight->boundHostFor(s.id);
+            if (!moonHost.isEmpty()) { e.boundConnectionId = moonHost.toStdString(); }
+        }
+        if (s.usbDirect) {
+            if (const auto parsed = reducer::parseDirectSlotId(e.id)) { e.unitKey = parsed->unit; }
+        } else if (!s.bluetooth && s.vendorId != 0 && s.productId != 0) {
+            const int bridgeUnit = computeSdlUnitKey(devices, s.id, s.vendorId, s.productId);
+            auto& seq = fallbackUnitCount[{s.vendorId, s.productId}];
+            e.unitKey = bridgeUnit >= 0 ? bridgeUnit : seq;
+            ++seq;
+        }
+        out.push_back(std::move(e));
+    }
+    return out;
+}
+
+std::optional<reducer::SlotIdentityEntry>
+resolveBridgeSlotIdentity(const QList<input::SDLGamepadBridge::Device>& devices,
+                          const QString& slotId) {
+    for (const auto& d : devices) {
+        if (d.id != slotId) { continue; }
+        if (d.vendorId == 0 && d.productId == 0) { return std::nullopt; }
+        reducer::SlotIdentityEntry e;
+        e.id = slotId.toStdString();
+        e.vendorId = d.vendorId;
+        e.productId = d.productId;
+        e.usbDirect = false;
+        e.bluetooth = d.bluetooth;
+        e.bindable = true;
+        if (!d.bluetooth) {
+            const int u = computeSdlUnitKey(devices, slotId, d.vendorId, d.productId);
+            if (u >= 0) { e.unitKey = u; }
+        }
+        return e;
+    }
+    return std::nullopt;
+}
+
+int countDirectLinkProblems(const QVariantList& stdRows, const QVariantList& directRows) {
+    int count = 0;
+    const qsizetype n = std::min(stdRows.size(), directRows.size());
+    for (qsizetype i = 0; i < n; ++i) {
+        const QVariantMap s = stdRows.at(i).toMap();
+        const QVariantMap d = directRows.at(i).toMap();
+        if (s.value(QStringLiteral("verdict")).toString() == QLatin1String("unavailable") &&
+            s.value(QStringLiteral("failingLayer")).toString() == QLatin1String("link") &&
+            d.value(QStringLiteral("verdict")).toString() == QLatin1String("available")) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+QVariantList buildAllBindingCards(const BindingCardsAssemblyInput& in) {
+    QVariantList out;
+    const auto moonRows =
+        in.moonlight != nullptr ? in.moonlight->hostRows() : QList<net::MoonlightHostRow>{};
+    const auto moonActive = in.moonlight != nullptr ? in.moonlight->activeBindings()
+                                                    : decltype(in.moonlight->activeBindings()){};
+    for (const auto& slot : in.slotList) {
+        const QString moonHost =
+            in.moonlight != nullptr ? in.moonlight->boundHostFor(slot.id) : QString();
+        const bool isMoon = !moonHost.isEmpty();
+        const QString boundId = isMoon ? moonHost : slot.boundConnectionId.value_or(QString());
+        if (boundId.isEmpty()) { continue; }
+        BindingCardInput card;
+        card.slot = slot;
+        card.isMoonlight = isMoon;
+        card.boundConnectionId = boundId;
+        card.emulateName = slot.emulateName;
+        card.maxSlots =
+            isMoon ? reducer::kMoonlightMaxControllers : reducer::kDefaultSatelliteMaxControllers;
+        if (isMoon) {
+            card.destLabel = moonlightHostLabel(moonRows, moonHost);
+            card.moonlightSessionState = in.moonlightSessionState
+                                             ? in.moonlightSessionState(moonHost, slot.id)
+                                             : QStringLiteral("notPaired");
+            card.moonlightBindingType = in.moonlightBindingType ? in.moonlightBindingType(slot.id)
+                                                                : models::kMoonlightDeviceAuto;
+            for (const auto& ab : moonActive) {
+                if (ab.slotId == slot.id && QString::fromStdString(ab.hostId) == moonHost) {
+                    card.slotNumber = ab.controllerNumber + 1;
+                    break;
+                }
+            }
+        } else {
+            const std::string boundStd = boundId.toStdString();
+            for (const auto& r : in.satRows) {
+                if (r.id == boundStd) {
+                    card.satRow = &r;
+                    break;
+                }
+            }
+            card.destLabel =
+                card.satRow != nullptr
+                    ? QString::fromStdString(card.satRow->label)
+                    : (slot.boundStatus.has_value() ? slot.boundStatus->label : boundId);
+            if (card.satRow != nullptr) {
+                card.maxSlots = card.satRow->maxControllers;
+                if (card.satRow->latencySamples > 0) {
+                    card.latencyText = QString::fromStdString(
+                        reducer::formatLatencyMs(card.satRow->latencyOneWayMs));
+                }
+            }
+            if (in.wifiConnection) {
+                if (const auto* conn = in.wifiConnection(boundId); conn != nullptr) {
+                    card.maxSlots = conn->maxControllers();
+                    if (const auto desc = conn->descriptorFor(slot.id)) {
+                        card.slotNumber = desc->ctrlIdx + 1;
+                    }
+                }
+            }
+            const int curType = in.currentTypeForSlot ? in.currentTypeForSlot(slot.id) : 0;
+            if (card.emulateName.isEmpty() && in.pickableTypesForConnection) {
+                for (const auto& t : in.pickableTypesForConnection(boundId)) {
+                    if (t.type == curType && !t.name.isEmpty()) {
+                        card.emulateName = t.name;
+                        break;
+                    }
+                }
+            }
+            const auto reg = slot.bindingStatus();
+            const bool switching = reducer::slotPathSwitching(
+                slot.pathPhase, slot.desiredPath, slot.usbDirect, slot.liveRates.directPollHz,
+                slot.directFailure.has_value(), slot.waitingForController);
+            const bool live = reg == reducer::BindingStatus::Confirmed && !slot.registering &&
+                              !switching &&
+                              !(card.satRow != nullptr && !card.satRow->backendAvailable) &&
+                              !(card.satRow != nullptr && card.satRow->serverBusy);
+            card.directProblemCount =
+                live && in.directProblemCount
+                    ? in.directProblemCount(slot, QStringLiteral("satellite"), boundId, curType)
+                    : 0;
+            card.mouseOffProblem =
+                card.satRow != nullptr &&
+                card.satRow->mouseControlStatus == reducer::MouseControlStatus::DisabledByHost &&
+                in.touchpadModeFor && in.touchpadModeFor(boundId) == QLatin1String("mouse") &&
+                slot.capabilities.hasTouchpad;
+        }
+        out.append(buildBindingCard(card));
+    }
+    return out;
+}
+
+QVariantList buildAllControllerCards(const ControllerCardsAssemblyInput& in) {
+    QVariantList out;
+    const auto moonRows =
+        in.moonlight != nullptr ? in.moonlight->hostRows() : QList<net::MoonlightHostRow>{};
+    for (const auto& slot : in.slotList) {
+        const auto hw =
+            in.slotHardwareFlags ? in.slotHardwareFlags(slot.id) : CapabilityHardwareFlags{};
+        const QString moonHost =
+            in.moonlight != nullptr ? in.moonlight->boundHostFor(slot.id) : QString();
+        const bool isMoon = !moonHost.isEmpty();
+        const QString boundId = isMoon ? moonHost : slot.boundConnectionId.value_or(QString());
+        ControllerCardInput card;
+        card.slot = slot;
+        card.hasTriggerRumble = hw.hasTriggerRumble;
+        card.hasTriggerEffects = hw.hasTriggerEffects;
+        card.hasMic = hw.hasMic;
+        card.hasSpeaker = hw.hasSpeaker;
+        card.hasHapticSink = hw.hasHapticAudio;
+        card.isMoonlight = isMoon;
+        card.boundConnectionId = boundId;
+        if (!boundId.isEmpty()) {
+            if (isMoon) {
+                card.boundLabel = moonlightHostLabel(moonRows, moonHost);
+                card.moonlightSessionState = in.moonlightSessionState
+                                                 ? in.moonlightSessionState(moonHost, slot.id)
+                                                 : QStringLiteral("notPaired");
+            } else {
+                const std::string boundStd = boundId.toStdString();
+                for (const auto& r : in.satRows) {
+                    if (r.id == boundStd) {
+                        card.satRow = &r;
+                        break;
+                    }
+                }
+                card.boundLabel =
+                    card.satRow != nullptr
+                        ? QString::fromStdString(card.satRow->label)
+                        : (slot.boundStatus.has_value() ? slot.boundStatus->label : boundId);
+                const int curType = in.currentTypeForSlot ? in.currentTypeForSlot(slot.id) : 0;
+                card.directProblemCount =
+                    in.directProblemCount
+                        ? in.directProblemCount(slot, QStringLiteral("satellite"), boundId, curType)
+                        : 0;
+            }
+        }
+        out.append(buildControllerCard(card));
+    }
+    return out;
+}
+
+QVariantMap buildSlotDetailFor(
+    const models::ControllerSlot& slot, const net::MoonlightManager* moonlight,
+    const CapabilityHardwareFlags& hw,
+    const std::function<QString(const QString&, const QString&)>& moonlightSessionState,
+    const QString& steamTrackpads, const QString& trackpadPick,
+    const QStringList& trackpadPickChoices, const QString& touchpadMode, bool motionOn,
+    bool rumbleOn, bool lightbarOn, bool micOn, bool speakerOn) {
+    const QString moonHost = moonlight != nullptr ? moonlight->boundHostFor(slot.id) : QString();
+    const bool isMoon = !moonHost.isEmpty();
+    const QString boundId = isMoon ? moonHost : slot.boundConnectionId.value_or(QString());
+
+    SlotDetailInput in;
+    in.slot = slot;
+    in.isMoonlight = isMoon;
+    in.boundConnectionId = boundId;
+    if (isMoon && moonlight != nullptr) {
+        in.boundLabel = moonlightHostLabel(moonlight->hostRows(), moonHost);
+        in.boundLive = moonlightSessionState &&
+                       moonlightSessionState(moonHost, slot.id) == QLatin1String("live");
+    } else if (slot.boundStatus.has_value()) {
+        in.boundLabel = slot.boundStatus->label;
+        in.boundLive = slot.bindingStatus() == reducer::BindingStatus::Confirmed;
+    }
+    in.hasTriggerRumble = hw.hasTriggerRumble;
+    in.hasTriggerEffects = hw.hasTriggerEffects;
+    in.hasPlayerLeds = hw.hasPlayerLeds;
+    in.hasExtendedButtons = hw.hasExtendedButtons;
+    in.hasMic = hw.hasMic;
+    in.hasSpeaker = hw.hasSpeaker;
+    in.hasHapticAudio = hw.hasHapticAudio;
+    in.steamTrackpads = steamTrackpads;
+    in.trackpadPick = trackpadPick;
+    in.trackpadPickChoices = trackpadPickChoices;
+    in.touchpadMode = boundId.isEmpty() ? QStringLiteral("pad") : touchpadMode;
+    in.motionOn = motionOn;
+    in.rumbleOn = rumbleOn;
+    in.lightbarOn = lightbarOn;
+    in.micOn = micOn;
+    in.speakerOn = speakerOn;
+    return buildSlotDetail(in);
+}
+
+SlotCountsSummary computeSlotCounts(const QList<models::ControllerSlot>& slotList,
+                                    const net::MoonlightManager* moonlight) {
+    SlotCountsSummary out;
+    out.slotCount = static_cast<int>(slotList.size());
+    std::vector<const models::ControllerSlot*> candidates;
+    std::vector<bool> hostBuiltIn;
+    for (const auto& s : slotList) {
+        if (s.bindable) {
+            candidates.push_back(&s);
+            hostBuiltIn.push_back(s.hostBuiltIn);
+        }
+        const bool isBound = s.boundConnectionId.has_value() ||
+                             (moonlight != nullptr && !moonlight->boundHostFor(s.id).isEmpty());
+        if (isBound) {
+            ++out.boundSlotCount;
+        } else if (s.bindable && !s.waitingForController) {
+            ++out.unboundControllerCount;
+        }
+    }
+    const int idx = reducer::defaultPadIndex(hostBuiltIn);
+    if (idx >= 0) { out.defaultPadSlotId = candidates[static_cast<std::size_t>(idx)]->id; }
+    out.streamingSlotCount = composer::streamingSlotCount(slotList);
+    return out;
+}
+
+void applyMoonlightReattachments(
+    net::MoonlightManager* moonlight, const QList<models::ControllerSlot>& slotList,
+    const std::function<void(const QString&, const QString&, int)>& bindSlotFn) {
+    if (moonlight == nullptr) { return; }
+    const auto standing = moonlight->bindings();
+    if (standing.isEmpty()) { return; }
+    QList<moonlight::PresentPadQt> present;
+    QSet<QString> driving;
+    for (const auto& slot : slotList) {
+        present.append({slot.id, slot.padIdentity, slot.bindable});
+        if (!moonlight->boundHostFor(slot.id).isEmpty()) { driving.insert(slot.id); }
+    }
+    for (const auto& item : moonlight::bindingsToReattach(standing, present, driving)) {
+        models::MoonlightBinding binding = item.binding;
+        if (binding.slotId != item.slotId || binding.padIdentity != item.identity) {
+            moonlight->forgetBinding(binding.slotId);
+            binding.slotId = item.slotId;
+            binding.padIdentity = item.identity;
+            moonlight->rememberBinding(binding);
+        }
+        if (bindSlotFn) { bindSlotFn(binding.slotId, binding.hostId, binding.controllerType); }
+    }
 }
 
 } // namespace dish::qml

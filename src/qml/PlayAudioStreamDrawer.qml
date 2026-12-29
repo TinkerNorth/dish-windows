@@ -468,7 +468,7 @@ FocusScope {
                 selected: true
                 onClicked: {
                     if (drawer.pcId.length > 0)
-                        App.setScreenSoundWithScreen(drawer.pcId);
+                        App.play.setScreenSoundWithScreen(drawer.pcId);
                 }
             }
 
@@ -503,7 +503,7 @@ FocusScope {
                                   || drawer.activeRouteToken === "device_only"
                         onClicked: {
                             if (drawer.pcId.length > 0)
-                                App.setScreenAudioRouteV8(drawer.pcId, "with_stream");
+                                App.play.setScreenAudioRouteV8(drawer.pcId, "with_stream");
                         }
                     }
                     ChoiceChip {
@@ -513,7 +513,7 @@ FocusScope {
                         selected: drawer.activeRouteToken === "both"
                         onClicked: {
                             if (drawer.pcId.length > 0)
-                                App.setScreenAudioRouteV8(drawer.pcId, "both");
+                                App.play.setScreenAudioRouteV8(drawer.pcId, "both");
                         }
                     }
                     ChoiceChip {
@@ -523,7 +523,7 @@ FocusScope {
                         selected: drawer.activeRouteToken === "pc_only"
                         onClicked: {
                             if (drawer.pcId.length > 0)
-                                App.setScreenAudioRouteV8(drawer.pcId, "pc_only");
+                                App.play.setScreenAudioRouteV8(drawer.pcId, "pc_only");
                         }
                     }
                     ChoiceChip {
@@ -533,7 +533,7 @@ FocusScope {
                         selected: drawer.activeRouteToken === "off"
                         onClicked: {
                             if (drawer.pcId.length > 0)
-                                App.setScreenAudioRouteV8(drawer.pcId, "off");
+                                App.play.setScreenAudioRouteV8(drawer.pcId, "off");
                         }
                     }
                 }
@@ -558,7 +558,7 @@ FocusScope {
                         selected: !drawer.userLocalSoundMuted
                         onClicked: {
                             if (drawer.pcId.length > 0)
-                                App.setScreenSoundLocalMuted(drawer.pcId, false);
+                                App.play.setScreenSoundLocalMuted(drawer.pcId, false);
                         }
                     }
                     ChoiceChip {
@@ -568,7 +568,7 @@ FocusScope {
                         selected: drawer.userLocalSoundMuted
                         onClicked: {
                             if (drawer.pcId.length > 0)
-                                App.setScreenSoundLocalMuted(drawer.pcId, true);
+                                App.play.setScreenSoundLocalMuted(drawer.pcId, true);
                         }
                     }
                 }
@@ -715,7 +715,7 @@ FocusScope {
                                       && drawer.v8AudioSource !== "exclude_voice"
                             onClicked: {
                                 if (drawer.pcId.length > 0)
-                                    App.setScreenAudioRouteV8(drawer.pcId, "", "system_default");
+                                    App.play.setScreenAudioRouteV8(drawer.pcId, "", "system_default");
                             }
                         }
                         ChoiceChip {
@@ -725,7 +725,7 @@ FocusScope {
                             selected: drawer.v8AudioSource === "app_process"
                             onClicked: {
                                 if (drawer.pcId.length > 0)
-                                    App.setScreenAudioRouteV8(drawer.pcId, "", "app_process");
+                                    App.play.setScreenAudioRouteV8(drawer.pcId, "", "app_process");
                             }
                         }
                     }

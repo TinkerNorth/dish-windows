@@ -16,12 +16,12 @@ Kit.Page {
 
     readonly property string headerTitle: qsTr("Home")
     readonly property string headerAddBinding: page.emptyHome ? "" : qsTr("+ Add a binding")
-    readonly property string headerSub: App.streamingSlotCount > 0
-        ? qsTr("%n controller streaming", "", App.streamingSlotCount)
+    readonly property string headerSub: App.controllers.streamingSlotCount > 0
+        ? qsTr("%n controller streaming", "", App.controllers.streamingSlotCount)
         : (bindingModel.count > 0
            ? qsTr("%n active binding", "", bindingModel.count)
            : "")
-    readonly property string headerDot: App.streamingSlotCount > 0 ? "success"
+    readonly property string headerDot: App.controllers.streamingSlotCount > 0 ? "success"
                                       : bindingModel.count > 0 ? "primary" : ""
 
     property var hostShellApi: null
@@ -59,12 +59,12 @@ Kit.Page {
     property var playCardsList: []
 
     function syncPlayCards() {
-        page.playCardsList = App.playCards();
+        page.playCardsList = App.play.playCards();
     }
 
     function syncBindingCards() {
         ++page.featureRevision;
-        const raw = App.bindingCards();
+        const raw = App.controllers.bindingCards();
         const nextIds = {};
         for (let i = 0; i < raw.length; ++i)
             nextIds[String(raw[i].slotId || "")] = true;
@@ -134,28 +134,22 @@ Kit.Page {
     }
     onVisibleChanged: {
         if (!page.visible)
-            App.cancelPendingScreenPlay("");
+            App.play.cancelPendingScreenPlay("");
     }
-    StackView.onDeactivating: App.cancelPendingScreenPlay("")
+    StackView.onDeactivating: App.play.cancelPendingScreenPlay("")
 
+    Connections { target: App.play; function onScreenStateChanged() { page.syncPlayCards(); } }
+    Connections { target: App.connections; function onMoonlightHostsChanged() { page.syncPlayCards(); page.syncBindingCards(); } }
+    Connections { target: App.setup; function onEmulateStateChanged() { ++page.featureRevision; } }
     Connections {
-        target: App
-        function onScreenStateChanged() { page.syncPlayCards(); }
-        function onStateChanged() {
-            page.syncPlayCards();
-            page.syncBindingCards();
-        }
-        function onMoonlightHostsChanged() {
-            page.syncPlayCards();
-            page.syncBindingCards();
-        }
+        target: App.controllers
+        function onStateChanged() { page.syncPlayCards(); page.syncBindingCards(); }
         function onForwardedFeaturesChanged() { page.syncBindingCards(); }
         function onLightbarChanged() { page.syncBindingCards(); }
-        function onEmulateStateChanged() { ++page.featureRevision; }
         function onSlotRatesChanged() {
             for (let i = 0; i < bindingModel.count; ++i) {
                 const row = bindingModel.get(i);
-                const rates = App.bindingRates(row.slotId);
+                const rates = App.controllers.bindingRates(row.slotId);
                 if (rates.gamepadHz !== undefined)
                     bindingModel.set(i, rates);
             }
@@ -163,7 +157,7 @@ Kit.Page {
     }
 
     Connections {
-        target: App.connectionModel
+        target: App.connections.connectionModel
         function onNonLatencyChanged() {
             page.syncPlayCards();
             page.syncBindingCards();
@@ -172,7 +166,7 @@ Kit.Page {
             for (let i = 0; i < bindingModel.count; ++i) {
                 const row = bindingModel.get(i);
                 if (row.hostKind === "satellite") {
-                    const latency = App.connectionModel.latencyTextFor(row.boundConnectionId);
+                    const latency = App.connections.connectionModel.latencyTextFor(row.boundConnectionId);
                     bindingModel.setProperty(i, "latencyText", latency);
                 }
             }
@@ -296,7 +290,7 @@ Kit.Page {
     }
 
     function bindingContextMenu(row) {
-        const raw = App.bindingContextMenuItems(page.menuFixTokenFor(row));
+        const raw = App.controllers.bindingContextMenuItems(page.menuFixTokenFor(row));
         const out = [];
         for (let i = 0; i < raw.length; ++i) {
             const id = String(raw[i].id || "");
@@ -321,12 +315,12 @@ Kit.Page {
     }
 
     function unbindSlotWithUndo(row) {
-        const detail = App.slotDetail(row.slotId);
+        const detail = App.controllers.slotDetail(row.slotId);
         const connId = String(detail.boundConnectionId || row.boundConnectionId || "");
         const kind = String(detail.boundHostKind || row.hostKind || "satellite");
         const savedType = kind === "moonlight"
-                          ? App.moonlightBindingType(row.slotId)
-                          : App.emulateCurrentTypeForHost(connId, row.slotId);
+                          ? App.setup.moonlightBindingType(row.slotId)
+                          : App.setup.emulateCurrentTypeForHost(connId, row.slotId);
         const tpStr = String(detail.touchpadMode || "pad");
         const tpMode = tpStr === "off" ? 0 : tpStr === "mouse" ? 2 : 1;
         const snap = {
@@ -342,11 +336,11 @@ Kit.Page {
             padName: String(detail.name || row.name || ""),
             hostLabel: String(detail.boundLabel || row.destinationLabel || qsTr("PC"))
         };
-        App.unbindSlot(row.slotId);
+        App.controllers.unbindSlot(row.slotId);
         if (page.shellApi && snap.connId.length > 0) {
             const msg = qsTr("Unbound %1 from %2.").arg(snap.padName).arg(snap.hostLabel);
             page.shellApi.toast(msg, "success", qsTr("Undo"), function () {
-                const live = App.resolveLiveSlotId(snap.slotId) || snap.slotId;
+                const live = App.controllers.resolveLiveSlotId(snap.slotId) || snap.slotId;
                 App.apply.applyBinding(live, snap.connId, snap.type, snap.path, snap.motion,
                                  snap.rumble, snap.touchpadMode, snap.mic, snap.speaker);
             });
@@ -366,11 +360,11 @@ Kit.Page {
             }
         } else if (token === "reconnect") {
             if (isMoon)
-                App.connectMoonlightHost(connId, "");
+                App.connections.connectMoonlightHost(connId, "");
             else
-                App.reconnectConnection(connId);
+                App.connections.reconnectConnection(connId);
         } else if (token === "switch" || token === "switchToDirect") {
-            App.setSlotPath(row.slotId, "direct");
+            App.controllers.setSlotPath(row.slotId, "direct");
         } else if (page.shellApi) {
             page.shellApi.openBindingEditor(row.slotId, "");
         }
@@ -482,15 +476,15 @@ Kit.Page {
     function runPlayFix(card, fixToken) {
         const pcId = String(card.id || "");
         const pcLabel = String(card.label || "");
-        const isMoon = String(card.protocolKind || "") === "moonlight" || App.isMoonlightHost(pcId);
+        const isMoon = String(card.protocolKind || "") === "moonlight" || App.connections.isMoonlightHost(pcId);
         const f = String(fixToken || page.effectivePlayFix(card) || "");
         if (f === "wakePc") {
-            App.wakePc(pcId);
+            App.connections.wakePc(pcId);
         } else if (f === "reconnectNow" || f === "tryAgain") {
             if (isMoon)
-                App.connectMoonlightHost(pcId, "");
+                App.connections.connectMoonlightHost(pcId, "");
             else
-                App.reconnectConnection(pcId);
+                App.connections.reconnectConnection(pcId);
         } else if (f === "pairAgain" || f === "pairAgainTonal") {
             if (page.shellApi) {
                 if (isMoon)
@@ -515,13 +509,13 @@ Kit.Page {
             if (page.shellApi)
                 page.shellApi.openPcDetail(pcId, pcLabel, true);
         } else if (actionId === "showHere") {
-            App.showScreenHere(pcId);
+            App.play.showScreenHere(pcId);
         } else if (actionId === "soundHere") {
-            App.setScreenSoundHere(pcId, !Boolean(card.soundHereOn));
+            App.play.setScreenSoundHere(pcId, !Boolean(card.soundHereOn));
         } else if (actionId === "soundWithScreen") {
-            App.setScreenSoundWithScreen(pcId);
+            App.play.setScreenSoundWithScreen(pcId);
         } else if (actionId === "stop") {
-            App.stopScreenPicture(pcId);
+            App.play.stopScreenPicture(pcId);
         } else {
             page.runPlayFix(card, actionId);
         }
@@ -529,7 +523,7 @@ Kit.Page {
 
     readonly property bool hasPlayCards: page.playCardsList.length > 0
     readonly property bool hasBindings: bindingModel.count > 0
-    readonly property bool hasControllers: App.unboundControllerCount > 0
+    readonly property bool hasControllers: App.controllers.unboundControllerCount > 0
     readonly property bool emptyHome: !page.hasPlayCards && !page.hasBindings && !page.hasControllers && savedGrid.count === 0
     property int featureRevision: 0
 
@@ -602,12 +596,12 @@ Kit.Page {
                                                                  String(pCell.modelData.label || ""));
                                 }
                             }
-                            onPullHereRequested: App.pullCastStreamHere(String(pCell.modelData.id || ""))
-                            onStopTvRequested: App.stopScreenPicture(String(pCell.modelData.id || ""))
-                            onSoundHereToggled: App.setScreenSoundHere(String(pCell.modelData.id || ""),
+                            onPullHereRequested: App.play.showScreenHere(String(pCell.modelData.id || ""))
+                            onStopTvRequested: App.play.stopScreenPicture(String(pCell.modelData.id || ""))
+                            onSoundHereToggled: App.play.setScreenSoundHere(String(pCell.modelData.id || ""),
                                                                        !Boolean(pCell.modelData.soundHereOn))
                             onOverlayModeSelected: function (mode) {
-                                App.setTvOverlayMode(String(pCell.modelData.id || ""), mode);
+                                App.play.setTvOverlayMode(String(pCell.modelData.id || ""), mode);
                             }
                             onCloseAppRequested: function (appId, appName) {
                                 page.pendingCloseCastPcId = String(pCell.modelData.id || "");
@@ -678,7 +672,7 @@ Kit.Page {
                             onSessionActionClicked: {
                                 const pcId = String(pCell.modelData.id || "");
                                 const pcLabel = String(pCell.modelData.label || "");
-                                const decision = App.requestPlayOrJoin(pcId, "");
+                                const decision = App.play.requestPlayOrJoin(pcId, "");
                                 if (decision && decision.action === "openJoinDialog") {
                                     homeMultiStreamJoinDialog.openFor(pcId, pcLabel, "");
                                 } else if (decision && decision.action === "openCompanionRemote" && page.shellApi) {
@@ -690,7 +684,7 @@ Kit.Page {
                                 const pcLabel = String(pCell.modelData.label || "");
                                 const c = String(pCell.modelData.secondaryCta || "");
                                 if (c === "leaveStream")
-                                    App.leaveOwnStream(pcId);
+                                    App.play.leaveOwnStream(pcId);
                                 else if (c === "startNewScreen")
                                     homeMultiStreamJoinDialog.openFor(pcId, pcLabel, "");
                             }
@@ -707,7 +701,7 @@ Kit.Page {
                             onAppClicked: function (appId) {
                                 const pcId = String(pCell.modelData.id || "");
                                 const pcLabel = String(pCell.modelData.label || "");
-                                const decision = App.requestPlayOrJoin(pcId, appId);
+                                const decision = App.play.requestPlayOrJoin(pcId, appId);
                                 if (decision && decision.action === "openJoinDialog") {
                                     homeMultiStreamJoinDialog.openFor(pcId, pcLabel, appId);
                                 } else if (decision && decision.action === "openCompanionRemote" && page.shellApi) {
@@ -715,11 +709,11 @@ Kit.Page {
                                 }
                             }
                             onSoundHereToggled: {
-                                App.setScreenSoundHere(String(pCell.modelData.id || ""),
+                                App.play.setScreenSoundHere(String(pCell.modelData.id || ""),
                                                        !Boolean(pCell.modelData.soundHereOn));
                             }
                             onStopClicked: {
-                                App.stopScreenPicture(String(pCell.modelData.id || ""));
+                                App.play.stopScreenPicture(String(pCell.modelData.id || ""));
                             }
                             onFixClicked: {
                                 page.runPlayFix(pCell.modelData, pCell.effFix);
@@ -767,7 +761,7 @@ Kit.Page {
                     delegate: Item {
                         id: bCell
                         readonly property var directions: bCell.live && page.featureRevision >= 0
-                                                         ? App.bindingFeatures(bCell.slotId) : ({})
+                                                         ? App.controllers.bindingFeatures(bCell.slotId) : ({})
                         required property string slotId
                         required property string name
                         required property string boundConnectionId
@@ -875,10 +869,10 @@ Kit.Page {
         objectName: "homeDestinationSheet"
         onDestinationSelected: function (kind, targetId, label) {
             if (homeDestinationSheet.pcId.length > 0) {
-                if (Boolean(App.pcScreenDetail(homeDestinationSheet.pcId).videoOn === "cast"))
-                    App.moveScreenToDestination(homeDestinationSheet.pcId, kind, targetId);
+                if (Boolean(App.play.pcScreenDetail(homeDestinationSheet.pcId).videoOn === "cast"))
+                    App.play.moveScreenToDestination(homeDestinationSheet.pcId, kind, targetId);
                 else
-                    App.setPlayDestination(homeDestinationSheet.pcId, kind, targetId, label);
+                    App.play.setPlayDestination(homeDestinationSheet.pcId, kind, targetId, label);
             }
         }
     }
@@ -893,7 +887,7 @@ Kit.Page {
         readonly property int viewerCount: {
             if (page.pendingCloseCastPcId.length === 0)
                 return 1;
-            const info = App.multiStreamInfoFor(page.pendingCloseCastPcId);
+            const info = App.play.multiStreamInfoFor(page.pendingCloseCastPcId);
             return Math.max(1, Number(info.activeViewerCount || info.activeStreams || 1));
         }
         eyebrow: qsTr("Close app")
@@ -909,7 +903,7 @@ Kit.Page {
         onAccepted: {
             homeCloseAppConfirm.close();
             if (page.pendingCloseCastPcId.length > 0 && page.pendingCloseCastAppId.length > 0)
-                App.closeScreenApp(page.pendingCloseCastPcId, page.pendingCloseCastAppId);
+                App.play.closeScreenApp(page.pendingCloseCastPcId, page.pendingCloseCastAppId);
         }
     }
 
@@ -926,7 +920,7 @@ Kit.Page {
             const targetId = page.pendingUnbindSlotId;
             unbindConfirm.close();
             if (targetId.length > 0)
-                App.unbindSlot(targetId);
+                App.controllers.unbindSlot(targetId);
         }
     }
 }

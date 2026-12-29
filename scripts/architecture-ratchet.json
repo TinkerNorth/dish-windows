@@ -15,8 +15,6 @@
   },
   "file_loc_ratchet": {
     "src/qml/AppShell.qml": 1480,
-    "src/qml/AppViewModel.cpp": 4360,
-    "src/qml/AppViewModel.h": 1120,
     "src/qml/DiagnosticsMaps.cpp": 638,
     "src/qml/DiagnosticsMaps.h": 186,
     "src/qml/DirectDxgiPresenter.cpp": 1115,
@@ -37,12 +35,7 @@
     "src/qml/shared/StreamSettingsEditor.qml": 791,
     "src/qml/wizard/SetupWizardPage.qml": 683
   },
-  "facade_surface_ratchet": {
-    "src/qml/AppViewModel.h": {
-      "props": 72,
-      "invokables": 225
-    }
-  },
+  "facade_surface_ratchet": {},
   "exempt_loc_files": [
     "src/UI/DishTokens.h",
     "src/qml/kit/KitGallery.qml"

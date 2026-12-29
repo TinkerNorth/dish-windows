@@ -266,7 +266,7 @@ TEST_CASE("D-83/D-88 QML pages enforce 4-object IA, CTA grammar, loaders, and bu
     CHECK(home.find("qsTr(\"+ Add a binding\")") != std::string::npos);
     CHECK(home.find("Kit.BindingCard") != std::string::npos);
     CHECK(home.find("cardHeight: Tokens.bindingCardHeight") != std::string::npos);
-    CHECK(home.find("App.unboundControllerCount") != std::string::npos);
+    CHECK(home.find("App.controllers.unboundControllerCount") != std::string::npos);
     CHECK(home.find("qsTr(\"%n controller ready to bind\"") == std::string::npos);
     CHECK(home.find("ControllerGrid {") != std::string::npos);
     CHECK(home.find("SavedConnectionGrid {") != std::string::npos);
@@ -307,7 +307,7 @@ TEST_CASE("D-83/D-88 QML pages enforce 4-object IA, CTA grammar, loaders, and bu
     CHECK(ctrl.find("qsTr(\"Open binding ›\")") != std::string::npos);
     CHECK(ctrl.find("qsTr(\"Input path\")") != std::string::npos);
     CHECK(ctrl.find("qsTr(\"Light bar\")") != std::string::npos);
-    CHECK(ctrl.find("App.setLightbarEnabled(") != std::string::npos);
+    CHECK(ctrl.find("App.controllers.setLightbarEnabled(") != std::string::npos);
     CHECK(ctrl.find("qsTr(\"Dead zones\")") != std::string::npos);
     CHECK(ctrl.find("qsTr(\"Check buttons\")") != std::string::npos);
     CHECK(ctrl.find("qsTr(\"Input inspector & hardware bench\")") != std::string::npos);
@@ -333,10 +333,10 @@ TEST_CASE("D-83/D-88 QML pages enforce 4-object IA, CTA grammar, loaders, and bu
     CHECK(pcDetail.find("qsTr(\"+ Bind a controller\")") != std::string::npos);
     CHECK(pcDetail.find("qsTr(\"Edit address\")") != std::string::npos);
     CHECK(pcDetail.find("qsTr(\"Copy address\")") != std::string::npos);
-    CHECK(pcDetail.find("App.copyToClipboard(") != std::string::npos);
-    CHECK(pcDetail.find("App.editConnectionAddress(") != std::string::npos);
+    CHECK(pcDetail.find("App.diagnostics.copyToClipboard(") != std::string::npos);
+    CHECK(pcDetail.find("App.connections.editConnectionAddress(") != std::string::npos);
     CHECK(pcDetail.find("qsTr(\"Live telemetry\")") != std::string::npos);
-    CHECK(pcDetail.find("App.pcTelemetry(") != std::string::npos);
+    CHECK(pcDetail.find("App.connections.pcTelemetry(") != std::string::npos);
 
     const std::string bindingStrip = readText(root / "src/qml/kit/BindingStrip.qml");
     CHECK(bindingStrip.find("qsTr(\"Edit binding\")") != std::string::npos);
@@ -357,7 +357,7 @@ TEST_CASE("D-83/D-88 QML pages enforce 4-object IA, CTA grammar, loaders, and bu
     CHECK(conns.find("qsTr(\"Pair…\")") == std::string::npos);
     CHECK(conns.find("qsTr(\"Looking for PCs on your network…\")") != std::string::npos);
     CHECK(conns.find("qsTr(\"Searching…\")") != std::string::npos);
-    CHECK(conns.find("App.rescanAll()") != std::string::npos);
+    CHECK(conns.find("App.connections.rescanAll()") != std::string::npos);
     CHECK(conns.find("needsPriorityDiscovery: true") != std::string::npos);
     CHECK(conns.find("Add by IP…") == std::string::npos);
     CHECK_FALSE(fs::exists(root / "src/qml/pages/MoonlightHostsPage.qml"));
@@ -367,15 +367,15 @@ TEST_CASE("D-83/D-88 QML pages enforce 4-object IA, CTA grammar, loaders, and bu
 
     const std::string wiz = readText(root / "src/qml/wizard/WizardDestinationPage.qml");
     CHECK(wiz.find("qsTr(\"Custom connection\")") != std::string::npos);
-    CHECK(wiz.find("App.discoveryActive || App.scanning || App.moonlightScanActive") !=
-          std::string::npos);
+    CHECK(wiz.find("App.connections.discoveryActive || App.connections.scanning || "
+                   "App.connections.moonlightScanActive") != std::string::npos);
     CHECK(wiz.find("qsTr(\"Pair\")") != std::string::npos);
     CHECK(wiz.find("qsTr(\"Pair…\")") == std::string::npos);
     CHECK(wiz.find("qsTr(\"Get Satellite\")") != std::string::npos);
     CHECK(wiz.find("qsTr(\"Get Sunshine\")") != std::string::npos);
     CHECK(wiz.find("↗") == std::string::npos);
     CHECK(wiz.find("Scanning your Wi-Fi") == std::string::npos);
-    CHECK(wiz.find("App.rescanAll()") != std::string::npos);
+    CHECK(wiz.find("App.connections.rescanAll()") != std::string::npos);
     CHECK(wiz.find("clearSelectionIfMissing") != std::string::npos);
 
     const std::string customDlg = readText(root / "src/qml/pages/CustomConnectionDialog.qml");
@@ -389,8 +389,8 @@ TEST_CASE("D-83/D-88 QML pages enforce 4-object IA, CTA grammar, loaders, and bu
     CHECK(customDlg.find("qsTr(\"Connect\")") != std::string::npos);
     CHECK(customDlg.find("qsTr(\"Connecting…\")") != std::string::npos);
     CHECK(customDlg.find("onCustomConnectionFinished") != std::string::npos);
-    CHECK(customDlg.find("App.cancelCustomConnection()") != std::string::npos);
-    CHECK(customDlg.find("App.addCustomConnectionAuto") != std::string::npos);
+    CHECK(customDlg.find("App.connections.cancelCustomConnection()") != std::string::npos);
+    CHECK(customDlg.find("App.connections.addCustomConnectionAuto") != std::string::npos);
     CHECK(customDlg.find("qsTr(\"Advanced\")") != std::string::npos);
     CHECK(customDlg.find("qsTr(\"Protocol\")") != std::string::npos);
     CHECK(customDlg.find("placeholderText: \"9876\"") != std::string::npos);
@@ -398,7 +398,7 @@ TEST_CASE("D-83/D-88 QML pages enforce 4-object IA, CTA grammar, loaders, and bu
     CHECK(customDlg.find("udpPortField.clear()") != std::string::npos);
 
     const std::string pairDlg = readText(root / "src/qml/pages/PairingDialog.qml");
-    CHECK(pairDlg.find("App.abandonPairing(pairDialog.serverId)") != std::string::npos);
+    CHECK(pairDlg.find("App.connections.abandonPairing(pairDialog.serverId)") != std::string::npos);
 
     const std::string appVmCpp = readText(root / "src/qml/AppViewModel.cpp");
     CHECK(appVmCpp.find("Open Connections to add one") == std::string::npos);
@@ -409,7 +409,7 @@ TEST_CASE("D-84/D-88 flows, Fluent buttons, session controls, and Connections IA
     const fs::path root = repoRoot();
 
     const std::string mainQml = readText(root / "src/qml/Main.qml");
-    CHECK(mainQml.find("App.refreshBluetoothState()") != std::string::npos);
+    CHECK(mainQml.find("App.setup.refreshBluetoothState()") != std::string::npos);
 
     const std::string contentDialog = readText(root / "src/qml/kit/ContentDialog.qml");
     CHECK(contentDialog.find("Flow {") != std::string::npos);
@@ -432,12 +432,13 @@ TEST_CASE("D-84/D-88 flows, Fluent buttons, session controls, and Connections IA
     const std::string connMapsCpp = readText(root / "src/qml/ConnectionMaps.cpp");
     CHECK(connMapsCpp.find("row.phaseToken == QLatin1String(\"launching\")") != std::string::npos);
     CHECK(connMapsCpp.find("normalizedMoonlightLinkState(isLive,") != std::string::npos);
-    CHECK(appVmCpp.find("AppViewModel::slotPathPhase") != std::string::npos);
-    CHECK(appVmCpp.find("boundSlotFor(") == std::string::npos);
+    const std::string ctrlVmCpp = readText(root / "src/qml/ControllersViewModel.cpp");
+    CHECK(ctrlVmCpp.find("ControllersViewModel::slotPathPhase") != std::string::npos);
+    CHECK(ctrlVmCpp.find("boundSlotFor(") == std::string::npos);
     CHECK(applyCpp.find("priorBindings") != std::string::npos);
 
-    const std::string appVmH = readText(root / "src/qml/AppViewModel.h");
-    CHECK(appVmH.find("Q_INVOKABLE QString slotPathPhase(const QString& slotId) const;") !=
+    const std::string ctrlVmH = readText(root / "src/qml/ControllersViewModel.h");
+    CHECK(ctrlVmH.find("Q_INVOKABLE QString slotPathPhase(const QString& slotId) const;") !=
           std::string::npos);
 
     const std::string appShell = readText(root / "src/qml/AppShell.qml");
@@ -457,9 +458,9 @@ TEST_CASE("D-84/D-88 flows, Fluent buttons, session controls, and Connections IA
     const std::string pcDetail = readText(root / "src/qml/pages/PcDetailPage.qml");
     CHECK(pcDetail.find("page.isConnecting ? qsTr(\"Cancel\")") != std::string::npos);
     CHECK(pcDetail.find("page.moonlightSessionState === \"appsLoading\"") != std::string::npos);
-    CHECK(pcDetail.find("App.cancelMoonlightPairing(page.pcId)") != std::string::npos);
-    CHECK(pcDetail.find("App.disconnectMoonlightHost(page.pcId)") != std::string::npos);
-    CHECK(pcDetail.find("App.disconnectConnection(page.pcId)") != std::string::npos);
+    CHECK(pcDetail.find("App.connections.cancelMoonlightPairing(page.pcId)") != std::string::npos);
+    CHECK(pcDetail.find("App.connections.disconnectMoonlightHost(page.pcId)") != std::string::npos);
+    CHECK(pcDetail.find("App.connections.disconnectConnection(page.pcId)") != std::string::npos);
 
     const std::string sessionPopover = readText(root / "src/qml/kit/SessionPopover.qml");
     CHECK(sessionPopover.find("rowItem.isConnecting ? qsTr(\"Cancel\")") != std::string::npos);
@@ -525,13 +526,17 @@ TEST_CASE("binding editor retries refused controllers and keeps Xbox type zero",
 
 TEST_CASE("PC details, session popover and binding pickers count registered satellite slots",
           "[qml][binding][d88]") {
-    const auto vm = readText(repoRoot() / "src/qml/AppViewModel.cpp");
-    const auto begin = vm.find("int AppViewModel::hostBoundSlotCount(");
-    const auto end = vm.find("int AppViewModel::hostSlotCapacity(", begin);
+    const auto setupCpp = readText(repoRoot() / "src/qml/BindingSetupViewModel.cpp");
+    const auto wiringCpp = readText(repoRoot() / "src/qml/AppViewModelWiring.cpp");
+    const auto connMapsCpp = readText(repoRoot() / "src/qml/ConnectionMaps.cpp");
+    const auto begin = setupCpp.find("int BindingSetupViewModel::hostBoundSlotCount(");
+    const auto end = setupCpp.find("int BindingSetupViewModel::hostSlotCapacityFor(", begin);
     REQUIRE(begin < end);
-    const auto count = vm.substr(begin, end - begin);
-    CHECK(count.find("->ownSlots()") != std::string::npos);
-    CHECK(count.find("->boundSlotCount(connectionId)") != std::string::npos);
-    CHECK(vm.find("const int ownSlots = hostBoundSlotCount(pcId);") != std::string::npos);
-    CHECK(vm.find("const int ownSlots = hostBoundSlotCount(id);") != std::string::npos);
+    const auto count = setupCpp.substr(begin, end - begin);
+    CHECK(count.find("satelliteOwnSlots") != std::string::npos);
+    CHECK(count.find("moonlightBoundSlotCount") != std::string::npos);
+    CHECK(wiringCpp.find("->ownSlots()") != std::string::npos);
+    CHECK(wiringCpp.find("->boundSlotCount(id)") != std::string::npos);
+    CHECK(connMapsCpp.find("in.ownSlots = ctx.hostBoundSlotCount") != std::string::npos);
+    CHECK(setupCpp.find("in.ownSlots = hostBoundSlotCount(id);") != std::string::npos);
 }

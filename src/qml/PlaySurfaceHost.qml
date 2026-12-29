@@ -31,10 +31,10 @@ FocusScope {
     property bool cursorIdle: false
     property bool windowVisible: false
 
-    readonly property bool interactiveOverlayOpen: App.play.chromeInteractive
+    readonly property bool interactiveOverlayOpen: App.play.overlay.chromeInteractive
     // Telemetry HUD lives in a click-through child QWindow, so ONLY interactive
     // chrome or abnormal status banners ever disable Direct DXGI presentation.
-    readonly property bool directPresenterBlocked: App.play.chromeInteractive
+    readonly property bool directPresenterBlocked: App.play.overlay.chromeInteractive
                                                    || statusBanner.visible
     readonly property bool hasFrame: surface.hasFrame
     readonly property int activeViewerCount: Math.max(1, Number(host.stateMap.activeViewerCount || 1))
@@ -45,7 +45,7 @@ FocusScope {
     function handlePlayBack(triggerToken) {
         if (destinationSheet.visible)
             destinationSheet.close();
-        App.play.handleBack(triggerToken, host.isFullScreen);
+        App.play.overlay.handleBack(triggerToken, host.isFullScreen);
     }
 
     function runSoundAction() {
@@ -53,18 +53,18 @@ FocusScope {
             return;
         const action = String(host.stateMap.soundAction || host.stateMap.pillSoundAction || "none");
         if (action === "audioStream") {
-            App.play.openSubDrawer("audioSettings", "sound", true);
+            App.play.overlay.openSubDrawer("audioSettings", "sound", true);
         } else if (action === "mute") {
-            App.setScreenSoundOff(host.pcId);
+            App.play.setScreenSoundOff(host.pcId);
         } else if (action === "unmute" || action === "soundWithScreen") {
-            App.setScreenSoundWithScreen(host.pcId);
+            App.play.setScreenSoundWithScreen(host.pcId);
         } else if (action === "soundHere") {
-            App.setScreenSoundHere(host.pcId, true);
+            App.play.setScreenSoundHere(host.pcId, true);
         }
     }
 
     function syncDialogsFromStack() {
-        const sub = App.play.activeSubDrawer;
+        const sub = App.play.overlay.activeSubDrawer;
         if (sub === "destination") {
             if (!destinationSheet.visible && host.pcId.length > 0)
                 destinationSheet.openFor(host.pcId, host.pcLabel);
@@ -72,7 +72,7 @@ FocusScope {
             destinationSheet.close();
         }
 
-        const confirm = App.play.activeConfirm;
+        const confirm = App.play.overlay.activeConfirm;
         if (confirm === "closeApp") {
             if (!closeAppConfirm.visible)
                 closeAppConfirm.open();
@@ -96,15 +96,15 @@ FocusScope {
     // Layer-0 pure Mouse Back (XButton1) unwinding when chrome is interactive.
     TapHandler {
         acceptedButtons: Qt.BackButton
-        enabled: App.play.chromeInteractive
+        enabled: App.play.overlay.chromeInteractive
         onTapped: host.handlePlayBack("mouseBack")
     }
 
     Connections {
-        target: App.play
+        target: App.play.overlay
         function onStateChanged() { host.syncDialogsFromStack(); }
         function onFocusReturnRequested(token) {
-            if (App.play.commandOverlayInteractive)
+            if (App.play.overlay.commandOverlayInteractive)
                 commandOverlay.focusControl(token);
         }
         function onFocusRootVideoRequested() {
@@ -120,10 +120,10 @@ FocusScope {
         target: App.gamepadNav
         function onCommandOverlayChordPressed() {
             if (host.windowVisible)
-                App.play.handleToggleChord();
+                App.play.overlay.handleToggleChord();
         }
         function onBackPressed() {
-            if (App.handheldMode && host.windowVisible && App.play.chromeInteractive)
+            if (App.handheldMode && host.windowVisible && App.play.overlay.chromeInteractive)
                 host.handlePlayBack("gamepad");
         }
     }
@@ -132,19 +132,19 @@ FocusScope {
         target: ChromeBridge
         function onPlayCommandOverlayRequested() {
             if (host.windowVisible)
-                App.play.handleToggleChord();
+                App.play.overlay.handleToggleChord();
         }
     }
 
     Connections {
-        target: App
+        target: App.play
         function onVirtualKeyboardToggleRequested() {
             if (!host.windowVisible)
                 return;
-            if (App.play.activeSubDrawer === "virtualKeyboard")
-                App.play.closeSubDrawer(true);
+            if (App.play.overlay.activeSubDrawer === "virtualKeyboard")
+                App.play.overlay.closeSubDrawer(true);
             else
-                App.play.openSubDrawer("virtualKeyboard", "keyboard", false);
+                App.play.overlay.openSubDrawer("virtualKeyboard", "keyboard", false);
         }
     }
 
@@ -156,14 +156,14 @@ FocusScope {
             host.handlePlayBack("escape");
             event.accepted = true;
         } else if (event.key === Qt.Key_Tab) {
-            if (!App.play.chromeInteractive) {
-                App.play.summonOverlay("default");
+            if (!App.play.overlay.chromeInteractive) {
+                App.play.overlay.summonOverlay("default");
                 commandOverlay.focusControl("default");
                 event.accepted = true;
             }
         } else if (event.key === Qt.Key_Menu
                    || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
-            App.play.summonOverlay("default");
+            App.play.overlay.summonOverlay("default");
             commandOverlay.focusControl("default");
             event.accepted = true;
         }
@@ -175,20 +175,20 @@ FocusScope {
         anchors.fill: parent
         overlayActive: host.directPresenterBlocked
         interactiveOverlayOpen: host.interactiveOverlayOpen
-        pointerLocked: App.pointerLocked
-        desktopModeActive: App.sessionInputMode === "desktop"
+        pointerLocked: App.play.pointerLocked
+        desktopModeActive: App.play.sessionInputMode === "desktop"
         framePacingMode: String(host.stateMap.framePacingMode || "auto")
         hideCursor: (host.isFullScreen
                      && host.cursorIdle
                      && !host.interactiveOverlayOpen)
-                    || App.pointerLocked
+                    || App.play.pointerLocked
         onCursorActivity: host.cursorActivity()
         onPointerPressed: host.forceActiveFocus(Qt.MouseFocusReason)
         onDesktopPointerAbs: function (normX, normY, buttons, wheelV, wheelH, hasMove, hasButtons, hasScroll) {
-            App.sendDesktopPointerAbs(normX, normY, buttons, wheelV, wheelH,
+            App.play.sendDesktopPointerAbs(normX, normY, buttons, wheelV, wheelH,
                                       hasMove, hasButtons, hasScroll);
         }
-        onPictureSingleClicked: App.play.handlePictureClick(App.pointerLocked)
+        onPictureSingleClicked: App.play.overlay.handlePictureClick(App.play.pointerLocked)
         onToggleFullscreenRequested: host.toggleFullscreenRequested()
     }
 
@@ -197,7 +197,7 @@ FocusScope {
         id: statusBanner
         objectName: "playStatusBanner"
         anchors.top: parent.top
-        anchors.topMargin: App.play.commandOverlayOpen ? (Tokens.s24 + Tokens.s4) : Tokens.s8
+        anchors.topMargin: App.play.overlay.commandOverlayOpen ? (Tokens.s24 + Tokens.s4) : Tokens.s8
         anchors.horizontalCenter: parent.horizontalCenter
         appName: host.displayAppName
         appStarting: Boolean(host.stateMap.appStarting)
@@ -214,10 +214,10 @@ FocusScope {
         switchingSettings: Boolean(host.stateMap.switchingSettings)
         reconfigureNotice: String(host.stateMap.reconfigureNotice || "")
 
-        onForceCloseRequested: App.play.openConfirm("forceCloseApp", "closeApp")
+        onForceCloseRequested: App.play.overlay.openConfirm("forceCloseApp", "closeApp")
         onDismissStillRunningRequested: {
             if (host.pcId.length > 0)
-                App.dismissStillRunningBanner(host.pcId);
+                App.play.dismissStillRunningBanner(host.pcId);
         }
     }
 
@@ -225,8 +225,8 @@ FocusScope {
     PlayCommandOverlay {
         id: commandOverlay
         anchors.fill: parent
-        overlayOpen: App.play.commandOverlayOpen
-        enabled: App.play.commandOverlayInteractive
+        overlayOpen: App.play.overlay.commandOverlayOpen
+        enabled: App.play.overlay.commandOverlayInteractive
         pcLabel: host.pcLabel
         displayAppName: host.displayAppName
         soundAction: String(host.stateMap.soundAction || host.stateMap.pillSoundAction || "audioStream")
@@ -237,8 +237,8 @@ FocusScope {
                          || Boolean(host.stateMap.stillRunningTransient)
         telemetryEnabled: App.settings.playTelemetryHudEnabled
         telemetryMode: App.settings.telemetryHudMode
-        sessionInputMode: App.sessionInputMode
-        pointerLocked: App.pointerLocked
+        sessionInputMode: App.play.sessionInputMode
+        pointerLocked: App.play.pointerLocked
         canSyncClipboard: Boolean(host.stateMap.canSyncClipboard)
         canMoveDestination: Boolean(host.stateMap.isSatellite)
         multiStream: Boolean(host.stateMap.multiStream)
@@ -249,23 +249,23 @@ FocusScope {
         switchableApps: host.stateMap.switchableApps || []
         currentAppId: host.appId
         isFullScreen: host.isFullScreen
-        confirmOpen: App.play.autoHideOverlayPaused
+        confirmOpen: App.play.overlay.autoHideOverlayPaused
         screenReaderActive: ChromeBridge.screenReaderActive
 
         onDismissed: {
-            if (App.play.commandOverlayInteractive)
-                App.play.clearAll();
+            if (App.play.overlay.commandOverlayInteractive)
+                App.play.overlay.clearAll();
             host.forceActiveFocus(Qt.OtherFocusReason);
         }
         onLeaveStreamRequested: {
-            App.play.clearAll();
+            App.play.overlay.clearAll();
             if (Boolean(host.stateMap.multiStream) && host.pcId.length > 0)
-                App.leaveOwnStream(host.pcId);
+                App.play.leaveOwnStream(host.pcId);
             else
-                App.closePlayWindow();
+                App.play.closePlayWindow();
         }
-        onCloseAppRequested: App.play.openConfirm("closeApp", "closeApp")
-        onForceCloseRequested: App.play.openConfirm("forceCloseApp", "closeApp")
+        onCloseAppRequested: App.play.overlay.openConfirm("closeApp", "closeApp")
+        onForceCloseRequested: App.play.overlay.openConfirm("forceCloseApp", "closeApp")
         onToggleTelemetryRequested: {
             const cur = App.settings.telemetryHudMode;
             if (cur === "off")
@@ -280,45 +280,45 @@ FocusScope {
             host.runSoundAction();
             commandOverlay.restartAutoHide();
         }
-        onOpenAudioStreamRequested: App.play.openSubDrawer("audioSettings", "sound", true)
+        onOpenAudioStreamRequested: App.play.overlay.openSubDrawer("audioSettings", "sound", true)
         onToggleFullscreenRequested: {
             host.toggleFullscreenRequested();
             commandOverlay.restartAutoHide();
         }
         onToggleInputModeRequested: {
-            App.toggleSessionInputMode();
+            App.play.toggleSessionInputMode();
             commandOverlay.restartAutoHide();
         }
         onTogglePointerLockRequested: {
-            App.setPointerLocked(!App.pointerLocked);
-            App.play.clearAll();
+            App.play.pointerLocked = !App.play.pointerLocked;
+            App.play.overlay.clearAll();
         }
-        onOpenQuickSettingsRequested: App.play.openSubDrawer("videoSettings", "video", true)
-        onOpenVirtualKeyboardRequested: App.play.openSubDrawer("virtualKeyboard", "keyboard", true)
+        onOpenQuickSettingsRequested: App.play.overlay.openSubDrawer("videoSettings", "video", true)
+        onOpenVirtualKeyboardRequested: App.play.overlay.openSubDrawer("virtualKeyboard", "keyboard", true)
         onOpenDestinationRequested: {
             if (host.pcId.length > 0)
-                App.play.openSubDrawer("destination", "destination", true);
+                App.play.overlay.openSubDrawer("destination", "destination", true);
         }
-        onOpenRosterRequested: App.play.openSubDrawer("roster", "roster", true)
+        onOpenRosterRequested: App.play.overlay.openSubDrawer("roster", "roster", true)
         onDiagnosticFixRequested: function (actionCode) {
             if (actionCode === 2 && host.pcId.length > 0) {
-                App.reconnectConnection(host.pcId);
+                App.connections.reconnectConnection(host.pcId);
             } else {
-                App.play.openSubDrawer("videoSettings", "video", true);
+                App.play.overlay.openSubDrawer("videoSettings", "video", true);
             }
         }
         onSyncClipboardRequested: {
-            App.syncClipboardNow();
+            App.play.syncClipboardNow();
             commandOverlay.restartAutoHide();
         }
         onSpecialKeyRequested: function (keyToken) {
-            App.sendSpecialKey(keyToken);
+            App.play.sendSpecialKey(keyToken);
             commandOverlay.restartAutoHide();
         }
         onSwitchAppRequested: function (targetAppId) {
             if (host.pcId.length > 0 && targetAppId.length > 0)
-                App.playScreenApp(host.pcId, targetAppId);
-            App.play.clearAll();
+                App.play.playScreenApp(host.pcId, targetAppId);
+            App.play.overlay.clearAll();
         }
     }
 
@@ -328,7 +328,7 @@ FocusScope {
         id: subDrawerScrim
         objectName: "playSubDrawerScrim"
         anchors.fill: parent
-        visible: App.play.activeSubDrawer.length > 0 && App.play.activeSubDrawer !== "destination"
+        visible: App.play.overlay.activeSubDrawer.length > 0 && App.play.overlay.activeSubDrawer !== "destination"
         color: Theme.playOverlayScrim
 
         MouseArea {
@@ -348,7 +348,7 @@ FocusScope {
         anchors.topMargin: Tokens.s24 + Tokens.s4
         anchors.bottom: parent.bottom
         anchors.bottomMargin: Tokens.s24 + Tokens.s8
-        drawerOpen: App.play.activeSubDrawer === "videoSettings"
+        drawerOpen: App.play.overlay.activeSubDrawer === "videoSettings"
         pcId: host.pcId
         appId: host.appId
         onCloseRequested: host.handlePlayBack("done")
@@ -364,7 +364,7 @@ FocusScope {
         anchors.topMargin: Tokens.s24 + Tokens.s4
         anchors.bottom: parent.bottom
         anchors.bottomMargin: Tokens.s24 + Tokens.s8
-        drawerOpen: App.play.activeSubDrawer === "audioSettings"
+        drawerOpen: App.play.overlay.activeSubDrawer === "audioSettings"
         pcId: host.pcId
         appId: host.appId
         stateMap: host.stateMap
@@ -381,7 +381,7 @@ FocusScope {
         anchors.topMargin: Tokens.s24 + Tokens.s4
         anchors.bottom: parent.bottom
         anchors.bottomMargin: Tokens.s24 + Tokens.s8
-        drawerOpen: App.play.activeSubDrawer === "roster"
+        drawerOpen: App.play.overlay.activeSubDrawer === "roster"
         pcId: host.pcId
         onCloseRequested: host.handlePlayBack("done")
     }
@@ -395,9 +395,9 @@ FocusScope {
         anchors.bottomMargin: Tokens.s24 + Tokens.s8
         width: Math.min(Tokens.contentMaxReading, parent.width - Tokens.s12)
         height: Tokens.s24 * 7
-        keyboardOpen: App.play.activeSubDrawer === "virtualKeyboard"
-        onTextSubmitted: function (text) { App.sendVirtualKeyboardText(text); }
-        onSpecialKeyPressed: function (keyToken) { App.sendSpecialKey(keyToken); }
+        keyboardOpen: App.play.overlay.activeSubDrawer === "virtualKeyboard"
+        onTextSubmitted: function (text) { App.play.sendVirtualKeyboardText(text); }
+        onSpecialKeyPressed: function (keyToken) { App.play.sendSpecialKey(keyToken); }
         onCloseRequested: host.handlePlayBack("done")
     }
 
@@ -406,13 +406,13 @@ FocusScope {
         id: destinationSheet
         objectName: "playDestinationSheet"
         onClosed: {
-            if (App.play.activeSubDrawer === "destination")
-                App.play.closeSubDrawer(false);
+            if (App.play.overlay.activeSubDrawer === "destination")
+                App.play.overlay.closeSubDrawer(false);
         }
         onDestinationSelected: function (kind, targetId, label) {
             if (host.pcId.length > 0)
-                App.moveScreenToDestination(host.pcId, kind, targetId);
-            App.play.clearAll();
+                App.play.moveScreenToDestination(host.pcId, kind, targetId);
+            App.play.overlay.clearAll();
         }
     }
 
@@ -431,13 +431,13 @@ FocusScope {
         rejectText: qsTr("Cancel")
         destructiveAccept: true
         onClosed: {
-            if (App.play.activeConfirm === "closeApp")
-                App.play.closeConfirm();
+            if (App.play.overlay.activeConfirm === "closeApp")
+                App.play.overlay.closeConfirm();
         }
         onAccepted: {
-            App.play.clearAll();
+            App.play.overlay.clearAll();
             if (host.pcId.length > 0 && host.appId.length > 0)
-                App.closeScreenApp(host.pcId, host.appId);
+                App.play.closeScreenApp(host.pcId, host.appId);
         }
     }
 
@@ -451,13 +451,13 @@ FocusScope {
         rejectText: qsTr("Cancel")
         destructiveAccept: true
         onClosed: {
-            if (App.play.activeConfirm === "forceCloseApp")
-                App.play.closeConfirm();
+            if (App.play.overlay.activeConfirm === "forceCloseApp")
+                App.play.overlay.closeConfirm();
         }
         onAccepted: {
-            App.play.clearAll();
+            App.play.overlay.clearAll();
             if (host.pcId.length > 0 && host.stillRunningAppId.length > 0)
-                App.forceCloseScreenApp(host.pcId, host.stillRunningAppId);
+                App.play.closeScreenApp(host.pcId, host.stillRunningAppId, true);
         }
     }
 }

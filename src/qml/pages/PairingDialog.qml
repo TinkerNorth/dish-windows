@@ -33,31 +33,31 @@ Kit.ContentDialog {
 
     readonly property bool reverseLive:
         pairDialog.serverId.length > 0
-        && App.reversePairingPhase !== "idle"
-        && (App.reversePairingServerId.length === 0
-            || App.reversePairingServerId === pairDialog.serverId)
+        && App.connections.reversePairingPhase !== "idle"
+        && (App.connections.reversePairingServerId.length === 0
+            || App.connections.reversePairingServerId === pairDialog.serverId)
     readonly property bool reverseEndedInError:
-        App.reversePairingPhase === "declined"
-        || App.reversePairingPhase === "windowclosed"
-        || App.reversePairingPhase === "ratelimited"
-        || App.reversePairingPhase === "identitychanged"
-        || App.reversePairingPhase === "versionmismatch"
+        App.connections.reversePairingPhase === "declined"
+        || App.connections.reversePairingPhase === "windowclosed"
+        || App.connections.reversePairingPhase === "ratelimited"
+        || App.connections.reversePairingPhase === "identitychanged"
+        || App.connections.reversePairingPhase === "versionmismatch"
     readonly property bool showReversePinCells:
         pairDialog.reverseLive
-        && App.reversePairingPhase !== "windowclosed"
-        && App.reversePairingPhase !== "ratelimited"
+        && App.connections.reversePairingPhase !== "windowclosed"
+        && App.connections.reversePairingPhase !== "ratelimited"
 
     property bool pinRejected: false
     property string pinReason: ""
     property int rejections: 0
 
-    readonly property int pinLength: Math.max(4, Math.min(6, Number(App.satellitePinDigits || 4)))
-    readonly property int reversePinLength: Math.max(4, Math.min(6, App.reversePairingPin.length > 0
-                                                                     ? App.reversePairingPin.length
+    readonly property int pinLength: Math.max(4, Math.min(6, Number(App.connections.satellitePinDigits || 4)))
+    readonly property int reversePinLength: Math.max(4, Math.min(6, App.connections.reversePairingPin.length > 0
+                                                                     ? App.connections.reversePairingPin.length
                                                                      : pairDialog.pinLength))
 
     readonly property string countdownText: {
-        const total = Math.max(0, Number(App.reversePairingRemainingSec || 0));
+        const total = Math.max(0, Number(App.connections.reversePairingRemainingSec || 0));
         const mins = Math.floor(total / 60);
         const secs = total % 60;
         return mins + ":" + (secs < 10 ? "0" : "") + secs;
@@ -100,9 +100,9 @@ Kit.ContentDialog {
 
     function openFor(id, name) {
         const sameActiveAttempt = id.length > 0
-            && App.reversePairingPhase === "awaiting"
-            && App.reversePairingServerId === id
-            && App.reversePairingPin.length === pairDialog.pinLength;
+            && App.connections.reversePairingPhase === "awaiting"
+            && App.connections.reversePairingServerId === id
+            && App.connections.reversePairingPin.length === pairDialog.pinLength;
         pairDialog.serverId = id;
         pairDialog.serverName = name;
         pairDialog.pairingSucceeded = false;
@@ -113,9 +113,9 @@ Kit.ContentDialog {
             pairDialog.rejections = 0;
             pairDialog.renameOpen = false;
             pinInput.clear();
-            App.cancelReversePairing();
+            App.connections.cancelReversePairing();
             if (id.length > 0)
-                App.requestReversePairing(id);
+                App.connections.requestReversePairing(id);
         }
         if (!pairDialog.visible)
             pairDialog.open();
@@ -268,8 +268,8 @@ Kit.ContentDialog {
 
                     Label {
                         anchors.centerIn: parent
-                        text: reverseCell.index < App.reversePairingPin.length
-                              ? App.reversePairingPin.charAt(reverseCell.index) : ""
+                        text: reverseCell.index < App.connections.reversePairingPin.length
+                              ? App.connections.reversePairingPin.charAt(reverseCell.index) : ""
                         color: Theme.primary
                         font.family: Tokens.monoFamily
                         font.pixelSize: Tokens.textHero
@@ -283,36 +283,36 @@ Kit.ContentDialog {
             Layout.fillWidth: true
 
             Kit.DishProgressBar {
-                visible: App.reversePairingPhase === "awaiting"
+                visible: App.connections.reversePairingPhase === "awaiting"
                 indeterminate: true
                 Layout.preferredWidth: 60
             }
             Label {
                 objectName: "pairingReverseStatusLabel"
-                text: App.reversePairingPhase === "awaiting"
+                text: App.connections.reversePairingPhase === "awaiting"
                           ? qsTr("Waiting for approval on the satellite…")
-                      : App.reversePairingPhase === "approved"
+                      : App.connections.reversePairingPhase === "approved"
                           ? qsTr("Approved. Connecting…")
-                      : App.reversePairingPhase === "declined"
+                      : App.connections.reversePairingPhase === "declined"
                           ? qsTr("The operator declined the pairing.")
-                      : App.reversePairingPhase === "timedout"
+                      : App.connections.reversePairingPhase === "timedout"
                           ? qsTr("No approval. The code expired.")
-                      : App.reversePairingPhase === "windowclosed"
+                      : App.connections.reversePairingPhase === "windowclosed"
                           ? qsTr("Click Open pairing window in Satellite on %1 first, or enter its PIN above.")
                                 .arg(pairDialog.serverName)
-                      : App.reversePairingPhase === "ratelimited"
-                          ? (App.reversePairingRetryAfterSec > 0
+                      : App.connections.reversePairingPhase === "ratelimited"
+                          ? (App.connections.reversePairingRetryAfterSec > 0
                                  ? qsTr("Too many pairing attempts. Wait %1 seconds, then try again.")
-                                       .arg(App.reversePairingRetryAfterSec)
+                                       .arg(App.connections.reversePairingRetryAfterSec)
                                  : qsTr("Too many pairing attempts. Wait a moment, then try again."))
-                      : App.reversePairingPhase === "identitychanged"
+                      : App.connections.reversePairingPhase === "identitychanged"
                           ? qsTr("This satellite's security identity changed. If it was reinstalled, forget it here and pair again.")
-                      : App.reversePairingPhase === "versionmismatch"
+                      : App.connections.reversePairingPhase === "versionmismatch"
                           ? qsTr("%1 is running a different Satellite version. Update both, then pair again.")
                                 .arg(pairDialog.serverName)
                       : ""
                 color: pairDialog.reverseEndedInError ? Theme.error
-                     : App.reversePairingPhase === "approved" ? Theme.success
+                     : App.connections.reversePairingPhase === "approved" ? Theme.success
                      : Theme.muted
                 font.pixelSize: Tokens.textSummary
                 wrapMode: Text.WordWrap
@@ -324,16 +324,16 @@ Kit.ContentDialog {
                 text: qsTr("Try again")
                 variant: Kit.DishButton.Outline
                 size: Kit.DishButton.Small
-                visible: App.reversePairingPhase === "declined"
-                         || App.reversePairingPhase === "timedout"
-                         || App.reversePairingPhase === "windowclosed"
-                         || App.reversePairingPhase === "ratelimited"
-                onClicked: App.requestReversePairing(pairDialog.serverId)
+                visible: App.connections.reversePairingPhase === "declined"
+                         || App.connections.reversePairingPhase === "timedout"
+                         || App.connections.reversePairingPhase === "windowclosed"
+                         || App.connections.reversePairingPhase === "ratelimited"
+                onClicked: App.connections.requestReversePairing(pairDialog.serverId)
             }
             Label {
                 id: countdownLabel
                 objectName: "pairingCountdownLabel"
-                visible: App.reversePairingPhase === "awaiting"
+                visible: App.connections.reversePairingPhase === "awaiting"
                 text: pairDialog.countdownText
                 color: Theme.muted
                 font.family: Tokens.monoFamily
@@ -413,25 +413,25 @@ Kit.ContentDialog {
     onAccepted: {
         pairDialog.submitting = true;
         pairDialog.pinRejected = false;
-        App.pairByServerId(pairDialog.serverId, pinInput.text);
+        App.connections.pairByServerId(pairDialog.serverId, pinInput.text);
     }
     onRejected: {
-        App.cancelReversePairing();
+        App.connections.cancelReversePairing();
         if (pairDialog.serverId.length > 0)
-            App.abandonPairing(pairDialog.serverId);
+            App.connections.abandonPairing(pairDialog.serverId);
     }
 
+    Connections { target: App; enabled: pairDialog.visible; function onErrorMessage(message) { pairDialog.submitting = false; } }
     Connections {
-        target: App
+        target: App.connections
         enabled: pairDialog.visible
 
-        function onErrorMessage(message) { pairDialog.submitting = false; }
         function onPairingSucceeded() {
             pairDialog.pairingSucceeded = true;
             pairDialog.close();
         }
         function onReversePairingChanged() {
-            if (App.reversePairingPhase === "approved") {
+            if (App.connections.reversePairingPhase === "approved") {
                 pairDialog.pairingSucceeded = true;
                 pairDialog.close();
             }
@@ -453,10 +453,10 @@ Kit.ContentDialog {
     }
 
     onClosed: {
-        if (!pairDialog.pairingSucceeded && App.reversePairingPhase !== "approved") {
-            App.cancelReversePairing();
+        if (!pairDialog.pairingSucceeded && App.connections.reversePairingPhase !== "approved") {
+            App.connections.cancelReversePairing();
             if (pairDialog.serverId.length > 0)
-                App.abandonPairing(pairDialog.serverId);
+                App.connections.abandonPairing(pairDialog.serverId);
         }
         pairDialog._clearingOnReject = true;
         pinInput.clear();
