@@ -36,8 +36,9 @@ Item {
                                        || hud.displayLine4.length > 0
 
     function sampleNow() {
-        const s = (hud.pcId.length > 0 && typeof App.screenStatsFor === "function")
-                  ? App.screenStatsFor(hud.pcId)
+        const st = (hud.pcId.length > 0) ? App.screenStatsFor(hud.pcId) : null;
+        const s = (st && (st.telemetryLine1 || st.telemetryCompact))
+                  ? st
                   : (hud.stateMap || ({}));
         hud.displayCompact = String(s.telemetryCompact || s.telemetryLine1 || "");
         hud.displayLine1 = String(s.telemetryLine1 || "");
@@ -56,6 +57,10 @@ Item {
     implicitWidth: capsule.implicitWidth
     implicitHeight: capsule.implicitHeight
 
+    onActiveVisibleChanged: {
+        if (hud.activeVisible)
+            hud.sampleNow();
+    }
     onHudEnabledChanged: {
         if (hud.activeVisible)
             hud.sampleNow();
@@ -69,7 +74,7 @@ Item {
             hud.sampleNow();
     }
     onStateMapChanged: {
-        if (hud.activeVisible && hud.pcId.length === 0)
+        if (hud.activeVisible)
             hud.sampleNow();
     }
     Component.onCompleted: {

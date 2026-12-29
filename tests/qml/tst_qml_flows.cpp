@@ -1572,6 +1572,7 @@ class QmlFlowApp final : public QObject {
     void displayProbeChanged();
     void appLibraryChanged(const QString& pcId);
     void raisePlayWindowRequested();
+    void virtualKeyboardToggleRequested();
     void actionLogChanged();
 
   private:

@@ -25,6 +25,7 @@ Kit.ContentDialog {
     property string currentKind: "this_device"
     property string currentTargetId: ""
     property int revision: 0
+    property bool pollingActive: false
 
     signal destinationSelected(string kind, string targetId, string label)
 
@@ -52,20 +53,29 @@ Kit.ContentDialog {
         sheet.open();
     }
 
-    onOpened: {
-        if (!sheet.isMoonlight && sheet.pcId.length > 0)
+    onAboutToShow: {
+        if (!sheet.isMoonlight && sheet.pcId.length > 0 && !sheet.pollingActive) {
+            sheet.pollingActive = true;
             App.setScreenTargetPickerOpen(sheet.pcId, true);
+        }
+    }
+
+    onOpened: {
         thisPcRow.forceActiveFocus(Qt.TabFocusReason);
     }
 
-    onClosed: {
-        if (!sheet.isMoonlight && sheet.pcId.length > 0)
+    onAboutToHide: {
+        if (sheet.pollingActive && sheet.pcId.length > 0) {
+            sheet.pollingActive = false;
             App.setScreenTargetPickerOpen(sheet.pcId, false);
+        }
     }
 
     Component.onDestruction: {
-        if (sheet.visible && !sheet.isMoonlight && sheet.pcId.length > 0)
+        if (sheet.pollingActive && sheet.pcId.length > 0) {
+            sheet.pollingActive = false;
             App.setScreenTargetPickerOpen(sheet.pcId, false);
+        }
     }
 
     Connections {

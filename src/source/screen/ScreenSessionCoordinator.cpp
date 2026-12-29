@@ -1699,9 +1699,11 @@ bool ScreenSessionCoordinator::speaksMultiStreamV8(const QString& pcId) const {
         return false;
     }
     const auto it = entries_.constFind(pcId);
-    if (it == entries_.constEnd() || !it->liveState.has_value()) { return true; }
-    return it->liveState->multiStream || !it->liveState->streams.isEmpty() ||
-           it->liveState->capacity.has_value();
+    if (it == entries_.constEnd()) { return true; }
+    const auto& liveState = it->liveState;
+    if (!liveState.has_value()) { return true; }
+    return liveState->multiStream || !liveState->streams.isEmpty() ||
+           liveState->capacity.has_value();
 }
 
 void ScreenSessionCoordinator::refreshDisplays(const QString& pcId) {

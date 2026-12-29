@@ -1363,8 +1363,9 @@ ScreenStreamResponseDto ScreenStreamResponseDto::fromJson(const QJsonObject& obj
         }
         ScreenStreamDto st = ScreenStreamDto::fromJson(stObj);
         if (st.id == 0U && r.streamEntry->numericId != 0U) { st.id = r.streamEntry->numericId; }
-        if (st.port == 0) { st.port = intOr(obj, "port", 0); }
+        if (obj.contains(QLatin1String("port"))) { st.port = intOr(obj, "port", st.port); }
         if (st.salt.isEmpty()) { st.salt = optString(obj, "salt"); }
+        if (st.viewerTag.isEmpty()) { st.viewerTag = optString(obj, "viewerTag"); }
         r.stream = std::move(st);
         if (r.streamId.isEmpty() && r.stream->id != 0U) {
             r.streamId = QString::number(r.stream->id);

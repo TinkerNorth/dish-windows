@@ -455,7 +455,7 @@ TEST_CASE("ScreenSessionCoordinator handles 404 unknownTarget and 404 unknownApp
         return f.rest->count("GET", QStringLiteral("/api/screen/targets")) > targetPollsBefore;
     }));
     const auto afterTargetErr = f.coord->snapshotFor(f.pcAId);
-    CHECK(afterTargetErr.localPictureEnding == dish::screen::EndReason::CaptureFailed);
+    CHECK(afterTargetErr.localPictureEnding == dish::screen::EndReason::CastTargetGone);
     REQUIRE(afterTargetErr.castTargets.size() == 1);
     CHECK(afterTargetErr.castTargets.front().id == QStringLiteral("cast:live"));
     f.rest->release();
