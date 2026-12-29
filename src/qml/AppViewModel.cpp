@@ -149,6 +149,7 @@ AppViewModel::AppViewModel(dish::AppModel* model, QObject* parent)
 }
 
 AppViewModel::~AppViewModel() {
+    if (model_ != nullptr) { QObject::disconnect(model_, nullptr, this, nullptr); }
     onboardingSub_ = {};
     keepAwakeSub_ = {};
     diagnostics_.reset();

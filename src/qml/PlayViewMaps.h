@@ -24,6 +24,7 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -151,7 +152,7 @@ QVariantMap buildPlayDestinationMap(const QString& pcId, bool isMoonlight, const
                                     const QString& thisDeviceLabel,
                                     const composer::MultiStreamController* multiStream);
 
-enum class PlayCtaSideEffect {
+enum class PlayCtaSideEffect : std::uint8_t {
     None,
     PlayApp,
     ShowHere,

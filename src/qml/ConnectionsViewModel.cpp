@@ -96,7 +96,7 @@ void ConnectionsViewModel::onModelStateChanged(
     }
     onlineCount_ = live;
     connectionCount_ = static_cast<int>(connections.size());
-    firstOnlineName_ = firstLabel;
+    firstOnlineName_ = std::move(firstLabel);
 
     pairingActive_ = pairingTarget.has_value();
     pairingServerName_ = pairingActive_ ? pairingTarget->name : QString();
