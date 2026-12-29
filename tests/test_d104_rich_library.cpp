@@ -21,8 +21,8 @@
 #include <QBuffer>
 #include <QColor>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
-#include <QFileInfo>
 #include <QImage>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -339,11 +339,9 @@ TEST_CASE(
     REQUIRE(memHit.has_value());
     CHECK(memHit->size() == stored->size());
     {
-        QDir dir(tmpDir.path());
-        for (const QFileInfo& fi :
-             dir.entryInfoList(QStringList{QStringLiteral("*.etag")}, QDir::Files)) {
-            QFile::remove(fi.absoluteFilePath());
-        }
+        QDirIterator it(tmpDir.path(), QStringList{QStringLiteral("*.etag")}, QDir::Files,
+                        QDirIterator::Subdirectories);
+        while (it.hasNext()) { QFile::remove(it.next()); }
     }
     const auto memEntry = cache.lookupMemoryEntry(QStringLiteral("pc1"), QStringLiteral("app1"),
                                                   QStringLiteral("cover"), QSize(200, 300));
@@ -372,11 +370,12 @@ TEST_CASE(
     REQUIRE(smallStored.has_value());
     cache.clearMemory();
     {
-        QDir dir(tmpDir.path());
-        const QFileInfoList bins =
-            dir.entryInfoList(QStringList{QStringLiteral("*.bin")}, QDir::Files);
+        QStringList bins;
+        QDirIterator it(tmpDir.path(), QStringList{QStringLiteral("*.bin")}, QDir::Files,
+                        QDirIterator::Subdirectories);
+        while (it.hasNext()) { bins.append(it.next()); }
         REQUIRE(bins.size() == 1);
-        QFile f(bins.first().absoluteFilePath());
+        QFile f(bins.first());
         REQUIRE(f.open(QIODevice::ReadWrite));
         REQUIRE(f.resize(source::library::AppArtworkCache::kMaxArtFileBytes + 64));
     }
