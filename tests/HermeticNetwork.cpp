@@ -10,6 +10,8 @@
 // Dish's own sockets and Qt's are reached through the import tables of the executable and of
 // Qt6Network, the only two modules that open one.
 
+#include "BeforeStaticObjects.h"
+
 #include <winsock2.h>
 
 #include <mswsock.h>
@@ -170,18 +172,15 @@ template <typename Function> void guard(const char* name, Function& real, Functi
     }
 }
 
-struct HermeticNetwork {
-    HermeticNetwork() {
-        guard("connect", realConnect, &guardedConnect);
-        guard("WSAConnect", realWsaConnect, &guardedWsaConnect);
-        guard("sendto", realSendTo, &guardedSendTo);
-        guard("WSASendMsg", realSendMsg, &guardedSendMsg);
-        guard("WSAIoctl", realIoctl, &guardedIoctl);
-        guard("getaddrinfo", realGetAddrInfo, &guardedGetAddrInfo);
-    }
-};
-
-// Never referenced: its constructor is the point, and it runs at static initialisation.
-const HermeticNetwork g_hermeticNetwork;
+void guardTheNetwork() {
+    guard("connect", realConnect, &guardedConnect);
+    guard("WSAConnect", realWsaConnect, &guardedWsaConnect);
+    guard("sendto", realSendTo, &guardedSendTo);
+    guard("WSASendMsg", realSendMsg, &guardedSendMsg);
+    guard("WSAIoctl", realIoctl, &guardedIoctl);
+    guard("getaddrinfo", realGetAddrInfo, &guardedGetAddrInfo);
+}
 
 } // namespace
+
+DISH_BEFORE_STATIC_OBJECTS(guardTheNetwork)

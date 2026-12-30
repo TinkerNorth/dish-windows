@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// Linked into every test executable (tests/CMakeLists.txt adds it). Before main, the process gets a
-// registry hive and a profile folder of its own, so no test can read or write the settings of the
-// person running it. Production code opens QSettings("Dish", "Dish") and %LOCALAPPDATA% by itself,
-// so a test that forgets to inject a store lands here instead of in the real one.
+// Linked into every test executable (tests/CMakeLists.txt adds it). Before anything else runs, the
+// process gets a registry hive and a profile folder of its own, so no test can read or write the
+// settings of the person running it. Production code opens QSettings("Dish", "Dish") and
+// %LOCALAPPDATA% by itself, so a test that forgets to inject a store lands here instead of in the
+// real one.
+
+#include "BeforeStaticObjects.h"
 
 #include <windows.h>
 
@@ -85,7 +88,8 @@ class HermeticProcess {
     HKEY hive_ = nullptr;
 };
 
-// Never referenced: its constructor is the point, and it runs at static initialisation.
-const HermeticProcess g_hermeticProcess;
+void enterPrivateProfile() { static const HermeticProcess process; }
 
 } // namespace
+
+DISH_BEFORE_STATIC_OBJECTS(enterPrivateProfile)
