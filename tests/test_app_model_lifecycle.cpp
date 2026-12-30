@@ -20,6 +20,8 @@
 #include "Network/WifiConnectionManager.h"
 #include "composer/MultiStreamController.h"
 #include "composer/PowerLifecycleBridge.h"
+#include "composer/TaskbarController.h"
+#include "fakes/FakeTaskbarGateway.h"
 #include "qml/AppViewModel.h"
 #include "qml/chrome/ForeignTypes.h"
 #include "source/system/QtTimerScheduler.h"
@@ -38,6 +40,7 @@
 #include <chrono>
 #include <memory>
 #include <thread>
+#include <utility>
 
 namespace {
 
@@ -67,12 +70,18 @@ QList<dish::models::MoonlightHost> scanUntilCancelled(const std::atomic<bool>* c
     return {};
 }
 
-// `wifi` must outlive the model.
+// `wifi` must outlive the model these are handed to.
+dish::AppModel::Surroundings nothingOfThisPc(dish::test::FakeWifiEffects& wifi) {
+    return {std::make_unique<NoopWakeInhibitor>(),
+            std::make_unique<AlwaysAwake>(),
+            std::make_unique<dish::source::Win32TrayIcon>(std::make_unique<NoNotificationArea>()),
+            std::make_unique<dish::test::FakeTaskbarGateway>(),
+            wifi.effects(),
+            &scanUntilCancelled};
+}
+
 std::unique_ptr<dish::AppModel> isolatedModel(dish::test::FakeWifiEffects& wifi) {
-    return std::make_unique<dish::AppModel>(dish::AppModel::Surroundings{
-        std::make_unique<NoopWakeInhibitor>(), std::make_unique<AlwaysAwake>(),
-        std::make_unique<dish::source::Win32TrayIcon>(std::make_unique<NoNotificationArea>()),
-        wifi.effects(), &scanUntilCancelled});
+    return std::make_unique<dish::AppModel>(nothingOfThisPc(wifi));
 }
 
 } // namespace
@@ -98,6 +107,22 @@ TEST_CASE("AppModel survives repeated construct, start, and ordered teardown cyc
         model.reset();
         QCoreApplication::processEvents();
     }
+}
+
+TEST_CASE("A started model writes its Jump List to the taskbar it was handed",
+          "[lifecycle][appmodel]") {
+    dish::test::ensureApp();
+
+    dish::test::FakeWifiEffects wifi;
+    auto surroundings = nothingOfThisPc(wifi);
+    auto taskbar = std::make_unique<dish::test::FakeTaskbarGateway>();
+    const dish::test::FakeTaskbarGateway& handedIn = *taskbar;
+    surroundings.taskbar = std::move(taskbar);
+
+    dish::AppModel model(std::move(surroundings));
+    model.start();
+    model.taskbar()->flushJumpList();
+    CHECK(handedIn.jumpListCalls == 1);
 }
 
 TEST_CASE("SlotRouter destructor detaches GamepadInputProcessor sink cleanly",

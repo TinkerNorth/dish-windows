@@ -25,6 +25,7 @@
 #include "source/screen/ScreenMediaViewerAdapter.h"
 #include "source/system/PowerStatus.h"
 #include "source/system/UsbHostProbe.h"
+#include "source/system/Win32TaskbarGateway.h"
 
 #include <algorithm>
 #include <chrono>
@@ -112,8 +113,9 @@ directSyntheticIds(const std::vector<source::usb::UsbGamepadManager::DirectPad>&
 AppModel::AppModel(QObject* parent)
     : AppModel(Surroundings{std::make_unique<source::SetThreadExecutionStateInhibitor>(),
                             std::make_unique<source::WindowsPowerSleepMonitor>(),
-                            source::makeSystemTrayIcon(), net::realWifiManagerEffects(),
-                            &net::MoonlightManager::scanLan},
+                            source::makeSystemTrayIcon(),
+                            std::make_unique<source::Win32TaskbarGateway>(),
+                            net::realWifiManagerEffects(), &net::MoonlightManager::scanLan},
                parent) {}
 
 AppModel::AppModel(Surroundings surroundings, QObject* parent)
@@ -165,8 +167,8 @@ AppModel::AppModel(Surroundings surroundings, QObject* parent)
       trayComposer_(backgroundCoordinator_->windowVisible(), streamingSlotCount_, trayContext_),
       trayController_(trayComposer_.state(), tray_.get()),
       startupGateway_(std::make_unique<source::WindowsRunKeyStartupGateway>()),
-      taskbarGateway_(std::make_unique<source::Win32TaskbarGateway>()),
-      taskbarController_(taskbarGateway_.get()), updateCoordinator_(&updatePrefs_, nullptr),
+      taskbarGateway_(std::move(surroundings.taskbar)), taskbarController_(taskbarGateway_.get()),
+      updateCoordinator_(&updatePrefs_, nullptr),
       catalogHttp_(std::make_unique<net::HTTPClient>(nullptr)), catalogRepo_(catalogHttp_.get()),
       motionEnabledStore_(&motionPrefRepo_), joystickRemapStore_(&joystickRemapRepo_),
       catalogSnapshot_(composer::CatalogSnapshot{}), catalogComposer_(catalogSnapshot_),

@@ -96,9 +96,9 @@
 #include "source/system/MachineIdentity.h"
 #include "source/system/SleepMonitor.h"
 #include "source/system/StartupRegistration.h"
+#include "source/system/TaskbarGateway.h"
 #include "source/system/ThreadPriority.h"
 #include "source/system/WakeInhibitor.h"
-#include "source/system/Win32TaskbarGateway.h"
 #include "source/tray/TrayBalloonNotifier.h"
 #include "source/tray/Win32TrayIcon.h"
 #include "source/usb/UsbDeviceNotification.h"
@@ -143,12 +143,13 @@ class AppModel : public QObject {
     Q_OBJECT
   public:
     // What a started model reaches outside this process. A test hands in its own, so starting one
-    // there holds no wake lock, asks nobody on the network, adds nothing to the notification area
-    // and behaves the same whether this PC's screen is on or off.
+    // there holds no wake lock, asks nobody on the network, leaves the notification area and the
+    // real Dish's Jump List alone, and behaves the same whether this PC's screen is on or off.
     struct Surroundings {
         std::unique_ptr<source::WakeInhibitor> inhibitor;
         std::unique_ptr<source::SleepMonitor> sleepMonitor;
         std::unique_ptr<source::Win32TrayIcon> tray;
+        std::unique_ptr<source::TaskbarGateway> taskbar;
         net::WifiManagerEffects wifi;
         net::MoonlightManager::ScanFn moonlightScan;
     };
@@ -764,7 +765,7 @@ class AppModel : public QObject {
 
     std::unique_ptr<source::StartupGateway> startupGateway_;
     // Declaration order matters: the gateway must outlive the controller.
-    std::unique_ptr<source::Win32TaskbarGateway> taskbarGateway_;
+    std::unique_ptr<source::TaskbarGateway> taskbarGateway_;
     composer::TaskbarController taskbarController_;
     bool taskbarApplyInFlight_ = false;
 
