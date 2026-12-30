@@ -108,12 +108,8 @@ void browsesTheNetwork(SOCKET /*own*/) { ::DnsServiceBrowse(nullptr, nullptr); }
 void pings(SOCKET /*own*/) {
     ::IcmpSendEcho(INVALID_HANDLE_VALUE, 0, nullptr, 0, nullptr, nullptr, 0, 0);
 }
-void joinsAGroup(SOCKET own) {
-    ip_mreq group{};
-    ::inet_pton(AF_INET, "224.0.0.251", &group.imr_multiaddr);
-    group.imr_interface.s_addr = htonl(INADDR_LOOPBACK); // where no router hears of it
-    ::setsockopt(own, IPPROTO_IP, IP_ADD_MEMBERSHIP, reinterpret_cast<const char*>(&group),
-                 sizeof(group));
+template <int level, int option> void sets(SOCKET own) {
+    ::setsockopt(own, level, option, nullptr, 0); // Windows refuses an option without a value
 }
 void searchesForAProxy(SOCKET /*own*/) {
     ::WinHttpGetProxyForUrl(nullptr, nullptr, nullptr, nullptr);
@@ -263,6 +259,21 @@ TEST_CASE("A network call the guard does not judge ends the run too", "[hermetic
     CHECK(endsTheRun(&asksDns, own.get()));
     CHECK(endsTheRun(&browsesTheNetwork, own.get()));
     CHECK(endsTheRun(&pings, own.get()));
-    CHECK(endsTheRun(&joinsAGroup, own.get()));
     CHECK(endsTheRun(&searchesForAProxy, own.get()));
+}
+
+TEST_CASE("Joining a multicast group ends the run, whichever way it is asked for", "[hermetic]") {
+    const dish::net::WinsockInit winsock;
+    const dish::net::ScopedSocket own;
+    CHECK(endsTheRun(&sets<IPPROTO_IP, IP_ADD_MEMBERSHIP>, own.get()));
+    CHECK(endsTheRun(&sets<IPPROTO_IP, IP_ADD_SOURCE_MEMBERSHIP>, own.get()));
+    CHECK(endsTheRun(&sets<IPPROTO_IP, MCAST_JOIN_GROUP>, own.get()));
+    CHECK(endsTheRun(&sets<IPPROTO_IP, MCAST_JOIN_SOURCE_GROUP>, own.get()));
+    CHECK(endsTheRun(&sets<IPPROTO_IPV6, IPV6_ADD_MEMBERSHIP>, own.get()));
+    CHECK(endsTheRun(&sets<IPPROTO_IPV6, MCAST_JOIN_GROUP>, own.get()));
+    CHECK(endsTheRun(&sets<IPPROTO_IPV6, MCAST_JOIN_SOURCE_GROUP>, own.get()));
+
+    // The same number is another option on another level.
+    STATIC_REQUIRE(TCP_FASTOPEN == IP_ADD_SOURCE_MEMBERSHIP);
+    CHECK_FALSE(endsTheRun(&sets<IPPROTO_TCP, TCP_FASTOPEN>, own.get()));
 }
