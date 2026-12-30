@@ -173,7 +173,7 @@ std::uint32_t ScreenMediaViewerAdapter::activeAudioEndpointChannels() const {
 }
 
 std::vector<models::ViewerVideoDto> ScreenMediaViewerAdapter::probeVideoCapabilities() {
-    return probeViewerVideoCapabilities();
+    return viewerVideoCapabilities(probeVideoDecoders());
 }
 
 dish::screen::DisplayProbeInfo ScreenMediaViewerAdapter::probeTargetDisplay(void* hwnd) const {

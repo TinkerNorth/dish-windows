@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Dish contributors.
 //
 // Windows-side media engine tests: ScreenMediaSocket loopback + wake,
-// ScreenVideoSink mailbox overwrite semantics, runtime Windows Media Foundation
-// video decoder capability probe and H.264 Annex-B decode smoke,
+// ScreenVideoSink mailbox overwrite semantics, what the viewer offers for the
+// video decoders a PC has and an H.264 Annex-B decode smoke,
 // ScreenMediaControls safe unattached lifecycle, and ScreenViewer
 // bind/identity/close.
 
@@ -393,34 +393,34 @@ TEST_CASE("ScreenVideoPresenter preserves live textures on rebuild failure, reta
     }
 }
 
-TEST_CASE("probeViewerVideoCapabilities opens native Media Foundation decoders accurately",
+TEST_CASE("The viewer offers AV1 before HEVC before H.264, each as far as its decoder goes",
           "[screen][windows][decoder]") {
-    const auto caps = scr::probeViewerVideoCapabilities();
-    REQUIRE_FALSE(caps.empty());
+    constexpr auto kGpu = scr::VideoDecoderBackend::MediaFoundationD3D11;
+    constexpr auto kCpu = scr::VideoDecoderBackend::MediaFoundationSoftware;
 
-    bool foundHevc = false;
-    bool foundH264 = false;
-    for (const auto& cap : caps) {
-        CHECK(cap.maxWidth >= 1920);
-        CHECK(cap.maxHeight >= 1080);
-        CHECK(cap.maxFps >= 60);
-        if (cap.codec == QStringLiteral("hevc")) { foundHevc = true; }
-        if (cap.codec == QStringLiteral("h264")) { foundH264 = true; }
-    }
+    const auto all = scr::viewerVideoCapabilities(
+        {.av1 = kGpu, .hevc = kGpu, .h264 = kCpu, .av1Main10 = true, .hevcMain10 = false});
+    REQUIRE(all.size() == 3U);
+    CHECK(all[0].codec == QStringLiteral("av1"));
+    CHECK(all[0].maxWidth == 7680);
+    CHECK(all[0].maxFps == 240);
+    CHECK(all[0].hdr10);
+    CHECK(all[1].codec == QStringLiteral("hevc"));
+    CHECK_FALSE(all[1].hdr10);
+    CHECK(all[2].codec == QStringLiteral("h264"));
+    CHECK(all[2].maxWidth == 1920);
+    CHECK(all[2].maxFps == 60);
 
-    // Inbox Microsoft H.264 decoder MFT is always present on standard Windows.
-    CHECK(foundH264);
-    // HEVC is advertised if and only if Media Foundation can open an HEVC MFT,
-    // and hdr10 is advertised only when D3D11 HEVC Main10 + P010 are supported.
-    CHECK(foundHevc == scr::ScreenVideoDecoder::supportsHevc());
-    if (foundHevc) {
-        CHECK(caps.front().codec == QStringLiteral("hevc"));
-        CHECK(caps.front().hdr10 == scr::ScreenVideoDecoder::supportsHevcMain10());
-    }
+    // Ten bits need the GPU, and a codec nothing opened is not offered.
+    const auto software = scr::viewerVideoCapabilities({.hevc = kCpu, .hevcMain10 = true});
+    REQUIRE(software.size() == 1U);
+    CHECK_FALSE(software[0].hdr10);
+}
 
-    // DXGI output HDR probe is always safe even on headless/CI adapters.
-    const scr::DisplayHdrCapabilities dispHdr = scr::probeDisplayHdr10(nullptr);
-    CHECK(dispHdr.maxLuminanceNits >= 0);
+TEST_CASE("The display HDR probe answers on any adapter, headless ones too",
+          "[screen][windows][hdr]") {
+    const scr::DisplayHdrCapabilities display = scr::probeDisplayHdr10(nullptr);
+    CHECK((display.hdrActive || display.maxLuminanceNits == 0));
 }
 
 TEST_CASE("ScreenVideoDecoder decodes an H.264 Annex-B IDR frame via Media Foundation",
