@@ -344,6 +344,8 @@ set(DISH_TEST_SOURCES
     test_bluetooth_radio_source.cpp
     test_performance_invariants.cpp
     test_hermetic_process.cpp
+    test_hermetic_pads.cpp
+    test_hermetic_network.cpp
     test_architecture_purity.cpp)
 
 add_executable(DishTests ${DISH_TEST_SOURCES})
@@ -527,7 +529,8 @@ endif()
 
 # The isolation cases once more, in an executable that carries Dish's network code and nothing above
 # it: what a new one looks like to the rule at the end of this file.
-add_executable(DishIsolationTests CrtAssertToStderr.cpp test_hermetic_process.cpp)
+add_executable(DishIsolationTests CrtAssertToStderr.cpp
+    test_hermetic_process.cpp test_hermetic_pads.cpp test_hermetic_network.cpp)
 target_compile_definitions(DishIsolationTests PRIVATE DISH_QM_DIR="${CMAKE_BINARY_DIR}")
 target_link_libraries(DishIsolationTests
     PRIVATE
