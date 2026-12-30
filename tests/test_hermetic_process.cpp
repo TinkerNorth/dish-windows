@@ -9,6 +9,7 @@
 
 #include <QCoreApplication>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QString>
@@ -103,4 +104,21 @@ TEST_CASE("The next test process clears away what dead ones left", "[hermetic]")
     CHECK(fs::exists(starting));
     CHECK(fs::exists(qEnvironmentVariable("APPDATA").toStdWString())); // of this process, alive
     for (const fs::path& folder : {killed, halfCleared, starting}) { fs::remove_all(folder); }
+}
+
+TEST_CASE("A test process that gets no folder of its own refuses to run", "[hermetic]") {
+    dish::test::ensureApp();
+    const QString nowhere = qEnvironmentVariable("LOCALAPPDATA") + QStringLiteral("/nowhere");
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    environment.insert(QStringLiteral("TMP"), nowhere);
+    environment.insert(QStringLiteral("TEMP"), nowhere);
+
+    QProcess next;
+    next.setProcessEnvironment(environment);
+    next.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--libidentify")});
+    REQUIRE(next.waitForFinished());
+
+    CHECK(next.exitCode() == EXIT_FAILURE);
+    CHECK(next.readAllStandardError().contains(
+        "finding the temporary folder failed; refusing to test on the real settings"));
 }
