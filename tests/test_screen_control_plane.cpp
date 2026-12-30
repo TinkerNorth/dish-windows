@@ -27,11 +27,13 @@
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QHostAddress>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSettings>
 #include <QTemporaryFile>
 #include <QThread>
+#include <QUdpSocket>
 
 #include <cstdint>
 #include <memory>
@@ -311,6 +313,7 @@ struct CoordinatorFixture {
     HTTPClient* http = nullptr;
     std::unique_ptr<dish::net::WifiConnectionManager> wifi;
     std::unique_ptr<ScreenStackHarness> stack;
+    QUdpSocket media; // where pcA's streams come from: it hears the viewer and says nothing
 
     dish::models::DiscoveredServer pcA;
     dish::models::DiscoveredServer pcB;
@@ -321,6 +324,7 @@ struct CoordinatorFixture {
     CoordinatorFixture() {
         dish::test::ensureApp();
         REQUIRE(settingsFile.open());
+        REQUIRE(media.bind(QHostAddress::LocalHost, 0));
         store = std::make_unique<dish::net::ConnectionStore>(
             std::make_unique<QSettings>(settingsFile.fileName(), QSettings::IniFormat));
 
@@ -407,11 +411,12 @@ struct CoordinatorFixture {
                    R"({"epoch":10,"apps":[{"id":"desktop","kind":"desktop","name":"Desktop","running":true}],)"
                    R"("app":{"id":"desktop","state":"running"},)"
                    R"("video":{"on":"%1"},"audio":{"on":"%2","route":"%3"},)"
-                   R"("stream":{"id":%4,"port":9880,"salt":"a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",)"
-                   R"("viewerTag":"%5","aead":"chacha20poly1305","reportEveryFrames":4,)"
-                   R"("maxFrameBytes":4194304%6%7}})")
+                   R"("stream":{"id":%4,"port":%5,"salt":"a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",)"
+                   R"("viewerTag":"%6","aead":"chacha20poly1305","reportEveryFrames":4,)"
+                   R"("maxFrameBytes":4194304%7%8}})")
             .arg(picOn, audOn, audioRoute)
             .arg(streamId)
+            .arg(media.localPort())
             .arg(tagHex, videoJson, audioJson)
             .toUtf8();
     }

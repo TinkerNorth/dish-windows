@@ -128,6 +128,10 @@ jobs:
       - name: Run tests
         run: ctest --preset debug --parallel
 
+      - name: The tests left nothing on the runner
+        shell: pwsh
+        run: ./scripts/check-tests-left-nothing.ps1
+
       # Must run after Build: qt_add_qml_module generates the Dish.Chrome
       # qmldir/qmltypes into build/, which importing pages resolve against.
       # File set and flags live in scripts/check-qml.ps1, shared with
@@ -352,6 +356,10 @@ jobs:
           $clDir = Split-Path -Parent (Get-Command cl.exe).Source
           $env:PATH = "$clDir;$env:PATH"
           ctest --test-dir build-asan --parallel --output-on-failure
+
+      - name: The tests left nothing on the runner
+        shell: pwsh
+        run: ./scripts/check-tests-left-nothing.ps1
 
   # Required status check on main (branch protection expects this exact job
   # name). Aggregates all parallel lanes so none can fail silently.

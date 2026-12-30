@@ -36,9 +36,10 @@ inline constexpr const char* kSettingsApplication = "Dish";
 // probes it and skips the handoff without consuming an attempt, which is what
 // keeps fast-user-switching and double-launches from fighting over an apply.
 // It is a probe, not single-instancing: the second instance runs normally.
+// The name is a parameter so a test can hold one no running Dish looks at.
 class RunningInstanceMutex {
   public:
-    RunningInstanceMutex();
+    explicit RunningInstanceMutex(const wchar_t* name);
     ~RunningInstanceMutex();
     RunningInstanceMutex(const RunningInstanceMutex&) = delete;
     RunningInstanceMutex& operator=(const RunningInstanceMutex&) = delete;
@@ -60,7 +61,8 @@ class UpdateHandoff {
     // immediately. The installer (Inno Setup, /OTA mode) waits for this
     // process's Running mutex to clear before it touches a file. False means
     // "carry on starting normally", which is also every failure path.
-    static bool runStartupHandoff(int argc, char** argv);
+    static bool runStartupHandoff(int argc, char** argv,
+                                  const wchar_t* runningMutex = kRunningMutexName);
 
     // The full guard set over the highest surviving stage, in order: version
     // parses, version > DISH_VERSION strictly, attempts below the cap, exe
@@ -92,7 +94,7 @@ class UpdateHandoff {
     static bool spawnStagedApply(const StagedUpdate& staged);
 
     // Another dish.exe already owns the update lifecycle.
-    static bool anotherInstanceRunning();
+    static bool anotherInstanceRunning(const wchar_t* runningMutex);
 
     // Absolute path of the running executable, forward slashes.
     static QString runningExecutablePath();

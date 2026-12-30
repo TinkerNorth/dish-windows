@@ -343,6 +343,7 @@ set(DISH_TEST_SOURCES
     test_diagnostics_session_coordinator.cpp
     test_bluetooth_radio_source.cpp
     test_performance_invariants.cpp
+    test_hermetic_process.cpp
     test_architecture_purity.cpp)
 
 add_executable(DishTests ${DISH_TEST_SOURCES})
@@ -617,3 +618,18 @@ elseif(WIN32)
 else()
     catch_discover_tests(DishTests)
 endif()
+
+# Every executable that runs tests, so a new one cannot run on the settings of whoever starts it
+# (HermeticProcess.cpp) or reach a host on their network (HermeticNetwork.cpp). Only the live E2E
+# harness may do the second: reaching the satellite its environment names is what it is for.
+get_property(_dish_test_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+foreach(_dish_target IN LISTS _dish_test_targets)
+    get_target_property(_dish_libraries ${_dish_target} LINK_LIBRARIES)
+    if("${_dish_libraries}" MATCHES "Catch2::|Qt6::(Quick)?Test")
+        target_sources(${_dish_target} PRIVATE HermeticProcess.cpp)
+        if("dish_app_qml" IN_LIST _dish_libraries
+           AND NOT _dish_target STREQUAL "DishLiveSatelliteE2ETests")
+            target_sources(${_dish_target} PRIVATE HermeticNetwork.cpp)
+        endif()
+    endif()
+endforeach()

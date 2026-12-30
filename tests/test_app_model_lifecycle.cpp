@@ -12,6 +12,7 @@
 
 #include "app/AppModel.h"
 #include "app/SlotRouter.h"
+#include "FakeWifiEffects.h"
 #include "Input/GamepadInputProcessor.h"
 #include "InstalledCatalog.h"
 #include "Network/ConnectionHub.h"
@@ -22,7 +23,10 @@
 #include "qml/AppViewModel.h"
 #include "qml/chrome/ForeignTypes.h"
 #include "source/system/QtTimerScheduler.h"
+#include "source/system/SleepMonitor.h"
 #include "source/system/WakeInhibitor.h"
+#include "source/tray/NotifyIconShell.h"
+#include "source/tray/Win32TrayIcon.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -30,7 +34,10 @@
 #include <QElapsedTimer>
 #include <QString>
 
+#include <atomic>
+#include <chrono>
 #include <memory>
+#include <thread>
 
 namespace {
 
@@ -43,16 +50,44 @@ class NoopWakeInhibitor final : public dish::source::WakeInhibitor {
     dish::reducer::KeepAwakeReach held_ = dish::reducer::KeepAwakeReach::None;
 };
 
+class AlwaysAwake final : public dish::source::SleepMonitor {
+  public:
+    void start() override {}
+    void stop() override {}
+};
+
+class NoNotificationArea final : public dish::source::NotifyIconShell {
+  public:
+    bool notify(DWORD, NOTIFYICONDATAW&) override { return true; }
+};
+
+// A sweep that finds nobody and is still going whenever the model lets go of it.
+QList<dish::models::MoonlightHost> scanUntilCancelled(const std::atomic<bool>* cancelled) {
+    while (!cancelled->load()) { std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
+    return {};
+}
+
+// `wifi` must outlive the model.
+std::unique_ptr<dish::AppModel> isolatedModel(dish::test::FakeWifiEffects& wifi) {
+    return std::make_unique<dish::AppModel>(dish::AppModel::Surroundings{
+        std::make_unique<NoopWakeInhibitor>(), std::make_unique<AlwaysAwake>(),
+        std::make_unique<dish::source::Win32TrayIcon>(std::make_unique<NoNotificationArea>()),
+        wifi.effects(), &scanUntilCancelled});
+}
+
 } // namespace
 
 TEST_CASE("AppModel survives repeated construct, start, and ordered teardown cycles",
           "[lifecycle][appmodel]") {
     dish::test::ensureApp();
 
+    dish::test::FakeWifiEffects wifi;
     for (int cycle = 0; cycle < 2; ++cycle) {
-        auto model = std::make_unique<dish::AppModel>(std::make_unique<NoopWakeInhibitor>());
+        auto model = isolatedModel(wifi);
         model->start();
         QCoreApplication::processEvents();
+        CHECK(model->moonlight()->isScanning());
+        CHECK(wifi.scansStarted() == cycle + 1);
         CHECK(model->wifi() != nullptr);
         CHECK(model->hub() != nullptr);
         CHECK(model->router() != nullptr);
@@ -114,7 +149,8 @@ TEST_CASE("AppViewModel destruction cancels pending async custom-connection call
           "[lifecycle][appvm]") {
     dish::test::ensureApp();
 
-    auto model = std::make_unique<dish::AppModel>(std::make_unique<NoopWakeInhibitor>());
+    dish::test::FakeWifiEffects wifi;
+    auto model = isolatedModel(wifi);
     std::function<void(const QStringList&)> capturedResolve;
     model->moonlight()->setCustomProbeEffectsForTest(
         [&](const QString&, QObject*, std::function<void(const QStringList&)> done) {
@@ -141,9 +177,10 @@ TEST_CASE("The App singleton's QML factory forgets an AppViewModel that has died
     dish::test::ensureApp();
     using dish::chrome::AppViewModelForeign;
 
-    dish::AppModel model(std::make_unique<NoopWakeInhibitor>());
+    dish::test::FakeWifiEffects wifi;
+    const auto model = isolatedModel(wifi);
     {
-        dish::qml::AppViewModel vm(&model);
+        dish::qml::AppViewModel vm(model.get());
         AppViewModelForeign::setInstance(&vm);
         CHECK(AppViewModelForeign::create(nullptr, nullptr) == &vm);
     }
@@ -155,9 +192,10 @@ TEST_CASE("AppModel teardown while started with Moonlight hosts does not restart
           "[lifecycle][appmodel]") {
     dish::test::ensureApp();
 
-    auto model = std::make_unique<dish::AppModel>(std::make_unique<NoopWakeInhibitor>());
+    dish::test::FakeWifiEffects wifi;
+    auto model = isolatedModel(wifi);
     model->start();
-    model->moonlight()->addManualHost(QStringLiteral("127.0.0.1"),
+    model->moonlight()->addManualHost(QStringLiteral("192.0.2.11"),
                                       QStringLiteral("Test Moonlight"));
     model->setPriorityDiscoveryActive(true);
     QCoreApplication::processEvents();
@@ -177,7 +215,8 @@ TEST_CASE("AppViewModel destructor clears MultiStreamController settings resolve
           "[lifecycle][appvm]") {
     dish::test::ensureApp();
 
-    auto model = std::make_unique<dish::AppModel>(std::make_unique<NoopWakeInhibitor>());
+    dish::test::FakeWifiEffects wifi;
+    auto model = isolatedModel(wifi);
     REQUIRE(model->multiStream() != nullptr);
     CHECK_FALSE(model->multiStream()->hasSettingsResolver());
     {

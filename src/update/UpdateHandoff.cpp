@@ -43,18 +43,18 @@ bool hasNoHandoffFlag(int argc, char** argv) {
 
 } // namespace
 
-RunningInstanceMutex::RunningInstanceMutex() {
+RunningInstanceMutex::RunningInstanceMutex(const wchar_t* name) {
     // Not an error when it already exists: this is a presence beacon, not a
     // single-instance guard, and the second instance must still run.
-    handle_ = ::CreateMutexW(nullptr, FALSE, UpdateHandoff::kRunningMutexName);
+    handle_ = ::CreateMutexW(nullptr, FALSE, name);
 }
 
 RunningInstanceMutex::~RunningInstanceMutex() {
     if (handle_ != nullptr) { ::CloseHandle(static_cast<HANDLE>(handle_)); }
 }
 
-bool UpdateHandoff::anotherInstanceRunning() {
-    HANDLE existing = ::OpenMutexW(SYNCHRONIZE, FALSE, kRunningMutexName);
+bool UpdateHandoff::anotherInstanceRunning(const wchar_t* runningMutex) {
+    HANDLE existing = ::OpenMutexW(SYNCHRONIZE, FALSE, runningMutex);
     if (existing == nullptr) { return false; }
     ::CloseHandle(existing);
     return true;
@@ -205,7 +205,7 @@ bool UpdateHandoff::spawnStagedApply(const StagedUpdate& staged) {
     return true;
 }
 
-bool UpdateHandoff::runStartupHandoff(int argc, char** argv) {
+bool UpdateHandoff::runStartupHandoff(int argc, char** argv, const wchar_t* runningMutex) {
     // 1. The loop breaker: the installer relaunches the OLD exe with exactly
     //    this flag after a failed apply, and the troubleshooting docs use it
     //    too. Skip-once semantics: nothing is persisted.
@@ -213,7 +213,7 @@ bool UpdateHandoff::runStartupHandoff(int argc, char** argv) {
 
     // 2. Another instance owns the lifecycle. Skipping here does NOT consume an
     //    attempt: nothing was wrong with the stage.
-    if (anotherInstanceRunning()) { return false; }
+    if (anotherInstanceRunning(runningMutex)) { return false; }
 
     const QString currentVersion = QString::fromLatin1(DISH_VERSION);
     auto staged = verifiedStageForApply(currentVersion);

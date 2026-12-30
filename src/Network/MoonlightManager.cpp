@@ -250,8 +250,13 @@ void MoonlightHotRoute::forwardTouch(bool finger0Active, std::uint8_t finger0Id,
 }
 
 MoonlightManager::MoonlightManager(std::shared_ptr<QSettings> settings, QObject* parent)
+    : MoonlightManager(std::move(settings), &MoonlightManager::scanLan, parent) {}
+
+MoonlightManager::MoonlightManager(std::shared_ptr<QSettings> settings, ScanFn scan,
+                                   QObject* parent)
     : QObject(parent),
-      repo_(std::make_unique<repository::MoonlightHostRepository>(std::move(settings))) {
+      repo_(std::make_unique<repository::MoonlightHostRepository>(std::move(settings))),
+      scan_(std::move(scan)) {
     bindings_ = repo_->bindings();
 }
 
@@ -302,25 +307,26 @@ void MoonlightManager::startDiscovery() {
                          if (cancelled) { return; }
                          applyDiscoverySweep(found);
                      });
-    watcher->setFuture(QtConcurrent::run([cancelToken] {
-        // Discover both _nvstream._tcp and _punktfunk._udp concurrently in one sweep.
-        auto nvFuture = QtConcurrent::run([cancelToken] {
-            return NvstreamDiscovery::discover(NvstreamDiscovery::kDefaultTimeoutMs,
-                                               cancelToken.get());
-        });
-        const auto punktfunkFound =
-            PunktfunkDiscovery::discover(PunktfunkDiscovery::kDefaultTimeoutMs, cancelToken.get());
-        QList<models::MoonlightHost> merged = punktfunkFound;
-        QSet<QString> seenIps;
-        for (const auto& h : merged) { seenIps.insert(h.ip); }
-        for (const auto& h : nvFuture.result()) {
-            if (!seenIps.contains(h.ip)) {
-                seenIps.insert(h.ip);
-                merged.append(h);
-            }
+    watcher->setFuture(
+        QtConcurrent::run([scan = scan_, cancelToken] { return scan(cancelToken.get()); }));
+}
+
+QList<models::MoonlightHost> MoonlightManager::scanLan(const std::atomic<bool>* cancelled) {
+    // Discover both _nvstream._tcp and _punktfunk._udp concurrently in one sweep.
+    auto nvFuture = QtConcurrent::run([cancelled] {
+        return NvstreamDiscovery::discover(NvstreamDiscovery::kDefaultTimeoutMs, cancelled);
+    });
+    QList<models::MoonlightHost> merged =
+        PunktfunkDiscovery::discover(PunktfunkDiscovery::kDefaultTimeoutMs, cancelled);
+    QSet<QString> seenIps;
+    for (const auto& h : merged) { seenIps.insert(h.ip); }
+    for (const auto& h : nvFuture.result()) {
+        if (!seenIps.contains(h.ip)) {
+            seenIps.insert(h.ip);
+            merged.append(h);
         }
-        return merged;
-    }));
+    }
+    return merged;
 }
 
 void MoonlightManager::cancelDiscovery() {

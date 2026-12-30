@@ -110,28 +110,34 @@ directSyntheticIds(const std::vector<source::usb::UsbGamepadManager::DirectPad>&
 } // namespace
 
 AppModel::AppModel(QObject* parent)
-    : AppModel(std::make_unique<source::SetThreadExecutionStateInhibitor>(), parent) {}
+    : AppModel(Surroundings{std::make_unique<source::SetThreadExecutionStateInhibitor>(),
+                            std::make_unique<source::WindowsPowerSleepMonitor>(),
+                            source::makeSystemTrayIcon(), net::realWifiManagerEffects(),
+                            &net::MoonlightManager::scanLan},
+               parent) {}
 
-AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* parent)
+AppModel::AppModel(Surroundings surroundings, QObject* parent)
     : QObject(parent), store_(std::make_unique<net::ConnectionStore>()),
-      wifi_(std::make_unique<net::WifiConnectionManager>(store_.get(), nullptr)),
+      wifi_(std::make_unique<net::WifiConnectionManager>(store_.get(), new net::HTTPClient,
+                                                         std::move(surroundings.wifi), nullptr)),
       hub_(std::make_unique<net::ConnectionHub>(wifi_.get(), store_.get(), nullptr)),
       connections_(
           std::make_unique<composer::ConnectionCoordinator>(wifi_.get(), hub_.get(), nullptr)),
       diagnosticsRecorder_(connections_->connections(), &diagnosticsLog_, &wallClockMs),
+      moonlight_(nullptr, std::move(surroundings.moonlightScan)),
       bridge_(std::make_unique<input::SDLGamepadBridge>(&processor_, nullptr)),
       featureSettings_(std::make_unique<FeatureSettings>(nullptr)),
       autoReconnectTimer_(std::make_unique<QTimer>(nullptr)),
       foregroundDiscoveryTimer_(std::make_unique<QTimer>(nullptr)),
-      inhibitor_(std::move(inhibitor)),
+      inhibitor_(std::move(surroundings.inhibitor)),
       controllerActivity_([this] { return processor_.actuationCount(); }),
       wakeComposer_(streamingSlotCount_, controllerActivity_.state(), keepAwakeStore_.state(),
                     screenPictureAwake_),
       wakeController_(wakeComposer_.state(), inhibitor_.get()),
       themeController_(themeStore_.state()), crashController_(crashStore_.state(), &crashBackend_),
-      tray_(source::makeSystemTrayIcon()),
+      tray_(std::move(surroundings.tray)),
       notifier_(std::make_unique<source::TrayBalloonNotifier>(tray_.get())),
-      sleepMonitor_(std::make_unique<source::WindowsPowerSleepMonitor>()),
+      sleepMonitor_(std::move(surroundings.sleepMonitor)),
       screenScheduler_(std::make_unique<source::QtTimerScheduler>(nullptr)),
       screenTransport_(std::make_unique<source::screen::ScreenControlTransport>(
           wifi_.get(), store_.get(), nullptr)),

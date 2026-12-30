@@ -629,10 +629,13 @@ class HotPathRig {
         return std::make_unique<QSettings>(shared->fileName(), QSettings::IniFormat);
     }
 
-    // The production effects, except that every session's UDP link opens to its loopback
-    // satellite: the server's udpPort is that satellite's port, its address a placeholder.
+    // The production effects, except that nothing scans the network and every session's UDP link
+    // opens to its loopback satellite: the server's udpPort is that satellite's port, its address
+    // a placeholder.
     static net::WifiManagerEffects loopbackEffects() {
         net::WifiManagerEffects effects = net::realWifiManagerEffects();
+        effects.scan = [](QObject*, const net::WifiManagerEffects::ScanDone&) {};
+        effects.scanCancellable = nullptr;
         effects.openLink = [](const std::string& /*ip*/, int port) {
             auto client = std::make_shared<net::SatelliteClient>();
             if (!client->openSocket("127.0.0.1", port)) {

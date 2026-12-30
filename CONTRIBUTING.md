@@ -381,6 +381,13 @@ is known to work at all.
 - **Tests follow the same shape rules.** A fixture is a named type, not a
   lambda that builds one; a helper with a body gets a name; a test that is
   longer than the thing it tests is usually two tests.
+- **A test stays in its own process.** `tests/HermeticProcess.cpp` gives every
+  test executable a registry hive and a profile folder of its own, so a store
+  nobody injected writes there and not into your settings.
+  `tests/HermeticNetwork.cpp` lets a test talk to its own listeners on
+  loopback; an RFC 5737 address (`192.0.2.x`) is a host that never answers, and
+  trying any other ends the run. `AppModel::Surroundings` is how a test starts a
+  whole model without the network or the notification area.
 
 ## Branching & PRs
 

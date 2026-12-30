@@ -142,9 +142,19 @@ struct MainUiState {
 class AppModel : public QObject {
     Q_OBJECT
   public:
-    // The unique_ptr overload lets tests inject a fake inhibitor.
+    // What a started model reaches outside this process. A test hands in its own, so starting one
+    // there holds no wake lock, asks nobody on the network, adds nothing to the notification area
+    // and behaves the same whether this PC's screen is on or off.
+    struct Surroundings {
+        std::unique_ptr<source::WakeInhibitor> inhibitor;
+        std::unique_ptr<source::SleepMonitor> sleepMonitor;
+        std::unique_ptr<source::Win32TrayIcon> tray;
+        net::WifiManagerEffects wifi;
+        net::MoonlightManager::ScanFn moonlightScan;
+    };
+
     explicit AppModel(QObject* parent = nullptr);
-    AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* parent = nullptr);
+    explicit AppModel(Surroundings surroundings, QObject* parent = nullptr);
     ~AppModel() override;
 
     net::ConnectionStore* store() { return store_.get(); }

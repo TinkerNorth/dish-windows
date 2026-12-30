@@ -141,7 +141,8 @@ int runMain(int argc, char* argv[]) {
 
     // Held for the process lifetime so a racing launch's update boot gate sees
     // this process owns the update lifecycle.
-    const dish::update::RunningInstanceMutex runningInstance;
+    const dish::update::RunningInstanceMutex runningInstance(
+        dish::update::UpdateHandoff::kRunningMutexName);
 
     // Every network call assumes Winsock is up; this RAII guard holds it for the lifetime of
     // `main`, which is why it is not tucked into a helper.

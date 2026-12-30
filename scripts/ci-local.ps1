@@ -43,6 +43,7 @@
         release.yml): Linux-only tools in _release_harden.yml.
       * The input-path bench and lock laws (measurements.yml): they measure a
         quiet runner; tools/bench/README.md has the local recipe.
+      * check-tests-left-nothing.ps1: it reads an account that never ran Dish.
 
 .PARAMETER AllowMissing
     Downgrade a missing gated tool (clang-format, clang-tidy, cmake, python,
