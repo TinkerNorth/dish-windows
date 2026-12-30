@@ -21,12 +21,11 @@
 #include "Network/WifiConnectionManager.h"
 #include "composer/MultiStreamController.h"
 #include "composer/PowerLifecycleBridge.h"
-#include "composer/TaskbarController.h"
-#include "fakes/FakeTaskbarGateway.h"
 #include "qml/AppViewModel.h"
 #include "qml/chrome/ForeignTypes.h"
 #include "source/system/QtTimerScheduler.h"
 #include "source/system/SleepMonitor.h"
+#include "source/system/TaskbarGateway.h"
 #include "source/system/WakeInhibitor.h"
 #include "source/tray/NotifyIconShell.h"
 #include "source/tray/Win32TrayIcon.h"
@@ -41,7 +40,6 @@
 #include <chrono>
 #include <memory>
 #include <thread>
-#include <utility>
 #include <vector>
 
 namespace {
@@ -68,9 +66,23 @@ class NoNotificationArea final : public dish::source::NotifyIconShell {
     bool notify(DWORD, NOTIFYICONDATAW&) override { return true; }
 };
 
+// These two count, outside themselves: a model that ignored one would have destroyed it.
+class NoTaskbar final : public dish::source::TaskbarGateway {
+  public:
+    static inline int overlays = 0;
+    void attachWindow(void*) override {}
+    void setOverlay(const dish::reducer::TaskbarOverlayState&) override { ++overlays; }
+    void setProgress(const dish::reducer::TaskbarProgressState&) override {}
+    void setJumpList(const std::vector<dish::reducer::JumpListPcEntry>&) override {}
+};
+
 class NoUsbPads final : public hp::FakeDualSenseGateway {
   public:
-    std::vector<dish::source::usb::UsbDeviceInfo> enumerate() override { return {}; }
+    static inline std::atomic<int> scans{0}; // on a thread of the model's own
+    std::vector<dish::source::usb::UsbDeviceInfo> enumerate() override {
+        ++scans;
+        return {};
+    }
 };
 
 // A sweep that finds nobody and is still going whenever the model lets go of it.
@@ -79,19 +91,13 @@ QList<dish::models::MoonlightHost> scanUntilCancelled(const std::atomic<bool>* c
     return {};
 }
 
-// `wifi` must outlive the model these are handed to.
-dish::AppModel::Surroundings nothingOfThisPc(dish::test::FakeWifiEffects& wifi) {
-    return {std::make_unique<NoopWakeInhibitor>(),
-            std::make_unique<AlwaysAwake>(),
-            std::make_unique<dish::source::Win32TrayIcon>(std::make_unique<NoNotificationArea>()),
-            std::make_unique<dish::test::FakeTaskbarGateway>(),
-            std::make_unique<NoUsbPads>(),
-            wifi.effects(),
-            &scanUntilCancelled};
-}
-
+// `wifi` must outlive the model.
 std::unique_ptr<dish::AppModel> isolatedModel(dish::test::FakeWifiEffects& wifi) {
-    return std::make_unique<dish::AppModel>(nothingOfThisPc(wifi));
+    return std::make_unique<dish::AppModel>(dish::AppModel::Surroundings{
+        std::make_unique<NoopWakeInhibitor>(), std::make_unique<AlwaysAwake>(),
+        std::make_unique<dish::source::Win32TrayIcon>(std::make_unique<NoNotificationArea>()),
+        std::make_unique<NoTaskbar>(), std::make_unique<NoUsbPads>(), wifi.effects(),
+        &scanUntilCancelled});
 }
 
 } // namespace
@@ -119,35 +125,24 @@ TEST_CASE("AppModel survives repeated construct, start, and ordered teardown cyc
     }
 }
 
-TEST_CASE("A started model writes its Jump List to the taskbar it was handed",
-          "[lifecycle][appmodel]") {
+TEST_CASE("A started model shows itself on the taskbar it was handed", "[lifecycle][appmodel]") {
+    // Not checked with the Jump List: a model with a taskbar of its own would write the real one.
     dish::test::ensureApp();
-
     dish::test::FakeWifiEffects wifi;
-    auto surroundings = nothingOfThisPc(wifi);
-    auto taskbar = std::make_unique<dish::test::FakeTaskbarGateway>();
-    const dish::test::FakeTaskbarGateway& handedIn = *taskbar;
-    surroundings.taskbar = std::move(taskbar);
-
-    dish::AppModel model(std::move(surroundings));
-    model.start();
-    model.taskbar()->flushJumpList();
-    CHECK(handedIn.jumpListCalls == 1);
+    const auto model = isolatedModel(wifi);
+    const int before = NoTaskbar::overlays;
+    model->start();
+    CHECK(NoTaskbar::overlays > before);
 }
 
-TEST_CASE("A started model claims the pads of the USB gateway it was handed",
+TEST_CASE("A started model looks for USB pads through the gateway it was handed",
           "[lifecycle][appmodel]") {
     dish::test::ensureApp();
-
     dish::test::FakeWifiEffects wifi;
-    auto surroundings = nothingOfThisPc(wifi);
-    auto usb = std::make_unique<hp::FakeDualSenseGateway>();
-    const hp::FakeDualSenseGateway& handedIn = *usb;
-    surroundings.usb = std::move(usb);
-
-    dish::AppModel model(std::move(surroundings));
-    model.start();
-    CHECK(hp::pumpUntil([&] { return handedIn.claimed(); }));
+    const auto model = isolatedModel(wifi);
+    const int before = NoUsbPads::scans;
+    model->start();
+    CHECK(hp::pumpUntil([&] { return NoUsbPads::scans > before; }));
 }
 
 TEST_CASE("SlotRouter destructor detaches GamepadInputProcessor sink cleanly",

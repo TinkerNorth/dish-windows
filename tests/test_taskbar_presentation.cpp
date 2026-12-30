@@ -7,7 +7,7 @@
 #include "InstalledCatalog.h"
 #include "composer/TaskbarController.h"
 #include "core/reducer/TaskbarPresentation.h"
-#include "fakes/FakeTaskbarGateway.h"
+#include "source/system/TaskbarGateway.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -15,14 +15,53 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 
+#include <vector>
+
 using dish::composer::TaskbarController;
 using dish::reducer::deriveTaskbarPresentation;
 using dish::reducer::JumpListPcEntry;
 using dish::reducer::kMaxJumpListPcs;
 using dish::reducer::TaskbarInputs;
+using dish::reducer::TaskbarOverlayState;
 using dish::reducer::TaskbarPresentation;
 using dish::reducer::TaskbarProgressMode;
-using dish::test::FakeTaskbarGateway;
+using dish::reducer::TaskbarProgressState;
+
+namespace {
+
+class FakeTaskbarGateway final : public dish::source::TaskbarGateway {
+  public:
+    void attachWindow(void* nativeWindow) override {
+        ++attachCalls;
+        lastWindow = nativeWindow;
+    }
+
+    void setOverlay(const TaskbarOverlayState& overlay) override {
+        ++overlayCalls;
+        lastOverlay = overlay;
+    }
+
+    void setProgress(const TaskbarProgressState& progress) override {
+        ++progressCalls;
+        lastProgress = progress;
+    }
+
+    void setJumpList(const std::vector<JumpListPcEntry>& pairedPcs) override {
+        ++jumpListCalls;
+        lastJumpList = pairedPcs;
+    }
+
+    int attachCalls = 0;
+    int overlayCalls = 0;
+    int progressCalls = 0;
+    int jumpListCalls = 0;
+    void* lastWindow = nullptr;
+    TaskbarOverlayState lastOverlay;
+    TaskbarProgressState lastProgress;
+    std::vector<JumpListPcEntry> lastJumpList;
+};
+
+} // namespace
 
 TEST_CASE("deriveTaskbarPresentation: idle state clears overlay and progress", "[taskbar]") {
     const TaskbarPresentation p = deriveTaskbarPresentation(TaskbarInputs{});
