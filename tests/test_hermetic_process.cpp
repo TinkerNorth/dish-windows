@@ -55,6 +55,40 @@ struct StaticObject {
 };
 const StaticObject staticObject;
 
+// What is not a test's own listener. Each attempt is harmless without the guard too: nobody listens
+// on port 9 of this PC, and a name of 64 characters is one too long for DNS.
+constexpr sockaddr_in kPort9{
+    .sin_family = AF_INET, .sin_port = 0x0900, .sin_addr = {.S_un = {.S_un_b = {127, 0, 0, 1}}}};
+const auto* const toPort9 = reinterpret_cast<const sockaddr*>(&kPort9);
+void sends(SOCKET own) { ::sendto(own, "x", 1, 0, toPort9, sizeof(kPort9)); }
+void sendsAsEnetDoes(SOCKET own) {
+    sockaddr_in to = kPort9;
+    WSAMSG message{};
+    message.name = reinterpret_cast<sockaddr*>(&to);
+    message.namelen = sizeof(to);
+    DWORD sent = 0;
+    ::WSASendMsg(own, &message, 0, &sent, nullptr, nullptr);
+}
+void connects(SOCKET own) { ::connect(own, toPort9, sizeof(kPort9)); }
+void looksUpAName(SOCKET /*own*/) {
+    static const std::string name(64, 'a');
+    ADDRINFOA* found = nullptr;
+    if (::getaddrinfo(name.c_str(), nullptr, nullptr, &found) == 0) { ::freeaddrinfo(found); }
+}
+
+// The refusal is a structured exception, so a test can take it before Catch2 ends the run with it.
+// A real access violation says which address it hit; the refusal says nothing.
+int isTheRefusal(const EXCEPTION_POINTERS* raised) {
+    return raised->ExceptionRecord->NumberParameters == 0 ? EXCEPTION_EXECUTE_HANDLER
+                                                          : EXCEPTION_CONTINUE_SEARCH;
+}
+bool endsTheRun(void (*attempt)(SOCKET), SOCKET own) {
+    __try {
+        attempt(own);
+    } __except (isTheRefusal(GetExceptionInformation())) { return true; }
+    return false;
+}
+
 } // namespace
 
 TEST_CASE("A static object in a test file never sees the person's registry", "[hermetic]") {
@@ -109,4 +143,13 @@ TEST_CASE("Another host never hears from a test and never answers it", "[hermeti
     to.sin_port = htons(9);
     CHECK(::sendto(own.get(), tooBig.constData(), static_cast<int>(tooBig.size()), 0,
                    reinterpret_cast<const sockaddr*>(&to), sizeof(to)) == tooBig.size());
+}
+
+TEST_CASE("Whatever is not a test's own listener ends the run", "[hermetic]") {
+    const dish::net::WinsockInit winsock;
+    const dish::net::ScopedSocket own;
+    CHECK(endsTheRun(&sends, own.get()));
+    CHECK(endsTheRun(&sendsAsEnetDoes, own.get()));
+    CHECK(endsTheRun(&connects, own.get()));
+    CHECK(endsTheRun(&looksUpAName, own.get()));
 }
