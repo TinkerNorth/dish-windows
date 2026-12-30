@@ -116,7 +116,9 @@ QByteArray mailtoUrl(const QString& to, const QString& subject, const QString& b
     query.append("&body=");
     std::size_t currentLen = baseLen + kBodyPrefixLen;
     for (qsizetype i = 0; i < body.size();) {
-        const qsizetype step = (body.at(i).isHighSurrogate() && i + 1 < body.size()) ? 2 : 1;
+        const bool isPair =
+            body.at(i).isHighSurrogate() && i + 1 < body.size() && body.at(i + 1).isLowSurrogate();
+        const qsizetype step = isPair ? 2 : 1;
         const QByteArray piece = QUrl::toPercentEncoding(body.mid(i, step));
         if (currentLen + static_cast<std::size_t>(piece.size()) > maxLength) { break; }
         query.append(piece);
