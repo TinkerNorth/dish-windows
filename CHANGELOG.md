@@ -58,6 +58,9 @@ share a version number.
   editing it. Switching destinations releases the previous virtual pad.
 - A PC with a working driver no longer shows a missing-driver warning when the
   last controller disconnects. Diagnostics shows the idle bus separately.
+- A game without cover art shows the right initials in every language: accented
+  letters are upper-cased, a letter keeps its accent, and every kind of space
+  separates two words.
 
 ### Changed
 

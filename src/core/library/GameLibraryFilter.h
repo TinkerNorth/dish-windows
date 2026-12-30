@@ -231,11 +231,6 @@ collectAvailableSourceChips(const std::vector<LibraryAppEntry>& entries) {
     return {seen.begin(), seen.end()};
 }
 
-// Deterministic 1-2 character monogram for typographic fallback poster tiles (D-104).
-inline std::string deterministicFallbackMonogram(std::string_view title) {
-    return fallbackMonogram(title);
-}
-
 // Deterministic canonical 64-bit unsigned ASCII-lowercase FNV-1a accent bucket
 // in [0, 7] matching DishTokens::kFallbackPalette[8] (binding Errata C-02).
 inline int deterministicFallbackAccentIndex(std::string_view key) noexcept {

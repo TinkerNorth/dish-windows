@@ -7,13 +7,13 @@
 #include "Network/MoonlightSession.h"
 #include "Network/SatelliteClient.h"
 #include "Network/WifiConnection.h"
+#include "Util/FallbackMonogram.h"
 #include "composer/AppLibraryCoordinator.h"
 #include "composer/AudioVideoSettingsController.h"
 #include "composer/MediaPipelineSupervisor.h"
 #include "composer/MultiStreamController.h"
 #include "source/screen/DisplayProbe.h"
 #include "source/store/UiPreferenceStore.h"
-#include "core/library/FallbackArt.h"
 #include "core/model/Protocol.h"
 #include "core/moonlight/HostVendor.h"
 #include "core/screen/StreamDiagnostics.h"
@@ -392,8 +392,7 @@ QVariantMap buildMoonlightPlayCard(const MoonlightPlayCardInput& in) {
             buildArtProviderUrl(row.id, QStringLiteral("cover"), id, QString());
         appRow[QStringLiteral("hdrSupported")] = hdr;
         appRow[QStringLiteral("hasCustomSettings")] = in.customizedApps.contains(id);
-        appRow[QStringLiteral("fallbackMonogram")] = QString::fromStdString(
-            dish::library::deterministicFallbackMonogram(title.toStdString()));
+        appRow[QStringLiteral("fallbackMonogram")] = dish::library::fallbackMonogram(title);
         appRow[QStringLiteral("fallbackAccentIndex")] =
             dish::library::deterministicFallbackAccentIndex(id.toStdString());
         return appRow;

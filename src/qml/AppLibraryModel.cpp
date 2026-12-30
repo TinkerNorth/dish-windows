@@ -3,6 +3,7 @@
 
 #include "qml/AppLibraryModel.h"
 
+#include "Util/FallbackMonogram.h"
 #include "core/library/FallbackArt.h"
 
 #include <QUrl>
@@ -189,8 +190,7 @@ AppLibraryModel::makeEntry(const QString& pcId, const models::ScreenAppDto& dto,
     e.artRevision = artRevision;
     e.fallbackIndex =
         static_cast<int>(dish::library::fallbackPaletteIndex(dto.id.toUtf8().toStdString()));
-    e.monogram =
-        QString::fromStdString(dish::library::fallbackMonogram(dto.name.toUtf8().toStdString()));
+    e.monogram = dish::library::fallbackMonogram(dto.name);
 
     const bool hasCover = dto.art.cover.available || dto.hasArt;
     const QString coverEtag = !dto.art.cover.etag.isEmpty() ? dto.art.cover.etag : dto.artEtag;
