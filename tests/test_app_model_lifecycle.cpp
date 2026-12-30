@@ -8,6 +8,7 @@
 //   waiting quiescent so late input publishes cannot dereference a dead router.
 // - PowerLifecycleBridge::prepareQuitStopScreen() is strictly idempotent.
 // - Destroying AppViewModel while an async Wifi/Moonlight callback is pending does not UAF.
+// - The App singleton's QML factory never hands out an AppViewModel that has died.
 
 #include "app/AppModel.h"
 #include "app/SlotRouter.h"
@@ -19,6 +20,7 @@
 #include "composer/MultiStreamController.h"
 #include "composer/PowerLifecycleBridge.h"
 #include "qml/AppViewModel.h"
+#include "qml/chrome/ForeignTypes.h"
 #include "source/system/QtTimerScheduler.h"
 #include "source/system/WakeInhibitor.h"
 
@@ -132,6 +134,20 @@ TEST_CASE("AppViewModel destruction cancels pending async custom-connection call
     if (capturedResolve) { capturedResolve(QStringList{QStringLiteral("127.0.0.1")}); }
     QCoreApplication::processEvents();
     SUCCEED();
+}
+
+TEST_CASE("The App singleton's QML factory forgets an AppViewModel that has died",
+          "[lifecycle][appvm]") {
+    dish::test::ensureApp();
+    using dish::chrome::AppViewModelForeign;
+
+    dish::AppModel model(std::make_unique<NoopWakeInhibitor>());
+    {
+        dish::qml::AppViewModel vm(&model);
+        AppViewModelForeign::setInstance(&vm);
+        CHECK(AppViewModelForeign::create(nullptr, nullptr) == &vm);
+    }
+    CHECK(AppViewModelForeign::create(nullptr, nullptr) == nullptr);
 }
 
 TEST_CASE("AppModel teardown while started with Moonlight hosts does not restart discovery or "
