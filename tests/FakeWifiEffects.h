@@ -17,6 +17,7 @@
 #include <QPointer>
 #include <QString>
 #include <QStringList>
+#include <QTimer>
 
 #include <cstdint>
 #include <memory>
@@ -53,8 +54,7 @@ class FakeWifiEffects {
             ++linkAttempts_;
             lastLinkIp_ = ip;
             lastLinkPort_ = port;
-            if (openLinks_) { return std::make_shared<net::SatelliteClient>(); }
-            return std::shared_ptr<net::SatelliteClient>();
+            return openLinks_ ? inMemoryLink() : nullptr;
         };
         return e;
     }
@@ -107,7 +107,8 @@ class FakeWifiEffects {
     }
 
     // Lets openLink return an in-memory SatelliteClient so manager tests can
-    // reach SessionState::Live without touching a real UDP socket.
+    // reach SessionState::Live, and stay there, without touching a real UDP
+    // socket.
     void allowLinks(bool allow = true) { openLinks_ = allow; }
 
     long long linkAttempts() const { return linkAttempts_; }
@@ -129,6 +130,17 @@ class FakeWifiEffects {
         QPointer<QObject> context;
         net::WifiManagerEffects::ResolveDone done;
     };
+
+    // Nobody answers this link, and two unanswered heartbeats end Live: after two seconds of real
+    // time, whatever clock the test runs on. The manager starts the heartbeat in the turn it gets
+    // the link, so the next turn stops it.
+    static std::shared_ptr<net::SatelliteClient> inMemoryLink() {
+        auto link = std::make_shared<net::SatelliteClient>();
+        QTimer::singleShot(0, [opened = std::weak_ptr(link)] {
+            if (const auto live = opened.lock()) { live->stopHeartbeat(); }
+        });
+        return link;
+    }
 
     void schedule(int delayMs, QObject* context, net::WifiManagerEffects::Callback fn) {
         pending_.push_back(
