@@ -106,3 +106,17 @@ TEST_CASE("an idle pad's battery sweeps hand the GUI no new device list", "[sdl-
     REQUIRE(hp::pumpUntil([&] { return listed(bridge.devices(), padId) == 0; }));
     bridge.stop();
 }
+
+TEST_CASE("a virtual pad takes no XInput slot, so none of its rumble reaches a real controller",
+          "[sdl-bridge][devices]") {
+    REQUIRE(SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) == 0);
+    {
+        const hp::VirtualPad pad("Slotless pad");
+        REQUIRE(pad.ok());
+        constexpr int kXInputSlots = 4;
+        for (int slot = 0; slot < kXInputSlots; ++slot) {
+            CHECK(SDL_JoystickFromPlayerIndex(slot) == nullptr);
+        }
+    }
+    SDL_QuitSubSystem(SDL_INIT_GAMECONTROLLER);
+}

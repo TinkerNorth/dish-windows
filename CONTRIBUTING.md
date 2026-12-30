@@ -388,11 +388,12 @@ is known to work at all.
 - **A test stays in its own process.** `tests/HermeticProcess.cpp` gives every
   test executable a registry hive and a profile folder of its own, so a store
   nobody injected writes there and not into your settings.
-  `tests/HermeticNetwork.cpp` lets a test talk to its own listeners on
-  loopback; an RFC 5737 address (`192.0.2.x`) is a host that never answers, and
-  trying any other ends the run. `AppModel::Surroundings` is how a test starts a
-  whole model without the network, the notification area, Dish's Jump List or the
-  pads on your USB ports.
+  `tests/HermeticPads.cpp` hides your controllers from SDL; a test plugs in
+  virtual ones. `tests/HermeticNetwork.cpp` lets a test talk to its own
+  listeners on loopback; an RFC 5737 address (`192.0.2.x`) is a host that never
+  answers, and trying any other ends the run. `AppModel::Surroundings` is how a
+  test starts a whole model without the network, the notification area, Dish's
+  Jump List or the pads on your USB ports.
 
 ## Branching & PRs
 

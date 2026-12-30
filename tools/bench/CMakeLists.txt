@@ -22,7 +22,8 @@ else()
 endif()
 
 # HermeticProcess.cpp: the smoke below is a test, so it runs on no one's settings either. No
-# HermeticNetwork.cpp: it would sit in front of the sendto the bench measures.
+# HermeticNetwork.cpp: it would sit in front of the sendto the bench measures. No HermeticPads.cpp:
+# the vigem mode feeds a pad that only SDL's drivers for real hardware find.
 add_executable(${DISH_INPUT_PATH_BENCH}
     input_path_bench.cpp
     ${PROJECT_SOURCE_DIR}/tests/HermeticProcess.cpp)

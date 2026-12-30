@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// HermeticProcess.cpp and HermeticNetwork.cpp from the inside: what the code under test saves or
-// sends stays in this process.
+// HermeticProcess.cpp, HermeticPads.cpp and HermeticNetwork.cpp from the inside: what the code
+// under test saves or sends stays in this process, and no controller of this PC gets into it.
 
 #include "InstalledCatalog.h"
+#include "Input/GamepadInputProcessor.h"
+#include "Input/SDLGamepadBridge.h"
 #include "Network/ScopedSocket.h"
 #include "Network/WinsockInit.h"
 
@@ -18,6 +20,8 @@
 #include <QString>
 #include <QTcpSocket>
 #include <QUdpSocket>
+
+#include <SDL_hints.h>
 
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -147,6 +151,20 @@ TEST_CASE("The code under test looks for its files outside the person's profile"
     CHECK(qEnvironmentVariable("LOCALAPPDATA") != QString::fromWCharArray(person));
     ::CoTaskMemFree(person);
     CHECK(QStandardPaths::isTestModeEnabled());
+}
+
+TEST_CASE("No driver of SDL's looks for the controllers of this PC", "[hermetic]") {
+    dish::test::ensureApp();
+    dish::input::GamepadInputProcessor processor;
+    dish::input::SDLGamepadBridge bridge(&processor);
+    bridge.start();
+    bridge.stop(); // by now its thread has set the hints Dish wants
+    for (const char* driver :
+         {SDL_HINT_JOYSTICK_HIDAPI, SDL_HINT_JOYSTICK_RAWINPUT, SDL_HINT_JOYSTICK_WGI,
+          SDL_HINT_XINPUT_ENABLED, SDL_HINT_DIRECTINPUT_ENABLED}) {
+        CAPTURE(driver);
+        CHECK(SDL_GetHintBoolean(driver, SDL_TRUE) == SDL_FALSE); // as the driver itself asks
+    }
 }
 
 TEST_CASE("No test asks the network for a proxy", "[hermetic]") {

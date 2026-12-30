@@ -650,14 +650,15 @@ else()
 endif()
 
 # Every executable that runs tests, so a new one cannot run on the settings of whoever starts it
-# (HermeticProcess.cpp) or, carrying more of Dish than the pure core, reach a host on their network
-# (HermeticNetwork.cpp). DishIsolationTests holds the rule to that. In this folder only the live E2E
-# harness may reach a host, the satellite its environment names.
+# (HermeticProcess.cpp), open their controllers (HermeticPads.cpp) or, carrying more of Dish than
+# the pure core, reach a host on their network (HermeticNetwork.cpp). DishIsolationTests holds the
+# rule to that. In this folder only the live E2E harness may reach a host, the satellite its
+# environment names.
 get_property(_dish_test_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 foreach(_dish_target IN LISTS _dish_test_targets)
     get_target_property(_dish_libraries ${_dish_target} LINK_LIBRARIES)
     if("${_dish_libraries}" MATCHES "Catch2::|Qt6::(Quick)?Test")
-        target_sources(${_dish_target} PRIVATE HermeticProcess.cpp)
+        target_sources(${_dish_target} PRIVATE HermeticProcess.cpp HermeticPads.cpp)
         list(FILTER _dish_libraries EXCLUDE REGEX "^dish_(pure_core|warnings|strict)$")
         if("${_dish_libraries}" MATCHES "dish_|Qt6::Network"
            AND NOT _dish_target STREQUAL "DishLiveSatelliteE2ETests")

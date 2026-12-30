@@ -416,11 +416,17 @@ class VirtualPad {
         desc.Rumble = &VirtualPad::onRumble;
         desc.SetLED = &VirtualPad::onLed;
         desc.RumbleTriggers = &VirtualPad::onRumbleTriggers;
+        // SDL seats a new pad on the first free player index, and the bridge vibrates a pad without
+        // a device path through XInput, on the slot of that number: a real controller may be there.
+        // The lock keeps the bridge from meeting the pad before it has given its seat up.
+        SDL_LockJoysticks();
         const int index = SDL_JoystickAttachVirtualEx(&desc);
         if (index >= 0) {
             instanceId_ = SDL_JoystickGetDeviceInstanceID(index);
             joystick_ = SDL_JoystickOpen(index);
+            SDL_JoystickSetPlayerIndex(joystick_, -1);
         }
+        SDL_UnlockJoysticks();
     }
 
     ~VirtualPad() {
