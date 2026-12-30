@@ -3,8 +3,9 @@
 //
 // Linked into every test executable (tests/CMakeLists.txt adds it). Dish opens every controller SDL
 // finds, so a test that starts the SDL bridge would hear the buttons of whoever runs it. Here SDL's
-// drivers for real hardware are off, which leaves the virtual pads a test plugs in. SDL_SetHint,
-// which Dish uses, cannot turn one back on: SDL puts the environment first.
+// drivers for real hardware are off, which leaves the virtual pads a test plugs in. SDL puts the
+// environment above SDL_SetHint, so Dish cannot turn these back on. A switch for one model of pad
+// (SDL_JOYSTICK_HIDAPI_PS5) would beat the first of them; Dish sets none.
 
 #include "BeforeStaticObjects.h"
 

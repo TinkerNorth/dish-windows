@@ -9,9 +9,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include <SDL_hints.h>
+#include <SDL.h>
 
-TEST_CASE("No driver of SDL's looks for the controllers of this PC", "[hermetic]") {
+TEST_CASE("SDL finds no controller of this PC", "[hermetic]") {
     dish::test::ensureApp();
     dish::input::GamepadInputProcessor processor;
     dish::input::SDLGamepadBridge bridge(&processor);
@@ -23,4 +23,8 @@ TEST_CASE("No driver of SDL's looks for the controllers of this PC", "[hermetic]
         CAPTURE(driver);
         CHECK(SDL_GetHintBoolean(driver, SDL_TRUE) == SDL_FALSE); // as the driver itself asks
     }
+    // Whatever else would let one in: a switch for one model of pad, a driver a newer SDL brings.
+    REQUIRE(SDL_InitSubSystem(SDL_INIT_JOYSTICK) == 0);
+    CHECK(SDL_NumJoysticks() == 0);
+    SDL_QuitSubSystem(SDL_INIT_JOYSTICK);
 }
