@@ -21,7 +21,8 @@ else()
     set(DISH_INPUT_PATH_BENCH bench_input_path)
 endif()
 
-# HermeticProcess.cpp: the smoke below is a test, so it runs on no one's settings either.
+# HermeticProcess.cpp: the smoke below is a test, so it runs on no one's settings either. No
+# HermeticNetwork.cpp: it would sit in front of the sendto the bench measures.
 add_executable(${DISH_INPUT_PATH_BENCH}
     input_path_bench.cpp
     ${PROJECT_SOURCE_DIR}/tests/HermeticProcess.cpp)

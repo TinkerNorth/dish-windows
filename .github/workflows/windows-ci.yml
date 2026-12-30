@@ -348,7 +348,7 @@ jobs:
             -DQT_QML_NO_CACHEGEN=TRUE
 
       - name: Build (ASan)
-        run: cmake --build build-asan --target DishCoreTests DishTests DishTrackedMutexStatsTests --parallel 4
+        run: cmake --build build-asan --target DishCoreTests DishTests DishTrackedMutexStatsTests DishIsolationTests --parallel 4
 
       - name: Run tests (ASan)
         shell: pwsh

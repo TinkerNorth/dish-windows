@@ -525,6 +525,25 @@ if(NOT DISH_ENABLE_ASAN)
     endif()
 endif()
 
+# The isolation cases once more, in an executable that carries Dish's network code and nothing above
+# it: what a new one looks like to the rule at the end of this file.
+add_executable(DishIsolationTests CrtAssertToStderr.cpp test_hermetic_process.cpp)
+target_compile_definitions(DishIsolationTests PRIVATE DISH_QM_DIR="${CMAKE_BINARY_DIR}")
+target_link_libraries(DishIsolationTests
+    PRIVATE
+        dish_io
+        Qt6::Network
+        Catch2::Catch2WithMain
+        dish_warnings
+        dish_strict)
+catch_discover_tests(DishIsolationTests
+    TEST_PREFIX "isolation/"
+    DL_PATHS
+        $<TARGET_FILE_DIR:Qt6::Core>
+        $<TARGET_FILE_DIR:Qt6::Network>
+        $<TARGET_FILE_DIR:Qt6::Gui>
+        ${_dish_asan_dl_paths})
+
 # Opt-in real-Satellite loopback E2E harness (driven by scripts/e2e_local.ps1).
 # Always compiled so /W4 /WX keeps the wire assertions honest; skips cleanly
 # unless DISH_E2E_SATELLITE_HOST and DISH_E2E_SATELLITE_PORT are provided.
@@ -631,14 +650,16 @@ else()
 endif()
 
 # Every executable that runs tests, so a new one cannot run on the settings of whoever starts it
-# (HermeticProcess.cpp) or reach a host on their network (HermeticNetwork.cpp). Only the live E2E
-# harness may do the second: reaching the satellite its environment names is what it is for.
+# (HermeticProcess.cpp) or, carrying more of Dish than the pure core, reach a host on their network
+# (HermeticNetwork.cpp). DishIsolationTests holds the rule to that. In this folder only the live E2E
+# harness may reach a host, the satellite its environment names.
 get_property(_dish_test_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
 foreach(_dish_target IN LISTS _dish_test_targets)
     get_target_property(_dish_libraries ${_dish_target} LINK_LIBRARIES)
     if("${_dish_libraries}" MATCHES "Catch2::|Qt6::(Quick)?Test")
         target_sources(${_dish_target} PRIVATE HermeticProcess.cpp)
-        if("dish_app_qml" IN_LIST _dish_libraries
+        list(FILTER _dish_libraries EXCLUDE REGEX "^dish_(pure_core|warnings|strict)$")
+        if("${_dish_libraries}" MATCHES "dish_|Qt6::Network"
            AND NOT _dish_target STREQUAL "DishLiveSatelliteE2ETests")
             target_sources(${_dish_target} PRIVATE HermeticNetwork.cpp)
         endif()
