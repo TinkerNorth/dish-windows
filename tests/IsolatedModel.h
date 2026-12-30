@@ -6,8 +6,11 @@
 #pragma once
 
 #include "app/AppModel.h"
+#include "core/controllerdb/PadModel.h"
 #include "FakeWifiEffects.h"
 #include "HotPathRig.h"
+#include "source/controllerdb/ControllerDbStore.h"
+#include "source/inputrate/SlotInputRates.h"
 #include "source/system/SleepMonitor.h"
 #include "source/system/TaskbarGateway.h"
 #include "source/system/WakeInhibitor.h"
@@ -18,6 +21,8 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdint>
+#include <functional>
 #include <memory>
 #include <thread>
 #include <type_traits>
@@ -60,9 +65,14 @@ class NoTaskbar final : public source::TaskbarGateway {
 
 class NoUsbPads final : public hotpath::FakeDualSenseGateway {
   public:
-    static inline std::atomic<int> scans{0}; // on a thread of the model's own
+    static inline const controllerdb::PadModelResolver* models = nullptr; // the last model's
+    // On a thread of the model's own, and as long as one is held.
+    static inline std::atomic<int> scans{0};
+    static inline std::atomic<bool> held{false};
+    explicit NoUsbPads(const controllerdb::PadModelResolver& handedOver) { models = &handedOver; }
     std::vector<source::usb::UsbDeviceInfo> enumerate() override {
         ++scans;
+        held.wait(true);
         return {};
     }
 };
@@ -78,8 +88,39 @@ inline std::unique_ptr<AppModel> isolatedModel(FakeWifiEffects& wifi) {
     return std::make_unique<AppModel>(AppModel::Surroundings{
         std::make_unique<NoopWakeInhibitor>(), std::make_unique<AlwaysAwake>(),
         std::make_unique<source::Win32TrayIcon>(std::make_unique<NoNotificationArea>()),
-        std::make_unique<NoTaskbar>(), std::make_unique<NoUsbPads>(), wifi.effects(),
-        &scanUntilCancelled});
+        std::make_unique<NoTaskbar>(),
+        [](const controllerdb::PadModelResolver& m) { return std::make_unique<NoUsbPads>(m); },
+        wifi.effects(), &scanUntilCancelled});
 }
 
 } // namespace dish::test
+
+namespace dish {
+
+// What a case has to see or set inside a model.
+class AppModelTestAccess {
+  public:
+    using DirectPads = AppModel::DirectPads;
+    static std::uint64_t rebuildCount(const AppModel& model) { return model.rebuildCount_; }
+    static std::uint64_t routerPublishCount(const AppModel& model) {
+        return model.router_ != nullptr ? model.router_->publishCount() : 0;
+    }
+    static void seedDirectSlot(AppModel& model, const models::ControllerSlot& slot) {
+        model.state_.slotList.clear();
+        model.state_.slotList.append(slot);
+        emit model.stateChanged();
+    }
+    static bool applyUsbPollRates(AppModel& model, const AppModel::DirectPads& pads,
+                                  std::int64_t nowMs,
+                                  const std::function<std::int64_t(int)>& completions) {
+        return model.applyUsbPollRatesWithReader(pads, nowMs, completions);
+    }
+    static void applyInputRates(AppModel& model, const source::SlotInputRatesMap& rates) {
+        model.onInputRatesChanged(rates);
+    }
+    static source::controllerdb::ControllerDbStore& controllerDb(AppModel& model) {
+        return *model.controllerDbStore_;
+    }
+};
+
+} // namespace dish

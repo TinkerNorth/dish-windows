@@ -200,11 +200,6 @@ class UsbDeviceGateway {
   public:
     virtual ~UsbDeviceGateway() = default;
 
-    // Before the first scan: what a pad's model is resolved through when it attaches. Default
-    // no-op, for fakes that say what each of their pads is.
-    virtual void setModelResolver(
-        const std::shared_ptr<const dish::controllerdb::PadModelResolver>& /*resolver*/) {}
-
     // Enumerate the gamepad-shaped USB/HID devices present right now. Empty if
     // none. Xbox-class pads claimed by XInput are NOT returned (the platform
     // hides them from raw HID) — see WinHidGateway for the why.

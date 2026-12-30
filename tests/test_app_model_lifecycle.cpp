@@ -22,13 +22,17 @@
 #include "Network/WifiConnectionManager.h"
 #include "composer/MultiStreamController.h"
 #include "composer/PowerLifecycleBridge.h"
+#include "core/controllerdb/PadModel.h"
+#include "core/input/UsbReportParsers.h"
 #include "qml/AppViewModel.h"
 #include "qml/chrome/ForeignTypes.h"
+#include "source/controllerdb/ControllerDbStore.h"
 #include "source/system/QtTimerScheduler.h"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QString>
 
@@ -89,6 +93,41 @@ TEST_CASE("A started model looks for USB pads through the gateway it was handed"
     const int before = NoUsbPads::scans;
     model->start();
     CHECK(hp::pumpUntil([&] { return NoUsbPads::scans > before; }));
+}
+
+TEST_CASE("A pad that arrives while a USB scan runs gets a scan of its own",
+          "[lifecycle][appmodel]") {
+    dish::test::ensureApp();
+    dish::test::FakeWifiEffects wifi;
+    const auto model = isolatedModel(wifi);
+    const int before = NoUsbPads::scans;
+    NoUsbPads::held = true;
+    model->start();
+    CHECK(hp::pumpUntil([&] { return NoUsbPads::scans == before + 1; }));
+    emit model->bridge()->devicesChanged();
+    NoUsbPads::held = false;
+    NoUsbPads::held.notify_all();
+    CHECK(hp::pumpUntil([&] { return NoUsbPads::scans == before + 2; }));
+}
+
+TEST_CASE("A model knows its pads from the controller database in force", "[lifecycle][appmodel]") {
+    namespace db = dish::source::controllerdb;
+    using dish::input::usbparse::HidParser;
+    dish::test::ensureApp();
+    // A Horipad 4, a DualShock 4 by its reports, which no compiled table names.
+    const auto family = [] { return NoUsbPads::models->resolve(0x0F0D, 0x0055).parser; };
+    const db::DbFiles files = db::readDbFolder(QStringLiteral(DISH_CONTROLLER_DB_DIR));
+    const auto catalog = db::catalogFromFiles(files, dish::controllerdb::DbSource::Cache);
+    dish::test::FakeWifiEffects wifi;
+    {
+        const auto model = isolatedModel(wifi);
+        CHECK(family() == HidParser::GenericHid); // the bundled one is in dish.exe alone
+        REQUIRE(dish::AppModelTestAccess::controllerDb(*model).commit(files, catalog));
+        CHECK(family() == HidParser::DualShock4); // downloaded while Dish runs
+    }
+    const auto next = isolatedModel(wifi);
+    CHECK(family() == HidParser::DualShock4); // found at the next start
+    QDir(db::controllerDbCacheRoot()).removeRecursively();
 }
 
 TEST_CASE("SlotRouter destructor detaches GamepadInputProcessor sink cleanly",

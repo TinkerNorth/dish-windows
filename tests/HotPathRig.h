@@ -18,6 +18,7 @@
 #include "app/SlotRouter.h"
 #include "Network/WifiManagerEffects.h"
 #include "core/audio/PadAudioMatcher.h"
+#include "core/controllerdb/PadModel.h"
 #include "core/input/UsbOutputReports.h"
 #include "core/input/UsbReportParsers.h"
 #include "core/model/Protocol.h"
@@ -401,7 +402,8 @@ class VirtualPad {
     static constexpr Uint16 kRawVendorId = 0x1209;
     static constexpr Uint16 kRawProductId = 0x0D15;
 
-    explicit VirtualPad(const char* name, VirtualKind kind = VirtualKind::GameController)
+    explicit VirtualPad(const char* name, VirtualKind kind = VirtualKind::GameController,
+                        Uint16 vendorId = kVendorId, Uint16 productId = kProductId)
         : name_(name) {
         const bool isRaw = kind == VirtualKind::RawJoystick;
         SDL_VirtualJoystickDesc desc{};
@@ -409,8 +411,8 @@ class VirtualPad {
         desc.type = isRaw ? SDL_JOYSTICK_TYPE_UNKNOWN : SDL_JOYSTICK_TYPE_GAMECONTROLLER;
         desc.naxes = SDL_CONTROLLER_AXIS_MAX;
         desc.nbuttons = SDL_CONTROLLER_BUTTON_MAX;
-        desc.vendor_id = isRaw ? kRawVendorId : kVendorId;
-        desc.product_id = isRaw ? kRawProductId : kProductId;
+        desc.vendor_id = isRaw ? kRawVendorId : vendorId;
+        desc.product_id = isRaw ? kRawProductId : productId;
         desc.name = name_;
         desc.userdata = this;
         desc.Rumble = &VirtualPad::onRumble;
@@ -517,7 +519,7 @@ class HotPathRig {
         : settings_(makeSharedSettings()), sessionKey_(derivedSessionKey()), motionRepo_(settings_),
           rumbleRepo_(settings_), motionEnabledStore_(&motionRepo_),
           rumbleEnabledStore_(&rumbleRepo_), featureSettings_(settingsFile(settings_)),
-          moonlight_(settings_), speakerEngine_(&audioGateway_), bridge_(&processor_),
+          moonlight_(settings_), speakerEngine_(&audioGateway_), bridge_(&processor_, padModels_),
           usbManager_(&usbGateway_, &processor_, nullptr, nullptr),
           store_(std::make_unique<net::ConnectionStore>(settingsFile(settings_))),
           rest_(new FakeSatelliteRest),
@@ -663,6 +665,7 @@ class HotPathRig {
     FakeAudioGateway audioGateway_;
     source::audio::SpeakerPlayoutEngine speakerEngine_;
     input::GamepadInputProcessor processor_;
+    controllerdb::PadModelResolver padModels_; // no database
     input::SDLGamepadBridge bridge_;
     FakeDualSenseGateway usbGateway_;
     source::usb::UsbGamepadManager usbManager_;

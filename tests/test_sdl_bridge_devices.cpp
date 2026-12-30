@@ -10,6 +10,9 @@
 
 #include "Input/GamepadInputProcessor.h"
 #include "Input/SDLGamepadBridge.h"
+#include "core/controllerdb/PadModel.h"
+#include "core/input/UsbReportParsers.h"
+#include "source/controllerdb/ControllerDbStore.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -78,7 +81,8 @@ class Handovers {
 TEST_CASE("an idle pad's battery sweeps hand the GUI no new device list", "[sdl-bridge][devices]") {
     dish::test::ensureApp();
     dish::input::GamepadInputProcessor processor;
-    dish::input::SDLGamepadBridge bridge(&processor);
+    const dish::controllerdb::PadModelResolver models;
+    dish::input::SDLGamepadBridge bridge(&processor, models);
     bridge.setAllowSdlVirtualForTest(true);
     SDL_GetTicks64();
     bridge.start();
@@ -105,6 +109,27 @@ TEST_CASE("an idle pad's battery sweeps hand the GUI no new device list", "[sdl-
     pad.reset();
     REQUIRE(hp::pumpUntil([&] { return listed(bridge.devices(), padId) == 0; }));
     bridge.stop();
+}
+
+TEST_CASE("a pad is of the family the controller database names for it", "[sdl-bridge][devices]") {
+    dish::test::ensureApp();
+    dish::controllerdb::PadModelResolver models;
+    models.install(
+        dish::source::controllerdb::catalogFromFiles(
+            dish::source::controllerdb::readDbFolder(QStringLiteral(DISH_CONTROLLER_DB_DIR)),
+            dish::controllerdb::DbSource::Bundled),
+        nullptr);
+    dish::input::GamepadInputProcessor processor;
+    dish::input::SDLGamepadBridge bridge(&processor, models);
+    bridge.setAllowSdlVirtualForTest(true);
+    SDL_GetTicks64();
+    bridge.start();
+    REQUIRE(hp::pumpUntil([] { return SDL_WasInit(SDL_INIT_GAMECONTROLLER) != 0; }));
+    // A Horipad 4, a DualShock 4 by its reports, which no compiled table names.
+    const hp::VirtualPad pad("Hori pad", hp::VirtualKind::GameController, 0x0F0D, 0x0055);
+    REQUIRE(pad.ok());
+    REQUIRE(hp::pumpUntil([&] { return listed(bridge.devices(), pad.deviceId()) == 1; }));
+    CHECK(bridge.devices().front().parser == dish::input::usbparse::HidParser::DualShock4);
 }
 
 TEST_CASE("a virtual pad takes no XInput slot, so none of its rumble reaches a real controller",

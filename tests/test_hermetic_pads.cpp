@@ -7,6 +7,7 @@
 #include "Input/GamepadInputProcessor.h"
 #include "Input/SDLGamepadBridge.h"
 #include "InstalledCatalog.h"
+#include "core/controllerdb/PadModel.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -28,7 +29,8 @@ bool isOn(const char* driver) { return SDL_GetHintBoolean(driver, SDL_TRUE) == S
 TEST_CASE("SDL finds no controller of this PC", "[hermetic]") {
     dish::test::ensureApp();
     dish::input::GamepadInputProcessor processor;
-    dish::input::SDLGamepadBridge bridge(&processor);
+    const dish::controllerdb::PadModelResolver models;
+    dish::input::SDLGamepadBridge bridge(&processor, models);
     bridge.start();
     bridge.stop(); // by now its thread has set the hints Dish wants
     for (const char* driver : kDrivers) {

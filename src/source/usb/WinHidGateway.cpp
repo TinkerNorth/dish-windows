@@ -236,10 +236,10 @@ UsbDeviceInfo describeDevice(HANDLE h, const std::string& path, const std::strin
 }
 
 // Null for an interface that is not a claim candidate at all. A collection read for the first time
-// is resolved through `resolver` and pinned under its path; one seen before keeps its pin.
+// is resolved through `models` and pinned under its path; one seen before keeps its pin.
 std::optional<UsbDeviceInfo> probeInterface(const HidInterface& hid,
                                             dish::controllerdb::ModelPins& pins,
-                                            const dish::controllerdb::PadModelResolver* resolver,
+                                            const dish::controllerdb::PadModelResolver* models,
                                             std::vector<std::string>& seen) {
     const std::string path = wideToUtf8(hid.path.c_str());
     // A Bluetooth-connected pad is a HID device too (same VID:PID as its USB identity) but is NOT
@@ -265,7 +265,7 @@ std::optional<UsbDeviceInfo> probeInterface(const HidInterface& hid,
     if (readable) {
         seen.push_back(path);
         const dish::controllerdb::PadModel& model =
-            pins.pinFor(path, attrs.VendorID, attrs.ProductID, resolver);
+            pins.pinFor(path, attrs.VendorID, attrs.ProductID, models);
         const bool admitted =
             collectionMatchesParser(caps, model.parser) && pathCarriesPad(path, model);
         if (admitted) {
@@ -531,7 +531,8 @@ struct WinHidGateway::HidPDecode {
 // Out of line because HidPDecode is incomplete in the header.
 WinHidGateway::Claimed::~Claimed() = default;
 
-WinHidGateway::WinHidGateway() = default;
+WinHidGateway::WinHidGateway(const dish::controllerdb::PadModelResolver& models)
+    : models_(&models) {}
 
 WinHidGateway::~WinHidGateway() {
     // Release every still-open claim (stops the read loops + closes handles).
@@ -573,7 +574,7 @@ std::vector<UsbDeviceInfo> WinHidGateway::enumerate() {
          ++i) {
         const HidInterface hid = interfaceOf(devInfo, ifData);
         if (hid.path.empty()) { continue; }
-        auto info = probeInterface(hid, pins_, resolver_.get(), seen);
+        auto info = probeInterface(hid, pins_, models_, seen);
         if (!info.has_value()) { continue; }
         out.push_back(std::move(*info));
     }

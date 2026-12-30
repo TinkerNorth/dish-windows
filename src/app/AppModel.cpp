@@ -116,7 +116,10 @@ AppModel::Surroundings AppModel::Surroundings::ofThisPc() {
             .sleepMonitor = std::make_unique<source::WindowsPowerSleepMonitor>(),
             .tray = source::makeSystemTrayIcon(),
             .taskbar = std::make_unique<source::Win32TaskbarGateway>(),
-            .usb = std::make_unique<source::usb::WinHidGateway>(),
+            .usb =
+                [](const controllerdb::PadModelResolver& models) {
+                    return std::make_unique<source::usb::WinHidGateway>(models);
+                },
             .wifi = net::realWifiManagerEffects(),
             .moonlightScan = &net::MoonlightManager::scanLan};
 }
@@ -130,7 +133,7 @@ AppModel::AppModel(Surroundings surroundings, QObject* parent)
           std::make_unique<composer::ConnectionCoordinator>(wifi_.get(), hub_.get(), nullptr)),
       diagnosticsRecorder_(connections_->connections(), &diagnosticsLog_, &wallClockMs),
       moonlight_(nullptr, std::move(surroundings.moonlightScan)),
-      bridge_(std::make_unique<input::SDLGamepadBridge>(&processor_, nullptr)),
+      bridge_(std::make_unique<input::SDLGamepadBridge>(&processor_, padModels_, nullptr)),
       featureSettings_(std::make_unique<FeatureSettings>(nullptr)),
       autoReconnectTimer_(std::make_unique<QTimer>(nullptr)),
       foregroundDiscoveryTimer_(std::make_unique<QTimer>(nullptr)),
@@ -175,7 +178,7 @@ AppModel::AppModel(Surroundings surroundings, QObject* parent)
       catalogHttp_(std::make_unique<net::HTTPClient>(nullptr)), catalogRepo_(catalogHttp_.get()),
       motionEnabledStore_(&motionPrefRepo_), joystickRemapStore_(&joystickRemapRepo_),
       catalogSnapshot_(composer::CatalogSnapshot{}), catalogComposer_(catalogSnapshot_),
-      usbPathStore_(&usbPathRepo_), usbGateway_(std::move(surroundings.usb)), usbObserver_(this),
+      usbPathStore_(&usbPathRepo_), usbGateway_(surroundings.usb(padModels_)), usbObserver_(this),
       usbNotify_(nullptr),
       usbScanWatcher_(
           std::make_unique<QFutureWatcher<std::vector<source::usb::UsbDeviceInfo>>>(nullptr)),
@@ -593,8 +596,6 @@ AppModel::AppModel(Surroundings surroundings, QObject* parent)
     // Before the first scan and before the SDL thread starts: a pad that attaches reads the
     // database in force then, and keeps that model while it stays.
     refreshPadModels();
-    usbGateway_->setModelResolver(padModels_);
-    bridge_->setModelResolver(padModels_);
     controllerDbSub_ = controllerDbStore_->state().subscribe(
         [this](const source::controllerdb::ControllerDbStatus&) { refreshPadModels(); },
         /*emitCurrent=*/false);
@@ -2348,7 +2349,7 @@ void AppModel::refreshPadModels() {
     const bool sameDatabase = padModelsActive_ != nullptr && active == padModelsActive_;
     if (sameDatabase) { return; }
     padModelsActive_ = active;
-    padModels_->install(active, controllerDbStore_->fallbackFor(active));
+    padModels_.install(active, controllerDbStore_->fallbackFor(active));
 }
 
 // A Direct slot is matched once its hub has answered, which is what names its endpoints; until

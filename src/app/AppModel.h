@@ -115,6 +115,7 @@
 #include <QTimer>
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -151,7 +152,10 @@ class AppModel : public QObject {
         std::unique_ptr<source::SleepMonitor> sleepMonitor;
         std::unique_ptr<source::Win32TrayIcon> tray;
         std::unique_ptr<source::TaskbarGateway> taskbar;
-        std::unique_ptr<source::usb::UsbDeviceGateway> usb;
+        // Made by the model, which has the pad models it resolves each pad through.
+        std::function<std::unique_ptr<source::usb::UsbDeviceGateway>(
+            const controllerdb::PadModelResolver&)>
+            usb;
         net::WifiManagerEffects wifi;
         net::MoonlightManager::ScanFn moonlightScan;
 
@@ -688,8 +692,7 @@ class AppModel : public QObject {
     // What each gateway resolves a pad's model through when the pad attaches (the raw-HID
     // gateway's scan, the SDL thread's attach): the database in force and the bundled copy,
     // replaced whole when the database changes. Before every gateway, so it outlives them.
-    std::shared_ptr<controllerdb::PadModelResolver> padModels_ =
-        std::make_shared<controllerdb::PadModelResolver>();
+    controllerdb::PadModelResolver padModels_;
     controllerdb::CatalogPtr padModelsActive_;
     void refreshPadModels();
     std::unique_ptr<input::SDLGamepadBridge> bridge_;

@@ -54,16 +54,14 @@ namespace dish::input {
 class SDLGamepadBridge : public QObject {
     Q_OBJECT
   public:
-    explicit SDLGamepadBridge(GamepadInputProcessor* processor, QObject* parent = nullptr);
+    // Each pad's family is resolved through `models` when it attaches, and pinned for as long as it
+    // stays (docs/controller-db.md section 6.5).
+    SDLGamepadBridge(GamepadInputProcessor* processor, const controllerdb::PadModelResolver& models,
+                     QObject* parent = nullptr);
     ~SDLGamepadBridge() override;
 
     // The policy is read once here; the SDL thread is its only reader.
     void start(pump::PumpPolicy policy = {});
-    // Before start: what each pad's family is resolved through when it attaches, and pinned for
-    // as long as it stays (docs/controller-db.md section 6.5). None resolves with no database.
-    void setModelResolver(std::shared_ptr<const controllerdb::PadModelResolver> resolver) {
-        resolver_ = std::move(resolver);
-    }
     // Test/bench seam ONLY: lets synthetic SDL_JoystickAttachVirtualEx rigs
     // (HotPathRig, input_path_bench, lock-law tests) open virtual pads while
     // production stays strictly false and rejects SDL_JoystickIsVirtual.
@@ -378,7 +376,7 @@ class SDLGamepadBridge : public QObject {
     std::thread thread_;
     std::atomic<bool> running_{false};
     pump::PumpPolicy policy_{};
-    std::shared_ptr<const controllerdb::PadModelResolver> resolver_;
+    const controllerdb::PadModelResolver* models_;
 
     // SDL thread only.
     std::array<Pad, kMaxPads> pads_{};
