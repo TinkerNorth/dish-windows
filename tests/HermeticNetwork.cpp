@@ -11,6 +11,8 @@
 // Qt6Network. WinHTTP opens its own out of sight, so Qt's proxy search, the one thing here that
 // asks it, is off.
 
+#include "HermeticNetwork.h"
+
 #include "BeforeStaticObjects.h"
 
 #include <winsock2.h>
@@ -32,6 +34,8 @@
 #include <span>
 #include <utility>
 
+using dish::test::Reach;
+
 namespace {
 
 constexpr std::uint16_t kFirstPortWindowsHandsOut = 49152;
@@ -49,10 +53,10 @@ bool isDocumentationAddress(std::uint32_t ip) {
     return network == 0xC00002U || network == 0xC63364U || network == 0xCB0071U;
 }
 
-// True for a listener of the test's own, false for a host that never answers. `to` is null on a
-// connected socket, whose connect was already judged.
-bool answers(const sockaddr* to, int size) {
-    if (to == nullptr) { return true; }
+} // namespace
+
+Reach dish::test::reachOf(const sockaddr* to) {
+    if (to == nullptr) { return Reach::OwnListener; }
     IN_ADDR ip{};
     if (to->sa_family == AF_INET) {
         ip = reinterpret_cast<const sockaddr_in*>(to)->sin_addr;
@@ -65,16 +69,26 @@ bool answers(const sockaddr* to, int size) {
             ip.s_addr = htonl(INADDR_LOOPBACK);
         }
     }
-    if (isDocumentationAddress(ntohl(ip.s_addr))) { return false; }
+    if (isDocumentationAddress(ntohl(ip.s_addr))) { return Reach::NeverAnswers; }
     // Both families keep the port in the same place.
     const std::uint16_t port = ntohs(reinterpret_cast<const sockaddr_in*>(to)->sin_port);
-    const bool ownListener = port == 0 || port >= kFirstPortWindowsHandsOut;
-    if (ip.s_net == 127 && ownListener) { return true; }
-    std::array<wchar_t, 64> where{};
-    auto length = static_cast<DWORD>(where.size());
-    ::WSAAddressToStringW(const_cast<sockaddr*>(to), static_cast<DWORD>(size), nullptr,
-                          where.data(), &length);
-    refuse(L"a packet to", where.data());
+    const bool handedOut = port == 0 || port >= kFirstPortWindowsHandsOut;
+    return ip.s_net == 127 && handedOut ? Reach::OwnListener : Reach::OffLimits;
+}
+
+namespace {
+
+// True when the call goes through, false when it is swallowed.
+bool answers(const sockaddr* to, int size) {
+    const Reach reach = dish::test::reachOf(to);
+    if (reach == Reach::OffLimits) {
+        std::array<wchar_t, 64> where{};
+        auto length = static_cast<DWORD>(where.size());
+        ::WSAAddressToStringW(const_cast<sockaddr*>(to), static_cast<DWORD>(size), nullptr,
+                              where.data(), &length);
+        refuse(L"a packet to", where.data());
+    }
+    return reach == Reach::OwnListener;
 }
 
 decltype(&::connect) realConnect = nullptr;

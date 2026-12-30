@@ -3,6 +3,7 @@
 //
 // HermeticNetwork.cpp from the inside: what the code under test sends stays in this process.
 
+#include "HermeticNetwork.h"
 #include "InstalledCatalog.h"
 #include "Network/ScopedSocket.h"
 #include "Network/WinsockInit.h"
@@ -11,8 +12,10 @@
 
 #include <QByteArray>
 #include <QHostAddress>
+#include <QNetworkDatagram>
 #include <QNetworkProxyFactory>
 #include <QString>
+#include <QTcpServer>
 #include <QTcpSocket>
 #include <QUdpSocket>
 
@@ -29,9 +32,23 @@
 #pragma comment(lib, "winhttp.lib")
 
 #include <array>
+#include <cstdint>
+#include <initializer_list>
 #include <string>
 
+using dish::test::Reach;
+using dish::test::reachOf;
+
 namespace {
+
+SOCKADDR_INET address(const char* ip, std::uint16_t port) {
+    SOCKADDR_INET to{};
+    const bool v6 = ::inet_pton(AF_INET6, ip, &to.Ipv6.sin6_addr) == 1;
+    REQUIRE((v6 || ::inet_pton(AF_INET, ip, &to.Ipv4.sin_addr) == 1));
+    to.si_family = v6 ? AF_INET6 : AF_INET;
+    to.Ipv4.sin_port = htons(port); // where IPv6 keeps it too
+    return to;
+}
 
 // What is not a test's own listener. Each attempt is harmless without the guard too: nobody listens
 // on port 9 of this PC, and a name of 64 characters is one too long for DNS.
@@ -100,8 +117,85 @@ TEST_CASE("No test asks the network for a proxy", "[hermetic]") {
     CHECK_FALSE(QNetworkProxyFactory::usesSystemConfiguration());
 }
 
+TEST_CASE("An address is a test's own, one that never answers, or off limits", "[hermetic]") {
+    struct Row {
+        const char* ip;
+        std::uint16_t port;
+        Reach reach;
+    };
+    for (const auto& [ip, port, reach] : std::initializer_list<Row>{
+             {"127.0.0.1", 0, Reach::OwnListener},
+             {"127.0.0.1", 49152, Reach::OwnListener},
+             {"127.255.255.255", 65535, Reach::OwnListener},
+             {"::1", 49152, Reach::OwnListener},
+             {"::ffff:127.0.0.1", 49152, Reach::OwnListener}, // how Qt's sockets spell it
+             // The services of this PC, an installed Satellite's among them.
+             {"127.0.0.1", 49151, Reach::OffLimits},
+             {"::1", 49151, Reach::OffLimits},
+             {"::ffff:127.0.0.1", 9877, Reach::OffLimits},
+             // The three networks of RFC 5737, on any port, and what lies beside them.
+             {"192.0.2.0", 1, Reach::NeverAnswers},
+             {"192.0.2.255", 65535, Reach::NeverAnswers},
+             {"198.51.100.1", 47989, Reach::NeverAnswers},
+             {"203.0.113.1", 50000, Reach::NeverAnswers},
+             {"::ffff:198.51.100.1", 50000, Reach::NeverAnswers},
+             {"192.0.1.255", 50000, Reach::OffLimits},
+             {"192.0.3.0", 50000, Reach::OffLimits},
+             // Anybody, on a port that would be a test's own on this PC.
+             {"10.0.0.1", 50000, Reach::OffLimits},
+             {"224.0.0.251", 50000, Reach::OffLimits},
+             {"255.255.255.255", 50000, Reach::OffLimits},
+             {"0.0.0.0", 50000, Reach::OffLimits},
+             {"::", 50000, Reach::OffLimits},
+             {"fe80::1", 50000, Reach::OffLimits},
+             {"::ffff:10.0.0.1", 50000, Reach::OffLimits}}) {
+        CAPTURE(ip, port);
+        const SOCKADDR_INET to = address(ip, port);
+        CHECK(reachOf(reinterpret_cast<const sockaddr*>(&to)) == reach);
+    }
+    SOCKADDR_INET notAnIp = address("127.0.0.1", 50000);
+    notAnIp.si_family = AF_UNIX;
+    CHECK(reachOf(reinterpret_cast<const sockaddr*>(&notAnIp)) == Reach::OffLimits);
+    CHECK(reachOf(nullptr) == Reach::OwnListener);
+}
+
+TEST_CASE("A test may look up what nobody has to be asked for", "[hermetic]") {
+    const dish::net::WinsockInit winsock;
+    for (const char* name :
+         std::initializer_list<const char*>{nullptr, "localhost", "127.0.0.1", "::1"}) {
+        ADDRINFOA* found = nullptr;
+        CHECK(::getaddrinfo(name, "50000", nullptr, &found) == 0);
+        if (found != nullptr) { ::freeaddrinfo(found); }
+    }
+}
+
+TEST_CASE("A test talks to its own listeners, through Qt and through Winsock", "[hermetic]") {
+    dish::test::ensureApp();
+    const dish::net::WinsockInit winsock;
+    const QHostAddress here(QHostAddress::LocalHost);
+
+    QTcpServer tcp;
+    REQUIRE(tcp.listen(here));
+    QTcpSocket caller;
+    caller.connectToHost(here, tcp.serverPort());
+    CHECK(caller.waitForConnected());
+
+    QUdpSocket udp;
+    REQUIRE(udp.bind(here));
+    CHECK(QUdpSocket().writeDatagram("by Qt", here, udp.localPort()) == 5);
+    const dish::net::ScopedSocket own;
+    const SOCKADDR_INET to = address("127.0.0.1", udp.localPort());
+    CHECK(::connect(own.get(), reinterpret_cast<const sockaddr*>(&to), sizeof(to.Ipv4)) == 0);
+    CHECK(::sendto(own.get(), "by Winsock", 10, 0, nullptr, 0) == 10);
+    REQUIRE(udp.waitForReadyRead());
+    CHECK(udp.receiveDatagram().data() == "by Qt");
+    REQUIRE((udp.hasPendingDatagrams() || udp.waitForReadyRead()));
+    CHECK(udp.receiveDatagram().data() == "by Winsock");
+}
+
 TEST_CASE("Another host never hears from a test and never answers it", "[hermetic]") {
-    // Windows refuses all three by itself, so nothing leaves this PC with or without the guard.
+    // Without the guard nothing leaves this PC either: Windows refuses all but the last by itself,
+    // and connecting a datagram socket sends nothing.
     dish::test::ensureApp();
     const dish::net::WinsockInit winsock;
     const QHostAddress anotherHost(QStringLiteral("192.0.2.1"));
@@ -121,6 +215,10 @@ TEST_CASE("Another host never hears from a test and never answers it", "[hermeti
     to.sin_port = htons(9);
     CHECK(::sendto(own.get(), tooBig.constData(), static_cast<int>(tooBig.size()), 0,
                    reinterpret_cast<const sockaddr*>(&to), sizeof(to)) == tooBig.size());
+    const int answer = ::connect(own.get(), reinterpret_cast<const sockaddr*>(&to), sizeof(to));
+    const int why = ::WSAGetLastError();
+    CHECK(answer == SOCKET_ERROR);
+    CHECK(why == WSAEWOULDBLOCK); // as from a connection still being made
 }
 
 TEST_CASE("Whatever is not a test's own listener ends the run", "[hermetic]") {
