@@ -16,6 +16,7 @@
 #include "HotPathRig.h"
 #include "Input/GamepadInputProcessor.h"
 #include "InstalledCatalog.h"
+#include "IsolatedModel.h"
 #include "Network/ConnectionHub.h"
 #include "Network/ConnectionStore.h"
 #include "Network/WifiConnectionManager.h"
@@ -24,11 +25,6 @@
 #include "qml/AppViewModel.h"
 #include "qml/chrome/ForeignTypes.h"
 #include "source/system/QtTimerScheduler.h"
-#include "source/system/SleepMonitor.h"
-#include "source/system/TaskbarGateway.h"
-#include "source/system/WakeInhibitor.h"
-#include "source/tray/NotifyIconShell.h"
-#include "source/tray/Win32TrayIcon.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -46,59 +42,9 @@ namespace {
 
 namespace hp = dish::test::hotpath;
 
-class NoopWakeInhibitor final : public dish::source::WakeInhibitor {
-  public:
-    void apply(dish::reducer::KeepAwakeReach reach, const QString&) override { held_ = reach; }
-    dish::reducer::KeepAwakeReach held() const override { return held_; }
-
-  private:
-    dish::reducer::KeepAwakeReach held_ = dish::reducer::KeepAwakeReach::None;
-};
-
-class AlwaysAwake final : public dish::source::SleepMonitor {
-  public:
-    void start() override {}
-    void stop() override {}
-};
-
-class NoNotificationArea final : public dish::source::NotifyIconShell {
-  public:
-    bool notify(DWORD, NOTIFYICONDATAW&) override { return true; }
-};
-
-// These two count, outside themselves: a model that ignored one would have destroyed it.
-class NoTaskbar final : public dish::source::TaskbarGateway {
-  public:
-    static inline int overlays = 0;
-    void attachWindow(void*) override {}
-    void setOverlay(const dish::reducer::TaskbarOverlayState&) override { ++overlays; }
-    void setProgress(const dish::reducer::TaskbarProgressState&) override {}
-    void setJumpList(const std::vector<dish::reducer::JumpListPcEntry>&) override {}
-};
-
-class NoUsbPads final : public hp::FakeDualSenseGateway {
-  public:
-    static inline std::atomic<int> scans{0}; // on a thread of the model's own
-    std::vector<dish::source::usb::UsbDeviceInfo> enumerate() override {
-        ++scans;
-        return {};
-    }
-};
-
-// A sweep that finds nobody and is still going whenever the model lets go of it.
-QList<dish::models::MoonlightHost> scanUntilCancelled(const std::atomic<bool>* cancelled) {
-    while (!cancelled->load()) { std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
-    return {};
-}
-
-// `wifi` must outlive the model.
-std::unique_ptr<dish::AppModel> isolatedModel(dish::test::FakeWifiEffects& wifi) {
-    return std::make_unique<dish::AppModel>(dish::AppModel::Surroundings{
-        std::make_unique<NoopWakeInhibitor>(), std::make_unique<AlwaysAwake>(),
-        std::make_unique<dish::source::Win32TrayIcon>(std::make_unique<NoNotificationArea>()),
-        std::make_unique<NoTaskbar>(), std::make_unique<NoUsbPads>(), wifi.effects(),
-        &scanUntilCancelled});
-}
+using dish::test::isolatedModel;
+using dish::test::NoTaskbar;
+using dish::test::NoUsbPads;
 
 } // namespace
 

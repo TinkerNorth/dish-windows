@@ -111,14 +111,15 @@ directSyntheticIds(const std::vector<source::usb::UsbGamepadManager::DirectPad>&
 
 } // namespace
 
-AppModel::AppModel(QObject* parent)
-    : AppModel(Surroundings{std::make_unique<source::SetThreadExecutionStateInhibitor>(),
-                            std::make_unique<source::WindowsPowerSleepMonitor>(),
-                            source::makeSystemTrayIcon(),
-                            std::make_unique<source::Win32TaskbarGateway>(),
-                            std::make_unique<source::usb::WinHidGateway>(),
-                            net::realWifiManagerEffects(), &net::MoonlightManager::scanLan},
-               parent) {}
+AppModel::Surroundings AppModel::Surroundings::ofThisPc() {
+    return {.inhibitor = std::make_unique<source::SetThreadExecutionStateInhibitor>(),
+            .sleepMonitor = std::make_unique<source::WindowsPowerSleepMonitor>(),
+            .tray = source::makeSystemTrayIcon(),
+            .taskbar = std::make_unique<source::Win32TaskbarGateway>(),
+            .usb = std::make_unique<source::usb::WinHidGateway>(),
+            .wifi = net::realWifiManagerEffects(),
+            .moonlightScan = &net::MoonlightManager::scanLan};
+}
 
 AppModel::AppModel(Surroundings surroundings, QObject* parent)
     : QObject(parent), store_(std::make_unique<net::ConnectionStore>()),

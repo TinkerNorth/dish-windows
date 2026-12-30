@@ -16,6 +16,7 @@
 #include "Input/GamepadInputProcessor.h"
 #include "Input/SDLGamepadBridge.h"
 #include "InstalledCatalog.h"
+#include "IsolatedModel.h"
 #include "Models/Models.h"
 #include "app/SlotRouter.h"
 #include "core/reducer/DirectPadKey.h"
@@ -109,7 +110,8 @@ TEST_CASE("applyUsbPollRates and 1 Hz input rate ticks never trigger AppModel re
           "republish, AppViewModel stateChanged, or deadzonesChanged",
           "[perf][appmodel][appvm]") {
     dish::test::ensureApp();
-    auto model = std::make_unique<dish::AppModel>();
+    dish::test::FakeWifiEffects wifi;
+    const auto model = dish::test::isolatedModel(wifi);
     dish::qml::AppViewModel vm(model.get());
 
     const dish::reducer::DirectPadKey key{0x054C, 0x0CE6};

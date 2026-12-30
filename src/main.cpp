@@ -165,7 +165,7 @@ int runMain(int argc, char* argv[]) {
     applyUiAppearance(app);
 
     // runQmlApp owns the engine and chrome, and exposes the model to QML as the `App` singleton.
-    auto model = std::make_unique<dish::AppModel>();
+    auto model = std::make_unique<dish::AppModel>(dish::AppModel::Surroundings::ofThisPc());
     model->themeController()->setHooks(
         [] { return dish::ui::detectSystemAppearance(); },
         [](dish::ui::Appearance appearance) { dish::ui::setActiveAppearance(appearance); });

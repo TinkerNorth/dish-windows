@@ -154,9 +154,11 @@ class AppModel : public QObject {
         std::unique_ptr<source::usb::UsbDeviceGateway> usb;
         net::WifiManagerEffects wifi;
         net::MoonlightManager::ScanFn moonlightScan;
+
+        // The real ones, which main() alone takes (check-architecture.py, ARCH-9).
+        static Surroundings ofThisPc();
     };
 
-    explicit AppModel(QObject* parent = nullptr);
     explicit AppModel(Surroundings surroundings, QObject* parent = nullptr);
     ~AppModel() override;
 
