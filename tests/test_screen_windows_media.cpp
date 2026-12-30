@@ -15,6 +15,7 @@
 #include "source/screen/ScreenAudioOutput.h"
 #include "source/screen/ScreenMediaControls.h"
 #include "source/screen/ScreenMediaSocket.h"
+#include "source/screen/ScreenMediaViewerAdapter.h"
 #include "source/screen/ScreenVideoDecoder.h"
 #include "source/screen/ScreenVideoFrame.h"
 #include "source/screen/ScreenVideoPresenter.h"
@@ -415,6 +416,19 @@ TEST_CASE("The viewer offers AV1 before HEVC before H.264, each as far as its de
     const auto software = scr::viewerVideoCapabilities({.hevc = kCpu, .hevcMain10 = true});
     REQUIRE(software.size() == 1U);
     CHECK_FALSE(software[0].hdr10);
+}
+
+TEST_CASE("The decoder probe reports what the decoder itself opens, and the viewer offers it",
+          "[screen][windows][decoder]") {
+    const scr::OpenedVideoDecoders opened = scr::probeVideoDecoders();
+    CHECK(opened.h264.has_value()); // Windows carries one of its own
+    CHECK(opened.hevc.has_value() == scr::ScreenVideoDecoder::supportsHevc());
+    CHECK(opened.av1.has_value() == scr::ScreenVideoDecoder::supportsAv1());
+    CHECK(opened.hevcMain10 == scr::ScreenVideoDecoder::supportsHevcMain10());
+    CHECK(opened.av1Main10 == scr::ScreenVideoDecoder::supportsAv1Main10());
+
+    const auto offered = scr::ScreenMediaViewerAdapter().probeVideoCapabilities();
+    CHECK(offered.size() == scr::viewerVideoCapabilities(opened).size());
 }
 
 TEST_CASE("The display HDR probe answers on any adapter, headless ones too",
