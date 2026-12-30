@@ -8,7 +8,8 @@
 // Any other address may be somebody's satellite, Moonlight host or TV, and trying one ends the run.
 //
 // Dish's own sockets and Qt's are reached through the import tables of the executable and of
-// Qt6Network, the only two modules that open one.
+// Qt6Network. WinHTTP opens its own out of sight, so Qt's proxy search, the one thing here that
+// asks it, is off.
 
 #include "BeforeStaticObjects.h"
 
@@ -19,6 +20,7 @@
 #include <ws2tcpip.h>
 
 #include <QAbstractSocket>
+#include <QNetworkProxyFactory>
 #include <QString>
 
 #include <array>
@@ -173,6 +175,7 @@ template <typename Function> void guard(const char* name, Function& real, Functi
 }
 
 void guardTheNetwork() {
+    QNetworkProxyFactory::setUseSystemConfiguration(false);
     guard("connect", realConnect, &guardedConnect);
     guard("WSAConnect", realWsaConnect, &guardedWsaConnect);
     guard("sendto", realSendTo, &guardedSendTo);

@@ -12,6 +12,7 @@
 
 #include <QByteArray>
 #include <QHostAddress>
+#include <QNetworkProxyFactory>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QString>
@@ -80,6 +81,11 @@ TEST_CASE("The code under test looks for its files outside the person's profile"
     CHECK(qEnvironmentVariable("LOCALAPPDATA") != QString::fromWCharArray(person));
     ::CoTaskMemFree(person);
     CHECK(QStandardPaths::isTestModeEnabled());
+}
+
+TEST_CASE("No test asks the network for a proxy", "[hermetic]") {
+    // Qt would, at its first connection to another host: Windows then searches over DHCP and DNS.
+    CHECK_FALSE(QNetworkProxyFactory::usesSystemConfiguration());
 }
 
 TEST_CASE("Another host never hears from a test and never answers it", "[hermetic]") {
