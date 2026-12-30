@@ -30,6 +30,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <span>
+#include <utility>
 
 namespace {
 
@@ -116,13 +117,31 @@ int WSAAPI guardedSendMsg(SOCKET s, LPWSAMSG message, DWORD flags, LPDWORD sent,
     return 0;
 }
 
+// The other ways to a host. Nothing here takes one today, and whoever starts to has to judge the
+// address first, as the functions above do.
+void refuseUnjudged() { refuse(L"a network call", L"this file does not judge"); }
+
+constexpr std::pair<const wchar_t*, const char*> kUnjudged[] = {
+    {L"ws2_32.dll", "WSASendTo"},         {L"ws2_32.dll", "WSAConnectByNameA"},
+    {L"ws2_32.dll", "WSAConnectByNameW"}, {L"ws2_32.dll", "WSAConnectByList"},
+    {L"ws2_32.dll", "GetAddrInfoW"},      {L"ws2_32.dll", "GetAddrInfoExA"},
+    {L"ws2_32.dll", "GetAddrInfoExW"},    {L"ws2_32.dll", "GetNameInfoW"},
+    {L"ws2_32.dll", "getnameinfo"},       {L"ws2_32.dll", "gethostbyname"},
+    {L"ws2_32.dll", "gethostbyaddr"},     {L"dnsapi.dll", "DnsQueryEx"},
+    {L"dnsapi.dll", "DnsQuery_A"},        {L"dnsapi.dll", "DnsQuery_W"},
+    {L"winhttp.dll", "WinHttpConnect"},   {L"winhttp.dll", "WinHttpGetProxyForUrl"},
+};
+
 // Qt sends every datagram through the WSASendMsg this call hands it.
 int WSAAPI guardedIoctl(SOCKET s, DWORD code, LPVOID in, DWORD inSize, LPVOID out, DWORD outSize,
                         LPDWORD returned, LPWSAOVERLAPPED overlapped,
                         LPWSAOVERLAPPED_COMPLETION_ROUTINE done) {
-    constexpr GUID kSendMsg = WSAID_WSASENDMSG;
-    if (code == SIO_GET_EXTENSION_FUNCTION_POINTER && inSize == sizeof(kSendMsg) &&
-        std::memcmp(in, &kSendMsg, sizeof(kSendMsg)) == 0) {
+    const auto asksFor = [&](const GUID& extension) {
+        return code == SIO_GET_EXTENSION_FUNCTION_POINTER && inSize == sizeof(extension) &&
+               std::memcmp(in, &extension, sizeof(extension)) == 0;
+    };
+    if (asksFor(GUID(WSAID_CONNECTEX))) { refuseUnjudged(); }
+    if (asksFor(GUID(WSAID_WSASENDMSG))) {
         *static_cast<LPFN_WSASENDMSG*>(out) = &guardedSendMsg;
         *returned = sizeof(LPFN_WSASENDMSG);
         return 0;
@@ -165,17 +184,28 @@ HMODULE moduleHolding(const void* address) {
     return module;
 }
 
-template <typename Function> void guard(const char* name, Function& real, Function guarded) {
-    real = reinterpret_cast<Function>(::GetProcAddress(::GetModuleHandleW(L"ws2_32.dll"), name));
+// Returns the function replaced, null when neither module can have imported it.
+FARPROC replaceImports(const wchar_t* library, const char* name, void* guarded) {
+    const HMODULE loaded = ::GetModuleHandleW(library);
+    const FARPROC real = loaded != nullptr ? ::GetProcAddress(loaded, name) : nullptr;
+    if (real == nullptr) { return nullptr; }
     for (HMODULE module :
          {::GetModuleHandleW(nullptr), moduleHolding(&QAbstractSocket::staticMetaObject)}) {
-        replaceImport(module, reinterpret_cast<const void*>(real),
-                      reinterpret_cast<void*>(guarded));
+        replaceImport(module, reinterpret_cast<const void*>(real), guarded);
     }
+    return real;
+}
+
+template <typename Function> void guard(const char* name, Function& real, Function guarded) {
+    real = reinterpret_cast<Function>(
+        replaceImports(L"ws2_32.dll", name, reinterpret_cast<void*>(guarded)));
 }
 
 void guardTheNetwork() {
     QNetworkProxyFactory::setUseSystemConfiguration(false);
+    for (const auto& [library, name] : kUnjudged) {
+        replaceImports(library, name, reinterpret_cast<void*>(&refuseUnjudged));
+    }
     guard("connect", realConnect, &guardedConnect);
     guard("WSAConnect", realWsaConnect, &guardedWsaConnect);
     guard("sendto", realSendTo, &guardedSendTo);

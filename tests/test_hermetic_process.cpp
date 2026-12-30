@@ -25,8 +25,14 @@
 // Pulls windows.h, so it stays last: no Win32 macro may reach the Qt headers.
 #include <windows.h>
 
+#include <mswsock.h>
 #include <shlobj.h>
+#include <windns.h>
+#include <winhttp.h>
+#pragma comment(lib, "dnsapi.lib")
+#pragma comment(lib, "winhttp.lib")
 
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -74,6 +80,32 @@ void looksUpAName(SOCKET /*own*/) {
     static const std::string name(64, 'a');
     ADDRINFOA* found = nullptr;
     if (::getaddrinfo(name.c_str(), nullptr, nullptr, &found) == 0) { ::freeaddrinfo(found); }
+}
+
+// The same through calls nothing in Dish makes today, as harmless.
+void sendsAnotherWay(SOCKET own) {
+    ::WSASendTo(own, nullptr, 0, nullptr, 0, toPort9, sizeof(kPort9), nullptr, nullptr);
+}
+void asksForConnectEx(SOCKET own) {
+    GUID wanted = WSAID_CONNECTEX;
+    LPFN_CONNECTEX connectEx = nullptr;
+    DWORD size = 0;
+    ::WSAIoctl(own, SIO_GET_EXTENSION_FUNCTION_POINTER, &wanted, sizeof(wanted), &connectEx,
+               sizeof(connectEx), &size, nullptr, nullptr);
+}
+void looksUpAWideName(SOCKET /*own*/) {
+    static const std::wstring name(64, L'a');
+    ADDRINFOW* found = nullptr;
+    if (::GetAddrInfoW(name.c_str(), nullptr, nullptr, &found) == 0) { ::FreeAddrInfoW(found); }
+}
+void looksUpAnAddress(SOCKET /*own*/) {
+    std::array<char, NI_MAXHOST> name{};
+    ::getnameinfo(toPort9, sizeof(kPort9), name.data(), static_cast<DWORD>(name.size()), nullptr, 0,
+                  0);
+}
+void asksDns(SOCKET /*own*/) { ::DnsQueryEx(nullptr, nullptr, nullptr); }
+void searchesForAProxy(SOCKET /*own*/) {
+    ::WinHttpGetProxyForUrl(nullptr, nullptr, nullptr, nullptr);
 }
 
 // The refusal is a structured exception, so a test can take it before Catch2 ends the run with it.
@@ -152,4 +184,15 @@ TEST_CASE("Whatever is not a test's own listener ends the run", "[hermetic]") {
     CHECK(endsTheRun(&sendsAsEnetDoes, own.get()));
     CHECK(endsTheRun(&connects, own.get()));
     CHECK(endsTheRun(&looksUpAName, own.get()));
+}
+
+TEST_CASE("A network call the guard does not judge ends the run too", "[hermetic]") {
+    const dish::net::WinsockInit winsock;
+    const dish::net::ScopedSocket own;
+    CHECK(endsTheRun(&sendsAnotherWay, own.get()));
+    CHECK(endsTheRun(&asksForConnectEx, own.get()));
+    CHECK(endsTheRun(&looksUpAWideName, own.get()));
+    CHECK(endsTheRun(&looksUpAnAddress, own.get()));
+    CHECK(endsTheRun(&asksDns, own.get()));
+    CHECK(endsTheRun(&searchesForAProxy, own.get()));
 }
