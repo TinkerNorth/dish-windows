@@ -22,6 +22,7 @@
 
 #include "update/UpdateHandoff.h"
 
+#include "app/LaunchOptions.h"
 #include "core/reducer/UpdateMachine.h"
 #include "source/store/UpdatePreferenceStore.h"
 #include "update/FileStagingStore.h"
@@ -29,12 +30,14 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <QByteArray>
+#include <QCommandLineParser>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QMap>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QString>
 #include <QStringList>
@@ -452,6 +455,20 @@ TEST_CASE("update handoff: --no-update-handoff skips without consuming an attemp
     char* mixed[] = {arg0, other, upper, nullptr};
     CHECK_FALSE(UpdateHandoff::runStartupHandoff(3, mixed));
     CHECK(sandbox.attempts() == 0);
+}
+
+TEST_CASE("update handoff: the command line knows the flag installer.iss relaunches Dish with",
+          "[update][handoff]") {
+    QFile iss(QStringLiteral(DISH_INSTALLER_ISS_PATH));
+    REQUIRE(iss.open(QIODevice::ReadOnly));
+    const QRegularExpression relaunch(QStringLiteral("ExecAsOriginalUser\\(ExePath, '([^']+)'"));
+    const QString flag = relaunch.match(QString::fromUtf8(iss.readAll())).captured(1);
+    CHECK(flag == QString::fromLatin1(UpdateHandoff::kNoHandoffFlag));
+
+    QCommandLineParser parser;
+    dish::addLaunchOptions(parser);
+    CHECK(parser.parse({QStringLiteral("dish.exe"), flag}));
+    CHECK(parser.unknownOptionNames().isEmpty());
 }
 
 TEST_CASE("update handoff: another running instance skips without consuming an attempt",

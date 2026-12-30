@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 #include "app/AppModel.h"
+#include "app/LaunchOptions.h"
 #include "Network/WinsockInit.h"
 #include "UI/CrashHandler.h"
 #include "UI/DesktopShellCopy.h"
@@ -17,7 +18,6 @@
 #include "source/system/Win32TaskbarGateway.h"
 #include "update/UpdateHandoff.h"
 
-#include <QCommandLineOption>
 #include <QCommandLineParser>
 #include <QFont>
 #include <QGuiApplication>
@@ -109,10 +109,7 @@ int runMain(int argc, char* argv[]) {
     applyApplicationIdentity();
 
     QCommandLineParser parser;
-    const QCommandLineOption backgroundOpt(QStringLiteral("background"));
-    const QCommandLineOption handheldOpt(QStringLiteral("handheld"));
-    parser.addOption(backgroundOpt);
-    parser.addOption(handheldOpt);
+    dish::addLaunchOptions(parser);
     QStringList qtArgs = app.arguments();
     bool forceHandheld = false;
     for (QString& arg : qtArgs) {
@@ -124,8 +121,8 @@ int runMain(int argc, char* argv[]) {
         }
     }
     parser.parse(qtArgs);
-    const bool startInBackground = parser.isSet(backgroundOpt);
-    forceHandheld = forceHandheld || parser.isSet(handheldOpt);
+    const bool startInBackground = parser.isSet(QStringLiteral("background"));
+    forceHandheld = forceHandheld || parser.isSet(QStringLiteral("handheld"));
     QString initialDeepLink;
     for (const QString& pos : parser.positionalArguments()) {
         if (dish::net::parseDishDeepLink(pos.toStdString()).has_value()) {

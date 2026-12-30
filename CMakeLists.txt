@@ -748,6 +748,7 @@ set(DISH_COMPOSER_SOURCES
 set(DISH_APP_QML_SOURCES
     src/app/FeatureSettings.h
     src/app/FeatureSettings.cpp
+    src/app/LaunchOptions.h
     src/app/LightbarRouting.h
     src/app/SlotRouter.h
     src/app/SlotRouter.cpp
