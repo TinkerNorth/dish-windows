@@ -391,7 +391,8 @@ is known to work at all.
   `tests/HermeticNetwork.cpp` lets a test talk to its own listeners on
   loopback; an RFC 5737 address (`192.0.2.x`) is a host that never answers, and
   trying any other ends the run. `AppModel::Surroundings` is how a test starts a
-  whole model without the network, the notification area or Dish's Jump List.
+  whole model without the network, the notification area, Dish's Jump List or the
+  pads on your USB ports.
 
 ## Branching & PRs
 

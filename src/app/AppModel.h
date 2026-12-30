@@ -101,9 +101,9 @@
 #include "source/system/WakeInhibitor.h"
 #include "source/tray/TrayBalloonNotifier.h"
 #include "source/tray/Win32TrayIcon.h"
+#include "source/usb/UsbDeviceGateway.h"
 #include "source/usb/UsbDeviceNotification.h"
 #include "source/usb/UsbGamepadManager.h"
-#include "source/usb/WinHidGateway.h"
 #include "update/UpdateCoordinator.h"
 
 #include <QFutureWatcher>
@@ -143,13 +143,15 @@ class AppModel : public QObject {
     Q_OBJECT
   public:
     // What a started model reaches outside this process. A test hands in its own, so starting one
-    // there holds no wake lock, asks nobody on the network, leaves the notification area and the
-    // real Dish's Jump List alone, and behaves the same whether this PC's screen is on or off.
+    // there holds no wake lock, asks nobody on the network, leaves the notification area, the real
+    // Dish's Jump List and the pads on this PC's USB ports alone, and behaves the same whether this
+    // PC's screen is on or off.
     struct Surroundings {
         std::unique_ptr<source::WakeInhibitor> inhibitor;
         std::unique_ptr<source::SleepMonitor> sleepMonitor;
         std::unique_ptr<source::Win32TrayIcon> tray;
         std::unique_ptr<source::TaskbarGateway> taskbar;
+        std::unique_ptr<source::usb::UsbDeviceGateway> usb;
         net::WifiManagerEffects wifi;
         net::MoonlightManager::ScanFn moonlightScan;
     };
@@ -900,7 +902,7 @@ class AppModel : public QObject {
 
     source::UsbPathPreferenceRepository usbPathRepo_;
     source::UsbPathPreferenceStore usbPathStore_;
-    std::unique_ptr<source::usb::WinHidGateway> usbGateway_;
+    std::unique_ptr<source::usb::UsbDeviceGateway> usbGateway_;
     UsbObserver usbObserver_;
     std::unique_ptr<source::usb::UsbGamepadManager> usbManager_;
     source::usb::UsbDeviceNotification usbNotify_;

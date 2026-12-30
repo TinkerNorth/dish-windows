@@ -26,6 +26,7 @@
 #include "source/system/PowerStatus.h"
 #include "source/system/UsbHostProbe.h"
 #include "source/system/Win32TaskbarGateway.h"
+#include "source/usb/WinHidGateway.h"
 
 #include <algorithm>
 #include <chrono>
@@ -115,6 +116,7 @@ AppModel::AppModel(QObject* parent)
                             std::make_unique<source::WindowsPowerSleepMonitor>(),
                             source::makeSystemTrayIcon(),
                             std::make_unique<source::Win32TaskbarGateway>(),
+                            std::make_unique<source::usb::WinHidGateway>(),
                             net::realWifiManagerEffects(), &net::MoonlightManager::scanLan},
                parent) {}
 
@@ -172,7 +174,8 @@ AppModel::AppModel(Surroundings surroundings, QObject* parent)
       catalogHttp_(std::make_unique<net::HTTPClient>(nullptr)), catalogRepo_(catalogHttp_.get()),
       motionEnabledStore_(&motionPrefRepo_), joystickRemapStore_(&joystickRemapRepo_),
       catalogSnapshot_(composer::CatalogSnapshot{}), catalogComposer_(catalogSnapshot_),
-      usbPathStore_(&usbPathRepo_), usbObserver_(this), usbNotify_(nullptr),
+      usbPathStore_(&usbPathRepo_), usbGateway_(std::move(surroundings.usb)), usbObserver_(this),
+      usbNotify_(nullptr),
       usbScanWatcher_(
           std::make_unique<QFutureWatcher<std::vector<source::usb::UsbDeviceInfo>>>(nullptr)),
       usbDepartureConfirmTimer_(std::make_unique<QTimer>(nullptr)),
@@ -478,7 +481,6 @@ AppModel::AppModel(Surroundings surroundings, QObject* parent)
     // Dormant until start() arms the scan timer. reconcile() then auto-claims
     // the verified fast-lane models; every other or failed pad stays on SDL via
     // the FSM's Routed phase.
-    usbGateway_ = std::make_unique<source::usb::WinHidGateway>();
     usbManager_ = std::make_unique<source::usb::UsbGamepadManager>(usbGateway_.get(), &processor_,
                                                                    &usbPathStore_, &usbObserver_);
     router_ = std::make_unique<SlotRouter>(SlotRouter::Dependencies{
@@ -1140,7 +1142,7 @@ bool AppModel::patchSlotDirectPollRates() {
 // so ±1 Hz USB poll jitter NEVER triggers a full AppModel::rebuild() or
 // SlotRouter quiescent wait.
 bool AppModel::applyUsbPollRates(const DirectPads& pads) {
-    source::usb::WinHidGateway* gw = usbGateway_.get();
+    source::usb::UsbDeviceGateway* gw = usbGateway_.get();
     return applyUsbPollRatesWithReader(pads, steadyNowMs(), [gw](int id) -> std::int64_t {
         return gw != nullptr ? gw->completionCount(id) : 0;
     });
@@ -1184,7 +1186,7 @@ void AppModel::scheduleUsbScan() {
     }
     usbScanInFlight_ = true;
     usbScanPending_ = false;
-    source::usb::WinHidGateway* gw = usbGateway_.get();
+    source::usb::UsbDeviceGateway* gw = usbGateway_.get();
     usbScanWatcher_->setFuture(QtConcurrent::run([gw] { return gw->enumerate(); }));
 }
 

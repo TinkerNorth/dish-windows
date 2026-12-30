@@ -70,10 +70,10 @@ class WinHidGateway : public UsbDeviceGateway {
     UsbHardwareReading readHardware(const UsbDeviceInfo& device) override;
     bool armCapture(int syntheticId) override;
     std::vector<diagnostics::CapturedReport> capturedReports(int syntheticId) const override;
-    // Before the first scan: what a pad's model is resolved through when it attaches. None
-    // resolves with no database.
-    void setModelResolver(std::shared_ptr<const dish::controllerdb::PadModelResolver> resolver) {
-        resolver_ = std::move(resolver);
+    // None resolves with no database.
+    void setModelResolver(
+        const std::shared_ptr<const dish::controllerdb::PadModelResolver>& resolver) override {
+        resolver_ = resolver;
     }
 
   private:

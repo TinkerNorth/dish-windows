@@ -13,6 +13,7 @@
 #include "app/AppModel.h"
 #include "app/SlotRouter.h"
 #include "FakeWifiEffects.h"
+#include "HotPathRig.h"
 #include "Input/GamepadInputProcessor.h"
 #include "InstalledCatalog.h"
 #include "Network/ConnectionHub.h"
@@ -41,8 +42,11 @@
 #include <memory>
 #include <thread>
 #include <utility>
+#include <vector>
 
 namespace {
+
+namespace hp = dish::test::hotpath;
 
 class NoopWakeInhibitor final : public dish::source::WakeInhibitor {
   public:
@@ -64,6 +68,11 @@ class NoNotificationArea final : public dish::source::NotifyIconShell {
     bool notify(DWORD, NOTIFYICONDATAW&) override { return true; }
 };
 
+class NoUsbPads final : public hp::FakeDualSenseGateway {
+  public:
+    std::vector<dish::source::usb::UsbDeviceInfo> enumerate() override { return {}; }
+};
+
 // A sweep that finds nobody and is still going whenever the model lets go of it.
 QList<dish::models::MoonlightHost> scanUntilCancelled(const std::atomic<bool>* cancelled) {
     while (!cancelled->load()) { std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
@@ -76,6 +85,7 @@ dish::AppModel::Surroundings nothingOfThisPc(dish::test::FakeWifiEffects& wifi) 
             std::make_unique<AlwaysAwake>(),
             std::make_unique<dish::source::Win32TrayIcon>(std::make_unique<NoNotificationArea>()),
             std::make_unique<dish::test::FakeTaskbarGateway>(),
+            std::make_unique<NoUsbPads>(),
             wifi.effects(),
             &scanUntilCancelled};
 }
@@ -123,6 +133,21 @@ TEST_CASE("A started model writes its Jump List to the taskbar it was handed",
     model.start();
     model.taskbar()->flushJumpList();
     CHECK(handedIn.jumpListCalls == 1);
+}
+
+TEST_CASE("A started model claims the pads of the USB gateway it was handed",
+          "[lifecycle][appmodel]") {
+    dish::test::ensureApp();
+
+    dish::test::FakeWifiEffects wifi;
+    auto surroundings = nothingOfThisPc(wifi);
+    auto usb = std::make_unique<hp::FakeDualSenseGateway>();
+    const hp::FakeDualSenseGateway& handedIn = *usb;
+    surroundings.usb = std::move(usb);
+
+    dish::AppModel model(std::move(surroundings));
+    model.start();
+    CHECK(hp::pumpUntil([&] { return handedIn.claimed(); }));
 }
 
 TEST_CASE("SlotRouter destructor detaches GamepadInputProcessor sink cleanly",
