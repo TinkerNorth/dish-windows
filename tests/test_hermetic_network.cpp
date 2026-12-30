@@ -25,10 +25,14 @@
 // Pulls windows.h, so it stays last: no Win32 macro may reach the Qt headers.
 #include <windows.h>
 
+#include <iphlpapi.h>
+
+#include <icmpapi.h>
 #include <mswsock.h>
 #include <windns.h>
 #include <winhttp.h>
 #pragma comment(lib, "dnsapi.lib")
+#pragma comment(lib, "iphlpapi.lib")
 #pragma comment(lib, "winhttp.lib")
 
 #include <array>
@@ -82,6 +86,13 @@ void asksForConnectEx(SOCKET own) {
     ::WSAIoctl(own, SIO_GET_EXTENSION_FUNCTION_POINTER, &wanted, sizeof(wanted), &connectEx,
                sizeof(connectEx), &size, nullptr, nullptr);
 }
+void asksForRegisteredIo(SOCKET own) {
+    GUID wanted = WSAID_MULTIPLE_RIO;
+    RIO_EXTENSION_FUNCTION_TABLE rio{};
+    DWORD size = 0;
+    ::WSAIoctl(own, SIO_GET_MULTIPLE_EXTENSION_FUNCTION_POINTER, &wanted, sizeof(wanted), &rio,
+               sizeof(rio), &size, nullptr, nullptr);
+}
 void looksUpAWideName(SOCKET /*own*/) {
     static const std::wstring name(64, L'a');
     ADDRINFOW* found = nullptr;
@@ -93,6 +104,17 @@ void looksUpAnAddress(SOCKET /*own*/) {
                   0);
 }
 void asksDns(SOCKET /*own*/) { ::DnsQueryEx(nullptr, nullptr, nullptr); }
+void browsesTheNetwork(SOCKET /*own*/) { ::DnsServiceBrowse(nullptr, nullptr); }
+void pings(SOCKET /*own*/) {
+    ::IcmpSendEcho(INVALID_HANDLE_VALUE, 0, nullptr, 0, nullptr, nullptr, 0, 0);
+}
+void joinsAGroup(SOCKET own) {
+    ip_mreq group{};
+    ::inet_pton(AF_INET, "224.0.0.251", &group.imr_multiaddr);
+    group.imr_interface.s_addr = htonl(INADDR_LOOPBACK); // where no router hears of it
+    ::setsockopt(own, IPPROTO_IP, IP_ADD_MEMBERSHIP, reinterpret_cast<const char*>(&group),
+                 sizeof(group));
+}
 void searchesForAProxy(SOCKET /*own*/) {
     ::WinHttpGetProxyForUrl(nullptr, nullptr, nullptr, nullptr);
 }
@@ -235,8 +257,12 @@ TEST_CASE("A network call the guard does not judge ends the run too", "[hermetic
     const dish::net::ScopedSocket own;
     CHECK(endsTheRun(&sendsAnotherWay, own.get()));
     CHECK(endsTheRun(&asksForConnectEx, own.get()));
+    CHECK(endsTheRun(&asksForRegisteredIo, own.get()));
     CHECK(endsTheRun(&looksUpAWideName, own.get()));
     CHECK(endsTheRun(&looksUpAnAddress, own.get()));
     CHECK(endsTheRun(&asksDns, own.get()));
+    CHECK(endsTheRun(&browsesTheNetwork, own.get()));
+    CHECK(endsTheRun(&pings, own.get()));
+    CHECK(endsTheRun(&joinsAGroup, own.get()));
     CHECK(endsTheRun(&searchesForAProxy, own.get()));
 }

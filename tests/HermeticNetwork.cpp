@@ -7,9 +7,8 @@
 // is swallowed here, so it neither reaches the router nor depends on what the router does with it.
 // Any other address may be somebody's satellite, Moonlight host or TV, and trying one ends the run.
 //
-// Dish's own sockets and Qt's are reached through the import tables of the executable and of
-// Qt6Network. WinHTTP opens its own out of sight, so Qt's proxy search, the one thing here that
-// asks it, is off.
+// What Dish and Qt can reach a host with, they import: every function the executable and Qt6Network
+// take from a network library is judged here, known to reach nobody, or ends the run.
 
 #include "HermeticNetwork.h"
 
@@ -25,6 +24,7 @@
 #include <QNetworkProxyFactory>
 #include <QString>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -32,7 +32,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <span>
-#include <utility>
+#include <unordered_map>
 
 using dish::test::Reach;
 
@@ -96,6 +96,7 @@ decltype(&::WSAConnect) realWsaConnect = nullptr;
 decltype(&::sendto) realSendTo = nullptr;
 decltype(&::WSASendMsg) realSendMsg = nullptr;
 decltype(&::WSAIoctl) realIoctl = nullptr;
+decltype(&::setsockopt) realSetSockOpt = nullptr;
 decltype(&::getaddrinfo) realGetAddrInfo = nullptr;
 
 int neverAnswers() {
@@ -131,36 +132,37 @@ int WSAAPI guardedSendMsg(SOCKET s, LPWSAMSG message, DWORD flags, LPDWORD sent,
     return 0;
 }
 
-// The other ways to a host. Nothing here takes one today, and whoever starts to has to judge the
-// address first, as the functions above do.
 void refuseUnjudged() { refuse(L"a network call", L"this file does not judge"); }
 
-constexpr std::pair<const wchar_t*, const char*> kUnjudged[] = {
-    {L"ws2_32.dll", "WSASendTo"},         {L"ws2_32.dll", "WSAConnectByNameA"},
-    {L"ws2_32.dll", "WSAConnectByNameW"}, {L"ws2_32.dll", "WSAConnectByList"},
-    {L"ws2_32.dll", "GetAddrInfoW"},      {L"ws2_32.dll", "GetAddrInfoExA"},
-    {L"ws2_32.dll", "GetAddrInfoExW"},    {L"ws2_32.dll", "GetNameInfoW"},
-    {L"ws2_32.dll", "getnameinfo"},       {L"ws2_32.dll", "gethostbyname"},
-    {L"ws2_32.dll", "gethostbyaddr"},     {L"dnsapi.dll", "DnsQueryEx"},
-    {L"dnsapi.dll", "DnsQuery_A"},        {L"dnsapi.dll", "DnsQuery_W"},
-    {L"winhttp.dll", "WinHttpConnect"},   {L"winhttp.dll", "WinHttpGetProxyForUrl"},
-};
-
-// Qt sends every datagram through the WSASendMsg this call hands it.
+// Hands out functions no import table names. Qt sends every datagram through one of them.
 int WSAAPI guardedIoctl(SOCKET s, DWORD code, LPVOID in, DWORD inSize, LPVOID out, DWORD outSize,
                         LPDWORD returned, LPWSAOVERLAPPED overlapped,
                         LPWSAOVERLAPPED_COMPLETION_ROUTINE done) {
     const auto asksFor = [&](const GUID& extension) {
-        return code == SIO_GET_EXTENSION_FUNCTION_POINTER && inSize == sizeof(extension) &&
-               std::memcmp(in, &extension, sizeof(extension)) == 0;
+        return inSize == sizeof(extension) && std::memcmp(in, &extension, sizeof(extension)) == 0;
     };
-    if (asksFor(GUID(WSAID_CONNECTEX))) { refuseUnjudged(); }
-    if (asksFor(GUID(WSAID_WSASENDMSG))) {
+    const bool asksForOne = code == SIO_GET_EXTENSION_FUNCTION_POINTER;
+    if (asksForOne && asksFor(GUID(WSAID_WSASENDMSG))) {
         *static_cast<LPFN_WSASENDMSG*>(out) = &guardedSendMsg;
         *returned = sizeof(LPFN_WSASENDMSG);
         return 0;
     }
+    if ((asksForOne && !asksFor(GUID(WSAID_WSARECVMSG))) ||
+        code == SIO_GET_MULTIPLE_EXTENSION_FUNCTION_POINTER) {
+        refuseUnjudged();
+    }
     return realIoctl(s, code, in, inSize, out, outSize, returned, overlapped, done);
+}
+
+// Whoever joins a multicast group tells the router.
+int WSAAPI guardedSetSockOpt(SOCKET s, int level, int option, const char* value, int size) {
+    static_assert(IP_ADD_MEMBERSHIP == IPV6_ADD_MEMBERSHIP);
+    const bool joins = option == IP_ADD_MEMBERSHIP || option == IP_ADD_SOURCE_MEMBERSHIP ||
+                       option == MCAST_JOIN_GROUP || option == MCAST_JOIN_SOURCE_GROUP;
+    if (joins && (level == IPPROTO_IP || level == IPPROTO_IPV6)) {
+        refuse(L"joining", L"a multicast group");
+    }
+    return realSetSockOpt(s, level, option, value, size);
 }
 
 int WSAAPI guardedGetAddrInfo(PCSTR name, PCSTR service, const ADDRINFOA* hints,
@@ -175,19 +177,58 @@ int WSAAPI guardedGetAddrInfo(PCSTR name, PCSTR service, const ADDRINFOA* hints,
     return realGetAddrInfo(name, service, hints, found);
 }
 
-void replaceImport(HMODULE module, const void* real, void* guarded) {
-    auto* base = reinterpret_cast<std::byte*>(module);
+// The libraries Dish and Qt can reach a host through.
+constexpr const char* kNetworkLibraries[] = {"ws2_32.dll", "dnsapi.dll", "winhttp.dll",
+                                             "iphlpapi.dll"};
+
+// Of their functions, the ones in use that reach nobody, or nobody a judged one has not reached
+// before, all of them Winsock's. Whoever starts to use another has to judge it first.
+constexpr const char* kReachNobody[] = {
+    "__WSAFDIsSet", "accept",          "bind",        "closesocket",
+    "freeaddrinfo", "getpeername",     "getsockname", "getsockopt",
+    "htonl",        "htons",           "inet_ntop",   "inet_pton",
+    "ioctlsocket",  "listen",          "ntohl",       "ntohs",
+    "recv",         "recvfrom",        "select",      "send",
+    "shutdown",     "socket",          "WSAAccept",   "WSAAddressToStringW",
+    "WSACleanup",   "WSAGetLastError", "WSAHtonl",    "WSANtohl",
+    "WSANtohs",     "WSAPoll",         "WSARecv",     "WSARecvFrom",
+    "WSASend",      "WSASetLastError", "WSASocketW",  "WSAStartup"};
+
+void* winsock(const char* name) {
+    return reinterpret_cast<void*>(::GetProcAddress(::GetModuleHandleW(L"ws2_32.dll"), name));
+}
+
+// What takes the place of an import, by the function imported. Any other ends the run.
+using StandIns = std::unordered_map<const void*, void*>;
+
+template <typename Function>
+void judge(StandIns& standIns, const char* name, Function& real, Function guarded) {
+    void* const function = winsock(name);
+    real = reinterpret_cast<Function>(function);
+    standIns[function] = reinterpret_cast<void*>(guarded);
+}
+
+void guardImports(HMODULE module, const StandIns& standIns) {
+    auto* const base = reinterpret_cast<std::byte*>(module);
     const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
     const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
-    const auto& table = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IAT];
-    const std::span imports(reinterpret_cast<void**>(base + table.VirtualAddress),
-                            table.Size / sizeof(void*));
-    DWORD protection = 0;
-    ::VirtualProtect(imports.data(), table.Size, PAGE_READWRITE, &protection);
-    for (void*& address : imports) {
-        if (address == real) { address = guarded; }
+    const auto& table = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+    const auto* from =
+        reinterpret_cast<const IMAGE_IMPORT_DESCRIPTOR*>(base + table.VirtualAddress);
+    for (; from->Name != 0; ++from) {
+        const auto* const library = reinterpret_cast<const char*>(base + from->Name);
+        const auto isIt = [library](const char* one) { return ::_stricmp(one, library) == 0; };
+        if (std::ranges::none_of(kNetworkLibraries, isIt)) { continue; }
+        auto** function = reinterpret_cast<void**>(base + from->FirstThunk);
+        for (; *function != nullptr; ++function) {
+            const auto standIn = standIns.find(*function);
+            DWORD protection = 0;
+            ::VirtualProtect(function, sizeof(*function), PAGE_READWRITE, &protection);
+            *function = standIn != standIns.end() ? standIn->second
+                                                  : reinterpret_cast<void*>(&refuseUnjudged);
+            ::VirtualProtect(function, sizeof(*function), protection, &protection);
+        }
     }
-    ::VirtualProtect(imports.data(), table.Size, protection, &protection);
 }
 
 HMODULE moduleHolding(const void* address) {
@@ -198,34 +239,20 @@ HMODULE moduleHolding(const void* address) {
     return module;
 }
 
-// Returns the function replaced, null when neither module can have imported it.
-FARPROC replaceImports(const wchar_t* library, const char* name, void* guarded) {
-    const HMODULE loaded = ::GetModuleHandleW(library);
-    const FARPROC real = loaded != nullptr ? ::GetProcAddress(loaded, name) : nullptr;
-    if (real == nullptr) { return nullptr; }
-    for (HMODULE module :
-         {::GetModuleHandleW(nullptr), moduleHolding(&QAbstractSocket::staticMetaObject)}) {
-        replaceImport(module, reinterpret_cast<const void*>(real), guarded);
-    }
-    return real;
-}
-
-template <typename Function> void guard(const char* name, Function& real, Function guarded) {
-    real = reinterpret_cast<Function>(
-        replaceImports(L"ws2_32.dll", name, reinterpret_cast<void*>(guarded)));
-}
-
 void guardTheNetwork() {
+    // Qt's proxy search would end the run at the first connection to another host.
     QNetworkProxyFactory::setUseSystemConfiguration(false);
-    for (const auto& [library, name] : kUnjudged) {
-        replaceImports(library, name, reinterpret_cast<void*>(&refuseUnjudged));
-    }
-    guard("connect", realConnect, &guardedConnect);
-    guard("WSAConnect", realWsaConnect, &guardedWsaConnect);
-    guard("sendto", realSendTo, &guardedSendTo);
-    guard("WSASendMsg", realSendMsg, &guardedSendMsg);
-    guard("WSAIoctl", realIoctl, &guardedIoctl);
-    guard("getaddrinfo", realGetAddrInfo, &guardedGetAddrInfo);
+    StandIns standIns;
+    for (const char* name : kReachNobody) { standIns[winsock(name)] = winsock(name); }
+    judge(standIns, "connect", realConnect, &guardedConnect);
+    judge(standIns, "WSAConnect", realWsaConnect, &guardedWsaConnect);
+    judge(standIns, "sendto", realSendTo, &guardedSendTo);
+    judge(standIns, "WSASendMsg", realSendMsg, &guardedSendMsg);
+    judge(standIns, "WSAIoctl", realIoctl, &guardedIoctl);
+    judge(standIns, "setsockopt", realSetSockOpt, &guardedSetSockOpt);
+    judge(standIns, "getaddrinfo", realGetAddrInfo, &guardedGetAddrInfo);
+    guardImports(::GetModuleHandleW(nullptr), standIns);
+    guardImports(moduleHolding(&QAbstractSocket::staticMetaObject), standIns);
 }
 
 } // namespace
