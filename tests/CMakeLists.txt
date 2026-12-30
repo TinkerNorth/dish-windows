@@ -527,26 +527,6 @@ if(NOT DISH_ENABLE_ASAN)
     endif()
 endif()
 
-# The isolation cases once more, in an executable that carries Dish's network code and nothing above
-# it: what a new one looks like to the rule at the end of this file.
-add_executable(DishIsolationTests CrtAssertToStderr.cpp
-    test_hermetic_process.cpp test_hermetic_pads.cpp test_hermetic_network.cpp)
-target_compile_definitions(DishIsolationTests PRIVATE DISH_QM_DIR="${CMAKE_BINARY_DIR}")
-target_link_libraries(DishIsolationTests
-    PRIVATE
-        dish_io
-        Qt6::Network
-        Catch2::Catch2WithMain
-        dish_warnings
-        dish_strict)
-catch_discover_tests(DishIsolationTests
-    TEST_PREFIX "isolation/"
-    DL_PATHS
-        $<TARGET_FILE_DIR:Qt6::Core>
-        $<TARGET_FILE_DIR:Qt6::Network>
-        $<TARGET_FILE_DIR:Qt6::Gui>
-        ${_dish_asan_dl_paths})
-
 # Opt-in real-Satellite loopback E2E harness (driven by scripts/e2e_local.ps1).
 # Always compiled so /W4 /WX keeps the wire assertions honest; skips cleanly
 # unless DISH_E2E_SATELLITE_HOST and DISH_E2E_SATELLITE_PORT are provided.
@@ -652,20 +632,31 @@ else()
     catch_discover_tests(DishTests)
 endif()
 
-# Every executable that runs tests, so a new one cannot run on the settings of whoever starts it
-# (HermeticProcess.cpp), open their controllers (HermeticPads.cpp) or, carrying more of Dish than
-# the pure core, reach a host on their network (HermeticNetwork.cpp). DishIsolationTests holds the
-# rule to that. In this folder only the live E2E harness may reach a host, the satellite its
-# environment names.
-get_property(_dish_test_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
-foreach(_dish_target IN LISTS _dish_test_targets)
-    get_target_property(_dish_libraries ${_dish_target} LINK_LIBRARIES)
-    if("${_dish_libraries}" MATCHES "Catch2::|Qt6::(Quick)?Test")
-        target_sources(${_dish_target} PRIVATE HermeticProcess.cpp HermeticPads.cpp)
-        list(FILTER _dish_libraries EXCLUDE REGEX "^dish_(pure_core|warnings|strict)$")
-        if("${_dish_libraries}" MATCHES "dish_|Qt6::Network"
-           AND NOT _dish_target STREQUAL "DishLiveSatelliteE2ETests")
-            target_sources(${_dish_target} PRIVATE HermeticNetwork.cpp)
+# Every executable declared here or in a folder below, so a new one cannot run on the settings of
+# whoever starts it (HermeticProcess.cpp), open their controllers (HermeticPads.cpp) or reach a host
+# on their network (HermeticNetwork.cpp). It runs once all are declared, so neither the place of one
+# nor what it links matters. What needs less is named here.
+function(dish_isolate_tests folder)
+    set(runs_no_test TaskbarCreatedSender)
+    # Two without any network code, and the harness for the satellite its environment names.
+    set(no_network_guard DishCoreTests DishTrackedMutexStatsTests DishLiveSatelliteE2ETests)
+    get_property(targets DIRECTORY ${folder} PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(target IN LISTS targets)
+        get_target_property(type ${target} TYPE)
+        if(NOT type STREQUAL "EXECUTABLE" OR target IN_LIST runs_no_test)
+            continue()
         endif()
-    endif()
-endforeach()
+        target_sources(${target} PRIVATE HermeticProcess.cpp HermeticPads.cpp)
+        if(NOT target IN_LIST no_network_guard)
+            target_sources(${target} PRIVATE HermeticNetwork.cpp)
+        endif()
+    endforeach()
+    get_property(folders DIRECTORY ${folder} PROPERTY SUBDIRECTORIES)
+    foreach(below IN LISTS folders)
+        dish_isolate_tests(${below})
+    endforeach()
+endfunction()
+cmake_language(DEFER CALL dish_isolate_tests ${CMAKE_CURRENT_SOURCE_DIR})
+
+# Holds the rule above to its word.
+add_subdirectory(isolation)
