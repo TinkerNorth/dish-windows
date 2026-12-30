@@ -103,12 +103,12 @@ and prints, for the reported rep, every lock and thread role that took one: acqu
 acquisitions, failed `try_lock`s, the longest wait, the p99 wait from the log2 histogram, and the
 longest hold. Its latencies carry a few clock reads per lock, so they are reported from
 `bench_input_path` and only the locks from the twin. `--smoke` runs every scenario for 0.2 s, one
-rep, no warm-up; ctest runs it as `bench_input_path_smoke` (or `bench_input_path_lockstats_smoke`)
-with `--json`. Its exit code is the harness's own accounting, never a latency: every producer sent
-and was heard, every frame left at or after its deadline with the median within 1 ms (streams of 8
-frames or more), the GUI's reads ran, feedback reached the SDL queue, mic frames, the DualSense's
-motion and touchpad, and the toggles happened, every datagram decrypted, and the results were
-written.
+rep, no warm-up, and in synthetic mode keeps SDL off the PC's own controllers; ctest runs it as
+`bench_input_path_smoke` (or `bench_input_path_lockstats_smoke`) with `--json`. Its exit code is the
+harness's own accounting, never a latency: every producer sent and was heard, every frame left at or
+after its deadline with the median within 1 ms (streams of 8 frames or more), the GUI's reads ran,
+feedback reached the SDL queue, mic frames, the DualSense's motion and touchpad, and the toggles
+happened, every datagram decrypted, and the results were written.
 
 ## Caveats
 
