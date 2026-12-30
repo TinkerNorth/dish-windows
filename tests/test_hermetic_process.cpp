@@ -7,6 +7,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <QCoreApplication>
+#include <QProcess>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QString>
@@ -16,9 +18,14 @@
 
 #include <shlobj.h>
 
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <string>
+
+namespace fs = std::filesystem;
 
 namespace {
 
@@ -43,6 +50,14 @@ struct StaticObject {
     }
 };
 const StaticObject staticObject;
+
+// A test process's folder, as far as its name goes.
+fs::path folderOf(const wchar_t* whom) {
+    const fs::path folder = fs::temp_directory_path() / (std::wstring(L"dish-tests-") + whom +
+                                                         std::to_wstring(::GetCurrentProcessId()));
+    fs::create_directories(folder / L"LOCALAPPDATA");
+    return folder;
+}
 
 } // namespace
 
@@ -70,4 +85,22 @@ TEST_CASE("The code under test looks for its files outside the person's profile"
     CHECK(qEnvironmentVariable("LOCALAPPDATA") != QString::fromWCharArray(person));
     ::CoTaskMemFree(person);
     CHECK(QStandardPaths::isTestModeEnabled());
+}
+
+TEST_CASE("The next test process clears away what dead ones left", "[hermetic]") {
+    dish::test::ensureApp();
+    const fs::path killed = folderOf(L"killed-");
+    std::ofstream(killed / L"hkcu.dat").put('x'); // which nobody holds open
+    const fs::path halfCleared = folderOf(L"half-cleared-");
+    fs::last_write_time(halfCleared, fs::file_time_type::clock::now() - std::chrono::minutes(2));
+    const fs::path starting = folderOf(L"starting-"); // its hive comes next
+
+    REQUIRE(QProcess::execute(QCoreApplication::applicationFilePath(),
+                              {QStringLiteral("--libidentify")}) == 0);
+
+    CHECK_FALSE(fs::exists(killed));
+    CHECK_FALSE(fs::exists(halfCleared));
+    CHECK(fs::exists(starting));
+    CHECK(fs::exists(qEnvironmentVariable("APPDATA").toStdWString())); // of this process, alive
+    for (const fs::path& folder : {killed, halfCleared, starting}) { fs::remove_all(folder); }
 }
