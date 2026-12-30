@@ -3,7 +3,7 @@
 //
 // Regression tests for:
 //   - All 12 canonical 64-bit unsigned ASCII-lowercase FNV-1a golden vectors
-//   - The 33 fallback monogram golden vectors all five Dish clients carry
+//   - The 34 fallback monogram golden vectors all five Dish clients carry
 //   - AppLibraryModel surgical dataChanged (zero model resets on live/favorite/art)
 //   - Canonical 11-stop bitrate ladder + legacy preservation + soundStrategy
 //   - HostDeduplication invalid MAC rejection (all-zeros, broadcast, malformed)
@@ -66,13 +66,13 @@ TEST_CASE("FNV-1a 64-bit ASCII-lowercase hash matches all 12 cross-repo golden v
     }
 }
 
-TEST_CASE("Fallback monogram matches the 33 golden vectors, on a Turkish PC too",
+TEST_CASE("Fallback monogram matches the 34 golden vectors, on a Turkish PC too",
           "[library][monogram][vectors]") {
     struct GoldenVector {
         QStringView title;
         QStringView monogram;
     };
-    constexpr std::array<GoldenVector, 33> vectors{{
+    constexpr std::array<GoldenVector, 34> vectors{{
         {u"The Witcher 3", u"W3"},
         {u"Half-Life 2", u"H2"},
         {u"A Plague Tale", u"PT"},
@@ -106,6 +106,7 @@ TEST_CASE("Fallback monogram matches the 33 golden vectors, on a Turkish PC too"
         {u"\U0001F600 Game", u"\U0001F600G"},
         {u"ßeta", u"SS"},
         {u"inside", u"IN"},
+        {u"über", u"ÜB"},
     }};
 
     const QLocale before;
