@@ -37,6 +37,8 @@ def cases(listing):
 
 def problems(every_case, shards):
     """One line for each case that the shards together miss or repeat."""
+    if not every_case:
+        return ["the executable lists no case"]
     runs = sum(shards, Counter())
     return [
         f"{file}({line}): in {runs[name, file, line]} shards: {name}"

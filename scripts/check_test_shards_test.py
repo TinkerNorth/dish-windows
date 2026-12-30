@@ -27,6 +27,10 @@ class ProblemsTest(unittest.TestCase):
             check_test_shards.problems(Counter([A, B, C]), [Counter([A, B]), Counter([B])]),
         )
 
+    def test_a_listing_without_cases_is_a_problem_and_not_a_pass(self):
+        nothing = check_test_shards.cases("<MatchingTests><Renamed/></MatchingTests>")
+        self.assertEqual(["the executable lists no case"], check_test_shards.problems(nothing, [nothing]))
+
 
 class ReadingTest(unittest.TestCase):
     def test_two_cases_with_one_name_stay_two(self):
