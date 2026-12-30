@@ -76,9 +76,10 @@ class HermeticProcess {
         require(RegLoadAppKeyW((root_ / kHive).c_str(), &hive_, KEY_ALL_ACCESS, REG_PROCESS_APPKEY,
                                0) == ERROR_SUCCESS,
                 "loading a private registry hive");
-        require(RegOverridePredefKey(HKEY_CURRENT_USER, hive_) == ERROR_SUCCESS &&
-                    RegSetKeyValueW(HKEY_CURRENT_USER, L"Software\\DishTests", L"PrivateHive",
-                                    REG_SZ, L"", sizeof(wchar_t)) == ERROR_SUCCESS,
+        // The mark goes in by the hive's own handle, so it can never end up in the real registry.
+        require(RegSetKeyValueW(hive_, L"Software\\DishTests", L"PrivateHive", REG_SZ, L"",
+                                sizeof(wchar_t)) == ERROR_SUCCESS &&
+                    RegOverridePredefKey(HKEY_CURRENT_USER, hive_) == ERROR_SUCCESS,
                 "replacing HKEY_CURRENT_USER");
 
         for (const wchar_t* variable : {L"LOCALAPPDATA", L"APPDATA"}) {

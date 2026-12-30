@@ -106,19 +106,21 @@ TEST_CASE("The next test process clears away what dead ones left", "[hermetic]")
     for (const fs::path& folder : {killed, halfCleared, starting}) { fs::remove_all(folder); }
 }
 
-TEST_CASE("A test process that gets no folder of its own refuses to run", "[hermetic]") {
+TEST_CASE("A test process that gets no folder of its own never reaches main", "[hermetic]") {
     dish::test::ensureApp();
-    const QString nowhere = qEnvironmentVariable("LOCALAPPDATA") + QStringLiteral("/nowhere");
+    const QString own = qEnvironmentVariable("LOCALAPPDATA");
     QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-    environment.insert(QStringLiteral("TMP"), nowhere);
-    environment.insert(QStringLiteral("TEMP"), nowhere);
+    environment.insert(QStringLiteral("TMP"), own + QStringLiteral("/nowhere"));
+    environment.insert(QStringLiteral("TEMP"), own + QStringLiteral("/nowhere"));
 
     QProcess next;
     next.setProcessEnvironment(environment);
+    next.setWorkingDirectory(own); // which takes the folder of a process that goes on regardless
     next.start(QCoreApplication::applicationFilePath(), {QStringLiteral("--libidentify")});
     REQUIRE(next.waitForFinished());
 
     CHECK(next.exitCode() == EXIT_FAILURE);
     CHECK(next.readAllStandardError().contains(
         "finding the temporary folder failed; refusing to test on the real settings"));
+    CHECK(next.readAllStandardOutput().isEmpty()); // where main() says what it is
 }
