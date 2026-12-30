@@ -31,6 +31,8 @@ on:
       - scripts/filter-sarif.py
       - scripts/filter_sarif_test.py
       - scripts/codeql_config_test.py
+      - scripts/check-test-shards.py
+      - scripts/check_test_shards_test.py
       - .github/codeql/**
       - .github/pull_request_template.md
       - .github/workflows/**
@@ -60,5 +62,5 @@ jobs:
         shell: pwsh
         run: ./scripts/check-versions.ps1
 
-      - name: Verify CodeQL config and SARIF filter
+      - name: Verify CodeQL config, SARIF filter and shard check
         run: python3 -m unittest discover -s scripts -p '*_test.py' -t scripts

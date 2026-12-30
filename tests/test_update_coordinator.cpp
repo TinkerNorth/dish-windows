@@ -447,10 +447,7 @@ TEST_CASE("update coordinator: checks disabled arms nothing and touches no gatew
 TEST_CASE("update coordinator: a whole cycle from check to ready", "[update][coordinator]") {
     Fixture fixture;
     REQUIRE(fixture.valid());
-    if (!fixture.managed()) {
-        SUCCEED("skipped: the build tree could not be made to look like a managed install");
-        return;
-    }
+    REQUIRE(fixture.managed());
     const auto prefs = fixture.makePrefs();
     Harness harness;
     harness.build(prefs.get(), kNow);
@@ -497,10 +494,7 @@ TEST_CASE("update coordinator: the disk preflight refuses before any transfer",
           "[update][coordinator]") {
     Fixture fixture;
     REQUIRE(fixture.valid());
-    if (!fixture.managed()) {
-        SUCCEED("skipped: portable copies never download");
-        return;
-    }
+    REQUIRE(fixture.managed());
     const auto prefs = fixture.makePrefs();
     Harness harness;
     harness.build(prefs.get(), kNow);
@@ -520,10 +514,7 @@ TEST_CASE("update coordinator: a promote that fails discards and reports Corrupt
           "[update][coordinator]") {
     Fixture fixture;
     REQUIRE(fixture.valid());
-    if (!fixture.managed()) {
-        SUCCEED("skipped: portable copies never download");
-        return;
-    }
+    REQUIRE(fixture.managed());
     const auto prefs = fixture.makePrefs();
     Harness harness;
     harness.build(prefs.get(), kNow);
@@ -644,10 +635,7 @@ TEST_CASE("update coordinator: skipping mutes the version and discards its stage
           "[update][coordinator]") {
     Fixture fixture;
     REQUIRE(fixture.valid());
-    if (!fixture.managed()) {
-        SUCCEED("skipped: portable copies never stage");
-        return;
-    }
+    REQUIRE(fixture.managed());
     const auto prefs = fixture.makePrefs(/*checksEnabled=*/true, /*autoDownload=*/false);
     Harness harness;
     harness.build(prefs.get(), kNow);
@@ -671,10 +659,7 @@ TEST_CASE("update coordinator: a manual download starts the transfer that auto-d
           "[update][coordinator]") {
     Fixture fixture;
     REQUIRE(fixture.valid());
-    if (!fixture.managed()) {
-        SUCCEED("skipped: portable copies never download");
-        return;
-    }
+    REQUIRE(fixture.managed());
     const auto prefs = fixture.makePrefs(/*checksEnabled=*/true, /*autoDownload=*/false);
     Harness harness;
     harness.build(prefs.get(), kNow);
