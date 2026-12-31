@@ -35,7 +35,7 @@ void SleepCoordinator::onPowerChanged(reducer::PowerFact fact) {
     const bool streaming = isStreaming_ && isStreaming_();
     const auto lidReduction = reducer::reduceLidOnSleepEffect(lid_, reduction.effect, streaming);
     lid_ = lidReduction.next;
-    if (sink_) { sink_(reduction.effect); }
+    sink_(reduction.effect);
     announce(lidReduction.notice);
 }
 

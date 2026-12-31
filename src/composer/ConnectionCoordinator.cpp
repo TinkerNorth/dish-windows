@@ -205,7 +205,7 @@ void ConnectionCoordinator::resumeFromSleep() { wifi_->resumeFromSleep(); }
 
 void ConnectionCoordinator::cancelCustomConnection() {
     ++customConnGeneration_;
-    if (wifi_ != nullptr) { wifi_->cancelCustomConnect(); }
+    wifi_->cancelCustomConnect();
     if (moonlight_ != nullptr) { moonlight_->cancelCustomProbe(); }
     if (customConnectionBusy_) {
         customConnectionBusy_ = false;
@@ -252,11 +252,6 @@ bool ConnectionCoordinator::addCustomConnection(const QString& transport, const 
                                                     res.errorMessage);
             });
     } else {
-        if (wifi_ == nullptr) {
-            customConnectionBusy_ = false;
-            emit customConnectionChanged();
-            return false;
-        }
         wifi_->connectCustomAddress(
             address, name,
             [self, gen, sync](const net::WifiConnectionManager::CustomSatelliteResult& res) {
@@ -347,30 +342,20 @@ bool ConnectionCoordinator::addCustomConnectionAuto(const QString& address, cons
             st->finished = true;
             self->customConnectionBusy_ = false;
             emit self->customConnectionChanged();
-            if (st->moonRes.ok) {
-                emit self->customConnectionFinished(
-                    true, QStringLiteral("moonlight"), st->moonRes.hostId, st->moonRes.hostLabel,
-                    st->moonRes.needsPairing, CustomConnectionErrorKind::None, QString());
-            } else {
-                emit self->customConnectionFinished(
-                    false, QStringLiteral("auto"), QString(), QString(), false,
-                    CustomConnectionErrorKind::UnreachableAll, QString());
-            }
+            emit self->customConnectionFinished(false, QStringLiteral("auto"), QString(), QString(),
+                                                false, CustomConnectionErrorKind::UnreachableAll,
+                                                QString());
         }
     };
 
-    if (wifi_ != nullptr) {
-        wifi_->connectCustomAddress(
-            address, name,
-            [st, settle](const net::WifiConnectionManager::CustomSatelliteResult& res) {
-                st->satDone = true;
-                st->satRes = res;
-                settle();
-            },
-            udpPort);
-    } else {
-        st->satDone = true;
-    }
+    wifi_->connectCustomAddress(
+        address, name,
+        [st, settle](const net::WifiConnectionManager::CustomSatelliteResult& res) {
+            st->satDone = true;
+            st->satRes = res;
+            settle();
+        },
+        udpPort);
 
     if (!st->finished) {
         if (moonlight_ != nullptr) {

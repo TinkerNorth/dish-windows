@@ -36,8 +36,6 @@ class ConnectionListModel;
 
 namespace dish::qml {
 
-QString dotColorToken(models::LinkState state);
-QString glyphToken(models::LinkState state);
 bool isMoonlightRowLive(const QString& sessionToken, const net::MoonlightHostRow& row);
 QString normalizedMoonlightLinkState(bool isLive, const net::MoonlightHostRow& row);
 QString moonlightHostLabel(const QList<net::MoonlightHostRow>& rows, const QString& hostId);

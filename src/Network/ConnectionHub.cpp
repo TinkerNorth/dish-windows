@@ -45,12 +45,6 @@ QStringList ConnectionHub::boundSlotsFor(const QString& id) const {
     return out;
 }
 
-std::optional<QString> ConnectionHub::boundSlotFor(const QString& id) const {
-    const QStringList boundSlots = boundSlotsFor(id);
-    if (boundSlots.isEmpty()) { return std::nullopt; }
-    return boundSlots.first();
-}
-
 WifiConnection::SlotAttachSpec ConnectionHub::makeAttachSpec(const QString& slotId) const {
     WifiConnection::SlotAttachSpec spec;
     spec.slotId = slotId;

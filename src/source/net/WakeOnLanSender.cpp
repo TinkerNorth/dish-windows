@@ -43,14 +43,14 @@ bool WakeOnLanSender::sendMagicPacket(std::string_view macText, std::string_view
 QList<QHostAddress> WakeOnLanSender::targetsFor(const QList<QNetworkAddressEntry>& ownAddresses,
                                                 std::string_view lastKnownIpv4) {
     QList<QHostAddress> targets;
-    const auto appendUniqueIpv4 = [&targets](const QHostAddress& addr) {
-        if (addr.isNull() || addr.protocol() != QAbstractSocket::IPv4Protocol) { return; }
-        if (!targets.contains(addr)) { targets.append(addr); }
+    const auto add = [&targets](const QHostAddress& broadcast) {
+        if (!broadcast.isNull() && !targets.contains(broadcast)) { targets.append(broadcast); }
     };
-    appendUniqueIpv4(QHostAddress::Broadcast);
-    for (const QNetworkAddressEntry& own : ownAddresses) { appendUniqueIpv4(own.broadcast()); }
+    add(QHostAddress::Broadcast);
+    // Null for an IPv6 address, which has no broadcast.
+    for (const QNetworkAddressEntry& own : ownAddresses) { add(own.broadcast()); }
     const std::string directed = dish::net::directedBroadcastForIpv4(lastKnownIpv4);
-    appendUniqueIpv4(QHostAddress(QString::fromStdString(directed)));
+    add(QHostAddress(QString::fromStdString(directed)));
     return targets;
 }
 

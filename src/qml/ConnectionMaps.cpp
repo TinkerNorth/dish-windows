@@ -28,40 +28,6 @@
 
 namespace dish::qml {
 
-namespace {
-
-reducer::UiLinkState toUiLinkState(models::LinkState s) {
-    return static_cast<reducer::UiLinkState>(s);
-}
-
-} // namespace
-
-QString dotColorToken(models::LinkState s) {
-    switch (reducer::dotColorForState(toUiLinkState(s))) {
-    case reducer::DotColor::Success:
-        return QStringLiteral("success");
-    case reducer::DotColor::Primary:
-        return QStringLiteral("primary");
-    case reducer::DotColor::Warning:
-        return QStringLiteral("warning");
-    case reducer::DotColor::Muted:
-        return QStringLiteral("muted");
-    }
-    return {};
-}
-
-QString glyphToken(models::LinkState s) {
-    switch (reducer::glyphForConnection(reducer::ConnectionKind::Satellite, toUiLinkState(s))) {
-    case reducer::ConnectionGlyph::SatelliteBase:
-        return QStringLiteral("satelliteBase");
-    case reducer::ConnectionGlyph::SatelliteConnected:
-        return QStringLiteral("satelliteConnected");
-    case reducer::ConnectionGlyph::SatelliteOff:
-        return QStringLiteral("satelliteOff");
-    }
-    return {};
-}
-
 bool isMoonlightRowLive(const QString& sessionToken, const net::MoonlightHostRow& row) {
     return sessionToken == QLatin1String("live") || row.phaseToken == QLatin1String("streaming") ||
            row.phaseToken == QLatin1String("faltering");
