@@ -76,6 +76,8 @@ share a version number.
   ready, and a PC this device holds no key for, after a restored backup for
   example, is with the found PCs and can be paired. Dish also stops asking such
   a PC for a pairing every 15 seconds.
+- In French a PC is "Trouvé", "Connecté" or "Prêt" on every page. Some had the
+  feminine form.
 - A Moonlight binding kept for an Xbox pad says what it is kept for. Windows
   does not let Dish tell two Xbox pads of one model apart, so the binding
   belongs to a place, Xbox controller 1 to 4, and any pad of that model that

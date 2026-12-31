@@ -940,7 +940,7 @@
     </message>
     <message>
         <source>Found</source>
-        <translation>Trouvée</translation>
+        <translation>Trouvé</translation>
     </message>
     <message>
         <source>Connecting…</source>
@@ -1032,7 +1032,7 @@
     </message>
     <message>
         <source>Connected</source>
-        <translation>Connectée</translation>
+        <translation>Connecté</translation>
     </message>
     <message>
         <source>Connection lost</source>
@@ -1092,7 +1092,7 @@
     </message>
     <message>
         <source>Ready</source>
-        <translation>Prête</translation>
+        <translation>Prêt</translation>
     </message>
     <message>
         <source>Replaced by a newer session</source>
@@ -2939,7 +2939,7 @@
     </message>
     <message>
         <source>Ready</source>
-        <translation>Prête</translation>
+        <translation>Prêt</translation>
     </message>
     <message>
         <source>All slots full. Binding here unbinds %1.</source>
@@ -4800,7 +4800,7 @@
     </message>
     <message>
         <source>Found</source>
-        <translation>Trouvée</translation>
+        <translation>Trouvé</translation>
     </message>
     <message>
         <source>Needs pairing</source>
@@ -4812,7 +4812,7 @@
     </message>
     <message>
         <source>Ready</source>
-        <translation>Prête</translation>
+        <translation>Prêt</translation>
     </message>
     <message>
         <source>Connecting…</source>
@@ -5313,7 +5313,7 @@
     </message>
     <message>
         <source>Connected</source>
-        <translation>Connectée</translation>
+        <translation>Connecté</translation>
     </message>
     <message>
         <source>PC is busy</source>
@@ -8166,7 +8166,7 @@
     </message>
     <message>
         <source>Found</source>
-        <translation>Trouvée</translation>
+        <translation>Trouvé</translation>
     </message>
     <message>
         <source>Needs pairing</source>
@@ -8178,7 +8178,7 @@
     </message>
     <message>
         <source>Ready</source>
-        <translation>Prête</translation>
+        <translation>Prêt</translation>
     </message>
     <message>
         <source>Connecting…</source>
