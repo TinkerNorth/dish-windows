@@ -41,6 +41,7 @@ set(DISH_TEST_SOURCES
     test_moonlight_pairing.cpp
     test_moonlight_rtsp.cpp
     test_moonlight_rtsp_client.cpp
+    test_controllers_moonlight_reattach.cpp
     test_moonlight_session.cpp
     test_moonlight_session_machine.cpp
     test_moonlight_session_ui.cpp
@@ -210,6 +211,7 @@ set(DISH_TEST_SOURCES
     test_usb_output_reports.cpp
     test_steam_triton.cpp
     test_output_cadence.cpp
+    test_pad_identity.cpp
     test_pad_transport.cpp
     test_usb_gamepad_manager_feedback.cpp
     test_usb_receiver_slots.cpp

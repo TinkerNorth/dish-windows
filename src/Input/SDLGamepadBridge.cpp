@@ -4,6 +4,7 @@
 #include "SDLGamepadBridge.h"
 
 #include "core/input/HidTransport.h"
+#include "core/input/PadIdentity.h"
 #include "core/input/UsbOutputReports.h"
 #include "core/input/UsbReportParsers.h"
 #include "core/input/VirtualPadFilter.h"
@@ -140,9 +141,12 @@ PadTransport transportOf(SDL_Joystick* js) {
                           path != nullptr ? std::string_view(path) : std::string_view{});
 }
 
-QString padIdentity(SDL_Joystick* js) {
+QString padIdentity(SDL_Joystick* js, const PadTransport& transport) {
     char guid[64] = {0};
     SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(js), guid, sizeof(guid));
+    if (transport.xinputSlot.has_value()) {
+        return QString::fromStdString(xinputPadIdentity(guid, *transport.xinputSlot));
+    }
     QString model = QStringLiteral("guid:") + QString::fromLatin1(guid);
     if (const char* serial = SDL_JoystickGetSerial(js); serial != nullptr && serial[0] != '\0') {
         return model + QStringLiteral("/serial:") + QString::fromUtf8(serial);
@@ -473,7 +477,7 @@ void SDLGamepadBridge::onControllerAdded(const SDL_Event& ev) {
     d.bluetoothLink = devPath != nullptr ? dish::input::bluetoothLinkOfHidPath(devPath)
                                          : dish::input::BluetoothLink::None;
     d.parser = resolvedFamily(d.vendorId, d.productId);
-    d.identity = padIdentity(js);
+    d.identity = padIdentity(js, pad->transport);
     pad->shadow.seed(gc);
 
     // One-shot capability dump: type, ids and GUID together pin which mapping SDL applied, so a
@@ -553,7 +557,8 @@ void SDLGamepadBridge::onJoystickAdded(const SDL_Event& ev) {
     d.parser = resolvedFamily(d.vendorId, d.productId);
     d.hasRumble = SDL_JoystickHasRumble(js) == SDL_TRUE;
     d.isRawJoystick = true;
-    d.identity = padIdentity(js);
+    pad->transport = transportOf(js);
+    d.identity = padIdentity(js, pad->transport);
     char guidBuf[64] = {0};
     SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(js), guidBuf, sizeof(guidBuf));
     qCInfo(lcDishInput) << "DEVCAPS(joystick) id=" << d.id << "name=" << d.name

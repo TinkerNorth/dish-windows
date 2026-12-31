@@ -119,7 +119,8 @@ class SDLGamepadBridge : public QObject {
         // GUID plus the serial where the driver exposes one (a Sony pad's is its
         // Bluetooth address), else the HID path, which Windows derives from the
         // port the pad sits on: a standing binding follows the pad and not the
-        // order pads were plugged.
+        // order pads were plugged. XInput has neither, so there it is the pad's
+        // model and its place (core/input/PadIdentity.h).
         QString identity{};
     };
     // The latest list the SDL thread handed over, sorted by instance id. Any thread but the SDL

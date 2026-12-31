@@ -1447,6 +1447,10 @@
         <translation>Wartend · %1</translation>
     </message>
     <message>
+        <source>Saved for Xbox controller %1, not for this pad</source>
+        <translation>Für Xbox-Controller %1 gespeichert, nicht für diesen Controller</translation>
+    </message>
+    <message>
         <source>Emulated as %1</source>
         <translation>Emuliert als %1</translation>
     </message>
@@ -9126,6 +9130,20 @@
     <message>
         <source>Could not reach Dish Satellite, Sunshine, Apollo, or Punktfunk at that address.</source>
         <translation>Dish Satellite, Sunshine, Apollo oder Punktfunk konnten unter dieser Adresse nicht erreicht werden.</translation>
+    </message>
+</context>
+<context>
+    <name>dish::qml::ControllerCardMaps</name>
+    <message>
+        <source>%1 is Xbox controller %2, so it is bound to %3 again</source>
+        <translation>%1 ist Xbox-Controller %2 und deshalb wieder %3 zugeordnet</translation>
+    </message>
+</context>
+<context>
+    <name>dish::qml::ControllersViewModel</name>
+    <message>
+        <source>Undo</source>
+        <translation>Rückgängig</translation>
     </message>
 </context>
 <context>

@@ -233,11 +233,8 @@ Kit.Page {
 
                         Label {
                             text: page.isBound
-                                  ? (page.isLive
-                                     ? qsTr("Streaming · %1")
-                                           .arg(String(page.detail.boundLabel || qsTr("PC")))
-                                     : qsTr("Waiting · %1")
-                                           .arg(String(page.detail.boundLabel || qsTr("PC"))))
+                                  ? (page.isLive ? qsTr("Streaming · %1") : qsTr("Waiting · %1"))
+                                        .arg(String(page.detail.boundLabel || qsTr("PC")))
                                   : (Boolean(page.detail.waitingForController)
                                      ? qsTr("Receiver waiting for controller")
                                      : qsTr("Not bound"))
@@ -249,11 +246,14 @@ Kit.Page {
                         }
 
                         Label {
-                            visible: page.isBound && String(page.detail.emulateName || "").length > 0
-                            text: qsTr("Emulated as %1").arg(String(page.detail.emulateName || ""))
+                            objectName: "bindingNote"
+                            visible: page.isBound && text.length > 0
+                            text: page.detail.savedForXboxController
+                                  ? qsTr("Saved for Xbox controller %1, not for this pad").arg(page.detail.savedForXboxController)
+                                  : (page.detail.emulateName ? qsTr("Emulated as %1").arg(String(page.detail.emulateName)) : "")
                             font.pixelSize: Tokens.textDetail
                             color: Theme.mutedStrong
-                            elide: Text.ElideRight
+                            wrapMode: Text.WordWrap
                             Layout.fillWidth: true
                         }
                     }

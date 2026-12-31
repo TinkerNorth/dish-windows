@@ -8,6 +8,7 @@
 #include "Network/WifiConnection.h"
 #include "UI/SlotLiveStats.h"
 #include "composer/StreamingSlotCount.h"
+#include "core/input/PadIdentity.h"
 #include "core/moonlight/MoonlightBindingReattach.h"
 #include "core/moonlight/MoonlightPadSlots.h"
 #include "core/reducer/CardContextMenu.h"
@@ -535,6 +536,9 @@ QVariantMap buildSlotDetail(const SlotDetailInput& in) {
                             registration == reducer::BindingStatus::BackendUnavailable ||
                             registration == reducer::BindingStatus::ReplugFailed);
     m[QStringLiteral("emulateName")] = slot.emulateName;
+    // A Moonlight binding is kept for the next run; for a pad on XInput that is its place, 1 to 4.
+    m[QStringLiteral("savedForXboxController")] =
+        in.isMoonlight ? input::xboxControllerOf(slot.padIdentity.toStdString()).value_or(0) : 0;
     m[QStringLiteral("batteryLevel")] = slot.capabilities.batteryLevel;
     m[QStringLiteral("batteryStatus")] = slot.capabilities.batteryStatus;
     m[QStringLiteral("hasMotion")] = slot.capabilities.hasMotion;

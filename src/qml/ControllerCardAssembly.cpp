@@ -8,6 +8,7 @@
 #include "Network/WifiConnection.h"
 #include "UI/SlotLiveStats.h"
 #include "composer/StreamingSlotCount.h"
+#include "core/input/PadIdentity.h"
 #include "core/moonlight/MoonlightBindingReattach.h"
 #include "core/moonlight/MoonlightPadSlots.h"
 #include "core/reducer/CardContextMenu.h"
@@ -21,6 +22,8 @@
 #include "qml/ConnectionMaps.h"
 #include "qml/RenderTokens.h"
 
+#include <QCoreApplication>
+#include <QHash>
 #include <QSet>
 
 #include <algorithm>
@@ -309,13 +312,16 @@ SlotCountsSummary computeSlotCounts(const QList<models::ControllerSlot>& slotLis
 
 void applyMoonlightReattachments(
     net::MoonlightManager* moonlight, const QList<models::ControllerSlot>& slotList,
-    const std::function<void(const QString&, const QString&, int)>& bindSlotFn) {
+    const std::function<QString(const QString&, const QString&, int)>& bindSlotFn,
+    const std::function<void(const QString&, const QString&)>& noticeFn) {
     if (moonlight == nullptr) { return; }
     const auto standing = moonlight->bindings();
     if (standing.isEmpty()) { return; }
     QList<moonlight::PresentPadQt> present;
     QSet<QString> driving;
+    QHash<QString, QString> nameOf;
     for (const auto& slot : slotList) {
+        nameOf.insert(slot.id, slot.name);
         present.append({slot.id, slot.padIdentity, slot.bindable});
         if (!moonlight->boundHostFor(slot.id).isEmpty()) { driving.insert(slot.id); }
     }
@@ -327,7 +333,15 @@ void applyMoonlightReattachments(
             binding.padIdentity = item.identity;
             moonlight->rememberBinding(binding);
         }
-        if (bindSlotFn) { bindSlotFn(binding.slotId, binding.hostId, binding.controllerType); }
+        const QString refusal = bindSlotFn(binding.slotId, binding.hostId, binding.controllerType);
+        const auto xbox = input::xboxControllerOf(binding.padIdentity.toStdString());
+        if (!refusal.isEmpty() || !xbox.has_value()) { continue; }
+        noticeFn(binding.slotId,
+                 QCoreApplication::translate("dish::qml::ControllerCardMaps",
+                                             "%1 is Xbox controller %2, so it is bound to %3 again")
+                     .arg(nameOf.value(binding.slotId))
+                     .arg(*xbox)
+                     .arg(moonlightHostLabel(moonlight->hostRows(), binding.hostId)));
     }
 }
 

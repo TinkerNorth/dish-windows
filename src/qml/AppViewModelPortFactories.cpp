@@ -137,6 +137,7 @@ ControllersPorts makeControllersPorts(const AppShellHandles& h) {
                    : QVariantList{};
     };
     p.onCaptureStateChanged = h.syncInputOwnership;
+    p.postActionToast = h.postActionToast;
     return p;
 }
 

@@ -1455,6 +1455,10 @@
         <translation>Čekanje · %1</translation>
     </message>
     <message>
+        <source>Saved for Xbox controller %1, not for this pad</source>
+        <translation>Sačuvano za Xbox kontroler %1, a ne za ovaj kontroler</translation>
+    </message>
+    <message>
         <source>Emulated as %1</source>
         <translation>Emuliran kao %1</translation>
     </message>
@@ -9160,6 +9164,20 @@
     <message>
         <source>Could not reach Dish Satellite, Sunshine, Apollo, or Punktfunk at that address.</source>
         <translation>Nije moguće dosegnuti Dish Satellite, Sunshine, Apollo ili Punktfunk na toj adresi.</translation>
+    </message>
+</context>
+<context>
+    <name>dish::qml::ControllerCardMaps</name>
+    <message>
+        <source>%1 is Xbox controller %2, so it is bound to %3 again</source>
+        <translation>%1 je Xbox kontroler %2, pa je ponovo povezan s %3</translation>
+    </message>
+</context>
+<context>
+    <name>dish::qml::ControllersViewModel</name>
+    <message>
+        <source>Undo</source>
+        <translation>Poništi</translation>
     </message>
 </context>
 <context>

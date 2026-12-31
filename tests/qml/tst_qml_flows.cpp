@@ -1523,7 +1523,10 @@ class QmlFlowApp final : public QObject {
         return {};
     }
     Q_INVOKABLE QVariantMap slotDetail(const QString& slotId) const {
+        const bool isXboxPad = slotId == QLatin1String("xbox-pad"); // bound to a Moonlight host
         return {{QStringLiteral("slotId"), slotId},
+                {QStringLiteral("savedForXboxController"), isXboxPad ? 1 : 0},
+                {QStringLiteral("emulateName"), isXboxPad ? QString() : QStringLiteral("Xbox")},
                 {QStringLiteral("name"), QStringLiteral("DualSense")},
                 {QStringLiteral("bindable"), true},
                 {QStringLiteral("bound"), true},

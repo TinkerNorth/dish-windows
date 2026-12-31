@@ -70,6 +70,11 @@ share a version number.
 - Each step of starting a Moonlight session takes five seconds at most, also
   when the host stalls halfway through an answer. Finding a PC by its name
   takes five seconds at most, too, where it could take ten.
+- A Moonlight binding kept for an Xbox pad says what it is kept for. Windows
+  does not let Dish tell two Xbox pads of one model apart, so the binding
+  belongs to a place, Xbox controller 1 to 4, and any pad of that model that
+  takes the place gets it. The controller's page now says so, and a notice with
+  Undo appears when Dish binds a pad this way. Saved bindings stay valid.
 
 ### Changed
 

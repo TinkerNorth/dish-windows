@@ -79,6 +79,13 @@ Item {
     }
 
     Component {
+        id: controllerPageComponent
+        ControllerPage {
+            anchors.fill: parent
+        }
+    }
+
+    Component {
         id: playWindowComponent
         ScreenPlayWindow {}
     }
@@ -164,6 +171,19 @@ Item {
 
             shell.selectDestination(0);
             tryVerify(function () { return shell.currentIndex === 0 && !shell.backVisible; });
+        }
+
+        function test_controller_page_says_whom_its_binding_is_saved_for() {
+            const page = createTemporaryObject(controllerPageComponent, root, { slotId: "xbox-pad" });
+            verify(page !== null);
+            waitForRendering(page);
+            const note = root.findObject(page, "bindingNote");
+            verify(note !== null);
+            verify(note.visible);
+            compare(note.text, "Saved for Xbox controller 1, not for this pad");
+
+            page.slotId = "slot-1";
+            tryCompare(note, "text", "Emulated as Xbox");
         }
 
         function test_pairing_continuity_across_navigation_wrong_pin_and_try_again() {

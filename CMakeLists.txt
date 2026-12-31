@@ -281,6 +281,7 @@ set(DISH_PURE_CORE_SOURCES
     src/core/input/DirtySet.h
     src/core/input/OutputMailbox.h
     src/core/input/OutputCadence.h
+    src/core/input/PadIdentity.h
     src/core/input/PadTransport.h
     src/core/input/UsbReportParsers.h
     src/core/input/UsbHidLayout.h
