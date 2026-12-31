@@ -54,7 +54,8 @@ class RtspHost {
             server.listen(QHostAddress::LocalHost, 0);
             port.set_value(server.serverPort());
             while (!stop.stop_requested()) {
-                if (server.waitForNewConnection(20)) { serve(server, answer); }
+                server.waitForNewConnection(20); // which may bring more than one
+                while (server.hasPendingConnections()) { serve(server, answer); }
             }
         });
         port_ = listening.get();
