@@ -76,6 +76,17 @@ REAL_PC_OFFER_RE = re.compile(
     rf"static\s+[\w:<>]+\s+{REAL_PC}\(\);|^[\w:<>]+\s+[\w:]+::{REAL_PC}\(\)\s*\{{"
 )
 
+# ARCH-10: what asks Windows for a proxy, made in src/. A socket to a host in the house has one
+# maker, which keeps it off the proxy; these make requests to the internet, which go through one.
+LAN_SOCKET = "src/source/net/LanSocket.h"
+INTERNET_GATEWAYS = {"src/source/controllerdb/ControllerDbGateway.cpp", "src/update/HttpGateways.cpp"}
+_PROXIED = r"(?:QTcpSocket|QSslSocket|QUdpSocket|QNetworkAccessManager)"
+MAKES_PROXIED_RE = re.compile(
+    rf"\bnew\s+{_PROXIED}\b|\bmake_(?:unique|shared)\s*<\s*{_PROXIED}\s*>"
+    rf"|\b{_PROXIED}\s*[({{]|\b{_PROXIED}\s+\w+\s*[;,({{=]"
+)
+PROXY_POLICY_RE = re.compile(r"\bQNetworkProxy(?:Factory)?\s*::|\bsetProxy(?:Factory)?\s*\(")
+
 _HEX_DIGIT_CHARS = frozenset("0123456789abcdefABCDEF")
 _RAW_DELIM_INVALID = frozenset("()\\ \t\r\n\v\f")
 
@@ -388,6 +399,30 @@ def takers_of_the_real_pc(root: Path) -> list[str]:
     return errors
 
 
+def makers_of_proxied_sockets(root: Path) -> list[str]:
+    """ARCH-10: a socket to a host in the house comes from lanSocket(), a request to the internet
+    from a named gateway, and nobody else says a word about proxies."""
+    errors: list[str] = []
+    unused = {g for g in INTERNET_GATEWAYS if (root / g).exists()}
+    for p in sorted((root / "src").rglob("*")):
+        rel = str(p.relative_to(root)).replace("\\", "/")
+        if p.suffix not in {".h", ".hpp", ".cpp", ".c"} or rel == LAN_SOCKET:
+            continue
+        for lineno, code in enumerate(strip_comments_and_strings(p.read_text("utf-8")), 1):
+            if MAKES_PROXIED_RE.search(code):
+                unused.discard(rel)
+                if rel not in INTERNET_GATEWAYS:
+                    errors.append(
+                        f"[ARCH-10] {rel}:{lineno}: a socket Qt would look for a proxy for; "
+                        f"make it with lanSocket<...>() ({LAN_SOCKET})"
+                    )
+            if PROXY_POLICY_RE.search(code):
+                errors.append(f"[ARCH-10] {rel}:{lineno}: the proxy policy is {LAN_SOCKET}'s alone")
+    for gateway in sorted(unused):
+        errors.append(f"[RATCHET] Remove gateway that makes no request from INTERNET_GATEWAYS: {gateway}")
+    return errors
+
+
 def check_repo(root: Path, ratchet_path: Path | None = None) -> list[str]:
     src = root / "src"
     if ratchet_path is None:
@@ -579,6 +614,7 @@ def check_repo(root: Path, ratchet_path: Path | None = None) -> list[str]:
                             )
 
     errors.extend(takers_of_the_real_pc(root))
+    errors.extend(makers_of_proxied_sockets(root))
 
     # ARCH-4b: Module-level SCC cycle check
     seen_sccs: set[str] = set()

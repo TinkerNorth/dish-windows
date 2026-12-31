@@ -3,6 +3,8 @@
 
 #include "source/http/HttpExchange.h"
 
+#include "source/net/LanSocket.h"
+
 #include <QAbstractSocket>
 #include <QMetaObject>
 #include <QObject>
@@ -65,7 +67,8 @@ class Exchange : public QObject {
 
 Exchange::Exchange(HttpRequest request, PeerCheck peerCheck, HttpDone done, QObject* owner)
     : QObject(owner), request_(std::move(request)), peerCheck_(std::move(peerCheck)),
-      done_(std::move(done)), socket_(new QSslSocket(this)), deadline_(new QTimer(this)) {
+      done_(std::move(done)), socket_(source::net::lanSocket<QSslSocket>(this)),
+      deadline_(new QTimer(this)) {
     setObjectName(request_.url.toString(QUrl::FullyEncoded));
     deadline_->setSingleShot(true);
     QObject::connect(deadline_, &QTimer::timeout, this, &Exchange::onDeadline);

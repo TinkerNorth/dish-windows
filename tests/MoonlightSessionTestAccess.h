@@ -19,6 +19,7 @@
 
 #pragma once
 
+#include "Network/MoonlightRtspClient.h"
 #include "Network/MoonlightSession.h"
 #include "core/moonlight/MoonlightSessionMachine.h"
 
@@ -62,6 +63,12 @@ class MoonlightSessionTestAccess {
         const bool connected = session.control_->connect(ip, port, key, 0);
         if (connected) { feed(session, moonlight::SessionEvent::ControlConnected); }
         return connected;
+    }
+
+    // One round of the media pings the session sends itself, to the ports a handshake named.
+    static void ping(MoonlightSession& session, const RtspHandshakeResult& named) {
+        session.rtsp_ = named;
+        session.onPingTick();
     }
 
     // The session's own control link, so a case can connect it to a host on loopback and read

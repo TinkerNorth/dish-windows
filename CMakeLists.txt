@@ -582,6 +582,7 @@ set(DISH_IO_SOURCES
     src/source/net/HostAddressParser.cpp
     src/source/net/LinkKindProbe.h
     src/source/net/LinkKindProbe.cpp
+    src/source/net/LanSocket.h
     src/source/net/WakeOnLanSender.h
     src/source/net/WakeOnLanSender.cpp
     src/source/library/AppArtworkCache.h

@@ -8,12 +8,14 @@
 
 #include "source/controllerdb/ControllerDbGateway.h"
 
+#include "InstalledCatalog.h"
 #include "RecordingHttpServer.h"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <QByteArray>
 #include <QNetworkAccessManager>
+#include <QNetworkProxy>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 
@@ -86,4 +88,13 @@ TEST_CASE("controller db request: it carries these headers and no others",
     CHECK(names == std::vector<std::string>{"accept-encoding", "accept-language", "cache-control",
                                             "connection", "host", "pragma", "user-agent"});
     CHECK(server.linesNamed("User-Agent") == std::vector<std::string>{"User-Agent: Mozilla/5.0"});
+}
+
+TEST_CASE("controller db request: it goes through the system's proxy",
+          "[controllerdb][http][proxy]") {
+    dish::test::ensureApp();
+    const dish::source::controllerdb::HttpControllerDbGateway gateway;
+    const auto* const manager = gateway.findChild<QNetworkAccessManager*>();
+    REQUIRE(manager != nullptr);
+    CHECK(manager->proxy().type() == QNetworkProxy::DefaultProxy);
 }

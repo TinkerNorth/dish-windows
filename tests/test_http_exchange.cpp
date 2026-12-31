@@ -14,10 +14,13 @@
 #include "source/http/HttpExchange.h"
 
 #include "FakeHttpsListener.h"
+#include "ProxyInForce.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <QByteArray>
+#include <QNetworkProxy>
 #include <QObject>
 #include <QSslConfiguration>
 #include <QSslSocket>
@@ -26,6 +29,7 @@
 
 #include <memory>
 #include <optional>
+#include <utility>
 
 using dish::http::exchangeHttp;
 using dish::http::HttpDone;
@@ -144,4 +148,20 @@ TEST_CASE("exchange: a port nothing listens on is refused, however long the dial
     REQUIRE(spinUntil([&outcome] { return outcome.has_value(); }, kDialEndsMs));
     CHECK(outcome->response.status == 0);
     CHECK(outcome->failure == TransportFailure::Refused);
+}
+
+TEST_CASE("exchange: a host in the house is dialled without a proxy", "[http][exchange][proxy]") {
+    REQUIRE(dish::test::useTestTlsBackend());
+    const bool tls = GENERATE(false, true);
+    dish::test::ProxyInForce proxy;
+    QObject owner;
+    Delivered delivered;
+    HttpRequest request = getFrom(50000, tls);
+    request.url.setHost(QStringLiteral("192.0.2.1"));
+    exchangeHttp(&owner, std::move(request), {}, countingInto(delivered));
+
+    const auto* const socket = owner.findChild<QSslSocket*>();
+    REQUIRE(socket != nullptr);
+    CHECK(socket->proxy().type() == QNetworkProxy::NoProxy);
+    CHECK_FALSE(proxy.wasAsked());
 }

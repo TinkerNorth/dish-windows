@@ -64,6 +64,9 @@ share a version number.
 - On a PC with Modern Standby, which most laptops and handhelds have, Dish now
   closes its sessions before the PC sleeps and reconnects when it wakes, as it
   already did with classic sleep.
+- Dish reaches the PCs on your network directly. It used to ask Windows for a
+  proxy first, which could hold the window still for up to a second and sent
+  the traffic to the proxy when there was one. Update checks still use it.
 
 ### Changed
 

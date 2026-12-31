@@ -29,6 +29,8 @@ set(DISH_TEST_SOURCES
     test_bench_support.cpp
     test_session_crypto.cpp
     test_http_framing.cpp
+    test_lan_socket.cpp
+    test_wake_on_lan_sender.cpp
     # Moonlight (GameStream) path.
     test_moonlight_control.cpp
     test_moonlight_touch_differ.cpp
@@ -37,6 +39,8 @@ set(DISH_TEST_SOURCES
     test_moonlight_crypto.cpp
     test_moonlight_pairing.cpp
     test_moonlight_rtsp.cpp
+    test_moonlight_rtsp_client.cpp
+    test_moonlight_session.cpp
     test_moonlight_session_machine.cpp
     test_moonlight_session_ui.cpp
     test_moonlight_host_repository.cpp

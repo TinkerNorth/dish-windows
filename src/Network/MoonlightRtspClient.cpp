@@ -4,12 +4,14 @@
 #include "Network/MoonlightRtspClient.h"
 
 #include "core/moonlight/MoonlightRtsp.h"
+#include "source/net/LanSocket.h"
 
 #include <QByteArray>
 #include <QLoggingCategory>
 #include <QString>
 #include <QTcpSocket>
 
+#include <memory>
 #include <utility>
 
 namespace dish::net {
@@ -50,11 +52,11 @@ MoonlightRtspClient::send(const std::string& command, const std::string& target,
     const int cseq = nextCseq();
     stage_ = command + " (CSeq " + std::to_string(cseq) + ")";
 
-    QTcpSocket socket;
-    socket.connectToHost(QString::fromStdString(host_), rtspPort_);
-    if (!socket.waitForConnected(timeoutMs_)) {
-        qCWarning(lcMoonlightRtsp)
-            << "connect for" << QString::fromStdString(stage_) << "failed:" << socket.errorString();
+    const std::unique_ptr<QTcpSocket> socket(source::net::lanSocket<QTcpSocket>());
+    socket->connectToHost(QString::fromStdString(host_), rtspPort_);
+    if (!socket->waitForConnected(timeoutMs_)) {
+        qCWarning(lcMoonlightRtsp) << "connect for" << QString::fromStdString(stage_)
+                                   << "failed:" << socket->errorString();
         return std::nullopt;
     }
 
@@ -62,9 +64,9 @@ MoonlightRtspClient::send(const std::string& command, const std::string& target,
         QByteArray::fromStdString(ml::buildRtspRequest(command, target, cseq, options, payload));
     qCDebug(lcMoonlightRtsp) << "->" << QString::fromStdString(stage_) << "target"
                              << QString::fromStdString(target) << out.size() << "bytes";
-    if (socket.write(out) != out.size() || !socket.waitForBytesWritten(timeoutMs_)) {
+    if (socket->write(out) != out.size() || !socket->waitForBytesWritten(timeoutMs_)) {
         qCWarning(lcMoonlightRtsp)
-            << QString::fromStdString(stage_) << "could not be written:" << socket.errorString();
+            << QString::fromStdString(stage_) << "could not be written:" << socket->errorString();
         return std::nullopt;
     }
 
@@ -73,13 +75,13 @@ MoonlightRtspClient::send(const std::string& command, const std::string& target,
     // rest of the stream is the body.
     QByteArray buffer;
     for (;;) {
-        buffer += socket.readAll();
+        buffer += socket->readAll();
         if (ml::rtspResponseComplete(buffer.toStdString())) { break; }
-        if (socket.state() == QAbstractSocket::UnconnectedState) { break; }
-        if (!socket.waitForReadyRead(timeoutMs_)) { break; }
+        if (socket->state() == QAbstractSocket::UnconnectedState) { break; }
+        if (!socket->waitForReadyRead(timeoutMs_)) { break; }
     }
-    buffer += socket.readAll();
-    socket.abort();
+    buffer += socket->readAll();
+    socket->abort();
 
     if (buffer.isEmpty()) {
         qCWarning(lcMoonlightRtsp) << "host closed the connection during"

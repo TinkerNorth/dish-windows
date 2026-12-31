@@ -10,7 +10,12 @@
 
 #include "core/net/WakeOnLan.h"
 
+#include <QList>
+
 #include <string_view>
+
+class QHostAddress;
+class QNetworkAddressEntry;
 
 namespace dish::source::net {
 
@@ -20,6 +25,13 @@ class WakeOnLanSender {
     // targeting both 255.255.255.255 and the directed broadcast of `lastKnownIpv4`.
     // Returns true if at least one datagram was handed to the OS network stack.
     static bool sendMagicPacket(std::string_view macText, std::string_view lastKnownIpv4 = {});
+
+    // Its two steps: everybody a sleeping PC may hear, given this PC's own addresses, and the
+    // packet to each of them on both ports.
+    static QList<QHostAddress> targetsFor(const QList<QNetworkAddressEntry>& ownAddresses,
+                                          std::string_view lastKnownIpv4);
+    static bool sendToEach(const QList<QHostAddress>& targets,
+                           const dish::net::WolMagicPacket& packet);
 };
 
 } // namespace dish::source::net
