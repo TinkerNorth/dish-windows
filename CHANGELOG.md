@@ -61,6 +61,9 @@ share a version number.
 - A game without cover art shows the right initials in every language: accented
   letters are upper-cased, a letter keeps its accent, and every kind of space
   separates two words.
+- On a PC with Modern Standby, which most laptops and handhelds have, Dish now
+  closes its sessions before the PC sleeps and reconnects when it wakes, as it
+  already did with classic sleep.
 
 ### Changed
 

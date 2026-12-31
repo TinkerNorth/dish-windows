@@ -45,14 +45,14 @@ SleepCoordinator::SleepCoordinator(source::SleepMonitor* monitor, EffectSink sin
                                    StreamingProbe isStreaming, QObject* parent)
     : QObject(parent), sink_(std::move(sink)), isStreaming_(std::move(isStreaming)) {
     if (monitor == nullptr) { return; }
-    QObject::connect(monitor, &source::SleepMonitor::preparingForSleep, this,
-                     &SleepCoordinator::onPreparingForSleep);
+    QObject::connect(monitor, &source::SleepMonitor::powerChanged, this,
+                     &SleepCoordinator::onPowerChanged);
     QObject::connect(monitor, &source::SleepMonitor::lidPositionChanged, this,
                      &SleepCoordinator::onLidPositionChanged);
 }
 
-void SleepCoordinator::onPreparingForSleep(bool starting) {
-    const auto reduction = reducer::reduceSleepCycle(phase_, starting);
+void SleepCoordinator::onPowerChanged(reducer::PowerFact fact) {
+    const auto reduction = reducer::reduceSleepCycle(phase_, fact);
     phase_ = reduction.next;
     if (reduction.effect == reducer::SleepEffect::None) { return; }
     const bool streaming = isStreaming_ && isStreaming_();

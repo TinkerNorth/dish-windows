@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// Turns the machine's suspend edge into connection commands, and remembers the
-// lid across it so a stream that a lid-closed sleep paused is announced once
-// after the resume. The effect sink and the streaming probe are seams so the
-// reduction can be pinned without a power event or a live satellite.
+// Carries the PC's power facts into the sleep machine and its effects out to the
+// connections, and remembers the lid across a sleep so a stream that a lid-closed
+// sleep paused is announced once after the resume. The effect sink and the
+// streaming probe are seams so the reduction can be pinned without a power event
+// or a live satellite.
 
 #pragma once
 
@@ -47,7 +48,7 @@ class SleepCoordinator : public QObject {
     void sleepEffectApplied(dish::reducer::SleepEffect effect);
 
   private:
-    void onPreparingForSleep(bool starting);
+    void onPowerChanged(reducer::PowerFact fact);
     void onLidPositionChanged(reducer::LidPosition position);
     void announce(reducer::LidNotice notice);
 

@@ -626,7 +626,22 @@ Settings says so and names Windows' *Choose what closing the lid does*, where
 deliberately not used: it can surface the process as "Media playing" in Task
 Scheduler.
 
-`SleepMonitor` registers for `GUID_LIDSWITCH_STATE_CHANGE` and logs each change
+On a PC with Modern Standby and on battery the hold ends by itself: Windows
+drops it five minutes after the sleep timeout (the same remarks).
+
+`SleepMonitor` reports facts and decides nothing: a suspend and a resume, the
+screen going dark and lighting up, the lid, a locked session.
+[`SleepCycle.h`](../src/core/reducer/SleepCycle.h) says what a power fact means.
+Only a suspend is a sleep: it closes every satellite session before the PC goes
+down, and the resume opens them again. Behind a dark or a locked screen
+everything goes on, because forwarding a controller needs the machine, not the
+screen; a lock only lets go of the keys and buttons held on the other PC. A
+Modern Standby PC broadcasts no suspend. It pauses desktop programs a few
+seconds after it told those that asked
+([Desktop Activity Moderator](https://learn.microsoft.com/windows/win32/w8cookbook/desktop-activity-moderator)),
+so the monitor asks, with `RegisterSuspendResumeNotification`.
+
+The lid comes with `GUID_LIDSWITCH_STATE_CHANGE`, and each change is logged
 under `dish.sleep`; [`LidSleep.h`](../src/core/reducer/LidSleep.h) decides from
 it. When a sleep that began with the lid closed paused a stream, the window
 shows one notice after the resume, "Streaming paused while the lid was closed",

@@ -326,6 +326,7 @@ set(DISH_TEST_SOURCES
     test_gamepad_ui_routing.cpp
     test_handheld_detection.cpp
     test_app_model_lifecycle.cpp
+    test_app_model_sleep.cpp
     test_screen_transient_clock.cpp
     test_cast_target_poller.cpp
     test_screen_session_registry.cpp
