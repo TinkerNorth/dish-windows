@@ -264,7 +264,7 @@ class WifiConnectionManager : public QObject {
 
   private:
     bool refusesHost(const models::DiscoveredServer& server, ConnectIntent intent);
-    bool heldByUser(const QString& id, ConnectIntent intent);
+    bool isHeld(const QString& id, ConnectIntent intent);
     // Whether a key is on file for a satellite at `host`: what a pin there stands in front of.
     // Checks both live connections and persisted remembered rows so an un-instantiated
     // remembered satellite's pin cannot be overwritten on a cold start.
@@ -505,6 +505,7 @@ class WifiConnectionManager : public QObject {
     QHash<QString, QObject*> retryScopes_;
     // Satellites the user disconnected, which only a user connect or a forget releases.
     QSet<QString> userDisconnected_;
+    bool asleep_ = false;
     // Single-flight guard: the ack ticks every second but the GET can take longer.
     QSet<QString> reconcileInFlight_;
 

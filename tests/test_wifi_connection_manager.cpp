@@ -1573,6 +1573,46 @@ TEST_CASE("wifi manager: a sleep and resume is not a user disconnect", "[manager
     REQUIRE(f.sessionPutsTo(kPrivateIp) == 2);
 }
 
+TEST_CASE("wifi manager: from the suspend to the resume nothing dials by itself",
+          "[manager][sleep]") {
+    // Windows leaves a program seconds between the notice and the sleep. A session opened then is
+    // held by the satellite for a PC that is asleep, and is dead on the way back.
+    ManagerFixture f;
+    f.store->remember(f.server);
+    f.failSilently();
+    f.manager->startDiscovery();
+    REQUIRE(f.sessionPutsTo(kPrivateIp) == 1);
+
+    f.manager->prepareForSleep();
+    f.manager->autoReconnectAll();
+    f.effects.advance(kPastSecondBackoffMs);
+    f.effects.finishScans({f.server});
+    CHECK(f.sessionPutsTo(kPrivateIp) == 1);
+    CHECK(f.state() == SessionState::Idle);
+
+    f.manager->resumeFromSleep();
+    CHECK(f.sessionPutsTo(kPrivateIp) == 2);
+}
+
+TEST_CASE("wifi manager: a user who connects after a suspend that came to nothing is connected",
+          "[manager][sleep]") {
+    ManagerFixture f;
+    f.manager->prepareForSleep();
+    f.manager->connectTo(f.server, ConnectIntent::UserInitiated);
+    CHECK(f.sessionPutsTo(kPrivateIp) == 1);
+}
+
+TEST_CASE("wifi manager: a resume scans the network afresh, not on with the scan it cut off",
+          "[manager][sleep][discovery]") {
+    // The laptop may wake on another network.
+    ManagerFixture f;
+    f.manager->startDiscovery();
+    f.manager->prepareForSleep();
+    CHECK_FALSE(f.manager->isScanning());
+    f.manager->resumeFromSleep();
+    CHECK(f.effects.scansStarted() == 2);
+}
+
 // ---- A 409 with overlapping ranges re-offers the lower version at once ----
 
 TEST_CASE("wifi manager: a user connect re-offers the satellite's version at once after a 409",

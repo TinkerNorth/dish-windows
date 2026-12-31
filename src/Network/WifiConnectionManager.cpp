@@ -830,14 +830,15 @@ bool WifiConnectionManager::hasConflictingPinForRememberedRow(const QString& id,
     return false;
 }
 
-// A user's Disconnect holds until the user connects again: the periodic reconnect, a finished
-// scan and a silent retry are all background intents, and none of them may undo it.
-bool WifiConnectionManager::heldByUser(const QString& id, ConnectIntent intent) {
+// A user's Disconnect holds until the user connects again, and a suspend holds every satellite
+// until the resume: the periodic reconnect, a finished scan and a silent retry are all background
+// intents, and none of them may undo either.
+bool WifiConnectionManager::isHeld(const QString& id, ConnectIntent intent) {
     if (intent == ConnectIntent::UserInitiated) {
         userDisconnected_.remove(id);
         return false;
     }
-    return userDisconnected_.contains(id);
+    return asleep_ || userDisconnected_.contains(id);
 }
 
 void WifiConnectionManager::connectTo(const models::DiscoveredServer& server,
@@ -853,7 +854,7 @@ void WifiConnectionManager::connectTo(const models::DiscoveredServer& server,
         emitErrorIfUserInitiated(intent, identityChangedMsg(), id);
         return;
     }
-    if (heldByUser(id, intent)) { return; }
+    if (isHeld(id, intent)) { return; }
     auto* conn = ensureConnection(server);
     if (intent == ConnectIntent::UserInitiated) { resetRetry(conn->id()); }
     if (conn->state() == SessionState::Live || conn->state() == SessionState::Linking) {
@@ -883,7 +884,7 @@ void WifiConnectionManager::pairWithPin(const models::DiscoveredServer& server,
         emit connectionEvent(makeError(identityChangedMsg()));
         return;
     }
-    heldByUser(id, ConnectIntent::UserInitiated);
+    isHeld(id, ConnectIntent::UserInitiated);
     auto* conn = ensureConnection(server);
     resetRetry(conn->id());
     if (conn->state() == SessionState::Live) { return; }
@@ -1123,7 +1124,7 @@ void WifiConnectionManager::requestReversePairing(const models::DiscoveredServer
         finishReverse(ReversePairingPhase::IdentityChanged);
         return;
     }
-    heldByUser(id, ConnectIntent::UserInitiated);
+    isHeld(id, ConnectIntent::UserInitiated);
 
     auto* conn = ensureConnection(server);
     resetRetry(conn->id());
@@ -2306,7 +2307,7 @@ void WifiConnectionManager::forget(const QString& id) {
 void WifiConnectionManager::reconnectRemembered(const models::RememberedWifi& row,
                                                 ConnectIntent intent) {
     const QString& rowId = row.id;
-    if (heldByUser(rowId, intent)) { return; }
+    if (isHeld(rowId, intent)) { return; }
     const QString host = row.hostname.trimmed();
     if (host.isEmpty() || isIpLiteral(host.toStdString()) || !effects_.resolveHost) {
         connectTo(row.toDiscovered(), intent);
@@ -2326,7 +2327,7 @@ void WifiConnectionManager::reconnectRemembered(const models::RememberedWifi& ro
         const ConnectIntent effectiveIntent = it.value().intent;
         reconnectResolves_.erase(it);
 
-        if (heldByUser(targetId, effectiveIntent)) { return; }
+        if (isHeld(targetId, effectiveIntent)) { return; }
 
         std::optional<models::RememberedWifi> current;
         for (const auto& r : store_->remembered()) {
@@ -2410,6 +2411,8 @@ void WifiConnectionManager::autoReconnectAll() {
 }
 
 void WifiConnectionManager::prepareForSleep() {
+    asleep_ = true;
+    cancelDiscovery();
     reconnectResolves_.clear();
     // Snapshot the keys: closeSession() fans out through poolChanged into the
     // hub's rebuild, which reshapes connections_ under a live iterator. Not
@@ -2419,6 +2422,7 @@ void WifiConnectionManager::prepareForSleep() {
 }
 
 void WifiConnectionManager::resumeFromSleep() {
+    asleep_ = false;
     // A backoff curve armed before the suspend is measuring wall clock the
     // machine spent asleep, so the first attempt after a resume starts over.
     retryAttempts_.clear();
