@@ -51,6 +51,8 @@ TEST_CASE("pad transport: only a pad on XInput is vibrated without SDL, and only
         {"a fifth pad", 'x', "XInput#4", PadDriver::XInput, std::nullopt},
         {"no number", 'x', "XInput#", PadDriver::XInput, std::nullopt},
         {"two digits", 'x', "XInput#01", PadDriver::XInput, std::nullopt},
+        {"no digit", 'x', "XInput#-", PadDriver::XInput, std::nullopt},
+        {"another name of the same length", 'x', "HidPad#0", PadDriver::XInput, std::nullopt},
     };
     for (const Row& row : rows) {
         CAPTURE(row.what);

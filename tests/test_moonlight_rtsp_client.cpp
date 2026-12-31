@@ -109,19 +109,23 @@ class RtspHost {
 
 bool startsWith(const std::string& request, const char* what) { return request.starts_with(what); }
 
+constexpr const char* kAudioSecret = "X-SS-Ping-Payload: 988E4FC7E070A22F\r\n";
+constexpr const char* kVideoSecret = "X-SS-Ping-Payload: 11112222333344AA\r\n";
+
 // What a host that likes everything says: the ports of the three streams, the connect token, the
-// audio stream's ping secret, and what it can encrypt.
-std::string goodAnswerTo(const std::string& request) {
+// streams' ping secrets, and what it can encrypt.
+std::string goodAnswerTo(const std::string& request, const std::string& audioSecret = kAudioSecret,
+                         const std::string& videoSecret = {}) {
     const std::string ok = "RTSP/1.0 200 OK\r\nCSeq: 1\r\n";
     if (startsWith(request, "DESCRIBE")) {
         return ok + "\r\na=x-ss-general.encryptionSupported:5\r\n"
                     "a=x-ss-general.encryptionRequested:4\r\n";
     }
     if (startsWith(request, "SETUP streamid=audio")) {
-        return ok + "Transport: server_port=48000\r\nX-SS-Ping-Payload: 988E4FC7E070A22F\r\n\r\n";
+        return ok + "Transport: server_port=48000\r\n" + audioSecret + "\r\n";
     }
     if (startsWith(request, "SETUP streamid=video")) {
-        return ok + "Transport: server_port=47998\r\n\r\n";
+        return ok + "Transport: server_port=47998\r\n" + videoSecret + "\r\n";
     }
     if (startsWith(request, "SETUP streamid=control")) {
         return ok + "Transport: server_port=47999\r\nX-SS-Connect-Data: 4270471497\r\n\r\n";
@@ -177,11 +181,51 @@ TEST_CASE("rtsp client: a controller's handshake asks seven things and brings ba
     CHECK(named->videoPort == 47998);
     CHECK(named->audioPort == 48000);
     CHECK(named->connectData == 4270471497U);
-    // One stream's secret stands in for the other's.
-    CHECK(named->audioPingPayload == "988E4FC7E070A22F");
-    CHECK(named->videoPingPayload == "988E4FC7E070A22F");
     CHECK(host.asked() == wholeHandshakeWith(host.port()));
     CHECK(client.lastStage() == "PLAY (CSeq 7)");
+}
+
+TEST_CASE("rtsp client: one stream's ping secret stands in for the other's", "[moonlight][rtsp]") {
+    struct Secrets {
+        const char* audio;
+        const char* video;
+        const char* expectedAudio;
+        const char* expectedVideo;
+    };
+    for (const Secrets& secrets :
+         {Secrets{kAudioSecret, "", "988E4FC7E070A22F", "988E4FC7E070A22F"},
+          Secrets{"", kVideoSecret, "11112222333344AA", "11112222333344AA"},
+          Secrets{kAudioSecret, kVideoSecret, "988E4FC7E070A22F", "11112222333344AA"}}) {
+        CAPTURE(secrets.audio, secrets.video);
+        const RtspHost host([&secrets](const std::string& request, QTcpSocket& client) {
+            client.write(
+                QByteArray::fromStdString(goodAnswerTo(request, secrets.audio, secrets.video)));
+        });
+        const FakeClock clock;
+        const auto named =
+            MoonlightRtspClient("127.0.0.1", host.port(), clock).handshake(1920, 1080, 60);
+        REQUIRE(named.has_value());
+        CHECK(named->audioPingPayload == secrets.expectedAudio);
+        CHECK(named->videoPingPayload == secrets.expectedVideo);
+    }
+}
+
+TEST_CASE("rtsp client: an answer that says its length is not waited out", "[moonlight][rtsp]") {
+    int hungUpFirst = 0;
+    {
+        const RtspHost host([&hungUpFirst](const std::string& request, QTcpSocket& client) {
+            std::string answer = goodAnswerTo(request);
+            const auto head = answer.find("\r\n\r\n");
+            const auto body = answer.size() - head - 4;
+            answer.insert(head, "\r\nContent-length: " + std::to_string(body));
+            client.write(QByteArray::fromStdString(answer));
+            if (client.waitForDisconnected(5000)) { ++hungUpFirst; }
+        });
+        const FakeClock clock;
+        MoonlightRtspClient client("127.0.0.1", host.port(), clock);
+        CHECK(client.handshake(1920, 1080, 60).has_value());
+    }
+    CHECK(hungUpFirst == 7); // it was the client, every time
 }
 
 TEST_CASE("rtsp client: a stream's handshake announces what both sides can encrypt",
@@ -210,6 +254,7 @@ TEST_CASE("rtsp client: a handshake ends at the first answer that is not one",
     const std::vector<Refusal> refusals{
         {"OPTIONS", "", 1, "OPTIONS (CSeq 1)"},
         {"OPTIONS", "HTTP/1.1 200 OK\r\n\r\n", 1, "OPTIONS (CSeq 1)"},
+        {"DESCRIBE", "RTSP/1.0 100 CONTINUE\r\nCSeq: 2\r\n\r\n", 2, "DESCRIBE (CSeq 2)"},
         {"DESCRIBE", "RTSP/1.0 404 NOT FOUND\r\nCSeq: 2\r\n\r\n", 2, "DESCRIBE (CSeq 2)"},
         {"SETUP streamid=audio", "", 3, "SETUP (CSeq 3)"},
         {"SETUP streamid=video", "", 4, "SETUP (CSeq 4)"},

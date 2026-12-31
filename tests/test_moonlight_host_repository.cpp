@@ -56,6 +56,35 @@ TEST_CASE("The uniqueid is minted once per install and never shared between inst
     REQUIRE(MoonlightHostRepository(other).getOrCreateUniqueId() != first);
 }
 
+TEST_CASE("Everything learned about a host is there after a restart", "[moonlight][repo]") {
+    auto settings = dish::test::makeSharedSettings();
+    MoonlightHost learned;
+    learned.name = QStringLiteral("Study PC");
+    learned.ip = QStringLiteral("192.168.0.2");
+    learned.httpPort = 47999;
+    learned.httpsPort = 47994;
+    learned.uuid = QStringLiteral("uuid-1");
+    learned.paired = true;
+    learned.lastAppId = QStringLiteral("7");
+    learned.lastAppName = QStringLiteral("Desktop");
+    learned.deviceType = dish::models::kMoonlightDevicePlayStation;
+    learned.macAddress = QStringLiteral("AA:BB:CC:DD:EE:FF");
+    learned.vendorToken = QStringLiteral("sunshine");
+    learned.codecModeSupport = 0x01010101U;
+    learned.maxControllers = 8;
+    learned.supportsOtpPairing = true;
+    learned.supportsVirtualDisplay = true;
+    learned.supportsDoubleRefresh = true;
+    learned.supportsClipboard = true;
+    MoonlightHostRepository(settings).rememberHost(learned);
+
+    const auto hosts = MoonlightHostRepository(settings).hosts();
+    REQUIRE(hosts.size() == 1);
+    CHECK(hosts.first().toJson() == learned.toJson());
+    CHECK(hosts.first().macAddress == learned.macAddress);
+    CHECK(hosts.first().codecModeSupport == learned.codecModeSupport);
+}
+
 TEST_CASE("Host list upserts, forgets, and survives a corrupt blob", "[moonlight][repo]") {
     auto settings = dish::test::makeSharedSettings();
     MoonlightHostRepository repo(settings);

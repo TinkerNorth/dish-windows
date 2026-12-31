@@ -166,8 +166,8 @@ TEST_CASE("composer transform: a live-but-unremembered session still gets a row"
 }
 
 TEST_CASE("composer transform: a ghost with no ip is dropped", "[composer][transform]") {
-    const auto rows =
-        buildConnectionSummaries({session("mid:a", SessionPresence::Idle, "")}, {}, {}, {}, {});
+    const auto rows = buildConnectionSummaries({session("mid:a", SessionPresence::Idle, "")},
+                                               {rememberedSat("mid:b", "")}, {}, {}, {});
     REQUIRE(rows.empty());
 }
 

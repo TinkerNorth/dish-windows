@@ -155,6 +155,53 @@ TEST_CASE("exchange: a port nothing listens on is refused, however long the dial
     CHECK(outcome->failure == TransportFailure::Refused);
 }
 
+TEST_CASE("exchange: an answer over the size its caller takes is refused", "[http][exchange]") {
+    REQUIRE(dish::test::useTestTlsBackend());
+    struct Row {
+        std::size_t limit;
+        qsizetype sent;
+        TransportFailure expected;
+    };
+    constexpr qsizetype kFarOver = qsizetype{80} * 1024; // past the room a head is given, too
+    for (const Row& row :
+         {Row{16, 16, TransportFailure::None}, Row{16, 17, TransportFailure::Other},
+          Row{16, kFarOver, TransportFailure::Other},
+          Row{0, kFarOver, TransportFailure::None}}) { // no limit
+        CAPTURE(row.limit, row.sent);
+        FakeHttpsListener listener;
+        REQUIRE(listener.listening());
+        listener.respond = [&row](const dish::test::SeenRequest&) {
+            return dish::test::HttpsAnswer{200, QByteArray(row.sent, 'x')};
+        };
+        HttpRequest request = getFrom(listener.port(), true);
+        request.maxResponseBytes = row.limit;
+        QObject owner;
+        std::optional<HttpResult> outcome;
+        exchangeHttp(&owner, std::move(request), {},
+                     [&outcome](const HttpResult& result) { outcome = result; });
+        REQUIRE(spinUntil([&outcome] { return outcome.has_value(); }));
+        CHECK(outcome->failure == row.expected);
+    }
+}
+
+TEST_CASE("exchange: an answer whose head never ends is given up on", "[http][exchange]") {
+    REQUIRE(dish::test::useTestTlsBackend());
+    FakeHttpsListener listener;
+    REQUIRE(listener.listening());
+    listener.respondRaw = [](const dish::test::SeenRequest&) {
+        return "HTTP/1.1 200 OK\r\nX-Filler: " + QByteArray(qsizetype{80} * 1024, 'x');
+    };
+    HttpRequest request = getFrom(listener.port(), true);
+    request.maxResponseBytes = 16;
+    QObject owner;
+    std::optional<HttpResult> outcome;
+    exchangeHttp(&owner, std::move(request), {},
+                 [&outcome](const HttpResult& result) { outcome = result; });
+    REQUIRE(spinUntil([&outcome] { return outcome.has_value(); }));
+    CHECK(outcome->failure == TransportFailure::Other);
+    CHECK(outcome->error == QStringLiteral("the answer exceeded the size limit"));
+}
+
 TEST_CASE("exchange: one deadline covers the dial, the handshake and every read",
           "[http][exchange][budget]") {
     REQUIRE(dish::test::useTestTlsBackend());

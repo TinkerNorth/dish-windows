@@ -49,6 +49,12 @@ TEST_CASE("keys survive into a fresh repo over the same store", "[key]") {
     CHECK(SatelliteSharedKeyRepository(store).get("satellite:mid:abc") == QStringLiteral("KEY1"));
 }
 
+TEST_CASE("an empty key is no key", "[key]") {
+    SatelliteSharedKeyRepository keysRepo(makeSharedSettings());
+    keysRepo.put("satellite:mid:abc", "");
+    CHECK_FALSE(keysRepo.get("satellite:mid:abc").has_value());
+}
+
 TEST_CASE("a refused key is gone, and that it was refused is kept until there is a new one",
           "[key][trust]") {
     const QString id = QStringLiteral("satellite:mid:abc");
@@ -148,6 +154,15 @@ TEST_CASE("a stored key is wrapped by the cipher, and reads back through it", "[
 
     CHECK(keysRepo.get("satellite:mid:abc") == QStringLiteral("DEADBEEF"));
     CHECK(cipher->unprotects >= 1);
+}
+
+TEST_CASE("a plaintext key the platform refuses to wrap stays readable", "[key][secret]") {
+    auto store = makeSharedSettings();
+    const QString id = QStringLiteral("satellite:mid:old");
+    store->setValue(QLatin1String(keys::kSharedKeyPrefix) + id, QStringLiteral("CAFEBABE"));
+    auto cipher = std::make_shared<dish::test::FakeSecretCipher>();
+    cipher->failProtect = true;
+    CHECK(SatelliteSharedKeyRepository(store, cipher).get(id) == QStringLiteral("CAFEBABE"));
 }
 
 TEST_CASE("a plaintext key from an older build is wrapped in place on construction",

@@ -7,19 +7,12 @@
 
 #include "core/reducer/SatelliteLinkState.h"
 
-#include "FakeSatelliteRest.h"
-#include "FakeWifiEffects.h"
-#include "InstalledCatalog.h"
 #include "Models/Models.h"
-#include "Network/ConnectionHub.h"
 #include "Network/ConnectionStore.h"
-#include "Network/HTTPClient.h"
 #include "Network/WifiConnection.h"
 #include "Network/WifiConnectionManager.h"
-#include "QSettingsFixture.h"
-#include "RecordingHttpServer.h"
+#include "SatelliteRun.h"
 #include "ServerPacket.h"
-#include "composer/ConnectionCoordinator.h"
 #include "composer/ConnectionsComposer.h"
 #include "core/model/Protocol.h"
 #include "qml/CapabilityMaps.h"
@@ -33,6 +26,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include <QList>
+#include <QObject>
 #include <QSettings>
 #include <QString>
 #include <QVariantList>
@@ -51,32 +45,22 @@ using dish::net::WifiConnection;
 using dish::reducer::SatelliteTrust;
 using dish::reducer::UiLinkState;
 using dish::test::CannedAnswer;
-using dish::test::FakeSatelliteRest;
+using dish::test::kPairingKeyHex;
+using dish::test::kPairRoute;
+using dish::test::kSessionGrant;
+using dish::test::kSessionsRoute;
 using dish::test::spinUntilReady;
 
-const QString kSessions = QStringLiteral("/api/connections");
-const QString kPair = QStringLiteral("/api/pair");
-const QByteArray kGrant = R"({"connectionId":"conn_1","token":"00000001",)"
-                          R"("sessionSalt":"0102030405060708","epoch":1})";
-const QString kKey(64, QLatin1Char('1'));
-
 dish::models::DiscoveredServer studyPc() {
-    dish::models::DiscoveredServer pc;
-    pc.machineId = QStringLiteral("m1");
-    pc.name = QStringLiteral("Study PC");
-    pc.ip = QStringLiteral("192.168.1.20");
-    return pc;
+    return dish::test::satelliteNamed(QStringLiteral("Study PC"), QStringLiteral("m1"),
+                                      QStringLiteral("192.168.1.20"));
 }
 
-// One run of Dish as far as its PCs go, on settings the run before may have left.
-class Run {
+// The run, and what its lists show of the one PC in it.
+class Run : public dish::test::SatelliteRun {
   public:
     explicit Run(std::shared_ptr<QSettings> kept)
-        : pc(studyPc()), id(pc.id()), settings(std::move(kept)),
-          store(std::make_unique<QSettings>(settings->fileName(), QSettings::IniFormat)),
-          rest(new FakeSatelliteRest),
-          manager(&store, new dish::net::HTTPClient(rest, nullptr), effects.effects(), nullptr),
-          hub(&manager, &store), rows(&manager, &hub), lists(ports()) {}
+        : SatelliteRun(std::move(kept)), pc(studyPc()), id(pc.id()), lists(ports()) {}
 
     // What both readings of the link say, the rows' and the bindings'.
     UiLinkState link() const {
@@ -90,11 +74,6 @@ class Run {
     bool isSaved() const { return !lists.savedConnectionCards(false).isEmpty(); }
     bool isInFound() const { return !lists.discoveredServers().isEmpty(); }
 
-    void scanSees(const QList<dish::models::DiscoveredServer>& found) {
-        manager.startDiscovery();
-        effects.finishScans(found);
-        settle();
-    }
     // The periodic reconnect, a scan that found the PC and a retry that fell due.
     void letBackgroundTry() {
         manager.autoReconnectAll();
@@ -102,19 +81,9 @@ class Run {
         manager.connectTo(pc, ConnectIntent::RetryAfterDeath);
         settle();
     }
-    void settle() {
-        REQUIRE(spinUntilReady([this] { return rest->allAnswered(); }));
-    }
 
     const dish::models::DiscoveredServer pc;
     const QString id;
-    const std::shared_ptr<QSettings> settings; // the last owner removes the file
-    dish::net::ConnectionStore store;
-    dish::test::FakeWifiEffects effects;
-    FakeSatelliteRest* rest; // the manager's HTTP client owns it
-    dish::net::WifiConnectionManager manager;
-    dish::net::ConnectionHub hub;
-    dish::composer::ConnectionCoordinator rows;
     dish::qml::ConnectionsViewModel lists;
 
   private:
@@ -128,19 +97,18 @@ class Run {
 
 // Settings that remember the PC, with its key or without.
 std::shared_ptr<QSettings> settingsThatRemember(bool withKey) {
-    dish::test::ensureApp();
-    auto settings = dish::test::makeSharedSettings();
+    auto settings = Run::freshSettings();
     dish::net::ConnectionStore store(
         std::make_unique<QSettings>(settings->fileName(), QSettings::IniFormat));
     store.remember(studyPc());
-    if (withKey) { store.setSharedKey(kKey, studyPc().id()); }
+    if (withKey) { store.setSharedKey(kPairingKeyHex, studyPc().id()); }
     return settings;
 }
 
 // The PC ends the live session and says why.
 void closeFromThePc(Run& dish, std::uint8_t reason) {
     dish.effects.allowLinks();
-    dish.rest->answer("PUT", kSessions, CannedAnswer{200, kGrant});
+    dish.rest->answer("PUT", kSessionsRoute, CannedAnswer{200, kSessionGrant});
     dish.manager.connectTo(dish.pc, ConnectIntent::UserInitiated);
     dish.settle();
     WifiConnection* const conn = dish.manager.get(dish.id);
@@ -168,7 +136,7 @@ TEST_CASE("trust: a paired PC that is switched off is offline, and still paired"
     const auto failure =
         GENERATE(dish::reducer::TransportFailure::TimedOut, dish::reducer::TransportFailure::None);
     Run dish(settingsThatRemember(true));
-    dish.rest->answer("PUT", kSessions,
+    dish.rest->answer("PUT", kSessionsRoute,
                       failure == dish::reducer::TransportFailure::None
                           ? CannedAnswer{503, R"({"code":"SHUTTING_DOWN"})"}
                           : CannedAnswer{0, {}, failure});
@@ -189,7 +157,7 @@ TEST_CASE("trust: a PC that refuses the key needs pairing, now and after a resta
     const auto settings = settingsThatRemember(true);
     {
         Run dish(settings);
-        dish.rest->answer("PUT", kSessions, CannedAnswer{401, R"({"code":"NOT_PAIRED"})"});
+        dish.rest->answer("PUT", kSessionsRoute, CannedAnswer{401, R"({"code":"NOT_PAIRED"})"});
         dish.manager.autoReconnectAll();
         dish.settle();
         CHECK(dish.link() == UiLinkState::Stale);
@@ -210,8 +178,9 @@ TEST_CASE("trust: a new pairing ends a refusal, and so does a Forget", "[trust]"
     REQUIRE(dish.manager.trust(dish.id) == SatelliteTrust::Refused);
 
     SECTION("a new pairing") {
-        dish.rest->answer("POST", kPair,
-                          CannedAnswer{200, R"({"ok":true,"sharedKey":")" + kKey.toUtf8() + "\"}"});
+        dish.rest->answer(
+            "POST", kPairRoute,
+            CannedAnswer{200, R"({"ok":true,"sharedKey":")" + kPairingKeyHex.toUtf8() + "\"}"});
         dish.manager.pairWithPin(dish.pc, QStringLiteral("1234"));
         REQUIRE(spinUntilReady([&dish] { return !dish.manager.isPairingInFlight(dish.id); }));
         dish.settle();
@@ -243,6 +212,34 @@ TEST_CASE("trust: a remembered PC without a key was never refused", "[trust]") {
     CHECK(dish.isSaved());
 }
 
+TEST_CASE("trust: a pairing that brings no usable key leaves the PC unpaired, not refused",
+          "[trust]") {
+    Run dish(settingsThatRemember(false));
+    dish.rest->answer("POST", kPairRoute, CannedAnswer{200, R"({"ok":true,"sharedKey":"00"})"});
+    int errors = 0;
+    QObject::connect(&dish.manager, &dish::net::WifiConnectionManager::connectionEvent,
+                     &dish.manager, [&errors](const dish::net::ConnectionEvent& event) {
+                         if (event.kind == dish::net::ConnectionEventKind::Error) { ++errors; }
+                     });
+    dish.manager.pairWithPin(dish.pc, QStringLiteral("1234"));
+    dish.settle();
+    CHECK(dish.manager.trust(dish.id) == SatelliteTrust::NotPaired);
+    CHECK(dish.manager.get(dish.id)->state() == SessionState::Idle);
+    CHECK(dish.rest->count("PUT", kSessionsRoute) == 0);
+    CHECK(errors == 1);
+}
+
+TEST_CASE("trust: a silent attempt that failed is no session, and says nothing about the key",
+          "[trust]") {
+    using dish::net::presenceOf;
+    using dish::reducer::SessionPresence;
+    CHECK(presenceOf(SessionState::Idle) == SessionPresence::Idle);
+    CHECK(presenceOf(SessionState::Stale) == SessionPresence::Idle);
+    CHECK(presenceOf(SessionState::Linking) == SessionPresence::Linking);
+    CHECK(presenceOf(SessionState::Live) == SessionPresence::Live);
+    CHECK(presenceOf(SessionState::Faltering) == SessionPresence::Faltering);
+}
+
 TEST_CASE("trust: Dish pairs with nothing by itself", "[trust]") {
     const bool isRefused = GENERATE(false, true);
     Run dish(settingsThatRemember(false));
@@ -251,7 +248,7 @@ TEST_CASE("trust: Dish pairs with nothing by itself", "[trust]") {
     CHECK(dish.rest->requests().empty());
 
     dish.manager.connectTo(dish.pc, ConnectIntent::UserInitiated);
-    CHECK(dish.rest->count("POST", kPair) == 1);
+    CHECK(dish.rest->count("POST", kPairRoute) == 1);
 }
 
 TEST_CASE("trust: how a PC ends a session decides what comes next", "[trust]") {

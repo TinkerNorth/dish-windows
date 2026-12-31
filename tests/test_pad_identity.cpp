@@ -59,6 +59,8 @@ TEST_CASE("pad identity: a pad that is known by itself is nobody's place",
              "guid:" + kFirst + "/path:XInput#4",
              "guid:" + kFirst + "/xinput:",
              "usb:" + kFirst + "/xinput:0",
+             "port:" + kFirst + "/xinput:0",
+             "guid:" + kFirst + "/serial:0",
          }) {
         CAPTURE(identity);
         CHECK(currentPadIdentity(identity) == identity);
