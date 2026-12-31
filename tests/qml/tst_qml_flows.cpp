@@ -1451,9 +1451,11 @@ class QmlFlowApp final : public QObject {
 
     Q_INVOKABLE QVariantMap pcDetail(const QString& pcId) const {
         const bool isDesk = pcId == QLatin1String("mid:desk-1");
-        // Remembered and seen, but this device holds no key of its.
+        // Two that are remembered and seen: this device has no key of the first, and the second
+        // refused the one it had.
         const bool isKeyless = pcId == QLatin1String("mid:keyless-1");
-        const bool paired = isDesk ? pairedDesk_ : !isKeyless;
+        const bool isRefused = pcId == QLatin1String("mid:refused-1");
+        const bool paired = isDesk ? pairedDesk_ : !isKeyless && !isRefused;
         QVariantMap m;
         m[QStringLiteral("id")] = pcId;
         m[QStringLiteral("kind")] = QStringLiteral("satellite");
@@ -1462,10 +1464,11 @@ class QmlFlowApp final : public QObject {
             isDesk ? QStringLiteral("10.0.0.50") : QStringLiteral("10.0.0.51");
         m[QStringLiteral("hostname")] = QString();
         m[QStringLiteral("httpPort")] = 9443;
-        m[QStringLiteral("remembered")] = paired || isKeyless;
+        m[QStringLiteral("remembered")] = paired || isKeyless || isRefused;
         m[QStringLiteral("udpPort")] = 9876;
-        m[QStringLiteral("linkState")] =
-            paired ? QStringLiteral("connected") : QStringLiteral("found");
+        m[QStringLiteral("linkState")] = paired      ? QStringLiteral("connected")
+                                         : isRefused ? QStringLiteral("stale")
+                                                     : QStringLiteral("found");
         m[QStringLiteral("liveLink")] = paired;
         m[QStringLiteral("latencyText")] = paired ? QStringLiteral("2 ms") : QString();
         m[QStringLiteral("maxControllers")] = 16;

@@ -70,11 +70,12 @@ share a version number.
 - Each step of starting a Moonlight session takes five seconds at most, also
   when the host stalls halfway through an answer. Finding a PC by its name
   takes five seconds at most, too, where it could take ten.
-- "Needs pairing" is only for a PC that no longer accepts this device. A paired
-  PC that is switched off is offline now, a paired PC that is there but not
-  connected is ready, and a PC this device holds no key for, after a restored
-  backup for example, is with the found PCs and can be paired. Dish also stops
-  asking such a PC for a pairing every 15 seconds.
+- "Needs pairing" is only for a PC that no longer accepts this device, and that
+  PC's page leads with Pair again, as its card does. A paired PC that is
+  switched off is offline now, a paired PC that is there but not connected is
+  ready, and a PC this device holds no key for, after a restored backup for
+  example, is with the found PCs and can be paired. Dish also stops asking such
+  a PC for a pairing every 15 seconds.
 - A Moonlight binding kept for an Xbox pad says what it is kept for. Windows
   does not let Dish tell two Xbox pads of one model apart, so the binding
   belongs to a place, Xbox controller 1 to 4, and any pad of that model that

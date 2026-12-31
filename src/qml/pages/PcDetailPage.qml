@@ -607,7 +607,7 @@ Kit.Page {
                         }
 
                         Kit.DishButton {
-                            visible: !page.moonlightNeedsPairing && !page.isUnpairedSatellite
+                            visible: !page.moonlightNeedsPairing && !page.isUnpairedSatellite && page.linkState !== "stale"
                             text: page.isLive ? qsTr("Disconnect")
                                 : page.isConnecting ? qsTr("Cancel")
                                 : qsTr("Connect")
@@ -634,7 +634,7 @@ Kit.Page {
                         Kit.DishButton {
                             visible: !page.isMoonlight && !page.isUnpairedSatellite
                             text: qsTr("Pair again")
-                            variant: Kit.DishButton.Outline
+                            variant: page.linkState === "stale" ? Kit.DishButton.Primary : Kit.DishButton.Outline
                             onClicked: {
                                 if (page.shellApi)
                                     page.shellApi.openSatellitePairing(page.pcId, page.pcLabel);

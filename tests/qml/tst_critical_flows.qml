@@ -226,6 +226,15 @@ Item {
             verify(root.findText(page, "Connect") === null);
         }
 
+        function test_page_of_a_pc_that_refused_us_leads_with_pair_again() {
+            const page = createTemporaryObject(pcDetailPageComponent, root, { pcId: "mid:refused-1" });
+            verify(page !== null);
+            waitForRendering(page);
+            verify(root.findText(page, "Needs pairing") !== null);
+            compare(root.findText(page, "Pair again").variant, Kit.DishButton.Primary);
+            verify(root.findText(page, "Connect") === null);
+        }
+
         function test_controller_page_says_whom_its_binding_is_saved_for() {
             const page = createTemporaryObject(controllerPageComponent, root, { slotId: "xbox-pad" });
             verify(page !== null);
