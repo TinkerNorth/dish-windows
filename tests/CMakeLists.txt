@@ -185,6 +185,7 @@ set(DISH_TEST_SOURCES
     test_output_worker.cpp
     test_sdl_bridge_devices.cpp
     test_sdl_bridge_feedback.cpp
+    test_sdl_bridge_input.cpp
     test_lightbar_routing.cpp
     test_feature_settings.cpp
     test_host_battery.cpp

@@ -51,9 +51,11 @@
 
 #include <SDL.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <functional>
@@ -61,6 +63,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <thread>
 #include <utility>
@@ -416,6 +419,7 @@ class VirtualPad {
         desc.type = isRaw ? SDL_JOYSTICK_TYPE_UNKNOWN : SDL_JOYSTICK_TYPE_GAMECONTROLLER;
         desc.naxes = SDL_CONTROLLER_AXIS_MAX;
         desc.nbuttons = SDL_CONTROLLER_BUTTON_MAX;
+        desc.nhats = isRaw ? 1 : 0;
         desc.vendor_id = isRaw ? kRawVendorId : vendorId;
         desc.product_id = isRaw ? kRawProductId : productId;
         desc.name = name_;
@@ -423,6 +427,7 @@ class VirtualPad {
         desc.Rumble = &VirtualPad::onRumble;
         desc.SetLED = &VirtualPad::onLed;
         desc.RumbleTriggers = &VirtualPad::onRumbleTriggers;
+        desc.SendEffect = &VirtualPad::onEffect;
         const int index = SDL_JoystickAttachVirtualEx(&desc);
         if (index >= 0) {
             instanceId_ = SDL_JoystickGetDeviceInstanceID(index);
@@ -455,10 +460,16 @@ class VirtualPad {
         }
         return false;
     }
+    SDL_JoystickID instanceId() const { return instanceId_; }
     QString deviceId() const { return QStringLiteral("sdl:%1").arg(instanceId_); }
-    void setRightX(std::int16_t value) const {
-        SDL_JoystickSetVirtualAxis(joystick_, SDL_CONTROLLER_AXIS_RIGHTX, value);
+    void setAxis(int axis, std::int16_t value) const {
+        SDL_JoystickSetVirtualAxis(joystick_, axis, value);
     }
+    void setRightX(std::int16_t value) const { setAxis(SDL_CONTROLLER_AXIS_RIGHTX, value); }
+    void setButton(int button, bool isDown) const {
+        SDL_JoystickSetVirtualButton(joystick_, button, isDown ? SDL_PRESSED : SDL_RELEASED);
+    }
+    void setHat(std::uint8_t value) const { SDL_JoystickSetVirtualHat(joystick_, 0, value); }
     std::uint64_t rumbles() const { return rumbles_.load(std::memory_order_relaxed); }
     // The last rumble SDL handed the pad, as motors() packs it.
     std::uint32_t lastRumble() const { return lastRumble_.load(std::memory_order_relaxed); }
@@ -470,6 +481,9 @@ class VirtualPad {
         return lastTriggerRumble_.load(std::memory_order_relaxed);
     }
     std::uint64_t triggerRumbles() const { return triggerRumbles_.load(std::memory_order_relaxed); }
+    // The reports SDL handed the pad as its caller built them, and the last of them.
+    std::uint64_t effects() const { return effects_.load(std::memory_order_acquire); }
+    std::span<const std::uint8_t> lastEffect() const { return {lastEffect_.data(), effectBytes_}; }
 
   private:
     static int SDLCALL onRumble(void* self, Uint16 low, Uint16 high) {
@@ -496,6 +510,14 @@ class VirtualPad {
         return 0;
     }
 
+    static int SDLCALL onEffect(void* self, const void* data, int size) {
+        auto* pad = static_cast<VirtualPad*>(self);
+        pad->effectBytes_ = std::min(static_cast<std::size_t>(size), pad->lastEffect_.size());
+        std::memcpy(pad->lastEffect_.data(), data, pad->effectBytes_);
+        pad->effects_.fetch_add(1, std::memory_order_release);
+        return 0;
+    }
+
     const char* name_;
     SDL_JoystickID instanceId_ = -1;
     SDL_Joystick* joystick_ = nullptr;
@@ -505,6 +527,9 @@ class VirtualPad {
     std::atomic<std::uint32_t> lastLed_{0};
     std::atomic<std::uint32_t> lastTriggerRumble_{0};
     std::atomic<std::uint64_t> triggerRumbles_{0};
+    std::array<std::uint8_t, 64> lastEffect_{};
+    std::size_t effectBytes_ = 0;
+    std::atomic<std::uint64_t> effects_{0};
 };
 
 // The objects AppModel owns for the input and feedback paths, wired as AppModel wires them, over
