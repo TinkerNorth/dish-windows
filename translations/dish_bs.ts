@@ -5349,6 +5349,10 @@
         <translation>Povezivanje…</translation>
     </message>
     <message>
+        <source>Found</source>
+        <translation>Pronađen</translation>
+    </message>
+    <message>
         <source>Offline</source>
         <translation>Van veze</translation>
     </message>

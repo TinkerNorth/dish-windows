@@ -19,6 +19,11 @@
 // plaintext rather than dropping the key, the same choice dish-linux makes
 // when no keyring answers.
 //
+// A key the satellite refused leaves its place behind, empty, so that a
+// satellite that forgot this device is not mistaken for one it never paired
+// with. A new key takes the place and a Forget clears it; to an older Dish it
+// reads as no key.
+//
 // Co-tenants the cert-pin repo and remembered list in one QSettings file, kept
 // disjoint by key prefix, so all()/clear() must stay prefix-scoped: a shared key
 // must never leak into the pin namespace.
@@ -47,6 +52,13 @@ class SatelliteSharedKeyRepository : public arch::Repository<QString, QString> {
     void put(const QString& id, const QString& keyHex) override;
     void remove(const QString& id) override;
     void clear() override;
+
+    // Drops the key and keeps that it was refused.
+    void refuse(const QString& id);
+    bool isRefused(const QString& id) const;
+    // What is kept for `from`, a key or a refusal, is kept for `to` instead, unless that one has a
+    // key of its own.
+    void move(const QString& from, const QString& to);
 
   private:
     // Wraps every plaintext value under the prefix. Assumes mutex_ held.

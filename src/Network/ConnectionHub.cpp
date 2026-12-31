@@ -23,38 +23,6 @@ ConnectionHub::ConnectionHub(WifiConnectionManager* wifi, ConnectionStore* store
     rebuild();
 }
 
-namespace {
-
-// An Idle or absent session is Ready when discovery can still see the host and Saved when it
-// cannot: both are "not connected", but only one of them is one tap away.
-models::LinkState idleState(const QSet<QString>& discoveredIds, const QString& id) {
-    return discoveredIds.contains(id) ? models::LinkState::Ready : models::LinkState::Saved;
-}
-
-models::LinkState liveStateOf(const SessionState state, const QSet<QString>& discoveredIds,
-                              const QString& id) {
-    switch (state) {
-    case SessionState::Live:
-        return models::LinkState::Connected;
-    case SessionState::Linking:
-        return models::LinkState::Connecting;
-    case SessionState::Faltering:
-        // Entered at >=2 consecutive missed acks, recovers on the next.
-        return models::LinkState::Unstable;
-    case SessionState::Stale:
-        // The heartbeat dropped or a reconnect's pair came back AuthRequired. The chip reads
-        // "Needs pairing" while the manager keeps retrying silently.
-        return models::LinkState::Stale;
-    case SessionState::Idle:
-        return idleState(discoveredIds, id);
-    }
-    // Unreachable: the switch is exhaustive over SessionState and carries no default, so a new
-    // state is a compile error rather than a silent Saved.
-    return models::LinkState::Saved;
-}
-
-} // namespace
-
 // Every id the screen can show: one that has a live connection object, one that is only
 // remembered, or both.
 QSet<QString>
@@ -115,8 +83,9 @@ ConnectionHub::summaryFor(const QString& id,
     s.id = id;
     s.label = server.name.isEmpty() ? server.ip : server.name;
     s.detail = QStringLiteral("%1 • UDP %2").arg(server.ip).arg(server.udpPort);
-    s.live = (conn != nullptr) ? liveStateOf(conn->state(), discoveredIds, id)
-                               : idleState(discoveredIds, id);
+    s.live = reducer::satelliteLinkState(
+        presenceOf(conn != nullptr ? conn->state() : SessionState::Idle), wifi_->trust(id),
+        discoveredIds.contains(id));
     s.boundSlotIds = boundSlotsFor(id);
     if (!s.boundSlotIds.isEmpty()) { s.boundSlotId = s.boundSlotIds.first(); }
     return s;

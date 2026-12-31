@@ -5328,6 +5328,10 @@
         <translation>Conectando…</translation>
     </message>
     <message>
+        <source>Found</source>
+        <translation>Encontrado</translation>
+    </message>
+    <message>
         <source>Offline</source>
         <translation>Desconectado</translation>
     </message>

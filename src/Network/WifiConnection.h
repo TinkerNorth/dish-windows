@@ -6,6 +6,7 @@
 #include "Models/Models.h"
 #include "SatelliteClient.h"
 #include "core/reducer/ProtocolNegotiation.h"
+#include "core/reducer/SatelliteLinkState.h"
 #include "core/reducer/SessionDiagnostics.h"
 #include "core/reducer/SlotOccupancy.h"
 #include "core/thread/TrackedMutex.h"
@@ -34,9 +35,26 @@ class ClientReaper;
 // - Linking    — session PUT / auth handshake in flight.
 // - Live       — UDP socket open, heartbeat acks flowing.
 // - Faltering  — live but past the miss threshold and short of the death one.
-// - Stale      — collapsed with the key dropped by a terminal 401 or a
-//                close-notify(unpaired), or a silent retry is in flight.
+// - Stale      — no session, and no scan brings one: a silent attempt failed and
+//                the retry curve has the next one, or the satellite refused the
+//                key and only a pairing can. WifiConnectionManager::trust says
+//                which; this state does not mean "needs pairing".
 enum class SessionState : std::uint8_t { Idle, Linking, Live, Faltering, Stale };
+
+constexpr reducer::SessionPresence presenceOf(SessionState state) {
+    switch (state) {
+    case SessionState::Linking:
+        return reducer::SessionPresence::Linking;
+    case SessionState::Live:
+        return reducer::SessionPresence::Live;
+    case SessionState::Faltering:
+        return reducer::SessionPresence::Faltering;
+    case SessionState::Idle:
+    case SessionState::Stale:
+        break;
+    }
+    return reducer::SessionPresence::Idle;
+}
 
 // The session's live client, on the Qt main thread. The hot threads hold theirs through
 // SlotRouter's published table.
@@ -164,7 +182,7 @@ class WifiConnection : public QObject {
                        std::function<void()> onReconcile, std::function<void()> onRekey);
     void markDisconnected();
     // markDisconnected but landing in Stale, for the terminal-401, unpaired and
-    // silent-retry paths.
+    // silent-failure paths.
     void markStale();
 
     // `registered` means the satellite confirmed the virtual pad exists. Every

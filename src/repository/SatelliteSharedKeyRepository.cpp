@@ -87,6 +87,27 @@ void SatelliteSharedKeyRepository::remove(const QString& id) {
     settings_->remove(QLatin1String(keys::kSharedKeyPrefix) + id);
 }
 
+void SatelliteSharedKeyRepository::refuse(const QString& id) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    settings_->setValue(QLatin1String(keys::kSharedKeyPrefix) + id, QString());
+}
+
+bool SatelliteSharedKeyRepository::isRefused(const QString& id) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const QString settingsKey = QLatin1String(keys::kSharedKeyPrefix) + id;
+    return settings_->contains(settingsKey) && settings_->value(settingsKey).toString().isEmpty();
+}
+
+void SatelliteSharedKeyRepository::move(const QString& from, const QString& to) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const QString source = QLatin1String(keys::kSharedKeyPrefix) + from;
+    const QString target = QLatin1String(keys::kSharedKeyPrefix) + to;
+    if (settings_->contains(source) && !readKey(target).has_value()) {
+        settings_->setValue(target, settings_->value(source));
+    }
+    settings_->remove(source);
+}
+
 void SatelliteSharedKeyRepository::clear() {
     std::lock_guard<std::mutex> lock(mutex_);
     const QString prefix = QLatin1String(keys::kSharedKeyPrefix);

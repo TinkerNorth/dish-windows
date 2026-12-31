@@ -325,8 +325,10 @@ QVariantMap buildBindingCard(const BindingCardInput& in) {
         const auto registration = slot.bindingStatus();
         const bool satUnstable =
             in.satRow != nullptr && in.satRow->live == reducer::UiLinkState::Unstable;
-        const bool satStale =
-            in.satRow != nullptr && in.satRow->live == reducer::UiLinkState::Stale;
+        // Refused, or never paired and right there: either way somebody has to pair it.
+        const bool satUnpaired =
+            in.satRow != nullptr && (in.satRow->live == reducer::UiLinkState::Stale ||
+                                     in.satRow->live == reducer::UiLinkState::Found);
         const bool satBackendDown = in.satRow != nullptr && !in.satRow->backendAvailable;
         slotFull = registration == reducer::BindingStatus::Full ||
                    (in.satRow != nullptr && in.satRow->serverBusy);
@@ -346,7 +348,7 @@ QVariantMap buildBindingCard(const BindingCardInput& in) {
                    (satBackendDown && !checking)) {
             statusKey = QStringLiteral("failed");
             primaryToken = QStringLiteral("tryAgain");
-        } else if (satStale) {
+        } else if (satUnpaired) {
             statusKey = QStringLiteral("needsPairing");
             fixToken = QStringLiteral("pair");
         } else if (satUnstable) {

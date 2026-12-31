@@ -284,7 +284,7 @@ TEST_CASE("session: markDisconnected from Idle is a no-op", "[session]") {
     REQUIRE(conn.state() == SessionState::Idle);
 }
 
-TEST_CASE("session: markStale parks the session in Stale (the 'Needs pairing' cue)", "[session]") {
+TEST_CASE("session: markStale parks the session in Stale", "[session]") {
     auto conn = makeConn();
     conn.markConnecting();
     conn.markStale();

@@ -107,18 +107,31 @@ void ConnectionsViewModel::onModelStateChanged(
     emit stateChanged();
 }
 
-void ConnectionsViewModel::onConnectionsChanged() {
-    if (ports_.connections == nullptr) { return; }
-    const auto rows = ports_.connections->connections().value();
-    connectionModel_.setRows(rows);
-    if (ports_.onSatelliteRowsUpdated) { ports_.onSatelliteRowsUpdated(rows); }
+std::vector<composer::ConnectionRow> ConnectionsViewModel::listedRows() const {
+    auto rows = ports_.connections->connections().value();
+    std::erase_if(rows, [](const composer::ConnectionRow& row) {
+        return row.live == reducer::UiLinkState::Found;
+    });
+    return rows;
+}
 
+QSet<QString> ConnectionsViewModel::savedRowIds() const {
     QSet<QString> ids;
-    ids.reserve(static_cast<qsizetype>(rows.size()));
-    for (const auto& row : rows) {
+    for (const auto& row : listedRows()) {
         const QString id = QString::fromStdString(row.id);
         if (ports_.wifi != nullptr && ports_.wifi->hasPersistedPairing(id)) { ids.insert(id); }
     }
+    return ids;
+}
+
+void ConnectionsViewModel::onConnectionsChanged() {
+    if (ports_.connections == nullptr) { return; }
+    connectionModel_.setRows(listedRows());
+    if (ports_.onSatelliteRowsUpdated) {
+        ports_.onSatelliteRowsUpdated(ports_.connections->connections().value());
+    }
+
+    QSet<QString> ids = savedRowIds();
     if (ids != connectionRowIds_) {
         connectionRowIds_ = std::move(ids);
         emit discoveredChanged();
@@ -131,12 +144,7 @@ int ConnectionsViewModel::foundCount() const {
 
 QVariantList ConnectionsViewModel::discoveredServers() const {
     if (ports_.wifi == nullptr || ports_.connections == nullptr) { return {}; }
-    QSet<QString> rowIds;
-    for (const auto& row : ports_.connections->connections().value()) {
-        const QString id = QString::fromStdString(row.id);
-        if (ports_.wifi->hasPersistedPairing(id)) { rowIds.insert(id); }
-    }
-    return buildDiscoveredServerRows(ports_.wifi->discoveredServers(), rowIds);
+    return buildDiscoveredServerRows(ports_.wifi->discoveredServers(), savedRowIds());
 }
 
 bool ConnectionsViewModel::isScanning() const {

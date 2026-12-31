@@ -91,7 +91,6 @@ QVariantMap buildPcDetailFor(const QString& pcId, const PcDetailLookupContext& c
             in.hostMic = conn != nullptr && conn->hostMicAvailable();
             in.hostSpeaker = conn != nullptr && conn->hostSpeakerAvailable();
             in.hostHapticAudio = conn != nullptr && conn->hostHapticAudioAvailable();
-            in.hasPersistedPairing = ctx.wifi->hasPersistedPairing(pcId);
             in.macAddress = ctx.macAddress ? ctx.macAddress(pcId) : QString();
             in.canWake = ctx.canWake && ctx.canWake(pcId);
             return buildSatellitePcDetail(in);
@@ -116,7 +115,7 @@ QVariantList buildUnifiedPcCardsFor(const PcDetailLookupContext& ctx) {
             ep.macAddress = ctx.macAddress ? ctx.macAddress(id).toStdString() : std::string{};
             ep.protocol = net::HostProtocolKind::Satellite;
             ep.vendor = moonlight::HostVendor::Satellite;
-            ep.paired = true;
+            ep.paired = r.trust == reducer::SatelliteTrust::Paired;
             ep.online =
                 (r.live != reducer::UiLinkState::Saved && r.live != reducer::UiLinkState::Stale);
             raw.push_back(std::move(ep));
@@ -170,9 +169,7 @@ QVariantList buildSavedConnectionCardsFor(
         }
         const auto link = row.value(QStringLiteral("linkState")).toString();
         const auto id = row.value(QStringLiteral("connectionId")).toString();
-        if (link == QLatin1String("found") || wifi == nullptr || !wifi->hasPersistedPairing(id)) {
-            continue;
-        }
+        if (wifi == nullptr || !wifi->hasPersistedPairing(id)) { continue; }
         row[QStringLiteral("pcKey")] = QStringLiteral("satellite:") + id;
         row[QStringLiteral("kind")] = QStringLiteral("satellite");
         cards.append({row, row.value(QStringLiteral("liveLink")).toBool(),

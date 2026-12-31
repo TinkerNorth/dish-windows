@@ -456,6 +456,12 @@ WifiConnectionManager::credentialsFor(const QString& id) const {
     return creds;
 }
 
+reducer::SatelliteTrust WifiConnectionManager::trust(const QString& id) const {
+    if (store_->isKeyRefused(id)) { return reducer::SatelliteTrust::Refused; }
+    return credentialsFor(id).has_value() ? reducer::SatelliteTrust::Paired
+                                          : reducer::SatelliteTrust::NotPaired;
+}
+
 // Satellites are LAN-only by definition, so a public literal here means a spoofed beacon or a
 // poisoned remembered entry, and dialing it would leak the deviceId and hmacProof to an arbitrary
 // internet host. A private IPv6 literal is local, but the satellite listens on IPv4 alone.
@@ -830,15 +836,17 @@ bool WifiConnectionManager::hasConflictingPinForRememberedRow(const QString& id,
     return false;
 }
 
-// A user's Disconnect holds until the user connects again, and a suspend holds every satellite
-// until the resume: the periodic reconnect, a finished scan and a silent retry are all background
-// intents, and none of them may undo either.
+// A user's Disconnect holds until the user connects again, a suspend holds every satellite until
+// the resume, and a satellite this device has no key for waits for somebody to pair it: the
+// periodic reconnect, a finished scan and a silent retry are all background intents, and none of
+// them may undo the first two or enter a PIN.
 bool WifiConnectionManager::isHeld(const QString& id, ConnectIntent intent) {
     if (intent == ConnectIntent::UserInitiated) {
         userDisconnected_.remove(id);
         return false;
     }
-    return asleep_ || userDisconnected_.contains(id);
+    return asleep_ || userDisconnected_.contains(id) ||
+           trust(id) != reducer::SatelliteTrust::Paired;
 }
 
 void WifiConnectionManager::connectTo(const models::DiscoveredServer& server,
@@ -869,7 +877,7 @@ void WifiConnectionManager::connectTo(const models::DiscoveredServer& server,
     if (credentialsFor(conn->id()).has_value()) {
         openSession(conn, server, intent);
     } else {
-        pairAndConnect(conn, server, intent);
+        pairAndConnect(conn, server);
     }
 }
 
@@ -1280,25 +1288,24 @@ void WifiConnectionManager::setReversePhase(ReversePairingPhase phase) {
 }
 
 void WifiConnectionManager::pairAndConnect(WifiConnection* conn,
-                                           const models::DiscoveredServer& server,
-                                           ConnectIntent intent) {
+                                           const models::DiscoveredServer& server) {
     pairingInFlight_.insert(conn->id());
     emit pairingInFlightChanged();
     const int offered = conn->offeredProtocolVersion();
     http_->pair(server.ip, server.pairPort, deviceId_, deviceName_, QString(), QString(), offered,
-                [this, id = conn->id(), sentOn = QPointer<WifiConnection>(conn), server, intent,
+                [this, id = conn->id(), sentOn = QPointer<WifiConnection>(conn), server,
                  offered](const models::PairResponse& response, bool pinMismatch) {
-                    onConnectPairReply(id, sentOn, server, intent, offered,
+                    onConnectPairReply(id, sentOn, server, offered,
                                        PairingOutcome::classify(response, pinMismatch));
                 });
 }
 
-// The pair a connect starts with when no key is on file, sent without a PIN.
+// The pair a user's connect starts with when no key is on file, sent without a PIN.
 void WifiConnectionManager::onConnectPairReply(const QString& id,
                                                const QPointer<WifiConnection>& sentOn,
-                                               const models::DiscoveredServer& server,
-                                               ConnectIntent intent, int offered,
+                                               const models::DiscoveredServer& server, int offered,
                                                const PairingOutcome::Arm& outcome) {
+    constexpr ConnectIntent kIntent = ConnectIntent::UserInitiated;
     endPairingRequest(id, sentOn);
     auto* conn = replyTarget(id, sentOn);
     if (conn == nullptr) { return; }
@@ -1308,37 +1315,24 @@ void WifiConnectionManager::onConnectPairReply(const QString& id,
             if constexpr (std::is_same_v<T, PairingOutcome::Success>) {
                 transientCustomPairingIds_.remove(id);
                 store_->setSharedKey(arm.sharedKeyHex, id);
-                openSession(conn, server, intent);
+                openSession(conn, server, kIntent);
             } else if constexpr (std::is_same_v<T, PairingOutcome::AuthRequired> ||
                                  std::is_same_v<T, PairingOutcome::Pending>) {
-                // First-time pair, or the server forgot us. Silent intents
-                // park in Stale so the next user tap gets the dialog.
-                if (intent == ConnectIntent::UserInitiated) {
-                    conn->markDisconnected();
-                    settleCustomSuccess(id, /*needsPairing=*/true);
-                    emit connectionEvent(pairingRequired(server));
-                } else {
-                    conn->markStale();
-                    if (settleCustomSuccess(id, /*needsPairing=*/true)) {
-                        emit connectionEvent(pairingRequired(server));
-                    }
-                }
+                // First-time pair, or the server forgot us.
+                conn->markDisconnected();
+                settleCustomSuccess(id, /*needsPairing=*/true);
+                emit connectionEvent(pairingRequired(server));
             } else if constexpr (std::is_same_v<T, PairingOutcome::VersionMismatch>) {
-                if (lowerOfferOrFail(conn, intent, offered, arm.supported, arm.supportedMin)) {
-                    pairAndConnect(conn, server, intent);
+                if (lowerOfferOrFail(conn, kIntent, offered, arm.supported, arm.supportedMin)) {
+                    pairAndConnect(conn, server);
                 }
             } else if constexpr (std::is_same_v<T, PairingOutcome::IdentityChanged>) {
                 conn->markDisconnected();
                 conn->setIdentityChanged(true);
-                emitErrorIfUserInitiated(intent, identityChangedMsg(), id);
+                emitErrorIfUserInitiated(kIntent, identityChangedMsg(), id);
             } else {
-                if (intent == ConnectIntent::UserInitiated) {
-                    conn->markDisconnected();
-                    emitErrorIfUserInitiated(intent, unreachableMsg(), id);
-                } else {
-                    conn->markStale();
-                    consumeCustomError(id, unreachableMsg());
-                }
+                conn->markDisconnected();
+                emitErrorIfUserInitiated(kIntent, unreachableMsg(), id);
             }
         },
         outcome);
@@ -1395,7 +1389,9 @@ void WifiConnectionManager::openSession(WifiConnection* conn,
     const QString id = conn->id();
     const auto creds = credentialsFor(id);
     if (!creds.has_value()) {
-        onTerminalAuthFailure(conn, id, intent);
+        // The pairing left a key that is none. The satellite refused nothing.
+        conn->markDisconnected();
+        emitErrorIfUserInitiated(intent, rePairMsg(), id);
         return;
     }
     const auto descriptors = conn->desiredDescriptors();
@@ -2108,9 +2104,9 @@ void WifiConnectionManager::handleServerClose(WifiConnection* conn,
     conn->setLastCloseReason(reason);
     switch (reducer::closeActionForReason(reason)) {
     case reducer::CloseAction::DropKeyRePair:
-        // unpaired: trust revoked.
+        // unpaired: trust revoked. The store first, as in onTerminalAuthFailure.
+        store_->refuseKey(id);
         conn->markStale();
-        store_->forgetKey(id);
         break;
     case reducer::CloseAction::StayDown:
         // replaced (newer PUT owns the session) or kicked by host admin (DESK-EDGE-07,
@@ -2202,10 +2198,11 @@ void WifiConnectionManager::cancelPendingRetries(const QString& id) {
 
 void WifiConnectionManager::onTerminalAuthFailure(WifiConnection* conn, const QString& id,
                                                   ConnectIntent intent) {
-    // 401 NOT_PAIRED / BAD_PROOF, or no usable key at all. Terminal by contract,
-    // so the retry curve stops here rather than hammering a revoked device.
+    // 401 NOT_PAIRED / BAD_PROOF. Terminal by contract, so the retry curve stops
+    // here rather than hammering a revoked device. The store first: markStale
+    // sends every screen to ask it how the satellite stands with this device.
+    store_->refuseKey(id);
     conn->markStale();
-    store_->forgetKey(id);
     resetRetry(id);
     emitErrorIfUserInitiated(intent, rePairMsg(), id);
 }
@@ -2215,10 +2212,6 @@ void WifiConnectionManager::emitErrorIfUserInitiated(ConnectIntent intent, const
     if (consumeCustomError(serverId, message)) { return; }
     if (intent != ConnectIntent::UserInitiated) { return; }
     emit connectionEvent(makeError(message));
-}
-
-void WifiConnectionManager::markStale(const QString& id) {
-    if (auto* conn = connections_.value(id, nullptr)) { conn->markStale(); }
 }
 
 void WifiConnectionManager::disconnect(const QString& id) {

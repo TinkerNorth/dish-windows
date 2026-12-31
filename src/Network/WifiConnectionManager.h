@@ -6,6 +6,7 @@
 #include "core/reducer/Reconcile.h"
 #include "core/reducer/RestOutcome.h"
 #include "core/reducer/ReversePairing.h"
+#include "core/reducer/SatelliteLinkState.h"
 #include "Network/ClientReaper.h"
 #include "ConnectionStore.h"
 #include "HTTPClient.h"
@@ -61,8 +62,8 @@ struct ConnectionEvent {
     QString message;                 // only meaningful for Error
 };
 
-// Only UserInitiated may toast on failure. The two background intents must fail
-// silently, with the row chip's Connecting → Saved/Stale flip as the only cue.
+// Only UserInitiated may toast on failure, or pair. The two background intents must
+// fail silently, with the row chip's Connecting → Offline flip as the only cue.
 enum class ConnectIntent : quint8 { UserInitiated, AutoReconnect, RetryAfterDeath };
 
 // Owns the pool of live and remembered WiFi sessions and drives the REST control
@@ -170,6 +171,8 @@ class WifiConnectionManager : public QObject {
     // True when this satellite has a persisted sharedKey or remembered row (as opposed
     // to a transient live WifiConnection created solely for an active pairing attempt).
     bool hasPersistedPairing(const QString& id) const;
+    // Whether this device holds the satellite's key, and whether it was refused.
+    reducer::SatelliteTrust trust(const QString& id) const;
 
     // The user's Disconnect: the session closes, and no background intent reconnects this
     // satellite until the user connects it again (or forgets it). Session-scoped, not persisted.
@@ -258,8 +261,8 @@ class WifiConnectionManager : public QObject {
     // A rejected FORWARD pair, with `reasonToken` one of "wrongPin" |
     // "versionMismatch" | "unreachable" | "pending". Separate from the toast so
     // the pairing sheet can stay open and mark the field inline. Deliberately not
-    // raised from pairAndConnect: a background reconnect must never pop an error
-    // into a sheet the user did not open.
+    // raised from pairAndConnect: a connect must never pop an error into a sheet
+    // the user did not open.
     void pairingFailed(const QString& connectionId, const QString& reasonToken);
 
   private:
@@ -283,8 +286,7 @@ class WifiConnectionManager : public QObject {
     void onDiscoveryFinished(const QList<models::DiscoveredServer>& found);
     WifiConnection* ensureConnection(const models::DiscoveredServer& server);
     void wireSlotSync(WifiConnection* conn);
-    void pairAndConnect(WifiConnection* conn, const models::DiscoveredServer& server,
-                        ConnectIntent intent);
+    void pairAndConnect(WifiConnection* conn, const models::DiscoveredServer& server);
     // The PIN and approval POSTs, at the connection's current offer.
     void sendPinPair(WifiConnection* conn, const models::DiscoveredServer& server,
                      const QString& pin);
@@ -293,8 +295,8 @@ class WifiConnectionManager : public QObject {
     // The forward pairs' replies: a connect's PIN-less one, and the operator's PIN from the sheet.
     // `sentOn` is the connection the request went out on.
     void onConnectPairReply(const QString& id, const QPointer<WifiConnection>& sentOn,
-                            const models::DiscoveredServer& server, ConnectIntent intent,
-                            int offered, const PairingOutcome::Arm& outcome);
+                            const models::DiscoveredServer& server, int offered,
+                            const PairingOutcome::Arm& outcome);
     void onPinPairReply(const QString& id, const QPointer<WifiConnection>& sentOn,
                         const models::DiscoveredServer& server, const QString& pin, int offered,
                         const PairingOutcome::Arm& outcome);
@@ -429,7 +431,6 @@ class WifiConnectionManager : public QObject {
 
     void emitErrorIfUserInitiated(ConnectIntent intent, const QString& message,
                                   const QString& serverId = QString());
-    void markStale(const QString& id);
     bool isRemembered(const QString& id) const;
     void probeCustomResolvedSatellite(std::uint64_t gen, const QString& resolvedIp,
                                       const QString& displayHost, int port, int udpPort,

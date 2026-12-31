@@ -259,6 +259,8 @@ Kit.CardGrid {
             return qsTranslate("ConnectionsPage", "Disconnected on the PC");
         if (closeReason === 2)
             return qsTranslate("ConnectionsPage", "Replaced by a newer session");
+        if (st === "ready")
+            return qsTranslate("ConnectionsPage", "Ready");
         return qsTranslate("ConnectionsPage", "Offline");
     }
 

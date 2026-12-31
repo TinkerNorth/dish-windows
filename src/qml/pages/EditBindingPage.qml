@@ -296,10 +296,10 @@ Kit.Page {
             return qsTr("Bound");
         if (Boolean(row.boundElsewhere))
             return qsTr("In use");
+        if (!Boolean(row.paired))
+            return qsTr("Pair needed");
         if (String(row.kind) === "satellite" && !Boolean(row.liveLink))
             return qsTr("Offline");
-        if (String(row.kind) === "moonlight" && !Boolean(row.paired))
-            return qsTr("Pair needed");
         if (page.autoPreselected && page.draftHostId === String(row.id || "")
                 && !page.userEditedDestination)
             return qsTr("Ready");
@@ -311,7 +311,7 @@ Kit.Page {
             return Kit.CapabilityChip.Ok;
         if (Boolean(row.boundElsewhere))
             return Kit.CapabilityChip.Warn;
-        if (String(row.kind) === "moonlight" && !Boolean(row.paired))
+        if (!Boolean(row.paired))
             return Kit.CapabilityChip.Warn;
         if (String(row.kind) === "satellite" && !Boolean(row.liveLink))
             return Kit.CapabilityChip.Neutral;

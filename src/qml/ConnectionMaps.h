@@ -66,7 +66,6 @@ struct SatellitePcDetailInput {
     bool hostMic = false;
     bool hostSpeaker = false;
     bool hostHapticAudio = false;
-    bool hasPersistedPairing = false;
     QString macAddress;
     bool canWake = false;
 };

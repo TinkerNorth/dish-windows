@@ -114,10 +114,10 @@ moc strips it.
 | `reversePairingPin` | `string` | `reversePairingChanged` | The 4-digit PIN to show while `awaiting`. Stays set on the terminal phases so the sheet can keep showing it; cleared on the next `requestReversePairing` or `cancelReversePairing`. |
 | `reversePairingServerName` | `string` | `reversePairingChanged` | Name, or ip when unnamed, of the server being reverse-paired. Empty when `idle`. |
 
-**The one-spot rule.** `discoveredServers` excludes any server whose stable `id`
-already has a `connectionModel` row. A box gets exactly one row in the UI: once
-it is remembered, its reachability shows as that row's chip, not as a duplicate
-FOUND entry. The two lists are disjoint by construction.
+**The one-spot rule.** A box gets exactly one row in the UI. A server that is only
+found, remembered or not, is in `discoveredServers` and has no `connectionModel`
+row. Once it is paired it has one, and its reachability shows as that row's chip,
+not as a duplicate FOUND entry.
 
 ### Emulate catalog lifecycle
 
@@ -307,7 +307,7 @@ change. A successful address edit returns the identity to use from then on.
 | Method | Returns or effect |
 |---|---|
 | `bindingCards()` | One row per binding keyed by `slotId`. Includes the destination identity, label, controller name and battery, emulation, slot number and capacity, rates and latency, `statusKey`, `fixToken` and `primaryToken`. Refresh on structural changes and patch latency and rates separately. |
-| `slotDetail(slotId)` | For a satellite, `boundLive` requires a connected PC and confirmation of the current controller. A refusal sets `canRetryBinding` so the editor can resubmit an unchanged draft. |
+| `slotDetail(slotId)` | For a satellite, `boundLive` requires a connected PC and confirmation of the current controller. A refusal sets `canRetryBinding` so the editor can resubmit an unchanged draft. `savedForXboxController` is 1 to 4 for a Moonlight binding of a pad on XInput, whose saved binding belongs to that place and not to the pad; 0 for every other. |
 | `controllerCards()` | Hardware rows keyed by `slotId`, with connection path, battery, hardware status, supported features and a binding summary. The summary links to the editor. |
 | `bindingContextMenuItems(fixToken)` | Ordered `{ id, group, destructive }` entries for the binding and its recovery action. |
 | `controllerContextMenuItems(connected, bound, bindable, registering, pathSupported, directDesired, claimInProgress)` | The same entry shape for hardware actions and navigation. |
@@ -749,7 +749,10 @@ The satellite cell's display name is the existing `boundLabel` role.
 
 ## `ConnectionListModel`, bound as `App.connectionModel`
 
-One row per derived connection: the remembered set joined with live link state.
+One row per derived connection: the remembered set joined with live link state,
+without the satellites that are only found (`discoveredServers`). Of the
+`linkState` values below, `"stale"` is a satellite that refused this device's key
+and nothing else; one that is merely away is `"saved"`.
 Same minimal-signal behaviour as the slot model.
 
 | Role | Type | Meaning |

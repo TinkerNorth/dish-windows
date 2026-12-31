@@ -20,8 +20,10 @@ using dish::composer::ConnectionRow;
 using dish::composer::ConnectionsComposer;
 using dish::composer::RememberedSnapshot;
 using dish::composer::SessionSnapshot;
+using dish::composer::TrustById;
 using dish::reducer::LinkTier;
 using dish::reducer::ProtocolCompat;
+using dish::reducer::SatelliteTrust;
 using dish::reducer::SessionPresence;
 using dish::reducer::UiLinkState;
 using dish::test::ComposerProbe;
@@ -68,12 +70,16 @@ TEST_CASE("composer transform: a remembered-only satellite is an Offline (Saved)
     REQUIRE(rows[0].boundSlotId.empty());
 }
 
-TEST_CASE("composer transform: a discovered remembered-only satellite is Ready",
+TEST_CASE("composer transform: a discovered satellite is Ready when paired, only Found when not",
           "[composer][transform]") {
-    const auto rows = buildConnectionSummaries({}, {rememberedSat("mid:a", "10.0.0.1")},
-                                               /*discoveredIds=*/{"mid:a"}, {}, {});
-    REQUIRE(rows.size() == 1);
-    REQUIRE(rows[0].live == UiLinkState::Ready);
+    const auto rows = buildConnectionSummaries(
+        {}, {rememberedSat("mid:a", "10.0.0.1"), rememberedSat("mid:b", "10.0.0.2")},
+        /*discoveredIds=*/{"mid:a", "mid:b"}, {}, {{"mid:a", SatelliteTrust::Paired}});
+    REQUIRE(rows.size() == 2);
+    CHECK(rows[0].live == UiLinkState::Ready);
+    CHECK(rows[0].trust == SatelliteTrust::Paired);
+    CHECK(rows[1].live == UiLinkState::Found);
+    CHECK(rows[1].trust == SatelliteTrust::NotPaired);
 }
 
 TEST_CASE("composer transform: a live session row is Connected and carries its bound slot",
@@ -118,21 +124,36 @@ TEST_CASE("composer transform: a live session prefers its own (fresher) address 
     REQUIRE(rows[0].ip == "10.0.0.9");
 }
 
-TEST_CASE("composer transform: a stale id lifts an idle remembered satellite to Stale",
+TEST_CASE("composer transform: a satellite that refused this device is Stale until there is a "
+          "session",
           "[composer][transform]") {
-    const auto rows = buildConnectionSummaries({}, {rememberedSat("mid:a", "10.0.0.1")}, {}, {},
-                                               /*staleIds=*/{"mid:a"});
-    REQUIRE(rows.size() == 1);
-    REQUIRE(rows[0].live == UiLinkState::Stale);
+    const TrustById refused{{"mid:a", SatelliteTrust::Refused}};
+    const auto idle =
+        buildConnectionSummaries({}, {rememberedSat("mid:a", "10.0.0.1")}, {}, {}, refused);
+    REQUIRE(idle.size() == 1);
+    CHECK(idle[0].live == UiLinkState::Stale);
+
+    const auto live = buildConnectionSummaries(
+        {session("mid:a", SessionPresence::Live, "10.0.0.1")}, {}, {}, {}, refused);
+    REQUIRE(live.size() == 1);
+    CHECK(live[0].live == UiLinkState::Connected);
 }
 
-TEST_CASE("composer transform: a stale marker does NOT override a live session",
+TEST_CASE("composer transform: a satellite Dish goes on trying is offline, and says so",
           "[composer][transform]") {
-    const auto rows =
-        buildConnectionSummaries({session("mid:a", SessionPresence::Live, "10.0.0.1")}, {}, {}, {},
-                                 /*staleIds=*/{"mid:a"});
+    auto lost = session("mid:a", SessionPresence::Idle, "10.0.0.1");
+    lost.silentlyFailed = true;
+    const auto rows = buildConnectionSummaries({lost}, {rememberedSat("mid:a", "10.0.0.1")}, {}, {},
+                                               {{"mid:a", SatelliteTrust::Paired}});
     REQUIRE(rows.size() == 1);
-    REQUIRE(rows[0].live == UiLinkState::Connected);
+    CHECK(rows[0].live == UiLinkState::Saved);
+    CHECK(rows[0].retrying);
+
+    // One that refused this device it leaves alone.
+    const auto refused = buildConnectionSummaries({lost}, {rememberedSat("mid:a", "10.0.0.1")}, {},
+                                                  {}, {{"mid:a", SatelliteTrust::Refused}});
+    REQUIRE(refused.size() == 1);
+    CHECK_FALSE(refused[0].retrying);
 }
 
 TEST_CASE("composer transform: a live-but-unremembered session still gets a row",
@@ -177,9 +198,9 @@ TEST_CASE("ConnectionsComposer derives eagerly: the probe sees an initial snapsh
     Observable<std::vector<RememberedSnapshot>> remembered{{rememberedSat("mid:a", "10.0.0.1")}};
     Observable<std::vector<std::string>> discovered{{}};
     Observable<std::vector<Binding>> bindings{{}};
-    Observable<std::vector<std::string>> stale{{}};
+    Observable<TrustById> trust{{}};
 
-    ConnectionsComposer composer(sessions, remembered, discovered, bindings, stale);
+    ConnectionsComposer composer(sessions, remembered, discovered, bindings, trust);
     ComposerProbe<std::vector<ConnectionRow>> probe(composer.state());
 
     REQUIRE(probe.count() == 1);
@@ -194,9 +215,9 @@ TEST_CASE("ConnectionsComposer recomputes when a session transitions Linking -> 
     Observable<std::vector<RememberedSnapshot>> remembered{{}};
     Observable<std::vector<std::string>> discovered{{}};
     Observable<std::vector<Binding>> bindings{{}};
-    Observable<std::vector<std::string>> stale{{}};
+    Observable<TrustById> trust{{}};
 
-    ConnectionsComposer composer(sessions, remembered, discovered, bindings, stale);
+    ConnectionsComposer composer(sessions, remembered, discovered, bindings, trust);
     ComposerProbe<std::vector<ConnectionRow>> probe(composer.state());
 
     REQUIRE(probe.latest()[0].live == UiLinkState::Connecting);
@@ -214,9 +235,9 @@ TEST_CASE("ConnectionsComposer is distinct-until-changed: a no-op upstream set d
     Observable<std::vector<RememberedSnapshot>> remembered{{}};
     Observable<std::vector<std::string>> discovered{{}};
     Observable<std::vector<Binding>> bindings{{}};
-    Observable<std::vector<std::string>> stale{{}};
+    Observable<TrustById> trust{{}};
 
-    ConnectionsComposer composer(sessions, remembered, discovered, bindings, stale);
+    ConnectionsComposer composer(sessions, remembered, discovered, bindings, trust);
     ComposerProbe<std::vector<ConnectionRow>> probe(composer.state());
 
     REQUIRE(probe.count() == 1);
@@ -236,9 +257,9 @@ TEST_CASE("ConnectionsComposer recomputes on a binding change", "[composer][reac
     Observable<std::vector<RememberedSnapshot>> remembered{{}};
     Observable<std::vector<std::string>> discovered{{}};
     Observable<std::vector<Binding>> bindings{{}};
-    Observable<std::vector<std::string>> stale{{}};
+    Observable<TrustById> trust{{}};
 
-    ConnectionsComposer composer(sessions, remembered, discovered, bindings, stale);
+    ConnectionsComposer composer(sessions, remembered, discovered, bindings, trust);
     ComposerProbe<std::vector<ConnectionRow>> probe(composer.state());
 
     REQUIRE(probe.latest()[0].boundSlotId.empty());
@@ -247,19 +268,19 @@ TEST_CASE("ConnectionsComposer recomputes on a binding change", "[composer][reac
     REQUIRE(probe.latest()[0].boundSlotId == "slot-7");
 }
 
-TEST_CASE("ConnectionsComposer recomputes when a stale id arrives for an idle row",
+TEST_CASE("ConnectionsComposer recomputes when a satellite refuses this device",
           "[composer][reactive]") {
     Observable<std::vector<SessionSnapshot>> sessions{{}};
     Observable<std::vector<RememberedSnapshot>> remembered{{rememberedSat("mid:a", "10.0.0.1")}};
     Observable<std::vector<std::string>> discovered{{}};
     Observable<std::vector<Binding>> bindings{{}};
-    Observable<std::vector<std::string>> stale{{}};
+    Observable<TrustById> trust{{}};
 
-    ConnectionsComposer composer(sessions, remembered, discovered, bindings, stale);
+    ConnectionsComposer composer(sessions, remembered, discovered, bindings, trust);
     ComposerProbe<std::vector<ConnectionRow>> probe(composer.state());
 
     REQUIRE(probe.latest()[0].live == UiLinkState::Saved);
-    stale.set({"mid:a"});
+    trust.set({{"mid:a", SatelliteTrust::Refused}});
     REQUIRE(probe.count() == 2);
     REQUIRE(probe.latest()[0].live == UiLinkState::Stale);
 }

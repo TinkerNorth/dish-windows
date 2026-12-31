@@ -176,8 +176,8 @@ QVariantMap buildSatellitePcDetail(const SatellitePcDetailInput& in) {
     m[QStringLiteral("moonlightRunningApp")] = QString();
     m[QStringLiteral("moonlightRefusal")] = QString();
     m[QStringLiteral("discovered")] = true;
-    m[QStringLiteral("paired")] = r.live != reducer::UiLinkState::Stale &&
-                                  r.live != reducer::UiLinkState::Found && in.hasPersistedPairing;
+    m[QStringLiteral("paired")] = r.trust == reducer::SatelliteTrust::Paired;
+    m[QStringLiteral("retrying")] = r.retrying;
     m[QStringLiteral("boundControllers")] = in.boundControllers;
     m[QStringLiteral("vendorToken")] = QStringLiteral("satellite");
     m[QStringLiteral("vendorDisplayName")] = QStringLiteral("Dish Satellite");
@@ -303,6 +303,7 @@ QVariantMap buildSessionHeaderSummary(const QVariantList& pcs, int streamingSlot
             ++connectingCount;
             liveEntries.append(pc);
         } else if ((state == QLatin1String("stale") || busy ||
+                    pc.value(QStringLiteral("retrying")).toBool() ||
                     pc.value(QStringLiteral("moonlightSessionState")) ==
                         QStringLiteral("dropped")) &&
                    !pc.value(QStringLiteral("boundControllers")).toList().isEmpty()) {

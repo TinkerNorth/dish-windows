@@ -81,7 +81,7 @@ Kit.Page {
     }
     readonly property bool isUnpairedSatellite: !page.isMoonlight
         && !Boolean(page.detail.paired)
-        && !Boolean(page.detail.remembered)
+        && (page.linkState === "found" || !Boolean(page.detail.remembered))
     readonly property bool isPairing: page.linkState === "pairing"
         || page.moonlightSessionState === "pairingPin"
         || page.satelliteReversePairingActive
@@ -536,6 +536,8 @@ Kit.Page {
                                        || page.linkState === "stale")
                                       ? qsTr("Needs pairing")
                                     : page.isConnecting ? qsTr("Connecting…")
+                                    : page.linkState === "ready" ? qsTr("Ready")
+                                    : page.linkState === "found" ? qsTr("Found")
                                     : qsTr("Offline")
                                 font.pixelSize: Tokens.textHeading
                                 font.weight: Font.DemiBold

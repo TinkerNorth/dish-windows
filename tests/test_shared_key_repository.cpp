@@ -49,6 +49,52 @@ TEST_CASE("keys survive into a fresh repo over the same store", "[key]") {
     CHECK(SatelliteSharedKeyRepository(store).get("satellite:mid:abc") == QStringLiteral("KEY1"));
 }
 
+TEST_CASE("a refused key is gone, and that it was refused is kept until there is a new one",
+          "[key][trust]") {
+    const QString id = QStringLiteral("satellite:mid:abc");
+    auto store = makeSharedSettings();
+    SatelliteSharedKeyRepository(store).put(id, "KEY1");
+    CHECK_FALSE(SatelliteSharedKeyRepository(store).isRefused(id));
+    SatelliteSharedKeyRepository(store).refuse(id);
+
+    SatelliteSharedKeyRepository keysRepo(store);
+    CHECK(keysRepo.isRefused(id));
+    CHECK_FALSE(keysRepo.get(id).has_value());
+    CHECK(keysRepo.all().empty());
+    CHECK_FALSE(keysRepo.isRefused("satellite:mid:other"));
+
+    SECTION("a new key") {
+        keysRepo.put(id, "KEY2");
+        CHECK_FALSE(keysRepo.isRefused(id));
+        CHECK(keysRepo.get(id) == QStringLiteral("KEY2"));
+    }
+    SECTION("the satellite is forgotten") {
+        keysRepo.remove(id);
+        CHECK_FALSE(keysRepo.isRefused(id));
+    }
+}
+
+TEST_CASE("a key, or its refusal, moves to another id that has no key of its own", "[key][trust]") {
+    SatelliteSharedKeyRepository keysRepo(makeSharedSettings());
+    keysRepo.put("a", "A");
+    keysRepo.move("a", "b");
+    CHECK_FALSE(keysRepo.get("a").has_value());
+    CHECK(keysRepo.get("b") == QStringLiteral("A"));
+
+    keysRepo.refuse("c");
+    keysRepo.move("c", "d");
+    CHECK_FALSE(keysRepo.isRefused("c"));
+    CHECK(keysRepo.isRefused("d"));
+
+    keysRepo.put("d", "D"); // paired again
+    keysRepo.move("b", "d");
+    CHECK(keysRepo.get("d") == QStringLiteral("D"));
+    CHECK_FALSE(keysRepo.get("b").has_value());
+
+    keysRepo.move("nobody", "e");
+    CHECK_FALSE(keysRepo.isRefused("e"));
+}
+
 TEST_CASE("remove drops one key and leaves the others", "[key]") {
     SatelliteSharedKeyRepository keysRepo(makeSharedSettings());
     keysRepo.put("satellite:mid:a", "A");

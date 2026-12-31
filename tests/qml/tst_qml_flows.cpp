@@ -1451,7 +1451,9 @@ class QmlFlowApp final : public QObject {
 
     Q_INVOKABLE QVariantMap pcDetail(const QString& pcId) const {
         const bool isDesk = pcId == QLatin1String("mid:desk-1");
-        const bool paired = isDesk ? pairedDesk_ : true;
+        // Remembered and seen, but this device holds no key of its.
+        const bool isKeyless = pcId == QLatin1String("mid:keyless-1");
+        const bool paired = isDesk ? pairedDesk_ : !isKeyless;
         QVariantMap m;
         m[QStringLiteral("id")] = pcId;
         m[QStringLiteral("kind")] = QStringLiteral("satellite");
@@ -1460,7 +1462,7 @@ class QmlFlowApp final : public QObject {
             isDesk ? QStringLiteral("10.0.0.50") : QStringLiteral("10.0.0.51");
         m[QStringLiteral("hostname")] = QString();
         m[QStringLiteral("httpPort")] = 9443;
-        m[QStringLiteral("remembered")] = paired;
+        m[QStringLiteral("remembered")] = paired || isKeyless;
         m[QStringLiteral("udpPort")] = 9876;
         m[QStringLiteral("linkState")] =
             paired ? QStringLiteral("connected") : QStringLiteral("found");

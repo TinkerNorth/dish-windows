@@ -102,13 +102,10 @@ QString ConnectionStore::collapseLegacyGhosts(const models::DiscoveredServer& se
     QString inheritedHostname;
     for (const auto& row : satellites_->all()) {
         if (isBlank(row.machineId) && row.ip == server.ip && row.udpPort == server.udpPort) {
-            if (!keys_->get(id).has_value()) {
-                if (const auto ghostKey = keys_->get(row.id)) { keys_->put(id, *ghostKey); }
-            }
             if (inheritedHostname.isEmpty() && !row.hostname.isEmpty()) {
                 inheritedHostname = row.hostname;
             }
-            keys_->remove(row.id);
+            keys_->move(row.id, id);
             screenGrants_->move(row.id, id);
             satellites_->remove(row.id);
         }
@@ -226,10 +223,7 @@ RepointResult ConnectionStore::repointRememberedAddress(const QString& id, const
         return {RepointStatus::PinConflict, std::nullopt};
     }
     if (newId != id) {
-        if (!keys_->get(newId).has_value()) {
-            if (const auto key = keys_->get(id)) { keys_->put(newId, *key); }
-        }
-        keys_->remove(id);
+        keys_->move(id, newId);
         screenGrants_->move(id, newId);
         updated.id = newId;
         satellites_->put(newId, updated);
@@ -261,6 +255,10 @@ void ConnectionStore::setSatelliteSharedKey(const QString& id, const QString& ke
     keys_->put(id, keyHex);
 }
 
-void ConnectionStore::forgetSatelliteSharedKey(const QString& id) { keys_->remove(id); }
+void ConnectionStore::refuseSatelliteSharedKey(const QString& id) { keys_->refuse(id); }
+
+bool ConnectionStore::isSatelliteSharedKeyRefused(const QString& id) const {
+    return keys_->isRefused(id);
+}
 
 } // namespace dish::repository
