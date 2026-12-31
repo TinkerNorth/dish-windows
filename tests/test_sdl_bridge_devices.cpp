@@ -131,17 +131,3 @@ TEST_CASE("a pad is of the family the controller database names for it", "[sdl-b
     REQUIRE(hp::pumpUntil([&] { return listed(bridge.devices(), pad.deviceId()) == 1; }));
     CHECK(bridge.devices().front().parser == dish::input::usbparse::HidParser::DualShock4);
 }
-
-TEST_CASE("a virtual pad takes no XInput slot, so none of its rumble reaches a real controller",
-          "[sdl-bridge][devices]") {
-    REQUIRE(SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) == 0);
-    {
-        const hp::VirtualPad pad("Slotless pad");
-        REQUIRE(pad.ok());
-        constexpr int kXInputSlots = 4;
-        for (int slot = 0; slot < kXInputSlots; ++slot) {
-            CHECK(SDL_JoystickFromPlayerIndex(slot) == nullptr);
-        }
-    }
-    SDL_QuitSubSystem(SDL_INIT_GAMECONTROLLER);
-}

@@ -387,6 +387,11 @@ inline source::usb::UsbReport dualSenseReport(std::int16_t rx) {
     return r;
 }
 
+// Both motors of a rumble in one value, the strong one in the high half.
+inline std::uint32_t motors(std::uint16_t strong, std::uint16_t weak) {
+    return (static_cast<std::uint32_t>(strong) << 16) | weak;
+}
+
 // How SDL meets a virtual pad: as a game controller it maps from the descriptor, or as a raw
 // joystick it has no mapping for.
 enum class VirtualKind : std::uint8_t { GameController, RawJoystick };
@@ -418,17 +423,11 @@ class VirtualPad {
         desc.Rumble = &VirtualPad::onRumble;
         desc.SetLED = &VirtualPad::onLed;
         desc.RumbleTriggers = &VirtualPad::onRumbleTriggers;
-        // SDL seats a new pad on the first free player index, and the bridge vibrates a pad without
-        // a device path through XInput, on the slot of that number: a real controller may be there.
-        // The lock keeps the bridge from meeting the pad before it has given its seat up.
-        SDL_LockJoysticks();
         const int index = SDL_JoystickAttachVirtualEx(&desc);
         if (index >= 0) {
             instanceId_ = SDL_JoystickGetDeviceInstanceID(index);
             joystick_ = SDL_JoystickOpen(index);
-            SDL_JoystickSetPlayerIndex(joystick_, -1);
         }
-        SDL_UnlockJoysticks();
     }
 
     ~VirtualPad() {
@@ -461,7 +460,7 @@ class VirtualPad {
         SDL_JoystickSetVirtualAxis(joystick_, SDL_CONTROLLER_AXIS_RIGHTX, value);
     }
     std::uint64_t rumbles() const { return rumbles_.load(std::memory_order_relaxed); }
-    // The last rumble SDL handed the pad, low motor in the high half.
+    // The last rumble SDL handed the pad, as motors() packs it.
     std::uint32_t lastRumble() const { return lastRumble_.load(std::memory_order_relaxed); }
     std::uint64_t leds() const { return leds_.load(std::memory_order_relaxed); }
     // The last colour SDL handed the pad, red in the high byte of the three.
@@ -475,8 +474,7 @@ class VirtualPad {
   private:
     static int SDLCALL onRumble(void* self, Uint16 low, Uint16 high) {
         auto* pad = static_cast<VirtualPad*>(self);
-        pad->lastRumble_.store((static_cast<std::uint32_t>(low) << 16) | high,
-                               std::memory_order_relaxed);
+        pad->lastRumble_.store(motors(low, high), std::memory_order_relaxed);
         pad->rumbles_.fetch_add(1, std::memory_order_relaxed);
         return 0;
     }

@@ -181,6 +181,7 @@ set(DISH_TEST_SOURCES
     test_output_mailbox.cpp
     test_output_worker.cpp
     test_sdl_bridge_devices.cpp
+    test_sdl_bridge_feedback.cpp
     test_lightbar_routing.cpp
     test_feature_settings.cpp
     test_host_battery.cpp
@@ -209,6 +210,7 @@ set(DISH_TEST_SOURCES
     test_usb_output_reports.cpp
     test_steam_triton.cpp
     test_output_cadence.cpp
+    test_pad_transport.cpp
     test_usb_gamepad_manager_feedback.cpp
     test_usb_receiver_slots.cpp
     test_usb_same_model_devices.cpp

@@ -11,6 +11,7 @@
 #include "core/input/DirtySet.h"
 #include "core/input/HidTransport.h"
 #include "core/input/OutputMailbox.h"
+#include "core/input/PadTransport.h"
 #include "core/input/UsbOutputReports.h"
 #include "core/input/PumpPacing.h"
 #include "core/thread/GraceEpoch.h"
@@ -106,8 +107,8 @@ class SDLGamepadBridge : public QObject {
         bool hasExtendedButtons = false;
         // Classified at attach from SDL's device path. Gates the USB-path stamp
         // in AppModel::rebuild — a wireless pad has no USB path to switch.
-        // False when SDL reports no path (the XInput fallback), which leaves
-        // the wired presentation in place and so fails safe.
+        // False for a pad on XInput, whose path does not say, which leaves the
+        // wired presentation in place and so fails safe.
         bool bluetooth = false;
         // Which Bluetooth link the same path names, for the support report; the path itself never
         // leaves, because it embeds the pad's address.
@@ -207,6 +208,9 @@ class SDLGamepadBridge : public QObject {
     void rawJoystickInput(QString deviceId, int kind, int index, int value);
 
   private:
+    // tests/SdlBridgeTestAccess.h: a stand-in for XInput, and a target without a pad.
+    friend class SdlBridgeTestAccess;
+
     using TimePoint = std::chrono::steady_clock::time_point;
 
     void runLoop();
@@ -217,7 +221,9 @@ class SDLGamepadBridge : public QObject {
     void wakeIfIdle() noexcept;
     void markMailboxWork() noexcept;
     void feedbackLoop();
-    bool drainFeedbackWorker(bool forceFlush = false);
+    // Hands every pad its newest feedback; true while something waits for a later pass.
+    // `forceFlush` is the last pass: nothing waits, and no motor is left running.
+    bool drainFeedbackWorker(TimePoint now, bool forceFlush);
     void stopFeedbackWorker();
     void refreshCachedHostBattery() noexcept;
 
@@ -258,7 +264,7 @@ class SDLGamepadBridge : public QObject {
         PadKind kind = PadKind::Free;
         SDL_GameController* gc = nullptr;
         SDL_Joystick* js = nullptr;
-        int xinputUserIndex = -1;
+        PadTransport transport;
         std::string id;
         std::optional<GamepadInputProcessor::DeviceIndex> index;
         Device device;
@@ -302,6 +308,19 @@ class SDLGamepadBridge : public QObject {
     // Hands the GUI a fresh device list and tells it so.
     void publishDevices();
 
+    // Vibrates XInput's pad on `slot`; false when XInput does not take it.
+    using XInputRumble = bool (*)(std::uint8_t slot, std::uint16_t strong,
+                                  std::uint16_t weak) noexcept;
+    // The way to a pad's motors that goes past SDL, for the pads that have one.
+    struct DirectRumble {
+        XInputRumble vibrate = nullptr;
+        std::uint8_t slot = 0;
+
+        bool operator()(std::uint16_t strong, std::uint16_t weak) const noexcept {
+            return vibrate != nullptr && vibrate(slot, strong, weak);
+        }
+    };
+
     // Every open pad's mailbox, applied off the 2 kHz SdlInput hot path on
     // SdlFeedbackWorker under GraceEpoch protection.
     struct FeedbackTarget {
@@ -309,7 +328,7 @@ class SDLGamepadBridge : public QObject {
         PadKind kind = PadKind::Free;
         SDL_GameController* gc = nullptr;
         SDL_Joystick* js = nullptr;
-        int xinputUserIndex = -1;
+        DirectRumble directRumble;
         usbparse::HidParser parser = usbparse::HidParser::None;
         usbout::FeedbackState effectState{};
         // Feedback-thread-only dedup & cadence limiter state (minimizes SDL_joystick_lock hold).
@@ -426,6 +445,9 @@ class SDLGamepadBridge : public QObject {
     // writes under feedbackEpoch_ so 2 kHz SdlInput never blocks on rumble/LED.
     std::array<OutputMailbox, GamepadInputProcessor::kMaxDevices> mailboxes_;
     std::array<FeedbackTarget, GamepadInputProcessor::kMaxDevices> feedbackTargets_{};
+    static bool vibrateXInputPad(std::uint8_t slot, std::uint16_t strong,
+                                 std::uint16_t weak) noexcept;
+    XInputRumble xinputRumble_ = &vibrateXInputPad;
     thread::GraceEpoch<1> feedbackEpoch_;
     thread::WorkerWake feedbackWake_;
     std::atomic<bool> feedbackRunning_{false};
