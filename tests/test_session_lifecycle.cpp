@@ -1,16 +1,24 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+#include "InstalledCatalog.h"
 #include "Network/SatelliteClient.h"
 #include "Network/WifiConnection.h"
+#include "ServerPacket.h"
 #include "core/model/Protocol.h"
+#include "satellite_client_test_access.h"
+#include "wifi_connection_test_access.h"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <QObject>
 #include <QString>
 
+#include <array>
+#include <chrono>
+#include <cstdint>
 #include <memory>
+#include <thread>
 
 using dish::models::ControllerApplyDto;
 using dish::models::DiscoveredServer;
@@ -315,6 +323,55 @@ TEST_CASE("session: heartbeat cadence is the satellite-confirmed 2000 ms / 5-mis
     REQUIRE(SatelliteClient::kHeartbeatIntervalMs == 2000);
     REQUIRE(SatelliteClient::kHeartbeatMissMax == 5);
     REQUIRE(SatelliteClient::kHeartbeatMissNotResponding == 2);
+}
+
+TEST_CASE("session: a satellite that falls silent makes the session falter, and then ends it",
+          "[session][heartbeat]") {
+    dish::test::ensureApp();
+    using dish::net::SatelliteClientTestAccess;
+    const std::array<std::uint8_t, 4> token{1, 2, 3, 4};
+    const std::array<std::uint8_t, 32> key{7};
+    const auto client = std::make_shared<SatelliteClient>();
+    client->setConnectionParams(token, key, 6);
+    auto conn = makeConn();
+    conn.markConnecting();
+    int ended = 0;
+    const auto began = std::chrono::steady_clock::now();
+    conn.markConnected(
+        client, QStringLiteral("c1"), 1, false, [&] { ++ended; }, [](std::uint8_t) {}, [] {},
+        [] {});
+
+    const auto tick = [&] { dish::net::WifiConnectionTestAccess::tick(conn); };
+    const auto missAtLeast = [&](int beats) {
+        while (client->missedAcks() < beats) {
+            SatelliteClientTestAccess::beatNow(*client);
+            std::this_thread::yield();
+        }
+        tick();
+    };
+    while (client->missedAcks() < 1) { std::this_thread::yield(); } // the first goes out at once
+    tick();
+    CHECK(conn.state() == SessionState::Live);
+
+    // The next is due two seconds after the first, so not within two seconds of `began`, however
+    // slow this PC is.
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    const int beats = client->missedAcks();
+    const auto passed = std::chrono::steady_clock::now() - began;
+    if (passed < std::chrono::milliseconds(SatelliteClient::kHeartbeatIntervalMs)) {
+        CHECK(beats == 1);
+    }
+
+    missAtLeast(2);
+    CHECK(conn.state() == SessionState::Faltering);
+    const auto ack = dish::test::sealServerPacket(token, key, proto::kMsgHeartbeatAck,
+                                                  {0x01, 0x00, 0x00, 0x01, 0x00, 0x00}, 1);
+    SatelliteClientTestAccess::processIncoming(*client, ack.data(), ack.size());
+    tick();
+    CHECK(conn.state() == SessionState::Live);
+    CHECK(ended == 0);
+    missAtLeast(5);
+    CHECK(ended == 1);
 }
 
 TEST_CASE("session: a destroyed connection announces nothing", "[session][teardown]") {
