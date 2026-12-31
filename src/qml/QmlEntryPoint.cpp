@@ -358,16 +358,6 @@ class SystemThemeEventFilter : public QObject {
     std::shared_ptr<std::unique_ptr<dish::chrome::FramelessWindowChrome>> chromeHolder_;
 };
 
-class ScopedAppInstanceGuard {
-  public:
-    explicit ScopedAppInstanceGuard(dish::qml::AppViewModel* appVm) {
-        dish::chrome::AppViewModelForeign::setInstance(appVm);
-    }
-    ~ScopedAppInstanceGuard() { dish::chrome::AppViewModelForeign::setInstance(nullptr); }
-    ScopedAppInstanceGuard(const ScopedAppInstanceGuard&) = delete;
-    ScopedAppInstanceGuard& operator=(const ScopedAppInstanceGuard&) = delete;
-};
-
 class ScopedWindowChromeGuard {
   public:
     ScopedWindowChromeGuard(
@@ -546,7 +536,7 @@ int runQmlApp(dish::AppModel& model, const StartupOptions& options) {
 
     // Declared before the engine so it outlives it.
     dish::qml::AppViewModel appVm(&model);
-    ScopedAppInstanceGuard appInstanceGuard(&appVm);
+    dish::chrome::AppViewModelForeign::setInstance(&appVm);
     appVm.setStartInBackground(options.startInBackground);
     appVm.setForceHandheld(options.forceHandheld);
     if (!options.initialDeepLink.isEmpty()) { appVm.setInitialDeepLink(options.initialDeepLink); }

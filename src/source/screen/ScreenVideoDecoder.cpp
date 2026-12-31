@@ -67,13 +67,14 @@ enum class CodecKind : std::uint8_t {
     Av1,
 };
 
-#ifdef _WIN32
 constexpr int kHwMaxWidth = 7680;
 constexpr int kHwMaxHeight = 4320;
 constexpr int kHwMaxFps = 240;
 constexpr int kSwMaxWidth = 1920;
 constexpr int kSwMaxHeight = 1080;
 constexpr int kSwMaxFps = 60;
+
+#ifdef _WIN32
 
 CodecKind codecKindFromName(const std::string& codec) noexcept {
     if (codec == "av1") { return CodecKind::Av1; }
@@ -1890,11 +1891,22 @@ DisplayHdrCapabilities probeDisplayHdr10(void* hwnd) noexcept {
     return caps;
 }
 
-std::vector<models::ViewerVideoDto> probeViewerVideoCapabilities() {
-    std::vector<models::ViewerVideoDto> out;
+OpenedVideoDecoders probeVideoDecoders() noexcept {
+    OpenedVideoDecoders opened;
 #ifdef _WIN32
-    const auto appendIfSupported = [&](const char* name, std::optional<VideoDecoderBackend> found,
-                                       bool hdr10Capable) {
+    opened.av1 = cachedAv1Backend();
+    opened.hevc = cachedHevcBackend();
+    opened.h264 = probeCodecBackend(CodecKind::H264);
+    opened.av1Main10 = cachedAv1Main10Supported();
+    opened.hevcMain10 = cachedHevcMain10Supported();
+#endif
+    return opened;
+}
+
+std::vector<models::ViewerVideoDto> viewerVideoCapabilities(const OpenedVideoDecoders& opened) {
+    std::vector<models::ViewerVideoDto> out;
+    const auto appendIfOpened = [&](const char* name, std::optional<VideoDecoderBackend> found,
+                                    bool hdr10Capable) {
         if (!found.has_value()) { return; }
         const bool hw = *found == VideoDecoderBackend::MediaFoundationD3D11;
         models::ViewerVideoDto cap;
@@ -1905,12 +1917,9 @@ std::vector<models::ViewerVideoDto> probeViewerVideoCapabilities() {
         cap.hdr10 = hw && hdr10Capable;
         out.push_back(std::move(cap));
     };
-
-    // Advertise hardware AV1 first when supported, then HEVC, then H.264.
-    appendIfSupported("av1", cachedAv1Backend(), ScreenVideoDecoder::supportsAv1Main10());
-    appendIfSupported("hevc", cachedHevcBackend(), ScreenVideoDecoder::supportsHevcMain10());
-    appendIfSupported("h264", probeCodecBackend(CodecKind::H264), false);
-#endif
+    appendIfOpened("av1", opened.av1, opened.av1Main10);
+    appendIfOpened("hevc", opened.hevc, opened.hevcMain10);
+    appendIfOpened("h264", opened.h264, false);
     return out;
 }
 

@@ -18,6 +18,7 @@
 #include "app/SlotRouter.h"
 #include "Network/WifiManagerEffects.h"
 #include "core/audio/PadAudioMatcher.h"
+#include "core/controllerdb/PadModel.h"
 #include "core/input/UsbOutputReports.h"
 #include "core/input/UsbReportParsers.h"
 #include "core/model/Protocol.h"
@@ -401,7 +402,8 @@ class VirtualPad {
     static constexpr Uint16 kRawVendorId = 0x1209;
     static constexpr Uint16 kRawProductId = 0x0D15;
 
-    explicit VirtualPad(const char* name, VirtualKind kind = VirtualKind::GameController)
+    explicit VirtualPad(const char* name, VirtualKind kind = VirtualKind::GameController,
+                        Uint16 vendorId = kVendorId, Uint16 productId = kProductId)
         : name_(name) {
         const bool isRaw = kind == VirtualKind::RawJoystick;
         SDL_VirtualJoystickDesc desc{};
@@ -409,18 +411,24 @@ class VirtualPad {
         desc.type = isRaw ? SDL_JOYSTICK_TYPE_UNKNOWN : SDL_JOYSTICK_TYPE_GAMECONTROLLER;
         desc.naxes = SDL_CONTROLLER_AXIS_MAX;
         desc.nbuttons = SDL_CONTROLLER_BUTTON_MAX;
-        desc.vendor_id = isRaw ? kRawVendorId : kVendorId;
-        desc.product_id = isRaw ? kRawProductId : kProductId;
+        desc.vendor_id = isRaw ? kRawVendorId : vendorId;
+        desc.product_id = isRaw ? kRawProductId : productId;
         desc.name = name_;
         desc.userdata = this;
         desc.Rumble = &VirtualPad::onRumble;
         desc.SetLED = &VirtualPad::onLed;
         desc.RumbleTriggers = &VirtualPad::onRumbleTriggers;
+        // SDL seats a new pad on the first free player index, and the bridge vibrates a pad without
+        // a device path through XInput, on the slot of that number: a real controller may be there.
+        // The lock keeps the bridge from meeting the pad before it has given its seat up.
+        SDL_LockJoysticks();
         const int index = SDL_JoystickAttachVirtualEx(&desc);
         if (index >= 0) {
             instanceId_ = SDL_JoystickGetDeviceInstanceID(index);
             joystick_ = SDL_JoystickOpen(index);
+            SDL_JoystickSetPlayerIndex(joystick_, -1);
         }
+        SDL_UnlockJoysticks();
     }
 
     ~VirtualPad() {
@@ -511,7 +519,7 @@ class HotPathRig {
         : settings_(makeSharedSettings()), sessionKey_(derivedSessionKey()), motionRepo_(settings_),
           rumbleRepo_(settings_), motionEnabledStore_(&motionRepo_),
           rumbleEnabledStore_(&rumbleRepo_), featureSettings_(settingsFile(settings_)),
-          moonlight_(settings_), speakerEngine_(&audioGateway_), bridge_(&processor_),
+          moonlight_(settings_), speakerEngine_(&audioGateway_), bridge_(&processor_, padModels_),
           usbManager_(&usbGateway_, &processor_, nullptr, nullptr),
           store_(std::make_unique<net::ConnectionStore>(settingsFile(settings_))),
           rest_(new FakeSatelliteRest),
@@ -629,10 +637,13 @@ class HotPathRig {
         return std::make_unique<QSettings>(shared->fileName(), QSettings::IniFormat);
     }
 
-    // The production effects, except that every session's UDP link opens to its loopback
-    // satellite: the server's udpPort is that satellite's port, its address a placeholder.
+    // The production effects, except that nothing scans the network and every session's UDP link
+    // opens to its loopback satellite: the server's udpPort is that satellite's port, its address
+    // a placeholder.
     static net::WifiManagerEffects loopbackEffects() {
         net::WifiManagerEffects effects = net::realWifiManagerEffects();
+        effects.scan = [](QObject*, const net::WifiManagerEffects::ScanDone&) {};
+        effects.scanCancellable = nullptr;
         effects.openLink = [](const std::string& /*ip*/, int port) {
             auto client = std::make_shared<net::SatelliteClient>();
             if (!client->openSocket("127.0.0.1", port)) {
@@ -654,6 +665,7 @@ class HotPathRig {
     FakeAudioGateway audioGateway_;
     source::audio::SpeakerPlayoutEngine speakerEngine_;
     input::GamepadInputProcessor processor_;
+    controllerdb::PadModelResolver padModels_; // no database
     input::SDLGamepadBridge bridge_;
     FakeDualSenseGateway usbGateway_;
     source::usb::UsbGamepadManager usbManager_;

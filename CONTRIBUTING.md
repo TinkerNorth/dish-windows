@@ -381,6 +381,21 @@ is known to work at all.
 - **Tests follow the same shape rules.** A fixture is a named type, not a
   lambda that builds one; a helper with a body gets a name; a test that is
   longer than the thing it tests is usually two tests.
+- **Every case runs in CI, once.** CI runs `DishTests` as 12 shards, and
+  `scripts/check-test-shards.py`, a CTest test beside them, fails when they
+  miss a case, repeat one, or leave a hidden one out. A case that cannot set up
+  what it needs fails with `REQUIRE`; returning early would count as a pass.
+- **A test stays in its own process.** `tests/HermeticProcess.cpp` gives every
+  test executable a registry hive and a profile folder of its own, so a store
+  nobody injected writes there and not into your settings.
+  `tests/HermeticPads.cpp` hides your controllers from SDL; a test plugs in
+  virtual ones. `tests/HermeticNetwork.cpp` lets a test talk to its own
+  listeners on loopback; an RFC 5737 address (`192.0.2.x`) is a host that never
+  answers, and trying any other ends the run. Every executable below `tests/`
+  gets all three; one that needs less is named in `tests/CMakeLists.txt`.
+  `isolatedModel()` in `tests/IsolatedModel.h` is a whole model without the
+  network, the notification area, Dish's Jump List or the pads on your USB
+  ports. The real ones are asked for by name (`ofThisPc()`), in `main()` alone.
 
 ## Branching & PRs
 

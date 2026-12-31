@@ -16,8 +16,10 @@
 #include "Input/GamepadInputProcessor.h"
 #include "Input/SDLGamepadBridge.h"
 #include "InstalledCatalog.h"
+#include "IsolatedModel.h"
 #include "Models/Models.h"
 #include "app/SlotRouter.h"
+#include "core/controllerdb/PadModel.h"
 #include "core/reducer/DirectPadKey.h"
 #include "qml/AppViewModel.h"
 #include "qml/SlotListModel.h"
@@ -42,32 +44,6 @@
 #include <string>
 #include <thread>
 #include <vector>
-
-namespace dish {
-
-class AppModelTestAccess {
-  public:
-    using DirectPads = AppModel::DirectPads;
-    static std::uint64_t rebuildCount(const AppModel& model) { return model.rebuildCount_; }
-    static std::uint64_t routerPublishCount(const AppModel& model) {
-        return model.router_ != nullptr ? model.router_->publishCount() : 0;
-    }
-    static void seedDirectSlot(AppModel& model, const models::ControllerSlot& slot) {
-        model.state_.slotList.clear();
-        model.state_.slotList.append(slot);
-        emit model.stateChanged();
-    }
-    static bool applyUsbPollRates(AppModel& model, const AppModel::DirectPads& pads,
-                                  std::int64_t nowMs,
-                                  const std::function<std::int64_t(int)>& completions) {
-        return model.applyUsbPollRatesWithReader(pads, nowMs, completions);
-    }
-    static void applyInputRates(AppModel& model, const source::SlotInputRatesMap& rates) {
-        model.onInputRatesChanged(rates);
-    }
-};
-
-} // namespace dish
 
 namespace {
 
@@ -109,7 +85,8 @@ TEST_CASE("applyUsbPollRates and 1 Hz input rate ticks never trigger AppModel re
           "republish, AppViewModel stateChanged, or deadzonesChanged",
           "[perf][appmodel][appvm]") {
     dish::test::ensureApp();
-    auto model = std::make_unique<dish::AppModel>();
+    dish::test::FakeWifiEffects wifi;
+    const auto model = dish::test::isolatedModel(wifi);
     dish::qml::AppViewModel vm(model.get());
 
     const dish::reducer::DirectPadKey key{0x054C, 0x0CE6};
@@ -209,7 +186,8 @@ TEST_CASE("SDLGamepadBridge drops off 2,000 Hz pacing while an attached pad is u
           "[perf][sdl-bridge][idle-power]") {
     dish::test::ensureApp();
     dish::input::GamepadInputProcessor processor;
-    dish::input::SDLGamepadBridge bridge(&processor);
+    const dish::controllerdb::PadModelResolver models;
+    dish::input::SDLGamepadBridge bridge(&processor, models);
     bridge.setAllowSdlVirtualForTest(true);
     SDL_GetTicks64();
     bridge.start();

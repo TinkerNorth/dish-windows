@@ -96,14 +96,14 @@
 #include "source/system/MachineIdentity.h"
 #include "source/system/SleepMonitor.h"
 #include "source/system/StartupRegistration.h"
+#include "source/system/TaskbarGateway.h"
 #include "source/system/ThreadPriority.h"
 #include "source/system/WakeInhibitor.h"
-#include "source/system/Win32TaskbarGateway.h"
 #include "source/tray/TrayBalloonNotifier.h"
 #include "source/tray/Win32TrayIcon.h"
+#include "source/usb/UsbDeviceGateway.h"
 #include "source/usb/UsbDeviceNotification.h"
 #include "source/usb/UsbGamepadManager.h"
-#include "source/usb/WinHidGateway.h"
 #include "update/UpdateCoordinator.h"
 
 #include <QFutureWatcher>
@@ -115,6 +115,7 @@
 #include <QTimer>
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -142,9 +143,27 @@ struct MainUiState {
 class AppModel : public QObject {
     Q_OBJECT
   public:
-    // The unique_ptr overload lets tests inject a fake inhibitor.
-    explicit AppModel(QObject* parent = nullptr);
-    AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* parent = nullptr);
+    // What a started model reaches outside this process. A test hands in its own, so starting one
+    // there holds no wake lock, asks nobody on the network, leaves the notification area, the real
+    // Dish's Jump List and the pads on this PC's USB ports alone, and behaves the same whether this
+    // PC's screen is on or off.
+    struct Surroundings {
+        std::unique_ptr<source::WakeInhibitor> inhibitor;
+        std::unique_ptr<source::SleepMonitor> sleepMonitor;
+        std::unique_ptr<source::Win32TrayIcon> tray;
+        std::unique_ptr<source::TaskbarGateway> taskbar;
+        // Made by the model, which has the pad models it resolves each pad through.
+        std::function<std::unique_ptr<source::usb::UsbDeviceGateway>(
+            const controllerdb::PadModelResolver&)>
+            usb;
+        net::WifiManagerEffects wifi;
+        net::MoonlightManager::ScanFn moonlightScan;
+
+        // The real ones, which main() alone takes (check-architecture.py, ARCH-9).
+        static Surroundings ofThisPc();
+    };
+
+    explicit AppModel(Surroundings surroundings, QObject* parent = nullptr);
     ~AppModel() override;
 
     net::ConnectionStore* store() { return store_.get(); }
@@ -673,8 +692,7 @@ class AppModel : public QObject {
     // What each gateway resolves a pad's model through when the pad attaches (the raw-HID
     // gateway's scan, the SDL thread's attach): the database in force and the bundled copy,
     // replaced whole when the database changes. Before every gateway, so it outlives them.
-    std::shared_ptr<controllerdb::PadModelResolver> padModels_ =
-        std::make_shared<controllerdb::PadModelResolver>();
+    controllerdb::PadModelResolver padModels_;
     controllerdb::CatalogPtr padModelsActive_;
     void refreshPadModels();
     std::unique_ptr<input::SDLGamepadBridge> bridge_;
@@ -754,7 +772,7 @@ class AppModel : public QObject {
 
     std::unique_ptr<source::StartupGateway> startupGateway_;
     // Declaration order matters: the gateway must outlive the controller.
-    std::unique_ptr<source::Win32TaskbarGateway> taskbarGateway_;
+    std::unique_ptr<source::TaskbarGateway> taskbarGateway_;
     composer::TaskbarController taskbarController_;
     bool taskbarApplyInFlight_ = false;
 
@@ -889,7 +907,7 @@ class AppModel : public QObject {
 
     source::UsbPathPreferenceRepository usbPathRepo_;
     source::UsbPathPreferenceStore usbPathStore_;
-    std::unique_ptr<source::usb::WinHidGateway> usbGateway_;
+    std::unique_ptr<source::usb::UsbDeviceGateway> usbGateway_;
     UsbObserver usbObserver_;
     std::unique_ptr<source::usb::UsbGamepadManager> usbManager_;
     source::usb::UsbDeviceNotification usbNotify_;

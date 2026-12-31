@@ -158,14 +158,12 @@ QString padIdentity(SDL_Joystick* js) {
 
 // The family a pad's USB identity resolves to through the database in force when it attaches.
 usbparse::HidParser SDLGamepadBridge::resolvedFamily(int vendorId, int productId) const {
-    if (resolver_ == nullptr) {
-        return controllerdb::modelWithoutDatabase(vendorId, productId).parser;
-    }
-    return resolver_->resolve(vendorId, productId).parser;
+    return models_->resolve(vendorId, productId).parser;
 }
 
-SDLGamepadBridge::SDLGamepadBridge(GamepadInputProcessor* processor, QObject* parent)
-    : QObject(parent), processor_(processor) {
+SDLGamepadBridge::SDLGamepadBridge(GamepadInputProcessor* processor,
+                                   const controllerdb::PadModelResolver& models, QObject* parent)
+    : QObject(parent), processor_(processor), models_(&models) {
     batteryPollTimer_.setInterval(1000);
     QObject::connect(&batteryPollTimer_, &QTimer::timeout, this,
                      &SDLGamepadBridge::onBatteryPollTick);

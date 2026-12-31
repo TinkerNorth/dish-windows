@@ -7,13 +7,13 @@
 #include "Network/MoonlightSession.h"
 #include "Network/SatelliteClient.h"
 #include "Network/WifiConnection.h"
+#include "Util/FallbackMonogram.h"
 #include "composer/AppLibraryCoordinator.h"
 #include "composer/AudioVideoSettingsController.h"
 #include "composer/MediaPipelineSupervisor.h"
 #include "composer/MultiStreamController.h"
 #include "source/screen/DisplayProbe.h"
 #include "source/store/UiPreferenceStore.h"
-#include "core/library/FallbackArt.h"
 #include "core/model/Protocol.h"
 #include "core/moonlight/HostVendor.h"
 #include "core/screen/StreamDiagnostics.h"
@@ -198,8 +198,7 @@ QVariantList buildAppRows(const QString& pcId, const QList<models::ScreenAppDto>
                      : QString();
         item[QStringLiteral("hdrSupported")] = app.hdrSupported;
         item[QStringLiteral("hasCustomSettings")] = customizedApps.contains(app.id);
-        item[QStringLiteral("fallbackMonogram")] = QString::fromStdString(
-            dish::library::deterministicFallbackMonogram(app.name.toStdString()));
+        item[QStringLiteral("fallbackMonogram")] = dish::library::fallbackMonogram(app.name);
         item[QStringLiteral("fallbackAccentIndex")] =
             dish::library::deterministicFallbackAccentIndex(app.id.toStdString());
         out.append(item);
@@ -281,8 +280,7 @@ QVariantMap libraryEntryToVariantMap(const QString& pcId, const dish::library::L
                                           ? buildArtProviderUrl(pcId, QStringLiteral("icon"), appId,
                                                                 QString::fromStdString(e.iconEtag))
                                           : QString();
-    m[QStringLiteral("fallbackMonogram")] =
-        QString::fromStdString(dish::library::deterministicFallbackMonogram(e.name));
+    m[QStringLiteral("fallbackMonogram")] = dish::library::fallbackMonogram(name);
     m[QStringLiteral("fallbackAccentIndex")] =
         dish::library::deterministicFallbackAccentIndex(e.id);
     m[QStringLiteral("sessionModeHint")] = QString::fromStdString(e.sessionModeHint);

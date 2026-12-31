@@ -409,6 +409,8 @@ set(DISH_PURE_CORE_SOURCES
 
 # Target 2: dish_io (Models, Util, repository, source, Network, Input, update)
 set(DISH_IO_SOURCES
+    src/Util/FallbackMonogram.h
+    src/Util/FallbackMonogram.cpp
     src/Util/HostBattery.h
     src/Util/HostBattery.cpp
     src/Util/Localization.h
@@ -748,6 +750,7 @@ set(DISH_COMPOSER_SOURCES
 set(DISH_APP_QML_SOURCES
     src/app/FeatureSettings.h
     src/app/FeatureSettings.cpp
+    src/app/LaunchOptions.h
     src/app/LightbarRouting.h
     src/app/SlotRouter.h
     src/app/SlotRouter.cpp

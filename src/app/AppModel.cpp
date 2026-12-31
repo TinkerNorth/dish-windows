@@ -25,6 +25,8 @@
 #include "source/screen/ScreenMediaViewerAdapter.h"
 #include "source/system/PowerStatus.h"
 #include "source/system/UsbHostProbe.h"
+#include "source/system/Win32TaskbarGateway.h"
+#include "source/usb/WinHidGateway.h"
 
 #include <algorithm>
 #include <chrono>
@@ -109,29 +111,41 @@ directSyntheticIds(const std::vector<source::usb::UsbGamepadManager::DirectPad>&
 
 } // namespace
 
-AppModel::AppModel(QObject* parent)
-    : AppModel(std::make_unique<source::SetThreadExecutionStateInhibitor>(), parent) {}
+AppModel::Surroundings AppModel::Surroundings::ofThisPc() {
+    return {.inhibitor = std::make_unique<source::SetThreadExecutionStateInhibitor>(),
+            .sleepMonitor = std::make_unique<source::WindowsPowerSleepMonitor>(),
+            .tray = source::makeSystemTrayIcon(),
+            .taskbar = std::make_unique<source::Win32TaskbarGateway>(),
+            .usb =
+                [](const controllerdb::PadModelResolver& models) {
+                    return std::make_unique<source::usb::WinHidGateway>(models);
+                },
+            .wifi = net::realWifiManagerEffects(),
+            .moonlightScan = &net::MoonlightManager::scanLan};
+}
 
-AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* parent)
+AppModel::AppModel(Surroundings surroundings, QObject* parent)
     : QObject(parent), store_(std::make_unique<net::ConnectionStore>()),
-      wifi_(std::make_unique<net::WifiConnectionManager>(store_.get(), nullptr)),
+      wifi_(std::make_unique<net::WifiConnectionManager>(store_.get(), new net::HTTPClient,
+                                                         std::move(surroundings.wifi), nullptr)),
       hub_(std::make_unique<net::ConnectionHub>(wifi_.get(), store_.get(), nullptr)),
       connections_(
           std::make_unique<composer::ConnectionCoordinator>(wifi_.get(), hub_.get(), nullptr)),
       diagnosticsRecorder_(connections_->connections(), &diagnosticsLog_, &wallClockMs),
-      bridge_(std::make_unique<input::SDLGamepadBridge>(&processor_, nullptr)),
+      moonlight_(nullptr, std::move(surroundings.moonlightScan)),
+      bridge_(std::make_unique<input::SDLGamepadBridge>(&processor_, padModels_, nullptr)),
       featureSettings_(std::make_unique<FeatureSettings>(nullptr)),
       autoReconnectTimer_(std::make_unique<QTimer>(nullptr)),
       foregroundDiscoveryTimer_(std::make_unique<QTimer>(nullptr)),
-      inhibitor_(std::move(inhibitor)),
+      inhibitor_(std::move(surroundings.inhibitor)),
       controllerActivity_([this] { return processor_.actuationCount(); }),
       wakeComposer_(streamingSlotCount_, controllerActivity_.state(), keepAwakeStore_.state(),
                     screenPictureAwake_),
       wakeController_(wakeComposer_.state(), inhibitor_.get()),
       themeController_(themeStore_.state()), crashController_(crashStore_.state(), &crashBackend_),
-      tray_(source::makeSystemTrayIcon()),
+      tray_(std::move(surroundings.tray)),
       notifier_(std::make_unique<source::TrayBalloonNotifier>(tray_.get())),
-      sleepMonitor_(std::make_unique<source::WindowsPowerSleepMonitor>()),
+      sleepMonitor_(std::move(surroundings.sleepMonitor)),
       screenScheduler_(std::make_unique<source::QtTimerScheduler>(nullptr)),
       screenTransport_(std::make_unique<source::screen::ScreenControlTransport>(
           wifi_.get(), store_.get(), nullptr)),
@@ -159,12 +173,13 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
       trayComposer_(backgroundCoordinator_->windowVisible(), streamingSlotCount_, trayContext_),
       trayController_(trayComposer_.state(), tray_.get()),
       startupGateway_(std::make_unique<source::WindowsRunKeyStartupGateway>()),
-      taskbarGateway_(std::make_unique<source::Win32TaskbarGateway>()),
-      taskbarController_(taskbarGateway_.get()), updateCoordinator_(&updatePrefs_, nullptr),
+      taskbarGateway_(std::move(surroundings.taskbar)), taskbarController_(taskbarGateway_.get()),
+      updateCoordinator_(&updatePrefs_, nullptr),
       catalogHttp_(std::make_unique<net::HTTPClient>(nullptr)), catalogRepo_(catalogHttp_.get()),
       motionEnabledStore_(&motionPrefRepo_), joystickRemapStore_(&joystickRemapRepo_),
       catalogSnapshot_(composer::CatalogSnapshot{}), catalogComposer_(catalogSnapshot_),
-      usbPathStore_(&usbPathRepo_), usbObserver_(this), usbNotify_(nullptr),
+      usbPathStore_(&usbPathRepo_), usbGateway_(surroundings.usb(padModels_)), usbObserver_(this),
+      usbNotify_(nullptr),
       usbScanWatcher_(
           std::make_unique<QFutureWatcher<std::vector<source::usb::UsbDeviceInfo>>>(nullptr)),
       usbDepartureConfirmTimer_(std::make_unique<QTimer>(nullptr)),
@@ -470,7 +485,6 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
     // Dormant until start() arms the scan timer. reconcile() then auto-claims
     // the verified fast-lane models; every other or failed pad stays on SDL via
     // the FSM's Routed phase.
-    usbGateway_ = std::make_unique<source::usb::WinHidGateway>();
     usbManager_ = std::make_unique<source::usb::UsbGamepadManager>(usbGateway_.get(), &processor_,
                                                                    &usbPathStore_, &usbObserver_);
     router_ = std::make_unique<SlotRouter>(SlotRouter::Dependencies{
@@ -582,8 +596,6 @@ AppModel::AppModel(std::unique_ptr<source::WakeInhibitor> inhibitor, QObject* pa
     // Before the first scan and before the SDL thread starts: a pad that attaches reads the
     // database in force then, and keeps that model while it stays.
     refreshPadModels();
-    usbGateway_->setModelResolver(padModels_);
-    bridge_->setModelResolver(padModels_);
     controllerDbSub_ = controllerDbStore_->state().subscribe(
         [this](const source::controllerdb::ControllerDbStatus&) { refreshPadModels(); },
         /*emitCurrent=*/false);
@@ -1132,7 +1144,7 @@ bool AppModel::patchSlotDirectPollRates() {
 // so ±1 Hz USB poll jitter NEVER triggers a full AppModel::rebuild() or
 // SlotRouter quiescent wait.
 bool AppModel::applyUsbPollRates(const DirectPads& pads) {
-    source::usb::WinHidGateway* gw = usbGateway_.get();
+    source::usb::UsbDeviceGateway* gw = usbGateway_.get();
     return applyUsbPollRatesWithReader(pads, steadyNowMs(), [gw](int id) -> std::int64_t {
         return gw != nullptr ? gw->completionCount(id) : 0;
     });
@@ -1176,7 +1188,7 @@ void AppModel::scheduleUsbScan() {
     }
     usbScanInFlight_ = true;
     usbScanPending_ = false;
-    source::usb::WinHidGateway* gw = usbGateway_.get();
+    source::usb::UsbDeviceGateway* gw = usbGateway_.get();
     usbScanWatcher_->setFuture(QtConcurrent::run([gw] { return gw->enumerate(); }));
 }
 
@@ -2337,7 +2349,7 @@ void AppModel::refreshPadModels() {
     const bool sameDatabase = padModelsActive_ != nullptr && active == padModelsActive_;
     if (sameDatabase) { return; }
     padModelsActive_ = active;
-    padModels_->install(active, controllerDbStore_->fallbackFor(active));
+    padModels_.install(active, controllerDbStore_->fallbackFor(active));
 }
 
 // A Direct slot is matched once its hub has answered, which is what names its endpoints; until

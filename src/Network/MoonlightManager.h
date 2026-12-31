@@ -145,8 +145,16 @@ QList<models::MoonlightHost> mergeDiscoverySweep(const QList<models::MoonlightHo
 class MoonlightManager : public QObject {
     Q_OBJECT
   public:
+    // One sweep of the LAN for hosts. Runs on a pool thread, blocks for its whole window and
+    // returns early once `cancelled` is set.
+    using ScanFn = std::function<QList<models::MoonlightHost>(const std::atomic<bool>* cancelled)>;
+    // The running app's sweep: _nvstream._tcp and _punktfunk._udp over mDNS.
+    static QList<models::MoonlightHost> scanLan(const std::atomic<bool>* cancelled);
+
     explicit MoonlightManager(std::shared_ptr<QSettings> settings = nullptr,
                               QObject* parent = nullptr);
+    // A test hands in its own sweep, so a manager that scans asks nobody on the network.
+    MoonlightManager(std::shared_ptr<QSettings> settings, ScanFn scan, QObject* parent = nullptr);
     ~MoonlightManager() override;
 
     // The merged host rows for the UI.
@@ -558,6 +566,7 @@ class MoonlightManager : public QObject {
     QHash<QString, HostProbe> probes_;
     QHash<QString, QList<MoonlightApp>> cachedAppsByHost_;
     bool scanning_ = false;
+    ScanFn scan_;
     std::shared_ptr<std::atomic<bool>> activeCancel_;
     std::uint64_t scanGeneration_ = 0;
 

@@ -5,23 +5,14 @@
 // failed apply at two boots, and the two skips (the --no-update-handoff loop
 // breaker and the running-instance probe) that must NOT consume an attempt.
 //
-// Sandboxing. LOCALAPPDATA is redirected at a temp directory, so the staging
-// root is a fixture and never the developer's real %LOCALAPPDATA%\Dish\updates.
-// The settings cannot be redirected the same way: the boot gate names its hive
-// explicitly with QSettings(organization, application), and that constructor
-// always uses NativeFormat — the Windows registry — no matter what
-// setDefaultFormat() says. So these cases DO write the updater's own values
-// under HKCU\Software\TinkerNorth\Dish, and the fixture snapshots every one of
-// them on entry (clearing them so each case starts from a known state) and puts
-// them back on exit, removing the ones that did not exist. Nothing else in that
-// key is read or written.
-//
-// CI runs `ctest --parallel` and Catch2 registers one PROCESS per case, so every
-// case that borrows that machine-wide state takes a named mutex first and holds
-// it for the whole fixture.
+// Sandboxing. Each case gets a staging root of its own and starts with none of
+// the updater's settings; HermeticProcess.cpp keeps both out of the real
+// profile. The running-instance mutex carries this process's own name, so a
+// Dish running on the same PC, or another test process, changes nothing here.
 
 #include "update/UpdateHandoff.h"
 
+#include "app/LaunchOptions.h"
 #include "core/reducer/UpdateMachine.h"
 #include "source/store/UpdatePreferenceStore.h"
 #include "update/FileStagingStore.h"
@@ -29,18 +20,20 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <QByteArray>
+#include <QCommandLineParser>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QMap>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QString>
 #include <QStringList>
 #include <QTemporaryDir>
 #include <QThread>
-#include <QVariant>
+
+#include <string>
 
 // Pulls windows.h, so it stays last: no Win32 macro may reach the Qt headers.
 #ifndef WIN32_LEAN_AND_MEAN
@@ -98,35 +91,12 @@ bool writeFile(const QString& path, const QByteArray& bytes) {
     return file.write(bytes) == bytes.size();
 }
 
-// The values the code under test may write. Snapshotted and restored so a
-// developer's live preferences survive a run of this suite.
-const char* const kTouchedKeys[] = {
-    kKeyUpdatesHandoffVersion,
-    kKeyUpdatesHandoffAttempts,
-    UpdatePreferenceStore::kKeySkippedVersion,
-};
-
-// Serializes the cases that touch machine-wide state across the separate
-// processes ctest launches for them. WAIT_ABANDONED (a previous holder was
-// killed) still grants ownership, which is what keeps one crashed case from
-// wedging the rest of the run.
-class MachineStateLock {
-  public:
-    MachineStateLock() {
-        handle_ = ::CreateMutexW(nullptr, FALSE, L"Local\\DishTests.UpdaterMachineState");
-        if (handle_ != nullptr) { ::WaitForSingleObject(handle_, 120000); }
-    }
-    ~MachineStateLock() {
-        if (handle_ == nullptr) { return; }
-        ::ReleaseMutex(handle_);
-        ::CloseHandle(handle_);
-    }
-    MachineStateLock(const MachineStateLock&) = delete;
-    MachineStateLock& operator=(const MachineStateLock&) = delete;
-
-  private:
-    HANDLE handle_ = nullptr;
-};
+// Stands in for UpdateHandoff::kRunningMutexName.
+const wchar_t* runningMutex() {
+    static const std::wstring name =
+        L"Local\\DishTests.Running." + std::to_wstring(::GetCurrentProcessId());
+    return name.c_str();
+}
 
 class Sandbox {
   public:
@@ -136,32 +106,14 @@ class Sandbox {
         qputenv("LOCALAPPDATA",
                 QDir::toNativeSeparators(root() + QStringLiteral("/local")).toUtf8());
 
-        QSettings settings(QStringLiteral("TinkerNorth"), QStringLiteral("Dish"));
-        for (const char* key : kTouchedKeys) {
-            const QString name = QLatin1String(key);
-            saved_.insert(name, settings.value(name));
-            settings.remove(name);
-        }
-        settings.sync();
-    }
-
-    ~Sandbox() {
-        QSettings settings(QStringLiteral("TinkerNorth"), QStringLiteral("Dish"));
-        for (auto it = saved_.cbegin(); it != saved_.cend(); ++it) {
-            if (it.value().isValid()) {
-                settings.setValue(it.key(), it.value());
-            } else {
-                settings.remove(it.key());
-            }
-        }
-        settings.sync();
-
-        if (savedLocalAppData_.isEmpty()) {
-            qunsetenv("LOCALAPPDATA");
-        } else {
-            qputenv("LOCALAPPDATA", savedLocalAppData_);
+        QSettings updater = settings();
+        for (const char* key : {kKeyUpdatesHandoffVersion, kKeyUpdatesHandoffAttempts,
+                                UpdatePreferenceStore::kKeySkippedVersion}) {
+            updater.remove(QLatin1String(key));
         }
     }
+
+    ~Sandbox() { qputenv("LOCALAPPDATA", savedLocalAppData_); }
 
     Sandbox(const Sandbox&) = delete;
     Sandbox& operator=(const Sandbox&) = delete;
@@ -219,11 +171,8 @@ class Sandbox {
     }
 
   private:
-    // First member: acquired before anything is borrowed, released last.
-    MachineStateLock lock_;
     QTemporaryDir dir_;
     QByteArray savedLocalAppData_;
-    QMap<QString, QVariant> saved_;
 };
 
 } // namespace
@@ -249,21 +198,15 @@ TEST_CASE("update handoff: the running executable resolves", "[update][handoff]"
 
 TEST_CASE("update handoff: the instance probe sees a held mutex and nothing else",
           "[update][handoff]") {
-    // The probe is machine-wide, so this case has to own the lock too.
-    MachineStateLock lock;
-    if (UpdateHandoff::anotherInstanceRunning()) {
-        SUCCEED("skipped: another Dish instance holds the running-instance mutex");
-        return;
-    }
-    CHECK_FALSE(UpdateHandoff::anotherInstanceRunning());
+    CHECK_FALSE(UpdateHandoff::anotherInstanceRunning(runningMutex()));
     {
-        RunningInstanceMutex held;
+        const RunningInstanceMutex held(runningMutex());
         CHECK(held.held());
         // A second instance's gate must find it: that is what keeps two Dish
         // processes from fighting over one apply.
-        CHECK(UpdateHandoff::anotherInstanceRunning());
+        CHECK(UpdateHandoff::anotherInstanceRunning(runningMutex()));
     }
-    CHECK_FALSE(UpdateHandoff::anotherInstanceRunning());
+    CHECK_FALSE(UpdateHandoff::anotherInstanceRunning(runningMutex()));
 }
 
 TEST_CASE("update handoff: nothing staged means nothing to apply", "[update][handoff]") {
@@ -454,18 +397,31 @@ TEST_CASE("update handoff: --no-update-handoff skips without consuming an attemp
     CHECK(sandbox.attempts() == 0);
 }
 
+TEST_CASE("update handoff: the command line knows the flag installer.iss relaunches Dish with",
+          "[update][handoff]") {
+    QFile iss(QStringLiteral(DISH_INSTALLER_ISS_PATH));
+    REQUIRE(iss.open(QIODevice::ReadOnly));
+    const QRegularExpression relaunch(QStringLiteral("ExecAsOriginalUser\\(ExePath, '([^']+)'"));
+    const QString flag = relaunch.match(QString::fromUtf8(iss.readAll())).captured(1);
+    CHECK(flag == QString::fromLatin1(UpdateHandoff::kNoHandoffFlag));
+
+    QCommandLineParser parser;
+    dish::addLaunchOptions(parser);
+    CHECK(parser.parse({QStringLiteral("dish.exe"), flag}));
+    CHECK(parser.unknownOptionNames().isEmpty());
+}
+
 TEST_CASE("update handoff: another running instance skips without consuming an attempt",
           "[update][handoff]") {
     Sandbox sandbox;
     REQUIRE(sandbox.valid());
     REQUIRE(sandbox.plant(QStringLiteral("9.9.9")));
 
-    RunningInstanceMutex held;
-    REQUIRE(UpdateHandoff::anotherInstanceRunning());
+    const RunningInstanceMutex held(runningMutex());
 
     char arg0[] = "dish.exe";
     char* argv[] = {arg0, nullptr};
-    CHECK_FALSE(UpdateHandoff::runStartupHandoff(1, argv));
+    CHECK_FALSE(UpdateHandoff::runStartupHandoff(1, argv, runningMutex()));
 
     // Nothing was wrong with the stage, so it survives at zero attempts.
     CHECK(sandbox.attempts() == 0);
@@ -474,12 +430,6 @@ TEST_CASE("update handoff: another running instance skips without consuming an a
 
 TEST_CASE("update handoff: the gate records the attempt and hands the boot over",
           "[update][handoff]") {
-    if (UpdateHandoff::anotherInstanceRunning()) {
-        // A real Dish is running on this machine and owns the lifecycle; the
-        // gate would skip for that reason instead of the one under test.
-        SUCCEED("skipped: another Dish instance holds the running-instance mutex");
-        return;
-    }
     Sandbox sandbox;
     REQUIRE(sandbox.valid());
     const QByteArray realExe = readFile(systemPingExe());
@@ -490,7 +440,7 @@ TEST_CASE("update handoff: the gate records the attempt and hands the boot over"
     char* argv[] = {arg0, nullptr};
     // True means main returns 0 immediately; the installer's /OTA mode waits
     // for this process's Running mutex to clear before touching files.
-    CHECK(UpdateHandoff::runStartupHandoff(1, argv));
+    CHECK(UpdateHandoff::runStartupHandoff(1, argv, runningMutex()));
 
     // Recorded and SYNCED before the spawn, so a crash between the two still
     // costs an attempt and a boot loop stays bounded at two.

@@ -3,6 +3,7 @@
 
 #include "HotPathRig.h"
 
+#include "HermeticPads.h"
 #include "Network/WinsockInit.h"
 #include "bench_support.h"
 #include "core/model/Protocol.h"
@@ -643,6 +644,11 @@ class SyntheticBench {
             },
             kSetupTimeoutMs);
         if (!opened) { return "the bridge never opened the virtual pads"; }
+        constexpr int kOwnPads = 3;
+        if (options_.smoke && (SDL_GetHintBoolean(SDL_HINT_XINPUT_ENABLED, SDL_TRUE) == SDL_TRUE ||
+                               rig_.bridge().devices().size() != kOwnPads)) {
+            return "the smoke let SDL look for the controllers of this PC";
+        }
         if (!rig_.claimDualSense()) { return "the USB manager never claimed the DualSense"; }
         if (!rig_.connectAll()) { return "a session never went live"; }
         if (!rig_.bind(slotA_, kPadASession) || !rig_.bind(slotB_, kPadBSession) ||
@@ -1425,6 +1431,8 @@ int runBench(int argc, char** argv) {
         std::cerr << "bench_input_path: libsodium failed to initialise\n";
         return kExitHarness;
     }
+    // The synthetic smoke is a test and brings its own pads. The rest measures Dish as it runs.
+    if (!options.smoke || options.mode == Mode::Vigem) { dish::test::letRealPadsIn(); }
     const dish::net::WinsockInit winsock;
     dt::setThreadRole(dt::ThreadRole::Gui);
     printBanner(std::cout, options);

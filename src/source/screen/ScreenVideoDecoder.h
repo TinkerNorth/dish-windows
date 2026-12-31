@@ -23,6 +23,7 @@
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -53,12 +54,23 @@ struct VideoDecoderLadder {
     std::uint32_t shortRuns = 0U;
 };
 
-// Runtime probe: attempts to open Windows Media Foundation HEVC and H.264
-// decoders down the D3D11 hardware -> software ladder before populating
-// `viewer.video[]` (HEVC preferred over H.264 only when an HEVC MFT is
-// actually installed and usable on this PC). Advertises `hdr10: true` on HEVC
-// only when D3D11/DXVA hardware decode supports HEVC Main10 and P010 surfaces.
-std::vector<models::ViewerVideoDto> probeViewerVideoCapabilities();
+// The backend Media Foundation opened for each codec on this PC, nothing where
+// it opened none, and whether the hardware one also takes 10-bit (Main10, P010
+// surfaces).
+struct OpenedVideoDecoders {
+    std::optional<VideoDecoderBackend> av1;
+    std::optional<VideoDecoderBackend> hevc;
+    std::optional<VideoDecoderBackend> h264;
+    bool av1Main10 = false;
+    bool hevcMain10 = false;
+};
+
+// Runtime probe: attempts to open each decoder down the D3D11 hardware ->
+// software ladder.
+OpenedVideoDecoders probeVideoDecoders() noexcept;
+
+// `viewer.video[]` for those decoders, the most efficient codec first.
+std::vector<models::ViewerVideoDto> viewerVideoCapabilities(const OpenedVideoDecoders& opened);
 
 // Output display HDR10 status queried via DXGI IDXGIOutput6::GetDesc1
 // (DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020).

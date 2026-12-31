@@ -30,12 +30,14 @@
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QHostAddress>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QTemporaryFile>
 #include <QThread>
+#include <QUdpSocket>
 
 #include <functional>
 #include <memory>
@@ -235,6 +237,8 @@ TEST_CASE("D-96 telemetry preference persists Off by default and reliable Close 
 
     REQUIRE(stack.media.ensureViewer());
     const QString tag = stack.media.viewerTagHex();
+    QUdpSocket media; // the satellite's end of the stream: it hears the viewer and says nothing
+    REQUIRE(media.bind(QHostAddress::LocalHost, 0));
 
     auto makePlayingSteam = [&](int epoch, int streamId, const QString& audioOn) {
         return QStringLiteral(
@@ -242,14 +246,15 @@ TEST_CASE("D-96 telemetry preference persists Off by default and reliable Close 
                    R"({"id":"steam","kind":"steamBigPicture","name":"Steam Big Picture","running":true}],)"
                    R"("app":{"id":"steam","state":"running"},)"
                    R"("video":{"on":"self"},"audio":{"on":"%2","route":"picture"},)"
-                   R"("stream":{"id":%3,"port":9880,"salt":"00112233445566778899aabbccddeeff",)"
-                   R"("viewerTag":"%4","aead":"chacha20poly1305","captureStrategy":"virtual",)"
+                   R"("stream":{"id":%3,"port":%4,"salt":"00112233445566778899aabbccddeeff",)"
+                   R"("viewerTag":"%5","aead":"chacha20poly1305","captureStrategy":"virtual",)"
                    R"("reportEveryFrames":4,"maxFrameBytes":4194304,)"
                    R"("video":{"codec":"h264","width":1920,"height":1080,"fps":60},)"
                    R"("audio":{"codec":"opus","channels":2,"sampleRate":48000,"frameUs":5000}}})")
             .arg(epoch)
             .arg(audioOn)
             .arg(streamId)
+            .arg(media.localPort())
             .arg(tag)
             .toUtf8();
     };

@@ -343,6 +343,9 @@ set(DISH_TEST_SOURCES
     test_diagnostics_session_coordinator.cpp
     test_bluetooth_radio_source.cpp
     test_performance_invariants.cpp
+    test_hermetic_process.cpp
+    test_hermetic_pads.cpp
+    test_hermetic_network.cpp
     test_architecture_purity.cpp)
 
 add_executable(DishTests ${DISH_TEST_SOURCES})
@@ -587,25 +590,36 @@ endif()
 # CreateProcess + DLL loading; sharding runs the exact same test set in N
 # processes while keeping full per-test Catch2 failure reporting. Local builds
 # default to 0 (catch_discover_tests) so `ctest -R <name>` keeps working.
+#
+# A shard is one slice of the ordered list of cases, so every shard has to order
+# it alike: by name, because the default order is a shuffle each process seeds
+# for itself. shards_run_every_case_once holds the registered commands to that.
 set(DISH_TEST_SHARDS 0 CACHE STRING
     "When > 0, register DishTests as N Catch2 shards instead of per-test discovery")
 
 if(DISH_TEST_SHARDS GREATER 0)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    set(_dish_shard_tests DishTests.shards_run_every_case_once)
+    add_test(NAME ${_dish_shard_tests}
+        COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/scripts/check-test-shards.py
+            ${CMAKE_CTEST_COMMAND} ${CMAKE_BINARY_DIR})
     math(EXPR _dish_last_shard "${DISH_TEST_SHARDS} - 1")
     foreach(_dish_shard RANGE 0 ${_dish_last_shard})
         set(_dish_test_name "DishTests.shard_${_dish_shard}_of_${DISH_TEST_SHARDS}")
         add_test(NAME "${_dish_test_name}"
-            COMMAND DishTests --shard-count ${DISH_TEST_SHARDS} --shard-index ${_dish_shard})
-        if(WIN32)
-            set(_dish_shard_env
-                "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Network>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Gui>;PATH=path_list_prepend:${DISH_TEST_TLS_DIR}")
-            if(DISH_ENABLE_ASAN AND DISH_ASAN_RUNTIME_DIR)
-                set(_dish_shard_env "${_dish_shard_env};PATH=path_list_prepend:${DISH_ASAN_RUNTIME_DIR}")
-            endif()
-            set_tests_properties("${_dish_test_name}" PROPERTIES
-                ENVIRONMENT_MODIFICATION "${_dish_shard_env}")
-        endif()
+            COMMAND DishTests --order lex
+                --shard-count ${DISH_TEST_SHARDS} --shard-index ${_dish_shard})
+        list(APPEND _dish_shard_tests "${_dish_test_name}")
     endforeach()
+    if(WIN32)
+        set(_dish_shard_env
+            "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Network>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Gui>;PATH=path_list_prepend:${DISH_TEST_TLS_DIR}")
+        if(DISH_ENABLE_ASAN AND DISH_ASAN_RUNTIME_DIR)
+            list(APPEND _dish_shard_env "PATH=path_list_prepend:${DISH_ASAN_RUNTIME_DIR}")
+        endif()
+        set_tests_properties(${_dish_shard_tests} PROPERTIES
+            ENVIRONMENT_MODIFICATION "${_dish_shard_env}")
+    endif()
 elseif(WIN32)
     catch_discover_tests(DishTests
         DL_PATHS
@@ -617,3 +631,32 @@ elseif(WIN32)
 else()
     catch_discover_tests(DishTests)
 endif()
+
+# Every executable declared here or in a folder below, so a new one cannot run on the settings of
+# whoever starts it (HermeticProcess.cpp), open their controllers (HermeticPads.cpp) or reach a host
+# on their network (HermeticNetwork.cpp). It runs once all are declared, so neither the place of one
+# nor what it links matters. What needs less is named here.
+function(dish_isolate_tests folder)
+    set(runs_no_test TaskbarCreatedSender)
+    # Two without any network code, and the harness for the satellite its environment names.
+    set(no_network_guard DishCoreTests DishTrackedMutexStatsTests DishLiveSatelliteE2ETests)
+    get_property(targets DIRECTORY ${folder} PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(target IN LISTS targets)
+        get_target_property(type ${target} TYPE)
+        if(NOT type STREQUAL "EXECUTABLE" OR target IN_LIST runs_no_test)
+            continue()
+        endif()
+        target_sources(${target} PRIVATE HermeticProcess.cpp HermeticPads.cpp)
+        if(NOT target IN_LIST no_network_guard)
+            target_sources(${target} PRIVATE HermeticNetwork.cpp)
+        endif()
+    endforeach()
+    get_property(folders DIRECTORY ${folder} PROPERTY SUBDIRECTORIES)
+    foreach(below IN LISTS folders)
+        dish_isolate_tests(${below})
+    endforeach()
+endfunction()
+cmake_language(DEFER CALL dish_isolate_tests ${CMAKE_CURRENT_SOURCE_DIR})
+
+# Holds the rule above to its word.
+add_subdirectory(isolation)

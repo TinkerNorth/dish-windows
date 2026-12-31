@@ -8,38 +8,47 @@
 //   waiting quiescent so late input publishes cannot dereference a dead router.
 // - PowerLifecycleBridge::prepareQuitStopScreen() is strictly idempotent.
 // - Destroying AppViewModel while an async Wifi/Moonlight callback is pending does not UAF.
+// - The App singleton's QML factory never hands out an AppViewModel that has died.
 
 #include "app/AppModel.h"
 #include "app/SlotRouter.h"
+#include "FakeWifiEffects.h"
+#include "HotPathRig.h"
 #include "Input/GamepadInputProcessor.h"
 #include "InstalledCatalog.h"
+#include "IsolatedModel.h"
 #include "Network/ConnectionHub.h"
 #include "Network/ConnectionStore.h"
 #include "Network/WifiConnectionManager.h"
 #include "composer/MultiStreamController.h"
 #include "composer/PowerLifecycleBridge.h"
+#include "core/controllerdb/PadModel.h"
+#include "core/input/UsbReportParsers.h"
 #include "qml/AppViewModel.h"
+#include "qml/chrome/ForeignTypes.h"
+#include "source/controllerdb/ControllerDbStore.h"
 #include "source/system/QtTimerScheduler.h"
-#include "source/system/WakeInhibitor.h"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QString>
 
+#include <atomic>
+#include <chrono>
 #include <memory>
+#include <thread>
+#include <vector>
 
 namespace {
 
-class NoopWakeInhibitor final : public dish::source::WakeInhibitor {
-  public:
-    void apply(dish::reducer::KeepAwakeReach reach, const QString&) override { held_ = reach; }
-    dish::reducer::KeepAwakeReach held() const override { return held_; }
+namespace hp = dish::test::hotpath;
 
-  private:
-    dish::reducer::KeepAwakeReach held_ = dish::reducer::KeepAwakeReach::None;
-};
+using dish::test::isolatedModel;
+using dish::test::NoTaskbar;
+using dish::test::NoUsbPads;
 
 } // namespace
 
@@ -47,10 +56,13 @@ TEST_CASE("AppModel survives repeated construct, start, and ordered teardown cyc
           "[lifecycle][appmodel]") {
     dish::test::ensureApp();
 
+    dish::test::FakeWifiEffects wifi;
     for (int cycle = 0; cycle < 2; ++cycle) {
-        auto model = std::make_unique<dish::AppModel>(std::make_unique<NoopWakeInhibitor>());
+        auto model = isolatedModel(wifi);
         model->start();
         QCoreApplication::processEvents();
+        CHECK(model->moonlight()->isScanning());
+        CHECK(wifi.scansStarted() == cycle + 1);
         CHECK(model->wifi() != nullptr);
         CHECK(model->hub() != nullptr);
         CHECK(model->router() != nullptr);
@@ -61,6 +73,61 @@ TEST_CASE("AppModel survives repeated construct, start, and ordered teardown cyc
         model.reset();
         QCoreApplication::processEvents();
     }
+}
+
+TEST_CASE("A started model shows itself on the taskbar it was handed", "[lifecycle][appmodel]") {
+    // Not checked with the Jump List: a model with a taskbar of its own would write the real one.
+    dish::test::ensureApp();
+    dish::test::FakeWifiEffects wifi;
+    const auto model = isolatedModel(wifi);
+    const int before = NoTaskbar::overlays;
+    model->start();
+    CHECK(NoTaskbar::overlays > before);
+}
+
+TEST_CASE("A started model looks for USB pads through the gateway it was handed",
+          "[lifecycle][appmodel]") {
+    dish::test::ensureApp();
+    dish::test::FakeWifiEffects wifi;
+    const auto model = isolatedModel(wifi);
+    const int before = NoUsbPads::scans;
+    model->start();
+    CHECK(hp::pumpUntil([&] { return NoUsbPads::scans > before; }));
+}
+
+TEST_CASE("A pad that arrives while a USB scan runs gets a scan of its own",
+          "[lifecycle][appmodel]") {
+    dish::test::ensureApp();
+    dish::test::FakeWifiEffects wifi;
+    const auto model = isolatedModel(wifi);
+    const int before = NoUsbPads::scans;
+    NoUsbPads::held = true;
+    model->start();
+    CHECK(hp::pumpUntil([&] { return NoUsbPads::scans == before + 1; }));
+    emit model->bridge()->devicesChanged();
+    NoUsbPads::held = false;
+    NoUsbPads::held.notify_all();
+    CHECK(hp::pumpUntil([&] { return NoUsbPads::scans == before + 2; }));
+}
+
+TEST_CASE("A model knows its pads from the controller database in force", "[lifecycle][appmodel]") {
+    namespace db = dish::source::controllerdb;
+    using dish::input::usbparse::HidParser;
+    dish::test::ensureApp();
+    // A Horipad 4, a DualShock 4 by its reports, which no compiled table names.
+    const auto family = [] { return NoUsbPads::models->resolve(0x0F0D, 0x0055).parser; };
+    const db::DbFiles files = db::readDbFolder(QStringLiteral(DISH_CONTROLLER_DB_DIR));
+    const auto catalog = db::catalogFromFiles(files, dish::controllerdb::DbSource::Cache);
+    dish::test::FakeWifiEffects wifi;
+    {
+        const auto model = isolatedModel(wifi);
+        CHECK(family() == HidParser::GenericHid); // the bundled one is in dish.exe alone
+        REQUIRE(dish::AppModelTestAccess::controllerDb(*model).commit(files, catalog));
+        CHECK(family() == HidParser::DualShock4); // downloaded while Dish runs
+    }
+    const auto next = isolatedModel(wifi);
+    CHECK(family() == HidParser::DualShock4); // found at the next start
+    QDir(db::controllerDbCacheRoot()).removeRecursively();
 }
 
 TEST_CASE("SlotRouter destructor detaches GamepadInputProcessor sink cleanly",
@@ -112,7 +179,8 @@ TEST_CASE("AppViewModel destruction cancels pending async custom-connection call
           "[lifecycle][appvm]") {
     dish::test::ensureApp();
 
-    auto model = std::make_unique<dish::AppModel>(std::make_unique<NoopWakeInhibitor>());
+    dish::test::FakeWifiEffects wifi;
+    auto model = isolatedModel(wifi);
     std::function<void(const QStringList&)> capturedResolve;
     model->moonlight()->setCustomProbeEffectsForTest(
         [&](const QString&, QObject*, std::function<void(const QStringList&)> done) {
@@ -134,14 +202,30 @@ TEST_CASE("AppViewModel destruction cancels pending async custom-connection call
     SUCCEED();
 }
 
+TEST_CASE("The App singleton's QML factory forgets an AppViewModel that has died",
+          "[lifecycle][appvm]") {
+    dish::test::ensureApp();
+    using dish::chrome::AppViewModelForeign;
+
+    dish::test::FakeWifiEffects wifi;
+    const auto model = isolatedModel(wifi);
+    {
+        dish::qml::AppViewModel vm(model.get());
+        AppViewModelForeign::setInstance(&vm);
+        CHECK(AppViewModelForeign::create(nullptr, nullptr) == &vm);
+    }
+    CHECK(AppViewModelForeign::create(nullptr, nullptr) == nullptr);
+}
+
 TEST_CASE("AppModel teardown while started with Moonlight hosts does not restart discovery or "
           "timers",
           "[lifecycle][appmodel]") {
     dish::test::ensureApp();
 
-    auto model = std::make_unique<dish::AppModel>(std::make_unique<NoopWakeInhibitor>());
+    dish::test::FakeWifiEffects wifi;
+    auto model = isolatedModel(wifi);
     model->start();
-    model->moonlight()->addManualHost(QStringLiteral("127.0.0.1"),
+    model->moonlight()->addManualHost(QStringLiteral("192.0.2.11"),
                                       QStringLiteral("Test Moonlight"));
     model->setPriorityDiscoveryActive(true);
     QCoreApplication::processEvents();
@@ -161,7 +245,8 @@ TEST_CASE("AppViewModel destructor clears MultiStreamController settings resolve
           "[lifecycle][appvm]") {
     dish::test::ensureApp();
 
-    auto model = std::make_unique<dish::AppModel>(std::make_unique<NoopWakeInhibitor>());
+    dish::test::FakeWifiEffects wifi;
+    auto model = isolatedModel(wifi);
     REQUIRE(model->multiStream() != nullptr);
     CHECK_FALSE(model->multiStream()->hasSettingsResolver());
     {

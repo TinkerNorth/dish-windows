@@ -5,7 +5,7 @@
 //   - Additive ScreenAppDto & ScreenLibraryDto JSON parsing (with backward compat)
 //   - Moonlight /applist XML parsing preserving <IsHdrSupported>
 //   - Pure C++ GameLibraryFilter sorting, filtering, search, pinned 16:9 strip,
-//     source chips, typographic fallback monogram/accent, and formatting helpers
+//     source chips, typographic fallback accent, and formatting helpers
 //   - Pure C++ CardContextMenu::deriveLibraryAppContextMenu
 //   - Thread-safe AppArtworkCache bounded memory eviction, ETag disk cache,
 //     magic-byte rejection of corrupt payloads, scaled decoding, and concurrency.
@@ -243,10 +243,7 @@ TEST_CASE("D-104 GameLibraryFilter sorts, filters, separates pinned top strip, a
     const auto sources = library::collectAvailableSourceChips(apps);
     CHECK(sources == std::vector<std::string>{"gog", "steam"});
 
-    // Deterministic fallback monogram & accent index + localized format helpers.
-    CHECK(library::deterministicFallbackMonogram("Cyberpunk 2077") == "C2");
-    CHECK(library::deterministicFallbackMonogram("Hades") == "HA");
-    CHECK(library::deterministicFallbackMonogram("   ") == "?");
+    // Deterministic fallback accent index + localized format helpers.
     const int acc1 = library::deterministicFallbackAccentIndex("steam:1091500");
     CHECK(acc1 == 7);
     CHECK(library::deterministicFallbackAccentIndex("steam:1091500") == acc1);

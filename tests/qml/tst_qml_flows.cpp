@@ -9,6 +9,7 @@
 #include "Input/GamepadNavBridge.h"
 #include "Models/Models.h"
 #include "UI/Theme.h"
+#include "Util/FallbackMonogram.h"
 #include "core/library/GameLibraryFilter.h"
 #include "core/reducer/CardContextMenu.h"
 #include "core/screen/ScreenDecisions.h"
@@ -1187,7 +1188,7 @@ class QmlFlowApp final : public QObject {
             m[QStringLiteral("artHeroUrl")] = QString();
             m[QStringLiteral("artLogoUrl")] = QString();
             m[QStringLiteral("fallbackMonogram")] =
-                QString::fromStdString(dish::library::deterministicFallbackMonogram(e.name));
+                dish::library::fallbackMonogram(QString::fromStdString(e.name));
             m[QStringLiteral("fallbackAccentIndex")] =
                 dish::library::deterministicFallbackAccentIndex(e.id);
             return m;

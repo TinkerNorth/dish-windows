@@ -25,6 +25,7 @@
 #include "Network/WinsockInit.h"
 #include "core/moonlight/MoonlightSessionUi.h"
 #include "repository/MoonlightHostRepository.h"
+#include "source/connection/MdnsScan.h"
 #include "source/connection/NvstreamDiscovery.h"
 
 #include "LogCapture.h"
@@ -45,7 +46,10 @@
 #include <QStringList>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QUdpSocket>
 
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -241,20 +245,23 @@ class HangUpPort : public QObject {
 
 TEST_CASE("A scan runs for a bounded period and then stops", "[moonlight][behaviour][b1]") {
     // The list is opened by a person waiting in front of it, so the sweep has to
-    // end whether or not anything answers. Real socket, real multicast query,
-    // nothing on the other end: what is asserted is that it comes back.
+    // end whether or not anything answers. A real query over a real socket, to a
+    // listener that hears it and says nothing: what is asserted is that the scan
+    // comes back.
     const dish::net::WinsockInit winsock;
     REQUIRE(winsock.ok());
+    QUdpSocket silent;
+    REQUIRE(silent.bind(QHostAddress::LocalHost, 0));
 
     QElapsedTimer clock;
     clock.start();
-    const auto found = dish::net::NvstreamDiscovery::discover(250);
-    const qint64 elapsed = clock.elapsed();
+    dish::net::mdnsScan(
+        {0x00U}, 250, [](const std::uint8_t*, std::size_t) { return false; }, nullptr, "127.0.0.1",
+        silent.localPort());
 
     // The budget plus one receive timeout, with room for a loaded runner.
-    REQUIRE(elapsed < 3000);
-    // Whatever it found or did not find, it answered.
-    REQUIRE(found.size() >= 0);
+    REQUIRE(clock.elapsed() < 3000);
+    REQUIRE(silent.hasPendingDatagrams());
     // And the default budget is a human wait rather than an open-ended one.
     REQUIRE(dish::net::NvstreamDiscovery::kDefaultTimeoutMs > 0);
     REQUIRE(dish::net::NvstreamDiscovery::kDefaultTimeoutMs <= 10000);

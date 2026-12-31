@@ -37,11 +37,12 @@ void applyScanOptions(SOCKET sock) {
                  sizeof(ttl));
 }
 
-void sendQuery(SOCKET sock, const std::vector<std::uint8_t>& query) {
+void sendQuery(SOCKET sock, const std::vector<std::uint8_t>& query, const char* group,
+               std::uint16_t port) {
     sockaddr_in dest{};
     dest.sin_family = AF_INET;
-    dest.sin_port = htons(kMdnsPort);
-    ::inet_pton(AF_INET, kMdnsGroup, &dest.sin_addr);
+    dest.sin_port = htons(port);
+    ::inet_pton(AF_INET, group, &dest.sin_addr);
     ::sendto(sock, reinterpret_cast<const char*>(query.data()), static_cast<int>(query.size()), 0,
              reinterpret_cast<sockaddr*>(&dest), sizeof(dest));
 }
@@ -50,14 +51,14 @@ void sendQuery(SOCKET sock, const std::vector<std::uint8_t>& query) {
 
 void mdnsScan(const std::vector<std::uint8_t>& query, int timeoutMs,
               const std::function<bool(const std::uint8_t*, std::size_t)>& onDatagram,
-              const std::atomic<bool>* cancelled) {
+              const std::atomic<bool>* cancelled, const char* group, std::uint16_t port) {
     using namespace std::chrono;
 
     if (cancelled != nullptr && cancelled->load(std::memory_order_acquire)) { return; }
     const ScopedSocket sock;
     if (!sock.valid() || !bindEphemeral(sock.get())) { return; }
     applyScanOptions(sock.get());
-    sendQuery(sock.get(), query);
+    sendQuery(sock.get(), query, group, port);
 
     const auto hardDeadline = steady_clock::now() + milliseconds(timeoutMs);
     auto deadline = hardDeadline;
