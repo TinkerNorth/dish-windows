@@ -40,6 +40,9 @@
 #include <initializer_list>
 #include <string>
 
+using dish::test::judgementOf;
+using dish::test::lastRefusal;
+using dish::test::Library;
 using dish::test::Reach;
 using dish::test::reachOf;
 
@@ -243,23 +246,57 @@ TEST_CASE("Whatever is not a test's own listener ends the run", "[hermetic]") {
     const dish::net::WinsockInit winsock;
     const dish::net::ScopedSocket own;
     CHECK(endsTheRun(&sends, own.get()));
+    CHECK(std::wstring(lastRefusal()).find(L" a packet to 127.0.0.1:9;") != std::wstring::npos);
     CHECK(endsTheRun(&sendsAsEnetDoes, own.get()));
     CHECK(endsTheRun(&connects, own.get()));
     CHECK(endsTheRun(&looksUpAName, own.get()));
 }
 
-TEST_CASE("A network call the guard does not judge ends the run too", "[hermetic]") {
+TEST_CASE("A network call the guard does not judge ends the run too, and is named", "[hermetic]") {
     const dish::net::WinsockInit winsock;
     const dish::net::ScopedSocket own;
-    CHECK(endsTheRun(&sendsAnotherWay, own.get()));
-    CHECK(endsTheRun(&asksForConnectEx, own.get()));
-    CHECK(endsTheRun(&asksForRegisteredIo, own.get()));
-    CHECK(endsTheRun(&looksUpAWideName, own.get()));
-    CHECK(endsTheRun(&looksUpAnAddress, own.get()));
-    CHECK(endsTheRun(&asksDns, own.get()));
-    CHECK(endsTheRun(&browsesTheNetwork, own.get()));
-    CHECK(endsTheRun(&pings, own.get()));
-    CHECK(endsTheRun(&searchesForAProxy, own.get()));
+    struct Row {
+        void (*attempt)(SOCKET);
+        const wchar_t* named;
+    };
+    for (const auto& [attempt, named] : std::initializer_list<Row>{
+             {&sendsAnotherWay, L" WSASendTo "}, // imported by name
+             {&looksUpAWideName, L" GetAddrInfoW "},
+             {&looksUpAnAddress, L" getnameinfo "},
+             {&asksDns, L" DnsQueryEx "},
+             {&browsesTheNetwork, L" DnsServiceBrowse "},
+             {&pings, L" IcmpSendEcho "},
+             {&searchesForAProxy, L" WinHttpGetProxyForUrl "},
+             {&asksForConnectEx, L" an extension function of Winsock "},
+             {&asksForRegisteredIo, L" an extension function of Winsock "}}) {
+        CHECK(endsTheRun(attempt, own.get()));
+        const std::wstring said = lastRefusal();
+        CAPTURE(said, std::wstring(named));
+        CHECK(said.find(named) != std::wstring::npos);
+    }
+}
+
+TEST_CASE("A library is watched, known to reach nobody, or not judged", "[hermetic]") {
+    struct Row {
+        const char* library;
+        Library judgement;
+    };
+    for (const auto& [library, judgement] :
+         std::initializer_list<Row>{{"WS2_32.dll", Library::Watched},
+                                    {"dnsapi.dll", Library::Watched},
+                                    {"KERNEL32.dll", Library::Harmless},
+                                    {"Qt6Cored.dll", Library::Harmless},
+                                    {"api-ms-win-crt-heap-l1-1-0.dll", Library::Harmless},
+                                    // Ways to a host nothing here uses today.
+                                    {"mswsock.dll", Library::Unjudged},
+                                    {"WININET.dll", Library::Unjudged},
+                                    {"urlmon.dll", Library::Unjudged},
+                                    {"rasapi32.dll", Library::Unjudged},
+                                    {"libcurl.dll", Library::Unjudged},
+                                    {"", Library::Unjudged}}) {
+        CAPTURE(library);
+        CHECK(judgementOf(library) == judgement);
+    }
 }
 
 TEST_CASE("Joining a multicast group ends the run, whichever way it is asked for", "[hermetic]") {

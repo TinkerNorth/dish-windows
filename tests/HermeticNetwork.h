@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// What becomes of a packet a test sends, by its address alone. HermeticNetwork.cpp holds every call
-// that names an address to it.
+// What becomes of a packet a test sends, by its address alone, and of a library a test executable
+// imports, by its name. HermeticNetwork.cpp holds every call and every import to it.
 
 #pragma once
 
@@ -20,5 +20,15 @@ enum class Reach : std::uint8_t {
 
 // Null on a connected socket, whose connect was already judged.
 Reach reachOf(const sockaddr* to);
+
+enum class Library : std::uint8_t {
+    Watched,  // each call into it is judged
+    Harmless, // no host is reached through it
+    Unjudged, // nobody has said which of the two: it ends the run before the first test
+};
+Library judgementOf(const char* library);
+
+// What the last refusal said, which it also wrote to stderr.
+const wchar_t* lastRefusal();
 
 } // namespace dish::test
