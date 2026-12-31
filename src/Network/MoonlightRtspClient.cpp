@@ -4,6 +4,7 @@
 #include "Network/MoonlightRtspClient.h"
 
 #include "core/moonlight/MoonlightRtsp.h"
+#include "core/ports/IClock.h"
 #include "source/net/LanSocket.h"
 
 #include <QByteArray>
@@ -11,6 +12,7 @@
 #include <QString>
 #include <QTcpSocket>
 
+#include <algorithm>
 #include <memory>
 #include <utility>
 
@@ -42,8 +44,9 @@ QString escaped(const QByteArray& raw) {
 
 } // namespace
 
-MoonlightRtspClient::MoonlightRtspClient(std::string host, std::uint16_t rtspPort, int timeoutMs)
-    : host_(std::move(host)), rtspPort_(rtspPort), timeoutMs_(timeoutMs) {}
+MoonlightRtspClient::MoonlightRtspClient(std::string host, std::uint16_t rtspPort,
+                                         const ports::IClock& clock, int requestMs)
+    : host_(std::move(host)), rtspPort_(rtspPort), clock_(clock), requestMs_(requestMs) {}
 
 std::optional<ml::RtspResponse>
 MoonlightRtspClient::send(const std::string& command, const std::string& target,
@@ -52,9 +55,14 @@ MoonlightRtspClient::send(const std::string& command, const std::string& target,
     const int cseq = nextCseq();
     stage_ = command + " (CSeq " + std::to_string(cseq) + ")";
 
+    const std::int64_t deadline = clock_.nowMs() + requestMs_;
+    const auto left = [this, deadline] {
+        return static_cast<int>(std::max<std::int64_t>(deadline - clock_.nowMs(), 0));
+    };
+
     const std::unique_ptr<QTcpSocket> socket(source::net::lanSocket<QTcpSocket>());
     socket->connectToHost(QString::fromStdString(host_), rtspPort_);
-    if (!socket->waitForConnected(timeoutMs_)) {
+    if (!socket->waitForConnected(left())) {
         qCWarning(lcMoonlightRtsp) << "connect for" << QString::fromStdString(stage_)
                                    << "failed:" << socket->errorString();
         return std::nullopt;
@@ -64,7 +72,7 @@ MoonlightRtspClient::send(const std::string& command, const std::string& target,
         QByteArray::fromStdString(ml::buildRtspRequest(command, target, cseq, options, payload));
     qCDebug(lcMoonlightRtsp) << "->" << QString::fromStdString(stage_) << "target"
                              << QString::fromStdString(target) << out.size() << "bytes";
-    if (socket->write(out) != out.size() || !socket->waitForBytesWritten(timeoutMs_)) {
+    if (socket->write(out) != out.size() || !socket->waitForBytesWritten(left())) {
         qCWarning(lcMoonlightRtsp)
             << QString::fromStdString(stage_) << "could not be written:" << socket->errorString();
         return std::nullopt;
@@ -74,14 +82,21 @@ MoonlightRtspClient::send(const std::string& command, const std::string& target,
     // DESCRIBE, and since it closes the connection once it has answered, the
     // rest of the stream is the body.
     QByteArray buffer;
-    for (;;) {
+    const auto isAnswered = [&buffer, &socket] {
         buffer += socket->readAll();
-        if (ml::rtspResponseComplete(buffer.toStdString())) { break; }
-        if (socket->state() == QAbstractSocket::UnconnectedState) { break; }
-        if (!socket->waitForReadyRead(timeoutMs_)) { break; }
+        return ml::rtspResponseComplete(buffer.toStdString()) ||
+               socket->state() == QAbstractSocket::UnconnectedState;
+    };
+    int remaining = left();
+    while (remaining > 0 && !isAnswered()) {
+        socket->waitForReadyRead(remaining);
+        remaining = left();
     }
-    buffer += socket->readAll();
-    socket->abort();
+    if (remaining == 0) {
+        qCWarning(lcMoonlightRtsp) << QString::fromStdString(stage_) << "had no whole answer in"
+                                   << requestMs_ << "ms, only" << buffer.size() << "bytes";
+        return std::nullopt;
+    }
 
     if (buffer.isEmpty()) {
         qCWarning(lcMoonlightRtsp) << "host closed the connection during"
@@ -121,9 +136,11 @@ std::optional<ml::RtspResponse> MoonlightRtspClient::setup(const std::string& st
 // names no port for them is not a failed handshake.
 std::optional<RtspHandshakeResult> MoonlightRtspClient::negotiateStreams() {
     const auto audio = setup("audio");
+    if (!audio.has_value()) { return std::nullopt; }
     const auto video = setup("video");
+    if (!video.has_value()) { return std::nullopt; }
     const auto control = setup("control");
-    if (!audio.has_value() || !video.has_value() || !control.has_value()) { return std::nullopt; }
+    if (!control.has_value()) { return std::nullopt; }
 
     const auto controlPort = ml::setupServerPort(*control);
     if (!controlPort.has_value()) { return std::nullopt; }

@@ -580,6 +580,8 @@ set(DISH_IO_SOURCES
     src/source/net/DeepLinkCodec.cpp
     src/source/net/HostAddressParser.h
     src/source/net/HostAddressParser.cpp
+    src/source/net/HostLookup.h
+    src/source/net/HostLookup.cpp
     src/source/net/LinkKindProbe.h
     src/source/net/LinkKindProbe.cpp
     src/source/net/LanSocket.h

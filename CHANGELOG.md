@@ -67,6 +67,9 @@ share a version number.
 - Dish reaches the PCs on your network directly. It used to ask Windows for a
   proxy first, which could hold the window still for up to a second and sent
   the traffic to the proxy when there was one. Update checks still use it.
+- Each step of starting a Moonlight session takes five seconds at most, also
+  when the host stalls halfway through an answer. Finding a PC by its name
+  takes five seconds at most, too, where it could take ten.
 
 ### Changed
 

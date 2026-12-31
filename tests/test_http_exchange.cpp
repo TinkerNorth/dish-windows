@@ -20,16 +20,21 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include <QByteArray>
+#include <QHostAddress>
 #include <QNetworkProxy>
 #include <QObject>
 #include <QSslConfiguration>
 #include <QSslSocket>
 #include <QString>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTimer>
 #include <QUrl>
 
 #include <memory>
 #include <optional>
 #include <utility>
+#include <vector>
 
 using dish::http::exchangeHttp;
 using dish::http::HttpDone;
@@ -148,6 +153,42 @@ TEST_CASE("exchange: a port nothing listens on is refused, however long the dial
     REQUIRE(spinUntil([&outcome] { return outcome.has_value(); }, kDialEndsMs));
     CHECK(outcome->response.status == 0);
     CHECK(outcome->failure == TransportFailure::Refused);
+}
+
+TEST_CASE("exchange: one deadline covers the dial, the handshake and every read",
+          "[http][exchange][budget]") {
+    REQUIRE(dish::test::useTestTlsBackend());
+    QTcpServer silent;
+    REQUIRE(silent.listen(QHostAddress::LocalHost, 0));
+    QTcpServer dribbling;
+    REQUIRE(dribbling.listen(QHostAddress::LocalHost, 0));
+    QTimer everyMs;
+    QObject::connect(&dribbling, &QTcpServer::newConnection, &dribbling, [&dribbling, &everyMs] {
+        QTcpSocket* const client = dribbling.nextPendingConnection();
+        client->write("HTTP/1.1 200 OK\r\nX-Padding: ");
+        QObject::connect(&everyMs, &QTimer::timeout, client, [client] { client->write("x"); });
+        everyMs.start(1);
+    });
+
+    HttpRequest unansweredDial = getFrom(50000, false);
+    unansweredDial.url.setHost(QStringLiteral("192.0.2.1"));
+    const std::vector<std::pair<const char*, HttpRequest>> requests{
+        {"the dial", unansweredDial},
+        {"the TLS handshake", getFrom(silent.serverPort(), true)},
+        {"the answer", getFrom(silent.serverPort(), false)},
+        {"an answer a byte at a time", getFrom(dribbling.serverPort(), false)},
+    };
+    for (const auto& [stuckIn, request] : requests) {
+        CAPTURE(stuckIn);
+        HttpRequest limited = request;
+        limited.timeoutMs = 100;
+        QObject owner;
+        std::optional<HttpResult> outcome;
+        exchangeHttp(&owner, std::move(limited), {},
+                     [&outcome](const HttpResult& result) { outcome = result; });
+        REQUIRE(spinUntil([&outcome] { return outcome.has_value(); }, 5000));
+        CHECK(outcome->failure == TransportFailure::TimedOut);
+    }
 }
 
 TEST_CASE("exchange: a host in the house is dialled without a proxy", "[http][exchange][proxy]") {

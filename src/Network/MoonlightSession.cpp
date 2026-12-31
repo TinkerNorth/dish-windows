@@ -8,6 +8,7 @@
 #include "core/moonlight/MoonlightCrypto.h"
 #include "core/moonlight/MoonlightPairing.h"
 #include "core/moonlight/MoonlightRtsp.h"
+#include "core/ports/IClock.h"
 #include "repository/MoonlightHostRepository.h"
 #include "source/net/LanSocket.h"
 #include "source/screen/ScreenVideoDecoder.h"
@@ -912,7 +913,8 @@ void MoonlightSession::beginRtspAndControl() {
         const int colon = target.lastIndexOf(QLatin1Char(':'));
         if (colon >= 0) { rtspPort = static_cast<std::uint16_t>(target.mid(colon + 1).toUShort()); }
 
-        MoonlightRtspClient rtsp(ip, rtspPort);
+        const ports::SystemClock clock;
+        MoonlightRtspClient rtsp(ip, rtspPort, clock);
         const auto result =
             decodeMedia ? rtsp.handshake(announce)
                         : rtsp.handshake(fallbackMode.width, fallbackMode.height, fallbackMode.fps);
