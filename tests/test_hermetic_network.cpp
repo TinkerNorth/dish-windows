@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// HermeticNetwork.cpp from the inside: what the code under test sends stays in this process.
+// HermeticNetwork.cpp from the inside: what the code under test sends stays in this process, and
+// nothing from anywhere else gets in.
 
 #include "HermeticNetwork.h"
 #include "InstalledCatalog.h"
@@ -40,6 +41,7 @@
 #include <initializer_list>
 #include <string>
 
+using dish::test::askedForEveryAddress;
 using dish::test::judgementOf;
 using dish::test::lastRefusal;
 using dish::test::Library;
@@ -72,6 +74,11 @@ void sendsAsEnetDoes(SOCKET own) {
     ::WSASendMsg(own, &message, 0, &sent, nullptr, nullptr);
 }
 void connects(SOCKET own) { ::connect(own, toPort9, sizeof(kPort9)); }
+void listensOnPort9(SOCKET own) { ::bind(own, toPort9, sizeof(kPort9)); }
+void listensOnAnotherHost(SOCKET own) {
+    const SOCKADDR_INET at = address("192.0.2.1", 0); // which Windows refuses by itself
+    ::bind(own, reinterpret_cast<const sockaddr*>(&at), sizeof(at.Ipv4));
+}
 void looksUpAName(SOCKET /*own*/) {
     static const std::string name(64, 'a');
     ADDRINFOA* found = nullptr;
@@ -214,6 +221,48 @@ TEST_CASE("A test talks to its own listeners, through Qt and through Winsock", "
     CHECK(udp.receiveDatagram().data() == "by Winsock");
 }
 
+TEST_CASE("A socket that asks for every address of the PC hears this PC alone", "[hermetic]") {
+    dish::test::ensureApp();
+    const dish::net::WinsockInit winsock;
+    for (const char* every : {"0.0.0.0", "::"}) {
+        CAPTURE(every);
+        SOCKADDR_INET at = address(every, 0);
+        auto* const where = reinterpret_cast<sockaddr*>(&at);
+        int size = sizeof(at);
+        const SOCKET own = ::socket(at.si_family, SOCK_DGRAM, IPPROTO_UDP);
+        CHECK(::bind(own, where, size) == 0);
+        CHECK(::getsockname(own, where, &size) == 0);
+        ::closesocket(own);
+        CHECK(QHostAddress(where).isLoopback());
+        CHECK(askedForEveryAddress(ntohs(at.Ipv4.sin_port)));
+    }
+
+    QTcpServer tcp; // a socket for both versions
+    REQUIRE(tcp.listen(QHostAddress::Any));
+    CHECK(tcp.serverAddress().isLoopback());
+    CHECK(askedForEveryAddress(tcp.serverPort()));
+    QTcpSocket caller;
+    caller.connectToHost(QHostAddress::LocalHost, tcp.serverPort());
+    CHECK(caller.waitForConnected());
+
+    // What a socket asked for is kept, for a test that has to know.
+    QUdpSocket quiet;
+    REQUIRE(quiet.bind(QHostAddress::LocalHost));
+    CHECK_FALSE(askedForEveryAddress(quiet.localPort()));
+}
+
+TEST_CASE("A test listens again on a port it has had", "[hermetic]") {
+    dish::test::ensureApp();
+    quint16 port = 0;
+    {
+        QUdpSocket first;
+        REQUIRE(first.bind(QHostAddress::LocalHost));
+        port = first.localPort();
+    }
+    CHECK(QUdpSocket().bind(QHostAddress::AnyIPv4, port));
+    CHECK(askedForEveryAddress(port));
+}
+
 TEST_CASE("Another host never hears from a test and never answers it", "[hermetic]") {
     // Without the guard nothing leaves this PC either: Windows refuses all but the last by itself,
     // and connecting a datagram socket sends nothing.
@@ -250,6 +299,9 @@ TEST_CASE("Whatever is not a test's own listener ends the run", "[hermetic]") {
     CHECK(endsTheRun(&sendsAsEnetDoes, own.get()));
     CHECK(endsTheRun(&connects, own.get()));
     CHECK(endsTheRun(&looksUpAName, own.get()));
+    CHECK(endsTheRun(&listensOnPort9, own.get())); // a port Windows did not pick for this process
+    CHECK(std::wstring(lastRefusal()).find(L" listening on 127.0.0.1:9;") != std::wstring::npos);
+    CHECK(endsTheRun(&listensOnAnotherHost, own.get()));
 }
 
 TEST_CASE("A network call the guard does not judge ends the run too, and is named", "[hermetic]") {

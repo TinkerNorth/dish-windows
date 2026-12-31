@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+#include "HermeticNetwork.h"
 #include "Network/ScopedSocket.h"
 #include "Network/WinsockInit.h"
 #include "source/connection/LANDiscovery.h"
@@ -141,7 +142,9 @@ TEST_CASE("a stray datagram does not hide a later beacon from the same host", "[
     const dish::net::WinsockInit winsock;
     REQUIRE(winsock.ok());
 
-    const auto found = scanBesideJunk(freeUdpPort());
+    const std::uint16_t port = freeUdpPort();
+    const auto found = scanBesideJunk(port);
+    CHECK(dish::test::askedForEveryAddress(port)); // a satellite is another PC
 
     // One row, not one per repeat: the beacon is still deduplicated by address.
     REQUIRE(found.size() == 1);
