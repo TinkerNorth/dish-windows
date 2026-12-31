@@ -123,6 +123,9 @@ set(DISH_TEST_SOURCES
     test_session_reconcile.cpp
     test_satellite_link_state.cpp
     test_satellite_trust.cpp
+    test_connection_maps.cpp
+    test_connection_card_assembly.cpp
+    test_controller_card_maps.cpp
     test_connection_rows.cpp
     test_link_tier.cpp
     test_resend_pacer.cpp
