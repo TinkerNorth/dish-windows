@@ -168,7 +168,7 @@ AppModel::AppModel(Surroundings surroundings, QObject* parent)
       backgroundCoordinator_(std::make_unique<composer::BackgroundCoordinator>(
           &backgroundStore_, tray_.get(), notifier_.get(), nullptr)),
       sleepCoordinator_(std::make_unique<composer::SleepCoordinator>(
-          sleepMonitor_.get(), connections_.get(),
+          sleepMonitor_.get(), [this](reducer::SleepEffect effect) { onSleepEffect(effect); },
           [this] { return streamingSlotCount_.value() > 0; }, nullptr)),
       trayComposer_(backgroundCoordinator_->windowVisible(), streamingSlotCount_, trayContext_),
       trayController_(trayComposer_.state(), tray_.get()),
@@ -414,8 +414,6 @@ AppModel::AppModel(Surroundings surroundings, QObject* parent)
                      &AppModel::rescanAll);
     taskbarUpdateSub_ = updateCoordinator_.status().subscribe(
         [this](const reducer::UpdateStatus&) { republishTaskbar(); }, /*emitCurrent=*/false);
-    QObject::connect(sleepCoordinator_.get(), &composer::SleepCoordinator::sleepEffectApplied, this,
-                     &AppModel::onSleepEffect);
 
     // Every actuator cap goes through the one router, so the descriptor claims
     // exactly what actuate*() would land: the SDL probe for a framework slot,
@@ -624,9 +622,7 @@ AppModel::~AppModel() {
     if (backgroundCoordinator_ != nullptr) {
         QObject::disconnect(backgroundCoordinator_.get(), nullptr, this, nullptr);
     }
-    if (sleepCoordinator_ != nullptr) {
-        QObject::disconnect(sleepCoordinator_.get(), nullptr, this, nullptr);
-    }
+    sleepCoordinator_.reset();
     if (multiStream_ != nullptr) {
         QObject::disconnect(multiStream_.get(), nullptr, this, nullptr);
     }
@@ -1075,16 +1071,16 @@ void AppModel::onSleepEffect(reducer::SleepEffect effect) {
         break;
     case reducer::SleepEffect::TearDown:
         sleeping_ = true;
-        if (powerBridge_ != nullptr) { powerBridge_->pauseForSleep(); }
+        powerBridge_->pauseForSleep();
+        connections_->prepareForSleep();
         reconcileForegroundDiscovery();
         reconcileInputRateTimer();
         reconcileHighRateSession();
         break;
     case reducer::SleepEffect::Reconnect:
         sleeping_ = false;
-        // D-100: fast < 1.5 s reconnect after Windows Modern Standby / handheld resume.
-        wifi_->autoReconnectAll();
-        if (powerBridge_ != nullptr) { powerBridge_->resumeFromSleep(); }
+        connections_->resumeFromSleep();
+        powerBridge_->resumeFromSleep();
         reconcileForegroundDiscovery(/*forceRescan=*/true);
         reconcileInputRateTimer();
         reconcileHighRateSession();

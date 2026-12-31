@@ -6,7 +6,9 @@
 // a real suspend, a dark screen or a lock.
 
 #include "app/AppModel.h"
+#include "composer/MediaPipelineSupervisor.h"
 #include "composer/PowerLifecycleBridge.h"
+#include "core/model/Protocol.h"
 #include "core/reducer/KeepAwake.h"
 #include "core/reducer/SleepCycle.h"
 #include "FakeWifiEffects.h"
@@ -17,6 +19,7 @@
 #include "Network/SatelliteClient.h"
 #include "Network/WifiConnection.h"
 #include "Network/WifiConnectionManager.h"
+#include "source/system/SleepMonitor.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -71,6 +74,8 @@ class PlayingModel {
 
     // The satellite listens and never answers, so an attempt stays one until the test ends it.
     void letSatelliteAccept() {
+        session().setSettledProtocolVersion(dish::proto::kProtocolVersionScreen, false);
+        session().setScreenGrant(true, true, QString());
         const auto link = std::make_shared<dish::net::SatelliteClient>();
         session().markConnected(
             link, QStringLiteral("c1"), 1, false, [] {}, [](std::uint8_t) {}, [] {}, [] {});
@@ -89,6 +94,13 @@ class PlayingModel {
     dish::test::FakeWifiEffects wifi_;
     std::unique_ptr<dish::AppModel> model_;
     QString id_;
+};
+
+// The PC that suspends just as Dish is quitting.
+class SuspendsOnStop final : public dish::source::SleepMonitor {
+  public:
+    void start() override {}
+    void stop() override { emit powerChanged(PowerFact::Suspending); }
 };
 
 } // namespace
@@ -141,4 +153,29 @@ TEST_CASE("model power: a lock and an unlock let go of the keys held on the othe
     CHECK(released == 1);
     playing.sayLocked(false);
     CHECK(released == 2);
+}
+
+TEST_CASE("model power: the picture that was on screen comes back once the PC is reached again",
+          "[appmodel][sleep]") {
+    PlayingModel playing;
+    auto* const media = playing.model().mediaSupervisor();
+    media->openPlayWindowFor(playing.id());
+
+    playing.say(PowerFact::Suspending);
+    CHECK_FALSE(media->playWindowOpen());
+    playing.say(PowerFact::Resumed);
+    CHECK_FALSE(media->playWindowOpen());
+    playing.letSatelliteAccept();
+    CHECK(media->playWindowOpen());
+    CHECK(media->playWindowPcId() == playing.id());
+}
+
+TEST_CASE("model power: a suspend that comes while the model goes away is left alone",
+          "[appmodel][sleep][lifecycle]") {
+    dish::test::ensureApp();
+    dish::test::FakeWifiEffects wifi;
+    auto model = dish::test::isolatedModel(wifi, std::make_unique<SuspendsOnStop>());
+    model->start();
+    model.reset();
+    SUCCEED();
 }
