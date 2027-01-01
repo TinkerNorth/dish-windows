@@ -81,7 +81,7 @@ MoonlightRtspClient::send(const std::string& command, const std::string& target,
     // Content-length frames the reply when the host sends one. It does not on
     // DESCRIBE, and since it closes the connection once it has answered, the
     // rest of the stream is the body.
-    constexpr qsizetype kMaxBytes = static_cast<qsizetype>(kMaxResponseBytes);
+    constexpr auto kMaxBytes = static_cast<qsizetype>(kMaxResponseBytes);
     QByteArray buffer;
     bool oversized = false;
     const auto drain = [&buffer, &socket, &oversized] {
