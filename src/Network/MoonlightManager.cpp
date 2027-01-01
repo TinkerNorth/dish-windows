@@ -255,6 +255,7 @@ MoonlightManager::MoonlightManager(std::shared_ptr<QSettings> settings, ScanFn s
     : QObject(parent),
       repo_(std::make_unique<repository::MoonlightHostRepository>(std::move(settings))),
       scan_(std::move(scan)) {
+    repo_->dropPadNumbers();
     bindings_ = repo_->bindings();
 }
 

@@ -41,24 +41,60 @@ bindingsToReattach(const std::vector<MoonlightBindingFact>& standing,
                    const std::unordered_set<std::string>& moonlightBoundSlotIds) {
     std::vector<Reattach> out;
     std::unordered_set<std::string> claimed;
-    for (const auto& binding : standing) {
-        const PresentPad* pad = nullptr;
+    std::vector<bool> matched(standing.size(), false);
+
+    auto claim = [&](std::size_t index, const PresentPad& pad) {
+        matched[index] = true;
+        claimed.insert(pad.slotId);
+        if (moonlightBoundSlotIds.count(pad.slotId) == 0) {
+            out.push_back({standing[index], pad.slotId, pad.identity});
+        }
+    };
+
+    // Pads already met and bound in this run keep the record under their current slot id first,
+    // so an unmatched record of the same identity cannot claim an already-bound pad.
+    for (std::size_t i = 0; i < standing.size(); ++i) {
+        const auto& binding = standing[i];
+        for (const auto& candidate : present) {
+            if (!candidate.bindable || claimed.count(candidate.slotId) > 0 ||
+                moonlightBoundSlotIds.count(candidate.slotId) == 0) {
+                continue;
+            }
+            if (candidate.slotId != binding.slotId) { continue; }
+            if (!binding.padIdentity.empty() && candidate.identity != binding.padIdentity) {
+                continue;
+            }
+            claim(i, candidate);
+            break;
+        }
+    }
+
+    // Records that name a pad take their pad before legacy slot-only records can.
+    for (std::size_t i = 0; i < standing.size(); ++i) {
+        if (matched[i] || standing[i].padIdentity.empty()) { continue; }
+        const auto& binding = standing[i];
         for (const auto& candidate : present) {
             if (!candidate.bindable || claimed.count(candidate.slotId) > 0) { continue; }
-            const bool byIdentity =
-                !binding.padIdentity.empty() && candidate.identity == binding.padIdentity;
-            const bool bySlot = binding.padIdentity.empty() && candidate.slotId == binding.slotId;
-            if (byIdentity || bySlot) {
-                pad = &candidate;
+            if (candidate.identity == binding.padIdentity) {
+                claim(i, candidate);
                 break;
             }
         }
-        if (pad == nullptr) { continue; }
-        claimed.insert(pad->slotId);
-        if (moonlightBoundSlotIds.count(pad->slotId) == 0) {
-            out.push_back({binding, pad->slotId, pad->identity});
+    }
+
+    // Legacy slot-only records take an unclaimed pad on their old slot id.
+    for (std::size_t i = 0; i < standing.size(); ++i) {
+        if (matched[i] || !standing[i].padIdentity.empty()) { continue; }
+        const auto& binding = standing[i];
+        for (const auto& candidate : present) {
+            if (!candidate.bindable || claimed.count(candidate.slotId) > 0) { continue; }
+            if (candidate.slotId == binding.slotId) {
+                claim(i, candidate);
+                break;
+            }
         }
     }
+
     return out;
 }
 

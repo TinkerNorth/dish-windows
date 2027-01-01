@@ -97,3 +97,32 @@ TEST_CASE("only the bindings whose pads are here are put back", "[moonlight][bin
     REQUIRE(plan.size() == 1);
     CHECK(plan.front().slotId == kOtherPad);
 }
+
+TEST_CASE("an already-bound pad keeps its own record ahead of an unmatched same-identity record",
+          "[moonlight][binding][reattach]") {
+    MoonlightBindingFact waiting = standing("saved:0", kDualSense);
+    waiting.hostId = "ml:ip:192.168.0.10";
+    MoonlightBindingFact alreadyMet = standing(kPad, kDualSense);
+    alreadyMet.hostId = "ml:ip:192.168.0.20";
+
+    const auto plan = bindingsToReattach({waiting, alreadyMet},
+                                         {{kPad, kDualSense}, {kOtherPad, kDualSense}}, {kPad});
+    REQUIRE(plan.size() == 1);
+    CHECK(plan.front().binding.slotId == "saved:0");
+    CHECK(plan.front().binding.hostId == "ml:ip:192.168.0.10");
+    CHECK(plan.front().slotId == kOtherPad);
+}
+
+TEST_CASE("an identity-bearing record wins over an earlier legacy slot-only record",
+          "[moonlight][binding][reattach]") {
+    MoonlightBindingFact legacy = standing(kPad);
+    legacy.hostId = "ml:ip:192.168.0.10";
+    MoonlightBindingFact named = standing("saved:1", kDualSense);
+    named.hostId = "ml:ip:192.168.0.20";
+
+    const auto plan = bindingsToReattach({legacy, named}, {{kPad, kDualSense}}, kNone);
+    REQUIRE(plan.size() == 1);
+    CHECK(plan.front().binding.slotId == "saved:1");
+    CHECK(plan.front().binding.hostId == "ml:ip:192.168.0.20");
+    CHECK(plan.front().slotId == kPad);
+}

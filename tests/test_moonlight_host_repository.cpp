@@ -337,3 +337,36 @@ TEST_CASE("a binding keeps the pad's identity, and a record from before it exist
     CHECK(legacy.isValid());
     CHECK(legacy.padIdentity.isEmpty());
 }
+
+TEST_CASE("dropPadNumbers moves identity-bearing records off run-scoped slot ids",
+          "[moonlight][repo]") {
+    auto settings = dish::test::makeSharedSettings();
+    MoonlightHostRepository repo(settings);
+
+    dish::models::MoonlightBinding namedA;
+    namedA.slotId = QStringLiteral("sdl:0");
+    namedA.hostId = QStringLiteral("ml:ip:192.168.0.2");
+    namedA.padIdentity = QStringLiteral("guid:0300aabb/serial:11:22:33");
+    repo.rememberBinding(namedA);
+
+    dish::models::MoonlightBinding legacy;
+    legacy.slotId = QStringLiteral("sdl:1");
+    legacy.hostId = QStringLiteral("ml:ip:192.168.0.3");
+    repo.rememberBinding(legacy);
+
+    dish::models::MoonlightBinding namedB;
+    namedB.slotId = QStringLiteral("sdl:2");
+    namedB.hostId = QStringLiteral("ml:ip:192.168.0.4");
+    namedB.padIdentity = QStringLiteral("guid:0300aabb/serial:11:22:33"); // same identity allowed
+    repo.rememberBinding(namedB);
+
+    repo.dropPadNumbers();
+
+    const auto after = MoonlightHostRepository(settings).bindings();
+    REQUIRE(after.size() == 3);
+    CHECK(after[0].slotId == QStringLiteral("saved:0"));
+    CHECK(after[0].padIdentity == namedA.padIdentity);
+    CHECK(after[1].slotId == QStringLiteral("sdl:1")); // slot-only legacy record untouched
+    CHECK(after[2].slotId == QStringLiteral("saved:2"));
+    CHECK(after[2].padIdentity == namedB.padIdentity);
+}
