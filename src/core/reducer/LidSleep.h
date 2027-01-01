@@ -93,6 +93,7 @@ inline LidSleepReduction reduceLidOnSleepEffect(const LidSleepState& current, Sl
                                                 bool streaming) {
     switch (effect) {
     case SleepEffect::None:
+    case SleepEffect::Hold:
         return LidSleepReduction{current, LidNotice::None};
     case SleepEffect::TearDown:
         return reduceSleepBegan(current, streaming);

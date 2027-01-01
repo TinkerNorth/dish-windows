@@ -145,6 +145,9 @@ TEST_CASE("lid toast: an inert sleep edge changes nothing", "[lid]") {
     const LidSleepReduction inert = reduceLidOnSleepEffect(asleep, SleepEffect::None, kIdle);
     REQUIRE(inert.next == asleep);
     REQUIRE(inert.notice == LidNotice::None);
+    const LidSleepReduction held = reduceLidOnSleepEffect(asleep, SleepEffect::Hold, kIdle);
+    REQUIRE(held.next == asleep);
+    REQUIRE(held.notice == LidNotice::None);
 }
 
 TEST_CASE("lid state: equality covers every field", "[lid]") {

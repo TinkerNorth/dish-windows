@@ -300,3 +300,22 @@ TEST_CASE("power monitor: starting twice and stopping twice are the same as once
     monitor.stop();
     REQUIRE_FALSE(monitor.isStarted());
 }
+
+TEST_CASE("power monitor: display state is watched only on Modern Standby (AoAc)",
+          "[sleep][display][windows]") {
+    dish::test::ensureApp();
+    static_cast<void>(WindowsPowerSleepMonitor::hostUsesModernStandby());
+
+    WindowsPowerSleepMonitor classic([] { return false; });
+    classic.start();
+    CHECK(classic.isWatchingSuspends());
+    CHECK_FALSE(classic.isWatchingDisplay());
+    classic.stop();
+
+    WindowsPowerSleepMonitor modernStandby([] { return true; });
+    modernStandby.start();
+    CHECK(modernStandby.isWatchingSuspends());
+    CHECK(modernStandby.isWatchingDisplay());
+    modernStandby.stop();
+    CHECK_FALSE(modernStandby.isWatchingDisplay());
+}

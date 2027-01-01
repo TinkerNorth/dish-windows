@@ -11,6 +11,7 @@
 #include "core/model/Protocol.h"
 #include "core/reducer/KeepAwake.h"
 #include "core/reducer/SleepCycle.h"
+#include "FakeHttpsListener.h"
 #include "FakeWifiEffects.h"
 #include "InstalledCatalog.h"
 #include "IsolatedModel.h"
@@ -24,10 +25,14 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include <QElapsedTimer>
 #include <QHostAddress>
 #include <QString>
 #include <QTcpServer>
+#include <QTimer>
 
+#include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <memory>
 
@@ -178,4 +183,120 @@ TEST_CASE("model power: a suspend that comes while the model goes away is left a
     model->start();
     model.reset();
     SUCCEED();
+}
+
+namespace {
+
+// A started model talking to a real loopback HTTPS listener, with an injected goodbye bound.
+class GoodbyeModel {
+  public:
+    explicit GoodbyeModel(std::chrono::milliseconds goodbyeWait) {
+        REQUIRE(dish::test::useTestTlsBackend());
+        satellite_ = std::make_unique<dish::test::FakeHttpsListener>();
+        REQUIRE(satellite_->listening());
+        dish::models::DiscoveredServer pc;
+        pc.machineId = QStringLiteral("goodbye-pc");
+        pc.name = QStringLiteral("Goodbye PC");
+        pc.ip = QStringLiteral("127.0.0.1");
+        pc.httpPort = satellite_->port();
+        id_ = pc.id();
+
+        model_ = dish::test::isolatedModel(wifi_, std::make_unique<dish::test::AlwaysAwake>(),
+                                           goodbyeWait);
+        model_->store()->remember(pc);
+        model_->store()->setSharedKey(QString(64, QLatin1Char('1')), id_);
+        model_->start();
+        auto* const conn = model_->wifi()->get(id_);
+        conn->setSettledProtocolVersion(dish::proto::kProtocolVersionScreen, false);
+        const auto link = std::make_shared<dish::net::SatelliteClient>();
+        conn->markConnected(
+            link, QStringLiteral("c1"), 1, false, [] {}, [](std::uint8_t) {}, [] {}, [] {});
+        link->stopHeartbeat();
+        dish::test::spinUntil([] { return false; }, 100);
+    }
+    ~GoodbyeModel() { model_->store()->forget(id_); }
+    GoodbyeModel(const GoodbyeModel&) = delete;
+    GoodbyeModel& operator=(const GoodbyeModel&) = delete;
+    GoodbyeModel(GoodbyeModel&&) = delete;
+    GoodbyeModel& operator=(GoodbyeModel&&) = delete;
+
+    void suspend() { emit model_->sleepMonitor()->powerChanged(PowerFact::Suspending); }
+    void resume() { emit model_->sleepMonitor()->powerChanged(PowerFact::Resumed); }
+    long long goodbyes() const {
+        return std::count_if(satellite_->requests().begin(), satellite_->requests().end(),
+                             [](const auto& r) { return r.method == "DELETE"; });
+    }
+    dish::AppModel& model() { return *model_; }
+    dish::test::FakeHttpsListener& satellite() { return *satellite_; }
+    const QString& id() const { return id_; }
+
+  private:
+    std::unique_ptr<dish::test::FakeHttpsListener> satellite_;
+    dish::test::FakeWifiEffects wifi_;
+    std::unique_ptr<dish::AppModel> model_;
+    QString id_;
+};
+
+} // namespace
+
+TEST_CASE("model power: suspend waits for a late-answering satellite to receive its goodbye",
+          "[appmodel][sleep]") {
+    GoodbyeModel dish(std::chrono::milliseconds{1000});
+    dish.satellite().hold();
+    QTimer::singleShot(40, &dish.model(), [&dish] { dish.satellite().release(); });
+
+    QElapsedTimer elapsed;
+    elapsed.start();
+    dish.suspend();
+    CHECK(dish.goodbyes() == 1);
+    CHECK_FALSE(dish.model().wifi()->isSayingGoodbye());
+    CHECK(elapsed.elapsed() >= 30);
+    CHECK(elapsed.elapsed() < 800);
+}
+
+TEST_CASE("model power: suspend stops waiting at the bound when a satellite never answers",
+          "[appmodel][sleep]") {
+    GoodbyeModel dish(std::chrono::milliseconds{150});
+    dish.satellite().hold();
+
+    QElapsedTimer elapsed;
+    elapsed.start();
+    dish.suspend();
+    CHECK(elapsed.elapsed() >= 120);
+    CHECK(elapsed.elapsed() < 800);
+    CHECK_FALSE(dish.model().isDiscoveryActive());
+    CHECK(dish.model().wifi()->get(dish.id())->state() == SessionState::Idle);
+}
+
+TEST_CASE("model power: a second suspend notice waits out the same goodbye budget",
+          "[appmodel][sleep]") {
+    GoodbyeModel dish(std::chrono::milliseconds{1000});
+    dish.satellite().hold();
+    QElapsedTimer elapsed;
+    qint64 secondReturnedAt = -1;
+    QTimer::singleShot(30, &dish.model(), [&] {
+        dish.suspend();
+        secondReturnedAt = elapsed.elapsed();
+    });
+    QTimer::singleShot(120, &dish.model(), [&] { dish.satellite().release(); });
+
+    elapsed.start();
+    dish.suspend();
+    CHECK(dish.goodbyes() == 1);
+    CHECK(secondReturnedAt >= 100);
+    CHECK(elapsed.elapsed() < 800);
+}
+
+TEST_CASE("model power: a resume arriving during the goodbye wait ends it at once",
+          "[appmodel][sleep]") {
+    GoodbyeModel dish(std::chrono::milliseconds{2000});
+    dish.satellite().hold();
+    QTimer::singleShot(40, &dish.model(), [&dish] { dish.resume(); });
+
+    QElapsedTimer elapsed;
+    elapsed.start();
+    dish.suspend();
+    CHECK(elapsed.elapsed() < 800);
+    CHECK(dish.model().isDiscoveryActive());
+    CHECK(dish.model().wifi()->get(dish.id())->state() == SessionState::Linking);
 }

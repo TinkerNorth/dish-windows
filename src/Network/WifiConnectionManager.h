@@ -183,6 +183,8 @@ class WifiConnectionManager : public QObject {
     // remembered list on the way back is the only path that always converges.
     void prepareForSleep();
     void resumeFromSleep();
+    // Whether a satellite is still being told that its session is over. goodbyesSaid: none is.
+    bool isSayingGoodbye() const { return goodbyesOut_ > 0; }
     // Ends every session on this side only, joining its heartbeat and receive threads, and tells
     // no one. An owner's teardown calls it before anything a session's handlers reach goes.
     void stopEverySession();
@@ -232,6 +234,7 @@ class WifiConnectionManager : public QObject {
                            HTTPClient::AckCb cb);
 
   signals:
+    void goodbyesSaid();
     void poolChanged();
     // Kept separate from poolChanged so the hub and AppModel rebuild cascade never
     // runs for a cosmetic 1 Hz figure.
@@ -504,6 +507,7 @@ class WifiConnectionManager : public QObject {
     // Satellites the user disconnected, which only a user connect or a forget releases.
     QSet<QString> userDisconnected_;
     bool asleep_ = false;
+    int goodbyesOut_ = 0;
     // Single-flight guard: the ack ticks every second but the GET can take longer.
     QSet<QString> reconcileInFlight_;
 

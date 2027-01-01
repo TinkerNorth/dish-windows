@@ -39,6 +39,7 @@
 #include <vector>
 
 #include <QDateTime>
+#include <QEventLoop>
 #include <QLocale>
 #include <QStringList>
 #include <QtConcurrent/QtConcurrent>
@@ -170,6 +171,7 @@ AppModel::AppModel(Surroundings surroundings, QObject* parent)
       sleepCoordinator_(std::make_unique<composer::SleepCoordinator>(
           sleepMonitor_.get(), [this](reducer::SleepEffect effect) { onSleepEffect(effect); },
           [this] { return streamingSlotCount_.value() > 0; }, nullptr)),
+      goodbyeWait_(surroundings.goodbyeWait),
       trayComposer_(backgroundCoordinator_->windowVisible(), streamingSlotCount_, trayContext_),
       trayController_(trayComposer_.state(), tray_.get()),
       startupGateway_(std::make_unique<source::WindowsRunKeyStartupGateway>()),
@@ -622,6 +624,7 @@ AppModel::~AppModel() {
         QObject::disconnect(backgroundCoordinator_.get(), nullptr, this, nullptr);
     }
     sleepCoordinator_.reset();
+    endGoodbyeWaits();
     if (multiStream_ != nullptr) {
         QObject::disconnect(multiStream_.get(), nullptr, this, nullptr);
     }
@@ -1065,6 +1068,26 @@ void AppModel::reconcileForegroundDiscovery(bool forceRescan) {
     if (activeChanged) { emit discoveryActiveChanged(); }
 }
 
+// Windows stops the PC once its suspend broadcast is answered, and a goodbye leaves only while
+// this thread's event loop runs. Each suspend notice therefore waits until every satellite has
+// been told, and no longer than the single budget set when the sleep began.
+void AppModel::letGoodbyesLeave() {
+    if (wifi_ == nullptr || !wifi_->isSayingGoodbye() || goodbyeTime_.hasExpired()) { return; }
+    QEventLoop loop;
+    QObject::connect(wifi_.get(), &net::WifiConnectionManager::goodbyesSaid, &loop,
+                     &QEventLoop::quit);
+    QTimer::singleShot(goodbyeTime_.remainingTimeAsDuration(), &loop, &QEventLoop::quit);
+    const QPointer<AppModel> self(this);
+    goodbyeLoops_.push_back(&loop);
+    loop.exec(QEventLoop::ExcludeUserInputEvents);
+    if (self != nullptr) { std::erase(goodbyeLoops_, &loop); }
+}
+
+void AppModel::endGoodbyeWaits() {
+    goodbyeTime_.setRemainingTime(0);
+    for (QEventLoop* loop : goodbyeLoops_) { loop->quit(); }
+}
+
 void AppModel::onSleepEffect(reducer::SleepEffect effect) {
     switch (effect) {
     case reducer::SleepEffect::None:
@@ -1073,11 +1096,17 @@ void AppModel::onSleepEffect(reducer::SleepEffect effect) {
         sleeping_ = true;
         powerBridge_->pauseForSleep();
         connections_->prepareForSleep();
+        goodbyeTime_.setRemainingTime(goodbyeWait_);
         reconcileForegroundDiscovery();
         reconcileInputRateTimer();
         reconcileHighRateSession();
+        letGoodbyesLeave();
+        break;
+    case reducer::SleepEffect::Hold:
+        letGoodbyesLeave();
         break;
     case reducer::SleepEffect::Reconnect:
+        endGoodbyeWaits();
         sleeping_ = false;
         connections_->resumeFromSleep();
         powerBridge_->resumeFromSleep();

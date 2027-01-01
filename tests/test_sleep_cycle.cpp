@@ -36,8 +36,8 @@ TEST_CASE("reduceSleepCycle: every power fact in every phase", "[sleep]") {
     const auto row = GENERATE(
         Row{"a suspend closes the sessions", kAwake, PowerFact::Suspending, kSuspending,
             SleepEffect::TearDown},
-        Row{"a repeated suspend does nothing more", kSuspending, PowerFact::Suspending, kSuspending,
-            SleepEffect::None},
+        Row{"a repeated suspend holds without tearing down twice", kSuspending,
+            PowerFact::Suspending, kSuspending, SleepEffect::Hold},
         Row{"a resume reconnects", kSuspending, PowerFact::Resumed, kAwake, SleepEffect::Reconnect},
         Row{"a resume without a suspend does nothing", kAwake, PowerFact::Resumed, kAwake,
             SleepEffect::None},

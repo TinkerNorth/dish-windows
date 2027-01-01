@@ -246,18 +246,19 @@ constexpr const char* kNetworkLibraries[] = {"ws2_32.dll", "dnsapi.dll", "winhtt
 
 // The others they import from, by how their names begin. What Qt's reach, they reach through
 // Qt6Network.
-constexpr const char* kOtherLibraries[] = {"advapi32.",    "api-ms-win-core-winrt-",
-                                           "avrt.",        "api-ms-win-crt-",
-                                           "bthprops.",    "clang_rt.asan",
-                                           "crypt32.",     "hid.",
-                                           "kernel32.",    "libcrypto-3",
-                                           "libsodium.",   "msvcp140",
-                                           "ole32.",       "opus.",
-                                           "qt6",          "sdl2",
-                                           "secur32.",     "sentry.",
-                                           "setupapi.",    "shell32.",
-                                           "ucrtbase",     "user32.",
-                                           "vcruntime140", "winmm."};
+constexpr const char* kOtherLibraries[] = {"advapi32.",  "api-ms-win-core-winrt-",
+                                           "avrt.",      "api-ms-win-crt-",
+                                           "bthprops.",  "clang_rt.asan",
+                                           "crypt32.",   "hid.",
+                                           "kernel32.",  "libcrypto-3",
+                                           "libsodium.", "msvcp140",
+                                           "ole32.",     "opus.",
+                                           "powrprof.",  "qt6",
+                                           "sdl2",       "secur32.",
+                                           "sentry.",    "setupapi.",
+                                           "shell32.",   "ucrtbase",
+                                           "user32.",    "vcruntime140",
+                                           "winmm."};
 
 // Of their functions, the ones in use that reach nobody, or nobody a judged one has not reached
 // before, all of them Winsock's. Whoever starts to use another has to judge it first.

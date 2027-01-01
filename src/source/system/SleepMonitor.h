@@ -12,8 +12,10 @@
 //   - Modern Standby (S0): nothing is broadcast. Windows pauses desktop programs a few seconds
 //     after it told those that asked to be told, with RegisterSuspendResumeNotification
 //     (learn.microsoft.com/windows/win32/w8cookbook/desktop-activity-moderator).
-// The message is delivered synchronously either way, so what a listener does is done before the PC
-// sleeps. There is no delay lock to hold, unlike logind.
+// The message is delivered synchronously either way, so what a listener finishes itself before
+// returning runs before the PC sleeps — for the S3 broadcast only (Windows does not wait on a
+// registered notification, and work queued onto the event loop only runs if the listener pumps it).
+// There is no delay lock to hold, unlike logind.
 
 #pragma once
 
@@ -24,6 +26,7 @@
 #include <QByteArray>
 #include <QObject>
 
+#include <functional>
 #include <optional>
 
 namespace dish::source {
@@ -46,7 +49,10 @@ class SleepMonitor : public QObject {
 class WindowsPowerSleepMonitor final : public SleepMonitor, public QAbstractNativeEventFilter {
     Q_OBJECT
   public:
+    using ModernStandbyProbe = std::function<bool()>;
+
     explicit WindowsPowerSleepMonitor(QObject* parent = nullptr);
+    explicit WindowsPowerSleepMonitor(ModernStandbyProbe modernStandby, QObject* parent = nullptr);
     ~WindowsPowerSleepMonitor() override;
 
     // Installs / removes the filter on the application and the window with its registrations.
@@ -76,13 +82,18 @@ class WindowsPowerSleepMonitor final : public SleepMonitor, public QAbstractNati
     // carries, or nothing when the setting is another one or malformed.
     static std::optional<reducer::LidPosition> lidPositionFor(const void* powerSetting);
 
+    // True when Windows reports Modern Standby (Always-On Always-Connected) via GetPwrCapabilities.
+    static bool hostUsesModernStandby() noexcept;
+
     bool isStarted() const { return started_; }
     bool isWatchingSuspends() const { return suspendNotification_ != nullptr; }
+    bool isWatchingDisplay() const { return displayNotification_ != nullptr; }
 
   private:
     void openWindow();
     void closeWindow();
 
+    ModernStandbyProbe modernStandby_;
     bool started_ = false;
     // An HWND and HPOWERNOTIFY handles, kept opaque so this header stays free of
     // <windows.h>.

@@ -934,6 +934,7 @@ target_link_libraries(dish_io
         runtimeobject
         ws2_32
         winmm
+        powrprof
         avrt
         setupapi
         hid

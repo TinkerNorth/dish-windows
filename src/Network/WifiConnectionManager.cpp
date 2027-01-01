@@ -21,6 +21,7 @@
 
 #include <QHostInfo>
 #include <QLoggingCategory>
+#include <QPointer>
 #include <QRandomGenerator>
 #include <QSet>
 #include <QSignalBlocker>
@@ -2230,8 +2231,13 @@ void WifiConnectionManager::closeSession(const QString& id) {
 
 void WifiConnectionManager::releaseSession(const models::DiscoveredServer& server,
                                            const QString& connectionId, const QString& proof) {
+    ++goodbyesOut_;
+    const QPointer<WifiConnectionManager> self(this);
     http_->deleteSession(server.ip, server.httpPort, connectionId, deviceId_, proof,
-                         [](int, bool, const QString&) {});
+                         [self](int, bool, const QString&) {
+                             if (self == nullptr) { return; }
+                             if (--self->goodbyesOut_ == 0) { emit self->goodbyesSaid(); }
+                         });
 }
 
 void WifiConnectionManager::handBackLateGrant(const models::DiscoveredServer& server,

@@ -14,7 +14,10 @@
 #endif
 #include <windows.h>
 
+#include <powrprof.h>
+
 #include <cstring>
+#include <utility>
 
 namespace dish::source {
 
@@ -113,9 +116,19 @@ void unregisterSetting(void*& notification) {
 
 } // namespace
 
-WindowsPowerSleepMonitor::WindowsPowerSleepMonitor(QObject* parent) : SleepMonitor(parent) {}
+WindowsPowerSleepMonitor::WindowsPowerSleepMonitor(QObject* parent)
+    : WindowsPowerSleepMonitor(&hostUsesModernStandby, parent) {}
+
+WindowsPowerSleepMonitor::WindowsPowerSleepMonitor(ModernStandbyProbe modernStandby,
+                                                   QObject* parent)
+    : SleepMonitor(parent), modernStandby_(std::move(modernStandby)) {}
 
 WindowsPowerSleepMonitor::~WindowsPowerSleepMonitor() { stop(); }
+
+bool WindowsPowerSleepMonitor::hostUsesModernStandby() noexcept {
+    SYSTEM_POWER_CAPABILITIES caps{};
+    return GetPwrCapabilities(&caps) != FALSE && caps.AoAc != FALSE;
+}
 
 void WindowsPowerSleepMonitor::start() {
     if (started_) { return; }
@@ -163,10 +176,15 @@ void WindowsPowerSleepMonitor::openWindow() {
     lidNotification_ = registered(RegisterPowerSettingNotification(window, &kLidSwitchStateChange,
                                                                    DEVICE_NOTIFY_WINDOW_HANDLE),
                                   "lid switch");
-    displayNotification_ =
-        registered(RegisterPowerSettingNotification(window, &kConsoleDisplayState,
-                                                    DEVICE_NOTIFY_WINDOW_HANDLE),
-                   "display state");
+    // Only Modern Standby (AoAc) needs display-on as a wake fallback; on classic S3 sleep,
+    // PBT_APMRESUMEAUTOMATIC always arrives and a stray display-on just before sleep would reopen
+    // sessions prematurely.
+    if (modernStandby_ && modernStandby_()) {
+        displayNotification_ =
+            registered(RegisterPowerSettingNotification(window, &kConsoleDisplayState,
+                                                        DEVICE_NOTIFY_WINDOW_HANDLE),
+                       "display state");
+    }
     wtsRegistered_ = registerWtsSession(window);
 }
 

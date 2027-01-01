@@ -105,6 +105,7 @@
 #include "source/usb/UsbGamepadManager.h"
 #include "update/UpdateCoordinator.h"
 
+#include <QDeadlineTimer>
 #include <QFutureWatcher>
 #include <QHash>
 #include <QObject>
@@ -114,6 +115,7 @@
 #include <QTimer>
 
 #include <array>
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -121,6 +123,8 @@
 #include <set>
 #include <utility>
 #include <vector>
+
+class QEventLoop;
 
 namespace dish {
 
@@ -157,6 +161,8 @@ class AppModel : public QObject {
             usb;
         net::WifiManagerEffects wifi;
         net::MoonlightManager::ScanFn moonlightScan;
+        // How long a suspend waits for session goodbyes to leave before answering Windows.
+        std::chrono::milliseconds goodbyeWait{1000};
 
         // The real ones, which main() alone takes (check-architecture.py, ARCH-9).
         static Surroundings ofThisPc();
@@ -494,6 +500,8 @@ class AppModel : public QObject {
     void reconcileForegroundDiscovery(bool forceRescan = false);
     void runForegroundDiscoverySweep();
     void onSleepEffect(reducer::SleepEffect effect);
+    void letGoodbyesLeave();
+    void endGoodbyeWaits();
     // Called from UsbObserver on the Qt main thread, the only FSM-mutating one.
     void onUsbNotice(const reducer::UsbController& c, reducer::UsbNotice notice);
     // Schedules an off-main-thread HID enumeration (coalesced when in flight).
@@ -763,6 +771,9 @@ class AppModel : public QObject {
     source::BackgroundPreferenceStore backgroundStore_;
     std::unique_ptr<composer::BackgroundCoordinator> backgroundCoordinator_;
     std::unique_ptr<composer::SleepCoordinator> sleepCoordinator_;
+    std::chrono::milliseconds goodbyeWait_{1000};
+    QDeadlineTimer goodbyeTime_{0};
+    std::vector<QEventLoop*> goodbyeLoops_;
     arch::Observable<reducer::TrayContext> trayContext_{reducer::TrayContext{}};
     composer::TrayComposer trayComposer_;
     composer::TrayController trayController_;

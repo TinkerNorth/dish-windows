@@ -87,13 +87,14 @@ inline QList<models::MoonlightHost> scanUntilCancelled(const std::atomic<bool>* 
 // `wifi` must outlive the model.
 inline std::unique_ptr<AppModel>
 isolatedModel(FakeWifiEffects& wifi,
-              std::unique_ptr<source::SleepMonitor> power = std::make_unique<AlwaysAwake>()) {
+              std::unique_ptr<source::SleepMonitor> power = std::make_unique<AlwaysAwake>(),
+              std::chrono::milliseconds goodbyeWait = std::chrono::milliseconds{0}) {
     return std::make_unique<AppModel>(AppModel::Surroundings{
         std::make_unique<NoopWakeInhibitor>(), std::move(power),
         std::make_unique<source::Win32TrayIcon>(std::make_unique<NoNotificationArea>()),
         std::make_unique<NoTaskbar>(),
         [](const controllerdb::PadModelResolver& m) { return std::make_unique<NoUsbPads>(m); },
-        wifi.effects(), &scanUntilCancelled});
+        wifi.effects(), &scanUntilCancelled, goodbyeWait});
 }
 
 } // namespace dish::test

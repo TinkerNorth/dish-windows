@@ -93,9 +93,10 @@ TEST_CASE("SleepCoordinator: a suspend tears the sessions down exactly once", "[
     REQUIRE(c.phase() == SleepPhase::Suspending);
 }
 
-TEST_CASE("SleepCoordinator: a repeated suspend emits nothing more", "[sleep]") {
-    // Windows repeats PBT_APMSUSPEND when a suspend escalates to hibernate; a
-    // second teardown would fire against sessions already gone.
+TEST_CASE("SleepCoordinator: a repeated suspend holds without tearing down twice", "[sleep]") {
+    // Windows repeats PBT_APMSUSPEND when both the registered notification and the S3 broadcast
+    // arrive, or when a suspend escalates to hibernate: Hold lets the later notice wait out what
+    // remains of the goodbye budget without tearing down sessions already gone.
     FakeSleepMonitor monitor;
     std::vector<SleepEffect> effects;
     SleepCoordinator c(&monitor, [&effects](SleepEffect e) { effects.push_back(e); });
@@ -103,7 +104,8 @@ TEST_CASE("SleepCoordinator: a repeated suspend emits nothing more", "[sleep]") 
     monitor.say(PowerFact::Suspending);
     monitor.say(PowerFact::Suspending);
     monitor.say(PowerFact::Suspending);
-    REQUIRE(effects.size() == 1);
+    REQUIRE(effects ==
+            std::vector<SleepEffect>{SleepEffect::TearDown, SleepEffect::Hold, SleepEffect::Hold});
     REQUIRE(c.phase() == SleepPhase::Suspending);
 }
 

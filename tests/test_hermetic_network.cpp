@@ -337,6 +337,7 @@ TEST_CASE("A library is watched, known to reach nobody, or not judged", "[hermet
          std::initializer_list<Row>{{"WS2_32.dll", Library::Watched},
                                     {"dnsapi.dll", Library::Watched},
                                     {"KERNEL32.dll", Library::Harmless},
+                                    {"POWRPROF.dll", Library::Harmless},
                                     {"Qt6Cored.dll", Library::Harmless},
                                     {"api-ms-win-crt-heap-l1-1-0.dll", Library::Harmless},
                                     // Ways to a host nothing here uses today.
