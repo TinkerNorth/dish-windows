@@ -59,5 +59,12 @@ TEST_CASE("pad transport: only a pad on XInput is vibrated without SDL, and only
         const PadTransport transport = padTransportOf(row.signature, row.path);
         CHECK(transport == PadTransport{row.driver, row.directSlot});
         CHECK(directRumbleSlot(transport) == row.directSlot);
+        CHECK_FALSE(dish::input::padDriverName(transport.driver).empty());
     }
+    CHECK(dish::input::padDriverName(PadDriver::XInput) == "xinput");
+    CHECK(dish::input::padDriverName(PadDriver::WindowsGamingInput) == "wgi");
+    CHECK(dish::input::padDriverName(PadDriver::HidApi) == "hidapi");
+    CHECK(dish::input::padDriverName(PadDriver::RawInput) == "rawinput");
+    CHECK(dish::input::padDriverName(PadDriver::DirectInput) == "dinput");
+    CHECK(dish::input::padDriverName(PadDriver::Virtual) == "virtual");
 }

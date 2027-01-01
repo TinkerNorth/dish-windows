@@ -625,3 +625,26 @@ TEST_CASE("a feature write's verdict is a SET_REPORT", "[output-worker][diagnost
     CHECK(verdict->ok);
     worker.stop();
 }
+
+TEST_CASE("a Direct pad's running motors and stiff triggers stop when its claim ends",
+          "[output-worker]") {
+    SlowPad pad;
+    OutputWorker worker(std::make_unique<SlowWriter>(pad), HidParser::DualSense);
+    std::array<std::uint8_t, dish::input::usbout::kTriggerEffectBlockBytes> stiff{};
+    stiff[0] = 0x02;
+    stiff[1] = 0x90;
+    worker.postRumble(0x8000, 0x4000);
+    worker.postTriggerEffects(stiff, stiff);
+    REQUIRE(waitFor(pad, 2));
+    worker.stop();
+    const auto reports = pad.got();
+    REQUIRE(reports.size() >= 4U);
+    // Rumble stop report (motor bytes 3 & 4 zeroed) followed by released triggers (mode 0 at
+    // 11/22).
+    const auto& rumbleStop = reports[reports.size() - 2];
+    CHECK(rumbleStop.at(3) == 0U);
+    CHECK(rumbleStop.at(4) == 0U);
+    const auto& triggerRelease = reports.back();
+    CHECK(triggerRelease.at(11) == 0U);
+    CHECK(triggerRelease.at(22) == 0U);
+}

@@ -273,7 +273,7 @@ TEST_CASE("bridge feedback: the light bar takes a colour once, and the newest of
     CHECK(pad.pad().lastLed() == 0x404040);
 }
 
-TEST_CASE("bridge feedback: what still waits as Dish closes is done then",
+TEST_CASE("bridge feedback: a pending light bar lands as Dish closes, and a running motor stops",
           "[sdl-bridge][feedback][lightbar]") {
     OnePad pad(kThroughSdl);
     pad.rumble(0x1000, 0, 0);
@@ -283,8 +283,40 @@ TEST_CASE("bridge feedback: what still waits as Dish closes is done then",
     pad.light(0x20, 0, 0);
     CHECK(pad.passAt(0));
     pad.lastPass();
-    CHECK(pad.lastThroughSdl() == hp::motors(0x2000, 0));
+    CHECK(pad.lastThroughSdl() == 0U);
     CHECK(pad.pad().lastLed() == 0x200000);
+}
+
+TEST_CASE("bridge feedback: a rumble without an end time stops when Dish closes, on every path",
+          "[sdl-bridge][feedback]") {
+    SECTION("direct XInput") {
+        OnePad pad(kThirdOnXInput);
+        pad.rumble(0x4000, 0x2000, 0);
+        CHECK_FALSE(pad.passAt(0));
+        REQUIRE(XInputPads::last[2] == hp::motors(0x4000, 0x2000));
+        pad.lastPass();
+        CHECK(XInputPads::last[2] == 0U);
+    }
+    SECTION("SDL game controller") {
+        OnePad pad(kThroughSdl);
+        pad.rumble(0x4000, 0x2000, 0);
+        CHECK_FALSE(pad.passAt(0));
+        REQUIRE(pad.lastThroughSdl() == hp::motors(0x4000, 0x2000));
+        pad.lastPass();
+        CHECK(pad.lastThroughSdl() == 0U);
+    }
+    SECTION("raw joystick") {
+        StillBridge still;
+        const hp::VirtualPad pad("Plain joystick", hp::VirtualKind::RawJoystick);
+        still.cycle();
+        const std::uint32_t index = still.indexOf(pad.deviceId());
+        const auto now = std::chrono::steady_clock::now();
+        still.bridge.postRumble(index, 0x4000, 0x2000, 0);
+        CHECK_FALSE(SdlBridgeTestAccess::pass(still.bridge, now));
+        REQUIRE(pad.lastRumble() == hp::motors(0x4000, 0x2000));
+        SdlBridgeTestAccess::pass(still.bridge, now, /*closing=*/true);
+        CHECK(pad.lastRumble() == 0U);
+    }
 }
 
 TEST_CASE("bridge feedback: the trigger motors turn through SDL", "[sdl-bridge][feedback]") {
@@ -368,6 +400,15 @@ TEST_CASE("bridge feedback: a DualSense gets its triggers, player lights and mut
                                   report.size());
     CHECK(gotTheReport());
     CHECK(pad.pad().effects() == 3);
+
+    // On close, stiff triggers are released back to off.
+    pad.lastPass();
+    std::array<std::uint8_t, usbout::kTriggerEffectBlockBytes> off{};
+    usbout::buildTriggerEffectsReport(HidParser::DualSense, shown, off.data(), off.data(),
+                                      report.data(), report.size());
+    const auto offBody =
+        std::span(report).subspan(usbout::kDs5EffectBodyOffset, usbout::kDs5EffectBodyBytes);
+    CHECK(std::ranges::equal(pad.pad().lastEffect(), offBody));
 }
 
 TEST_CASE("bridge feedback: a pad of another family gets none of a DualSense's reports",

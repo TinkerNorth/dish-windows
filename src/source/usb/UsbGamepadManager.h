@@ -228,6 +228,7 @@ class UsbGamepadManager {
         const std::array<std::uint8_t, input::usbout::kTriggerEffectBlockBytes>& left,
         const std::array<std::uint8_t, input::usbout::kTriggerEffectBlockBytes>& right);
     bool applyMicMuteLed(const DirectTarget& target, std::uint8_t state);
+    void stopMotors(const DirectTarget& target, bool releaseTriggers = false);
 
     // Whether a Direct claim for this pad is live right now. The link layer of
     // the capability solve asks this before advertising an actuator, so the

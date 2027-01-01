@@ -1554,9 +1554,13 @@ std::vector<MoonlightManager::ActiveBinding> MoonlightManager::activeBindings() 
     std::vector<ActiveBinding> out;
     out.reserve(routes_.size());
     for (const auto& [slotId, route] : routes_) {
+        MoonlightSession* const session = sessions_.value(route.hostId, nullptr);
+        const bool live =
+            session != nullptr && (session->phase() == moonlight::SessionPhase::Streaming ||
+                                   session->phase() == moonlight::SessionPhase::Faltering);
         out.push_back(ActiveBinding{route.hostId.toStdString(),
                                     static_cast<int>(route.controllerNumber),
-                                    QString::fromStdString(slotId)});
+                                    QString::fromStdString(slotId), live});
     }
     return out;
 }

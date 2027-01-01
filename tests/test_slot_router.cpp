@@ -1091,3 +1091,51 @@ TEST_CASE("Multi-controller Satellite binding routes distinct controllerIndex fo
     rig.processor().setRemoteGamepadPaused(true);
     rig.processor().setRemoteGamepadPaused(false);
 }
+
+TEST_CASE("republish stops running motors when a session ends, a pad unbinds, or rumble is off",
+          "[slot-router][feedback]") {
+    dish::test::ensureApp();
+    const dish::net::WinsockInit winsock;
+    Seen seen;
+    hp::HotPathRig rig(1, countInto(seen));
+    REQUIRE(rig.startBridge());
+    const hp::VirtualPad pad("Rumble stop pad");
+    REQUIRE(pad.ok());
+    const QString slot = pad.deviceId();
+    REQUIRE(hp::pumpUntil([&] { return opened(rig.bridge(), slot); }));
+    REQUIRE(rig.connectAll());
+    REQUIRE(rig.bind(slot, 0));
+    REQUIRE(hp::pumpUntil([&] { return rig.satellite(0).knowsDish(); }));
+    rig.router().republish({slot});
+
+    const auto startContinuousRumble = [&] {
+        std::array<std::uint8_t, 7> rumble{0, 0x40, 0x00, 0x20, 0x00, 0x00, 0x00};
+        rig.satellite(0).sendToDish(dish::proto::kMsgRumble, rumble.data(), rumble.size());
+        REQUIRE(hp::pumpUntil([&] { return pad.lastRumble() == hp::motors(0x4000, 0x2000); }));
+    };
+
+    SECTION("per-slot rumble switch turns off") {
+        startContinuousRumble();
+        rig.rumbleSwitch().setEnabled(slot, false);
+        rig.router().republish({slot});
+        CHECK(hp::pumpUntil([&] { return pad.lastRumble() == 0U; }));
+    }
+    SECTION("global rumble switch turns off") {
+        startContinuousRumble();
+        rig.features().setRumbleForwardingEnabled(false);
+        rig.router().republish({slot});
+        CHECK(hp::pumpUntil([&] { return pad.lastRumble() == 0U; }));
+    }
+    SECTION("pad is unbound") {
+        startContinuousRumble();
+        rig.hub().unbind(slot);
+        rig.router().republish({slot});
+        CHECK(hp::pumpUntil([&] { return pad.lastRumble() == 0U; }));
+    }
+    SECTION("session disconnects") {
+        startContinuousRumble();
+        rig.connection(0)->markDisconnected();
+        rig.router().republish({slot});
+        CHECK(hp::pumpUntil([&] { return pad.lastRumble() == 0U; }));
+    }
+}

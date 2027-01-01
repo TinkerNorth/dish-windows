@@ -316,6 +316,7 @@ AppModel::AppModel(Surroundings surroundings, QObject* parent)
         /*emitCurrent=*/false);
     QObject::connect(&moonlight_, &net::MoonlightManager::sessionPhaseChanged, this,
                      [this](const QString&) {
+                         republishRouting();
                          reconcileForegroundDiscovery();
                          reconcileInputRateTimer();
                          reconcileHighRateSession();
@@ -508,7 +509,6 @@ AppModel::AppModel(Surroundings surroundings, QObject* parent)
         const auto bindings = hub_->bindings();
         for (auto it = bindings.cbegin(); it != bindings.cend(); ++it) {
             republishSlotCaps(it.key());
-            if (!featureSettings_->rumbleForwardingEnabled()) { stopMotors(it.key()); }
         }
     });
     // A trackpad pick moves the pad's decoder and the slot's declared touchpadMode.
@@ -558,7 +558,6 @@ AppModel::AppModel(Surroundings surroundings, QObject* parent)
     wakeController_.start();
     themeController_.start();
     crashController_.start();
-    rumbleSwitchController_.start();
 
     // The CounterSource borrows processor_, which outlives it. slotId is the
     // SDL device id or USB-direct synthetic key — exactly the key
@@ -1772,11 +1771,6 @@ reducer::HostAudioVerdict AppModel::hostControllerAudioFor(const QString& hostId
 void AppModel::deliverRumble(const QString& slotId, std::uint16_t strong, std::uint16_t weak,
                              std::uint16_t durationMs) {
     router_->deliverRumble(slotId, strong, weak, durationMs);
-}
-
-void AppModel::stopMotors(const QString& slotId) {
-    actuateRumble(slotId, reducer::kRumbleStop.strong, reducer::kRumbleStop.weak,
-                  reducer::kRumbleStop.durationMs);
 }
 
 void AppModel::actuateRumble(const QString& slotId, std::uint16_t strong, std::uint16_t weak,

@@ -221,6 +221,7 @@ class SlotRouter final : public input::GamepadInputProcessor::InputSink,
         std::optional<source::usb::UsbGamepadManager::DirectTarget> direct;
         // The SDL pad's mailbox, for the Standard path.
         std::optional<DeviceIndex> padIndex;
+        bool live = false;
         bool rumbleOn = true;
         bool lightbarOn = true;
         // The slot's lane counters, which outlive every table: recorded on the receive thread.
@@ -290,6 +291,8 @@ class SlotRouter final : public input::GamepadInputProcessor::InputSink,
                      std::uint16_t durationMs);
     void writeRumble(const FeedbackRoute& route, std::uint16_t strong, std::uint16_t weak,
                      std::uint16_t durationMs);
+    void stopRouteMotors(const FeedbackRoute& route, bool releaseTriggers);
+    void stopLostFeedbackRoutes(const RouteTable& retired, const RouteTable& next);
     void routeLightbar(const FeedbackRoute& route, std::uint8_t r, std::uint8_t g, std::uint8_t b);
     void
     routeTriggerEffects(const FeedbackRoute& route,

@@ -25,7 +25,6 @@
 #include "composer/MultiStreamController.h"
 #include "composer/MultiStreamTypes.h"
 #include "composer/PowerLifecycleBridge.h"
-#include "composer/RumbleSwitchController.h"
 #include "composer/ScreenSessionRegistry.h"
 #include "composer/SleepCoordinator.h"
 #include "composer/TaskbarController.h"
@@ -567,8 +566,6 @@ class AppModel : public QObject {
     // (reducer::rumbleTheUserAllows). Same threads as the actuators below.
     void deliverRumble(const QString& slotId, std::uint16_t strong, std::uint16_t weak,
                        std::uint16_t durationMs);
-    // Both motors to zero, for a slot whose rumble switch just went off.
-    void stopMotors(const QString& slotId);
     // Send one feedback report to whatever the slot can actuate. No-ops when
     // nothing can. Called on the SatelliteClient receive thread and on the
     // Moonlight control thread, so they only touch structures with their own
@@ -810,8 +807,6 @@ class AppModel : public QObject {
     source::SlotSwitchStores slotSwitches_{motionEnabledStore_, rumbleEnabledStore_,
                                            lightbarEnabledStore_, micEnabledStore_,
                                            speakerEnabledStore_};
-    composer::RumbleSwitchController rumbleSwitchController_{
-        rumbleEnabledStore_.state(), [this](const QString& slotId) { stopMotors(slotId); }};
     source::MicMuteStore micMuteStore_;
     // Derived in reconcileAudioEngines: the fold behind micIndicator() and the
     // slots toggleAllMics() acts on. Armed = every fact but mute; capturing =

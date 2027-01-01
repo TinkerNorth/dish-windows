@@ -59,6 +59,24 @@ constexpr PadTransport padTransportOf(std::uint8_t signature, std::string_view p
     }
 }
 
+constexpr std::string_view padDriverName(PadDriver driver) noexcept {
+    switch (driver) {
+    case PadDriver::DirectInput:
+        return "dinput";
+    case PadDriver::HidApi:
+        return "hidapi";
+    case PadDriver::RawInput:
+        return "rawinput";
+    case PadDriver::Virtual:
+        return "virtual";
+    case PadDriver::WindowsGamingInput:
+        return "wgi";
+    case PadDriver::XInput:
+        return "xinput";
+    }
+    return "unknown";
+}
+
 // The XInput pad to vibrate without SDL, whose call waits for the lock its input thread holds.
 // None: only SDL knows which pad it opened, so the rumble goes through SDL.
 constexpr std::optional<std::uint8_t> directRumbleSlot(const PadTransport& transport) noexcept {

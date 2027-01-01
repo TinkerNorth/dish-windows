@@ -376,6 +376,7 @@ class MoonlightManager : public QObject {
         std::string hostId;
         int controllerNumber = 0;
         QString slotId;
+        bool live = false;
     };
     std::vector<ActiveBinding> activeBindings() const;
 

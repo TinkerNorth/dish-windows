@@ -189,6 +189,9 @@ class SDLGamepadBridge : public QObject {
                        const std::array<std::uint8_t, usbout::kTriggerEffectBlockBytes>& right);
     void postPlayerLeds(GamepadInputProcessor::DeviceIndex device, std::uint8_t ledMask);
     void postMicLed(GamepadInputProcessor::DeviceIndex device, std::uint8_t state);
+    // Stops any running motors (and optionally releases stiff DualSense triggers) for `device`.
+    // No-op if the pad's mailbox is already at rest.
+    void stopMotors(GamepadInputProcessor::DeviceIndex device, bool releaseTriggers = false);
 
   signals:
     void devicesChanged();

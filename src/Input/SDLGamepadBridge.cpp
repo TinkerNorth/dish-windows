@@ -387,8 +387,14 @@ void SDLGamepadBridge::registerPad(Pad& pad) {
         target.gc = pad.gc;
         target.js = pad.js;
         const auto slot = directRumbleSlot(pad.transport);
-        target.directRumble =
-            slot.has_value() ? DirectRumble{xinputRumble_, *slot} : DirectRumble{};
+        if (slot.has_value()) {
+#ifdef _WIN32
+            if (xinputRumble_ == &vibrateXInputPad) { static_cast<void>(resolveXInputSetState()); }
+#endif
+            target.directRumble = DirectRumble{xinputRumble_, *slot};
+        } else {
+            target.directRumble = {};
+        }
         target.parser = pad.device.parser;
         target.effectState = {};
         target.hasLastRumble = false;
@@ -485,6 +491,7 @@ void SDLGamepadBridge::onControllerAdded(const SDL_Event& ev) {
     char guidBuf[64] = {0};
     SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(js), guidBuf, sizeof(guidBuf));
     qCInfo(lcDishInput) << "DEVCAPS id=" << d.id << "name=" << d.name
+                        << "driver=" << QByteArrayView(padDriverName(pad->transport.driver))
                         << "type=" << static_cast<int>(SDL_GameControllerGetType(gc))
                         << "vid=" << QString::number(d.vendorId, 16)
                         << "pid=" << QString::number(d.productId, 16) << "guid=" << guidBuf
@@ -751,7 +758,7 @@ void SDLGamepadBridge::feedbackLoop() {
 bool SDLGamepadBridge::drainFeedbackWorker(TimePoint now, bool forceFlush) {
     bool anyDeferred = false;
     for (std::size_t idx = 0U; idx < mailboxes_.size(); ++idx) {
-        const auto taken = mailboxes_[idx].take();
+        const auto taken = forceFlush ? mailboxes_[idx].takeLast() : mailboxes_[idx].take();
         const thread::GraceGuard<thread::GraceEpoch<1>> guard(feedbackEpoch_, 0U);
         FeedbackTarget& target = feedbackTargets_[idx];
         if (!target.active.load(std::memory_order_acquire)) { continue; }
@@ -1062,6 +1069,12 @@ void SDLGamepadBridge::postPlayerLeds(GamepadInputProcessor::DeviceIndex device,
 void SDLGamepadBridge::postMicLed(GamepadInputProcessor::DeviceIndex device, std::uint8_t state) {
     if (device < mailboxes_.size()) {
         mailboxes_[device].postMicLed(state);
+        markMailboxWork();
+    }
+}
+
+void SDLGamepadBridge::stopMotors(GamepadInputProcessor::DeviceIndex device, bool releaseTriggers) {
+    if (device < mailboxes_.size() && mailboxes_[device].stopMotors(releaseTriggers)) {
         markMailboxWork();
     }
 }
