@@ -33,7 +33,7 @@ inline std::optional<std::uint8_t> guidHexByte(std::string_view two) noexcept {
     const int hi = nibble(two[0]);
     const int lo = nibble(two[1]);
     if (hi < 0 || lo < 0) { return std::nullopt; }
-    return static_cast<std::uint8_t>((hi << 4) | lo);
+    return static_cast<std::uint8_t>((static_cast<unsigned>(hi) << 4U) | static_cast<unsigned>(lo));
 }
 
 inline std::optional<int> guidLittleEndian16(std::string_view guid, std::size_t offset) noexcept {
@@ -41,7 +41,7 @@ inline std::optional<int> guidLittleEndian16(std::string_view guid, std::size_t 
     const auto lo = guidHexByte(guid.substr(offset, 2));
     const auto hi = guidHexByte(guid.substr(offset + 2, 2));
     if (!lo.has_value() || !hi.has_value()) { return std::nullopt; }
-    return static_cast<int>(*lo) | (static_cast<int>(*hi) << 8);
+    return static_cast<int>(static_cast<unsigned>(*lo) | (static_cast<unsigned>(*hi) << 8U));
 }
 
 // True when SDL's 32-hex-digit GUID names a controller built into the handheld itself.
