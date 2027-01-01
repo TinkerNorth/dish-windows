@@ -358,3 +358,30 @@ TEST_CASE("moonlight reattach: unbinding one of two swapped pads leaves the othe
     CHECK(next.saved().front().padIdentity == kFirstPlace);
     CHECK(next.saved().front().hostId == kHostId);
 }
+
+TEST_CASE("moonlight reattach: a handheld's built-in XInput controls keep their binding silently "
+          "when another pad takes place 1",
+          "[moonlight][reattach]") {
+    const QString legionGoOld =
+        QStringLiteral("guid:0300fa67ef1700008261000014017801/path:XInput#0");
+    const QString legionGoModel = QStringLiteral("guid:03000000ef1700008261000000007801");
+    const auto settings = settingsWithTwoHosts();
+
+    // Seed a legacy 2.9.0 record for Legion Go saved at XInput#0.
+    MoonlightBinding old;
+    old.slotId = QStringLiteral("sdl:0");
+    old.hostId = kHostId;
+    old.padIdentity = legionGoOld;
+    dish::repository::MoonlightHostRepository(settings).rememberBinding(old);
+
+    // Next run: an external Xbox pad takes place 1 first; Legion Go is at sdl:1 (model identity).
+    MultiPadRun next(settings);
+    next.plugIn(QStringLiteral("sdl:0"), kFirstPlace, QStringLiteral("Xbox 360 Controller"));
+    next.plugIn(QStringLiteral("sdl:1"), legionGoModel, QStringLiteral("Legion Go Controller"));
+
+    CHECK(next.hostOf(QStringLiteral("sdl:0")).isEmpty());
+    CHECK(next.hostOf(QStringLiteral("sdl:1")) == kHostId);
+    CHECK(next.notices().empty());
+    REQUIRE(next.saved().size() == 1);
+    CHECK(next.saved().front().padIdentity == legionGoModel);
+}

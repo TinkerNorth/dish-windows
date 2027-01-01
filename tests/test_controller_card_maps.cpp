@@ -460,4 +460,15 @@ TEST_CASE("controller maps: a controller's page has each fact of its slot in its
     }
     CHECK(says([](In& in) { answered(in.slot, {}); }) == "{}");
     CHECK(says([](In& in) { answered(in.slot, proto::kApplyOk); }) == "{}");
+
+    // External XInput pad on Moonlight shows its Xbox controller number; built-in handheld never
+    // does.
+    In external;
+    external.isMoonlight = true;
+    external.slot.padIdentity = QStringLiteral("guid:030000005e0400008e02000000007801/xinput:0");
+    CHECK(dish::qml::buildSlotDetail(external).value(QStringLiteral("savedForXboxController")) ==
+          1);
+    In builtIn = external;
+    builtIn.slot.hostBuiltIn = true;
+    CHECK(dish::qml::buildSlotDetail(builtIn).value(QStringLiteral("savedForXboxController")) == 0);
 }

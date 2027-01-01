@@ -543,9 +543,12 @@ QVariantMap buildSlotDetail(const SlotDetailInput& in) {
                             registration == reducer::BindingStatus::BackendUnavailable ||
                             registration == reducer::BindingStatus::ReplugFailed);
     m[QStringLiteral("emulateName")] = slot.emulateName;
-    // A Moonlight binding is kept for the next run; for a pad on XInput that is its place, 1 to 4.
+    // A Moonlight binding is kept for the next run; for an external pad on XInput that is its
+    // place, 1 to 4. A handheld's built-in controls are unique on the machine and carry no note.
     m[QStringLiteral("savedForXboxController")] =
-        in.isMoonlight ? input::xboxControllerOf(slot.padIdentity.toStdString()).value_or(0) : 0;
+        in.isMoonlight && !slot.hostBuiltIn
+            ? input::xboxControllerOf(slot.padIdentity.toStdString()).value_or(0)
+            : 0;
     m[QStringLiteral("batteryLevel")] = slot.capabilities.batteryLevel;
     m[QStringLiteral("batteryStatus")] = slot.capabilities.batteryStatus;
     m[QStringLiteral("hasMotion")] = slot.capabilities.hasMotion;

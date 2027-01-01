@@ -58,6 +58,11 @@ TEST_CASE("pad identity: a pad that is known by itself is nobody's place",
              // XInput has four places, and this is not one of them.
              "guid:" + kFirst + "/path:XInput#4",
              "guid:" + kFirst + "/xinput:",
+             "guid:" + kFirst + "/xinput:4",
+             "guid:" + kFirst + "/xinput:9",
+             "guid:" + kFirst + "/xinput:/",
+             "guid:" + kFirst + "/xinput:?",
+             "guid:" + kFirst + "/xinput:a",
              "usb:" + kFirst + "/xinput:0",
              "port:" + kFirst + "/xinput:0",
              "guid:" + kFirst + "/serial:0",
@@ -66,4 +71,27 @@ TEST_CASE("pad identity: a pad that is known by itself is nobody's place",
         CHECK(currentPadIdentity(identity) == identity);
         CHECK(xboxControllerOf(identity) == std::nullopt);
     }
+}
+
+TEST_CASE("pad identity: controls built into a handheld are known by their model alone",
+          "[input][pad-identity]") {
+    // Lenovo Legion Go (17EF:6182) and MSI Claw (0DB0:1901) on XInput.
+    const std::string legionGo = "0300fa67ef1700008261000014017801";
+    const std::string legionGoModel = "guid:03000000ef1700008261000000007801";
+    const std::string msiClaw = "0300ba66b00d00000119000001017801";
+    const std::string msiClawModel = "guid:03000000b00d00000119000000007801";
+
+    CHECK(xinputPadIdentity(legionGo, 0) == legionGoModel);
+    CHECK(xinputPadIdentity(legionGo, 1) == legionGoModel);
+    CHECK(xboxControllerOf(legionGoModel) == std::nullopt);
+
+    CHECK(xinputPadIdentity(msiClaw, 0) == msiClawModel);
+    CHECK(xinputPadIdentity(msiClaw, 2) == msiClawModel);
+    CHECK(xboxControllerOf(msiClawModel) == std::nullopt);
+
+    // Records from 2.9.0 (/path:XInput#N) and earlier (/xinput:N) migrate to the model alone.
+    CHECK(currentPadIdentity("guid:" + legionGo + "/path:XInput#0") == legionGoModel);
+    CHECK(currentPadIdentity(legionGoModel + "/xinput:0") == legionGoModel);
+    CHECK(currentPadIdentity("guid:" + msiClaw + "/path:XInput#1") == msiClawModel);
+    CHECK(currentPadIdentity(msiClawModel + "/xinput:1") == msiClawModel);
 }
