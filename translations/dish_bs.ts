@@ -1459,7 +1459,7 @@
         <translation>Čekanje · %1</translation>
     </message>
     <message>
-        <source>Saved for Xbox controller %1, not for this pad</source>
+        <source>Saved for Xbox controller %1, not for this controller</source>
         <translation>Sačuvano za Xbox kontroler %1, a ne za ovaj kontroler</translation>
     </message>
     <message>

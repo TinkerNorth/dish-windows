@@ -261,7 +261,7 @@ Item {
             const note = root.findObject(page, "bindingNote");
             verify(note !== null);
             verify(note.visible);
-            compare(note.text, "Saved for Xbox controller 1, not for this pad");
+            compare(note.text, "Saved for Xbox controller 1, not for this controller");
 
             page.slotId = "slot-1";
             tryCompare(note, "text", "Emulated as Xbox");

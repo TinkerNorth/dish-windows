@@ -249,7 +249,7 @@ Kit.Page {
                             objectName: "bindingNote"
                             visible: page.isBound && text.length > 0
                             text: page.detail.savedForXboxController
-                                  ? qsTr("Saved for Xbox controller %1, not for this pad").arg(page.detail.savedForXboxController)
+                                  ? qsTr("Saved for Xbox controller %1, not for this controller").arg(page.detail.savedForXboxController)
                                   : (page.detail.emulateName ? qsTr("Emulated as %1").arg(String(page.detail.emulateName)) : "")
                             font.pixelSize: Tokens.textDetail
                             color: Theme.mutedStrong

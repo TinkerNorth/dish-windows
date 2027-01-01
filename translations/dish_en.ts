@@ -1451,8 +1451,8 @@
         <translation>Waiting · %1</translation>
     </message>
     <message>
-        <source>Saved for Xbox controller %1, not for this pad</source>
-        <translation>Saved for Xbox controller %1, not for this pad</translation>
+        <source>Saved for Xbox controller %1, not for this controller</source>
+        <translation>Saved for Xbox controller %1, not for this controller</translation>
     </message>
     <message>
         <source>Emulated as %1</source>

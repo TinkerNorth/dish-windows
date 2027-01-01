@@ -1451,7 +1451,7 @@
         <translation>Aguardando · %1</translation>
     </message>
     <message>
-        <source>Saved for Xbox controller %1, not for this pad</source>
+        <source>Saved for Xbox controller %1, not for this controller</source>
         <translation>Salvo para o controle Xbox %1, não para este controle</translation>
     </message>
     <message>
