@@ -56,6 +56,11 @@ ConnectionsViewModel::ConnectionsViewModel(ConnectionsPorts ports, QObject* pare
                          &ConnectionsViewModel::scanningChanged);
         QObject::connect(ports_.wifi, &net::WifiConnectionManager::reversePairingChanged, this,
                          &ConnectionsViewModel::reversePairingChanged);
+        QObject::connect(ports_.wifi, &net::WifiConnectionManager::pairingInFlightChanged, this,
+                         [this] {
+                             emit discoveredChanged();
+                             emit stateChanged();
+                         });
     }
 
     if (ports_.moonlight != nullptr) {
@@ -88,14 +93,16 @@ void ConnectionsViewModel::onModelStateChanged(
     const QList<models::ConnectionSummary>& connections,
     const std::optional<models::DiscoveredServer>& pairingTarget) {
     int live = 0;
+    int paired = 0;
     QString firstLabel;
     for (const auto& c : connections) {
+        if (c.trust != reducer::SatelliteTrust::NotPaired) { ++paired; }
         if (c.live != models::LinkState::Connected) { continue; }
         ++live;
         if (firstLabel.isEmpty()) { firstLabel = c.label; }
     }
     onlineCount_ = live;
-    connectionCount_ = static_cast<int>(connections.size());
+    connectionCount_ = paired;
     firstOnlineName_ = std::move(firstLabel);
 
     pairingActive_ = pairingTarget.has_value();
@@ -110,30 +117,31 @@ void ConnectionsViewModel::onModelStateChanged(
 std::vector<composer::ConnectionRow> ConnectionsViewModel::listedRows() const {
     auto rows = ports_.connections->connections().value();
     std::erase_if(rows, [](const composer::ConnectionRow& row) {
-        return row.live == reducer::UiLinkState::Found;
+        return row.trust == reducer::SatelliteTrust::NotPaired;
     });
     return rows;
 }
 
-QSet<QString> ConnectionsViewModel::savedRowIds() const {
+QSet<QString> ConnectionsViewModel::pairedRowIds() const {
     QSet<QString> ids;
-    for (const auto& row : listedRows()) {
-        const QString id = QString::fromStdString(row.id);
-        if (ports_.wifi != nullptr && ports_.wifi->hasPersistedPairing(id)) { ids.insert(id); }
-    }
+    for (const auto& row : listedRows()) { ids.insert(QString::fromStdString(row.id)); }
     return ids;
 }
 
 void ConnectionsViewModel::onConnectionsChanged() {
     if (ports_.connections == nullptr) { return; }
+    const auto allRows = ports_.connections->connections().value();
     connectionModel_.setRows(listedRows());
-    if (ports_.onSatelliteRowsUpdated) {
-        ports_.onSatelliteRowsUpdated(ports_.connections->connections().value());
-    }
+    if (ports_.onSatelliteRowsUpdated) { ports_.onSatelliteRowsUpdated(allRows); }
 
-    QSet<QString> ids = savedRowIds();
-    if (ids != connectionRowIds_) {
-        connectionRowIds_ = std::move(ids);
+    QSet<QString> pairedIds = pairedRowIds();
+    std::vector<composer::ConnectionRow> unpaired;
+    for (const auto& row : allRows) {
+        if (row.trust == reducer::SatelliteTrust::NotPaired) { unpaired.push_back(row); }
+    }
+    if (pairedIds != pairedRowIds_ || unpaired != unpairedRows_) {
+        pairedRowIds_ = std::move(pairedIds);
+        unpairedRows_ = std::move(unpaired);
         emit discoveredChanged();
     }
 }
@@ -144,7 +152,26 @@ int ConnectionsViewModel::foundCount() const {
 
 QVariantList ConnectionsViewModel::discoveredServers() const {
     if (ports_.wifi == nullptr || ports_.connections == nullptr) { return {}; }
-    return buildDiscoveredServerRows(ports_.wifi->discoveredServers(), savedRowIds());
+    const auto allRows = ports_.connections->connections().value();
+    QSet<QString> pairingIds;
+    QSet<QString> rememberedIds;
+    std::vector<composer::ConnectionRow> rememberedUnpaired;
+    for (const auto& row : allRows) {
+        const QString id = QString::fromStdString(row.id);
+        if (row.remembered) { rememberedIds.insert(id); }
+        if (row.trust != reducer::SatelliteTrust::NotPaired) { continue; }
+        if (ports_.wifi->isPairingInFlight(id) || row.live == reducer::UiLinkState::Connecting) {
+            pairingIds.insert(id);
+        }
+        if (row.remembered) { rememberedUnpaired.push_back(row); }
+    }
+    const QString reverseId = ports_.wifi->reversePairingServerId();
+    if (!reverseId.isEmpty() &&
+        ports_.wifi->reversePairingPhase() == net::ReversePairingPhase::AwaitingApproval) {
+        pairingIds.insert(reverseId);
+    }
+    return buildDiscoveredServerRows(ports_.wifi->discoveredServers(), pairedRowIds(),
+                                     rememberedUnpaired, pairingIds, rememberedIds);
 }
 
 bool ConnectionsViewModel::isScanning() const {
@@ -457,7 +484,7 @@ void ConnectionsViewModel::cancelCustomConnection() {
 }
 
 QVariantList ConnectionsViewModel::savedConnectionCards(bool availableOnly) const {
-    return buildSavedConnectionCardsFor(connectionModel_, ports_.wifi, ports_.moonlight,
+    return buildSavedConnectionCardsFor(connectionModel_, ports_.moonlight,
                                         ports_.moonlightSessionState, availableOnly);
 }
 

@@ -104,7 +104,7 @@ moc strips it.
 
 | Property | Type | NOTIFY | Meaning |
 |---|---|---|---|
-| `discoveredServers` | `list` | `discoveredChanged` | The FOUND list, as JS objects `{ name, ip, udpPort, pairPort, httpPort, machineId, source, id, tier }`. `source` is the discovery-source label ("UDP broadcast", "mDNS", "mDNS + broadcast"). |
+| `discoveredServers` | `list` | `discoveredChanged` | The FOUND list, as JS objects `{ name, ip, udpPort, pairPort, httpPort, machineId, source, id, tier, discovered, remembered, pairing }`. `source` is the discovery-source label ("UDP broadcast", "mDNS", "mDNS + broadcast"), empty for a remembered PC without a key that is offline (`discovered: false`). |
 | `scanning` | `bool` | `scanningChanged` | A discovery scan is in flight. Gate the Scan button on it. |
 | `pairingActive` | `bool` | `stateChanged` | The model parked a pairing target. Open the pairing sheet on the rising edge, and call `clearPairingTarget()` before showing it. |
 | `pairingServerName` | `string` | `stateChanged` | Display name of the parked target; empty when `!pairingActive`. |
@@ -114,10 +114,14 @@ moc strips it.
 | `reversePairingPin` | `string` | `reversePairingChanged` | The 4-digit PIN to show while `awaiting`. Stays set on the terminal phases so the sheet can keep showing it; cleared on the next `requestReversePairing` or `cancelReversePairing`. |
 | `reversePairingServerName` | `string` | `reversePairingChanged` | Name, or ip when unnamed, of the server being reverse-paired. Empty when `idle`. |
 
-**The one-spot rule.** A box gets exactly one row in the UI. A server that is only
-found, remembered or not, is in `discoveredServers` and has no `connectionModel`
-row. Once it is paired it has one, and its reachability shows as that row's chip,
-not as a duplicate FOUND entry.
+**The one-spot rule.** A box gets exactly one row in the UI, and its section
+follows its pairing record (`trust`), never its live link state. A server this
+device holds no key for (`trust == notPaired`) — whether seen by a scan or
+remembered offline, and while pairing is in flight — stands in
+`discoveredServers` and has no `connectionModel` row. Once it is paired (and
+even if it later refuses this device, `trust == refused`) it has a
+`connectionModel` row, and its reachability shows as that row's chip, not as a
+duplicate FOUND entry.
 
 ### Emulate catalog lifecycle
 

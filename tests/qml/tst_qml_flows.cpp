@@ -1451,11 +1451,13 @@ class QmlFlowApp final : public QObject {
 
     Q_INVOKABLE QVariantMap pcDetail(const QString& pcId) const {
         const bool isDesk = pcId == QLatin1String("mid:desk-1");
-        // Two that are remembered and seen: this device has no key of the first, and the second
-        // refused the one it had.
+        // Three remembered PCs: keyless seen, keyless offline, keyless mid-PIN, and refused.
         const bool isKeyless = pcId == QLatin1String("mid:keyless-1");
+        const bool isKeylessOff = pcId == QLatin1String("mid:keyless-offline-1");
+        const bool isKeylessPin = pcId == QLatin1String("mid:keyless-pairing-1");
         const bool isRefused = pcId == QLatin1String("mid:refused-1");
-        const bool paired = isDesk ? pairedDesk_ : !isKeyless && !isRefused;
+        const bool anyKeyless = isKeyless || isKeylessOff || isKeylessPin;
+        const bool paired = isDesk ? pairedDesk_ : !anyKeyless && !isRefused;
         QVariantMap m;
         m[QStringLiteral("id")] = pcId;
         m[QStringLiteral("kind")] = QStringLiteral("satellite");
@@ -1464,11 +1466,17 @@ class QmlFlowApp final : public QObject {
             isDesk ? QStringLiteral("10.0.0.50") : QStringLiteral("10.0.0.51");
         m[QStringLiteral("hostname")] = QString();
         m[QStringLiteral("httpPort")] = 9443;
-        m[QStringLiteral("remembered")] = paired || isKeyless || isRefused;
+        m[QStringLiteral("remembered")] = paired || anyKeyless || isRefused;
         m[QStringLiteral("udpPort")] = 9876;
-        m[QStringLiteral("linkState")] = paired      ? QStringLiteral("connected")
-                                         : isRefused ? QStringLiteral("stale")
-                                                     : QStringLiteral("found");
+        m[QStringLiteral("linkState")] = paired         ? QStringLiteral("connected")
+                                         : isRefused    ? QStringLiteral("stale")
+                                         : isKeylessOff ? QStringLiteral("saved")
+                                         : isKeylessPin ? QStringLiteral("connecting")
+                                                        : QStringLiteral("found");
+        m[QStringLiteral("trust")] = paired      ? QStringLiteral("paired")
+                                     : isRefused ? QStringLiteral("refused")
+                                                 : QStringLiteral("notPaired");
+        m[QStringLiteral("pairing")] = isKeylessPin;
         m[QStringLiteral("liveLink")] = paired;
         m[QStringLiteral("latencyText")] = paired ? QStringLiteral("2 ms") : QString();
         m[QStringLiteral("maxControllers")] = 16;
@@ -1487,7 +1495,7 @@ class QmlFlowApp final : public QObject {
         m[QStringLiteral("hostHapticAudio")] = false;
         m[QStringLiteral("moonlightSessionState")] = QString();
         m[QStringLiteral("paired")] = paired;
-        m[QStringLiteral("discovered")] = true;
+        m[QStringLiteral("discovered")] = !isKeylessOff;
         m[QStringLiteral("boundControllers")] = QVariantList{};
         return m;
     }
@@ -1740,6 +1748,9 @@ class QmlFlowApp final : public QObject {
         den.ip = "10.0.0.51";
         den.udpPort = 9876;
         den.live = dish::reducer::UiLinkState::Connected;
+        den.trust = dish::reducer::SatelliteTrust::Paired;
+        den.remembered = true;
+        den.discovered = true;
         den.maxControllers = 16;
         den.ownSlots = 1;
         rows.push_back(den);
@@ -1750,6 +1761,9 @@ class QmlFlowApp final : public QObject {
             desk.ip = "10.0.0.50";
             desk.udpPort = 9876;
             desk.live = dish::reducer::UiLinkState::Connected;
+            desk.trust = dish::reducer::SatelliteTrust::Paired;
+            desk.remembered = true;
+            desk.discovered = true;
             desk.maxControllers = 16;
             rows.push_back(desk);
         }

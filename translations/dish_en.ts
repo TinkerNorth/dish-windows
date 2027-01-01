@@ -952,10 +952,6 @@
             <numerusform>%n paired</numerusform>
         </translation>
     </message>
-    <message>
-        <source>Found</source>
-        <translation>Found</translation>
-    </message>
     <message numerus="yes">
         <source>%n found</source>
         <translation>
@@ -970,6 +966,10 @@
     <message>
         <source>Scan again</source>
         <translation>Scan again</translation>
+    </message>
+    <message>
+        <source>Found · Not paired yet</source>
+        <translation>Found · Not paired yet</translation>
     </message>
     <message>
         <source>Pair</source>
@@ -1149,6 +1149,10 @@
     <message>
         <source>Forget</source>
         <translation>Forget</translation>
+    </message>
+    <message>
+        <source>Not paired yet</source>
+        <translation>Not paired yet</translation>
     </message>
     <message>
         <source>Forget PC</source>
@@ -2930,12 +2934,16 @@
         <translation>In use</translation>
     </message>
     <message>
-        <source>Offline</source>
-        <translation>Offline</translation>
+        <source>Needs pairing</source>
+        <translation>Needs pairing</translation>
     </message>
     <message>
-        <source>Pair needed</source>
-        <translation>Pair needed</translation>
+        <source>Not paired yet</source>
+        <translation>Not paired yet</translation>
+    </message>
+    <message>
+        <source>Offline</source>
+        <translation>Offline</translation>
     </message>
     <message>
         <source>Ready</source>
@@ -3342,6 +3350,10 @@
     <message>
         <source>Unbind</source>
         <translation>Unbind</translation>
+    </message>
+    <message>
+        <source>Not paired yet</source>
+        <translation>Not paired yet</translation>
     </message>
     <message>
         <source>PC</source>
@@ -5328,12 +5340,12 @@
         <translation>Connecting…</translation>
     </message>
     <message>
-        <source>Found</source>
-        <translation>Found</translation>
-    </message>
-    <message>
         <source>Offline</source>
         <translation>Offline</translation>
+    </message>
+    <message>
+        <source>Found · Not paired yet</source>
+        <translation>Found · Not paired yet</translation>
     </message>
     <message>
         <source>Protocol v%1 · %2</source>
@@ -8223,10 +8235,6 @@
         </translation>
     </message>
     <message>
-        <source>Needs pairing, PIN</source>
-        <translation>Needs pairing, PIN</translation>
-    </message>
-    <message>
         <source>No PCs found yet</source>
         <translation>No PCs found yet</translation>
     </message>
@@ -8249,6 +8257,10 @@
     <message>
         <source>Moonlight hosts</source>
         <translation>Moonlight hosts</translation>
+    </message>
+    <message>
+        <source>Not paired yet</source>
+        <translation>Not paired yet</translation>
     </message>
     <message>
         <source>Moonlight host · %1</source>

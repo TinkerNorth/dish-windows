@@ -42,6 +42,8 @@ QString cardStatusToken(dish::screen::CardStatus s) {
         return QStringLiteral("connectionLost");
     case dish::screen::CardStatus::Offline:
         return QStringLiteral("offline");
+    case dish::screen::CardStatus::NotPaired:
+        return QStringLiteral("notPaired");
     case dish::screen::CardStatus::NeedsPairing:
         return QStringLiteral("needsPairing");
     case dish::screen::CardStatus::IdentityChanged:
@@ -127,6 +129,12 @@ dish::screen::PcLinkStatus pcLinkStatusFor(const composer::ConnectionRow& row) {
     }
     if (row.identityChanged) { return dish::screen::PcLinkStatus::IdentityChanged; }
     if (row.serverBusy) { return dish::screen::PcLinkStatus::PcBusy; }
+    if (row.trust == reducer::SatelliteTrust::NotPaired) {
+        return dish::screen::PcLinkStatus::NotPaired;
+    }
+    if (row.trust == reducer::SatelliteTrust::Refused) {
+        return dish::screen::PcLinkStatus::NeedsPairing;
+    }
     switch (row.live) {
     case reducer::UiLinkState::Connected:
         return dish::screen::PcLinkStatus::Connected;
@@ -142,7 +150,7 @@ dish::screen::PcLinkStatus pcLinkStatusFor(const composer::ConnectionRow& row) {
         if (row.lastCloseReason >= 0) { return dish::screen::PcLinkStatus::ConnectionLost; }
         return dish::screen::PcLinkStatus::Offline;
     case reducer::UiLinkState::Found:
-        return dish::screen::PcLinkStatus::NeedsPairing;
+        return dish::screen::PcLinkStatus::NotPaired;
     }
     return dish::screen::PcLinkStatus::Offline;
 }
@@ -195,6 +203,8 @@ QString cardFixToken(dish::screen::CardFix f) {
         return QStringLiteral("tryAgain");
     case dish::screen::CardFix::ReconnectNow:
         return QStringLiteral("reconnectNow");
+    case dish::screen::CardFix::Pair:
+        return QStringLiteral("pair");
     case dish::screen::CardFix::PairAgain:
         return QStringLiteral("pairAgain");
     case dish::screen::CardFix::PairAgainTonal:
@@ -215,6 +225,8 @@ reducer::PlayMenuFix playMenuFixOf(dish::screen::CardFix f) {
         return reducer::PlayMenuFix::TryAgain;
     case dish::screen::CardFix::ReconnectNow:
         return reducer::PlayMenuFix::ReconnectNow;
+    case dish::screen::CardFix::Pair:
+        return reducer::PlayMenuFix::Pair;
     case dish::screen::CardFix::PairAgain:
     case dish::screen::CardFix::PairAgainTonal:
         return reducer::PlayMenuFix::PairAgain;
@@ -240,6 +252,8 @@ QString playContextActionToken(reducer::PlayContextAction a) {
         return QStringLiteral("stop");
     case reducer::PlayContextAction::ReconnectNow:
         return QStringLiteral("reconnectNow");
+    case reducer::PlayContextAction::Pair:
+        return QStringLiteral("pair");
     case reducer::PlayContextAction::PairAgain:
         return QStringLiteral("pairAgain");
     case reducer::PlayContextAction::TryAgain:

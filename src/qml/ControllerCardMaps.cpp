@@ -300,8 +300,10 @@ QVariantMap buildBindingCard(const BindingCardInput& in) {
         } else if (mSt == QLatin1String("refused") || mSt == QLatin1String("setupFailed")) {
             statusKey = QStringLiteral("failed");
             primaryToken = QStringLiteral("tryAgain");
-        } else if (mSt == QLatin1String("trustLost") || mSt == QLatin1String("notPaired") ||
-                   mSt == QLatin1String("hostReplaced")) {
+        } else if (mSt == QLatin1String("notPaired")) {
+            statusKey = QStringLiteral("notPaired");
+            fixToken = QStringLiteral("pair");
+        } else if (mSt == QLatin1String("trustLost") || mSt == QLatin1String("hostReplaced")) {
             statusKey = QStringLiteral("needsPairing");
             fixToken = QStringLiteral("pair");
         } else if (mSt == QLatin1String("dropped") || mSt == QLatin1String("endedByHost")) {
@@ -325,10 +327,10 @@ QVariantMap buildBindingCard(const BindingCardInput& in) {
         const auto registration = slot.bindingStatus();
         const bool satUnstable =
             in.satRow != nullptr && in.satRow->live == reducer::UiLinkState::Unstable;
-        // Refused, or never paired and right there: either way somebody has to pair it.
-        const bool satUnpaired =
-            in.satRow != nullptr && (in.satRow->live == reducer::UiLinkState::Stale ||
-                                     in.satRow->live == reducer::UiLinkState::Found);
+        const bool satRefused =
+            in.satRow != nullptr && in.satRow->trust == reducer::SatelliteTrust::Refused;
+        const bool satNotPaired =
+            in.satRow != nullptr && in.satRow->trust == reducer::SatelliteTrust::NotPaired;
         const bool satBackendDown = in.satRow != nullptr && !in.satRow->backendAvailable;
         slotFull = registration == reducer::BindingStatus::Full ||
                    (in.satRow != nullptr && in.satRow->serverBusy);
@@ -348,8 +350,11 @@ QVariantMap buildBindingCard(const BindingCardInput& in) {
                    (satBackendDown && !checking)) {
             statusKey = QStringLiteral("failed");
             primaryToken = QStringLiteral("tryAgain");
-        } else if (satUnpaired) {
+        } else if (satRefused) {
             statusKey = QStringLiteral("needsPairing");
+            fixToken = QStringLiteral("pair");
+        } else if (satNotPaired) {
+            statusKey = QStringLiteral("notPaired");
             fixToken = QStringLiteral("pair");
         } else if (satUnstable) {
             statusKey = QStringLiteral("stoppedResponding");

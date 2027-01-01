@@ -77,8 +77,9 @@ ConnectionHub::summaryFor(const QString& id,
     s.id = id;
     s.label = server.name.isEmpty() ? server.ip : server.name;
     s.detail = QStringLiteral("%1 • UDP %2").arg(server.ip).arg(server.udpPort);
+    s.trust = wifi_->trust(id);
     s.live = reducer::satelliteLinkState(
-        presenceOf(conn != nullptr ? conn->state() : SessionState::Idle), wifi_->trust(id),
+        presenceOf(conn != nullptr ? conn->state() : SessionState::Idle), s.trust,
         discoveredIds.contains(id));
     s.boundSlotIds = boundSlotsFor(id);
     if (!s.boundSlotIds.isEmpty()) { s.boundSlotId = s.boundSlotIds.first(); }

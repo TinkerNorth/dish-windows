@@ -292,17 +292,13 @@ Kit.Page {
     }
 
     function destinationBadgeText(row) {
-        if (Boolean(row.isOwnBinding))
-            return qsTr("Bound");
-        if (Boolean(row.boundElsewhere))
-            return qsTr("In use");
-        if (!Boolean(row.paired))
-            return qsTr("Pair needed");
-        if (String(row.kind) === "satellite" && !Boolean(row.liveLink))
-            return qsTr("Offline");
-        if (page.autoPreselected && page.draftHostId === String(row.id || "")
-                && !page.userEditedDestination)
-            return qsTr("Ready");
+        if (Boolean(row.isOwnBinding)) return qsTr("Bound");
+        if (Boolean(row.boundElsewhere)) return qsTr("In use");
+        if (String(row.trust || "") === "refused" || String(row.moonlightSessionState || "") === "trustLost" || String(row.moonlightSessionState || "") === "hostReplaced")
+            return qsTr("Needs pairing");
+        if (!Boolean(row.paired)) return qsTr("Not paired yet");
+        if (String(row.kind) === "satellite" && !Boolean(row.liveLink)) return qsTr("Offline");
+        if (page.autoPreselected && page.draftHostId === String(row.id || "") && !page.userEditedDestination) return qsTr("Ready");
         return "";
     }
 

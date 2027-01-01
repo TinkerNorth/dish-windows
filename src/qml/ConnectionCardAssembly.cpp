@@ -91,6 +91,7 @@ QVariantMap buildPcDetailFor(const QString& pcId, const PcDetailLookupContext& c
             in.hostMic = conn != nullptr && conn->hostMicAvailable();
             in.hostSpeaker = conn != nullptr && conn->hostSpeakerAvailable();
             in.hostHapticAudio = conn != nullptr && conn->hostHapticAudioAvailable();
+            in.pairing = ctx.wifi->isPairingInFlight(pcId);
             in.macAddress = ctx.macAddress ? ctx.macAddress(pcId) : QString();
             in.canWake = ctx.canWake && ctx.canWake(pcId);
             return buildSatellitePcDetail(in);
@@ -106,8 +107,8 @@ QVariantList buildUnifiedPcCardsFor(const PcDetailLookupContext& ctx) {
     std::vector<reducer::DiscoveredEndpoint> raw;
     if (ctx.connections != nullptr && ctx.wifi != nullptr) {
         for (const auto& r : ctx.connections->connections().value()) {
+            if (r.trust == reducer::SatelliteTrust::NotPaired) { continue; }
             const QString id = QString::fromStdString(r.id);
-            if (!ctx.wifi->hasPersistedPairing(id)) { continue; }
             reducer::DiscoveredEndpoint ep{};
             ep.id = r.id;
             ep.name = r.label;
@@ -155,8 +156,7 @@ QVariantList buildUnifiedPcCardsFor(const PcDetailLookupContext& ctx) {
 }
 
 QVariantList buildSavedConnectionCardsFor(
-    const ConnectionListModel& connectionModel, const net::WifiConnectionManager* wifi,
-    const net::MoonlightManager* moonlight,
+    const ConnectionListModel& connectionModel, const net::MoonlightManager* moonlight,
     const std::function<QString(const QString&, const QString&)>& moonlightSessionState,
     bool availableOnly) {
     QList<ConnectionCard> cards;
@@ -169,7 +169,9 @@ QVariantList buildSavedConnectionCardsFor(
         }
         const auto link = row.value(QStringLiteral("linkState")).toString();
         const auto id = row.value(QStringLiteral("connectionId")).toString();
-        if (wifi == nullptr || !wifi->hasPersistedPairing(id)) { continue; }
+        if (row.value(QStringLiteral("trust")).toString() == QLatin1String("notPaired")) {
+            continue;
+        }
         row[QStringLiteral("pcKey")] = QStringLiteral("satellite:") + id;
         row[QStringLiteral("kind")] = QStringLiteral("satellite");
         cards.append({row, row.value(QStringLiteral("liveLink")).toBool(),

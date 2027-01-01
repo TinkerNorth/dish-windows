@@ -87,6 +87,8 @@ struct ConnectionRow {
     std::string label; // server name, or ip when the name is empty
     reducer::UiLinkState live = reducer::UiLinkState::Saved;
     reducer::SatelliteTrust trust = reducer::SatelliteTrust::NotPaired;
+    bool remembered = false;
+    bool discovered = false;
     reducer::ConnectionKind kind = reducer::ConnectionKind::Satellite;
     // Detail line as data, not localized text (UI formats "<ip> • UDP <port>").
     reducer::RowDetailKey detailKey = reducer::RowDetailKey::DiscoveredRow;
@@ -123,7 +125,8 @@ struct ConnectionRow {
 
     bool operator==(const ConnectionRow& o) const {
         return id == o.id && label == o.label && live == o.live && trust == o.trust &&
-               kind == o.kind && detailKey == o.detailKey && ip == o.ip && udpPort == o.udpPort &&
+               remembered == o.remembered && discovered == o.discovered && kind == o.kind &&
+               detailKey == o.detailKey && ip == o.ip && udpPort == o.udpPort &&
                boundSlotId == o.boundSlotId && glyph == o.glyph && dotColor == o.dotColor &&
                chip == o.chip && latencyOneWayMs == o.latencyOneWayMs &&
                latencySamples == o.latencySamples && tier == o.tier && compat == o.compat &&

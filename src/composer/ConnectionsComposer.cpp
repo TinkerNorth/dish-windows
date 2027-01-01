@@ -72,14 +72,17 @@ buildConnectionSummaries(const std::vector<SessionSnapshot>& sessions,
         const auto known = trust.find(id);
         const reducer::SatelliteTrust standing =
             known != trust.end() ? known->second : reducer::SatelliteTrust::NotPaired;
+        const bool isDiscovered = discovered.count(id) != 0;
         const reducer::UiLinkState live =
-            reducer::satelliteLinkState(presence, standing, discovered.count(id) != 0);
+            reducer::satelliteLinkState(presence, standing, isDiscovered);
 
         ConnectionRow row;
         row.id = id;
         row.label = name.empty() ? ip : name;
         row.live = live;
         row.trust = standing;
+        row.remembered = rem != nullptr;
+        row.discovered = isDiscovered;
         row.kind = reducer::ConnectionKind::Satellite;
         row.detailKey = reducer::RowDetailKey::DiscoveredRow;
         row.ip = ip;

@@ -98,14 +98,14 @@ TEST_CASE("Pairing continuity keeps unpaired PC out of persisted pairings, count
         QStringLiteral("pc-pair-1"), QStringLiteral("Living Room PC"), QStringLiteral("10.0.0.42"));
     const QString pcId = pc.id();
 
-    // 1. Start reverse pairing -> creates live WifiConnection, yet hasPersistedPairing stays false
+    // 1. Start reverse pairing -> creates live WifiConnection, yet trust stays NotPaired
     //    so the PC remains in Found on network rather than jumping prematurely to Paired.
     rest->answerOnce("POST", QStringLiteral("/api/pair"),
                      CannedAnswer{200, R"({"ok":false,"pending":true})"});
     wifi.requestReversePairing(pc);
     REQUIRE(spinUntil([&] { return rest->allAnswered(); }));
 
-    CHECK_FALSE(wifi.hasPersistedPairing(pcId));
+    CHECK(wifi.trust(pcId) == dish::reducer::SatelliteTrust::NotPaired);
     CHECK(wifi.reversePairingPhase() == ReversePairingPhase::AwaitingApproval);
     CHECK(wifi.reversePairingServerId() == pcId);
     const QString firstPin = wifi.reversePairingPin();
@@ -127,7 +127,7 @@ TEST_CASE("Pairing continuity keeps unpaired PC out of persisted pairings, count
     CHECK(wifi.reversePairingPhase() == ReversePairingPhase::AwaitingApproval);
     CHECK(wifi.reversePairingPin() == firstPin);
     CHECK(wifi.reversePairingServerId() == pcId);
-    CHECK_FALSE(wifi.hasPersistedPairing(pcId));
+    CHECK(wifi.trust(pcId) == dish::reducer::SatelliteTrust::NotPaired);
 
     // 3. Path B 1 Hz countdown decrements reversePairingRemainingSec on each poll tick.
     int reverseChanges = 0;
@@ -145,7 +145,7 @@ TEST_CASE("Pairing continuity keeps unpaired PC out of persisted pairings, count
                      CannedAnswer{200, R"({"ok":false,"status":"denied"})"});
     REQUIRE(spinUntil([&] { return wifi.reversePairingPhase() == ReversePairingPhase::Declined; },
                       2500));
-    CHECK_FALSE(wifi.hasPersistedPairing(pcId));
+    CHECK(wifi.trust(pcId) == dish::reducer::SatelliteTrust::NotPaired);
 
     rest->answerOnce("POST", QStringLiteral("/api/pair"),
                      CannedAnswer{200, R"({"ok":false,"pending":true})"});
@@ -155,7 +155,7 @@ TEST_CASE("Pairing continuity keeps unpaired PC out of persisted pairings, count
     CHECK(wifi.reversePairingPin().size() == 4);
     CHECK(wifi.reversePairingPin() != firstPin);
 
-    // 5. Approval persists sharedKey -> hasPersistedPairing flips true cleanly.
+    // 5. Approval persists sharedKey -> trust flips to Paired cleanly.
     const QByteArray approvedBody =
         R"({"ok":true,"status":"approved","sharedKey":")" + QByteArray(64, 'a') + R"("})";
     rest->answerOnce("GET", QStringLiteral("/api/pair/status"), CannedAnswer{200, approvedBody});
@@ -166,7 +166,7 @@ TEST_CASE("Pairing continuity keeps unpaired PC out of persisted pairings, count
                      CannedAnswer{200, R"({"protocolVersion":6,"maxControllers":16})"});
     REQUIRE(spinUntil([&] { return wifi.reversePairingPhase() == ReversePairingPhase::Approved; },
                       2500));
-    CHECK(wifi.hasPersistedPairing(pcId));
+    CHECK(wifi.trust(pcId) == dish::reducer::SatelliteTrust::Paired);
 }
 
 TEST_CASE("D-96 telemetry preference persists Off by default and reliable Close app escalates to "

@@ -1008,6 +1008,7 @@ void AppModel::republishTaskbar() {
     in.updateTotalBytes = static_cast<std::uint64_t>(upd.totalBytes);
 
     for (const auto& summary : state_.connections) {
+        if (summary.trust == reducer::SatelliteTrust::NotPaired) { continue; }
         reducer::JumpListPcEntry pc;
         pc.id = summary.id.toStdString();
         const QString fallback = summary.detail.isEmpty() ? summary.id : summary.detail;

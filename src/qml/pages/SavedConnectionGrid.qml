@@ -229,8 +229,10 @@ Kit.CardGrid {
                 return qsTranslate("ConnectionsPage", "Another device took over");
             if (mSt === "busyOther")
                 return qsTranslate("ConnectionsPage", "PC is busy");
-            if (mSt === "trustLost" || mSt === "notPaired")
+            if (mSt === "trustLost" || mSt === "hostReplaced")
                 return qsTranslate("ConnectionsPage", "Needs pairing");
+            if (mSt === "notPaired")
+                return qsTranslate("ConnectionsPage", "Not paired yet");
             if (st === "pairing" || mSt === "pairingPin")
                 return qsTranslate("ConnectionsPage", "Pairing…");
             if (st === "connecting" || st === "launching"
@@ -291,8 +293,10 @@ Kit.CardGrid {
                     && (mSt === "joining" || mSt === "appsLoading" || mSt === "pairingPin")))
             return qsTranslate("ConnectionsPage", "Cancel");
         if (st === "stale"
-                || (String(pc.kind) === "moonlight" && (mSt === "trustLost" || mSt === "notPaired")))
+                || (String(pc.kind) === "moonlight" && (mSt === "trustLost" || mSt === "hostReplaced")))
             return qsTranslate("ConnectionsPage", "Pair again");
+        if (String(pc.kind) === "moonlight" && mSt === "notPaired")
+            return qsTranslate("ConnectionsPage", "Pair");
         if (pc.serverBusy)
             return qsTranslate("ConnectionsPage", "Retry");
         return qsTranslate("ConnectionsPage", "Connect");

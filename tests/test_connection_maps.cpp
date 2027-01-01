@@ -119,8 +119,11 @@ TEST_CASE("connection maps: a satellite's page is live, or paired, for its own r
     CHECK(says([](In& in) { in.row.live = UiLinkState::Unstable; }) ==
           R"({"linkState":"unstable","liveLink":true})");
 
-    CHECK(says([](In& in) { in.row.trust = SatelliteTrust::Paired; }) == R"({"paired":true})");
-    CHECK(says([](In& in) { in.row.trust = SatelliteTrust::Refused; }) == "{}");
+    CHECK(says([](In& in) { in.row.trust = SatelliteTrust::Paired; }) ==
+          R"({"paired":true,"trust":"paired"})");
+    CHECK(says([](In& in) { in.row.trust = SatelliteTrust::Refused; }) == R"({"trust":"refused"})");
+    CHECK(says([](In& in) { in.row.discovered = true; }) == R"({"discovered":true})");
+    CHECK(says([](In& in) { in.pairing = true; }) == R"({"pairing":true})");
 }
 
 TEST_CASE("connection maps: a Moonlight host's page has each fact of its row in its own place",
@@ -363,4 +366,20 @@ TEST_CASE("connection maps: the lists of hosts and of found PCs carry what their
                                                QStringLiteral("10.0.0.1"));
     CHECK(ids(dish::qml::buildDiscoveredServerRows({pc}, {})) == QStringList{pc.id()});
     CHECK(dish::qml::buildDiscoveredServerRows({pc}, {pc.id()}).isEmpty()); // among the saved
+
+    // Scan-seen PCs come before offline remembered PCs without a key; paired ones are excluded.
+    dish::composer::ConnectionRow offlineKeyless;
+    offlineKeyless.id = "mid:m2";
+    offlineKeyless.label = "Backup PC";
+    offlineKeyless.ip = "10.0.0.2";
+    offlineKeyless.trust = dish::reducer::SatelliteTrust::NotPaired;
+    offlineKeyless.remembered = true;
+    offlineKeyless.live = dish::reducer::UiLinkState::Saved;
+    const QVariantList merged = dish::qml::buildDiscoveredServerRows(
+        {pc}, {}, {offlineKeyless}, {QStringLiteral("mid:m2")}, {QStringLiteral("mid:m2")});
+    CHECK(ids(merged) == QStringList{pc.id(), QStringLiteral("mid:m2")});
+    CHECK(merged.front().toMap().value(QStringLiteral("discovered")).toBool());
+    CHECK_FALSE(merged.last().toMap().value(QStringLiteral("discovered")).toBool());
+    CHECK(merged.last().toMap().value(QStringLiteral("remembered")).toBool());
+    CHECK(merged.last().toMap().value(QStringLiteral("pairing")).toBool());
 }

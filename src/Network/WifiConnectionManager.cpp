@@ -500,11 +500,6 @@ bool WifiConnectionManager::isRemembered(const QString& id) const {
     return false;
 }
 
-bool WifiConnectionManager::hasPersistedPairing(const QString& id) const {
-    if (id.isEmpty()) { return false; }
-    return store_->sharedKey(id).has_value() || isRemembered(id);
-}
-
 QString WifiConnectionManager::reversePairingServerId() const {
     if (reversePhase_ == ReversePairingPhase::Idle || !reverseServer_.isValid()) { return {}; }
     return reverseServer_.id();

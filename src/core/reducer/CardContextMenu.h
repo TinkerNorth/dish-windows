@@ -276,6 +276,7 @@ enum class PlayContextAction : std::uint8_t {
     Open,
     TryAgain,
     ReconnectNow,
+    Pair,
     PairAgain,
     HowToUpdate,
     UpdateDish,
@@ -289,6 +290,7 @@ enum class PlayMenuFix : std::uint8_t {
     None,
     TryAgain,
     ReconnectNow,
+    Pair,
     PairAgain,
     HowToUpdate,
     UpdateDish,
@@ -335,6 +337,9 @@ inline std::vector<PlayMenuItem> derivePlayContextMenu(const PlayMenuState& stat
         case PlayMenuFix::ReconnectNow:
             items.push_back(
                 PlayMenuItem{PlayContextAction::ReconnectNow, CardMenuGroup::Action, false});
+            break;
+        case PlayMenuFix::Pair:
+            items.push_back(PlayMenuItem{PlayContextAction::Pair, CardMenuGroup::Action, false});
             break;
         case PlayMenuFix::PairAgain:
             items.push_back(

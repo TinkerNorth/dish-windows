@@ -19,6 +19,7 @@
 #include "qml/ConnectionMaps.h"
 #include "qml/ConnectionsViewModel.h"
 #include "qml/ControllerCardMaps.h"
+#include "qml/PlayViewMaps.h"
 #include "satellite_client_test_access.h"
 #include "wifi_connection_test_access.h"
 
@@ -123,10 +124,17 @@ void closeFromThePc(Run& dish, std::uint8_t reason) {
     dish::net::WifiConnectionTestAccess::tick(*conn);
 }
 
-dish::composer::ConnectionRow rowWith(UiLinkState live) {
+dish::composer::ConnectionRow rowWith(UiLinkState live,
+                                      SatelliteTrust trust = SatelliteTrust::Paired,
+                                      bool remembered = true, bool discovered = false) {
     dish::composer::ConnectionRow row;
     row.id = "mid:m1";
+    row.label = "Study PC";
+    row.ip = "192.168.1.20";
     row.live = live;
+    row.trust = trust;
+    row.remembered = remembered;
+    row.discovered = discovered;
     return row;
 }
 
@@ -192,24 +200,82 @@ TEST_CASE("trust: a new pairing ends a refusal, and so does a Forget", "[trust]"
     }
 }
 
-TEST_CASE("trust: a remembered PC without a key was never refused", "[trust]") {
+TEST_CASE("trust: a remembered PC without a key stays in Found until paired or forgotten",
+          "[trust]") {
     Run dish(settingsThatRemember(false));
+    const auto checkFound = [&](bool discovered, bool pairing) {
+        CHECK_FALSE(dish.isSaved());
+        CHECK(dish.lists.connectionModel()->count() == 0);
+        const QVariantList found = dish.lists.discoveredServers();
+        REQUIRE(found.size() == 1);
+        const QVariantMap row = found.front().toMap();
+        CHECK(row.value(QStringLiteral("id")).toString() == dish.id);
+        CHECK(row.value(QStringLiteral("discovered")).toBool() == discovered);
+        CHECK(row.value(QStringLiteral("remembered")).toBool());
+        CHECK(row.value(QStringLiteral("pairing")).toBool() == pairing);
+        CHECK(dish.lists.foundCount() == 1);
+        const QVariantMap detail = dish.lists.pcDetail(dish.id);
+        CHECK(detail.value(QStringLiteral("trust")).toString() == QStringLiteral("notPaired"));
+        CHECK_FALSE(detail.value(QStringLiteral("paired")).toBool());
+        CHECK(detail.value(QStringLiteral("remembered")).toBool());
+        CHECK(detail.value(QStringLiteral("discovered")).toBool() == discovered);
+    };
+
+    // Off: stays in Found (Offline), never jumps to Paired.
     CHECK(dish.manager.trust(dish.id) == SatelliteTrust::NotPaired);
     CHECK(dish.link() == UiLinkState::Saved);
-    CHECK(dish.isSaved());
+    checkFound(/*discovered=*/false, /*pairing=*/false);
 
-    // There, it is one of the PCs that are found, once, with the others.
+    // Seen by scan: still in Found, now discovered.
     dish.scanSees({dish.pc});
     CHECK(dish.link() == UiLinkState::Found);
-    CHECK(dish.isInFound());
-    CHECK_FALSE(dish.isSaved());
-    CHECK(dish.lists.connectionModel()->count() == 0);
+    checkFound(/*discovered=*/true, /*pairing=*/false);
 
+    // Waiting for reverse-pair approval on the PC: still in Found.
+    dish.rest->answerOnce("POST", kPairRoute, CannedAnswer{200, R"({"ok":false,"pending":true})"});
+    dish.manager.requestReversePairing(dish.pc);
+    dish.settle();
+    checkFound(/*discovered=*/true, /*pairing=*/true);
+
+    // Reverse pairing cancelled: still in Found.
+    dish.manager.cancelReversePairing();
+    checkFound(/*discovered=*/true, /*pairing=*/false);
+
+    // Forward PIN sent and held in flight: stays in Found ("Pairing..."), never jumps to Paired.
+    dish.rest->hold();
+    dish.manager.pairWithPin(dish.pc, QStringLiteral("1234"));
+    checkFound(/*discovered=*/true, /*pairing=*/true);
+
+    // PIN refused: stays in Found, pairing cleared.
+    dish.rest->answer("POST", kPairRoute,
+                      CannedAnswer{200, R"({"ok":false,"error":"invalid pin"})"});
+    dish.rest->release();
+    dish.settle();
+    checkFound(/*discovered=*/true, /*pairing=*/false);
+
+    // PC goes away again: stays in Found (Offline), never jumps to Paired.
     dish.scanSees({});
     dish.scanSees({});
     CHECK(dish.link() == UiLinkState::Saved);
-    CHECK_FALSE(dish.isInFound());
+    checkFound(/*discovered=*/false, /*pairing=*/false);
+
+    // Pairing succeeds: NOW moves to Paired and leaves Found.
+    dish.rest->answer(
+        "POST", kPairRoute,
+        CannedAnswer{200, R"({"ok":true,"sharedKey":")" + kPairingKeyHex.toUtf8() + "\"}"});
+    dish.manager.pairWithPin(dish.pc, QStringLiteral("1234"));
+    REQUIRE(spinUntilReady([&dish] { return !dish.manager.isPairingInFlight(dish.id); }));
+    dish.settle();
+    CHECK(dish.manager.trust(dish.id) == SatelliteTrust::Paired);
     CHECK(dish.isSaved());
+    CHECK(dish.lists.connectionModel()->count() == 1);
+    CHECK_FALSE(dish.isInFound());
+    CHECK(dish.lists.foundCount() == 0);
+
+    // Forget removes it from both sections.
+    dish.lists.forgetConnection(dish.id);
+    CHECK_FALSE(dish.isSaved());
+    CHECK_FALSE(dish.isInFound());
 }
 
 TEST_CASE("trust: a pairing that brings no usable key leaves the PC unpaired, not refused",
@@ -296,29 +362,66 @@ TEST_CASE("trust: the header asks for attention for a bound PC that is lost, and
     CHECK(tokenFor(false, true, "saved") == QStringLiteral("idle"));
 }
 
-TEST_CASE("trust: a binding asks for a pairing only where one can be made", "[trust]") {
-    const auto statusFor = [](UiLinkState live) {
-        const auto row = rowWith(live);
-        dish::qml::BindingCardInput card;
-        card.satRow = &row;
-        const QVariantMap out = dish::qml::buildBindingCard(card);
-        return out.value(QStringLiteral("statusKey")).toString() + QLatin1Char('/') +
-               out.value(QStringLiteral("fixToken")).toString();
+TEST_CASE("trust: every reader distinguishes Paired, Refused and NotPaired across link states",
+          "[trust]") {
+    struct ReaderExpectation {
+        SatelliteTrust trust;
+        UiLinkState live;
+        const char* binding;
+        const char* play;
+        bool destinationPaired;
+        const char* trustToken;
     };
-    CHECK(statusFor(UiLinkState::Stale) == QStringLiteral("needsPairing/pair"));
-    CHECK(statusFor(UiLinkState::Found) == QStringLiteral("needsPairing/pair"));
-    CHECK(statusFor(UiLinkState::Saved) == QStringLiteral("waitingPc/"));
-    CHECK(statusFor(UiLinkState::Ready) == QStringLiteral("waitingPc/"));
+    const ReaderExpectation table[] = {
+        {SatelliteTrust::Paired, UiLinkState::Connected, "waitingPc/", "ready/", true, "paired"},
+        {SatelliteTrust::Paired, UiLinkState::Ready, "waitingPc/", "notConnected/", true, "paired"},
+        {SatelliteTrust::Paired, UiLinkState::Saved, "waitingPc/", "offline/", true, "paired"},
+        {SatelliteTrust::Refused, UiLinkState::Stale, "needsPairing/pair", "needsPairing/pairAgain",
+         false, "refused"},
+        {SatelliteTrust::Refused, UiLinkState::Saved, "needsPairing/pair", "needsPairing/pairAgain",
+         false, "refused"},
+        {SatelliteTrust::NotPaired, UiLinkState::Found, "notPaired/pair", "notPaired/pair", false,
+         "notPaired"},
+        {SatelliteTrust::NotPaired, UiLinkState::Saved, "notPaired/pair", "notPaired/pair", false,
+         "notPaired"},
+        {SatelliteTrust::NotPaired, UiLinkState::Connecting, "notPaired/pair", "notPaired/pair",
+         false, "notPaired"},
+    };
+    for (const auto& c : table) {
+        CAPTURE(static_cast<int>(c.trust), static_cast<int>(c.live));
+        const auto row =
+            rowWith(c.live, c.trust, /*remembered=*/true,
+                    /*discovered=*/c.live == UiLinkState::Found || c.live == UiLinkState::Ready ||
+                        c.live == UiLinkState::Connected);
 
-    const auto isPairedAsDestination = [](UiLinkState live) {
-        dish::qml::SatelliteDestinationInput in;
-        in.row = rowWith(live);
-        return dish::qml::buildSatelliteDestinationCandidate(in)
-            .value(QStringLiteral("paired"))
-            .toBool();
-    };
-    CHECK_FALSE(isPairedAsDestination(UiLinkState::Stale));
-    CHECK_FALSE(isPairedAsDestination(UiLinkState::Found));
-    CHECK(isPairedAsDestination(UiLinkState::Ready));
-    CHECK(isPairedAsDestination(UiLinkState::Saved)); // away: offline is what to say first
+        // 1. Binding card
+        dish::qml::BindingCardInput bIn;
+        bIn.satRow = &row;
+        const QVariantMap bOut = dish::qml::buildBindingCard(bIn);
+        CHECK((bOut.value(QStringLiteral("statusKey")).toString() + QLatin1Char('/') +
+               bOut.value(QStringLiteral("fixToken")).toString()) == QLatin1String(c.binding));
+
+        // 2. Play card
+        dish::qml::SatellitePlayCardInput pIn;
+        pIn.row = row;
+        const QVariantMap pOut = dish::qml::buildSatellitePlayCard(pIn);
+        CHECK((pOut.value(QStringLiteral("status")).toString() + QLatin1Char('/') +
+               pOut.value(QStringLiteral("fix")).toString()) == QLatin1String(c.play));
+
+        // 3. Destination candidate (EditBindingPage / CapabilityMaps)
+        dish::qml::SatelliteDestinationInput dIn;
+        dIn.row = row;
+        const QVariantMap dOut = dish::qml::buildSatelliteDestinationCandidate(dIn);
+        CHECK(dOut.value(QStringLiteral("paired")).toBool() == c.destinationPaired);
+        CHECK(dOut.value(QStringLiteral("trust")).toString() == QLatin1String(c.trustToken));
+
+        // 4. PC detail map
+        dish::qml::SatellitePcDetailInput detailIn;
+        detailIn.row = row;
+        detailIn.isRemembered = true;
+        const QVariantMap detailOut = dish::qml::buildSatellitePcDetail(detailIn);
+        CHECK(detailOut.value(QStringLiteral("trust")).toString() == QLatin1String(c.trustToken));
+        CHECK(detailOut.value(QStringLiteral("paired")).toBool() == c.destinationPaired);
+        CHECK(detailOut.value(QStringLiteral("remembered")).toBool());
+    }
 }

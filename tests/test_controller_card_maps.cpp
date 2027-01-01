@@ -189,6 +189,7 @@ TEST_CASE("controller maps: a satellite binding's card names the first thing tha
           "[maps][controllers][binding]") {
     ConnectionRow pc;
     pc.live = UiLinkState::Connected;
+    pc.trust = dish::reducer::SatelliteTrust::Paired;
     // The binding streams, until `change` takes something away.
     const auto card = [&pc](const std::function<void(BindingCardInput&, ConnectionRow&)>& change) {
         BindingCardInput in;
@@ -218,7 +219,18 @@ TEST_CASE("controller maps: a satellite binding's card names the first thing tha
           "failed/tryAgain");
     CHECK(card([](auto&, auto& row) { row.live = UiLinkState::Unstable; }) ==
           "stoppedResponding/reconnect");
-    CHECK(card([](auto&, auto& row) { row.live = UiLinkState::Stale; }) == "needsPairing/pair");
+    CHECK(card([](auto&, auto& row) {
+              row.live = UiLinkState::Stale;
+              row.trust = dish::reducer::SatelliteTrust::Refused;
+          }) == "needsPairing/pair");
+    CHECK(card([](auto&, auto& row) {
+              row.live = UiLinkState::Found;
+              row.trust = dish::reducer::SatelliteTrust::NotPaired;
+          }) == "notPaired/pair");
+    CHECK(card([](auto&, auto& row) {
+              row.live = UiLinkState::Saved;
+              row.trust = dish::reducer::SatelliteTrust::NotPaired;
+          }) == "notPaired/pair");
     CHECK(card([](auto& in, auto&) { in.slot.directFailure = DirectClaimFailure::Busy; }) ==
           "cantRead/");
     CHECK(card([](auto& in, auto&) {
@@ -253,7 +265,7 @@ TEST_CASE("controller maps: a Moonlight binding's card follows the session of it
     CHECK(card("remembered") == "waitingPc/");
     CHECK(card("refused") == "failed/tryAgain");
     CHECK(card("setupFailed") == "failed/tryAgain");
-    CHECK(card("notPaired") == "needsPairing/pair");
+    CHECK(card("notPaired") == "notPaired/pair");
     CHECK(card("trustLost") == "needsPairing/pair");
     CHECK(card("hostReplaced") == "needsPairing/pair");
     CHECK(card("dropped") == "stoppedResponding/reconnect");

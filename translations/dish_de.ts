@@ -939,10 +939,6 @@
         <translation>Verbindungen</translation>
     </message>
     <message>
-        <source>Found</source>
-        <translation>Gefunden</translation>
-    </message>
-    <message>
         <source>Connecting…</source>
         <translation>Verbindet…</translation>
     </message>
@@ -1051,6 +1047,10 @@
         <translation>Installiere Satellite auf einem PC im selben Netzwerk oder nutze oben Benutzerdefinierte Verbindung.</translation>
     </message>
     <message>
+        <source>Found · Not paired yet</source>
+        <translation>Gefunden · Noch nicht gekoppelt</translation>
+    </message>
+    <message>
         <source>Moonlight</source>
         <translation>Moonlight</translation>
     </message>
@@ -1149,6 +1149,10 @@
     <message>
         <source>Forget</source>
         <translation>Entfernen</translation>
+    </message>
+    <message>
+        <source>Not paired yet</source>
+        <translation>Noch nicht gekoppelt</translation>
     </message>
     <message>
         <source>Forget PC</source>
@@ -2930,12 +2934,16 @@
         <translation>In Verwendung</translation>
     </message>
     <message>
-        <source>Offline</source>
-        <translation>Offline</translation>
+        <source>Needs pairing</source>
+        <translation>Kopplung nötig</translation>
     </message>
     <message>
-        <source>Pair needed</source>
-        <translation>Kopplung nötig</translation>
+        <source>Not paired yet</source>
+        <translation>Noch nicht gekoppelt</translation>
+    </message>
+    <message>
+        <source>Offline</source>
+        <translation>Offline</translation>
     </message>
     <message>
         <source>Ready</source>
@@ -3342,6 +3350,10 @@
     <message>
         <source>Unbind</source>
         <translation>Trennen</translation>
+    </message>
+    <message>
+        <source>Not paired yet</source>
+        <translation>Noch nicht gekoppelt</translation>
     </message>
     <message>
         <source>PC</source>
@@ -5328,12 +5340,12 @@
         <translation>Verbindet…</translation>
     </message>
     <message>
-        <source>Found</source>
-        <translation>Gefunden</translation>
-    </message>
-    <message>
         <source>Offline</source>
         <translation>Offline</translation>
+    </message>
+    <message>
+        <source>Found · Not paired yet</source>
+        <translation>Gefunden · Noch nicht gekoppelt</translation>
     </message>
     <message>
         <source>Protocol v%1 · %2</source>
@@ -8223,10 +8235,6 @@
         </translation>
     </message>
     <message>
-        <source>Needs pairing, PIN</source>
-        <translation>Kopplung nötig, PIN</translation>
-    </message>
-    <message>
         <source>No PCs found yet</source>
         <translation>Noch keine PCs gefunden</translation>
     </message>
@@ -8249,6 +8257,10 @@
     <message>
         <source>Moonlight hosts</source>
         <translation>Moonlight-Hosts</translation>
+    </message>
+    <message>
+        <source>Not paired yet</source>
+        <translation>Noch nicht gekoppelt</translation>
     </message>
     <message>
         <source>Moonlight host · %1</source>

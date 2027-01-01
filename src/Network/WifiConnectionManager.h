@@ -168,9 +168,6 @@ class WifiConnectionManager : public QObject {
     QString reversePairingServerId() const;
     int reversePairingRemainingSec() const;
     int reversePairingRetryAfterSec() const { return reverseRetryAfterSec_; }
-    // True when this satellite has a persisted sharedKey or remembered row (as opposed
-    // to a transient live WifiConnection created solely for an active pairing attempt).
-    bool hasPersistedPairing(const QString& id) const;
     // Whether this device holds the satellite's key, and whether it was refused.
     reducer::SatelliteTrust trust(const QString& id) const;
 

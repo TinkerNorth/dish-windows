@@ -34,6 +34,7 @@ class ConnectionListModel : public QAbstractListModel {
         IpRole,
         UdpPortRole,
         LinkStateRole,
+        TrustRole,
         ChipRole,
         DotColorRole,
         GlyphRole,

@@ -220,10 +220,29 @@ Item {
             const page = createTemporaryObject(pcDetailPageComponent, root, { pcId: "mid:keyless-1" });
             verify(page !== null);
             waitForRendering(page);
-            verify(root.findText(page, "Found") !== null);
+            verify(root.findText(page, "Found · Not paired yet") !== null);
             verify(root.findText(page, "Pair") !== null);
             verify(root.findText(page, "Pair again") === null);
             verify(root.findText(page, "Connect") === null);
+
+            const offlinePage = createTemporaryObject(pcDetailPageComponent, root, { pcId: "mid:keyless-offline-1" });
+            verify(offlinePage !== null);
+            waitForRendering(offlinePage);
+            verify(root.findText(offlinePage, "Offline") !== null);
+            verify(root.findText(offlinePage, "Pair") !== null);
+            verify(root.findText(offlinePage, "Edit address") !== null);
+            verify(root.findText(offlinePage, "Forget Den PC") !== null);
+            verify(root.findText(offlinePage, "Pair again") === null);
+            verify(root.findText(offlinePage, "Connect") === null);
+
+            const pairingPage = createTemporaryObject(pcDetailPageComponent, root, { pcId: "mid:keyless-pairing-1" });
+            verify(pairingPage !== null);
+            waitForRendering(pairingPage);
+            verify(root.findText(pairingPage, "Pairing…") !== null);
+            verify(root.findText(pairingPage, "Pair") !== null);
+            verify(root.findText(pairingPage, "Pair again") === null);
+            verify(root.findText(pairingPage, "Connect") === null);
+            verify(root.findText(pairingPage, "Cancel") === null);
         }
 
         function test_page_of_a_pc_that_refused_us_leads_with_pair_again() {

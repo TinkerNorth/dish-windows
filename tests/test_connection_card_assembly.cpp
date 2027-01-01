@@ -218,7 +218,7 @@ TEST_CASE("card assembly: the saved PCs are the paired hosts of either kind",
     QString session;
     const auto saved = [&](bool availableOnly) {
         return dish::qml::buildSavedConnectionCardsFor(
-            satellites, &house.manager, &house.moonlight,
+            satellites, &house.moonlight,
             [&session](const QString&, const QString&) { return session; }, availableOnly);
     };
     CHECK(each(saved(false), "pcKey") == QStringList{QStringLiteral("satellite:") + kStudyPc,
@@ -232,8 +232,15 @@ TEST_CASE("card assembly: the saved PCs are the paired hosts of either kind",
     session = QStringLiteral("busyOther");
     CHECK(saved(false).last().toMap().value(QStringLiteral("serverBusy")).toBool());
 
-    // Without the Satellites' manager no satellite can be told from a found one.
-    CHECK(each(dish::qml::buildSavedConnectionCardsFor(satellites, nullptr, &house.moonlight, {},
-                                                       false),
-               "label") == QStringList{"Den PC"});
+    // A satellite without a key is left out even if handed in a list model.
+    auto rows = house.rows.connections().value();
+    dish::composer::ConnectionRow keyless;
+    keyless.id = "mid:keyless";
+    keyless.label = "Keyless PC";
+    keyless.ip = "192.0.2.99";
+    keyless.trust = dish::reducer::SatelliteTrust::NotPaired;
+    keyless.remembered = true;
+    rows.push_back(keyless);
+    satellites.setRows(rows);
+    CHECK(each(saved(false), "label") == QStringList{"Study PC", "Den PC"});
 }

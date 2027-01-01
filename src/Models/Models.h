@@ -531,6 +531,7 @@ struct ConnectionSummary {
     QString label;
     QString detail;
     LinkState live = LinkState::Saved;
+    reducer::SatelliteTrust trust = reducer::SatelliteTrust::NotPaired;
     std::optional<QString> boundSlotId;
     QStringList boundSlotIds;
 
