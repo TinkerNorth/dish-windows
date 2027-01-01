@@ -229,3 +229,16 @@ TEST_CASE("the real cipher is the default: a key round-trips under DPAPI", "[key
     CHECK(SatelliteSharedKeyRepository(store).get("satellite:mid:abc") ==
           QStringLiteral("0123456789abcdef"));
 }
+
+TEST_CASE("moving a key or refusal onto its own id is a no-op", "[repository][key]") {
+    auto store = makeSharedSettings();
+    SatelliteSharedKeyRepository keysRepo(store);
+
+    keysRepo.put("satellite:mid:same", "DEAD1234");
+    keysRepo.move("satellite:mid:same", "satellite:mid:same");
+    CHECK(keysRepo.get("satellite:mid:same") == QStringLiteral("DEAD1234"));
+
+    keysRepo.refuse("satellite:mid:refused");
+    keysRepo.move("satellite:mid:refused", "satellite:mid:refused");
+    CHECK(keysRepo.isRefused("satellite:mid:refused"));
+}

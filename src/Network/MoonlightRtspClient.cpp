@@ -81,18 +81,39 @@ MoonlightRtspClient::send(const std::string& command, const std::string& target,
     // Content-length frames the reply when the host sends one. It does not on
     // DESCRIBE, and since it closes the connection once it has answered, the
     // rest of the stream is the body.
+    constexpr qsizetype kMaxBytes = static_cast<qsizetype>(kMaxResponseBytes);
     QByteArray buffer;
-    const auto isAnswered = [&buffer, &socket] {
-        buffer += socket->readAll();
+    bool oversized = false;
+    const auto drain = [&buffer, &socket, &oversized] {
+        const qsizetype limit = kMaxBytes + 1 - buffer.size();
+        if (limit > 0) { buffer += socket->read(limit); }
+        if (buffer.size() > kMaxBytes) {
+            oversized = true;
+            return true;
+        }
         return ml::rtspResponseComplete(buffer.toStdString()) ||
                socket->state() == QAbstractSocket::UnconnectedState;
     };
+    bool answered = false;
     int remaining = left();
-    while (remaining > 0 && !isAnswered()) {
+    while (remaining > 0) {
+        if (drain()) {
+            answered = true;
+            break;
+        }
         socket->waitForReadyRead(remaining);
+        if (drain()) {
+            answered = true;
+            break;
+        }
         remaining = left();
     }
-    if (remaining == 0) {
+    if (oversized) {
+        qCWarning(lcMoonlightRtsp) << QString::fromStdString(stage_)
+                                   << "exceeded maximum response size of" << kMaxBytes << "bytes";
+        return std::nullopt;
+    }
+    if (!answered) {
         qCWarning(lcMoonlightRtsp) << QString::fromStdString(stage_) << "had no whole answer in"
                                    << requestMs_ << "ms, only" << buffer.size() << "bytes";
         return std::nullopt;

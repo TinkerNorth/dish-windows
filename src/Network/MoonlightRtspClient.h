@@ -24,6 +24,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -59,6 +60,8 @@ class MoonlightRtspClient {
   public:
     // What one request may take in all: the dial, the question and every piece of the answer.
     static constexpr int kRequestMs = 5000;
+    // Upper bound on one RTSP response so a misbehaving host cannot grow the buffer unboundedly.
+    static constexpr std::size_t kMaxResponseBytes = 64U * 1024U;
 
     // `clock` must outlive the client.
     MoonlightRtspClient(std::string host, std::uint16_t rtspPort, const ports::IClock& clock,

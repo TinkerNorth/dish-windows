@@ -99,6 +99,7 @@ bool SatelliteSharedKeyRepository::isRefused(const QString& id) const {
 }
 
 void SatelliteSharedKeyRepository::move(const QString& from, const QString& to) {
+    if (from == to) { return; }
     std::lock_guard<std::mutex> lock(mutex_);
     const QString source = QLatin1String(keys::kSharedKeyPrefix) + from;
     const QString target = QLatin1String(keys::kSharedKeyPrefix) + to;

@@ -21,6 +21,7 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 
+#include <chrono>
 #include <functional>
 #include <future>
 #include <memory>
@@ -340,4 +341,35 @@ TEST_CASE("rtsp client: a host in the house is dialled without a proxy",
     MoonlightRtspClient client("192.0.2.1", 48010, clock, 100);
     CHECK_FALSE(client.handshake(1920, 1080, 60).has_value());
     CHECK_FALSE(proxy.wasAsked());
+}
+
+TEST_CASE("rtsp client: a complete answer arriving right as the budget hits zero is kept",
+          "[moonlight][rtsp][budget]") {
+    const RtspHost host([](const std::string& request, QTcpSocket& client) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(15));
+        std::string answer = goodAnswerTo(request);
+        const auto head = answer.find("\r\n\r\n");
+        const auto body = answer.size() - head - 4;
+        answer.insert(head, "\r\nContent-length: " + std::to_string(body));
+        client.write(QByteArray::fromStdString(answer));
+    });
+    // Reads 1..4 consume 4 * 1500 = 6000 ms (start, dial, write, loop entry -> 500 ms left);
+    // read 5 would drop remaining to 0, yet the framed reply already arrived in waitForReadyRead.
+    const CostlyClock atTheEdge(MoonlightRtspClient::kRequestMs * 3 / 10);
+    MoonlightRtspClient client("127.0.0.1", host.port(), atTheEdge);
+    CHECK(client.handshake(1920, 1080, 60).has_value());
+}
+
+TEST_CASE("rtsp client: a response larger than 64 KiB is refused", "[moonlight][rtsp][budget]") {
+    const RtspHost host([](const std::string&, QTcpSocket& client) {
+        QByteArray flood("RTSP/1.0 200 OK\r\nCSeq: 1\r\nX-Pad: ");
+        flood.append(
+            QByteArray(static_cast<qsizetype>(MoonlightRtspClient::kMaxResponseBytes) + 128, 'A'));
+        client.write(flood);
+        client.waitForBytesWritten(5000);
+    });
+    const FakeClock clock;
+    MoonlightRtspClient client("127.0.0.1", host.port(), clock);
+    CHECK_FALSE(client.handshake(1920, 1080, 60).has_value());
+    CHECK(client.lastStage() == "OPTIONS (CSeq 1)");
 }
