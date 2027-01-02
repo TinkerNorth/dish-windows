@@ -71,11 +71,13 @@ class MoonlightHostRepository {
     // host, so forgetting the host retires it rather than leaving it pointing at
     // a pairing that no longer exists.
     void forgetBindingsForHost(const QString& hostId);
+    bool hostsCorrupt() const;
+    bool bindingsCorrupt() const;
 
   private:
-    QList<models::MoonlightHost> readHosts() const; // assumes mutex_ held
+    std::optional<QList<models::MoonlightHost>> readHosts() const; // assumes mutex_ held
     void writeHosts(const QList<models::MoonlightHost>& hosts);
-    QList<models::MoonlightBinding> readBindings() const; // assumes mutex_ held
+    std::optional<QList<models::MoonlightBinding>> readBindings() const; // assumes mutex_ held
     void writeBindings(const QList<models::MoonlightBinding>& bindings);
 
     void wrapLegacyKey(); // assumes mutex_ held

@@ -326,9 +326,33 @@ AppModel::AppModel(Surroundings surroundings, QObject* parent)
                          republishTaskbar();
                      });
     QObject::connect(&moonlight_, &net::MoonlightManager::hostsChanged, this, [this] {
+        if (powerBridge_ != nullptr) {
+            for (const auto& row : moonlight_.hostRows()) {
+                if (row.discovered || row.probeAnswered ||
+                    row.phaseToken == QLatin1String("streaming") ||
+                    row.phaseToken == QLatin1String("faltering")) {
+                    powerBridge_->notifyPcOnline(row.id);
+                }
+            }
+        }
         republishTrayContext();
         republishTaskbar();
     });
+    QObject::connect(wifi_.get(), &net::WifiConnectionManager::discoveredChanged, this, [this] {
+        if (powerBridge_ == nullptr) { return; }
+        for (const auto& srv : wifi_->discoveredServers()) {
+            powerBridge_->notifyPcOnline(srv.id());
+        }
+    });
+    QObject::connect(connections_.get(), &composer::ConnectionCoordinator::connectionsChanged, this,
+                     [this] {
+                         if (powerBridge_ == nullptr) { return; }
+                         for (const auto& r : connections_->connections().value()) {
+                             if (reducer::isLiveLink(r.live) || r.discovered) {
+                                 powerBridge_->notifyPcOnline(QString::fromStdString(r.id));
+                             }
+                         }
+                     });
     QObject::connect(&moonlight_, &net::MoonlightManager::scanningChanged, this,
                      [this] { republishTrayContext(); });
     QObject::connect(wifi_.get(), &net::WifiConnectionManager::scanningChanged, this,
@@ -357,8 +381,8 @@ AppModel::AppModel(Surroundings surroundings, QObject* parent)
     if (powerBridge_ != nullptr) {
         composer::HostPowerPort hostPower;
         hostPower.macAddressForPc = [this](const QString& pcId) -> QString {
-            for (const auto& rem : wifi_->remembered()) {
-                if (rem.id == pcId && !rem.macAddress.isEmpty()) { return rem.macAddress; }
+            if (const QString satMac = wifi_->macAddressFor(pcId); !satMac.isEmpty()) {
+                return satMac;
             }
             if (const auto moon = moonlight_.rememberedHostInfo(pcId);
                 moon.has_value() && !moon->macAddress.isEmpty()) {
@@ -390,7 +414,15 @@ AppModel::AppModel(Surroundings surroundings, QObject* parent)
         };
         hostPower.probeMoonlightHost = [this](const QString& pcId) { moonlight_.probeHost(pcId); };
         hostPower.reconnectSatellite = [this](const QString& pcId) {
-            connections_->reconnectConnection(pcId);
+            connections_->reconnectConnectionForWake(pcId);
+        };
+        hostPower.launchQueuedApp = [this](const QString& pcId, const QString& appId) {
+            if (pcId.isEmpty() || appId.isEmpty()) { return; }
+            if (pcId.startsWith(QLatin1String("ml:"))) {
+                moonlight_.connectHost(pcId, appId);
+            } else if (multiStream_ != nullptr) {
+                multiStream_->playApp(pcId, appId);
+            }
         };
         hostPower.requestSatelliteSleep =
             [this](const QString& pcId, std::function<void(int, bool, const QString&)> onResult) {
@@ -2435,6 +2467,28 @@ std::optional<diagnostics::WriteVerdict> AppModel::lastDirectWrite(const QString
         reducer::parseDirectSlotId(slotId.toStdString());
     if (!pad.has_value() || usbManager_ == nullptr) { return std::nullopt; }
     return usbManager_->lastWrite(*pad);
+}
+
+void AppModel::forgetPerPcState(const QString& pcId) {
+    if (pcId.isEmpty()) { return; }
+    const std::string key = pcId.toStdString();
+    touchpadModeStore_.clearMode(key);
+    typeStore_.clearConnection(key);
+    if (powerBridge_ != nullptr) { powerBridge_->forgetPc(pcId); }
+}
+
+void AppModel::migratePerPcState(const QString& oldPcId, const QString& newPcId) {
+    if (oldPcId.isEmpty() || newPcId.isEmpty() || oldPcId == newPcId) { return; }
+    const std::string oldKey = oldPcId.toStdString();
+    const std::string newKey = newPcId.toStdString();
+    if (const auto mode = touchpadModeStore_.modeFor(oldKey); mode.has_value()) {
+        if (!touchpadModeStore_.modeFor(newKey).has_value()) {
+            touchpadModeStore_.setMode(newKey, *mode);
+        }
+        touchpadModeStore_.clearMode(oldKey);
+    }
+    typeStore_.clearConnection(oldKey);
+    if (powerBridge_ != nullptr) { powerBridge_->forgetPc(oldPcId); }
 }
 
 } // namespace dish

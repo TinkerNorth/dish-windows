@@ -135,6 +135,11 @@ Kit.ContentDialog {
         target: App.connections
         enabled: dialog.visible
 
+        function onCustomConnectionChanged() {
+            if (dialog.probing && !App.connections.customConnectionBusy)
+                dialog.probing = false;
+        }
+
         function onCustomConnectionFinished(ok, usedTransport, targetId, targetLabel, needsPairing, errorMessage) {
             dialog.probing = false;
             if (!ok) {

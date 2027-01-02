@@ -447,6 +447,155 @@ def makers_of_proxied_sockets(root: Path) -> list[str]:
     return errors
 
 
+def _strip_cpp_comments_keep_strings(text: str) -> str:
+    """Remove C++ // and /* */ comments while preserving string literals verbatim."""
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if ch == "/" and nxt == "/":
+            i += 2
+            while i < n and text[i] != "\n":
+                i += 1
+        elif ch == "/" and nxt == "*":
+            i += 2
+            while i + 1 < n and not (text[i] == "*" and text[i + 1] == "/"):
+                if text[i] == "\n":
+                    out.append("\n")
+                i += 1
+            i += 2
+        elif ch == '"':
+            out.append(ch)
+            i += 1
+            while i < n:
+                c = text[i]
+                out.append(c)
+                i += 1
+                if c == "\\" and i < n:
+                    out.append(text[i])
+                    i += 1
+                elif c == '"':
+                    break
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+def _key_documented_in_privacy(val: str, privacy_text: str) -> bool:
+    """Require backtick-quoted token in PRIVACY.md (exact `key` or prefix `key:` / `key/` / `key<`)."""
+    if val.endswith((":", "/")):
+        return re.search(r"`" + re.escape(val), privacy_text) is not None
+    return re.search(r"`" + re.escape(val) + r"(?:`|[:/<])", privacy_text) is not None
+
+
+def persisted_keys_documented_in_privacy(root: Path) -> list[str]:
+    """ARCH-11: every persisted QSettings key constant or direct QSettings string literal in src/
+    must be documented in PRIVACY.md inside backticks; missing PRIVACY.md fails closed."""
+    const_re = re.compile(
+        r"(?:inline\s+|static\s+)?constexpr\s+"
+        r"(?:(?:const\s+)?char\s*\*\s*(?:const\s+)?|(?:const\s+)?char\s+|"
+        r"std::string_view\s+|QStringView\s+|QLatin1StringView\s+|QLatin1String\s+)"
+        r"(k\w+)(?:\s*\[\s*\])?\s*=\s*"
+        r'(?:u?"([^"]+)"|(?:QLatin1StringView|QLatin1String)\s*\(\s*"([^"]+)"\s*\))'
+    )
+    qs_var_re = re.compile(
+        r"(?:std::(?:shared|unique)_ptr\s*<\s*QSettings\s*>|QSettings\s*[*&]?)\s+([A-Za-z_]\w*)"
+    )
+    os_reg_var_re = re.compile(
+        r"QSettings\s+([A-Za-z_]\w*)\s*\(\s*(?:QStringLiteral|QLatin1String)?\s*\(?\s*"
+        r'"HKEY_(?:LOCAL_MACHINE|CURRENT_USER\\\\Software\\\\Microsoft\\\\Windows)'
+    )
+    call_lit_re = re.compile(
+        r"(\b[A-Za-z_]\w*)\s*(?:\.|->)\s*(setValue|value|remove|contains)\s*\(\s*"
+        r'(?:(?:QStringLiteral|QLatin1StringView|QLatin1String)\s*\(\s*u?"([^"]+)"\s*\)|u?"([^"]+)")'
+    )
+    call_expr_re = re.compile(
+        r"(\b[A-Za-z_]\w*)\s*(?:\.|->)\s*(setValue|value|remove|contains)\s*\(([^;]{0,160})"
+    )
+    helper_expr_re = re.compile(
+        r"\b(?:loadJsonArray|loadJsonObject)\s*\(([^;]{0,160})"
+    )
+    temp_lit_re = re.compile(
+        r"QSettings\s*\([^)]*\)\s*(?:\.|->)\s*(setValue|value|remove|contains)\s*\(\s*"
+        r'(?:(?:QStringLiteral|QLatin1StringView|QLatin1String)\s*\(\s*u?"([^"]+)"\s*\)|u?"([^"]+)")'
+    )
+
+    persisted: list[tuple[str, str, str]] = []
+    for p in sorted((root / "src").rglob("*")):
+        if p.suffix not in {".h", ".hpp", ".cpp"}:
+            continue
+        raw = p.read_text("utf-8", errors="replace")
+        if "QSettings" not in raw and p.name != "SettingsKeys.h":
+            continue
+        cleaned = _strip_cpp_comments_keep_strings(raw)
+        rel = str(p.relative_to(root)).replace("\\", "/")
+
+        os_vars = set(os_reg_var_re.findall(cleaned))
+        qs_vars = set(qs_var_re.findall(cleaned)) - os_vars
+        if p.suffix == ".cpp":
+            hdr = p.with_suffix(".h")
+            if hdr.exists():
+                hclean = _strip_cpp_comments_keep_strings(hdr.read_text("utf-8", errors="replace"))
+                qs_vars |= set(qs_var_re.findall(hclean)) - set(os_reg_var_re.findall(hclean))
+
+        used_in_qs: set[str] = set()
+        for m in call_expr_re.finditer(cleaned):
+            var, meth, args = m.groups()
+            if var in os_vars and meth in {"value", "contains"}:
+                continue
+            if var in qs_vars or (var not in os_vars and "setting" in var.lower()):
+                used_in_qs.update(re.findall(r"\bk\w+\b", args))
+        for m in helper_expr_re.finditer(cleaned):
+            used_in_qs.update(re.findall(r"\bk\w+\b", m.group(1)))
+
+        for m in const_re.finditer(cleaned):
+            name = m.group(1)
+            val = m.group(2) or m.group(3)
+            if p.name != "SettingsKeys.h":
+                if name.startswith(("kField", "kSchema")):
+                    continue
+                if not (
+                    any(tok in name for tok in ("Key", "Prefix", "Choices", "Remaps", "List"))
+                    or name in used_in_qs
+                ):
+                    continue
+            persisted.append((rel, name, val))
+
+        for m in call_lit_re.finditer(cleaned):
+            var, meth, g1, g2 = m.groups()
+            val = g1 or g2
+            if var in os_vars and meth in {"value", "contains"}:
+                continue
+            if var in qs_vars or var in os_vars or "setting" in var.lower():
+                persisted.append((rel, f"{var}.{meth}", val))
+
+        for m in temp_lit_re.finditer(cleaned):
+            meth, g1, g2 = m.groups()
+            val = g1 or g2
+            persisted.append((rel, f"QSettings().{meth}", val))
+
+    if not persisted:
+        return []
+
+    privacy_path = root / "PRIVACY.md"
+    if not privacy_path.exists():
+        return [
+            f"[ARCH-11] PRIVACY.md is missing while src/ persists {len(persisted)} QSettings key(s)"
+        ]
+
+    privacy_text = privacy_path.read_text("utf-8", errors="replace")
+    errors: list[str] = []
+    for rel, name, val in persisted:
+        if not _key_documented_in_privacy(val, privacy_text):
+            errors.append(
+                f"[ARCH-11] {rel}: persisted QSettings key '{val}' ({name}) is missing from PRIVACY.md"
+            )
+    return errors
+
+
 def check_repo(root: Path, ratchet_path: Path | None = None) -> list[str]:
     src = root / "src"
     if ratchet_path is None:
@@ -639,6 +788,7 @@ def check_repo(root: Path, ratchet_path: Path | None = None) -> list[str]:
 
     errors.extend(takers_of_the_real_pc(root))
     errors.extend(makers_of_proxied_sockets(root))
+    errors.extend(persisted_keys_documented_in_privacy(root))
 
     # ARCH-4b: Module-level SCC cycle check
     seen_sccs: set[str] = set()

@@ -97,6 +97,7 @@ struct MoonlightHostRow {
     QString ip;
     bool paired = false;
     bool discovered = false;
+    bool probeAnswered = false;
     // "idle" | "pairing" | "paired" | "launching" | "connecting" | "streaming" |
     // "faltering" | "closed" | "failed".
     QString phaseToken;
@@ -112,10 +113,10 @@ struct MoonlightHostRow {
 
     bool operator==(const MoonlightHostRow& o) const {
         return id == o.id && name == o.name && ip == o.ip && paired == o.paired &&
-               discovered == o.discovered && phaseToken == o.phaseToken && appName == o.appName &&
-               deviceType == o.deviceType && vendorToken == o.vendorToken &&
-               macAddress == o.macAddress && maxControllers == o.maxControllers &&
-               supportsOtpPairing == o.supportsOtpPairing &&
+               discovered == o.discovered && probeAnswered == o.probeAnswered &&
+               phaseToken == o.phaseToken && appName == o.appName && deviceType == o.deviceType &&
+               vendorToken == o.vendorToken && macAddress == o.macAddress &&
+               maxControllers == o.maxControllers && supportsOtpPairing == o.supportsOtpPairing &&
                viewOnlyPermission == o.viewOnlyPermission;
     }
 };
@@ -170,6 +171,11 @@ class MoonlightManager : public QObject {
     // out the full mDNS receive timeout.
     void cancelDiscovery();
 
+    // Close active sessions, cancel in-flight discovery/probes/edits, and clear
+    // live routes before OS suspend while keeping standing bindings intact (WIN-36).
+    void prepareForSleep();
+    void resumeFromSleep();
+
     // One sweep's result, applied on the main thread. Its own method rather than
     // a lambda body inside startDiscovery so the merge rule can be exercised
     // through the manager and not only against the pure function.
@@ -187,13 +193,19 @@ class MoonlightManager : public QObject {
 
     struct EditAddressResult {
         bool ok = false;
+        bool pending = false;
         QString newId;
         QString errorToken;
     };
+    using EditAddressCb = std::function<void(const EditAddressResult&)>;
     // Updates the IP / HTTP port of a remembered Moonlight host, safely migrating
     // its pinned server certificate and standing bindings without overwriting a
-    // conflicting pin or colliding with another remembered host.
-    EditAddressResult editHostAddress(const QString& id, const QString& rawAddress);
+    // conflicting pin or colliding with another remembered host. When `rawAddress`
+    // is a hostname rather than an IP literal, resolves it off the GUI thread via
+    // `lookUpHost_` and delivers the final result to `cb` (returning `pending=true`).
+    EditAddressResult editHostAddress(const QString& id, const QString& rawAddress,
+                                      EditAddressCb cb = nullptr);
+    void cancelEditHostAddress();
     std::optional<models::MoonlightHost> rememberedHostInfo(const QString& id) const;
 
     struct CustomMoonlightResult {
@@ -209,10 +221,12 @@ class MoonlightManager : public QObject {
                            std::function<void(const MoonlightXmlResponse&)> done)>;
 
     // Parses `host[:port]`, resolves hostnames asynchronously off the GUI thread,
-    // probes HTTP /serverinfo BEFORE persisting to the repository, and reports
-    // reachability / pairing readiness to `cb`.
-    void probeCustomHost(const QString& address, const QString& name, CustomProbeCb cb);
+    // probes HTTP /serverinfo BEFORE persisting to the repository within `timeoutMs`,
+    // and reports reachability / pairing readiness to `cb`.
+    void probeCustomHost(const QString& address, const QString& name, CustomProbeCb cb,
+                         int timeoutMs = MoonlightHttpClient::kPlainDeadlineMs);
     void cancelCustomProbe();
+    int lastCustomProbeTimeoutMs() const noexcept { return lastCustomProbeTimeoutMs_; }
     void setCustomProbeEffectsForTest(HostLookup lookup, PlainServerInfoProbeFn probeFn);
 
     // Run PIN pairing against the host; pairingFinished(id, ok) reports the end.
@@ -433,6 +447,7 @@ class MoonlightManager : public QObject {
     void playerLedsReceived(const QString& id, int controllerNumber, int ledMask);
     void hdrModeChanged(const QString& id, bool enabled);
     void mediaSinkChanged();
+    void editHostAddressCancelled();
 
   private:
     // forgetHost in order. Each step is what makes the next one safe, so they are named rather than
@@ -470,7 +485,9 @@ class MoonlightManager : public QObject {
     void launchPick(MoonlightSession* session, const models::MoonlightHost& host);
     void probeCustomResolvedHost(std::uint64_t gen, const QString& resolvedIp,
                                  const QString& displayHost, int httpPort, int httpsPort,
-                                 const QString& trimmedName, CustomProbeCb cb);
+                                 const QString& trimmedName, CustomProbeCb cb, int timeoutMs);
+    EditAddressResult applyEditedHostAddress(const QString& id, const QString& resolvedIp,
+                                             int httpPort, bool explicitPort);
     void onSessionAppListReady(const QString& id, const QStringList& ids, const QStringList& titles,
                                bool ok, bool unauthorized);
     bool recordProbeIdentity(const QString& id, bool answered, const QString& uniqueId);
@@ -571,6 +588,9 @@ class MoonlightManager : public QObject {
     std::uint64_t scanGeneration_ = 0;
 
     std::uint64_t customProbeGeneration_ = 0;
+    int lastCustomProbeTimeoutMs_ = 0;
+    std::uint64_t editAddressGeneration_ = 0;
+    QString editAddressTargetId_;
     MoonlightHttpClient* customProbeHttp_ = nullptr;
     HostLookup lookUpHost_ = &net::lookUpHost;
     PlainServerInfoProbeFn customServerInfoProbe_;

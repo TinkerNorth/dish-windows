@@ -14,7 +14,9 @@
 #include "SatelliteRun.h"
 #include "ServerPacket.h"
 #include "core/model/Protocol.h"
+#include "core/net/AutoProbe.h"
 #include "core/reducer/SatelliteLinkState.h"
+#include "repository/MoonlightHostRepository.h"
 #include "satellite_client_test_access.h"
 #include "wifi_connection_test_access.h"
 
@@ -26,6 +28,7 @@
 #include <QSettings>
 #include <QString>
 #include <QStringList>
+#include <QTcpServer>
 
 #include <array>
 #include <chrono>
@@ -533,4 +536,125 @@ TEST_CASE("coordinator: without Moonlight the Satellite's answer is the whole an
     f.settle();
     REQUIRE(f.outcomes.size() == 1);
     CHECK(f.outcomes.front().kind == CustomConnectionErrorKind::UnreachableAll);
+}
+
+TEST_CASE("coordinator: prepareForSleep clears in-flight custom connection busy state and closes "
+          "active Moonlight sessions",
+          "[coord][custom][win36]") {
+    AddRun f;
+    f.rest->hold();
+    int busySignals = 0;
+    QObject::connect(&f.rows, &ConnectionCoordinator::customConnectionChanged,
+                     [&] { ++busySignals; });
+
+    REQUIRE(f.rows.addCustomConnectionAuto(kPcAddress));
+    REQUIRE(f.rows.customConnectionBusy());
+    const int signalsBeforeSleep = busySignals;
+
+    // Also open an active Moonlight session to verify prepareForSleep tears it down.
+    const QString mlIp = QStringLiteral("192.0.2.77");
+    const QString mlId = QStringLiteral("ml:ip:") + mlIp;
+    f.moonlight.addManualHost(mlIp, QStringLiteral("Living Room"));
+    f.moonlight.pairHost(mlId, QStringLiteral("1234"));
+    REQUIRE(f.moonlight.sessionPhase(mlId) == dish::moonlight::SessionPhase::Pairing);
+
+    f.rows.prepareForSleep();
+
+    CHECK_FALSE(f.rows.customConnectionBusy());
+    CHECK(busySignals > signalsBeforeSleep);
+    CHECK(f.moonlight.sessionPhase(mlId) == dish::moonlight::SessionPhase::Closed);
+
+    // Late replies landing after suspend must not resurrect the cancelled add-PC sheet.
+    f.rest->release();
+    f.settle();
+    f.moonlightIsThere();
+    CHECK(f.outcomes.empty());
+    CHECK_FALSE(f.rows.customConnectionBusy());
+}
+
+TEST_CASE("coordinator: auto-probe propagates LAN 800 ms and WAN 2500 ms timeout budgets",
+          "[coord][custom][win27]") {
+    AddRun f;
+    f.rest->hold();
+    REQUIRE(f.rows.addCustomConnectionAuto(kPcAddress));
+    REQUIRE_FALSE(f.rest->requests().empty());
+    CHECK(f.rest->requests().back().timeoutMs == dish::net::kAutoProbeLanTimeoutMs);
+    CHECK(f.moonlight.lastCustomProbeTimeoutMs() == dish::net::kAutoProbeLanTimeoutMs);
+
+    f.rows.cancelCustomConnection();
+
+    // Non-LAN address uses the WAN 2500 ms budget.
+    REQUIRE(f.rows.addCustomConnectionAuto(QStringLiteral("203.0.113.10"), {},
+                                           QStringLiteral("moonlight")));
+    CHECK(f.moonlight.lastCustomProbeTimeoutMs() == dish::net::kAutoProbeWanTimeoutMs);
+}
+
+TEST_CASE("coordinator: auto-probe prefers a paired Moonlight host over an unpaired Satellite",
+          "[coord][custom][win27]") {
+    AddRun f;
+    // Bind a local listener so Moonlight's post-probe mTLS /applist stays strictly inside this
+    // test process (HermeticNetwork).
+    QTcpServer localTls;
+    REQUIRE(localTls.listen(QHostAddress::LocalHost, 0));
+    const QString loopback = QStringLiteral("127.0.0.1");
+    dish::models::MoonlightHost mlHost;
+    mlHost.name = QStringLiteral("Den PC");
+    mlHost.ip = loopback;
+    mlHost.httpsPort = localTls.serverPort();
+    mlHost.uuid = QStringLiteral("uuid-1");
+    mlHost.paired = true;
+    dish::repository::MoonlightHostRepository mlRepo(f.settings);
+    mlRepo.rememberHost(mlHost);
+    mlRepo.setServerCert(mlHost.id(), QStringLiteral("pinned-cert"));
+
+    f.rest->answer("POST", kPairRoute, kAsksForAPin);
+    f.rest->hold();
+    REQUIRE(f.rows.addCustomConnectionAuto(loopback));
+    f.rest->release();
+    f.settle();
+    f.moonlightIsThere();
+
+    REQUIRE(f.outcomes.size() == 1);
+    CHECK(f.outcomes.front().ok);
+    CHECK(f.outcomes.front().transport == QStringLiteral("moonlight"));
+    CHECK_FALSE(f.outcomes.front().needsPairing);
+}
+
+TEST_CASE("coordinator: reconnectConnectionForWake polls silently without spamming error toasts "
+          "while reconnectConnection still reports user-initiated errors (X-14, B3)",
+          "[coord][wol][d116]") {
+    AddRun f;
+    // Remember a paired Satellite PC with a shared key, then explicitly disconnect it so
+    // userDisconnected_ is armed.
+    const DiscoveredServer pc =
+        sat(QStringLiteral("m-wake"), kPcAddress, QStringLiteral("Desk PC"));
+    const QString satId = pc.id();
+    f.store.remember(pc);
+    f.store.setSharedKey(kPairingKeyHex, satId);
+    f.manager.disconnect(satId);
+
+    int errorEvents = 0;
+    QObject::connect(&f.manager, &dish::net::WifiConnectionManager::connectionEvent, &f.manager,
+                     [&](const dish::net::ConnectionEvent& evt) {
+                         if (evt.kind == dish::net::ConnectionEventKind::Error) { ++errorEvents; }
+                     });
+
+    // Make session PUT fail (simulating a PC that is still booting after WoL).
+    f.rest->answer("PUT", kSessionsRoute, CannedAnswer{0, ""});
+
+    // Multiple 1 Hz wake polls lift the user-disconnect hold and send requests, yet emit 0 errors.
+    f.rows.reconnectConnectionForWake(satId);
+    f.settle();
+    const std::size_t requestsAfterFirst = f.rest->requests().size();
+    CHECK(requestsAfterFirst >= 1U);
+    CHECK(errorEvents == 0);
+
+    f.rows.reconnectConnectionForWake(satId);
+    f.settle();
+    CHECK(errorEvents == 0);
+
+    // Explicit user-initiated reconnect on the same failing host still surfaces the error toast.
+    f.rows.reconnectConnection(satId);
+    f.settle();
+    CHECK(errorEvents >= 1);
 }

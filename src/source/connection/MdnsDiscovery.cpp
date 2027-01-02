@@ -70,6 +70,7 @@ std::optional<models::DiscoveredServer> mdnsServiceToServer(const QString& servi
     s.pairPort = mdnsTxtInt(txt, QStringLiteral("pair")).value_or(kMdnsDefaultPair);
     s.httpPort = mdnsTxtInt(txt, QStringLiteral("http")).value_or(kMdnsDefaultHttp);
     s.machineId = mdnsTxtString(txt, QStringLiteral("mid")).value_or(QString());
+    s.macAddress = mdnsTxtString(txt, QStringLiteral("mac")).value_or(QString());
     s.source = models::DiscoverySource::Mdns;
     return s;
 }

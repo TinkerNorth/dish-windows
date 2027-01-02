@@ -62,9 +62,16 @@ class TouchpadModeRepository : public arch::KeyedRepository<QString, TouchpadMod
 
     QString keyOf(const TouchpadModePreference& value) const override { return value.satelliteId; }
 
+    bool isCorrupt() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return loadJsonArray(*settings_, QLatin1String(kTouchpadModeListKey)).isCorrupt();
+    }
+
     std::optional<TouchpadModePreference> get(const QString& satelliteId) const override {
         std::lock_guard<std::mutex> lock(mutex_);
-        for (const auto& r : readRows()) {
+        const auto rows = readRows();
+        if (!rows.has_value()) { return std::nullopt; }
+        for (const auto& r : *rows) {
             if (r.key == satelliteId) { return r.value; }
         }
         return std::nullopt; // honest "never picked"
@@ -72,8 +79,11 @@ class TouchpadModeRepository : public arch::KeyedRepository<QString, TouchpadMod
 
     std::vector<TouchpadModePreference> all() const override {
         std::lock_guard<std::mutex> lock(mutex_);
+        const auto rows = readRows();
+        if (!rows.has_value()) { return {}; }
         std::vector<TouchpadModePreference> out;
-        for (const auto& r : readRows()) { out.push_back(r.value); }
+        out.reserve(rows->size());
+        for (const auto& r : *rows) { out.push_back(r.value); }
         return out;
     }
 
@@ -83,21 +93,23 @@ class TouchpadModeRepository : public arch::KeyedRepository<QString, TouchpadMod
         if (!reducer::isValidTouchpadModeName(value.mode.toStdString())) { return; }
         std::lock_guard<std::mutex> lock(mutex_);
         auto rows = readRows();
+        if (!rows.has_value()) { return; } // preserve corrupt JSON blob on disk (X-15)
         // Replace in place so the list never grows on a repeat put for one key.
-        rows.erase(std::remove_if(rows.begin(), rows.end(),
-                                  [&](const Row& r) { return r.key == satelliteId; }),
-                   rows.end());
-        rows.push_back(Row{satelliteId, value});
-        writeRows(rows);
+        rows->erase(std::remove_if(rows->begin(), rows->end(),
+                                   [&](const Row& r) { return r.key == satelliteId; }),
+                    rows->end());
+        rows->push_back(Row{satelliteId, value});
+        writeRows(*rows);
     }
 
     void remove(const QString& satelliteId) override {
         std::lock_guard<std::mutex> lock(mutex_);
         auto rows = readRows();
-        rows.erase(std::remove_if(rows.begin(), rows.end(),
-                                  [&](const Row& r) { return r.key == satelliteId; }),
-                   rows.end());
-        writeRows(rows);
+        if (!rows.has_value()) { return; } // preserve corrupt JSON blob on disk (X-15)
+        rows->erase(std::remove_if(rows->begin(), rows->end(),
+                                   [&](const Row& r) { return r.key == satelliteId; }),
+                    rows->end());
+        writeRows(*rows);
     }
 
     void clear() override {
@@ -116,9 +128,11 @@ class TouchpadModeRepository : public arch::KeyedRepository<QString, TouchpadMod
     };
 
     // Both assume mutex_ is held.
-    std::vector<Row> readRows() const {
+    std::optional<std::vector<Row>> readRows() const {
+        const auto loaded = loadJsonArray(*settings_, QLatin1String(kTouchpadModeListKey));
+        if (loaded.isCorrupt()) { return std::nullopt; }
         std::vector<Row> out;
-        for (const auto& v : readJsonArray(*settings_, QLatin1String(kTouchpadModeListKey))) {
+        for (const auto& v : loaded.array) {
             if (!v.isObject()) { continue; }
             const auto obj = v.toObject();
             const QString sat = obj.value(QLatin1String("sat")).toString();

@@ -73,6 +73,7 @@ struct PlayViewModelPorts {
     std::function<int(const QString&)> hostSlotCapacityFor;
     std::function<QString(const QString&)> macAddressForPc;
     std::function<bool(const QString&)> canWakePc;
+    std::function<QString(const QString&)> wakePhaseForPc;
     std::function<QVariantList(const QString&)> allAppsForPc;
     std::function<void(const QString&, bool)> syncLibraryLiveStates;
     std::function<dish::screen::HostStreamCapabilities(const QString&)> hostCapabilitiesFor;

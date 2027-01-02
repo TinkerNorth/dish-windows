@@ -60,6 +60,8 @@ inline constexpr int kMoonlightStatusOk = 200;
 // through `ok()`, never through the transport status.
 struct MoonlightXmlResponse {
     bool reachable = false;
+    // True when the body parsed as a complete XML document with a root element (X-13).
+    bool xmlValid = false;
     // The root status_code attribute, or the status line's when the body names none.
     int statusCode = kMoonlightStatusOk;
     QString statusMessage; // root status_message attribute
@@ -121,6 +123,11 @@ class MoonlightHttpClient : public QObject {
     // GET over HTTPS :httpsPort presenting the client certificate.
     void getHttps(const QString& host, int httpsPort, const QString& path,
                   const std::map<QString, QString>& query, int timeoutMs, ResponseCb cb);
+
+    // Binary HTTPS GET (e.g. /appasset cover artwork) that bypasses XML parsing.
+    using BinaryCb = std::function<void(int httpStatus, bool reachable, const QByteArray& body)>;
+    void getHttpsBinary(const QString& host, int httpsPort, const QString& path,
+                        const std::map<QString, QString>& query, int timeoutMs, BinaryCb cb);
 
     // The same, trusting `certDer` and no other certificate, whatever the pin
     // gate holds: the pairing's phase 5, which only the certificate phases 1 to

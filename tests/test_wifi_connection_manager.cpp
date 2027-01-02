@@ -2331,6 +2331,30 @@ TEST_CASE("wifi manager: renewal authorization failures apply only to the reques
     }
 }
 
+TEST_CASE("wifi manager: a late rekey grant after session close is handed back, unless forgotten",
+          "[manager][rekey][win36]") {
+    ManagerFixture f;
+    openForRenewal(f);
+    deliverOne(f, "GET", kDriverProbe);
+    const QByteArray lateGrant = R"({"connectionId":"conn_rekey_late","token":"00000002",)"
+                                 R"("sessionSalt":"1112131415161718","epoch":3,"controllers":[]})";
+    requestRenewal(f, CannedAnswer{200, lateGrant});
+
+    SECTION("session closed before rekey reply lands releases the late grant") {
+        f.manager->prepareForSleep();
+        REQUIRE(f.state() == SessionState::Idle);
+        f.releaseAndDeliver();
+        CHECK(f.state() == SessionState::Idle);
+        CHECK(f.rest->count("DELETE", QStringLiteral("/api/connections/conn_rekey_late")) == 1);
+    }
+
+    SECTION("forgotten satellite before rekey reply lands is not contacted") {
+        f.manager->forget(f.id);
+        f.releaseAndDeliver();
+        CHECK(f.rest->count("DELETE", QStringLiteral("/api/connections/conn_rekey_late")) == 0);
+    }
+}
+
 TEST_CASE("wifi manager: retrying a refused controller resends its unchanged descriptor",
           "[manager][binding]") {
     ManagerFixture f;
@@ -2484,4 +2508,65 @@ TEST_CASE("wifi manager: Path B GET /api/pair/status 403 or 429 stops polling im
     const QDeadlineTimer quiet(1150);
     while (!quiet.hasExpired()) { QCoreApplication::processEvents(QEventLoop::AllEvents, 20); }
     CHECK(f.rest->count("GET", QStringLiteral("/api/pair/status")) == pollsAtStop);
+}
+
+TEST_CASE("wifi manager: capabilities MAC address is persisted to the remembered row and survives "
+          "reload",
+          "[manager][wol]") {
+    ManagerFixture f;
+    f.effects.allowLinks();
+    f.rest->answer("PUT", kSessionsPath, CannedAnswer{200, kGrant});
+    f.rest->answer("DELETE", kGrantedSessionPath, CannedAnswer{200, "{}"});
+    f.rest->answer(
+        "GET", QStringLiteral("/api/server/capabilities"),
+        CannedAnswer{200, R"({"protocolVersion":6,"serverVersion":"2.9.0","maxControllers":16,)"
+                          R"("macAddress":"aa-bb-cc-dd-ee-ff"})"});
+
+    f.manager->connectTo(f.server, ConnectIntent::UserInitiated);
+    REQUIRE(pumpUntil(
+        [&f] { return f.manager->macAddressFor(f.id) == QStringLiteral("AA:BB:CC:DD:EE:FF"); }));
+
+    // Stored on the remembered row in canonical uppercase colon form, surviving a store reload.
+    const auto rows = f.store->remembered();
+    REQUIRE(rows.size() == 1);
+    CHECK(rows[0].macAddress == QStringLiteral("AA:BB:CC:DD:EE:FF"));
+
+    // Invalid / broadcast MAC values are rejected without clobbering the stored valid MAC.
+    f.manager->rememberMacAddress(f.id, QStringLiteral("FF:FF:FF:FF:FF:FF"));
+    f.manager->rememberMacAddress(f.id, QStringLiteral("not-a-mac"));
+    CHECK(f.manager->macAddressFor(f.id) == QStringLiteral("AA:BB:CC:DD:EE:FF"));
+
+    // Fallback to macAddresses array when scalar macAddress is absent or invalid.
+    f.rest->answer(
+        "GET", QStringLiteral("/api/server/capabilities"),
+        CannedAnswer{200, R"({"protocolVersion":6,"serverVersion":"2.9.0","maxControllers":16,)"
+                          R"("macAddress":"00:00:00:00:00:00",)"
+                          R"("macAddresses":["00:00:00:00:00:00","11:22:33:44:55:66"]})"});
+    f.manager->disconnect(f.id);
+    f.manager->connectTo(f.server, ConnectIntent::UserInitiated);
+    REQUIRE(pumpUntil(
+        [&f] { return f.manager->macAddressFor(f.id) == QStringLiteral("11:22:33:44:55:66"); }));
+    REQUIRE(f.store->remembered().size() == 1);
+    CHECK(f.store->remembered()[0].macAddress == QStringLiteral("11:22:33:44:55:66"));
+    f.manager->disconnect(f.id);
+
+    // N1: macAddressFor() validates capabilities fallback through parseMacAddress() so an
+    // invalid MAC in capabilities never leaks out as a WoL target.
+    ManagerFixture badMac;
+    badMac.effects.allowLinks();
+    badMac.rest->answer("PUT", kSessionsPath, CannedAnswer{200, kGrant});
+    badMac.rest->answer("DELETE", kGrantedSessionPath, CannedAnswer{200, "{}"});
+    badMac.rest->answer(
+        "GET", QStringLiteral("/api/server/capabilities"),
+        CannedAnswer{200,
+                     R"({"protocolVersion":6,"serverVersion":"2.9.0","maxControllers":16,)"
+                     R"("macAddress":"not-a-valid-mac","macAddresses":["00:00:00:00:00:00"]})"});
+    badMac.manager->connectTo(badMac.server, ConnectIntent::UserInitiated);
+    REQUIRE(pumpUntil([&badMac] { return badMac.state() == SessionState::Live; }));
+    REQUIRE(pumpUntil([&badMac] {
+        const auto* c = badMac.manager->get(badMac.id);
+        return c != nullptr && c->lastCapabilities().has_value();
+    }));
+    CHECK(badMac.manager->macAddressFor(badMac.id).isEmpty());
+    badMac.manager->disconnect(badMac.id);
 }

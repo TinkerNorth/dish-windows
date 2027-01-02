@@ -85,6 +85,7 @@ class ConnectionsViewModel : public QObject {
     Q_PROPERTY(QVariantList moonlightHosts READ moonlightHosts NOTIFY moonlightHostsChanged)
     Q_PROPERTY(int moonlightMaxControllers READ moonlightMaxControllers CONSTANT)
     Q_PROPERTY(bool customConnectionBusy READ customConnectionBusy NOTIFY customConnectionChanged)
+    Q_PROPERTY(bool editAddressBusy READ editAddressBusy NOTIFY editAddressBusyChanged)
     Q_PROPERTY(QString reversePairingPhase READ reversePairingPhase NOTIFY reversePairingChanged)
     Q_PROPERTY(QString reversePairingPin READ reversePairingPin NOTIFY reversePairingChanged)
     Q_PROPERTY(
@@ -116,6 +117,7 @@ class ConnectionsViewModel : public QObject {
     QVariantList moonlightHosts() const;
     int moonlightMaxControllers() const;
     bool customConnectionBusy() const;
+    bool editAddressBusy() const { return editAddressBusy_; }
     QString reversePairingPhase() const;
     QString reversePairingPin() const;
     QString reversePairingServerName() const;
@@ -136,6 +138,7 @@ class ConnectionsViewModel : public QObject {
     bool addManualSatellite(const QString& ip, const QString& name = QString(),
                             int udpPort = dish::models::kDefaultUdpPort);
     bool canWakePc(const QString& pcId) const;
+    QString wakePhaseForPc(const QString& pcId) const;
     QString macAddressForPc(const QString& pcId) const;
     QString pcWebUiUrl(const QString& pcId) const;
     QVariantList unifiedPcCards() const;
@@ -171,6 +174,7 @@ class ConnectionsViewModel : public QObject {
     Q_INVOKABLE QVariantMap pcTelemetry(const QString& pcId) const;
     Q_INVOKABLE QVariantMap editConnectionAddress(const QString& pcId, const QString& address,
                                                   int udpPort = 0);
+    Q_INVOKABLE void cancelEditConnectionAddress();
     Q_INVOKABLE QVariantMap sessionHeaderSummary() const;
     Q_INVOKABLE bool
     addCustomConnectionAuto(const QString& address, const QString& name = QString(),
@@ -184,6 +188,7 @@ class ConnectionsViewModel : public QObject {
                                                 bool pairing, bool needsPairing, bool serverBusy,
                                                 bool isMoonlight, bool canOpenDetail) const;
     Q_INVOKABLE bool wakePc(const QString& pcId);
+    Q_INVOKABLE void cancelWakePc(const QString& pcId);
     Q_INVOKABLE void putPcToSleep(const QString& pcId);
 
   signals:
@@ -199,6 +204,9 @@ class ConnectionsViewModel : public QObject {
     void customConnectionFinished(bool ok, const QString& transport, const QString& targetId,
                                   const QString& targetLabel, bool needsPairing,
                                   const QString& errorMessage);
+    void editAddressBusyChanged();
+    void editAddressFinished(bool ok, const QString& oldId, const QString& newId,
+                             const QString& errorToken);
     void reversePairingChanged();
     void pairingSucceeded();
     void pairingFailed(const QString& serverId, const QString& reasonToken);
@@ -221,6 +229,7 @@ class ConnectionsViewModel : public QObject {
     QString firstOnlineName_;
     int lastOnlineCount_ = 0;
     bool pairingActive_ = false;
+    bool editAddressBusy_ = false;
     QString pairingServerName_;
     QString pairingServerId_;
 };

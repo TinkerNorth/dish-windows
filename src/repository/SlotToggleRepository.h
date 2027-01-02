@@ -44,6 +44,7 @@ class SlotToggleRepository final : public arch::KeyedRepository<QString, SlotTog
     void put(const QString& slotId, const SlotToggle& value) override;
     void remove(const QString& slotId) override;
     void clear() override;
+    bool isCorrupt() const;
 
     // Un-hide the KeyedRepository value-overloads the declarations above shadow.
     using arch::KeyedRepository<QString, SlotToggle>::put;

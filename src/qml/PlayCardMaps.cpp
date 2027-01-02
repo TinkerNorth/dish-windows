@@ -367,6 +367,23 @@ QVariantMap buildSatellitePlayCard(const SatellitePlayCardInput& in) {
     card[QStringLiteral("vendorToken")] = QStringLiteral("satellite");
     card[QStringLiteral("vendorDisplayName")] = QStringLiteral("Dish Satellite");
     card[QStringLiteral("canWake")] = in.canWake;
+    card[QStringLiteral("wakePhase")] =
+        in.wakePhase.isEmpty() ? QStringLiteral("idle") : in.wakePhase;
+    // D-116 Wake-on-LAN Play card overlay (A36 Waking -> A39 Still waiting, tonal Cancel,
+    // disabled tiles; TimedOut offers Try again while offline).
+    if (!reducer::isLiveLink(in.row.live)) {
+        if (in.wakePhase == QLatin1String("waking") ||
+            in.wakePhase == QLatin1String("stillWaiting")) {
+            card[QStringLiteral("status")] = in.wakePhase;
+            card[QStringLiteral("mark")] = QStringLiteral("spinner");
+            card[QStringLiteral("tone")] = QStringLiteral("muted");
+            card[QStringLiteral("fix")] = QStringLiteral("cancelWake");
+            card[QStringLiteral("tilesEnabled")] = false;
+        } else if (in.wakePhase == QLatin1String("timedOut") &&
+                   card[QStringLiteral("status")] == QLatin1String("offline")) {
+            card[QStringLiteral("fix")] = QStringLiteral("tryAgainWake");
+        }
+    }
     card[QStringLiteral("apps")] =
         buildAppRows(pcId, appsSrc, currentAppId, decision.pictureSelectedApp, closingAppId,
                      stillRunningAppId, in.customizedApps);
@@ -438,15 +455,16 @@ QVariantMap buildMoonlightPlayCard(const MoonlightPlayCardInput& in) {
     card[QStringLiteral("vendorToken")] =
         row.vendorToken.isEmpty() ? QStringLiteral("sunshine") : row.vendorToken;
     card[QStringLiteral("vendorDisplayName")] = vendorDisplay;
+    const bool isReachable = row.discovered || row.probeAnswered;
     card[QStringLiteral("status")] =
         isLive ? QStringLiteral("showingHere")
-               : (row.discovered ? QStringLiteral("ready") : QStringLiteral("offline"));
+               : (isReachable ? QStringLiteral("ready") : QStringLiteral("offline"));
     card[QStringLiteral("mark")] =
         isLive ? QStringLiteral("live")
-               : (row.discovered ? QStringLiteral("ready") : QStringLiteral("offline"));
+               : (isReachable ? QStringLiteral("ready") : QStringLiteral("offline"));
     card[QStringLiteral("tone")] =
         isLive ? QStringLiteral("success")
-               : (row.discovered ? QStringLiteral("primary") : QStringLiteral("muted"));
+               : (isReachable ? QStringLiteral("primary") : QStringLiteral("muted"));
     card[QStringLiteral("fix")] = QString();
     card[QStringLiteral("castTargetName")] = QString();
     card[QStringLiteral("tilesEnabled")] = true;
@@ -468,6 +486,21 @@ QVariantMap buildMoonlightPlayCard(const MoonlightPlayCardInput& in) {
     card[QStringLiteral("maxControllers")] = in.maxControllers;
     card[QStringLiteral("multiStream")] = false;
     card[QStringLiteral("canWake")] = in.canWake;
+    card[QStringLiteral("wakePhase")] =
+        in.wakePhase.isEmpty() ? QStringLiteral("idle") : in.wakePhase;
+    if (!isLive && !isReachable) {
+        if (in.wakePhase == QLatin1String("waking") ||
+            in.wakePhase == QLatin1String("stillWaiting")) {
+            card[QStringLiteral("status")] = in.wakePhase;
+            card[QStringLiteral("mark")] = QStringLiteral("spinner");
+            card[QStringLiteral("tone")] = QStringLiteral("muted");
+            card[QStringLiteral("fix")] = QStringLiteral("cancelWake");
+            card[QStringLiteral("tilesEnabled")] = false;
+        } else if (in.wakePhase == QLatin1String("timedOut")) {
+            card[QStringLiteral("fix")] = QStringLiteral("tryAgainWake");
+            card[QStringLiteral("tilesEnabled")] = false;
+        }
+    }
     card[QStringLiteral("apps")] = appRows;
     card[QStringLiteral("contextMenuItems")] = QVariantList{};
     return card;
@@ -488,6 +521,7 @@ QVariantList buildAllPlayCards(const PlayCardsAssemblyInput& in) {
         card.activeControllerCount = in.hostBoundSlotCount ? in.hostBoundSlotCount(pcId) : 0;
         card.maxControllers = in.hostSlotCapacityFor ? in.hostSlotCapacityFor(pcId) : 16;
         card.canWake = in.canWakePc && in.canWakePc(pcId);
+        card.wakePhase = in.wakePhaseForPc ? in.wakePhaseForPc(pcId) : QStringLiteral("idle");
         if (in.avSettings != nullptr) {
             card.customizedApps = in.avSettings->customizedAppIdsForPc(pcId);
         }
@@ -529,6 +563,7 @@ QVariantList buildAllPlayCards(const PlayCardsAssemblyInput& in) {
         card.activeControllerCount = in.hostBoundSlotCount ? in.hostBoundSlotCount(row.id) : 0;
         card.maxControllers = in.hostSlotCapacityFor ? in.hostSlotCapacityFor(row.id) : 4;
         card.canWake = in.canWakePc && in.canWakePc(row.id);
+        card.wakePhase = in.wakePhaseForPc ? in.wakePhaseForPc(row.id) : QStringLiteral("idle");
         if (in.avSettings != nullptr) {
             card.customizedApps = in.avSettings->customizedAppIdsForPc(row.id);
         }

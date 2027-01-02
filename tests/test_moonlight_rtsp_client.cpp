@@ -16,8 +16,12 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <QByteArray>
+#include <QCoreApplication>
 #include <QDeadlineTimer>
+#include <QElapsedTimer>
+#include <QEventLoop>
 #include <QHostAddress>
+#include <QObject>
 #include <QTcpServer>
 #include <QTcpSocket>
 
@@ -372,4 +376,88 @@ TEST_CASE("rtsp client: a response larger than 64 KiB is refused", "[moonlight][
     MoonlightRtspClient client("127.0.0.1", host.port(), clock);
     CHECK_FALSE(client.handshake(1920, 1080, 60).has_value());
     CHECK(client.lastStage() == "OPTIONS (CSeq 1)");
+}
+
+TEST_CASE("async rtsp exchange: completes 7-step handshake without blocking and cancels a "
+          "stalling host in 0 ms",
+          "[moonlight][rtsp][async]") {
+    dish::test::ensureApp();
+
+    SECTION("completes full-media handshake on the event loop") {
+        const RtspHost host(goodHost());
+        QObject owner;
+        bool done = false;
+        std::optional<dish::net::RtspHandshakeResult> got;
+        ml::AnnounceConfig cfg{};
+        cfg.width = 1920;
+        cfg.height = 1080;
+        cfg.fps = 60;
+        dish::net::MoonlightRtspExchange::start(
+            &owner, "127.0.0.1", host.port(), cfg,
+            [&](std::optional<dish::net::RtspHandshakeResult> res, std::string) {
+                got = std::move(res);
+                done = true;
+            });
+
+        const QDeadlineTimer deadline(5000);
+        while (!done && !deadline.hasExpired()) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+        }
+        REQUIRE(done);
+        REQUIRE(got.has_value());
+        CHECK(got->controlPort == 47999);
+        CHECK(got->videoPort == 47998);
+        CHECK(got->audioPort == 48000);
+        CHECK(got->connectData == 4270471497U);
+        CHECK(host.asked() == wholeHandshakeWith(host.port()));
+    }
+
+    SECTION("cancelling against a silent stalling TCP server returns immediately without calling "
+            "done") {
+        QTcpServer stalling;
+        REQUIRE(stalling.listen(QHostAddress::LocalHost, 0));
+        QObject owner;
+        bool doneCalled = false;
+        auto* ex = dish::net::MoonlightRtspExchange::start(
+            &owner, "127.0.0.1", stalling.serverPort(), 1280, 720, 30,
+            [&](std::optional<dish::net::RtspHandshakeResult>, std::string) { doneCalled = true; },
+            5000);
+
+        const QDeadlineTimer connectWait(1000);
+        while (!stalling.hasPendingConnections() && !connectWait.hasExpired()) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+        }
+        REQUIRE(stalling.hasPendingConnections());
+        const std::unique_ptr<QTcpSocket> peer(stalling.nextPendingConnection());
+
+        QElapsedTimer elapsed;
+        elapsed.start();
+        ex->cancel();
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+        CHECK(elapsed.elapsed() < 250);
+        CHECK_FALSE(doneCalled);
+
+        // Even if the stalling server writes bytes after cancel, done must never fire.
+        peer->write("RTSP/1.0 200 OK\r\nCSeq: 1\r\n\r\n");
+        peer->flush();
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        CHECK_FALSE(doneCalled);
+    }
+
+    SECTION(
+        "start() defers the first step so done never fires synchronously before start returns") {
+        QObject owner;
+        bool doneCalled = false;
+        // Port 0 / empty host triggers immediate error once beginCurrentStep runs; because
+        // start() defers beginCurrentStep via QueuedConnection, done must not run before
+        // start() returns and an immediate cancel() must suppress it completely.
+        auto* ex = dish::net::MoonlightRtspExchange::start(
+            &owner, "", 0, 1280, 720, 30,
+            [&](std::optional<dish::net::RtspHandshakeResult>, std::string) { doneCalled = true; },
+            500);
+        CHECK_FALSE(doneCalled);
+        ex->cancel();
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        CHECK_FALSE(doneCalled);
+    }
 }

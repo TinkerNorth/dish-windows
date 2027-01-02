@@ -8,6 +8,7 @@
 #include "source/net/HostAddressParser.h"
 #include "source/http/SatelliteTlsVerifier.h"
 #include "core/util/Hex.h"
+#include "core/net/WakeOnLan.h"
 #include "core/reducer/Backoff.h"
 #include "core/reducer/CloseNotify.h"
 #include "core/reducer/ForegroundDiscovery.h"
@@ -404,6 +405,11 @@ void WifiConnectionManager::onDiscoveryFinished(const QList<models::DiscoveredSe
             }
         }
     }
+    // Persist any MAC address discovered over mDNS TXT even when the visible server list did not
+    // change shape (for example, a remembered PC already present without a MAC).
+    for (const auto& server : found) {
+        if (!server.macAddress.isEmpty()) { rememberMacAddress(server.id(), server.macAddress); }
+    }
     if (listChanged) { emit discoveredChanged(); }
     emit scanningChanged();
     // No "found nothing" event is emitted: an empty discovered_ with
@@ -565,11 +571,19 @@ bool WifiConnectionManager::consumeCustomError(const QString& id, const QString&
     return true;
 }
 
+int WifiConnectionManager::customProbeTimeoutMsFor(const QString& id) const {
+    if (pendingCustomProbe_.has_value() && pendingCustomProbe_->server.id() == id &&
+        pendingCustomProbe_->timeoutMs > 0) {
+        return pendingCustomProbe_->timeoutMs;
+    }
+    return 0;
+}
+
 void WifiConnectionManager::probeCustomResolvedSatellite(std::uint64_t gen,
                                                          const QString& resolvedIp,
                                                          const QString& displayHost, int port,
                                                          int udpPort, const QString& trimmedName,
-                                                         CustomConnectCb cb) {
+                                                         CustomConnectCb cb, int timeoutMs) {
     if (gen != customProbeGen_) { return; }
 
     const bool isHostnameInput = !displayHost.isEmpty() && !isIpLiteral(displayHost.toStdString());
@@ -658,12 +672,12 @@ void WifiConnectionManager::probeCustomResolvedSatellite(std::uint64_t gen,
         return;
     }
 
-    pendingCustomProbe_ = PendingCustomProbe{gen, server, wasKnown, std::move(cb)};
+    pendingCustomProbe_ = PendingCustomProbe{gen, server, wasKnown, std::move(cb), timeoutMs};
     connectTo(server, ConnectIntent::UserInitiated);
 }
 
 void WifiConnectionManager::connectCustomAddress(const QString& address, const QString& name,
-                                                 CustomConnectCb cb, int udpPort) {
+                                                 CustomConnectCb cb, int udpPort, int timeoutMs) {
     cancelCustomConnect();
     const std::uint64_t gen = customProbeGen_;
     if (udpPort < 1 || udpPort > 65535) {
@@ -682,7 +696,7 @@ void WifiConnectionManager::connectCustomAddress(const QString& address, const Q
         switch (classifySatelliteHost(parsed->host)) {
         case SatelliteHostVerdict::Reachable:
             probeCustomResolvedSatellite(gen, hostQ, hostQ, parsed->port, udpPort, trimmedName,
-                                         std::move(cb));
+                                         std::move(cb), timeoutMs);
             return;
         case SatelliteHostVerdict::NotLocal:
             if (cb) { cb({false, false, {}, {}, nonLocalMsg(hostQ)}); }
@@ -694,7 +708,7 @@ void WifiConnectionManager::connectCustomAddress(const QString& address, const Q
         return;
     }
 
-    auto onResolved = [this, gen, hostQ, port = parsed->port, udpPort, trimmedName,
+    auto onResolved = [this, gen, hostQ, port = parsed->port, udpPort, trimmedName, timeoutMs,
                        callback = std::move(cb)](const QStringList& addresses) mutable {
         if (gen != customProbeGen_) { return; }
         std::vector<std::string> candidates;
@@ -704,7 +718,7 @@ void WifiConnectionManager::connectCustomAddress(const QString& address, const Q
         switch (choice.kind) {
         case ResolvedSatelliteHostKind::ValidPrivateIpv4:
             probeCustomResolvedSatellite(gen, QString::fromStdString(choice.ipv4), hostQ, port,
-                                         udpPort, trimmedName, std::move(callback));
+                                         udpPort, trimmedName, std::move(callback), timeoutMs);
             return;
         case ResolvedSatelliteHostKind::PublicOnly:
             if (callback) { callback({false, false, {}, {}, nonLocalMsg(hostQ)}); }
@@ -1288,12 +1302,14 @@ void WifiConnectionManager::pairAndConnect(WifiConnection* conn,
     pairingInFlight_.insert(conn->id());
     emit pairingInFlightChanged();
     const int offered = conn->offeredProtocolVersion();
-    http_->pair(server.ip, server.pairPort, deviceId_, deviceName_, QString(), QString(), offered,
-                [this, id = conn->id(), sentOn = QPointer<WifiConnection>(conn), server,
-                 offered](const models::PairResponse& response, bool pinMismatch) {
-                    onConnectPairReply(id, sentOn, server, offered,
-                                       PairingOutcome::classify(response, pinMismatch));
-                });
+    http_->pair(
+        server.ip, server.pairPort, deviceId_, deviceName_, QString(), QString(), offered,
+        [this, id = conn->id(), sentOn = QPointer<WifiConnection>(conn), server,
+         offered](const models::PairResponse& response, bool pinMismatch) {
+            onConnectPairReply(id, sentOn, server, offered,
+                               PairingOutcome::classify(response, pinMismatch));
+        },
+        customProbeTimeoutMsFor(conn->id()));
 }
 
 // The pair a user's connect starts with when no key is on file, sent without a PIN.
@@ -1398,14 +1414,15 @@ void WifiConnectionManager::openSession(WifiConnection* conn,
 
     const int offered = conn->offeredProtocolVersion();
     const bool requestScreen = shouldRequestScreen(conn, offered);
-    http_->putSession(server.ip, server.httpPort, deviceId_, deviceName_, creds->proof, descriptors,
-                      conn->wantsMouseControl(), requestScreen, offered,
-                      [this, request = SessionRequest(conn), server, intent, offered, requestScreen,
-                       sent = *creds,
-                       sentDescriptors](const models::SessionResponse& resp, bool pinMismatch) {
-                          onSessionReply(request, server, intent, offered, requestScreen, sent,
-                                         sentDescriptors, resp, pinMismatch);
-                      });
+    http_->putSession(
+        server.ip, server.httpPort, deviceId_, deviceName_, creds->proof, descriptors,
+        conn->wantsMouseControl(), requestScreen, offered,
+        [this, request = SessionRequest(conn), server, intent, offered, requestScreen,
+         sent = *creds, sentDescriptors](const models::SessionResponse& resp, bool pinMismatch) {
+            onSessionReply(request, server, intent, offered, requestScreen, sent, sentDescriptors,
+                           resp, pinMismatch);
+        },
+        customProbeTimeoutMsFor(id));
 }
 
 void WifiConnectionManager::onSessionReply(const SessionRequest& request,
@@ -1702,15 +1719,21 @@ void WifiConnectionManager::adoptRekey(WifiConnection* c,
     applyScreenGrant(c, requestedScreen, resp.screen, resp.screenGrantPresent);
 }
 
-// A late refusal must never revoke the pairing of a replacement session.
-void WifiConnectionManager::onRekeyReply(const SessionRequest& request, bool requestedScreen,
+// A late refusal must never revoke the pairing of a replacement session, and a late grant
+// landing after the session closed is handed back so the Satellite does not hold a ghost slot.
+void WifiConnectionManager::onRekeyReply(const SessionRequest& request,
+                                         const models::DiscoveredServer& server,
+                                         bool requestedScreen,
                                          const std::vector<reducer::DesiredSlot>& sentDescriptors,
-                                         const std::array<std::uint8_t, 32>& pairingKey,
+                                         const Credentials& sent,
                                          const models::SessionResponse& resp, bool pinMismatch) {
     auto* const conn = sessionTarget(request);
-    if (conn == nullptr || conn->state() != SessionState::Live) { return; }
+    if (conn == nullptr) { return; }
     const auto client = conn->client();
-    if (!client) { return; }
+    if (conn->state() != SessionState::Live || !client) {
+        handBackLateGrant(server, resp, sent.proof);
+        return;
+    }
 
     const auto verdict = reducer::classifyRest(restReplyOf(resp, pinMismatch));
     if (verdict == reducer::RestVerdict::Unauthorized) {
@@ -1720,7 +1743,7 @@ void WifiConnectionManager::onRekeyReply(const SessionRequest& request, bool req
     if (verdict != reducer::RestVerdict::Ok) { return; }
 
     // Heartbeat death retries a session that exhausts without a usable grant.
-    const auto material = sessionMaterialFrom(resp, pairingKey);
+    const auto material = sessionMaterialFrom(resp, sent.pairingKey);
     if (!material.has_value()) { return; }
     adoptRekey(conn, client, requestedScreen, resp, *material);
     applySessionControllers(conn, request, sentDescriptors, resp.controllers);
@@ -1737,10 +1760,11 @@ void WifiConnectionManager::rekey(WifiConnection* conn, const models::Discovered
     const bool requestScreen = shouldRequestScreen(conn, offered);
     http_->putSession(server.ip, server.httpPort, deviceId_, deviceName_, creds->proof, descriptors,
                       conn->wantsMouseControl(), requestScreen, offered,
-                      [this, request = SessionRequest(conn), requestScreen,
-                       sent = descriptorsToDesired(descriptors), pairingKey = creds->pairingKey](
-                          const models::SessionResponse& resp, bool pinMismatch) {
-                          onRekeyReply(request, requestScreen, sent, pairingKey, resp, pinMismatch);
+                      [this, request = SessionRequest(conn), server, requestScreen,
+                       sent = descriptorsToDesired(descriptors),
+                       sentCreds = *creds](const models::SessionResponse& resp, bool pinMismatch) {
+                          onRekeyReply(request, server, requestScreen, sent, sentCreds, resp,
+                                       pinMismatch);
                       });
 }
 
@@ -1764,6 +1788,20 @@ void WifiConnectionManager::onCapabilitiesReply(const SessionRequest& request,
     conn->setMaxControllers(caps.maxControllers);
     const auto verdict = reducer::resolveHostControllerAudio(caps);
     conn->setHostControllerAudio(verdict.mic, verdict.speaker, verdict.hapticAudio);
+    // Zero-config Wake-on-LAN MAC learning (WIN-25, D-101): persist the primary LAN MAC
+    // advertised by /api/server/capabilities (falling back to the first valid macAddresses entry).
+    QString learnedMac = caps.macAddress.trimmed();
+    if (!dish::net::parseMacAddress(learnedMac.toStdString()).has_value()) {
+        learnedMac.clear();
+        for (const QString& candidate : caps.macAddresses) {
+            const QString trimmed = candidate.trimmed();
+            if (dish::net::parseMacAddress(trimmed.toStdString()).has_value()) {
+                learnedMac = trimmed;
+                break;
+            }
+        }
+    }
+    if (!learnedMac.isEmpty()) { rememberMacAddress(conn->id(), learnedMac); }
     // Ask for hostFeatures.screen once per session when a protocol 6+ host
     // first advertises host.screen.supported; a denial is settled and never
     // re-asked on this session.
@@ -2404,9 +2442,87 @@ void WifiConnectionManager::autoReconnectAll() {
     }
 }
 
+QString WifiConnectionManager::macAddressFor(const QString& id) const {
+    if (id.isEmpty()) { return {}; }
+    auto validatedMac = [](const QString& raw) -> QString {
+        const auto parsed = dish::net::parseMacAddress(raw.trimmed().toStdString());
+        return parsed.has_value() ? QString::fromStdString(dish::net::formatMacAddress(*parsed))
+                                  : QString{};
+    };
+    if (const auto* conn = connections_.value(id, nullptr)) {
+        if (const QString mac = validatedMac(conn->server().macAddress); !mac.isEmpty()) {
+            return mac;
+        }
+        if (const auto& caps = conn->lastCapabilities(); caps.has_value()) {
+            if (const QString mac = validatedMac(caps->macAddress); !mac.isEmpty()) { return mac; }
+            for (const QString& candidate : caps->macAddresses) {
+                if (const QString mac = validatedMac(candidate); !mac.isEmpty()) { return mac; }
+            }
+        }
+    }
+    for (const auto& r : store_->remembered()) {
+        if (r.id == id) {
+            if (const QString mac = validatedMac(r.macAddress); !mac.isEmpty()) { return mac; }
+        }
+    }
+    for (const auto& d : discovered_) {
+        if (d.id() == id) {
+            if (const QString mac = validatedMac(d.macAddress); !mac.isEmpty()) { return mac; }
+        }
+    }
+    if (const auto it = lastSeenDiscovered_.constFind(id); it != lastSeenDiscovered_.constEnd()) {
+        if (const QString mac = validatedMac(it->macAddress); !mac.isEmpty()) { return mac; }
+    }
+    return {};
+}
+
+void WifiConnectionManager::rememberMacAddress(const QString& id, const QString& macAddress) {
+    if (id.isEmpty()) { return; }
+    const auto parsed = dish::net::parseMacAddress(macAddress.trimmed().toStdString());
+    if (!parsed.has_value()) { return; }
+    const QString canonical = QString::fromStdString(dish::net::formatMacAddress(*parsed));
+
+    bool changed = false;
+    if (auto* conn = connections_.value(id, nullptr)) {
+        auto srv = conn->server();
+        if (srv.macAddress != canonical) {
+            srv.macAddress = canonical;
+            conn->updateServer(srv);
+            changed = true;
+        }
+        if (isRemembered(id)) {
+            bool storedMatches = false;
+            for (const auto& r : store_->remembered()) {
+                if (r.id == id && r.macAddress == canonical) {
+                    storedMatches = true;
+                    break;
+                }
+            }
+            if (!storedMatches) {
+                store_->remember(srv);
+                changed = true;
+            }
+        }
+    } else if (isRemembered(id)) {
+        for (const auto& r : store_->remembered()) {
+            if (r.id == id) {
+                if (r.macAddress != canonical) {
+                    auto srv = r.toDiscovered();
+                    srv.macAddress = canonical;
+                    store_->remember(srv);
+                    changed = true;
+                }
+                break;
+            }
+        }
+    }
+    if (changed) { emit poolChanged(); }
+}
+
 void WifiConnectionManager::prepareForSleep() {
     asleep_ = true;
     cancelDiscovery();
+    cancelCustomConnect();
     reconnectResolves_.clear();
     // Snapshot the keys: closeSession() fans out through poolChanged into the
     // hub's rebuild, which reshapes connections_ under a live iterator. Not

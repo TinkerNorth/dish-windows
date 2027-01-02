@@ -331,10 +331,14 @@ ConnectionsPorts makeConnectionsPorts(const AppShellHandles& h) {
     p.bindSatellite = [m = h.model](const QString& sid, const QString& cid) {
         m->hub()->bind(sid, cid);
     };
-    p.migrateAvSettingsPcId = [av = h.avSettings](const QString& o, const QString& n) {
+    p.migrateAvSettingsPcId = [m = h.model, av = h.avSettings](const QString& o, const QString& n) {
         if (av != nullptr) { av->migratePcId(o, n); }
+        m->migratePerPcState(o, n);
     };
-    p.onConnectionForgotten = [lib = h.library, play = h.play](const QString& id) {
+    p.onConnectionForgotten = [m = h.model, av = h.avSettings, lib = h.library,
+                               play = h.play](const QString& id) {
+        if (av != nullptr) { av->forgetPc(id); }
+        m->forgetPerPcState(id);
         if (lib != nullptr) { lib->purgeConnection(id); }
         if (auto* pl = play(); pl != nullptr) { pl->forgetDestination(id); }
     };

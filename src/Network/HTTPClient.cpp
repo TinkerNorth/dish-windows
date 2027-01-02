@@ -146,7 +146,7 @@ void HTTPClient::putSession(const QString& ip, int port, const QString& deviceId
                             const QString& deviceName, const QString& hmacProof,
                             const QList<models::ControllerDescriptor>& controllers,
                             bool mouseControl, bool requestScreen, int protocolVersion,
-                            SessionCb cb) {
+                            SessionCb cb, int timeoutMs) {
     const QString url = QStringLiteral("https://%1:%2/api/connections").arg(ip).arg(port);
     QJsonObject hostFeatures{{"mouseControl", mouseControl}};
     if (requestScreen) {
@@ -163,14 +163,17 @@ void HTTPClient::putSession(const QString& ip, int port, const QString& deviceId
         {"hostFeatures", hostFeatures},
     };
     const auto body = QJsonDocument(obj).toJson(QJsonDocument::Compact);
-    perform(url, "PUT", body, deviceId, hmacProof, {}, {}, [cb = std::move(cb)](const RawReply& r) {
-        models::SessionResponse resp;
-        if (r.reachable) { resp = models::SessionResponse::fromJson(parseObject(r.body)); }
-        resp.httpStatus = r.status;
-        resp.reachable = r.reachable;
-        resp.failure = r.failure;
-        cb(resp, r.pinMismatch);
-    });
+    perform(
+        url, "PUT", body, deviceId, hmacProof, {}, {},
+        [cb = std::move(cb)](const RawReply& r) {
+            models::SessionResponse resp;
+            if (r.reachable) { resp = models::SessionResponse::fromJson(parseObject(r.body)); }
+            resp.httpStatus = r.status;
+            resp.reachable = r.reachable;
+            resp.failure = r.failure;
+            cb(resp, r.pinMismatch);
+        },
+        timeoutMs > 0 ? timeoutMs : kTimeoutMs);
 }
 
 void HTTPClient::getSession(const QString& ip, int port, const QString& connectionId,
@@ -253,24 +256,26 @@ void HTTPClient::deleteController(const QString& ip, int port, const QString& co
 
 void HTTPClient::pair(const QString& ip, int port, const QString& deviceId,
                       const QString& deviceName, const QString& pin, const QString& clientPin,
-                      int protocolVersion, PairCb cb) {
+                      int protocolVersion, PairCb cb, int timeoutMs) {
     const QString url = QStringLiteral("https://%1:%2/api/pair").arg(ip).arg(port);
     const QJsonObject obj{
         {"deviceId", deviceId}, {"deviceName", deviceName}, {"protocolVersion", protocolVersion},
         {"pin", pin},           {"clientPin", clientPin},
     };
-    perform(url, "POST", QJsonDocument(obj).toJson(QJsonDocument::Compact), {}, {}, {}, {},
-            [cb = std::move(cb)](const RawReply& r) {
-                auto parsed = pairResponseFrom(r.body, r.status, r.reachable,
-                                               &models::PairResponse::fromJson);
-                if (r.status == 429) {
-                    parsed.pinBurned = true;
-                    if (parsed.retryAfterSec <= 0 && r.retryAfterSec > 0) {
-                        parsed.retryAfterSec = r.retryAfterSec;
-                    }
+    perform(
+        url, "POST", QJsonDocument(obj).toJson(QJsonDocument::Compact), {}, {}, {}, {},
+        [cb = std::move(cb)](const RawReply& r) {
+            auto parsed =
+                pairResponseFrom(r.body, r.status, r.reachable, &models::PairResponse::fromJson);
+            if (r.status == 429) {
+                parsed.pinBurned = true;
+                if (parsed.retryAfterSec <= 0 && r.retryAfterSec > 0) {
+                    parsed.retryAfterSec = r.retryAfterSec;
                 }
-                cb(parsed, r.pinMismatch);
-            });
+            }
+            cb(parsed, r.pinMismatch);
+        },
+        timeoutMs > 0 ? timeoutMs : kTimeoutMs);
 }
 
 void HTTPClient::pairStatus(const QString& ip, int port, const QString& deviceId, PairCb cb) {
@@ -389,17 +394,6 @@ void HTTPClient::getScreenTargets(const QString& ip, int port, const QString& de
         targets.pinMismatch = r.pinMismatch;
         cb(targets);
     });
-}
-
-void HTTPClient::getHostProbe(const QString& ip, int port, int timeoutMs, RawCb cb) {
-    const QString url = QStringLiteral("https://%1:%2/api/host").arg(ip).arg(port);
-    perform(
-        url, "GET", {}, {}, {}, {}, {},
-        [cb = std::move(cb)](const RawReply& r) {
-            const bool timedOut = r.failure == reducer::TransportFailure::TimedOut;
-            cb(r.status, timedOut, r.body);
-        },
-        timeoutMs);
 }
 
 void HTTPClient::getScreenLibrary(const QString& ip, int port, const QString& deviceId,

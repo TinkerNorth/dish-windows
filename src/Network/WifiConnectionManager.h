@@ -114,7 +114,7 @@ class WifiConnectionManager : public QObject {
     // enforces private/CGNAT IPv4 validation post-resolution, and probes reachability
     // before keeping an unremembered entry or closing the caller's dialog.
     void connectCustomAddress(const QString& address, const QString& name, CustomConnectCb cb,
-                              int udpPort = models::kDefaultUdpPort);
+                              int udpPort = models::kDefaultUdpPort, int timeoutMs = 0);
     void cancelCustomConnect();
 
     struct EditAddressResult {
@@ -134,6 +134,10 @@ class WifiConnectionManager : public QObject {
     // hostname (if any) without overlapping lookups and falling back to last known IP.
     void reconnectRemembered(const models::RememberedWifi& row,
                              ConnectIntent intent = ConnectIntent::AutoReconnect);
+    // Clears the session-scoped user-disconnect hold for `id` so silent wake polling
+    // (ConnectIntent::AutoReconnect) can reach a previously-disconnected PC without
+    // emitting UserInitiated error toasts while the PC is still booting (D-116).
+    void clearUserDisconnectHold(const QString& id) { userDisconnected_.remove(id); }
     void pairWithPin(const models::DiscoveredServer& server, const QString& pin);
 
     // Posts a generated clientPin, then polls /api/pair/status until the operator
@@ -190,6 +194,9 @@ class WifiConnectionManager : public QObject {
     void stopEverySession();
 
     QList<models::RememberedWifi> remembered() const { return store_->remembered(); }
+    // Auto-learned primary LAN NIC MAC address for Wake-on-LAN (WIN-25, D-101).
+    QString macAddressFor(const QString& id) const;
+    void rememberMacAddress(const QString& id, const QString& macAddress);
 
     // The support report's GET of one live session's own snapshot, through the same pin gate and
     // proof as every session route, within `timeoutMs`. False, and no request, when the link is not
@@ -393,11 +400,12 @@ class WifiConnectionManager : public QObject {
                         const QString& proof);
 
     // The rekey PUT's reply, in three steps: is this still the session that asked, does the reply
-    // carry material, and adopt it.
-    void onRekeyReply(const SessionRequest& request, bool requestedScreen,
+    // carry material, and adopt it. Hands back any grant that lands after the session closed.
+    void onRekeyReply(const SessionRequest& request, const models::DiscoveredServer& server,
+                      bool requestedScreen,
                       const std::vector<reducer::DesiredSlot>& sentDescriptors,
-                      const std::array<std::uint8_t, 32>& pairingKey,
-                      const models::SessionResponse& resp, bool pinMismatch);
+                      const Credentials& sent, const models::SessionResponse& resp,
+                      bool pinMismatch);
     void adoptRekey(WifiConnection* c, const std::shared_ptr<SatelliteClient>& client,
                     bool requestedScreen, const models::SessionResponse& resp,
                     const SessionMaterial& material);
@@ -434,7 +442,9 @@ class WifiConnectionManager : public QObject {
     bool isRemembered(const QString& id) const;
     void probeCustomResolvedSatellite(std::uint64_t gen, const QString& resolvedIp,
                                       const QString& displayHost, int port, int udpPort,
-                                      const QString& trimmedName, CustomConnectCb cb);
+                                      const QString& trimmedName, CustomConnectCb cb,
+                                      int timeoutMs = 0);
+    int customProbeTimeoutMsFor(const QString& id) const;
     bool settleCustomSuccess(const QString& id, bool needsPairing);
     bool consumeCustomError(const QString& id, const QString& message);
     void dropTemporaryCustomConnection(const QString& id);
@@ -483,6 +493,7 @@ class WifiConnectionManager : public QObject {
         models::DiscoveredServer server;
         bool wasAlreadyKnown = false;
         CustomConnectCb callback;
+        int timeoutMs = 0;
     };
     std::optional<PendingCustomProbe> pendingCustomProbe_;
     std::uint64_t customProbeGen_ = 0;

@@ -403,8 +403,9 @@ Kit.Page {
         if (st === "notPaired") return qsTr("Not paired yet");
         if (st === "needsPairing") return qsTr("Needs pairing");
         if (st === "identityChanged") return qsTr("Security identity changed");
-        if (st === "updateSatellite") return qsTr("Update needed");
-        if (st === "updateDish") return qsTr("Update needed");
+        if (st === "updateSatellite" || st === "updateDish") return qsTr("Update needed");
+        if (st === "waking") return qsTr("Waking…");
+        if (st === "stillWaiting") return qsTr("Still waiting for the PC");
         if (st === "screenOffOnPc") return qsTr("Screen off on the PC");
         if (st === "screenNotSupported") return qsTr("Screen not supported");
         if (st === "screenNotAvailable") return qsTr("Screen not available");
@@ -427,8 +428,9 @@ Kit.Page {
 
     function playFixLabel(fix) {
         const f = String(fix || "");
+        if (f === "cancelWake") return qsTr("Cancel");
         if (f === "wakePc") return qsTr("Wake PC");
-        if (f === "tryAgain") return qsTr("Try again");
+        if (f === "tryAgain" || f === "tryAgainWake") return qsTr("Try again");
         if (f === "reconnectNow") return qsTr("Reconnect now");
         if (f === "pair") return qsTr("Pair");
         if (f === "pairAgain" || f === "pairAgainTonal") return qsTr("Pair again");
@@ -438,9 +440,10 @@ Kit.Page {
     }
 
     function effectivePlayFix(card) {
-        if (Boolean(card.canWake) && String(card.status || "") === "offline")
-            return "wakePc";
-        return String(card.fix || "");
+        const explicitFix = String(card.fix || "");
+        if (explicitFix.length > 0) return explicitFix;
+        if (Boolean(card.canWake) && String(card.status || "") === "offline") return "wakePc";
+        return "";
     }
 
     function currentAppNameFor(card) {
@@ -483,27 +486,23 @@ Kit.Page {
         const pcLabel = String(card.label || "");
         const isMoon = String(card.protocolKind || "") === "moonlight" || App.connections.isMoonlightHost(pcId);
         const f = String(fixToken || page.effectivePlayFix(card) || "");
-        if (f === "wakePc") {
+        if (f === "cancelWake") {
+            App.connections.cancelWakePc(pcId);
+        } else if (f === "wakePc" || f === "tryAgainWake") {
             App.connections.wakePc(pcId);
         } else if (f === "reconnectNow" || f === "tryAgain") {
-            if (isMoon)
-                App.connections.connectMoonlightHost(pcId, "");
-            else
-                App.connections.reconnectConnection(pcId);
+            if (isMoon) App.connections.connectMoonlightHost(pcId, "");
+            else App.connections.reconnectConnection(pcId);
         } else if (f === "pair" || f === "pairAgain" || f === "pairAgainTonal") {
             if (page.shellApi) {
-                if (isMoon)
-                    page.shellApi.openMoonlightPairing(pcId, pcLabel);
-                else
-                    page.shellApi.openSatellitePairing(pcId, pcLabel);
+                if (isMoon) page.shellApi.openMoonlightPairing(pcId, pcLabel);
+                else page.shellApi.openSatellitePairing(pcId, pcLabel);
             }
         } else if (f === "updateDish") {
             App.updates.checkForUpdatesNow();
-            if (page.shellApi)
-                page.shellApi.selectDestination(3);
+            if (page.shellApi) page.shellApi.selectDestination(3);
         } else if (f === "howToUpdate") {
-            if (page.shellApi)
-                page.shellApi.openPcDetail(pcId, pcLabel, true);
+            if (page.shellApi) page.shellApi.openPcDetail(pcId, pcLabel, true);
         }
     }
 

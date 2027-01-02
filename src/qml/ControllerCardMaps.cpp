@@ -22,6 +22,7 @@
 #include "qml/ConnectionMaps.h"
 #include "qml/RenderTokens.h"
 
+#include <QCoreApplication>
 #include <QSet>
 
 #include <algorithm>
@@ -543,12 +544,43 @@ QVariantMap buildSlotDetail(const SlotDetailInput& in) {
                             registration == reducer::BindingStatus::BackendUnavailable ||
                             registration == reducer::BindingStatus::ReplugFailed);
     m[QStringLiteral("emulateName")] = slot.emulateName;
-    // A Moonlight binding is kept for the next run; for an external pad on XInput that is its
-    // place, 1 to 4. A handheld's built-in controls are unique on the machine and carry no note.
-    m[QStringLiteral("savedForXboxController")] =
-        in.isMoonlight && !slot.hostBuiltIn
-            ? input::xboxControllerOf(slot.padIdentity.toStdString()).value_or(0)
-            : 0;
+    // A Moonlight binding is kept for the next run. Surface clearly when Dish cannot tell
+    // this exact controller apart from another (XInput place, USB port, model-only WGI, or
+    // identity-less / direct slot). Handheld built-in controls and serial-identified pads are
+    // unique and carry no note (WIN-31).
+    const std::string padIdStd = slot.padIdentity.toStdString();
+    const int savedXbox =
+        in.isMoonlight && !slot.hostBuiltIn ? input::xboxControllerOf(padIdStd).value_or(0) : 0;
+    m[QStringLiteral("savedForXboxController")] = savedXbox;
+    QString savedNote;
+    if (in.isMoonlight && !in.boundConnectionId.isEmpty() && !slot.hostBuiltIn) {
+        switch (input::classifyPadIdentity(padIdStd, slot.hostBuiltIn)) {
+        case input::PadIdentityKind::Unique:
+            break;
+        case input::PadIdentityKind::XInputSlot:
+            savedNote =
+                QCoreApplication::translate("dish::qml::ControllerCardMaps",
+                                            "Saved for Xbox controller %1, not for this controller")
+                    .arg(savedXbox);
+            break;
+        case input::PadIdentityKind::PortOnly:
+            savedNote =
+                QCoreApplication::translate("dish::qml::ControllerCardMaps",
+                                            "Saved for this USB port, not for this controller");
+            break;
+        case input::PadIdentityKind::ModelOnly:
+            savedNote = QCoreApplication::translate(
+                "dish::qml::ControllerCardMaps",
+                "Saved for this controller model, not for this controller");
+            break;
+        case input::PadIdentityKind::SlotOnly:
+            savedNote = QCoreApplication::translate(
+                "dish::qml::ControllerCardMaps",
+                "Saved for this controller slot, not for this controller");
+            break;
+        }
+    }
+    m[QStringLiteral("savedBindingNote")] = savedNote;
     m[QStringLiteral("batteryLevel")] = slot.capabilities.batteryLevel;
     m[QStringLiteral("batteryStatus")] = slot.capabilities.batteryStatus;
     m[QStringLiteral("hasMotion")] = slot.capabilities.hasMotion;

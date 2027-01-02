@@ -76,6 +76,13 @@ ConnectionsViewModel::ConnectionsViewModel(ConnectionsPorts ports, QObject* pare
                          &ConnectionsViewModel::moonlightScanningChanged);
         QObject::connect(ports_.moonlight, &net::MoonlightManager::pairingFinished, this,
                          &ConnectionsViewModel::moonlightPairingFinished);
+        QObject::connect(ports_.moonlight, &net::MoonlightManager::editHostAddressCancelled, this,
+                         [this] {
+                             if (editAddressBusy_) {
+                                 editAddressBusy_ = false;
+                                 emit editAddressBusyChanged();
+                             }
+                         });
         QObject::connect(
             ports_.moonlight, &net::MoonlightManager::appListReady, this,
             [this](const QString& id, const QStringList& ids, const QStringList& titles) {
@@ -83,6 +90,26 @@ ConnectionsViewModel::ConnectionsViewModel(ConnectionsPorts ports, QObject* pare
                     ports_.onMoonlightAppListReady(id, ids, titles);
                 }
                 emit moonlightAppsChanged(id);
+            });
+    }
+
+    if (ports_.powerBridge != nullptr) {
+        QObject::connect(ports_.powerBridge, &composer::PowerLifecycleBridge::wakeStateChanged,
+                         this, [this](const QString&) {
+                             emit stateChanged();
+                             emit moonlightHostsChanged();
+                             if (ports_.onNonLatencyChanged) { ports_.onNonLatencyChanged(); }
+                         });
+        QObject::connect(
+            ports_.powerBridge, &composer::PowerLifecycleBridge::wakeTimedOut, this,
+            [this](const QString& pcId) {
+                if (!ports_.postErrorMessage) { return; }
+                const QVariantMap detail = pcDetail(pcId);
+                const QString label = detail.value(QStringLiteral("label")).toString();
+                const QString pcName = label.isEmpty() ? pcId : label;
+                ports_.postErrorMessage(
+                    tr("%1 didn't wake up. Check Wake-on-LAN in BIOS or Windows network settings.")
+                        .arg(pcName));
             });
     }
 
@@ -346,8 +373,18 @@ bool ConnectionsViewModel::canWakePc(const QString& pcId) const {
     return ports_.powerBridge != nullptr && ports_.powerBridge->canWakePc(pcId);
 }
 
+QString ConnectionsViewModel::wakePhaseForPc(const QString& pcId) const {
+    if (ports_.powerBridge == nullptr) { return QStringLiteral("idle"); }
+    const auto tok = dish::net::wakePhaseToken(ports_.powerBridge->wakePhase(pcId));
+    return QString::fromLatin1(tok.data(), static_cast<qsizetype>(tok.size()));
+}
+
 bool ConnectionsViewModel::wakePc(const QString& pcId) {
     return ports_.powerBridge != nullptr && ports_.powerBridge->wakePc(pcId);
+}
+
+void ConnectionsViewModel::cancelWakePc(const QString& pcId) {
+    if (ports_.powerBridge != nullptr) { ports_.powerBridge->cancelWakePc(pcId); }
 }
 
 void ConnectionsViewModel::putPcToSleep(const QString& pcId) {
@@ -390,27 +427,50 @@ QVariantMap ConnectionsViewModel::pcTelemetry(const QString& pcId) const {
 
 QVariantMap ConnectionsViewModel::editConnectionAddress(const QString& pcId, const QString& address,
                                                         int udpPort) {
-    QVariantMap out;
-    if (pcId.isEmpty()) {
-        out[QStringLiteral("ok")] = false;
-        out[QStringLiteral("newId")] = QString();
-        out[QStringLiteral("errorToken")] = QStringLiteral("notFound");
-        return out;
-    }
+    auto makeResult = [](bool ok, bool pending, const QString& newId, const QString& err) {
+        return QVariantMap{{QStringLiteral("ok"), ok},
+                           {QStringLiteral("pending"), pending},
+                           {QStringLiteral("newId"), newId},
+                           {QStringLiteral("errorToken"), err}};
+    };
+    if (pcId.isEmpty()) { return makeResult(false, false, {}, QStringLiteral("notFound")); }
     if (isMoonlightHost(pcId) && ports_.moonlight != nullptr) {
-        const auto res = ports_.moonlight->editHostAddress(pcId, address);
-        if (res.ok && ports_.reattachMoonlightBindings) { ports_.reattachMoonlightBindings(); }
-        out[QStringLiteral("ok")] = res.ok;
-        out[QStringLiteral("newId")] = res.newId;
-        out[QStringLiteral("errorToken")] = res.errorToken;
-        return out;
+        const QPointer<ConnectionsViewModel> self(this);
+        auto applySuccess = [self, pcId](const net::MoonlightManager::EditAddressResult& res) {
+            if (!res.ok) { return; }
+            if (!res.newId.isEmpty() && res.newId != pcId && self->ports_.migrateAvSettingsPcId) {
+                self->ports_.migrateAvSettingsPcId(pcId, res.newId);
+            }
+            if (self->ports_.reattachMoonlightBindings) {
+                self->ports_.reattachMoonlightBindings();
+            }
+        };
+        auto onFinished = [self, pcId,
+                           applySuccess](const net::MoonlightManager::EditAddressResult& res) {
+            if (self == nullptr) { return; }
+            if (self->editAddressBusy_) {
+                self->editAddressBusy_ = false;
+                emit self->editAddressBusyChanged();
+            }
+            applySuccess(res);
+            emit self->editAddressFinished(res.ok, pcId, res.newId, res.errorToken);
+        };
+        const auto res = ports_.moonlight->editHostAddress(pcId, address, std::move(onFinished));
+        if (res.pending) {
+            if (!editAddressBusy_) {
+                editAddressBusy_ = true;
+                emit editAddressBusyChanged();
+            }
+            return makeResult(false, true, pcId, {});
+        }
+        if (editAddressBusy_) {
+            editAddressBusy_ = false;
+            emit editAddressBusyChanged();
+        }
+        applySuccess(res);
+        return makeResult(res.ok, false, res.newId, res.errorToken);
     }
-    if (ports_.wifi == nullptr) {
-        out[QStringLiteral("ok")] = false;
-        out[QStringLiteral("newId")] = QString();
-        out[QStringLiteral("errorToken")] = QStringLiteral("notFound");
-        return out;
-    }
+    if (ports_.wifi == nullptr) { return makeResult(false, false, {}, QStringLiteral("notFound")); }
     QStringList boundSlots;
     if (ports_.satelliteBindings) {
         const auto currentBindings = ports_.satelliteBindings();
@@ -425,10 +485,15 @@ QVariantMap ConnectionsViewModel::editConnectionAddress(const QString& pcId, con
         }
         if (ports_.migrateAvSettingsPcId) { ports_.migrateAvSettingsPcId(pcId, res.newId); }
     }
-    out[QStringLiteral("ok")] = res.ok;
-    out[QStringLiteral("newId")] = res.newId;
-    out[QStringLiteral("errorToken")] = res.errorToken;
-    return out;
+    return makeResult(res.ok, false, res.newId, res.errorToken);
+}
+
+void ConnectionsViewModel::cancelEditConnectionAddress() {
+    if (ports_.moonlight != nullptr) { ports_.moonlight->cancelEditHostAddress(); }
+    if (editAddressBusy_) {
+        editAddressBusy_ = false;
+        emit editAddressBusyChanged();
+    }
 }
 
 QVariantMap ConnectionsViewModel::pcDetail(const QString& pcId) const {
@@ -453,6 +518,7 @@ PcDetailLookupContext ConnectionsViewModel::makeDetailContext() const {
     ctx.webUiUrl = [this](const QString& id) { return pcWebUiUrl(id); };
     ctx.macAddress = [this](const QString& id) { return macAddressForPc(id); };
     ctx.canWake = [this](const QString& id) { return canWakePc(id); };
+    ctx.wakePhase = [this](const QString& id) { return wakePhaseForPc(id); };
     return ctx;
 }
 
@@ -485,7 +551,8 @@ void ConnectionsViewModel::cancelCustomConnection() {
 
 QVariantList ConnectionsViewModel::savedConnectionCards(bool availableOnly) const {
     return buildSavedConnectionCardsFor(connectionModel_, ports_.moonlight,
-                                        ports_.moonlightSessionState, availableOnly);
+                                        ports_.moonlightSessionState, availableOnly,
+                                        [this](const QString& id) { return wakePhaseForPc(id); });
 }
 
 bool ConnectionsViewModel::submitPairRelay(const QString& host, const QString& code,

@@ -276,3 +276,15 @@ TEST_CASE("parseMdnsServices walks AR section and correlates multi-host PTR->SRV
     CHECK((*services)[1].ipv4 == QStringLiteral("192.168.1.20"));
     CHECK((*services)[1].srvPort == 9888);
 }
+
+TEST_CASE("mdnsServiceToServer reads the mac TXT field for zero-config Wake-on-LAN",
+          "[mdns][wol]") {
+    QHash<QString, QByteArray> txt;
+    txt.insert(QStringLiteral("mid"), QByteArrayLiteral("m-wol-1"));
+    txt.insert(QStringLiteral("mac"), QByteArrayLiteral("aa:bb:cc:dd:ee:ff"));
+    const auto srv =
+        mdnsServiceToServer(QStringLiteral("Den PC"), QStringLiteral("192.168.1.40"), 9876, txt);
+    REQUIRE(srv.has_value());
+    CHECK(srv->machineId == QStringLiteral("m-wol-1"));
+    CHECK(srv->macAddress == QStringLiteral("aa:bb:cc:dd:ee:ff"));
+}

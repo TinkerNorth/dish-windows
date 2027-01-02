@@ -36,6 +36,7 @@
 #include "core/thread/TrackedMutex.h"
 
 #include <QObject>
+#include <QPointer>
 #include <QString>
 
 #include <array>
@@ -44,8 +45,8 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
-#include <thread>
 
 namespace dish::repository {
 class MoonlightHostRepository;
@@ -176,6 +177,10 @@ class MoonlightSession : public QObject {
 
     // Graceful teardown: TERMINATION + ENet disconnect + /cancel.
     void quit();
+
+    // Local teardown for OS sleep (PBT_APMSUSPEND): cancels pairing/handshake,
+    // disconnects ENet, and closes media sockets without sending GET /cancel.
+    void prepareForSleep();
 
     // GET /cancel on its own, with no live session of ours to tear down. This is
     // the answer to a host that refused /launch because an app is already
@@ -327,20 +332,11 @@ class MoonlightSession : public QObject {
     void onSessionAccepted(const MoonlightXmlResponse& r);
     void requestResume();
     void beginRtspAndControl();
+    void cancelInFlightHandshake();
+    void startControlConnectAsync(std::uint64_t gen, const RtspHandshakeResult& handshake);
     void onRtspFinished(bool rtspOk, bool controlOk, const RtspHandshakeResult& rtsp);
     void wireControlHandlers();
 
-    // The five streams the control channel delivers, each on the ENet receive thread. The two
-    // rumble streams share publishRumbleMix, which is the only thing that leaves that thread.
-    void publishRumbleMix(std::uint16_t controllerNumber, const moonlight::BodyRumble& mixed);
-    void onRumbleEvent(const moonlight::RumbleEvent& e);
-    void onRumbleTriggerEvent(const moonlight::RumbleTriggerEvent& e);
-    void onRgbLedEvent(const moonlight::RgbLedEvent& e);
-    void onAdaptiveTriggersEvent(const moonlight::AdaptiveTriggersEvent& e);
-    void onPlayerLedsEvent(const moonlight::PlayerLedsEvent& e);
-    void onHdrModeEvent(const moonlight::HdrModeEvent& e);
-    void onMotionRequestEvent(const moonlight::MotionRequestEvent& e);
-    void onControlDisconnect(bool terminated);
     void sendPendingArrivals();
     // The first CONTROLLER_MULTI a pad sends, right behind its arrival: zeroed,
     // carrying the active mask, so a bound pad nobody has touched yet is a pad
@@ -376,35 +372,51 @@ class MoonlightSession : public QObject {
 
     MoonlightHttpClient* http_;
     std::shared_ptr<MoonlightControlChannel> control_ = std::make_shared<MoonlightControlChannel>();
-    std::thread worker_;
-
-    // Applies one stream's update to a controller's mix and returns what the
-    // motors should now be driven at. ENet-receive-thread only.
-    moonlight::BodyRumble
-    updateRumbleMix(int controllerNumber,
-                    const std::function<moonlight::RumbleMix(moonlight::RumbleMix)>& apply);
+    QPointer<MoonlightRtspExchange> rtspExchange_;
+    std::uint64_t handshakeGeneration_ = 0;
+    // Generation of an in-flight async control_->start() dial awaiting LinkHandler (0 = none).
+    // Exchanged lock-free on MoonlightRx when the ENet handshake succeeds or fails (WIN-26).
+    std::atomic<std::uint64_t> pendingConnectGen_{0ULL};
 
     // Written from the ENet receive thread, read from input threads; lock-free atomics.
     std::shared_ptr<moonlight::MoonlightMotionGate> motionGate_ =
         std::make_shared<moonlight::MoonlightMotionGate>();
     std::shared_ptr<std::atomic<bool>> streaming_ = std::make_shared<std::atomic<bool>>(false);
-    // Per controller number, the live mix of the host's two rumble streams. Only
-    // touched on the ENet receive thread (both handlers run there), so no lock and no heap alloc.
-    std::array<moonlight::RumbleMix, moonlight::kMaxPads> rumbleMix_{};
 
-    // Cold-published, lock-free-consumed direct feedback handlers (mirrors
-    // SatelliteClient::handlersBox_), eliminating the GUI <-> MoonlightRx data race.
+    // Active mediaReceiver_ published on GUI thread BEFORE control_->start() spawns MoonlightRx
+    // and cleared AFTER control_->disconnect() joins MoonlightRx, so setHdrModeHandler reads it
+    // lock-free on MoonlightRx (Lock Law 7: zero TrackedMutexes on MoonlightRx).
+    std::atomic<MoonlightMediaReceiver*> activeMediaReceiver_{nullptr};
+
     struct DirectHandlers {
         DirectRumbleHandler rumble;
         DirectRgbLedHandler rgbLed;
         DirectAdaptiveTriggersHandler adaptiveTriggers;
         DirectPlayerLedsHandler playerLeds;
     };
-    const DirectHandlers* currentDirectHandlers() noexcept;
+    // Per controller number, the live mix of the host's two rumble streams. Only touched on
+    // the ENet receive thread (both handlers run there), so no lock and no heap alloc.
+    std::array<moonlight::RumbleMix, moonlight::kMaxPads> rumbleMix_{};
     thread::TrackedMutex directHandlersMtx_{"moonlight.directHandlers"};
     DirectHandlers directHandlersDraft_;
     thread::LatestValue<const DirectHandlers> directHandlersBox_;
     std::unique_ptr<const DirectHandlers> activeDirectHandlers_;
+
+    const DirectHandlers* currentDirectHandlers() noexcept {
+        if (auto next = directHandlersBox_.take()) { activeDirectHandlers_ = std::move(next); }
+        return activeDirectHandlers_.get();
+    }
+    moonlight::BodyRumble
+    updateRumbleMix(int controllerNumber,
+                    const std::function<moonlight::RumbleMix(moonlight::RumbleMix)>& apply) {
+        if (controllerNumber < 0 ||
+            static_cast<std::size_t>(controllerNumber) >= rumbleMix_.size()) {
+            return moonlight::mixRumble(apply(moonlight::RumbleMix{}));
+        }
+        auto& mix = rumbleMix_[static_cast<std::size_t>(controllerNumber)];
+        mix = apply(mix);
+        return moonlight::mixRumble(mix);
+    }
 
     moonlight::SessionState state_;
     QString pendingAppId_;

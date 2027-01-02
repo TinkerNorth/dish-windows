@@ -46,7 +46,7 @@ class ConnectionCoordinator : public QObject {
     bool customConnectionBusy() const noexcept { return customConnectionBusy_; }
     bool addCustomConnection(const QString& transport, const QString& address,
                              const QString& name = QString(),
-                             int udpPort = dish::models::kDefaultUdpPort);
+                             int udpPort = dish::models::kDefaultUdpPort, int timeoutMs = 0);
     bool addCustomConnectionAuto(const QString& address, const QString& name = QString(),
                                  const QString& protocolOverride = QStringLiteral("auto"),
                                  int udpPort = dish::models::kDefaultUdpPort);
@@ -75,6 +75,11 @@ class ConnectionCoordinator : public QObject {
     // guaranteed current; otherwise kicks a discovery pass to relearn a moved
     // box AND tries the last-known address right now.
     void reconnectConnection(const QString& connectionId);
+
+    // Silent wake-polling variant (D-116): clears any user-disconnect hold and
+    // polls with ConnectIntent::AutoReconnect so failed 1 Hz attempts while the
+    // PC is still booting never spam UserInitiated error toasts.
+    void reconnectConnectionForWake(const QString& connectionId);
 
     // Graceful teardown that KEEPS the remembered row and pairing key — contrast
     // forgetConnection, which drops them.

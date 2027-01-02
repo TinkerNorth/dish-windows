@@ -206,6 +206,7 @@ class QmlFlowApp final : public QObject {
     Q_PROPERTY(bool discoveryActive READ discoveryActive NOTIFY discoveryActiveChanged)
     Q_PROPERTY(bool moonlightScanActive READ moonlightScanActive NOTIFY moonlightScanningChanged)
     Q_PROPERTY(bool customConnectionBusy READ customConnectionBusy NOTIFY customConnectionChanged)
+    Q_PROPERTY(bool editAddressBusy READ editAddressBusy NOTIFY editAddressBusyChanged)
 
     Q_PROPERTY(QString reversePairingPhase READ reversePairingPhase NOTIFY reversePairingChanged)
     Q_PROPERTY(QString reversePairingPin READ reversePairingPin NOTIFY reversePairingChanged)
@@ -582,6 +583,7 @@ class QmlFlowApp final : public QObject {
     bool discoveryActive() const { return false; }
     bool moonlightScanActive() const { return false; }
     bool customConnectionBusy() const { return false; }
+    bool editAddressBusy() const { return false; }
 
     QString reversePairingPhase() const { return reversePhase_; }
     QString reversePairingPin() const { return reversePin_; }
@@ -943,6 +945,7 @@ class QmlFlowApp final : public QObject {
     }
     Q_INVOKABLE bool canWakePc(const QString&) const { return false; }
     Q_INVOKABLE bool wakePc(const QString&) { return true; }
+    Q_INVOKABLE void cancelWakePc(const QString&) {}
     Q_INVOKABLE void putPcToSleep(const QString&) {}
     Q_INVOKABLE QVariantMap streamQuickSettings(const QString& pcId) const {
         return liveStreamSettings(pcId, playAppId_);
@@ -1625,9 +1628,10 @@ class QmlFlowApp final : public QObject {
     Q_INVOKABLE void setSlotPath(const QString&, const QString&) {}
     Q_INVOKABLE void refreshBluetoothState() {}
     Q_INVOKABLE void openBluetoothSettings() {}
-    Q_INVOKABLE QVariantMap editConnectionAddress(const QString&, const QString&, int, int) {
+    Q_INVOKABLE QVariantMap editConnectionAddress(const QString&, const QString&, int = 0) {
         return {};
     }
+    Q_INVOKABLE void cancelEditConnectionAddress() {}
     Q_INVOKABLE void setMoonlightApp(const QString&, const QString&, const QString&) {}
     Q_INVOKABLE void quitMoonlightApp(const QString&) {}
     Q_INVOKABLE int moonlightResolvedAutoType(const QString&) const { return 1; }
@@ -1667,6 +1671,9 @@ class QmlFlowApp final : public QObject {
     void customConnectionFinished(bool ok, const QString& transport, const QString& targetId,
                                   const QString& targetLabel, bool needsPairing,
                                   const QString& errorMessage);
+    void editAddressBusyChanged();
+    void editAddressFinished(bool ok, const QString& oldId, const QString& newId,
+                             const QString& errorToken);
     void reversePairingChanged();
     void moonlightHostsChanged();
     void moonlightPairingFinished(const QString& id, bool ok);

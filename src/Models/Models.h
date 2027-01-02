@@ -48,6 +48,8 @@ struct DiscoveredServer {
     // Optional non-IP hostname for manual connections (e.g. "desk-pc.ts.net"),
     // carried to RememberedWifi so reconnects can re-resolve DNS. Not on the wire.
     QString hostname;
+    // Auto-learned primary LAN NIC MAC address for Wake-on-LAN (D-101, WIN-25).
+    QString macAddress;
     // Not serialised: `toJson`/`fromJson` omit it, so a decoded beacon keeps
     // the Broadcast default.
     DiscoverySource source = DiscoverySource::Broadcast;

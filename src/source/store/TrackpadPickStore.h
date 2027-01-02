@@ -44,6 +44,7 @@ class TrackpadPickStore : public arch::StateSource<TrackpadPickMap> {
     void setPick(const std::string& slotId, const std::string& pick) {
         if (!reducer::isValidTrackpadPickName(pick)) { return; }
         if (repo_ != nullptr) {
+            if (repo_->isCorrupt()) { return; }
             repo_->put(repository::TrackpadPickPreference{QString::fromStdString(slotId),
                                                           QString::fromStdString(pick)});
         }

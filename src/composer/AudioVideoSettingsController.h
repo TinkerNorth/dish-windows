@@ -106,6 +106,10 @@ class AudioVideoSettingsController : public QObject {
         perPcStore_.migratePcId(oldPcId, newPcId);
         perGameStore_.migratePcId(oldPcId, newPcId);
     }
+    void forgetPc(const QString& pcId) {
+        perPcStore_.resetOverrides(pcId);
+        perGameStore_.clearAllForPc(pcId);
+    }
 
   private:
     source::GlobalStreamSettingsStore globalStore_;

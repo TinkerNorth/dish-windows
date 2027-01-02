@@ -25,6 +25,7 @@ bool SlotToggleStore::isEnabled(const std::string& slotId) const {
 
 void SlotToggleStore::setEnabled(const std::string& slotId, bool enabled) {
     if (repo_ != nullptr) {
+        if (repo_->isCorrupt()) { return; }
         repo_->put(repository::SlotToggle{QString::fromStdString(slotId), enabled});
     }
     setState([&](const SlotToggleMap& current) {
@@ -35,7 +36,10 @@ void SlotToggleStore::setEnabled(const std::string& slotId, bool enabled) {
 }
 
 void SlotToggleStore::forget(const std::string& slotId) {
-    if (repo_ != nullptr) { repo_->remove(QString::fromStdString(slotId)); }
+    if (repo_ != nullptr) {
+        if (repo_->isCorrupt()) { return; }
+        repo_->remove(QString::fromStdString(slotId));
+    }
     setState([&](const SlotToggleMap& current) {
         if (current.find(slotId) == current.end()) { return current; }
         SlotToggleMap next = current;
@@ -63,7 +67,10 @@ bool QtSlotToggleStore::isEnabled(const QString& slotId) const {
 }
 
 void QtSlotToggleStore::setEnabled(const QString& slotId, bool enabled) {
-    if (repo_ != nullptr) { repo_->put(repository::SlotToggle{slotId, enabled}); }
+    if (repo_ != nullptr) {
+        if (repo_->isCorrupt()) { return; }
+        repo_->put(repository::SlotToggle{slotId, enabled});
+    }
     setState([&](const QtSlotToggleMap& current) {
         QtSlotToggleMap next = current;
         next[slotId] = enabled;
@@ -72,7 +79,10 @@ void QtSlotToggleStore::setEnabled(const QString& slotId, bool enabled) {
 }
 
 void QtSlotToggleStore::forget(const QString& slotId) {
-    if (repo_ != nullptr) { repo_->remove(slotId); }
+    if (repo_ != nullptr) {
+        if (repo_->isCorrupt()) { return; }
+        repo_->remove(slotId);
+    }
     setState([&](const QtSlotToggleMap& current) {
         if (current.find(slotId) == current.end()) { return current; }
         QtSlotToggleMap next = current;

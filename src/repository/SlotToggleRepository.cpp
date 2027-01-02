@@ -27,9 +27,11 @@ struct Row {
     SlotToggle value;
 };
 
-std::vector<Row> readRows(const QSettings& settings, const QString& listKey) {
+std::optional<std::vector<Row>> readRows(const QSettings& settings, const QString& listKey) {
+    const auto loaded = loadJsonArray(settings, listKey);
+    if (loaded.isCorrupt()) { return std::nullopt; }
     std::vector<Row> out;
-    for (const auto& v : readJsonArray(settings, listKey)) {
+    for (const auto& v : loaded.array) {
         if (!v.isObject()) { continue; }
         const auto obj = v.toObject();
         const QString key = obj.value(QLatin1String(kFieldKey)).toString();
@@ -64,9 +66,16 @@ SlotToggleRepository::SlotToggleRepository(QString listKey, std::shared_ptr<QSet
                     : std::make_shared<QSettings>(QStringLiteral("Dish"), QStringLiteral("Dish"))) {
 }
 
+bool SlotToggleRepository::isCorrupt() const {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    return loadJsonArray(*settings_, listKey_).isCorrupt();
+}
+
 std::optional<SlotToggle> SlotToggleRepository::get(const QString& slotId) const {
     const std::lock_guard<std::mutex> lock(mutex_);
-    for (const auto& r : readRows(*settings_, listKey_)) {
+    const auto rows = readRows(*settings_, listKey_);
+    if (!rows.has_value()) { return std::nullopt; }
+    for (const auto& r : *rows) {
         if (r.key == slotId) { return r.value; }
     }
     return std::nullopt;
@@ -74,24 +83,29 @@ std::optional<SlotToggle> SlotToggleRepository::get(const QString& slotId) const
 
 std::vector<SlotToggle> SlotToggleRepository::all() const {
     const std::lock_guard<std::mutex> lock(mutex_);
+    const auto rows = readRows(*settings_, listKey_);
+    if (!rows.has_value()) { return {}; }
     std::vector<SlotToggle> out;
-    for (const auto& r : readRows(*settings_, listKey_)) { out.push_back(r.value); }
+    out.reserve(rows->size());
+    for (const auto& r : *rows) { out.push_back(r.value); }
     return out;
 }
 
 void SlotToggleRepository::put(const QString& slotId, const SlotToggle& value) {
     const std::lock_guard<std::mutex> lock(mutex_);
     auto rows = readRows(*settings_, listKey_);
-    eraseKey(rows, slotId);
-    rows.push_back(Row{slotId, value});
-    writeRows(*settings_, listKey_, rows);
+    if (!rows.has_value()) { return; } // preserve corrupt JSON blob on disk (X-15)
+    eraseKey(*rows, slotId);
+    rows->push_back(Row{slotId, value});
+    writeRows(*settings_, listKey_, *rows);
 }
 
 void SlotToggleRepository::remove(const QString& slotId) {
     const std::lock_guard<std::mutex> lock(mutex_);
     auto rows = readRows(*settings_, listKey_);
-    eraseKey(rows, slotId);
-    writeRows(*settings_, listKey_, rows);
+    if (!rows.has_value()) { return; } // preserve corrupt JSON blob on disk (X-15)
+    eraseKey(*rows, slotId);
+    writeRows(*settings_, listKey_, *rows);
 }
 
 void SlotToggleRepository::clear() {

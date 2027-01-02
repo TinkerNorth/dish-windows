@@ -1151,8 +1151,16 @@
         <translation>Entfernen</translation>
     </message>
     <message>
+        <source>Waking…</source>
+        <translation>Wird aufgeweckt…</translation>
+    </message>
+    <message>
         <source>Not paired yet</source>
         <translation>Noch nicht gekoppelt</translation>
+    </message>
+    <message>
+        <source>Still waiting for the PC</source>
+        <translation>Warte noch auf den PC</translation>
     </message>
     <message>
         <source>Forget PC</source>
@@ -3573,6 +3581,14 @@
         <translation>Update erforderlich</translation>
     </message>
     <message>
+        <source>Waking…</source>
+        <translation>Wird aufgeweckt…</translation>
+    </message>
+    <message>
+        <source>Still waiting for the PC</source>
+        <translation>Warte noch auf den PC</translation>
+    </message>
+    <message>
         <source>Screen off on the PC</source>
         <translation>Bildschirm auf dem PC aus</translation>
     </message>
@@ -5344,6 +5360,18 @@
         <translation>Offline</translation>
     </message>
     <message>
+        <source>Could not find that hostname on your network.</source>
+        <translation>Dieser Hostname konnte in deinem Netzwerk nicht gefunden werden.</translation>
+    </message>
+    <message>
+        <source>Still waiting for the PC</source>
+        <translation>Warte noch auf den PC</translation>
+    </message>
+    <message>
+        <source>Waking…</source>
+        <translation>Wird aufgeweckt…</translation>
+    </message>
+    <message>
         <source>Found · Not paired yet</source>
         <translation>Gefunden · Noch nicht gekoppelt</translation>
     </message>
@@ -5465,6 +5493,14 @@
     <message>
         <source>Forget %1</source>
         <translation>%1 vergessen</translation>
+    </message>
+    <message>
+        <source>Looking up…</source>
+        <translation>Wird gesucht…</translation>
+    </message>
+    <message>
+        <source>Looking up address…</source>
+        <translation>Adresse wird gesucht…</translation>
     </message>
     <message>
         <source>Forget PC</source>
@@ -7062,10 +7098,6 @@
         <translation>Computer wach halten</translation>
     </message>
     <message>
-        <source>While playing: hold only while a bound controller is being used. While connected: hold for as long as a controller is streaming, however long it sits still.</source>
-        <translation>„Beim Spielen“: nur halten, solange ein zugeordneter Controller benutzt wird. „Solange verbunden“: halten, solange ein Controller streamt, egal wie lange er still liegt.</translation>
-    </message>
-    <message>
         <source>Let go after this much stillness</source>
         <translation>Freigeben nach dieser Ruhezeit</translation>
     </message>
@@ -7296,6 +7328,10 @@
     <message>
         <source>Power and screen</source>
         <translation>Energie und Bildschirm</translation>
+    </message>
+    <message>
+        <source>While playing: hold only while a bound controller is being used. While connected: hold for as long as a controller is streaming, however long it sits still. On battery with Modern Standby, Windows ends wake holds 5 minutes after display sleep.</source>
+        <translation>„Beim Spielen“: nur halten, solange ein zugeordneter Controller benutzt wird. „Solange verbunden“: halten, solange ein Controller streamt, egal wie lange er still liegt. Im Akkubetrieb mit Modern Standby beendet Windows die Wachhalte-Sperre 5 Minuten nach dem Ausschalten des Bildschirms.</translation>
     </message>
     <message>
         <source>Platform and input</source>
@@ -9147,12 +9183,44 @@
         <source>Could not reach Dish Satellite, Sunshine, Apollo, or Punktfunk at that address.</source>
         <translation>Dish Satellite, Sunshine, Apollo oder Punktfunk konnten unter dieser Adresse nicht erreicht werden.</translation>
     </message>
+    <message>
+        <source>%1 didn&apos;t wake up. Check Wake-on-LAN in BIOS or Windows network settings.</source>
+        <translation>%1 ist nicht aufgewacht. Prüfen Sie Wake-on-LAN im BIOS oder in den Windows-Netzwerkeinstellungen.</translation>
+    </message>
 </context>
 <context>
     <name>dish::qml::ControllerCardMaps</name>
     <message>
         <source>%1 is Xbox controller %2, so it is bound to %3 again</source>
         <translation>%1 ist Xbox-Controller %2 und deshalb wieder %3 zugeordnet</translation>
+    </message>
+    <message>
+        <source>%1 is on the saved USB port, so it is bound to %2 again</source>
+        <translation>%1 steckt am gespeicherten USB-Anschluss und ist deshalb wieder %2 zugeordnet</translation>
+    </message>
+    <message>
+        <source>%1 matches the saved controller model, so it is bound to %2 again</source>
+        <translation>%1 entspricht dem gespeicherten Controller-Modell und ist deshalb wieder %2 zugeordnet</translation>
+    </message>
+    <message>
+        <source>%1 took the saved controller slot, so it is bound to %2 again</source>
+        <translation>%1 belegt den gespeicherten Controller-Platz und ist deshalb wieder %2 zugeordnet</translation>
+    </message>
+    <message>
+        <source>Saved for Xbox controller %1, not for this controller</source>
+        <translation>Für Xbox-Controller %1 gespeichert, nicht für diesen Controller</translation>
+    </message>
+    <message>
+        <source>Saved for this USB port, not for this controller</source>
+        <translation>Für diesen USB-Anschluss gespeichert, nicht für diesen Controller</translation>
+    </message>
+    <message>
+        <source>Saved for this controller model, not for this controller</source>
+        <translation>Für dieses Controller-Modell gespeichert, nicht für diesen Controller</translation>
+    </message>
+    <message>
+        <source>Saved for this controller slot, not for this controller</source>
+        <translation>Für diesen Controller-Platz gespeichert, nicht für diesen Controller</translation>
     </message>
 </context>
 <context>

@@ -557,7 +557,7 @@ Kit.Page {
                             }
                             Label {
                                 Layout.fillWidth: true
-                                text: qsTr("While playing: hold only while a bound controller is being used. While connected: hold for as long as a controller is streaming, however long it sits still.")
+                                text: qsTr("While playing: hold only while a bound controller is being used. While connected: hold for as long as a controller is streaming, however long it sits still. On battery with Modern Standby, Windows ends wake holds 5 minutes after display sleep.")
                                 color: Theme.muted
                                 font.pixelSize: Tokens.textDetail
                                 wrapMode: Text.WordWrap

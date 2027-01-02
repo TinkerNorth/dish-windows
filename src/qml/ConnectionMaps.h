@@ -52,6 +52,7 @@ struct MoonlightPcDetailInput {
     QString webUiUrl;
     QString macAddress;
     bool canWake = false;
+    QString wakePhase = QStringLiteral("idle");
 };
 
 struct SatellitePcDetailInput {
@@ -67,6 +68,7 @@ struct SatellitePcDetailInput {
     bool hostHapticAudio = false;
     QString macAddress;
     bool canWake = false;
+    QString wakePhase = QStringLiteral("idle");
 };
 
 QVariantMap buildMoonlightPcDetail(const MoonlightPcDetailInput& in);
@@ -105,6 +107,7 @@ struct PcDetailLookupContext {
     std::function<QString(const QString&)> webUiUrl;
     std::function<QString(const QString&)> macAddress;
     std::function<bool(const QString&)> canWake;
+    std::function<QString(const QString&)> wakePhase;
 };
 
 QVariantMap buildPcDetailFor(const QString& pcId, const PcDetailLookupContext& ctx);
@@ -112,6 +115,6 @@ QVariantList buildUnifiedPcCardsFor(const PcDetailLookupContext& ctx);
 QVariantList buildSavedConnectionCardsFor(
     const ConnectionListModel& connectionModel, const net::MoonlightManager* moonlight,
     const std::function<QString(const QString&, const QString&)>& moonlightSessionState,
-    bool availableOnly);
+    bool availableOnly, const std::function<QString(const QString&)>& wakePhaseForPc = {});
 
 } // namespace dish::qml

@@ -195,13 +195,40 @@ void ConnectionCoordinator::reconnectConnection(const QString& connectionId) {
     }
 }
 
+void ConnectionCoordinator::reconnectConnectionForWake(const QString& connectionId) {
+    // Lift any prior explicit-disconnect hold for this PC, then poll silently
+    // (AutoReconnect) so unreachable/refused attempts during boot emit zero
+    // error toasts (D-116).
+    wifi_->clearUserDisconnectHold(connectionId);
+    for (const auto& s : wifi_->discoveredServers()) {
+        if (s.id() == connectionId) {
+            wifi_->connectTo(s, net::ConnectIntent::AutoReconnect);
+            return;
+        }
+    }
+    wifi_->startDiscovery();
+    for (const auto& r : wifi_->remembered()) {
+        if (r.id == connectionId) {
+            wifi_->reconnectRemembered(r, net::ConnectIntent::AutoReconnect);
+            return;
+        }
+    }
+}
+
 void ConnectionCoordinator::disconnectConnection(const QString& connectionId) {
     wifi_->disconnect(connectionId);
 }
 
-void ConnectionCoordinator::prepareForSleep() { wifi_->prepareForSleep(); }
+void ConnectionCoordinator::prepareForSleep() {
+    cancelCustomConnection();
+    wifi_->prepareForSleep();
+    if (moonlight_ != nullptr) { moonlight_->prepareForSleep(); }
+}
 
-void ConnectionCoordinator::resumeFromSleep() { wifi_->resumeFromSleep(); }
+void ConnectionCoordinator::resumeFromSleep() {
+    wifi_->resumeFromSleep();
+    if (moonlight_ != nullptr) { moonlight_->resumeFromSleep(); }
+}
 
 void ConnectionCoordinator::cancelCustomConnection() {
     ++customConnGeneration_;
@@ -214,7 +241,7 @@ void ConnectionCoordinator::cancelCustomConnection() {
 }
 
 bool ConnectionCoordinator::addCustomConnection(const QString& transport, const QString& address,
-                                                const QString& name, int udpPort) {
+                                                const QString& name, int udpPort, int timeoutMs) {
     cancelCustomConnection();
     const std::uint64_t gen = ++customConnGeneration_;
     const QString cleanTransport = (transport == QLatin1String("moonlight"))
@@ -250,7 +277,8 @@ bool ConnectionCoordinator::addCustomConnection(const QString& transport, const 
                 emit self->customConnectionFinished(res.ok, QStringLiteral("moonlight"), res.hostId,
                                                     res.hostLabel, res.needsPairing, kind,
                                                     res.errorMessage);
-            });
+            },
+            timeoutMs);
     } else {
         wifi_->connectCustomAddress(
             address, name,
@@ -268,7 +296,7 @@ bool ConnectionCoordinator::addCustomConnection(const QString& transport, const 
                                                     res.serverId, res.serverLabel, res.needsPairing,
                                                     kind, res.errorMessage);
             },
-            udpPort);
+            udpPort, timeoutMs);
     }
     return sync->settled ? sync->ok : true;
 }
@@ -293,13 +321,30 @@ bool ConnectionCoordinator::addCustomConnectionAuto(const QString& address, cons
     }
 
     const auto plan = dish::net::buildAutoProbePlan(parsed, overrideEnum);
+    if (plan.empty()) {
+        emit customConnectionFinished(false, QStringLiteral("auto"), QString(), QString(), false,
+                                      CustomConnectionErrorKind::InvalidAddress, QString());
+        return false;
+    }
     if (plan.size() == 1U) {
-        const auto kind = plan.front().protocol;
-        if (kind == dish::net::HostProtocolKind::GameStream ||
-            kind == dish::net::HostProtocolKind::Punktfunk) {
-            return addCustomConnection(QStringLiteral("moonlight"), address, name, udpPort);
+        const auto& target = plan.front();
+        if (target.protocol == dish::net::HostProtocolKind::GameStream ||
+            target.protocol == dish::net::HostProtocolKind::Punktfunk) {
+            return addCustomConnection(QStringLiteral("moonlight"), address, name, udpPort,
+                                       target.timeoutMs);
         }
-        return addCustomConnection(QStringLiteral("satellite"), address, name, udpPort);
+        return addCustomConnection(QStringLiteral("satellite"), address, name, udpPort,
+                                   target.timeoutMs);
+    }
+
+    int satTimeoutMs = dish::net::kAutoProbeLanTimeoutMs;
+    int moonTimeoutMs = dish::net::kAutoProbeLanTimeoutMs;
+    for (const auto& target : plan) {
+        if (target.protocol == dish::net::HostProtocolKind::Satellite) {
+            satTimeoutMs = target.timeoutMs;
+        } else if (target.protocol == dish::net::HostProtocolKind::GameStream) {
+            moonTimeoutMs = target.timeoutMs;
+        }
     }
 
     cancelCustomConnection();
@@ -319,7 +364,9 @@ bool ConnectionCoordinator::addCustomConnectionAuto(const QString& address, cons
 
     auto settle = [self, gen, st]() {
         if (self == nullptr || gen != self->customConnGeneration_ || st->finished) { return; }
-        if (st->satDone && st->satRes.ok) {
+        // A paired Satellite holds the highest possible probePriority (1050) and can finish
+        // immediately without waiting for the Moonlight probe to time out.
+        if (st->satDone && st->satRes.ok && !st->satRes.needsPairing) {
             st->finished = true;
             if (self->moonlight_ != nullptr) { self->moonlight_->cancelCustomProbe(); }
             self->customConnectionBusy_ = false;
@@ -329,23 +376,41 @@ bool ConnectionCoordinator::addCustomConnectionAuto(const QString& address, cons
                 st->satRes.needsPairing, CustomConnectionErrorKind::None, QString());
             return;
         }
-        if (st->satDone && !st->satRes.ok && st->moonDone && st->moonRes.ok) {
-            st->finished = true;
-            self->customConnectionBusy_ = false;
-            emit self->customConnectionChanged();
-            emit self->customConnectionFinished(
-                true, QStringLiteral("moonlight"), st->moonRes.hostId, st->moonRes.hostLabel,
-                st->moonRes.needsPairing, CustomConnectionErrorKind::None, QString());
-            return;
+        if (!st->satDone || !st->moonDone) { return; }
+
+        st->finished = true;
+        self->customConnectionBusy_ = false;
+        emit self->customConnectionChanged();
+
+        std::vector<dish::net::ProbeAnswer> answers;
+        if (st->satRes.ok) {
+            dish::net::ProbeAnswer satAns{};
+            satAns.protocol = dish::net::HostProtocolKind::Satellite;
+            satAns.paired = !st->satRes.needsPairing;
+            answers.push_back(satAns);
         }
-        if (st->satDone && st->moonDone) {
-            st->finished = true;
-            self->customConnectionBusy_ = false;
-            emit self->customConnectionChanged();
+        if (st->moonRes.ok) {
+            dish::net::ProbeAnswer moonAns{};
+            moonAns.protocol = dish::net::HostProtocolKind::GameStream;
+            moonAns.paired = !st->moonRes.needsPairing;
+            answers.push_back(moonAns);
+        }
+        const auto outcome = dish::net::resolveAutoProbeOutcome(std::move(answers));
+        if (outcome.kind == dish::net::AutoProbeOutcome::Kind::Unreachable) {
             emit self->customConnectionFinished(false, QStringLiteral("auto"), QString(), QString(),
                                                 false, CustomConnectionErrorKind::UnreachableAll,
                                                 QString());
+            return;
         }
+        if (outcome.primary.protocol == dish::net::HostProtocolKind::Satellite) {
+            emit self->customConnectionFinished(
+                true, QStringLiteral("satellite"), st->satRes.serverId, st->satRes.serverLabel,
+                st->satRes.needsPairing, CustomConnectionErrorKind::None, QString());
+            return;
+        }
+        emit self->customConnectionFinished(true, QStringLiteral("moonlight"), st->moonRes.hostId,
+                                            st->moonRes.hostLabel, st->moonRes.needsPairing,
+                                            CustomConnectionErrorKind::None, QString());
     };
 
     wifi_->connectCustomAddress(
@@ -355,7 +420,7 @@ bool ConnectionCoordinator::addCustomConnectionAuto(const QString& address, cons
             st->satRes = res;
             settle();
         },
-        udpPort);
+        udpPort, satTimeoutMs);
 
     if (!st->finished) {
         if (moonlight_ != nullptr) {
@@ -365,7 +430,8 @@ bool ConnectionCoordinator::addCustomConnectionAuto(const QString& address, cons
                     st->moonDone = true;
                     st->moonRes = res;
                     settle();
-                });
+                },
+                moonTimeoutMs);
         } else {
             st->moonDone = true;
         }

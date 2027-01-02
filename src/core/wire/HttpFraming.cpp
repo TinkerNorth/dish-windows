@@ -45,7 +45,7 @@ class Cursor {
     std::size_t offset_ = 0;
 };
 
-enum class Framing : std::uint8_t { None, Chunked, Length, UntilClose };
+enum class Framing : std::uint8_t { None, Chunked, Length, UntilClose, Invalid };
 
 std::string lowered(std::string_view text) {
     std::string out(text);
@@ -86,11 +86,41 @@ std::optional<int> statusOf(std::string_view line) {
     return static_cast<int>(*code);
 }
 
-// "Name: value" -> {"name", "value"}. A line with no colon is not a field.
+// RFC 9110 §5.6.2 tchar token character.
+bool isTokenChar(unsigned char c) noexcept {
+    if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) { return true; }
+    switch (c) {
+    case '!':
+    case '#':
+    case '$':
+    case '%':
+    case '&':
+    case '\'':
+    case '*':
+    case '+':
+    case '-':
+    case '.':
+    case '^':
+    case '_':
+    case '`':
+    case '|':
+    case '~':
+        return true;
+    default:
+        return false;
+    }
+}
+
+// "Name: value" -> {"name", "value"}. RFC 9112 §5.1 forbids empty field names, leading
+// whitespace (obs-fold), and whitespace between field-name and colon.
 std::optional<HttpHeader> fieldOf(std::string_view line) {
     const std::size_t colon = line.find(':');
-    if (colon == std::string_view::npos) { return std::nullopt; }
-    return HttpHeader{lowered(line.substr(0, colon)), std::string(trimmed(line.substr(colon + 1)))};
+    if (colon == std::string_view::npos || colon == 0U) { return std::nullopt; }
+    const std::string_view rawName = line.substr(0U, colon);
+    for (const char ch : rawName) {
+        if (!isTokenChar(static_cast<unsigned char>(ch))) { return std::nullopt; }
+    }
+    return HttpHeader{lowered(rawName), std::string(trimmed(line.substr(colon + 1U)))};
 }
 
 // "1a;name=value" -> 26. A chunk extension carries nothing this client reads.
@@ -127,12 +157,58 @@ HttpParse readHead(Cursor& cursor, bool peerClosed) {
 }
 
 // RFC 9112 6.3, in its order: a 204 or a 304 never has a body, chunked transfer coding outranks a
-// declared length, and a body with neither ends when the peer closes the connection.
+// declared length (only a single "chunked" transfer coding is supported; stacked, duplicate,
+// empty, or unsupported codings are malformed), multiple conflicting Content-Length headers are
+// malformed, and a body with neither ends when the peer closes.
 Framing framingOf(const HttpResponse& head) {
     if (head.status == 204 || head.status == 304) { return Framing::None; }
-    if (lowered(head.header("transfer-encoding")).ends_with("chunked")) { return Framing::Chunked; }
-    if (!head.header("content-length").empty()) { return Framing::Length; }
+
+    bool sawChunked = false;
+    bool sawContentLength = false;
+    for (const auto& [name, value] : head.headers) {
+        if (name == "transfer-encoding") {
+            std::string_view rest = value;
+            for (;;) {
+                const std::size_t comma = rest.find(',');
+                const std::string_view part = trimmed(rest.substr(0U, comma));
+                if (part.empty() || lowered(part) != "chunked" || sawChunked) {
+                    return Framing::Invalid;
+                }
+                sawChunked = true;
+                if (comma == std::string_view::npos) { break; }
+                rest.remove_prefix(comma + 1U);
+            }
+        } else if (name == "content-length") {
+            sawContentLength = true;
+        }
+    }
+    if (sawChunked) { return Framing::Chunked; }
+    if (sawContentLength) { return Framing::Length; }
     return Framing::UntilClose;
+}
+
+// Parses every Content-Length header (including comma-separated lists per RFC 9110 8.6): all
+// declared values must be valid decimal integers and identical, otherwise the framing is corrupt.
+std::optional<std::size_t> declaredContentLength(const HttpResponse& head) {
+    std::optional<std::size_t> agreed;
+    for (const auto& [name, value] : head.headers) {
+        if (name != "content-length") { continue; }
+        std::string_view rest = value;
+        bool sawAny = false;
+        for (;;) {
+            const std::size_t comma = rest.find(',');
+            const std::string_view part = trimmed(rest.substr(0, comma));
+            const auto parsed = countOf(part, 10);
+            if (!parsed.has_value()) { return std::nullopt; }
+            if (agreed.has_value() && *agreed != *parsed) { return std::nullopt; }
+            agreed = *parsed;
+            sawAny = true;
+            if (comma == std::string_view::npos) { break; }
+            rest.remove_prefix(comma + 1U);
+        }
+        if (!sawAny) { return std::nullopt; }
+    }
+    return agreed;
 }
 
 // After the last chunk come trailer fields, which carry nothing this client reads, and the empty
@@ -167,7 +243,7 @@ HttpParse readChunks(HttpResponse response, Cursor& cursor, bool peerClosed,
 
 HttpParse readLength(HttpResponse response, Cursor& cursor, bool peerClosed,
                      std::size_t maxBodyBytes) {
-    const std::optional<std::size_t> length = countOf(response.header("content-length"), 10);
+    const std::optional<std::size_t> length = declaredContentLength(response);
     if (!length) { return malformed(); }
     if (maxBodyBytes > 0U && *length > maxBodyBytes) { return tooLarge(); }
     const std::optional<std::string_view> body = cursor.take(*length);
@@ -196,6 +272,8 @@ HttpParse readBody(HttpResponse response, Cursor& cursor, bool peerClosed,
         return readLength(std::move(response), cursor, peerClosed, maxBodyBytes);
     case Framing::UntilClose:
         return readUntilClose(std::move(response), cursor, peerClosed, maxBodyBytes);
+    case Framing::Invalid:
+        return malformed();
     }
     return malformed();
 }

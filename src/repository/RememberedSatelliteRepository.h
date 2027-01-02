@@ -37,14 +37,15 @@ class RememberedSatelliteRepository
     void put(const QString& id, const models::RememberedWifi& value) override;
     void remove(const QString& id) override;
     void clear() override;
+    bool isCorrupt() const;
 
     // Un-hide the KeyedRepository value-overloads the declarations above shadow.
     using arch::KeyedRepository<QString, models::RememberedWifi>::put;
     using arch::KeyedRepository<QString, models::RememberedWifi>::removeValue;
 
   private:
-    // Both assume mutex_ is held.
-    QMap<QString, models::RememberedWifi> readEntries() const;
+    // Both assume mutex_ is held. Returns std::nullopt when the stored JSON is corrupt (X-15).
+    std::optional<QMap<QString, models::RememberedWifi>> readEntries() const;
     void writeEntries(const QMap<QString, models::RememberedWifi>& entries);
 
     std::shared_ptr<QSettings> settings_;

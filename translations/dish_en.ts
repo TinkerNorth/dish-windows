@@ -1151,8 +1151,16 @@
         <translation>Forget</translation>
     </message>
     <message>
+        <source>Waking…</source>
+        <translation>Waking…</translation>
+    </message>
+    <message>
         <source>Not paired yet</source>
         <translation>Not paired yet</translation>
+    </message>
+    <message>
+        <source>Still waiting for the PC</source>
+        <translation>Still waiting for the PC</translation>
     </message>
     <message>
         <source>Forget PC</source>
@@ -3573,6 +3581,14 @@
         <translation>Update needed</translation>
     </message>
     <message>
+        <source>Waking…</source>
+        <translation>Waking…</translation>
+    </message>
+    <message>
+        <source>Still waiting for the PC</source>
+        <translation>Still waiting for the PC</translation>
+    </message>
+    <message>
         <source>Screen off on the PC</source>
         <translation>Screen off on the PC</translation>
     </message>
@@ -5344,6 +5360,18 @@
         <translation>Offline</translation>
     </message>
     <message>
+        <source>Could not find that hostname on your network.</source>
+        <translation>Could not find that hostname on your network.</translation>
+    </message>
+    <message>
+        <source>Still waiting for the PC</source>
+        <translation>Still waiting for the PC</translation>
+    </message>
+    <message>
+        <source>Waking…</source>
+        <translation>Waking…</translation>
+    </message>
+    <message>
         <source>Found · Not paired yet</source>
         <translation>Found · Not paired yet</translation>
     </message>
@@ -5465,6 +5493,14 @@
     <message>
         <source>Forget %1</source>
         <translation>Forget %1</translation>
+    </message>
+    <message>
+        <source>Looking up…</source>
+        <translation>Looking up…</translation>
+    </message>
+    <message>
+        <source>Looking up address…</source>
+        <translation>Looking up address…</translation>
     </message>
     <message>
         <source>Forget PC</source>
@@ -6978,10 +7014,6 @@
         <translation>Keep the computer awake</translation>
     </message>
     <message>
-        <source>While playing: hold only while a bound controller is being used. While connected: hold for as long as a controller is streaming, however long it sits still.</source>
-        <translation>While playing: hold only while a bound controller is being used. While connected: hold for as long as a controller is streaming, however long it sits still.</translation>
-    </message>
-    <message>
         <source>Let go after this much stillness</source>
         <translation>Let go after this much stillness</translation>
     </message>
@@ -7296,6 +7328,10 @@
     <message>
         <source>Power and screen</source>
         <translation>Power and screen</translation>
+    </message>
+    <message>
+        <source>While playing: hold only while a bound controller is being used. While connected: hold for as long as a controller is streaming, however long it sits still. On battery with Modern Standby, Windows ends wake holds 5 minutes after display sleep.</source>
+        <translation>While playing: hold only while a bound controller is being used. While connected: hold for as long as a controller is streaming, however long it sits still. On battery with Modern Standby, Windows ends wake holds 5 minutes after display sleep.</translation>
     </message>
     <message>
         <source>Platform and input</source>
@@ -9147,12 +9183,44 @@
         <source>Could not reach Dish Satellite, Sunshine, Apollo, or Punktfunk at that address.</source>
         <translation>Could not reach Dish Satellite, Sunshine, Apollo, or Punktfunk at that address.</translation>
     </message>
+    <message>
+        <source>%1 didn&apos;t wake up. Check Wake-on-LAN in BIOS or Windows network settings.</source>
+        <translation>%1 didn&apos;t wake up. Check Wake-on-LAN in BIOS or Windows network settings.</translation>
+    </message>
 </context>
 <context>
     <name>dish::qml::ControllerCardMaps</name>
     <message>
         <source>%1 is Xbox controller %2, so it is bound to %3 again</source>
         <translation>%1 is Xbox controller %2, so it is bound to %3 again</translation>
+    </message>
+    <message>
+        <source>%1 is on the saved USB port, so it is bound to %2 again</source>
+        <translation>%1 is on the saved USB port, so it is bound to %2 again</translation>
+    </message>
+    <message>
+        <source>%1 matches the saved controller model, so it is bound to %2 again</source>
+        <translation>%1 matches the saved controller model, so it is bound to %2 again</translation>
+    </message>
+    <message>
+        <source>%1 took the saved controller slot, so it is bound to %2 again</source>
+        <translation>%1 took the saved controller slot, so it is bound to %2 again</translation>
+    </message>
+    <message>
+        <source>Saved for Xbox controller %1, not for this controller</source>
+        <translation>Saved for Xbox controller %1, not for this controller</translation>
+    </message>
+    <message>
+        <source>Saved for this USB port, not for this controller</source>
+        <translation>Saved for this USB port, not for this controller</translation>
+    </message>
+    <message>
+        <source>Saved for this controller model, not for this controller</source>
+        <translation>Saved for this controller model, not for this controller</translation>
+    </message>
+    <message>
+        <source>Saved for this controller slot, not for this controller</source>
+        <translation>Saved for this controller slot, not for this controller</translation>
     </message>
 </context>
 <context>

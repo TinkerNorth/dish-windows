@@ -27,9 +27,12 @@ RememberedSatelliteRepository::RememberedSatelliteRepository(std::shared_ptr<QSe
                     : std::make_shared<QSettings>(QStringLiteral("Dish"), QStringLiteral("Dish"))) {
 }
 
-QMap<QString, models::RememberedWifi> RememberedSatelliteRepository::readEntries() const {
+std::optional<QMap<QString, models::RememberedWifi>>
+RememberedSatelliteRepository::readEntries() const {
+    const auto loaded = loadJsonArray(*settings_, QLatin1String(keys::kSatelliteListKey));
+    if (loaded.isCorrupt()) { return std::nullopt; }
     QMap<QString, models::RememberedWifi> entries;
-    for (const auto& e : readJsonArray(*settings_, QLatin1String(keys::kSatelliteListKey))) {
+    for (const auto& e : loaded.array) {
         if (!e.isObject()) { continue; }
         const auto eo = e.toObject();
         if (eo.contains(QLatin1String(kSchemaKey)) &&
@@ -48,6 +51,11 @@ QMap<QString, models::RememberedWifi> RememberedSatelliteRepository::readEntries
     return entries;
 }
 
+bool RememberedSatelliteRepository::isCorrupt() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return loadJsonArray(*settings_, QLatin1String(keys::kSatelliteListKey)).isCorrupt();
+}
+
 void RememberedSatelliteRepository::writeEntries(
     const QMap<QString, models::RememberedWifi>& entries) {
     QJsonArray arr;
@@ -60,32 +68,36 @@ void RememberedSatelliteRepository::writeEntries(
 std::optional<models::RememberedWifi> RememberedSatelliteRepository::get(const QString& id) const {
     std::lock_guard<std::mutex> lock(mutex_);
     const auto entries = readEntries();
-    const auto it = entries.constFind(id);
-    if (it == entries.constEnd()) { return std::nullopt; }
+    if (!entries.has_value()) { return std::nullopt; }
+    const auto it = entries->constFind(id);
+    if (it == entries->constEnd()) { return std::nullopt; }
     return *it;
 }
 
 std::vector<models::RememberedWifi> RememberedSatelliteRepository::all() const {
     std::lock_guard<std::mutex> lock(mutex_);
     const auto entries = readEntries();
+    if (!entries.has_value()) { return {}; }
     std::vector<models::RememberedWifi> out;
-    out.reserve(static_cast<std::size_t>(entries.size()));
-    for (const auto& v : entries) { out.push_back(v); }
+    out.reserve(static_cast<std::size_t>(entries->size()));
+    for (const auto& v : *entries) { out.push_back(v); }
     return out;
 }
 
 void RememberedSatelliteRepository::put(const QString& id, const models::RememberedWifi& value) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto entries = readEntries();
-    entries.insert(id, value); // storage key authoritative; value stored verbatim
-    writeEntries(entries);
+    if (!entries.has_value()) { return; } // preserve corrupt JSON blob on disk (X-15)
+    entries->insert(id, value);           // storage key authoritative; value stored verbatim
+    writeEntries(*entries);
 }
 
 void RememberedSatelliteRepository::remove(const QString& id) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto entries = readEntries();
-    entries.remove(id);
-    writeEntries(entries);
+    if (!entries.has_value()) { return; } // preserve corrupt JSON blob on disk (X-15)
+    entries->remove(id);
+    writeEntries(*entries);
 }
 
 void RememberedSatelliteRepository::clear() {

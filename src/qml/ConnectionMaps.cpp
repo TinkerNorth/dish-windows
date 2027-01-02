@@ -97,6 +97,7 @@ QVariantMap basePcDetail(const QString& id, const QString& kind) {
         {QStringLiteral("webUiUrl"), QString()},
         {QStringLiteral("macAddress"), QString()},
         {QStringLiteral("canWake"), false},
+        {QStringLiteral("wakePhase"), QStringLiteral("idle")},
         {QStringLiteral("supportsOtpPairing"), false},
         {QStringLiteral("viewOnlyPermission"), false},
         {QStringLiteral("hostSleepAllowed"), false},
@@ -136,6 +137,7 @@ QVariantMap buildMoonlightPcDetail(const MoonlightPcDetailInput& in) {
     m[QStringLiteral("webUiUrl")] = in.webUiUrl;
     m[QStringLiteral("macAddress")] = in.macAddress;
     m[QStringLiteral("canWake")] = in.canWake;
+    m[QStringLiteral("wakePhase")] = in.wakePhase.isEmpty() ? QStringLiteral("idle") : in.wakePhase;
     m[QStringLiteral("supportsOtpPairing")] = in.row.supportsOtpPairing;
     m[QStringLiteral("viewOnlyPermission")] = in.row.viewOnlyPermission;
     return m;
@@ -183,6 +185,7 @@ QVariantMap buildSatellitePcDetail(const SatellitePcDetailInput& in) {
     m[QStringLiteral("boundControllers")] = in.boundControllers;
     m[QStringLiteral("macAddress")] = in.macAddress;
     m[QStringLiteral("canWake")] = in.canWake;
+    m[QStringLiteral("wakePhase")] = in.wakePhase.isEmpty() ? QStringLiteral("idle") : in.wakePhase;
     return m;
 }
 

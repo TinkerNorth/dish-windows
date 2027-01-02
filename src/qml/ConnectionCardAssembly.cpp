@@ -59,6 +59,7 @@ QVariantMap buildPcDetailFor(const QString& pcId, const PcDetailLookupContext& c
             in.webUiUrl = ctx.webUiUrl ? ctx.webUiUrl(row.id) : QString();
             in.macAddress = ctx.macAddress ? ctx.macAddress(row.id) : QString();
             in.canWake = ctx.canWake && ctx.canWake(row.id);
+            in.wakePhase = ctx.wakePhase ? ctx.wakePhase(row.id) : QStringLiteral("idle");
             return buildMoonlightPcDetail(in);
         }
     }
@@ -94,6 +95,7 @@ QVariantMap buildPcDetailFor(const QString& pcId, const PcDetailLookupContext& c
             in.pairing = ctx.wifi->isPairingInFlight(pcId);
             in.macAddress = ctx.macAddress ? ctx.macAddress(pcId) : QString();
             in.canWake = ctx.canWake && ctx.canWake(pcId);
+            in.wakePhase = ctx.wakePhase ? ctx.wakePhase(pcId) : QStringLiteral("idle");
             return buildSatellitePcDetail(in);
         }
         if (const auto target = ctx.wifi->resolveServerTarget(pcId); target.has_value()) {
@@ -136,7 +138,7 @@ QVariantList buildUnifiedPcCardsFor(const PcDetailLookupContext& ctx) {
                               ? net::HostProtocolKind::Punktfunk
                               : net::HostProtocolKind::GameStream;
             ep.paired = mRow.paired;
-            ep.online = mRow.discovered;
+            ep.online = mRow.discovered || mRow.probeAnswered;
             raw.push_back(std::move(ep));
         }
     }
@@ -160,7 +162,7 @@ QVariantList buildUnifiedPcCardsFor(const PcDetailLookupContext& ctx) {
 QVariantList buildSavedConnectionCardsFor(
     const ConnectionListModel& connectionModel, const net::MoonlightManager* moonlight,
     const std::function<QString(const QString&, const QString&)>& moonlightSessionState,
-    bool availableOnly) {
+    bool availableOnly, const std::function<QString(const QString&)>& wakePhaseForPc) {
     QList<ConnectionCard> cards;
     const auto names = connectionModel.roleNames();
     for (int i = 0; i < connectionModel.count(); ++i) {
@@ -176,6 +178,8 @@ QVariantList buildSavedConnectionCardsFor(
         }
         row[QStringLiteral("pcKey")] = QStringLiteral("satellite:") + id;
         row[QStringLiteral("kind")] = QStringLiteral("satellite");
+        row[QStringLiteral("wakePhase")] =
+            wakePhaseForPc ? wakePhaseForPc(id) : QStringLiteral("idle");
         cards.append({row, row.value(QStringLiteral("liveLink")).toBool(),
                       link == QLatin1String("ready"), row.value(QStringLiteral("ownSlots")).toInt(),
                       row.value(QStringLiteral("otherSlots")).toInt(),
@@ -189,7 +193,8 @@ QVariantList buildSavedConnectionCardsFor(
             const QString state = moonlightSessionState ? moonlightSessionState(host.id, QString())
                                                         : QStringLiteral("notPaired");
             const bool live = isMoonlightRowLive(state, host);
-            const bool ready = host.discovered && state != QLatin1String("dropped");
+            const bool ready =
+                (host.discovered || host.probeAnswered) && state != QLatin1String("dropped");
             const bool busy =
                 state == QLatin1String("busyOther") || state == QLatin1String("hostFull");
             const auto hostId = host.id.toStdString();
@@ -210,6 +215,8 @@ QVariantList buildSavedConnectionCardsFor(
             row[QStringLiteral("maxControllers")] = reducer::kMoonlightMaxControllers;
             row[QStringLiteral("mouseControlStatus")] = QStringLiteral("notSupported");
             row[QStringLiteral("serverBusy")] = busy;
+            row[QStringLiteral("wakePhase")] =
+                wakePhaseForPc ? wakePhaseForPc(host.id) : QStringLiteral("idle");
             cards.append({row, live, ready, static_cast<int>(active), 0,
                           reducer::kMoonlightMaxControllers, busy});
         }

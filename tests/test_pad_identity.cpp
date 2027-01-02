@@ -95,3 +95,26 @@ TEST_CASE("pad identity: controls built into a handheld are known by their model
     CHECK(currentPadIdentity("guid:" + msiClaw + "/path:XInput#1") == msiClawModel);
     CHECK(currentPadIdentity(msiClawModel + "/xinput:1") == msiClawModel);
 }
+
+TEST_CASE("pad identity: classifyPadIdentity distinguishes unique vs shared-identity records",
+          "[input][pad-identity][win31]") {
+    using dish::input::classifyPadIdentity;
+    using dish::input::PadIdentityKind;
+
+    const std::string guid = "guid:0300509d4c050000e60c000000016800";
+    const std::string legionGoModel = "guid:03000000ef1700008261000000007801";
+
+    CHECK(classifyPadIdentity(guid + "/serial:7c-66-ef") == PadIdentityKind::Unique);
+    CHECK(classifyPadIdentity(legionGoModel) == PadIdentityKind::Unique);
+    CHECK(classifyPadIdentity(kSavedFirst, /*hostBuiltIn=*/true) == PadIdentityKind::Unique);
+    CHECK(classifyPadIdentity("", /*hostBuiltIn=*/true) == PadIdentityKind::Unique);
+
+    CHECK(classifyPadIdentity(kSavedFirst) == PadIdentityKind::XInputSlot);
+    CHECK(classifyPadIdentity(guid + R"(/path:\\?\hid#vid_054c&pid_0ce6#0000)") ==
+          PadIdentityKind::PortOnly);
+    CHECK(classifyPadIdentity(guid) == PadIdentityKind::ModelOnly);
+    CHECK(classifyPadIdentity("") == PadIdentityKind::SlotOnly);
+    CHECK(classifyPadIdentity("guid:") == PadIdentityKind::SlotOnly);
+    CHECK(classifyPadIdentity(guid + "/serial:") == PadIdentityKind::SlotOnly);
+    CHECK(classifyPadIdentity(guid + "/path:") == PadIdentityKind::SlotOnly);
+}

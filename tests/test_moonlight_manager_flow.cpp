@@ -22,13 +22,17 @@
 #include "Network/MoonlightHttpClient.h"
 #include "Network/MoonlightManager.h"
 #include "Network/MoonlightSession.h"
+#include "qml/PlayViewMaps.h"
 #include "repository/MoonlightHostRepository.h"
 
+#include "MoonlightFakeHost.h"
 #include "QSettingsFixture.h"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <QCoreApplication>
+#include <QDeadlineTimer>
+#include <QEventLoop>
 #include <QString>
 #include <QStringList>
 
@@ -797,4 +801,253 @@ TEST_CASE("disconnectHost cancels an active pairing cleanly", "[moonlight][flow]
     REQUIRE_FALSE(after.pairingActive);
     REQUIRE_FALSE(after.pairingRefused);
     REQUIRE(*fx.manager->sessionPhase(kIdA) != dish::moonlight::SessionPhase::Pairing);
+}
+
+// ── Edit host address (WIN-35) ──────────────────────────────────────────────
+
+TEST_CASE("Editing a Moonlight host to a hostname resolves via HostLookup and migrates state",
+          "[moonlight][flow][win35]") {
+    Fixture fx;
+    MoonlightHost h = host(QStringLiteral("Study PC"), kIpA);
+    h.paired = true;
+    fx.store->rememberHost(h);
+    fx.store->setServerCert(kIdA, QStringLiteral("pinned-cert-pem"));
+    fx.remember(QStringLiteral("sdl:0"), kIdA, dish::models::kMoonlightDevicePlayStation);
+
+    QString lookedUpHost;
+    std::function<void(const QStringList&)> deliverLookup;
+    fx.manager->setCustomProbeEffectsForTest(
+        [&](const QString& name, QObject*, std::function<void(const QStringList&)> done) {
+            lookedUpHost = name;
+            deliverLookup = std::move(done);
+        },
+        nullptr);
+
+    bool cbCalled = false;
+    MoonlightManager::EditAddressResult asyncRes;
+    const auto immediate =
+        fx.manager->editHostAddress(kIdA, QStringLiteral("study-pc.local:47999"),
+                                    [&](const MoonlightManager::EditAddressResult& r) {
+                                        cbCalled = true;
+                                        asyncRes = r;
+                                    });
+    REQUIRE_FALSE(immediate.ok);
+    REQUIRE(immediate.pending);
+    REQUIRE(lookedUpHost == QStringLiteral("study-pc.local"));
+    REQUIRE_FALSE(cbCalled);
+    // Raw hostname was NEVER persisted while lookup is in flight.
+    REQUIRE(fx.storedHost(kIdA));
+    REQUIRE_FALSE(fx.storedHost(QStringLiteral("ml:ip:study-pc.local")));
+
+    REQUIRE(deliverLookup != nullptr);
+    deliverLookup({kIpB});
+
+    REQUIRE(cbCalled);
+    REQUIRE(asyncRes.ok);
+    REQUIRE_FALSE(asyncRes.pending);
+    REQUIRE(asyncRes.newId == kIdB);
+    REQUIRE_FALSE(fx.storedHost(kIdA));
+    REQUIRE(fx.storedHost(kIdB));
+    const auto migrated = fx.manager->rememberedHostInfo(kIdB);
+    REQUIRE(migrated.has_value());
+    REQUIRE(migrated->ip == kIpB);
+    REQUIRE(migrated->httpPort == 47999);
+    REQUIRE(migrated->httpsPort == 47994);
+    REQUIRE(fx.store->serverCert(kIdB) == QStringLiteral("pinned-cert-pem"));
+    const auto binding = fx.manager->binding(QStringLiteral("sdl:0"));
+    REQUIRE(binding.has_value());
+    REQUIRE(binding->hostId == kIdB);
+}
+
+TEST_CASE("Editing a Moonlight host to an unresolvable hostname reports hostNotFound without "
+          "corrupting the host",
+          "[moonlight][flow][win35]") {
+    Fixture fx;
+    MoonlightHost h = host(QStringLiteral("Study PC"), kIpA);
+    h.paired = true;
+    fx.store->rememberHost(h);
+    fx.store->setServerCert(kIdA, QStringLiteral("pinned-cert-pem"));
+
+    std::function<void(const QStringList&)> deliverLookup;
+    fx.manager->setCustomProbeEffectsForTest(
+        [&](const QString&, QObject*, std::function<void(const QStringList&)> done) {
+            deliverLookup = std::move(done);
+        },
+        nullptr);
+
+    bool cbCalled = false;
+    MoonlightManager::EditAddressResult asyncRes;
+    const auto immediate =
+        fx.manager->editHostAddress(kIdA, QStringLiteral("does-not-exist.local"),
+                                    [&](const MoonlightManager::EditAddressResult& r) {
+                                        cbCalled = true;
+                                        asyncRes = r;
+                                    });
+    REQUIRE(immediate.pending);
+    REQUIRE_FALSE(cbCalled);
+    deliverLookup({});
+    REQUIRE(cbCalled);
+    REQUIRE_FALSE(asyncRes.ok);
+    REQUIRE(asyncRes.errorToken == QStringLiteral("hostNotFound"));
+    REQUIRE(fx.storedHost(kIdA));
+    REQUIRE(fx.store->serverCert(kIdA) == QStringLiteral("pinned-cert-pem"));
+}
+
+TEST_CASE("Cancelling an in-flight Moonlight hostname edit drops the stale lookup result",
+          "[moonlight][flow][win35]") {
+    Fixture fx;
+    MoonlightHost h = host(QStringLiteral("Study PC"), kIpA);
+    fx.store->rememberHost(h);
+
+    std::function<void(const QStringList&)> deliverLookup;
+    fx.manager->setCustomProbeEffectsForTest(
+        [&](const QString&, QObject*, std::function<void(const QStringList&)> done) {
+            deliverLookup = std::move(done);
+        },
+        nullptr);
+
+    bool cbCalled = false;
+    const auto res = fx.manager->editHostAddress(
+        kIdA, QStringLiteral("study-pc.local"),
+        [&](const MoonlightManager::EditAddressResult&) { cbCalled = true; });
+    REQUIRE(res.pending);
+
+    fx.manager->cancelEditHostAddress();
+    deliverLookup({kIpB});
+
+    REQUIRE_FALSE(cbCalled);
+    REQUIRE(fx.storedHost(kIdA));
+    REQUIRE_FALSE(fx.storedHost(kIdB));
+}
+
+TEST_CASE("Synchronous editHostAddress without callback refuses raw hostnames",
+          "[moonlight][flow][win35]") {
+    Fixture fx;
+    MoonlightHost h = host(QStringLiteral("Study PC"), kIpA);
+    fx.store->rememberHost(h);
+
+    const auto res = fx.manager->editHostAddress(kIdA, QStringLiteral("study-pc.local"));
+    REQUIRE_FALSE(res.ok);
+    REQUIRE_FALSE(res.pending);
+    REQUIRE(res.errorToken == QStringLiteral("hostNotFound"));
+    REQUIRE(fx.storedHost(kIdA));
+    REQUIRE_FALSE(fx.storedHost(QStringLiteral("ml:ip:study-pc.local")));
+}
+
+// ── Sleep & resume lifecycle (WIN-36) ───────────────────────────────────────
+
+TEST_CASE("MoonlightManager prepareForSleep closes active sessions and clears live routes without "
+          "forgetting standing bindings",
+          "[moonlight][flow][win36]") {
+    Fixture fx;
+    MoonlightHost h = host(QStringLiteral("Study PC"), kIpA);
+    h.paired = true;
+    fx.store->rememberHost(h);
+    fx.store->setServerCert(kIdA, QStringLiteral("pinned-cert-pem"));
+    fx.remember(QStringLiteral("sdl:0"), kIdA, dish::models::kMoonlightDeviceXbox);
+
+    REQUIRE(fx.bind(QStringLiteral("sdl:0"), kIdA) == BindOutcome::Bound);
+    REQUIRE(fx.manager->hasActiveSession());
+    REQUIRE(fx.manager->hasBoundSlots());
+
+    int editCancelled = 0;
+    QObject::connect(fx.manager.get(), &MoonlightManager::editHostAddressCancelled,
+                     [&] { ++editCancelled; });
+    std::function<void(const QStringList&)> pendingLookup;
+    fx.manager->setCustomProbeEffectsForTest(
+        [&](const QString&, QObject*, std::function<void(const QStringList&)> done) {
+            pendingLookup = std::move(done);
+        },
+        nullptr);
+    const auto editRes = fx.manager->editHostAddress(
+        kIdA, QStringLiteral("study-pc.local"), [](const MoonlightManager::EditAddressResult&) {});
+    REQUIRE(editRes.pending);
+
+    fx.manager->prepareForSleep();
+
+    REQUIRE_FALSE(fx.manager->hasActiveSession());
+    REQUIRE_FALSE(fx.manager->hasBoundSlots());
+    REQUIRE(fx.manager->boundSlotCount(kIdA) == 0);
+    REQUIRE(fx.manager->sessionPhase(kIdA) == dish::moonlight::SessionPhase::Closed);
+    REQUIRE(editCancelled == 1);
+    // Standing binding survives sleep so the user can reconnect after waking.
+    REQUIRE(fx.manager->binding(QStringLiteral("sdl:0")).has_value());
+    REQUIRE(fx.manager->binding(QStringLiteral("sdl:0"))->hostId == kIdA);
+}
+
+TEST_CASE("MoonlightManager prepareForSleep cancels active pairing cleanly",
+          "[moonlight][flow][win36]") {
+    Fixture fx;
+    fx.manager->addManualHost(kIpA, QStringLiteral("Study PC"));
+    fx.manager->pairHost(kIdA, QStringLiteral("1234"));
+    REQUIRE(fx.manager->sessionUiInputs(kIdA, QString()).pairingActive);
+
+    fx.manager->prepareForSleep();
+
+    const auto after = fx.manager->sessionUiInputs(kIdA, QString());
+    REQUIRE_FALSE(after.pairingActive);
+    REQUIRE_FALSE(after.pairingRefused);
+    REQUIRE(fx.manager->sessionPhase(kIdA) == dish::moonlight::SessionPhase::Closed);
+}
+
+TEST_CASE("Manual-IP Moonlight host that answers probeHost() marks row.probeAnswered online "
+          "without mDNS and clears PlayCard waking state (X-14, B3)",
+          "[moonlight][flow][wol][d116]") {
+    Fixture fx;
+    dish::test::MoonlightFakeHost fake(QStringLiteral("4271"));
+    REQUIRE(fake.listening());
+
+    // Remember a manual-IP Moonlight host that is NOT in mDNS discovered_.
+    MoonlightHost manual;
+    manual.name = QStringLiteral("Manual PC");
+    manual.ip = QStringLiteral("127.0.0.1");
+    manual.httpPort = fake.port();
+    manual.httpsPort = fake.port();
+    manual.macAddress = QStringLiteral("AA:BB:CC:DD:EE:FF");
+    manual.paired = false;
+    fx.store->rememberHost(manual);
+    const QString hostId = manual.id();
+
+    // Before probe answers: offline (not discovered, not probeAnswered) -> Play card shows waking.
+    auto beforeRows = fx.manager->hostRows();
+    REQUIRE(beforeRows.size() == 1);
+    CHECK_FALSE(beforeRows[0].discovered);
+    CHECK_FALSE(beforeRows[0].probeAnswered);
+
+    dish::qml::MoonlightPlayCardInput cardBefore;
+    cardBefore.row = beforeRows[0];
+    cardBefore.canWake = true;
+    cardBefore.wakePhase = QStringLiteral("waking");
+    const QVariantMap mapBefore = dish::qml::buildMoonlightPlayCard(cardBefore);
+    CHECK(mapBefore.value(QStringLiteral("status")).toString() == QStringLiteral("waking"));
+    CHECK(mapBefore.value(QStringLiteral("fix")).toString() == QStringLiteral("cancelWake"));
+
+    // Probe answers /serverinfo without any mDNS discovery -> hostsChanged fires with
+    // probeAnswered == true (even though discovered stays false).
+    bool sawOnlineAfterProbe = false;
+    QObject::connect(fx.manager.get(), &MoonlightManager::hostsChanged, [&] {
+        for (const auto& r : fx.manager->hostRows()) {
+            if (r.id == hostId && (r.discovered || r.probeAnswered)) { sawOnlineAfterProbe = true; }
+        }
+    });
+    fx.manager->probeHost(hostId);
+    const QDeadlineTimer deadline(3000);
+    while (!sawOnlineAfterProbe && !deadline.hasExpired()) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    }
+    REQUIRE(sawOnlineAfterProbe);
+
+    const auto afterRows = fx.manager->hostRows();
+    REQUIRE(afterRows.size() == 1);
+    CHECK_FALSE(afterRows[0].discovered);
+    CHECK(afterRows[0].probeAnswered);
+
+    // Play card now transitions to ready and drops the waking overlay.
+    dish::qml::MoonlightPlayCardInput cardAfter;
+    cardAfter.row = afterRows[0];
+    cardAfter.canWake = true;
+    cardAfter.wakePhase = QStringLiteral("waking");
+    const QVariantMap mapAfter = dish::qml::buildMoonlightPlayCard(cardAfter);
+    CHECK(mapAfter.value(QStringLiteral("status")).toString() == QStringLiteral("ready"));
+    CHECK(mapAfter.value(QStringLiteral("fix")).toString().isEmpty());
 }

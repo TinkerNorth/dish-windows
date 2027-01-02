@@ -54,6 +54,7 @@ class UsbPathPreferenceRepository : public arch::KeyedRepository<QString, UsbPat
     void put(const QString& key, const UsbPathEntry& value) override;
     void remove(const QString& key) override;
     void clear() override;
+    bool isCorrupt() const;
 
     using arch::KeyedRepository<QString, UsbPathEntry>::put;
     using arch::KeyedRepository<QString, UsbPathEntry>::removeValue;
@@ -65,7 +66,7 @@ class UsbPathPreferenceRepository : public arch::KeyedRepository<QString, UsbPat
   private:
     // Read/write the whole storageKey->entry map (the entry preserves its own
     // key verbatim). Both assume mutex_ is held.
-    std::map<QString, UsbPathEntry> readMap() const;
+    std::optional<std::map<QString, UsbPathEntry>> readMap() const;
     void writeMap(const std::map<QString, UsbPathEntry>& map);
 
     std::shared_ptr<QSettings> settings_;

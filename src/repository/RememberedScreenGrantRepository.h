@@ -33,6 +33,7 @@ class RememberedScreenGrantRepository
     void put(const QString& id, const models::RememberedScreenGrant& value) override;
     void remove(const QString& id) override;
     void clear() override;
+    bool isCorrupt() const;
 
     // Migrates a remembered grant across a PC id change (e.g. legacy ip:port -> mid:...).
     void move(const QString& fromId, const QString& toId);
@@ -41,7 +42,7 @@ class RememberedScreenGrantRepository
     using arch::KeyedRepository<QString, models::RememberedScreenGrant>::removeValue;
 
   private:
-    QMap<QString, models::RememberedScreenGrant> readEntries() const;
+    std::optional<QMap<QString, models::RememberedScreenGrant>> readEntries() const;
     void writeEntries(const QMap<QString, models::RememberedScreenGrant>& entries);
 
     std::shared_ptr<QSettings> settings_;

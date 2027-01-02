@@ -39,10 +39,12 @@ MoonlightXmlResponse parseMoonlightXml(const QByteArray& body, int httpStatus) {
     QXmlStreamReader xml(body);
     QString currentTag;
     QString currentText;
+    bool sawRoot = false;
     while (!xml.atEnd()) {
         const auto token = xml.readNext();
         if (token == QXmlStreamReader::StartElement) {
             if (xml.name() == QLatin1String("root")) {
+                sawRoot = true;
                 const auto attrs = xml.attributes();
                 if (attrs.hasAttribute(QStringLiteral("status_code"))) {
                     resp.statusCode = attrs.value(QStringLiteral("status_code")).toInt();
@@ -63,6 +65,13 @@ MoonlightXmlResponse parseMoonlightXml(const QByteArray& body, int httpStatus) {
         }
     }
     resp.resumeAvailable = resp.value(QStringLiteral("resume")) == QLatin1String("1");
+    resp.xmlValid = sawRoot && !xml.hasError();
+    if (httpStatus >= 200 && httpStatus <= 299 && !resp.xmlValid) {
+        resp.reachable = false;
+        resp.statusCode = 0;
+        resp.values.clear();
+        return resp;
+    }
     if (!xml.hasError()) { resp.reachable = true; }
     return resp;
 }
@@ -212,10 +221,19 @@ MoonlightXmlResponse unanswered(const http::HttpResult& result, const QString& p
 // status line says, and only the body's own status_code outranks it.
 MoonlightXmlResponse answered(const http::HttpResult& result, const QString& path) {
     const int httpStatus = result.response.status;
-    MoonlightXmlResponse resp =
-        parseMoonlightXml(QByteArray::fromStdString(result.response.body), httpStatus);
+    const QByteArray body = QByteArray::fromStdString(result.response.body);
+    MoonlightXmlResponse resp = parseMoonlightXml(body, httpStatus);
     resp.reachable = true;
     resp.httpStatus = httpStatus;
+    // A 2xx reply with an empty, truncated, or malformed XML body must never appear ok()
+    // or carry partial tags (X-13); callers gate on `r.reachable && r.ok()`.
+    if (httpStatus >= 200 && httpStatus <= 299 && !resp.xmlValid) {
+        resp.statusCode = 0;
+        resp.values.clear();
+        qCWarning(lcMoonlightHttp)
+            << path << "empty, truncated, or malformed XML body (http" << httpStatus << ")";
+        return resp;
+    }
     if (resp.ok()) {
         qCDebug(lcMoonlightHttp) << path << "answered" << resp.statusCode;
     } else {
@@ -260,6 +278,39 @@ void MoonlightHttpClient::getHttpsTrusting(const QString& host, int httpsPort, c
             return der == trusted;
         },
         timeoutMs, std::move(cb));
+}
+
+void MoonlightHttpClient::getHttpsBinary(const QString& host, int httpsPort, const QString& path,
+                                         const std::map<QString, QString>& query, int timeoutMs,
+                                         BinaryCb cb) {
+    QString url = QStringLiteral("https://%1:%2%3")
+                      .arg(formatUrlAuthorityHost(host))
+                      .arg(httpsPort)
+                      .arg(path);
+    const QString qs = buildMoonlightQuery(query);
+    if (!qs.isEmpty()) { url += QLatin1Char('?') + qs; }
+
+    http::HttpRequest request;
+    request.url = QUrl(url);
+    request.method = QByteArrayLiteral("GET");
+    request.timeoutMs = timeoutMs;
+    request.tls = sslConfigFor(identity_);
+    http::PeerCheck peerCheck;
+    if (pinVerifier_) {
+        peerCheck = [verifier = pinVerifier_, h = request.url.host()](const QByteArray& der) {
+            return verifier(h, der);
+        };
+    }
+    transport_->exchange(std::move(request), std::move(peerCheck),
+                         [cb = std::move(cb)](const http::HttpResult& result) {
+                             if (!cb) { return; }
+                             const int status = result.response.status;
+                             const bool reachable = status != 0;
+                             const QByteArray body =
+                                 reachable ? QByteArray::fromStdString(result.response.body)
+                                           : QByteArray{};
+                             cb(status, reachable, body);
+                         });
 }
 
 void MoonlightHttpClient::perform(const QString& url, bool https, const PinVerifier& verifier,

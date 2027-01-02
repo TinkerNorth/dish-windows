@@ -27,9 +27,12 @@ RememberedScreenGrantRepository::RememberedScreenGrantRepository(
                     : std::make_shared<QSettings>(QStringLiteral("Dish"), QStringLiteral("Dish"))) {
 }
 
-QMap<QString, models::RememberedScreenGrant> RememberedScreenGrantRepository::readEntries() const {
+std::optional<QMap<QString, models::RememberedScreenGrant>>
+RememberedScreenGrantRepository::readEntries() const {
+    const auto loaded = loadJsonArray(*settings_, QLatin1String(keys::kScreenGrantsKey));
+    if (loaded.isCorrupt()) { return std::nullopt; }
     QMap<QString, models::RememberedScreenGrant> entries;
-    for (const auto& e : readJsonArray(*settings_, QLatin1String(keys::kScreenGrantsKey))) {
+    for (const auto& e : loaded.array) {
         if (!e.isObject()) { continue; }
         const auto eo = e.toObject();
         const QString key = eo.value(QLatin1String(kSchemaKey)).toString();
@@ -38,6 +41,11 @@ QMap<QString, models::RememberedScreenGrant> RememberedScreenGrantRepository::re
         if (!key.isEmpty()) { entries.insert(key, row); }
     }
     return entries;
+}
+
+bool RememberedScreenGrantRepository::isCorrupt() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return loadJsonArray(*settings_, QLatin1String(keys::kScreenGrantsKey)).isCorrupt();
 }
 
 void RememberedScreenGrantRepository::writeEntries(
@@ -53,17 +61,19 @@ std::optional<models::RememberedScreenGrant>
 RememberedScreenGrantRepository::get(const QString& id) const {
     std::lock_guard<std::mutex> lock(mutex_);
     const auto entries = readEntries();
-    const auto it = entries.constFind(id);
-    if (it == entries.constEnd()) { return std::nullopt; }
+    if (!entries.has_value()) { return std::nullopt; }
+    const auto it = entries->constFind(id);
+    if (it == entries->constEnd()) { return std::nullopt; }
     return *it;
 }
 
 std::vector<models::RememberedScreenGrant> RememberedScreenGrantRepository::all() const {
     std::lock_guard<std::mutex> lock(mutex_);
     const auto entries = readEntries();
+    if (!entries.has_value()) { return {}; }
     std::vector<models::RememberedScreenGrant> out;
-    out.reserve(static_cast<std::size_t>(entries.size()));
-    for (const auto& v : entries) { out.push_back(v); }
+    out.reserve(static_cast<std::size_t>(entries->size()));
+    for (const auto& v : *entries) { out.push_back(v); }
     return out;
 }
 
@@ -71,29 +81,32 @@ void RememberedScreenGrantRepository::put(const QString& id,
                                           const models::RememberedScreenGrant& value) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto entries = readEntries();
-    entries.insert(id, value);
-    writeEntries(entries);
+    if (!entries.has_value()) { return; } // preserve corrupt JSON blob on disk (X-15)
+    entries->insert(id, value);
+    writeEntries(*entries);
 }
 
 void RememberedScreenGrantRepository::remove(const QString& id) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto entries = readEntries();
-    if (entries.remove(id) > 0) { writeEntries(entries); }
+    if (!entries.has_value()) { return; } // preserve corrupt JSON blob on disk (X-15)
+    if (entries->remove(id) > 0) { writeEntries(*entries); }
 }
 
 void RememberedScreenGrantRepository::move(const QString& fromId, const QString& toId) {
     if (fromId == toId) { return; }
     std::lock_guard<std::mutex> lock(mutex_);
     auto entries = readEntries();
-    const auto it = entries.constFind(fromId);
-    if (it == entries.constEnd()) { return; }
-    if (!entries.contains(toId)) {
+    if (!entries.has_value()) { return; } // preserve corrupt JSON blob on disk (X-15)
+    const auto it = entries->constFind(fromId);
+    if (it == entries->constEnd()) { return; }
+    if (!entries->contains(toId)) {
         models::RememberedScreenGrant moved = *it;
         moved.id = toId;
-        entries.insert(toId, moved);
+        entries->insert(toId, moved);
     }
-    entries.remove(fromId);
-    writeEntries(entries);
+    entries->remove(fromId);
+    writeEntries(*entries);
 }
 
 void RememberedScreenGrantRepository::clear() {

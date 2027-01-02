@@ -3,6 +3,8 @@
 
 #include "source/store/JoystickRemapStore.h"
 
+#include "repository/QSettingsJsonRows.h"
+
 #include <QJsonArray>
 #include <QJsonDocument>
 
@@ -143,20 +145,20 @@ JoystickRemapEntry decodeValue(const QString& storageKey, const QJsonValue& v) {
 
 } // namespace
 
-std::map<QString, JoystickRemapEntry> JoystickRemapRepository::readMap() const {
-    const auto raw = settings_->value(QLatin1String(kRemapsKey)).toByteArray();
-    if (raw.isEmpty()) { return {}; }
-    QJsonParseError err{};
-    const auto doc = QJsonDocument::fromJson(raw, &err);
-    // Corrupt blob / wrong shape -> empty (don't crash on garbled prefs).
-    if (err.error != QJsonParseError::NoError || !doc.isObject()) { return {}; }
+std::optional<std::map<QString, JoystickRemapEntry>> JoystickRemapRepository::readMap() const {
+    const auto loaded = repository::loadJsonObject(*settings_, QLatin1String(kRemapsKey));
+    if (loaded.isCorrupt()) { return std::nullopt; }
 
     std::map<QString, JoystickRemapEntry> out;
-    const auto obj = doc.object();
-    for (auto it = obj.begin(); it != obj.end(); ++it) {
+    for (auto it = loaded.object.begin(); it != loaded.object.end(); ++it) {
         out.emplace(it.key(), decodeValue(it.key(), it.value()));
     }
     return out;
+}
+
+bool JoystickRemapRepository::isCorrupt() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return repository::loadJsonObject(*settings_, QLatin1String(kRemapsKey)).isCorrupt();
 }
 
 void JoystickRemapRepository::writeMap(const std::map<QString, JoystickRemapEntry>& map) {
@@ -173,30 +175,36 @@ void JoystickRemapRepository::writeMap(const std::map<QString, JoystickRemapEntr
 std::optional<JoystickRemapEntry> JoystickRemapRepository::get(const QString& key) const {
     std::lock_guard<std::mutex> lock(mutex_);
     const auto map = readMap();
-    const auto it = map.find(key);
-    if (it == map.end()) { return std::nullopt; }
+    if (!map.has_value()) { return std::nullopt; }
+    const auto it = map->find(key);
+    if (it == map->end()) { return std::nullopt; }
     return it->second;
 }
 
 std::vector<JoystickRemapEntry> JoystickRemapRepository::all() const {
     std::lock_guard<std::mutex> lock(mutex_);
+    const auto map = readMap();
+    if (!map.has_value()) { return {}; }
     std::vector<JoystickRemapEntry> out;
-    for (const auto& [key, entry] : readMap()) { out.push_back(entry); }
+    out.reserve(map->size());
+    for (const auto& [key, entry] : *map) { out.push_back(entry); }
     return out;
 }
 
 void JoystickRemapRepository::put(const QString& key, const JoystickRemapEntry& value) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto map = readMap();
-    map[key] = value;
-    writeMap(map);
+    if (!map.has_value()) { return; } // preserve corrupt JSON blob on disk (X-15)
+    (*map)[key] = value;
+    writeMap(*map);
 }
 
 void JoystickRemapRepository::remove(const QString& key) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto map = readMap();
-    map.erase(key);
-    writeMap(map);
+    if (!map.has_value()) { return; } // preserve corrupt JSON blob on disk (X-15)
+    map->erase(key);
+    writeMap(*map);
 }
 
 void JoystickRemapRepository::clear() {
@@ -237,6 +245,7 @@ void JoystickRemapStore::setRemap(int vendorId, int productId, const input::Joys
     if (unchanged) { return; }
 
     if (repo_ != nullptr) {
+        if (repo_->isCorrupt()) { return; }
         repo_->put(JoystickRemapEntry{joystickRemapKeyFor(vendorId, productId), remap});
     }
     setState([&](const JoystickRemapMap& cur) {
@@ -248,7 +257,10 @@ void JoystickRemapStore::setRemap(int vendorId, int productId, const input::Joys
 
 void JoystickRemapStore::clearRemap(int vendorId, int productId) {
     const std::string key = joystickRemapKeyFor(vendorId, productId).toStdString();
-    if (repo_ != nullptr) { repo_->remove(joystickRemapKeyFor(vendorId, productId)); }
+    if (repo_ != nullptr) {
+        if (repo_->isCorrupt()) { return; }
+        repo_->remove(joystickRemapKeyFor(vendorId, productId));
+    }
     setState([&](const JoystickRemapMap& cur) {
         if (cur.find(key) == cur.end()) { return cur; }
         JoystickRemapMap next = cur;

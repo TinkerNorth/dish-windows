@@ -622,8 +622,68 @@ TEST_CASE("lock law 7: Moonlight hot path takes zero TrackedMutexes on SdlInput,
                       kUsbReaderMayAcquire);
         expectExactly("Moonlight MoonlightRx law", acquiredBy(snap, dt::ThreadRole::MoonlightRx),
                       kMoonlightRxMayAcquire);
+        expectExactly("Moonlight nesting law", pairsOf(snap.edges), kOrderMayNest);
         expectExactly("Moonlight blocking law", pairsOf(snap.blocking), kBlockingMayHold);
     }
+}
+
+TEST_CASE("lock law 7b: Moonlight async start(), HDR_MODE, MOTION_EVENT, fallback feedback, and "
+          "disconnect() take zero TrackedMutexes on MoonlightRx, zero nesting, and zero blocking "
+          "under lock (WIN-26)",
+          "[lockstats][laws][moonlight][win26]") {
+    dish::test::ensureApp();
+    const dish::net::WinsockInit winsock;
+    const dt::ScopedThreadRole gui(dt::ThreadRole::Gui);
+
+    const std::array<std::uint8_t, 16> key = {0x4A, 0x2B, 0x9C, 0x1D, 0x8E, 0x3F, 0x70, 0x61,
+                                              0x52, 0x43, 0x34, 0x25, 0x16, 0x07, 0xF8, 0xE9};
+    dish::test::MoonlightFakeControlHost mlHost(key);
+    REQUIRE(mlHost.listening());
+
+    dish::models::MoonlightHost host;
+    host.ip = QStringLiteral("127.0.0.1");
+    host.paired = true;
+
+    lockstats::reset();
+    {
+        dish::net::MoonlightSession session(host, dish::moonlight::Identity{}, nullptr);
+        int hdrSignals = 0;
+        int rumbleSignals = 0;
+        int motionSignals = 0;
+        QObject::connect(&session, &dish::net::MoonlightSession::hdrModeChanged, &session,
+                         [&hdrSignals](bool) { ++hdrSignals; });
+        QObject::connect(&session, &dish::net::MoonlightSession::rumbleReceived, &session,
+                         [&rumbleSignals](int, std::uint16_t, std::uint16_t) { ++rumbleSignals; });
+        QObject::connect(
+            &session, &dish::net::MoonlightSession::motionRequested, &session,
+            [&motionSignals](std::uint16_t, std::uint16_t, std::uint8_t) { ++motionSignals; });
+
+        dish::net::RtspHandshakeResult named{};
+        named.controlPort = mlHost.port();
+        dish::net::MoonlightSessionTestAccess::startControlAsync(session, key, named);
+        REQUIRE(hp::pumpUntil(
+            [&] { return session.phase() == dish::moonlight::SessionPhase::Streaming; }));
+
+        // Exercise HDR_MODE, MOTION_EVENT, and fallback RUMBLE_DATA (no direct handlers installed)
+        // on MoonlightRx, followed by clean local Teardown (control_->disconnect()).
+        mlHost.send({0x0E, 0x01, 0x01, 0x00, 0x01});
+        mlHost.send({0x01, 0x55, 0x05, 0x00, 0x00, 0x00, 100, 0x00, dish::moonlight::kMotionGyro});
+        mlHost.send(
+            {0x0B, 0x01, 0x0A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x00, 0x20});
+        REQUIRE(hp::pumpUntil(
+            [&] { return hdrSignals >= 1 && motionSignals >= 1 && rumbleSignals >= 1; }));
+
+        session.prepareForSleep();
+        REQUIRE(hp::pumpUntil(
+            [&] { return session.phase() == dish::moonlight::SessionPhase::Closed; }));
+    }
+
+    const lockstats::Snapshot snap = lockstats::snapshot();
+    REQUIRE(snap.overflows == 0U);
+    expectExactly("Moonlight async MoonlightRx law", acquiredBy(snap, dt::ThreadRole::MoonlightRx),
+                  kMoonlightRxMayAcquire);
+    expectExactly("Moonlight async nesting law", pairsOf(snap.edges), kOrderMayNest);
+    expectExactly("Moonlight async blocking law", pairsOf(snap.blocking), kBlockingMayHold);
 }
 
 TEST_CASE("lock law 8: ScreenMediaSocket and LaneReceiver take zero TrackedMutexes on MediaReceive",

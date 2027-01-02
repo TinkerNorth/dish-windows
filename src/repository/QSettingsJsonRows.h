@@ -4,13 +4,44 @@
 #pragma once
 
 #include <QJsonArray>
+#include <QJsonObject>
 #include <QSettings>
 #include <QString>
 
+#include <cstdint>
+
 namespace dish::repository {
 
-// Reads a JSON array (or {"entries":[...]} wrapper) stored under `key`;
-// corrupt or mismatched payloads fall back to an empty array.
+// Tri-state result for loading a JSON-encoded QSettings value (X-15): distinguishes a genuinely
+// absent/empty key from a corrupt or unreadable blob so callers can keep startup safe on read
+// while refusing to overwrite corrupt user data on write.
+enum class JsonLoadStatus : std::uint8_t {
+    Ok,
+    Missing,
+    Corrupt,
+};
+
+struct JsonArrayLoad {
+    JsonLoadStatus status = JsonLoadStatus::Missing;
+    QJsonArray array;
+
+    bool isCorrupt() const noexcept { return status == JsonLoadStatus::Corrupt; }
+};
+
+struct JsonObjectLoad {
+    JsonLoadStatus status = JsonLoadStatus::Missing;
+    QJsonObject object;
+
+    bool isCorrupt() const noexcept { return status == JsonLoadStatus::Corrupt; }
+};
+
+// Loads a JSON array (or {"entries":[...]} wrapper) stored under `key` with full status.
+JsonArrayLoad loadJsonArray(const QSettings& settings, const QString& key);
+
+// Loads a JSON object stored under `key` with full status.
+JsonObjectLoad loadJsonObject(const QSettings& settings, const QString& key);
+
+// Convenience read-only helper: returns the parsed array or empty when missing/corrupt.
 QJsonArray readJsonArray(const QSettings& settings, const QString& key);
 
 // Writes `rows` as compact JSON under `key` (optionally wrapped in {"entries":[...]}).

@@ -133,7 +133,29 @@ TEST_CASE("parseMoonlightAppList skips entries with no ID and survives garbage",
 TEST_CASE("parseMoonlightXml on garbage is unreachable-safe", "[moonlight][http]") {
     const auto resp = parseMoonlightXml(QByteArray("not xml <<<"));
     // A parse error still yields an object; callers gate on reachable / values.
+    REQUIRE_FALSE(resp.reachable);
+    REQUIRE_FALSE(resp.ok());
+    REQUIRE_FALSE(resp.xmlValid);
     REQUIRE(resp.values.empty());
+}
+
+TEST_CASE("parseMoonlightXml rejects truncated and empty 200 XML payloads (X-13)",
+          "[moonlight][http][x13]") {
+    const QByteArray truncated =
+        "<root status_code=\"200\"><App><ID>1</ID><AppTitle>Desktop</AppTitle></App><App><ID>2";
+    const auto resp = parseMoonlightXml(truncated, 200);
+    CHECK_FALSE(resp.xmlValid);
+    CHECK_FALSE(resp.reachable);
+    CHECK_FALSE(resp.ok());
+    CHECK(resp.values.empty());
+
+    // Empty 200 body (e.g. connection dropped right after headers or Content-Length: 0) must
+    // never report ok() and silently wipe an app list or pass a probe.
+    const auto empty200 = parseMoonlightXml(QByteArray(), 200);
+    CHECK_FALSE(empty200.xmlValid);
+    CHECK_FALSE(empty200.reachable);
+    CHECK_FALSE(empty200.ok());
+    CHECK(empty200.values.empty());
 }
 
 TEST_CASE("the RTSP target keeps the address that reached the host", "[moonlight][http][rtsp]") {
