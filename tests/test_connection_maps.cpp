@@ -219,6 +219,17 @@ TEST_CASE("connection maps: a PC that was only found has a page with what a scan
     CHECK(text(map, "linkState") == QStringLiteral("found"));
     CHECK_FALSE(map.value(QStringLiteral("paired")).toBool());
     CHECK_FALSE(map.value(QStringLiteral("remembered")).toBool());
+    CHECK(map.contains(QStringLiteral("retrying")));
+    CHECK_FALSE(map.value(QStringLiteral("retrying")).toBool());
+    CHECK(map.contains(QStringLiteral("macAddress")));
+    CHECK(map.contains(QStringLiteral("canWake")));
+    CHECK_FALSE(map.value(QStringLiteral("canWake")).toBool());
+
+    // Schema parity guard (WIN-32): all three PC detail builders expose the exact same keys.
+    const QVariantMap satelliteKeys = dish::qml::buildSatellitePcDetail(SatellitePcDetailInput{});
+    const QVariantMap moonlightKeys = dish::qml::buildMoonlightPcDetail(MoonlightPcDetailInput{});
+    CHECK(map.keys() == satelliteKeys.keys());
+    CHECK(moonlightKeys.keys() == satelliteKeys.keys());
 }
 
 TEST_CASE("connection maps: a satellite's numbers name its version, its backend and its packets",

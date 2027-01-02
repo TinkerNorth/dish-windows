@@ -157,21 +157,29 @@ TEST_CASE("AppLibraryModel emits surgical dataChanged without resetting on live 
     REQUIRE(model.rowCount() == 2);
 
     int resetCount = 0;
+    int layoutChangedCount = 0;
     int dataChangedCount = 0;
+    int countsChangedCount = 0;
     QObject::connect(&model, &QAbstractItemModel::modelReset, [&] { ++resetCount; });
+    QObject::connect(&model, &QAbstractItemModel::layoutChanged, [&] { ++layoutChangedCount; });
     QObject::connect(&model, &QAbstractItemModel::dataChanged, [&] { ++dataChangedCount; });
+    QObject::connect(&model, &dish::qml::AppLibraryModel::countsChanged,
+                     [&] { ++countsChangedCount; });
 
     // Live state update must NOT reset the model.
     model.updateLiveStates(QStringLiteral("steam:1091500"), false, QString(), QString());
     CHECK(resetCount == 0);
     CHECK(dataChangedCount == 1);
+    CHECK(model.get(0).value(QStringLiteral("appId")).toString() ==
+          QStringLiteral("steam:1091500"));
 
     // Toggling favorite emits surgical dataChanged when not filtered by favorites.
     model.setFavorite(QStringLiteral("gog:balatro"), true);
     CHECK(resetCount == 0);
     CHECK(dataChangedCount == 2);
 
-    // Coalesced artwork notification emits surgical dataChanged within ~60 ms.
+    // Coalesced artwork notification emits surgical dataChanged with ZERO sort/layout churn.
+    const int layoutsBeforeArt = layoutChangedCount;
     model.notifyArtReady(QStringLiteral("steam:1091500"));
     QElapsedTimer t;
     t.start();
@@ -181,12 +189,34 @@ TEST_CASE("AppLibraryModel emits surgical dataChanged without resetting on live 
     }
     CHECK(resetCount == 0);
     CHECK(dataChangedCount == 3);
+    CHECK(layoutChangedCount == layoutsBeforeArt);
 
-    // Favorites filter narrows cleanly to Balatro.
+    // Filter & sort changes narrow and reorder without ever resetting the model, and emit
+    // countsChanged whenever visible row count moves.
+    const int countsBeforeFilter = countsChangedCount;
     model.setFavoritesOnly(true);
+    CHECK(resetCount == 0);
+    CHECK(countsChangedCount > countsBeforeFilter);
     REQUIRE(model.rowCount() == 1);
+    CHECK(model.totalCount() == 3);
     CHECK(model.data(model.index(0, 0), dish::qml::AppLibraryModel::AppIdRole).toString() ==
           QStringLiteral("gog:balatro"));
+    CHECK(model.get(0).value(QStringLiteral("id")).toString() == QStringLiteral("gog:balatro"));
+
+    model.setFavoritesOnly(false);
+    model.setSearchQuery(QStringLiteral("cyber"));
+    CHECK(resetCount == 0);
+    REQUIRE(model.rowCount() == 1);
+    CHECK(model.get(0).value(QStringLiteral("appId")).toString() ==
+          QStringLiteral("steam:1091500"));
+
+    model.setSearchQuery(QString());
+    model.setSortBy(QStringLiteral("alpha"));
+    CHECK(resetCount == 0);
+    REQUIRE(model.rowCount() == 2);
+    CHECK(model.get(0).value(QStringLiteral("appId")).toString() == QStringLiteral("gog:balatro"));
+    CHECK(model.get(1).value(QStringLiteral("appId")).toString() ==
+          QStringLiteral("steam:1091500"));
 }
 
 TEST_CASE("Canonical 11-stop bitrate ladder, soundStrategy, HostDeduplication, and AutoProbe",
