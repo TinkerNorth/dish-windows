@@ -27,6 +27,20 @@ Item {
     width: 1100
     height: 760
 
+    // The visible item inside `item` that shows exactly `text`.
+    function findText(item, text) {
+        if (!item || item.visible === false)
+            return null;
+        if (item.text === text)
+            return item;
+        for (let i = 0; i < item.children.length; ++i) {
+            const hit = findText(item.children[i], text);
+            if (hit)
+                return hit;
+        }
+        return null;
+    }
+
     function findObject(item, name, visited) {
         if (!item)
             return null;
@@ -75,6 +89,28 @@ Item {
             showSlotMeter: false
             primaryActionLabel: "Pair"
             primaryEmphasized: true
+        }
+    }
+
+    Component {
+        id: pcDetailPageComponent
+        PcDetailPage {
+            anchors.fill: parent
+        }
+    }
+
+    Component {
+        id: savedGridComponent
+        SavedConnectionGrid {
+            width: 900
+            shellApi: null
+        }
+    }
+
+    Component {
+        id: controllerPageComponent
+        ControllerPage {
+            anchors.fill: parent
         }
     }
 
@@ -164,6 +200,71 @@ Item {
 
             shell.selectDestination(0);
             tryVerify(function () { return shell.currentIndex === 0 && !shell.backVisible; });
+        }
+
+        function test_saved_pc_says_whether_it_is_there_away_or_forgot_us() {
+            const grid = createTemporaryObject(savedGridComponent, root);
+            verify(grid !== null);
+            const pc = (linkState, closeReason) => ({
+                kind: "satellite", linkState: linkState, lastCloseReason: closeReason
+            });
+            compare(grid.pcStatusLabel(pc("ready", -1)), "Ready");
+            compare(grid.pcStatusLabel(pc("saved", -1)), "Offline");
+            compare(grid.pcPrimaryActionLabel(pc("saved", -1)), "Connect");
+            compare(grid.pcStatusLabel(pc("stale", -1)), "Needs pairing");
+            compare(grid.pcStatusLabel(pc("stale", 3)), "The PC forgot this device");
+            compare(grid.pcPrimaryActionLabel(pc("stale", -1)), "Pair again");
+        }
+
+        function test_page_of_a_pc_that_never_refused_us_offers_pairing() {
+            const page = createTemporaryObject(pcDetailPageComponent, root, { pcId: "mid:keyless-1" });
+            verify(page !== null);
+            waitForRendering(page);
+            verify(root.findText(page, "Found · Not paired yet") !== null);
+            verify(root.findText(page, "Pair") !== null);
+            verify(root.findText(page, "Pair again") === null);
+            verify(root.findText(page, "Connect") === null);
+
+            const offlinePage = createTemporaryObject(pcDetailPageComponent, root, { pcId: "mid:keyless-offline-1" });
+            verify(offlinePage !== null);
+            waitForRendering(offlinePage);
+            verify(root.findText(offlinePage, "Offline") !== null);
+            verify(root.findText(offlinePage, "Pair") !== null);
+            verify(root.findText(offlinePage, "Edit address") !== null);
+            verify(root.findText(offlinePage, "Forget Den PC") !== null);
+            verify(root.findText(offlinePage, "Pair again") === null);
+            verify(root.findText(offlinePage, "Connect") === null);
+
+            const pairingPage = createTemporaryObject(pcDetailPageComponent, root, { pcId: "mid:keyless-pairing-1" });
+            verify(pairingPage !== null);
+            waitForRendering(pairingPage);
+            verify(root.findText(pairingPage, "Pairing…") !== null);
+            verify(root.findText(pairingPage, "Pair") !== null);
+            verify(root.findText(pairingPage, "Pair again") === null);
+            verify(root.findText(pairingPage, "Connect") === null);
+            verify(root.findText(pairingPage, "Cancel") === null);
+        }
+
+        function test_page_of_a_pc_that_refused_us_leads_with_pair_again() {
+            const page = createTemporaryObject(pcDetailPageComponent, root, { pcId: "mid:refused-1" });
+            verify(page !== null);
+            waitForRendering(page);
+            verify(root.findText(page, "Needs pairing") !== null);
+            compare(root.findText(page, "Pair again").variant, Kit.DishButton.Primary);
+            verify(root.findText(page, "Connect") === null);
+        }
+
+        function test_controller_page_says_whom_its_binding_is_saved_for() {
+            const page = createTemporaryObject(controllerPageComponent, root, { slotId: "xbox-pad" });
+            verify(page !== null);
+            waitForRendering(page);
+            const note = root.findObject(page, "bindingNote");
+            verify(note !== null);
+            verify(note.visible);
+            compare(note.text, "Saved for Xbox controller 1, not for this controller");
+
+            page.slotId = "slot-1";
+            tryCompare(note, "text", "Emulated as Xbox");
         }
 
         function test_pairing_continuity_across_navigation_wrong_pin_and_try_again() {

@@ -352,7 +352,8 @@ QVariantMap buildSatelliteDestinationCandidate(const SatelliteDestinationInput& 
     m[QStringLiteral("otherSlots")] = r.otherSlots;
     m[QStringLiteral("maxControllers")] = r.maxControllers;
     m[QStringLiteral("available")] = available;
-    m[QStringLiteral("paired")] = true;
+    m[QStringLiteral("trust")] = tokens::satelliteTrustToken(r.trust);
+    m[QStringLiteral("paired")] = r.trust == reducer::SatelliteTrust::Paired;
     m[QStringLiteral("ready")] = ready;
     m[QStringLiteral("boundElsewhere")] = in.boundElsewhere;
     m[QStringLiteral("isOwnBinding")] = in.isOwnBinding;

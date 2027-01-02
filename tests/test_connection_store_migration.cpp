@@ -94,3 +94,23 @@ TEST_CASE("a forgotten satellite's key does not come back from the retired name 
 
     CHECK_FALSE(nextLaunch->satelliteSharedKey(kId).has_value());
 }
+
+TEST_CASE("the satellites a build before 0.0.1 remembered are there after the upgrade, until they "
+          "are forgotten",
+          "[cstore][migration]") {
+    const auto settings = makeSharedSettings();
+    dish::models::DiscoveredServer pc;
+    pc.machineId = QStringLiteral("m1");
+    pc.ip = QStringLiteral("10.0.0.5");
+    ConnectionStore(settings).rememberSatellite(pc);
+    const QString current = QLatin1String(keys::kSatelliteListKey);
+    settings->setValue(QLatin1String(keys::kLegacyWifiListKey), settings->value(current));
+    settings->remove(current);
+
+    const auto upgraded = relaunch(*settings);
+    REQUIRE(upgraded->remembered().size() == 1);
+    CHECK(upgraded->remembered().front().ip == pc.ip);
+
+    upgraded->forgetSatellite(kId);
+    CHECK(relaunch(*settings)->remembered().isEmpty());
+}

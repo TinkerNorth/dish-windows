@@ -25,7 +25,6 @@
 #include "composer/MultiStreamController.h"
 #include "composer/MultiStreamTypes.h"
 #include "composer/PowerLifecycleBridge.h"
-#include "composer/RumbleSwitchController.h"
 #include "composer/ScreenSessionRegistry.h"
 #include "composer/SleepCoordinator.h"
 #include "composer/TaskbarController.h"
@@ -106,6 +105,7 @@
 #include "source/usb/UsbGamepadManager.h"
 #include "update/UpdateCoordinator.h"
 
+#include <QDeadlineTimer>
 #include <QFutureWatcher>
 #include <QHash>
 #include <QObject>
@@ -115,6 +115,7 @@
 #include <QTimer>
 
 #include <array>
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -122,6 +123,8 @@
 #include <set>
 #include <utility>
 #include <vector>
+
+class QEventLoop;
 
 namespace dish {
 
@@ -158,6 +161,8 @@ class AppModel : public QObject {
             usb;
         net::WifiManagerEffects wifi;
         net::MoonlightManager::ScanFn moonlightScan;
+        // How long a suspend waits for session goodbyes to leave before answering Windows.
+        std::chrono::milliseconds goodbyeWait{1000};
 
         // The real ones, which main() alone takes (check-architecture.py, ARCH-9).
         static Surroundings ofThisPc();
@@ -495,6 +500,8 @@ class AppModel : public QObject {
     void reconcileForegroundDiscovery(bool forceRescan = false);
     void runForegroundDiscoverySweep();
     void onSleepEffect(reducer::SleepEffect effect);
+    void letGoodbyesLeave();
+    void endGoodbyeWaits();
     // Called from UsbObserver on the Qt main thread, the only FSM-mutating one.
     void onUsbNotice(const reducer::UsbController& c, reducer::UsbNotice notice);
     // Schedules an off-main-thread HID enumeration (coalesced when in flight).
@@ -567,8 +574,6 @@ class AppModel : public QObject {
     // (reducer::rumbleTheUserAllows). Same threads as the actuators below.
     void deliverRumble(const QString& slotId, std::uint16_t strong, std::uint16_t weak,
                        std::uint16_t durationMs);
-    // Both motors to zero, for a slot whose rumble switch just went off.
-    void stopMotors(const QString& slotId);
     // Send one feedback report to whatever the slot can actuate. No-ops when
     // nothing can. Called on the SatelliteClient receive thread and on the
     // Moonlight control thread, so they only touch structures with their own
@@ -766,6 +771,9 @@ class AppModel : public QObject {
     source::BackgroundPreferenceStore backgroundStore_;
     std::unique_ptr<composer::BackgroundCoordinator> backgroundCoordinator_;
     std::unique_ptr<composer::SleepCoordinator> sleepCoordinator_;
+    std::chrono::milliseconds goodbyeWait_{1000};
+    QDeadlineTimer goodbyeTime_{0};
+    std::vector<QEventLoop*> goodbyeLoops_;
     arch::Observable<reducer::TrayContext> trayContext_{reducer::TrayContext{}};
     composer::TrayComposer trayComposer_;
     composer::TrayController trayController_;
@@ -810,8 +818,6 @@ class AppModel : public QObject {
     source::SlotSwitchStores slotSwitches_{motionEnabledStore_, rumbleEnabledStore_,
                                            lightbarEnabledStore_, micEnabledStore_,
                                            speakerEnabledStore_};
-    composer::RumbleSwitchController rumbleSwitchController_{
-        rumbleEnabledStore_.state(), [this](const QString& slotId) { stopMotors(slotId); }};
     source::MicMuteStore micMuteStore_;
     // Derived in reconcileAudioEngines: the fold behind micIndicator() and the
     // slots toggleAllMics() acts on. Armed = every fact but mute; capturing =

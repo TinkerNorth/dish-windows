@@ -111,6 +111,9 @@ struct ControllersPorts {
                                bool, bool, int, bool, bool)>
         canonicalCapabilityForCandidate;
     std::function<void()> onCaptureStateChanged;
+    // Message, severity, the action's label and the action, as AppViewModel shows them.
+    std::function<void(const QString&, const QString&, const QString&, std::function<void()>)>
+        postActionToast = [](const auto&, const auto&, const auto&, const auto&) {};
 };
 
 class ControllersViewModel : public QObject {

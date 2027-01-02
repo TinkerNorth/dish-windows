@@ -389,6 +389,7 @@ std::unique_ptr<const SlotRouter::RouteTable> SlotRouter::build(const QStringLis
         if (net::WifiConnection* conn = deps_.wifi->get(it.value())) {
             if (const auto target = conn->sendTarget(it.key())) {
                 route.controllerIndex = target->controllerIndex;
+                route.live = true;
             } else if (const auto desc = conn->descriptorFor(it.key())) {
                 route.controllerIndex = desc->ctrlIdx;
             }
@@ -401,14 +402,69 @@ std::unique_ptr<const SlotRouter::RouteTable> SlotRouter::build(const QStringLis
             mlRoute.hostId = binding.hostId;
             mlRoute.controllerNumber = binding.controllerNumber;
             mlRoute.feedback = liveRoute(binding.slotId);
+            mlRoute.feedback.live = binding.live;
             table->moonlightFeedback.push_back(std::move(mlRoute));
         }
     }
     return table;
 }
 
+void SlotRouter::stopRouteMotors(const FeedbackRoute& route, bool releaseTriggers) {
+    const bool usesStandard =
+        route.target(reducer::FeedbackKind::Rumble) == reducer::FeedbackTarget::Standard ||
+        (releaseTriggers &&
+         route.target(reducer::FeedbackKind::TriggerEffects) == reducer::FeedbackTarget::Standard);
+    if (usesStandard && route.padIndex.has_value() && deps_.bridge != nullptr) {
+        deps_.bridge->stopMotors(*route.padIndex, releaseTriggers);
+    }
+    const bool usesDirect =
+        route.target(reducer::FeedbackKind::Rumble) == reducer::FeedbackTarget::DirectUsb ||
+        (releaseTriggers &&
+         route.target(reducer::FeedbackKind::TriggerEffects) == reducer::FeedbackTarget::DirectUsb);
+    if (usesDirect && route.direct.has_value() && deps_.usbManager != nullptr) {
+        deps_.usbManager->stopMotors(*route.direct, releaseTriggers);
+    }
+}
+
+// Runs after the retired table is quiescent, so no receive thread can deliver another rumble
+// through it. Every pad that lost its session, binding or rumble permission is told to rest.
+void SlotRouter::stopLostFeedbackRoutes(const RouteTable& retired, const RouteTable& next) {
+    const auto findSatellite = [&next](const FeedbackRoute& old) -> const FeedbackRoute* {
+        for (const FeedbackRoute& candidate : next.feedback) {
+            if (candidate.slotId == old.slotId && candidate.connectionId == old.connectionId) {
+                return &candidate;
+            }
+        }
+        return nullptr;
+    };
+    for (const FeedbackRoute& old : retired.feedback) {
+        const FeedbackRoute* cur = findSatellite(old);
+        const bool routeGone = cur == nullptr || (old.live && !cur->live);
+        const bool rumbleTurnedOff = old.rumbleOn && (cur == nullptr || !cur->rumbleOn);
+        if (routeGone || rumbleTurnedOff) { stopRouteMotors(old, /*releaseTriggers=*/routeGone); }
+    }
+    const auto findMoonlight = [&next](const MoonlightFeedbackRoute& old) -> const FeedbackRoute* {
+        for (const MoonlightFeedbackRoute& candidate : next.moonlightFeedback) {
+            if (candidate.feedback.slotId == old.feedback.slotId &&
+                candidate.hostId == old.hostId) {
+                return &candidate.feedback;
+            }
+        }
+        return nullptr;
+    };
+    for (const MoonlightFeedbackRoute& old : retired.moonlightFeedback) {
+        const FeedbackRoute* cur = findMoonlight(old);
+        const bool routeGone = cur == nullptr || (old.feedback.live && !cur->live);
+        const bool rumbleTurnedOff = old.feedback.rumbleOn && (cur == nullptr || !cur->rumbleOn);
+        if (routeGone || rumbleTurnedOff) {
+            stopRouteMotors(old.feedback, /*releaseTriggers=*/routeGone);
+        }
+    }
+}
+
 void SlotRouter::republish(const QStringList& slotIds) {
     std::unique_ptr<const RouteTable> next = build(slotIds);
+    const RouteTable* nextPtr = next.get();
     bool anySdlRouted = false;
     for (const QString& slotId : slotIds) {
         if (!slotId.startsWith(QLatin1String("sdl:"))) { continue; }
@@ -431,6 +487,7 @@ void SlotRouter::republish(const QStringList& slotIds) {
         mics_->grace.waitQuiescent();
         moonlightFeedback_->grace.waitQuiescent();
     }
+    if (retired != nullptr) { stopLostFeedbackRoutes(*retired, *nextPtr); }
     publishCount_.fetch_add(1, std::memory_order_relaxed);
     if (deps_.bridge != nullptr) { deps_.bridge->setRoutedActive(anySdlRouted); }
     // A client the old table held last is released here, outside the lock: its destructor joins

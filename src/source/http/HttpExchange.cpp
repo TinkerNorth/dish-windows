@@ -3,6 +3,8 @@
 
 #include "source/http/HttpExchange.h"
 
+#include "source/net/LanSocket.h"
+
 #include <QAbstractSocket>
 #include <QMetaObject>
 #include <QObject>
@@ -65,7 +67,8 @@ class Exchange : public QObject {
 
 Exchange::Exchange(HttpRequest request, PeerCheck peerCheck, HttpDone done, QObject* owner)
     : QObject(owner), request_(std::move(request)), peerCheck_(std::move(peerCheck)),
-      done_(std::move(done)), socket_(new QSslSocket(this)), deadline_(new QTimer(this)) {
+      done_(std::move(done)), socket_(source::net::lanSocket<QSslSocket>(this)),
+      deadline_(new QTimer(this)) {
     setObjectName(request_.url.toString(QUrl::FullyEncoded));
     deadline_->setSingleShot(true);
     QObject::connect(deadline_, &QTimer::timeout, this, &Exchange::onDeadline);
@@ -122,16 +125,10 @@ bool Exchange::drainSocketBounded() {
         received_.append(socket_->readAll());
         return true;
     }
-    const std::size_t maxWire = request_.maxResponseBytes + kMaxHeaderOverheadBytes;
-    const auto current = static_cast<std::size_t>(received_.size());
-    if (current > maxWire) {
-        fail(reducer::TransportFailure::Other,
-             QStringLiteral("the answer exceeded the size limit"));
-        return false;
-    }
-    const auto budget = static_cast<qint64>((maxWire - current) + 1U);
-    received_.append(socket_->read(budget));
-    if (static_cast<std::size_t>(received_.size()) > maxWire) {
+    // One byte over the limit ends the exchange below, so what is held here is never past it.
+    const auto maxWire = static_cast<qint64>(request_.maxResponseBytes + kMaxHeaderOverheadBytes);
+    received_.append(socket_->read(maxWire - received_.size() + 1));
+    if (received_.size() > maxWire) {
         fail(reducer::TransportFailure::Other,
              QStringLiteral("the answer exceeded the size limit"));
         return false;

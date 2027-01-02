@@ -206,6 +206,12 @@ PlayCardDecision derivePlayCard(PcLinkStatus link, const ScreenGrantInput& grant
             out.tone = CardTone::Muted;
             out.fix = CardFix::None;
             return out;
+        case PcLinkStatus::NotPaired:
+            out.status = CardStatus::NotPaired;
+            out.mark = CardMark::Ring;
+            out.tone = CardTone::Warning;
+            out.fix = CardFix::Pair;
+            return out;
         case PcLinkStatus::NeedsPairing:
             out.status = CardStatus::NeedsPairing;
             out.mark = CardMark::Triangle;

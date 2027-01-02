@@ -31,5 +31,13 @@ void dish::test::leaveRealPadsAlone() { setEveryDriver(L"0"); }
 
 void dish::test::letRealPadsIn() { setEveryDriver(L""); } // which removes the variables
 
+namespace {
+
+// SDL answers a failed assertion of its own with a dialog, and waits for whoever sits at the PC.
+void endOnSdlAssertions() { _wputenv_s(L"SDL_ASSERT", L"abort"); }
+
+} // namespace
+
 using dish::test::leaveRealPadsAlone;
 DISH_BEFORE_STATIC_OBJECTS(leaveRealPadsAlone)
+DISH_BEFORE_STATIC_OBJECTS(endOnSdlAssertions)

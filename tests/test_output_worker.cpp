@@ -23,8 +23,10 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <semaphore>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 using dish::input::usbparse::HidParser;
@@ -37,12 +39,15 @@ using namespace std::chrono_literals;
 
 namespace {
 
-// A pad that takes `delay` to accept each report, recording what it got and the thread that
-// wrote each feature report. It refuses the first `featureRefusals` feature reports and every one
-// whose message id is in `refusedMessages`, the way a dongle under load refuses a write; `gone`
-// is a pad that was unplugged, whose every feature write says so.
+// A pad that records what it got and the thread that wrote each feature report. One that `holds`
+// keeps its first report, of either kind, until the test lets it go: from `busy` on the worker is
+// at that write, however slow the PC. It refuses the first `featureRefusals` feature reports and
+// every one whose message id is in `refusedMessages`, the way a dongle under load refuses a write;
+// `gone` is a pad that was unplugged, whose every feature write says so.
 struct SlowPad {
-    std::chrono::milliseconds delay{0};
+    bool holds = false;
+    std::binary_semaphore busy{0};
+    std::binary_semaphore letGo{0};
     int featureRefusals = 0;
     std::vector<std::uint8_t> refusedMessages;
     bool gone = false;
@@ -74,12 +79,13 @@ class SlowWriter final : public HidReportWriter {
   public:
     explicit SlowWriter(SlowPad& pad) : pad_(pad) {}
     bool write(const std::uint8_t* data, std::size_t len) override {
-        std::this_thread::sleep_for(pad_.delay);
+        hold();
         const std::lock_guard<std::mutex> lock(pad_.mtx);
         pad_.reports.emplace_back(data, data + len);
         return true;
     }
     FeatureWrite writeFeature(const std::uint8_t* data, std::size_t len) override {
+        hold();
         const std::lock_guard<std::mutex> lock(pad_.mtx);
         ++pad_.featureCalls;
         if (pad_.gone) { return FeatureWrite::PadGone; }
@@ -97,6 +103,12 @@ class SlowWriter final : public HidReportWriter {
     }
 
   private:
+    void hold() {
+        if (!std::exchange(pad_.holds, false)) { return; }
+        pad_.busy.release();
+        static_cast<void>(pad_.letGo.try_acquire_for(10s)); // a test that failed never lets go
+    }
+
     SlowPad& pad_;
 };
 
@@ -159,34 +171,33 @@ std::wstring pipeName(const wchar_t* what) {
 
 TEST_CASE("a slow pad never delays the thread posting its feedback", "[output-worker]") {
     SlowPad pad;
-    pad.delay = 100ms;
+    pad.holds = true;
     OutputWorker worker(std::make_unique<SlowWriter>(pad), HidParser::DualSense);
-    auto slowest = std::chrono::steady_clock::duration::zero();
-    for (int i = 0; i < 50; ++i) {
-        const auto started = std::chrono::steady_clock::now();
-        worker.postRumble(static_cast<std::uint16_t>(i << 8), 0);
-        slowest = std::max(slowest, std::chrono::steady_clock::now() - started);
-    }
-    CHECK(slowest < 20ms);
-    CHECK(waitFor(pad, 1));
+    worker.postRumble(0x8000, 0);
+    REQUIRE(pad.busy.try_acquire_for(3s));
+    for (int i = 0; i < 50; ++i) { worker.postRumble(static_cast<std::uint16_t>(i << 8), 0); }
+    CHECK(pad.got().empty()); // every post is back, and the pad is still at the first report
+    pad.letGo.release();
+    CHECK(waitFor(pad, 2));
     worker.stop();
 }
 
 TEST_CASE("the newest feedback wins over a stale one", "[output-worker]") {
     SlowPad pad;
-    pad.delay = 150ms;
+    pad.holds = true;
     OutputWorker worker(std::make_unique<SlowWriter>(pad), HidParser::DualSense);
     worker.postRumble(0x1000, 0);
-    // The first write is under way now; these two land while the pad is busy.
-    std::this_thread::sleep_for(20ms);
+    REQUIRE(pad.busy.try_acquire_for(3s));
     worker.postRumble(0x2000, 0);
     worker.postRumble(0x3000, 0);
+    pad.letGo.release();
     REQUIRE(waitFor(pad, 2));
-    std::this_thread::sleep_for(400ms);
+    worker.postRumble(0x4000, 0); // a stale one still waiting would go out before it
+    REQUIRE(waitFor(pad, 3));
     const auto reports = pad.got();
-    REQUIRE(reports.size() == 2U);
     CHECK(reports[0][kStrongByte] == 0x10);
     CHECK(reports[1][kStrongByte] == 0x30);
+    CHECK(reports[2][kStrongByte] == 0x40);
     worker.stop();
 }
 
@@ -242,10 +253,12 @@ TEST_CASE("a running 2026 rumble is sent again until a stop", "[output-worker][t
 TEST_CASE("a 2015 Steam Controller's worker quiets a pad that is there, off the posting thread",
           "[output-worker][steam]") {
     SlowPad pad;
+    pad.holds = true;
     OutputWorker worker(std::make_unique<SlowWriter>(pad), HidParser::SteamController);
-    const auto started = std::chrono::steady_clock::now();
     worker.postPadLink(true);
-    CHECK(std::chrono::steady_clock::now() - started < 20ms);
+    REQUIRE(pad.busy.try_acquire_for(3s));
+    CHECK(pad.gotFeatures().empty()); // the post is back, and the pad is still at the first report
+    pad.letGo.release();
     REQUIRE(waitForFeatures(pad, 2));
     const auto features = pad.gotFeatures();
     REQUIRE(features[0].size() == 65U);
@@ -611,4 +624,27 @@ TEST_CASE("a feature write's verdict is a SET_REPORT", "[output-worker][diagnost
     CHECK(verdict->route == dish::diagnostics::WriteRoute::SetReport);
     CHECK(verdict->ok);
     worker.stop();
+}
+
+TEST_CASE("a Direct pad's running motors and stiff triggers stop when its claim ends",
+          "[output-worker]") {
+    SlowPad pad;
+    OutputWorker worker(std::make_unique<SlowWriter>(pad), HidParser::DualSense);
+    std::array<std::uint8_t, dish::input::usbout::kTriggerEffectBlockBytes> stiff{};
+    stiff[0] = 0x02;
+    stiff[1] = 0x90;
+    worker.postRumble(0x8000, 0x4000);
+    worker.postTriggerEffects(stiff, stiff);
+    REQUIRE(waitFor(pad, 2));
+    worker.stop();
+    const auto reports = pad.got();
+    REQUIRE(reports.size() >= 4U);
+    // Rumble stop report (motor bytes 3 & 4 zeroed) followed by released triggers (mode 0 at
+    // 11/22).
+    const auto& rumbleStop = reports[reports.size() - 2];
+    CHECK(rumbleStop.at(3) == 0U);
+    CHECK(rumbleStop.at(4) == 0U);
+    const auto& triggerRelease = reports.back();
+    CHECK(triggerRelease.at(11) == 0U);
+    CHECK(triggerRelease.at(22) == 0U);
 }

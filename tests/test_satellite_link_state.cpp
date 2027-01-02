@@ -1,53 +1,52 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
+//
+// What a satellite's link is called, for every session, every standing and
+// whether the last scan saw it.
 
 #include "core/reducer/SatelliteLinkState.h"
 
 #include <catch2/catch_test_macros.hpp>
 
 using dish::reducer::satelliteLinkState;
+using dish::reducer::SatelliteTrust;
 using dish::reducer::SessionPresence;
 using dish::reducer::UiLinkState;
 
-TEST_CASE("satelliteLinkState: live is connected", "[linkstate]") {
-    REQUIRE(satelliteLinkState(SessionPresence::Live, false, false) == UiLinkState::Connected);
-}
-
-TEST_CASE("satelliteLinkState: linking is connecting", "[linkstate]") {
-    REQUIRE(satelliteLinkState(SessionPresence::Linking, false, false) == UiLinkState::Connecting);
-}
-
-TEST_CASE("satelliteLinkState: faltering is unstable", "[linkstate]") {
-    REQUIRE(satelliteLinkState(SessionPresence::Faltering, false, false) == UiLinkState::Unstable);
-}
-
-TEST_CASE("satelliteLinkState: idle and stale needs pairing", "[linkstate]") {
-    REQUIRE(satelliteLinkState(SessionPresence::Idle, /*isStale=*/true, false) ==
-            UiLinkState::Stale);
-}
-
-TEST_CASE("satelliteLinkState: idle and discovered is ready", "[linkstate]") {
-    REQUIRE(satelliteLinkState(SessionPresence::Idle, false, /*isDiscovered=*/true) ==
-            UiLinkState::Ready);
-}
-
-TEST_CASE("satelliteLinkState: idle remembered-only is saved", "[linkstate]") {
-    REQUIRE(satelliteLinkState(SessionPresence::Idle, false, false) == UiLinkState::Saved);
-}
-
-TEST_CASE("satelliteLinkState: stale presence is always needs pairing", "[linkstate]") {
-    // A Stale presence dropped the key, so being discovered cannot rescue it.
-    REQUIRE(satelliteLinkState(SessionPresence::Stale, false, false) == UiLinkState::Stale);
-    REQUIRE(satelliteLinkState(SessionPresence::Stale, false, true) == UiLinkState::Stale);
-}
-
-TEST_CASE("satelliteLinkState: stale wins over discovered when idle", "[linkstate]") {
-    REQUIRE(satelliteLinkState(SessionPresence::Idle, /*isStale=*/true, /*isDiscovered=*/true) ==
-            UiLinkState::Stale);
-}
-
-TEST_CASE("satelliteLinkState: a connected link ignores stale and discovered flags",
+TEST_CASE("satellite link: with no session it is the trust, then whether it was seen",
           "[linkstate]") {
-    REQUIRE(satelliteLinkState(SessionPresence::Live, /*isStale=*/true, /*isDiscovered=*/true) ==
-            UiLinkState::Connected);
+    struct Row {
+        SatelliteTrust trust;
+        bool isSeen;
+        UiLinkState expected;
+    };
+    const Row rows[] = {
+        // No key, and nobody refused one: a PC this device is not paired with.
+        {SatelliteTrust::NotPaired, true, UiLinkState::Found},
+        {SatelliteTrust::NotPaired, false, UiLinkState::Saved},
+        {SatelliteTrust::Paired, true, UiLinkState::Ready},
+        {SatelliteTrust::Paired, false, UiLinkState::Saved},
+        // It forgot this device, whether or not it answers now.
+        {SatelliteTrust::Refused, true, UiLinkState::Stale},
+        {SatelliteTrust::Refused, false, UiLinkState::Stale},
+    };
+    for (const Row& row : rows) {
+        CAPTURE(static_cast<int>(row.trust), row.isSeen);
+        CHECK(satelliteLinkState(SessionPresence::Idle, row.trust, row.isSeen) == row.expected);
+    }
+}
+
+TEST_CASE("satellite link: a session that is up or coming up outranks the rest", "[linkstate]") {
+    for (const auto trust :
+         {SatelliteTrust::NotPaired, SatelliteTrust::Paired, SatelliteTrust::Refused}) {
+        for (const bool isSeen : {false, true}) {
+            CAPTURE(static_cast<int>(trust), isSeen);
+            CHECK(satelliteLinkState(SessionPresence::Linking, trust, isSeen) ==
+                  UiLinkState::Connecting);
+            CHECK(satelliteLinkState(SessionPresence::Live, trust, isSeen) ==
+                  UiLinkState::Connected);
+            CHECK(satelliteLinkState(SessionPresence::Faltering, trust, isSeen) ==
+                  UiLinkState::Unstable);
+        }
+    }
 }

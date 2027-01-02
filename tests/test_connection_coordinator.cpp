@@ -1,104 +1,103 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// Drives the real WifiConnectionManager + ConnectionHub over an in-memory
-// ConnectionStore, so no sockets are opened. Reactivity comes through the real
+// The connection list and its commands, over the real manager and hub, a scripted
+// REST API and virtual time (SatelliteRun.h). Reactivity comes through the real
 // signals: bind/unbind fire the hub's `changed`, forget fires `poolChanged`.
 
-#include "Network/ConnectionHub.h"
-#include "Network/ConnectionStore.h"
-#include "Network/WifiConnectionManager.h"
 #include "composer/ConnectionCoordinator.h"
-#include "core/reducer/SatelliteLinkState.h"
 
-#include "QSettingsFixture.h"
+#include "Network/ConnectionStore.h"
+#include "Network/MoonlightHttpClient.h"
+#include "Network/MoonlightManager.h"
+#include "Network/WifiConnection.h"
+#include "SatelliteRun.h"
+#include "ServerPacket.h"
+#include "core/model/Protocol.h"
+#include "core/reducer/SatelliteLinkState.h"
+#include "satellite_client_test_access.h"
+#include "wifi_connection_test_access.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
-#include <QCoreApplication>
+#include <QList>
+#include <QObject>
+#include <QSettings>
 #include <QString>
+#include <QStringList>
 
+#include <array>
+#include <chrono>
+#include <cstdint>
+#include <functional>
 #include <memory>
+#include <optional>
+#include <utility>
 #include <vector>
 
 using dish::composer::ConnectionCoordinator;
 using dish::composer::ConnectionRow;
+using dish::composer::CustomConnectionErrorKind;
 using dish::models::DiscoveredServer;
+using dish::net::MoonlightManager;
+using dish::net::MoonlightXmlResponse;
+using dish::net::SatelliteClientTestAccess;
+using dish::net::WifiConnection;
 using dish::reducer::UiLinkState;
-using dish::test::makeSharedSettings;
+using dish::test::CannedAnswer;
+using dish::test::kPairingKeyHex;
+using dish::test::kPairRoute;
+using dish::test::kSessionGrant;
+using dish::test::kSessionsRoute;
+using dish::test::SatelliteRun;
 
 namespace {
 
-// WifiConnectionManager builds an HTTPClient whose app-static factory asserts
-// unless a QCoreApplication exists, and Catch2WithMain creates none. The
-// function-local static with a leaked argv keeps one alive for the process.
-void ensureApp() {
-    if (QCoreApplication::instance() != nullptr) { return; }
-    static int argc = 1;
-    static char arg0[] = "DishTests";
-    static char* argv[] = {arg0, nullptr};
-    static QCoreApplication app(argc, argv);
-}
-
 DiscoveredServer sat(const QString& machineId, const QString& ip, const QString& name = {}) {
-    DiscoveredServer s;
-    s.machineId = machineId;
-    s.ip = ip;
-    s.name = name;
-    s.udpPort = 9876;
-    s.pairPort = 9443;
-    s.httpPort = 9443;
-    return s;
+    return dish::test::satelliteNamed(name, machineId, ip);
 }
 
 QString midId(const QString& machineId) { return QStringLiteral("mid:") + machineId; }
 
-// Construction order matches AppModel (store -> manager -> hub -> coordinator).
-// The seed is remembered BEFORE the coordinator exists so its eager initial
-// refresh sees it.
-struct Fixture {
-    std::unique_ptr<dish::net::ConnectionStore> store;
-    std::unique_ptr<dish::net::WifiConnectionManager> wifi;
-    std::unique_ptr<dish::net::ConnectionHub> hub;
-    std::unique_ptr<ConnectionCoordinator> coord;
-
-    explicit Fixture(const std::vector<DiscoveredServer>& seed = {}) {
-        ensureApp();
-        auto shared = makeSharedSettings();
-        store = std::make_unique<dish::net::ConnectionStore>(
-            std::unique_ptr<QSettings>(new QSettings(shared->fileName(), QSettings::IniFormat)));
-        for (const auto& s : seed) { store->remember(s); }
-        wifi = std::make_unique<dish::net::WifiConnectionManager>(store.get());
-        hub = std::make_unique<dish::net::ConnectionHub>(wifi.get(), store.get());
-        coord = std::make_unique<ConnectionCoordinator>(wifi.get(), hub.get());
+// Settings that remember these satellites before the run starts, so the coordinator's first
+// refresh finds them.
+std::shared_ptr<QSettings> remembering(const QList<DiscoveredServer>& pcs) {
+    auto settings = SatelliteRun::freshSettings();
+    dish::net::ConnectionStore store(
+        std::make_unique<QSettings>(settings->fileName(), QSettings::IniFormat));
+    for (const auto& pc : pcs) {
+        store.remember(pc);
+        store.setSharedKey(kPairingKeyHex, pc.id());
     }
+    return settings;
+}
 
-    std::optional<ConnectionRow> row(const QString& id) const {
-        return coord->summary(id.toStdString());
-    }
-};
+std::optional<ConnectionRow> rowOf(const SatelliteRun& f, const QString& id) {
+    return f.rows.summary(id.toStdString());
+}
 
 } // namespace
 
 TEST_CASE("coordinator: initial connections list is empty when no sources have data", "[coord]") {
-    Fixture f;
-    REQUIRE(f.coord->connections().value().empty());
+    SatelliteRun f;
+    REQUIRE(f.rows.connections().value().empty());
 }
 
 TEST_CASE("coordinator: connections() re-exposes the SAME observable (no mirror)", "[coord]") {
-    Fixture f;
-    f.hub->bind(QStringLiteral("slot-A"), midId("m1")); // no such conn, but it fires
+    SatelliteRun f;
+    f.hub.bind(QStringLiteral("slot-A"), midId("m1")); // no such conn, but it fires
     int emissions = 0;
-    auto sub = f.coord->connections().subscribe(
+    auto sub = f.rows.connections().subscribe(
         [&](const std::vector<ConnectionRow>&) { ++emissions; }, /*emitCurrent=*/true);
     const int afterInitial = emissions; // the eager replay
-    f.hub->unbind(QStringLiteral("slot-A"));
+    f.hub.unbind(QStringLiteral("slot-A"));
     REQUIRE(emissions >= afterInitial);
 }
 
 TEST_CASE("coordinator: a remembered satellite appears as a Saved row", "[coord]") {
-    Fixture f({sat("m1", "10.0.0.1", "Pc")});
-    const auto rows = f.coord->connections().value();
+    SatelliteRun f(remembering({sat("m1", "10.0.0.1", "Pc")}));
+    const auto rows = f.rows.connections().value();
     REQUIRE(rows.size() == 1);
     REQUIRE(rows[0].id == midId("m1").toStdString());
     REQUIRE(rows[0].label == "Pc");
@@ -107,129 +106,431 @@ TEST_CASE("coordinator: a remembered satellite appears as a Saved row", "[coord]
 }
 
 TEST_CASE("coordinator: summary(id) returns the matching row or nullopt", "[coord]") {
-    Fixture f({sat("m1", "10.0.0.1", "Pc")});
-    const auto s = f.coord->summary(midId("m1").toStdString());
+    SatelliteRun f(remembering({sat("m1", "10.0.0.1", "Pc")}));
+    const auto s = rowOf(f, midId("m1"));
     REQUIRE(s.has_value());
     REQUIRE(s->label == "Pc");
-    REQUIRE_FALSE(f.coord->summary("nope").has_value());
+    REQUIRE_FALSE(rowOf(f, QStringLiteral("nope")).has_value());
 }
 
 TEST_CASE("coordinator: bind reflects the slot in the connection's row", "[coord]") {
-    Fixture f({sat("m1", "10.0.0.1", "Pc")});
-    f.coord->bind(QStringLiteral("slot-A"), midId("m1"));
+    SatelliteRun f(remembering({sat("m1", "10.0.0.1", "Pc")}));
+    f.rows.bind(QStringLiteral("slot-A"), midId("m1"));
 
-    const auto r = f.row(midId("m1"));
+    const auto r = rowOf(f, midId("m1"));
     REQUIRE(r.has_value());
     REQUIRE(r->boundSlotId == "slot-A");
 }
 
 TEST_CASE("coordinator: unbind clears the binding from the row", "[coord]") {
-    Fixture f({sat("m1", "10.0.0.1", "Pc")});
-    f.coord->bind(QStringLiteral("slot-A"), midId("m1"));
-    REQUIRE(f.row(midId("m1"))->boundSlotId == "slot-A");
+    SatelliteRun f(remembering({sat("m1", "10.0.0.1", "Pc")}));
+    f.rows.bind(QStringLiteral("slot-A"), midId("m1"));
+    REQUIRE(rowOf(f, midId("m1"))->boundSlotId == "slot-A");
 
-    f.coord->unbind(QStringLiteral("slot-A"));
-    REQUIRE(f.row(midId("m1"))->boundSlotId.empty());
+    f.rows.unbind(QStringLiteral("slot-A"));
+    REQUIRE(rowOf(f, midId("m1"))->boundSlotId.empty());
 }
 
 TEST_CASE("coordinator: binding a slot to a new connection moves it off the prior one", "[coord]") {
-    Fixture f({sat("m1", "10.0.0.1", "A"), sat("m2", "10.0.0.2", "B")});
-    f.coord->bind(QStringLiteral("slot-A"), midId("m1"));
-    f.coord->bind(QStringLiteral("slot-A"), midId("m2"));
+    SatelliteRun f(remembering({sat("m1", "10.0.0.1", "A"), sat("m2", "10.0.0.2", "B")}));
+    f.rows.bind(QStringLiteral("slot-A"), midId("m1"));
+    f.rows.bind(QStringLiteral("slot-A"), midId("m2"));
 
-    REQUIRE(f.row(midId("m1"))->boundSlotId.empty());
-    REQUIRE(f.row(midId("m2"))->boundSlotId == "slot-A");
+    REQUIRE(rowOf(f, midId("m1"))->boundSlotId.empty());
+    REQUIRE(rowOf(f, midId("m2"))->boundSlotId == "slot-A");
 }
 
 TEST_CASE("coordinator: forgetConnection clears the binding then forgets the satellite",
           "[coord]") {
-    Fixture f({sat("m1", "10.0.0.1", "Pc")});
-    f.coord->bind(QStringLiteral("slot-A"), midId("m1"));
-    REQUIRE(f.row(midId("m1"))->boundSlotId == "slot-A");
+    SatelliteRun f(remembering({sat("m1", "10.0.0.1", "Pc")}));
+    f.rows.bind(QStringLiteral("slot-A"), midId("m1"));
+    REQUIRE(rowOf(f, midId("m1"))->boundSlotId == "slot-A");
 
-    f.coord->forgetConnection(midId("m1"));
+    f.rows.forgetConnection(midId("m1"));
 
-    REQUIRE(f.coord->connections().value().empty());
-    REQUIRE(f.wifi->remembered().isEmpty());
-    REQUIRE_FALSE(f.hub->bindings().contains(QStringLiteral("slot-A")));
+    REQUIRE(f.rows.connections().value().empty());
+    REQUIRE(f.manager.remembered().isEmpty());
+    REQUIRE_FALSE(f.hub.bindings().contains(QStringLiteral("slot-A")));
 }
 
 TEST_CASE("coordinator: connectionsChanged fires on a binding change", "[coord]") {
-    Fixture f({sat("m1", "10.0.0.1", "Pc")});
+    SatelliteRun f(remembering({sat("m1", "10.0.0.1", "Pc")}));
     int changes = 0;
-    QObject::connect(f.coord.get(), &ConnectionCoordinator::connectionsChanged, [&] { ++changes; });
-    f.coord->bind(QStringLiteral("slot-A"), midId("m1"));
+    QObject::connect(&f.rows, &ConnectionCoordinator::connectionsChanged, [&] { ++changes; });
+    f.rows.bind(QStringLiteral("slot-A"), midId("m1"));
     REQUIRE(changes >= 1);
 }
 
 TEST_CASE("coordinator: forgetting one connection leaks no row for it", "[coord]") {
-    Fixture f({sat("m1", "10.0.0.1", "Pc"), sat("m2", "10.0.0.2", "Other")});
-    REQUIRE(f.coord->connections().value().size() == 2);
+    SatelliteRun f(remembering({sat("m1", "10.0.0.1", "Pc"), sat("m2", "10.0.0.2", "Other")}));
+    REQUIRE(f.rows.connections().value().size() == 2);
 
-    f.coord->forgetConnection(midId("m1"));
-    const auto rows = f.coord->connections().value();
+    f.rows.forgetConnection(midId("m1"));
+    const auto rows = f.rows.connections().value();
     REQUIRE(rows.size() == 1);
     REQUIRE(rows[0].id == midId("m2").toStdString());
 }
 
-TEST_CASE("coordinator: autoReconnectAll with no remembered hosts is a quiet no-op", "[coord]") {
-    Fixture f;
-    f.coord->autoReconnectAll();
-    REQUIRE(f.coord->connections().value().empty());
-}
-
 TEST_CASE("coordinator: rows are sorted by label", "[coord]") {
-    Fixture f({sat("m1", "10.0.0.1", "Zeta"), sat("m2", "10.0.0.2", "Alpha")});
-    const auto rows = f.coord->connections().value();
+    SatelliteRun f(remembering({sat("m1", "10.0.0.1", "Zeta"), sat("m2", "10.0.0.2", "Alpha")}));
+    const auto rows = f.rows.connections().value();
     REQUIRE(rows.size() == 2);
     REQUIRE(rows[0].label == "Alpha");
     REQUIRE(rows[1].label == "Zeta");
 }
 
-// The live orchestration has no network seam in this harness: reconnectConnection()
-// kicks a real blocking startDiscovery() and a successful reconnect/disconnect
-// opens or tears down a real session, which hangs the test process on exit. Only
-// the network-free contract is pinned below.
+TEST_CASE("coordinator: a connected satellite's row says what it runs and how far away it is",
+          "[coord]") {
+    SatelliteRun f(remembering({sat("m1", "10.0.0.1", "Pc")}));
+    f.effects.allowLinks();
+    f.rest->answer("PUT", kSessionsRoute, CannedAnswer{200, kSessionGrant});
+    f.rest->answer("GET", QStringLiteral("/api/server/capabilities"),
+                   CannedAnswer{200, R"({"protocolVersion":6,"serverVersion":"3.0.0",)"
+                                     R"("backend":{"id":"vigem","available":true}})"});
+    f.rows.autoReconnectAll();
+    f.settle();
+    CHECK(rowOf(f, midId("m1"))->live == UiLinkState::Connected);
+    CHECK(rowOf(f, midId("m1"))->serverVersion == "3.0.0");
+    CHECK(rowOf(f, midId("m1"))->backendName == "vigem");
+    CHECK(rowOf(f, midId("m1"))->latencyOneWayMs == 0.0);
+
+    // The answer to a heartbeat that went out 12 ms ago.
+    WifiConnection* const conn = f.manager.get(midId("m1"));
+    const std::array<std::uint8_t, 4> token{0, 0, 0, 1};
+    const std::array<std::uint8_t, 32> key{};
+    conn->client()->setConnectionParams(token, key, dish::proto::kProtocolVersion);
+    const auto now = std::chrono::steady_clock::now().time_since_epoch();
+    SatelliteClientTestAccess::armPing(
+        *conn->client(),
+        std::chrono::duration_cast<std::chrono::microseconds>(now).count() - 12'000);
+    const auto ack = dish::test::sealServerPacket(token, key, dish::proto::kMsgHeartbeatAck,
+                                                  {0x01, 0x01, 0x00, 0x04, 0x00, 0x01}, 1);
+    SatelliteClientTestAccess::processIncoming(*conn->client(), ack.data(), ack.size());
+    dish::net::WifiConnectionTestAccess::tick(*conn);
+    CHECK(rowOf(f, midId("m1"))->latencyOneWayMs >= 6.0);
+}
+
+TEST_CASE("coordinator: autoReconnectAll dials every remembered satellite, and nothing without one",
+          "[coord][reconnect]") {
+    SatelliteRun none;
+    none.rows.autoReconnectAll();
+    CHECK(none.rest->requests().empty());
+
+    SatelliteRun two(remembering({sat("m1", "10.0.0.1"), sat("m2", "10.0.0.2")}));
+    two.rows.autoReconnectAll();
+    CHECK(two.rest->count("PUT", kSessionsRoute) == 2);
+}
+
+TEST_CASE("coordinator: reconnecting a satellite in sight dials it where it was seen",
+          "[coord][reconnect]") {
+    SatelliteRun f(remembering({sat("m1", "10.0.0.1", "Pc")}));
+    f.scanSees({sat("m1", "10.0.0.7", "Pc")});
+    const auto before = f.rest->requests().size();
+
+    f.rows.reconnectConnection(midId("m1"));
+
+    REQUIRE(f.rest->requests().size() == before + 1);
+    CHECK(f.rest->requests().back().host == QStringLiteral("10.0.0.7"));
+    CHECK(f.effects.scansStarted() == 0); // no new look round the network
+}
+
+TEST_CASE("coordinator: reconnecting a satellite out of sight looks for it and dials where it was",
+          "[coord][reconnect]") {
+    SatelliteRun f(remembering({sat("m1", "10.0.0.1", "Pc")}));
+
+    f.rows.reconnectConnection(midId("m1"));
+    CHECK(f.effects.scansStarted() == 1);
+    REQUIRE(f.rest->requests().size() == 1);
+    CHECK(f.rest->requests().front().host == QStringLiteral("10.0.0.1"));
+
+    f.rows.reconnectConnection(midId("nope")); // the scan under way does for this one too
+    CHECK(f.effects.scansStarted() == 1);
+    CHECK(f.rest->requests().size() == 1);
+}
 
 TEST_CASE("coordinator: disconnect of a remembered-but-not-live satellite keeps its row "
           "(graceful, not a forget)",
           "[coord][disconnect]") {
-    Fixture f({sat("m1", "10.0.0.1", "Pc")});
-    f.coord->disconnectConnection(midId("m1"));
-    REQUIRE_FALSE(f.wifi->remembered().isEmpty());
-    const auto r = f.row(midId("m1"));
+    SatelliteRun f(remembering({sat("m1", "10.0.0.1", "Pc")}));
+    f.rows.disconnectConnection(midId("m1"));
+    REQUIRE_FALSE(f.manager.remembered().isEmpty());
+    const auto r = rowOf(f, midId("m1"));
     REQUIRE(r.has_value());
     REQUIRE(r->live == UiLinkState::Saved);
 }
 
 TEST_CASE("coordinator: disconnect of an unknown id is a quiet no-op", "[coord][disconnect]") {
-    Fixture f({sat("m1", "10.0.0.1", "Pc")});
-    f.coord->disconnectConnection(midId("nope"));
-    REQUIRE(f.coord->connections().value().size() == 1);
+    SatelliteRun f(remembering({sat("m1", "10.0.0.1", "Pc")}));
+    f.rows.disconnectConnection(midId("nope"));
+    REQUIRE(f.rows.connections().value().size() == 1);
 }
 
-TEST_CASE("coordinator: addCustomConnectionAuto rejects empty/invalid addresses with typed "
-          "InvalidAddress and cancelCustomConnection clears busy state",
+// ── A PC added by its address ───────────────────────────────────────────────
+
+namespace {
+
+const QString kPcAddress = QStringLiteral("10.0.0.99");
+const CannedAnswer kAsksForAPin{401, R"({"ok":false})"};
+
+struct Outcome {
+    bool ok = false;
+    QString transport;
+    QString targetId;
+    QString label;
+    bool needsPairing = false;
+    CustomConnectionErrorKind kind = CustomConnectionErrorKind::None;
+    QString message;
+};
+
+// A run beside a Moonlight manager whose hosts answer when the test says so.
+class AddRun : public SatelliteRun {
+  public:
+    AddRun() : moonlight(settings) {
+        moonlight.setCustomProbeEffectsForTest(
+            [](const QString&, QObject*, const std::function<void(const QStringList&)>& done) {
+                done({});
+            },
+            [this](const QString& ip, int port, QObject*,
+                   std::function<void(const MoonlightXmlResponse&)> done) {
+                moonlightAsked.append(QStringLiteral("%1:%2").arg(ip).arg(port));
+                answerMoonlight = std::move(done);
+            });
+        rows.setMoonlightManager(&moonlight);
+        QObject::connect(
+            &rows, &ConnectionCoordinator::customConnectionFinished, &rows,
+            [this](bool ok, const QString& transport, const QString& targetId, const QString& label,
+                   bool needsPairing, CustomConnectionErrorKind kind, const QString& message) {
+                outcomes.push_back({ok, transport, targetId, label, needsPairing, kind, message});
+            });
+    }
+
+    void moonlightIsThere() {
+        MoonlightXmlResponse r;
+        r.reachable = true;
+        r.statusCode = dish::net::kMoonlightStatusOk;
+        r.values.insert(QStringLiteral("uniqueid"), QStringLiteral("uuid-1"));
+        r.values.insert(QStringLiteral("hostname"), QStringLiteral("Den PC"));
+        answerMoonlight(r);
+    }
+    void moonlightIsNotThere() { answerMoonlight(MoonlightXmlResponse{}); }
+
+    bool satelliteAsked() const { return !rest->requests().empty(); }
+
+    MoonlightManager moonlight;
+    QStringList moonlightAsked;
+    std::function<void(const MoonlightXmlResponse&)> answerMoonlight;
+    std::vector<Outcome> outcomes;
+};
+
+} // namespace
+
+TEST_CASE("coordinator: a Satellite added by its address says whether it needs pairing",
           "[coord][custom]") {
-    Fixture f;
-    bool sawFinished = false;
-    bool finishedOk = true;
-    auto finishedKind = dish::composer::CustomConnectionErrorKind::None;
-    QObject::connect(f.coord.get(), &ConnectionCoordinator::customConnectionFinished, f.coord.get(),
-                     [&](bool ok, const QString&, const QString&, const QString&, bool,
-                         dish::composer::CustomConnectionErrorKind kind, const QString&) {
-                         sawFinished = true;
-                         finishedOk = ok;
-                         finishedKind = kind;
-                     });
+    AddRun f;
+    f.rest->answer("POST", kPairRoute, kAsksForAPin);
+    CHECK(f.rows.addCustomConnection(QStringLiteral("satellite"), kPcAddress,
+                                     QStringLiteral("Den PC"), 9900));
+    CHECK(f.rows.customConnectionBusy());
+    f.settle();
 
-    CHECK_FALSE(f.coord->addCustomConnectionAuto(QStringLiteral("   ")));
-    CHECK(sawFinished);
-    CHECK_FALSE(finishedOk);
-    CHECK(finishedKind == dish::composer::CustomConnectionErrorKind::InvalidAddress);
-    CHECK_FALSE(f.coord->customConnectionBusy());
+    REQUIRE(f.outcomes.size() == 1);
+    const Outcome& added = f.outcomes.front();
+    CHECK(added.ok);
+    CHECK(added.transport == QStringLiteral("satellite"));
+    CHECK(added.targetId == QStringLiteral("wifi:10.0.0.99:9900"));
+    CHECK(added.label == QStringLiteral("Den PC"));
+    CHECK(added.needsPairing);
+    CHECK(added.kind == CustomConnectionErrorKind::None);
+    CHECK_FALSE(f.rows.customConnectionBusy());
+    CHECK(f.moonlightAsked.isEmpty());
+}
 
-    // Calling cancel when idle is a clean no-op.
-    f.coord->cancelCustomConnection();
-    CHECK_FALSE(f.coord->customConnectionBusy());
+TEST_CASE("coordinator: a Satellite that does not answer, or cannot be one, says why",
+          "[coord][custom]") {
+    AddRun f;
+    SECTION("no answer") {
+        CHECK(f.rows.addCustomConnection(QStringLiteral("satellite"), kPcAddress));
+        CHECK(f.outcomes.empty());
+        f.settle();
+    }
+    SECTION("no address: known at once") {
+        CHECK_FALSE(f.rows.addCustomConnection(QStringLiteral("satellite"), QStringLiteral("  ")));
+        CHECK_FALSE(f.satelliteAsked());
+    }
+    REQUIRE(f.outcomes.size() == 1);
+    CHECK_FALSE(f.outcomes.front().ok);
+    CHECK(f.outcomes.front().transport == QStringLiteral("satellite"));
+    CHECK(f.outcomes.front().kind == CustomConnectionErrorKind::TransportMessage);
+    CHECK_FALSE(f.outcomes.front().message.isEmpty());
+    CHECK_FALSE(f.rows.customConnectionBusy());
+}
+
+TEST_CASE("coordinator: a Moonlight host added by its address is asked, and no Satellite is",
+          "[coord][custom]") {
+    AddRun f;
+    CHECK(f.rows.addCustomConnection(QStringLiteral("moonlight"), kPcAddress));
+    CHECK(f.rows.customConnectionBusy());
+    CHECK(f.moonlightAsked == QStringList{QStringLiteral("10.0.0.99:47989")});
+
+    SECTION("it is there") {
+        f.moonlightIsThere();
+        REQUIRE(f.outcomes.size() == 1);
+        CHECK(f.outcomes.front().ok);
+        CHECK(f.outcomes.front().targetId == QStringLiteral("ml:ip:10.0.0.99"));
+        CHECK(f.outcomes.front().label == QStringLiteral("Den PC"));
+        CHECK(f.outcomes.front().needsPairing);
+        CHECK(f.outcomes.front().kind == CustomConnectionErrorKind::None);
+    }
+    SECTION("it is not") {
+        f.moonlightIsNotThere();
+        REQUIRE(f.outcomes.size() == 1);
+        CHECK_FALSE(f.outcomes.front().ok);
+        CHECK(f.outcomes.front().kind == CustomConnectionErrorKind::TransportMessage);
+        CHECK_FALSE(f.outcomes.front().message.isEmpty());
+    }
+    CHECK(f.outcomes.front().transport == QStringLiteral("moonlight"));
+    CHECK_FALSE(f.rows.customConnectionBusy());
+    CHECK_FALSE(f.satelliteAsked());
+}
+
+TEST_CASE("coordinator: without Moonlight a Moonlight host cannot be added", "[coord][custom]") {
+    AddRun f;
+    f.rows.setMoonlightManager(nullptr);
+    CHECK_FALSE(f.rows.addCustomConnection(QStringLiteral("moonlight"), kPcAddress));
+    CHECK_FALSE(f.rows.customConnectionBusy());
+    CHECK(f.outcomes.empty());
+}
+
+TEST_CASE("coordinator: an answer to a cancelled or replaced request says nothing",
+          "[coord][custom]") {
+    AddRun f;
+    f.rest->hold();
+    const bool isMoonlight = GENERATE(false, true);
+    REQUIRE(f.rows.addCustomConnection(
+        isMoonlight ? QStringLiteral("moonlight") : QStringLiteral("satellite"), kPcAddress));
+    const auto lateAnswer = f.answerMoonlight;
+
+    SECTION("cancelled") {
+        f.rows.cancelCustomConnection();
+        CHECK_FALSE(f.rows.customConnectionBusy());
+        f.rest->release();
+        if (isMoonlight) { lateAnswer(MoonlightXmlResponse{}); }
+        f.settle();
+        CHECK(f.outcomes.empty());
+    }
+    SECTION("replaced") {
+        REQUIRE(
+            f.rows.addCustomConnection(QStringLiteral("moonlight"), QStringLiteral("10.0.0.98")));
+        f.rest->release();
+        if (isMoonlight) { lateAnswer(MoonlightXmlResponse{}); }
+        f.settle();
+        CHECK(f.rows.customConnectionBusy());
+        CHECK(f.outcomes.empty());
+        f.moonlightIsThere();
+        REQUIRE(f.outcomes.size() == 1);
+        CHECK(f.outcomes.front().targetId == QStringLiteral("ml:ip:10.0.0.98"));
+    }
+}
+
+TEST_CASE("coordinator: an answer that comes after the coordinator finds nobody",
+          "[coord][custom]") {
+    AddRun f;
+    auto gone = std::make_unique<ConnectionCoordinator>(&f.manager, &f.hub);
+    gone->setMoonlightManager(&f.moonlight);
+    const auto ask = GENERATE(as<const char*>{}, "satellite", "moonlight", "auto");
+    CAPTURE(ask);
+    f.rest->hold();
+    if (QLatin1String(ask) == QLatin1String("auto")) {
+        REQUIRE(gone->addCustomConnectionAuto(kPcAddress));
+    } else {
+        REQUIRE(gone->addCustomConnection(QLatin1String(ask), kPcAddress));
+    }
+    gone.reset();
+    if (f.answerMoonlight) { f.moonlightIsThere(); }
+    f.rest->release();
+    f.settle();
+    CHECK(f.outcomes.empty());
+}
+
+TEST_CASE("coordinator: an address that is none is refused before anything is asked",
+          "[coord][custom]") {
+    AddRun f;
+    CHECK_FALSE(f.rows.addCustomConnectionAuto(QStringLiteral("   ")));
+    REQUIRE(f.outcomes.size() == 1);
+    CHECK_FALSE(f.outcomes.front().ok);
+    CHECK(f.outcomes.front().kind == CustomConnectionErrorKind::InvalidAddress);
+    CHECK_FALSE(f.rows.customConnectionBusy());
+    CHECK_FALSE(f.satelliteAsked());
+    CHECK(f.moonlightAsked.isEmpty());
+
+    f.rows.cancelCustomConnection(); // nothing under way
+    CHECK_FALSE(f.rows.customConnectionBusy());
+}
+
+TEST_CASE("coordinator: the port or the protocol a person names decides who is asked",
+          "[coord][custom]") {
+    struct Row {
+        QString address;
+        QString protocol;
+        bool isMoonlight;
+    };
+    const auto row = GENERATE(Row{QStringLiteral("10.0.0.99:9443"), QStringLiteral("auto"), false},
+                              Row{QStringLiteral("10.0.0.99:47989"), QStringLiteral("auto"), true},
+                              Row{QStringLiteral("10.0.0.99:47990"), QStringLiteral("auto"), true},
+                              Row{kPcAddress, QStringLiteral("satellite"), false},
+                              Row{kPcAddress, QStringLiteral("moonlight"), true},
+                              Row{kPcAddress, QStringLiteral("gamestream"), true},
+                              Row{kPcAddress, QStringLiteral("punktfunk"), true});
+    CAPTURE(row.address.toStdString(), row.protocol.toStdString());
+    AddRun f;
+    CHECK(f.rows.addCustomConnectionAuto(row.address, {}, row.protocol));
+    CHECK(f.satelliteAsked() == !row.isMoonlight);
+    CHECK(f.moonlightAsked.isEmpty() == !row.isMoonlight);
+}
+
+TEST_CASE("coordinator: without a protocol both are asked, and a Satellite comes first",
+          "[coord][custom]") {
+    const bool satelliteIsThere = GENERATE(true, false);
+    const bool moonlightIsThere = GENERATE(true, false);
+    const bool moonlightIsFirst = GENERATE(true, false);
+    CAPTURE(satelliteIsThere, moonlightIsThere, moonlightIsFirst);
+    AddRun f;
+    const auto moonlightAnswers = [&] {
+        moonlightIsThere ? f.moonlightIsThere() : f.moonlightIsNotThere();
+    };
+    if (satelliteIsThere) { f.rest->answer("POST", kPairRoute, kAsksForAPin); }
+    f.rest->hold();
+    CHECK(f.rows.addCustomConnectionAuto(kPcAddress));
+    CHECK(f.rows.customConnectionBusy());
+    CHECK(f.satelliteAsked());
+    CHECK(f.moonlightAsked.size() == 1);
+
+    if (moonlightIsFirst) {
+        moonlightAnswers();
+        CHECK(f.outcomes.empty()); // the Satellite may still answer
+    }
+    f.rest->release();
+    f.settle();
+    if (!moonlightIsFirst) { moonlightAnswers(); }
+
+    REQUIRE(f.outcomes.size() == 1);
+    const Outcome& added = f.outcomes.front();
+    CHECK(added.ok == (satelliteIsThere || moonlightIsThere));
+    CHECK(added.needsPairing == added.ok);
+    CHECK(added.transport == (satelliteIsThere   ? QStringLiteral("satellite")
+                              : moonlightIsThere ? QStringLiteral("moonlight")
+                                                 : QStringLiteral("auto")));
+    CHECK(added.kind ==
+          (added.ok ? CustomConnectionErrorKind::None : CustomConnectionErrorKind::UnreachableAll));
+    CHECK_FALSE(f.rows.customConnectionBusy());
+}
+
+TEST_CASE("coordinator: without Moonlight the Satellite's answer is the whole answer",
+          "[coord][custom]") {
+    AddRun f;
+    f.rows.setMoonlightManager(nullptr);
+    CHECK(f.rows.addCustomConnectionAuto(kPcAddress));
+    f.settle();
+    REQUIRE(f.outcomes.size() == 1);
+    CHECK(f.outcomes.front().kind == CustomConnectionErrorKind::UnreachableAll);
 }

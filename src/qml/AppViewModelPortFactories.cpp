@@ -137,6 +137,7 @@ ControllersPorts makeControllersPorts(const AppShellHandles& h) {
                    : QVariantList{};
     };
     p.onCaptureStateChanged = h.syncInputOwnership;
+    p.postActionToast = h.postActionToast;
     return p;
 }
 
@@ -412,7 +413,7 @@ PlayViewModelPorts makePlayViewModelPorts(const AppShellHandles& h) {
     p.satelliteRows = [m = h.model] { return m->connections()->connections().value(); };
     p.wifiConnection = [m = h.model](const QString& id) { return m->wifi()->get(id); };
     p.hasPersistedSatellitePairing = [m = h.model](const QString& id) {
-        return m->wifi()->hasPersistedPairing(id);
+        return m->wifi()->trust(id) != reducer::SatelliteTrust::NotPaired;
     };
     p.satelliteClient = [m = h.model](const QString& id) -> std::shared_ptr<net::SatelliteClient> {
         auto* c = m->wifi()->get(id);

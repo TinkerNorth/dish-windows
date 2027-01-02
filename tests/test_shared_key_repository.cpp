@@ -49,6 +49,58 @@ TEST_CASE("keys survive into a fresh repo over the same store", "[key]") {
     CHECK(SatelliteSharedKeyRepository(store).get("satellite:mid:abc") == QStringLiteral("KEY1"));
 }
 
+TEST_CASE("an empty key is no key", "[key]") {
+    SatelliteSharedKeyRepository keysRepo(makeSharedSettings());
+    keysRepo.put("satellite:mid:abc", "");
+    CHECK_FALSE(keysRepo.get("satellite:mid:abc").has_value());
+}
+
+TEST_CASE("a refused key is gone, and that it was refused is kept until there is a new one",
+          "[key][trust]") {
+    const QString id = QStringLiteral("satellite:mid:abc");
+    auto store = makeSharedSettings();
+    SatelliteSharedKeyRepository(store).put(id, "KEY1");
+    CHECK_FALSE(SatelliteSharedKeyRepository(store).isRefused(id));
+    SatelliteSharedKeyRepository(store).refuse(id);
+
+    SatelliteSharedKeyRepository keysRepo(store);
+    CHECK(keysRepo.isRefused(id));
+    CHECK_FALSE(keysRepo.get(id).has_value());
+    CHECK(keysRepo.all().empty());
+    CHECK_FALSE(keysRepo.isRefused("satellite:mid:other"));
+
+    SECTION("a new key") {
+        keysRepo.put(id, "KEY2");
+        CHECK_FALSE(keysRepo.isRefused(id));
+        CHECK(keysRepo.get(id) == QStringLiteral("KEY2"));
+    }
+    SECTION("the satellite is forgotten") {
+        keysRepo.remove(id);
+        CHECK_FALSE(keysRepo.isRefused(id));
+    }
+}
+
+TEST_CASE("a key, or its refusal, moves to another id that has no key of its own", "[key][trust]") {
+    SatelliteSharedKeyRepository keysRepo(makeSharedSettings());
+    keysRepo.put("a", "A");
+    keysRepo.move("a", "b");
+    CHECK_FALSE(keysRepo.get("a").has_value());
+    CHECK(keysRepo.get("b") == QStringLiteral("A"));
+
+    keysRepo.refuse("c");
+    keysRepo.move("c", "d");
+    CHECK_FALSE(keysRepo.isRefused("c"));
+    CHECK(keysRepo.isRefused("d"));
+
+    keysRepo.put("d", "D"); // paired again
+    keysRepo.move("b", "d");
+    CHECK(keysRepo.get("d") == QStringLiteral("D"));
+    CHECK_FALSE(keysRepo.get("b").has_value());
+
+    keysRepo.move("nobody", "e");
+    CHECK_FALSE(keysRepo.isRefused("e"));
+}
+
 TEST_CASE("remove drops one key and leaves the others", "[key]") {
     SatelliteSharedKeyRepository keysRepo(makeSharedSettings());
     keysRepo.put("satellite:mid:a", "A");
@@ -102,6 +154,15 @@ TEST_CASE("a stored key is wrapped by the cipher, and reads back through it", "[
 
     CHECK(keysRepo.get("satellite:mid:abc") == QStringLiteral("DEADBEEF"));
     CHECK(cipher->unprotects >= 1);
+}
+
+TEST_CASE("a plaintext key the platform refuses to wrap stays readable", "[key][secret]") {
+    auto store = makeSharedSettings();
+    const QString id = QStringLiteral("satellite:mid:old");
+    store->setValue(QLatin1String(keys::kSharedKeyPrefix) + id, QStringLiteral("CAFEBABE"));
+    auto cipher = std::make_shared<dish::test::FakeSecretCipher>();
+    cipher->failProtect = true;
+    CHECK(SatelliteSharedKeyRepository(store, cipher).get(id) == QStringLiteral("CAFEBABE"));
 }
 
 TEST_CASE("a plaintext key from an older build is wrapped in place on construction",
@@ -167,4 +228,17 @@ TEST_CASE("the real cipher is the default: a key round-trips under DPAPI", "[key
     CHECK_FALSE(stored.contains(QStringLiteral("0123456789abcdef")));
     CHECK(SatelliteSharedKeyRepository(store).get("satellite:mid:abc") ==
           QStringLiteral("0123456789abcdef"));
+}
+
+TEST_CASE("moving a key or refusal onto its own id is a no-op", "[repository][key]") {
+    auto store = makeSharedSettings();
+    SatelliteSharedKeyRepository keysRepo(store);
+
+    keysRepo.put("satellite:mid:same", "DEAD1234");
+    keysRepo.move("satellite:mid:same", "satellite:mid:same");
+    CHECK(keysRepo.get("satellite:mid:same") == QStringLiteral("DEAD1234"));
+
+    keysRepo.refuse("satellite:mid:refused");
+    keysRepo.move("satellite:mid:refused", "satellite:mid:refused");
+    CHECK(keysRepo.isRefused("satellite:mid:refused"));
 }

@@ -170,8 +170,12 @@ struct SlotCountsSummary {
 
 SlotCountsSummary computeSlotCounts(const QList<models::ControllerSlot>& slotList,
                                     const net::MoonlightManager* moonlight);
+// `bindSlotFn` answers with what stopped it, nothing when the slot is bound. `noticeFn` gets a slot
+// and what to say about it when the binding was saved for a place on XInput: whether this pad is
+// the one it was made with, nobody can tell.
 void applyMoonlightReattachments(
     net::MoonlightManager* moonlight, const QList<models::ControllerSlot>& slotList,
-    const std::function<void(const QString&, const QString&, int)>& bindSlotFn);
+    const std::function<QString(const QString&, const QString&, int)>& bindSlotFn,
+    const std::function<void(const QString& slotId, const QString& message)>& noticeFn);
 
 } // namespace dish::qml

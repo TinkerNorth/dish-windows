@@ -3,6 +3,8 @@
 
 #include "Models/MoonlightHost.h"
 
+#include "core/input/PadIdentity.h"
+
 namespace dish::models {
 
 QJsonObject MoonlightHost::toJson() const {
@@ -68,7 +70,8 @@ MoonlightBinding MoonlightBinding::fromJson(const QJsonObject& obj) {
     b.hostId = obj.value(QStringLiteral("hostId")).toString();
     b.controllerType =
         migrateDevicePick(obj.value(QStringLiteral("controllerType")).toInt(kMoonlightDeviceAuto));
-    b.padIdentity = obj.value(QStringLiteral("padIdentity")).toString();
+    b.padIdentity = QString::fromStdString(input::currentPadIdentity(
+        obj.value(QStringLiteral("padIdentity")).toString().toStdString()));
     return b;
 }
 

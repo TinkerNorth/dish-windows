@@ -104,7 +104,7 @@ moc strips it.
 
 | Property | Type | NOTIFY | Meaning |
 |---|---|---|---|
-| `discoveredServers` | `list` | `discoveredChanged` | The FOUND list, as JS objects `{ name, ip, udpPort, pairPort, httpPort, machineId, source, id, tier }`. `source` is the discovery-source label ("UDP broadcast", "mDNS", "mDNS + broadcast"). |
+| `discoveredServers` | `list` | `discoveredChanged` | The FOUND list, as JS objects `{ name, ip, udpPort, pairPort, httpPort, machineId, source, id, tier, discovered, remembered, pairing }`. `source` is the discovery-source label ("UDP broadcast", "mDNS", "mDNS + broadcast"), empty for a remembered PC without a key that is offline (`discovered: false`). |
 | `scanning` | `bool` | `scanningChanged` | A discovery scan is in flight. Gate the Scan button on it. |
 | `pairingActive` | `bool` | `stateChanged` | The model parked a pairing target. Open the pairing sheet on the rising edge, and call `clearPairingTarget()` before showing it. |
 | `pairingServerName` | `string` | `stateChanged` | Display name of the parked target; empty when `!pairingActive`. |
@@ -114,10 +114,14 @@ moc strips it.
 | `reversePairingPin` | `string` | `reversePairingChanged` | The 4-digit PIN to show while `awaiting`. Stays set on the terminal phases so the sheet can keep showing it; cleared on the next `requestReversePairing` or `cancelReversePairing`. |
 | `reversePairingServerName` | `string` | `reversePairingChanged` | Name, or ip when unnamed, of the server being reverse-paired. Empty when `idle`. |
 
-**The one-spot rule.** `discoveredServers` excludes any server whose stable `id`
-already has a `connectionModel` row. A box gets exactly one row in the UI: once
-it is remembered, its reachability shows as that row's chip, not as a duplicate
-FOUND entry. The two lists are disjoint by construction.
+**The one-spot rule.** A box gets exactly one row in the UI, and its section
+follows its pairing record (`trust`), never its live link state. A server this
+device holds no key for (`trust == notPaired`) — whether seen by a scan or
+remembered offline, and while pairing is in flight — stands in
+`discoveredServers` and has no `connectionModel` row. Once it is paired (and
+even if it later refuses this device, `trust == refused`) it has a
+`connectionModel` row, and its reachability shows as that row's chip, not as a
+duplicate FOUND entry.
 
 ### Emulate catalog lifecycle
 
@@ -307,7 +311,7 @@ change. A successful address edit returns the identity to use from then on.
 | Method | Returns or effect |
 |---|---|
 | `bindingCards()` | One row per binding keyed by `slotId`. Includes the destination identity, label, controller name and battery, emulation, slot number and capacity, rates and latency, `statusKey`, `fixToken` and `primaryToken`. Refresh on structural changes and patch latency and rates separately. |
-| `slotDetail(slotId)` | For a satellite, `boundLive` requires a connected PC and confirmation of the current controller. A refusal sets `canRetryBinding` so the editor can resubmit an unchanged draft. |
+| `slotDetail(slotId)` | For a satellite, `boundLive` requires a connected PC and confirmation of the current controller. A refusal sets `canRetryBinding` so the editor can resubmit an unchanged draft. `savedForXboxController` is 1 to 4 for a Moonlight binding of a pad on XInput, whose saved binding belongs to that place and not to the pad; 0 for every other. |
 | `controllerCards()` | Hardware rows keyed by `slotId`, with connection path, battery, hardware status, supported features and a binding summary. The summary links to the editor. |
 | `bindingContextMenuItems(fixToken)` | Ordered `{ id, group, destructive }` entries for the binding and its recovery action. |
 | `controllerContextMenuItems(connected, bound, bindable, registering, pathSupported, directDesired, claimInProgress)` | The same entry shape for hardware actions and navigation. |
@@ -749,7 +753,10 @@ The satellite cell's display name is the existing `boundLabel` role.
 
 ## `ConnectionListModel`, bound as `App.connectionModel`
 
-One row per derived connection: the remembered set joined with live link state.
+One row per derived connection: the remembered set joined with live link state,
+without the satellites that are only found (`discoveredServers`). Of the
+`linkState` values below, `"stale"` is a satellite that refused this device's key
+and nothing else; one that is merely away is `"saved"`.
 Same minimal-signal behaviour as the slot model.
 
 | Role | Type | Meaning |

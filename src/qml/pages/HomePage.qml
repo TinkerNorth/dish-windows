@@ -176,7 +176,7 @@ Kit.Page {
     function statusMarkFor(key) {
         if (key === "cantRead" || key === "failed")
             return "error";
-        if (key === "needsPairing" || key === "stoppedResponding" || key === "pcFull"
+        if (key === "needsPairing" || key === "notPaired" || key === "stoppedResponding" || key === "pcFull"
                 || key === "layoutGuessed" || key === "problemDirect" || key === "problemMouseOff"
                 || key === "problems")
             return "warning";
@@ -190,7 +190,7 @@ Kit.Page {
     function statusToneFor(key) {
         if (key === "cantRead" || key === "failed")
             return "error";
-        if (key === "needsPairing" || key === "stoppedResponding" || key === "pcFull"
+        if (key === "needsPairing" || key === "notPaired" || key === "stoppedResponding" || key === "pcFull"
                 || key === "layoutGuessed" || key === "problemDirect" || key === "problemMouseOff"
                 || key === "problems")
             return "warning";
@@ -207,6 +207,8 @@ Kit.Page {
             return qsTr("Couldn’t apply");
         if (key === "needsPairing")
             return qsTr("Needs pairing");
+        if (key === "notPaired")
+            return qsTr("Not paired yet");
         if (key === "stoppedResponding")
             return qsTr("Stopped responding");
         if (key === "pcFull")
@@ -398,6 +400,7 @@ Kit.Page {
         if (st === "pcBusy") return qsTr("PC is busy");
         if (st === "connectionLost") return qsTr("Connection lost");
         if (st === "offline") return qsTr("Offline");
+        if (st === "notPaired") return qsTr("Not paired yet");
         if (st === "needsPairing") return qsTr("Needs pairing");
         if (st === "identityChanged") return qsTr("Security identity changed");
         if (st === "updateSatellite") return qsTr("Update needed");
@@ -427,6 +430,7 @@ Kit.Page {
         if (f === "wakePc") return qsTr("Wake PC");
         if (f === "tryAgain") return qsTr("Try again");
         if (f === "reconnectNow") return qsTr("Reconnect now");
+        if (f === "pair") return qsTr("Pair");
         if (f === "pairAgain" || f === "pairAgainTonal") return qsTr("Pair again");
         if (f === "howToUpdate") return qsTr("How to update");
         if (f === "updateDish") return qsTr("Update Dish");
@@ -461,6 +465,7 @@ Kit.Page {
             else if (id === "soundWithScreen") label = qsTr("Sound with the screen");
             else if (id === "stop") label = qsTr("Stop");
             else if (id === "reconnectNow") label = qsTr("Reconnect now");
+            else if (id === "pair") label = qsTr("Pair");
             else if (id === "pairAgain") label = qsTr("Pair again");
             else if (id === "tryAgain") label = qsTr("Try again");
             else if (id === "howToUpdate") label = qsTr("How to update");
@@ -485,7 +490,7 @@ Kit.Page {
                 App.connections.connectMoonlightHost(pcId, "");
             else
                 App.connections.reconnectConnection(pcId);
-        } else if (f === "pairAgain" || f === "pairAgainTonal") {
+        } else if (f === "pair" || f === "pairAgain" || f === "pairAgainTonal") {
             if (page.shellApi) {
                 if (isMoon)
                     page.shellApi.openMoonlightPairing(pcId, pcLabel);
@@ -628,7 +633,7 @@ Kit.Page {
                             statusTone: String(pCell.modelData.tone || "primary")
                             statusText: page.playStatusText(pCell.modelData)
                             fixLabel: page.playFixLabel(pCell.effFix)
-                            fixPrimary: pCell.effFix === "pairAgain"
+                            fixPrimary: pCell.effFix === "pair" || pCell.effFix === "pairAgain"
                                         || pCell.effFix === "updateDish"
                             showSoundHere: Boolean(pCell.modelData.showSoundHere)
                             soundHereOn: Boolean(pCell.modelData.soundHereOn)

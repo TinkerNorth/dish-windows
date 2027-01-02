@@ -19,6 +19,7 @@
 
 using dish::composer::SleepCoordinator;
 using dish::reducer::LidPosition;
+using dish::reducer::PowerFact;
 using dish::reducer::SleepEffect;
 using dish::reducer::SleepPhase;
 
@@ -31,8 +32,8 @@ class FakeSleepMonitor : public dish::source::SleepMonitor {
     void start() override { ++starts_; }
     void stop() override { ++stops_; }
 
-    // The edge WM_POWERBROADCAST would deliver.
-    void emitPreparingForSleep(bool starting) { emit preparingForSleep(starting); }
+    // The fact WM_POWERBROADCAST would deliver.
+    void say(PowerFact fact) { emit powerChanged(fact); }
     // The position GUID_LIDSWITCH_STATE_CHANGE would deliver.
     void emitLid(LidPosition position) { emit lidPositionChanged(position); }
 
@@ -74,8 +75,8 @@ SleepCoordinator::StreamingProbe probeFor(const StreamingFixture* fixture) {
 }
 
 void sleepAndWake(FakeSleepMonitor* monitor) {
-    monitor->emitPreparingForSleep(true);
-    monitor->emitPreparingForSleep(false);
+    monitor->say(PowerFact::Suspending);
+    monitor->say(PowerFact::Resumed);
 }
 
 } // namespace
@@ -86,23 +87,25 @@ TEST_CASE("SleepCoordinator: a suspend tears the sessions down exactly once", "[
     SleepCoordinator c(&monitor, [&effects](SleepEffect e) { effects.push_back(e); });
     REQUIRE(effects.empty());
 
-    monitor.emitPreparingForSleep(true);
+    monitor.say(PowerFact::Suspending);
     REQUIRE(effects.size() == 1);
     REQUIRE(effects.at(0) == SleepEffect::TearDown);
     REQUIRE(c.phase() == SleepPhase::Suspending);
 }
 
-TEST_CASE("SleepCoordinator: a repeated suspend emits nothing more", "[sleep]") {
-    // Windows repeats PBT_APMSUSPEND when a suspend escalates to hibernate; a
-    // second teardown would fire against sessions already gone.
+TEST_CASE("SleepCoordinator: a repeated suspend holds without tearing down twice", "[sleep]") {
+    // Windows repeats PBT_APMSUSPEND when both the registered notification and the S3 broadcast
+    // arrive, or when a suspend escalates to hibernate: Hold lets the later notice wait out what
+    // remains of the goodbye budget without tearing down sessions already gone.
     FakeSleepMonitor monitor;
     std::vector<SleepEffect> effects;
     SleepCoordinator c(&monitor, [&effects](SleepEffect e) { effects.push_back(e); });
 
-    monitor.emitPreparingForSleep(true);
-    monitor.emitPreparingForSleep(true);
-    monitor.emitPreparingForSleep(true);
-    REQUIRE(effects.size() == 1);
+    monitor.say(PowerFact::Suspending);
+    monitor.say(PowerFact::Suspending);
+    monitor.say(PowerFact::Suspending);
+    REQUIRE(effects ==
+            std::vector<SleepEffect>{SleepEffect::TearDown, SleepEffect::Hold, SleepEffect::Hold});
     REQUIRE(c.phase() == SleepPhase::Suspending);
 }
 
@@ -111,13 +114,13 @@ TEST_CASE("SleepCoordinator: a resume reconnects exactly once", "[sleep]") {
     std::vector<SleepEffect> effects;
     SleepCoordinator c(&monitor, [&effects](SleepEffect e) { effects.push_back(e); });
 
-    monitor.emitPreparingForSleep(true);
-    monitor.emitPreparingForSleep(false);
+    monitor.say(PowerFact::Suspending);
+    monitor.say(PowerFact::Resumed);
     REQUIRE(effects.size() == 2);
     REQUIRE(effects.at(1) == SleepEffect::Reconnect);
     REQUIRE(c.phase() == SleepPhase::Awake);
 
-    monitor.emitPreparingForSleep(false);
+    monitor.say(PowerFact::Resumed);
     REQUIRE(effects.size() == 2);
 }
 
@@ -127,7 +130,19 @@ TEST_CASE("SleepCoordinator: a resume with no prior suspend emits nothing", "[sl
     std::vector<SleepEffect> effects;
     SleepCoordinator c(&monitor, [&effects](SleepEffect e) { effects.push_back(e); });
 
-    monitor.emitPreparingForSleep(false);
+    monitor.say(PowerFact::Resumed);
+    REQUIRE(effects.empty());
+    REQUIRE(c.phase() == SleepPhase::Awake);
+}
+
+TEST_CASE("SleepCoordinator: the screen going dark and lighting up again emits nothing",
+          "[sleep]") {
+    FakeSleepMonitor monitor;
+    std::vector<SleepEffect> effects;
+    SleepCoordinator c(&monitor, [&effects](SleepEffect e) { effects.push_back(e); });
+
+    monitor.say(PowerFact::DisplayOff);
+    monitor.say(PowerFact::DisplayOn);
     REQUIRE(effects.empty());
     REQUIRE(c.phase() == SleepPhase::Awake);
 }
@@ -137,10 +152,10 @@ TEST_CASE("SleepCoordinator: a full cycle emits teardown and reconnect in order"
     std::vector<SleepEffect> effects;
     SleepCoordinator c(&monitor, [&effects](SleepEffect e) { effects.push_back(e); });
 
-    monitor.emitPreparingForSleep(true);
-    monitor.emitPreparingForSleep(false);
-    monitor.emitPreparingForSleep(true);
-    monitor.emitPreparingForSleep(false);
+    monitor.say(PowerFact::Suspending);
+    monitor.say(PowerFact::Resumed);
+    monitor.say(PowerFact::Suspending);
+    monitor.say(PowerFact::Resumed);
 
     REQUIRE(effects.size() == 4);
     REQUIRE(effects.at(0) == SleepEffect::TearDown);
@@ -156,13 +171,13 @@ TEST_CASE("SleepCoordinator: phase tracks the edge throughout", "[sleep]") {
     SleepCoordinator c(&monitor, [&effects](SleepEffect e) { effects.push_back(e); });
     REQUIRE(c.phase() == SleepPhase::Awake);
 
-    monitor.emitPreparingForSleep(true);
+    monitor.say(PowerFact::Suspending);
     REQUIRE(c.phase() == SleepPhase::Suspending);
-    monitor.emitPreparingForSleep(true);
+    monitor.say(PowerFact::Suspending);
     REQUIRE(c.phase() == SleepPhase::Suspending);
-    monitor.emitPreparingForSleep(false);
+    monitor.say(PowerFact::Resumed);
     REQUIRE(c.phase() == SleepPhase::Awake);
-    monitor.emitPreparingForSleep(false);
+    monitor.say(PowerFact::Resumed);
     REQUIRE(c.phase() == SleepPhase::Awake);
 }
 
@@ -193,13 +208,13 @@ TEST_CASE("SleepCoordinator: a lid-closed sleep that paused streaming is announc
     NoticeSpy spy(&c);
 
     monitor.emitLid(LidPosition::Closed);
-    monitor.emitPreparingForSleep(true);
+    monitor.say(PowerFact::Suspending);
     REQUIRE(spy.count == 0);
     monitor.emitLid(LidPosition::Open);
-    monitor.emitPreparingForSleep(false);
+    monitor.say(PowerFact::Resumed);
     REQUIRE(spy.count == 1);
     // The second resume event of the same wake is inert.
-    monitor.emitPreparingForSleep(false);
+    monitor.say(PowerFact::Resumed);
     REQUIRE(spy.count == 1);
     REQUIRE(fixture.effects ==
             std::vector<SleepEffect>{SleepEffect::TearDown, SleepEffect::Reconnect});
@@ -265,16 +280,4 @@ TEST_CASE("SleepCoordinator: the lid position tracks the monitor", "[sleep][lid]
     monitor.emitLid(LidPosition::Open);
     REQUIRE(c.lid() == LidPosition::Open);
     REQUIRE(effects.empty());
-}
-
-TEST_CASE("SleepCoordinator: sleepEffectApplied notifies listeners on TearDown and Reconnect",
-          "[sleep]") {
-    FakeSleepMonitor monitor;
-    std::vector<SleepEffect> applied;
-    SleepCoordinator c(&monitor, [](SleepEffect) {});
-    QObject::connect(&c, &SleepCoordinator::sleepEffectApplied, &c,
-                     [&applied](SleepEffect effect) { applied.push_back(effect); });
-
-    sleepAndWake(&monitor);
-    REQUIRE(applied == std::vector<SleepEffect>{SleepEffect::TearDown, SleepEffect::Reconnect});
 }

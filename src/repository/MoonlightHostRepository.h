@@ -62,6 +62,9 @@ class MoonlightHostRepository {
     // the pairing being lost, because it is an intent rather than a connection.
     QList<models::MoonlightBinding> bindings() const;
     std::optional<models::MoonlightBinding> binding(const QString& slotId) const;
+    // A pad's slot id lasts one run. Records that name their pad wait under a
+    // key no pad of this run can have until that pad appears again.
+    void dropPadNumbers();
     void rememberBinding(const models::MoonlightBinding& binding);
     void forgetBinding(const QString& slotId);
     // Every binding that drove one host. A binding is an intent to drive THAT

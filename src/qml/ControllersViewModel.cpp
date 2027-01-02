@@ -219,10 +219,15 @@ QString ControllersViewModel::applyMoonlightBinding(const QString& slotId, const
 
 void ControllersViewModel::reattachMoonlightBindings() {
     if (ports_.moonlight == nullptr || !ports_.allSlots) { return; }
-    applyMoonlightReattachments(ports_.moonlight, ports_.allSlots(),
-                                [this](const QString& sid, const QString& hid, int type) {
-                                    bindMoonlightSlot(sid, hid, type);
-                                });
+    applyMoonlightReattachments(
+        ports_.moonlight, ports_.allSlots(),
+        [this](const QString& slotId, const QString& hostId, int type) {
+            return bindMoonlightSlot(slotId, hostId, type);
+        },
+        [this](const QString& slotId, const QString& message) {
+            ports_.postActionToast(message, QStringLiteral("success"), tr("Undo"),
+                                   [this, slotId] { unbindSlot(slotId); });
+        });
 }
 
 std::vector<reducer::SlotIdentityEntry> ControllersViewModel::buildSlotIdentities() const {

@@ -181,6 +181,27 @@ TEST_CASE("an unchanged scan leaves the row identical", "[cstore]") {
 
 // The pin is keyed by IP, so an address change has to migrate it.
 
+TEST_CASE("a beacon without a machineId brings a known satellite's new hostname", "[cstore]") {
+    ConnectionStore store(makeSharedSettings());
+    store.rememberSatellite(server("m1", "10.0.0.5"));
+    auto beacon = server("", "10.0.0.5");
+    beacon.hostname = QStringLiteral("den-pc.local");
+    store.rememberSatellite(beacon);
+    store.rememberSatellite(beacon);
+    REQUIRE(store.remembered().size() == 1);
+    CHECK(store.remembered().front().hostname == QStringLiteral("den-pc.local"));
+}
+
+TEST_CASE("two satellites on one address are two while their ports differ", "[cstore]") {
+    ConnectionStore store(makeSharedSettings());
+    store.rememberSatellite(server("", "10.0.0.5", "Old", 9900));
+    store.rememberSatellite(server("m1", "10.0.0.5", "New", 9876));
+    store.rememberSatellite(server("", "10.0.0.5", "Third", 9901));
+    CHECK(store.remembered().size() == 3);
+    store.refreshFromDiscovery({server("m2", "10.0.0.5", "Fourth", 9902)});
+    CHECK(store.remembered().size() == 3);
+}
+
 TEST_CASE("the cert pin follows the box to a new address", "[cstore]") {
     ConnectionStore store(makeSharedSettings());
     store.rememberSatellite(server("m1", "10.0.0.5"));
@@ -202,6 +223,16 @@ TEST_CASE("a pin already trusted at the new address refuses the move and preserv
     const auto rows = store.remembered();
     REQUIRE(rows.size() == 1);
     CHECK(rows[0].ip == QStringLiteral("10.0.0.5"));
+}
+
+TEST_CASE("a box moves to an address whose pin is its own already", "[cstore]") {
+    ConnectionStore store(makeSharedSettings());
+    store.rememberSatellite(server("m1", "10.0.0.5"));
+    store.pins().pin("10.0.0.5", "fp-a");
+    store.pins().pin("10.0.0.6", "fp-a");
+    CHECK(store.repointRememberedAddress(midId("m1"), "10.0.0.6").ok());
+    CHECK(store.pins().pinnedFingerprint("10.0.0.6") == QStringLiteral("fp-a"));
+    CHECK_FALSE(store.pins().pinnedFingerprint("10.0.0.5").has_value());
 }
 
 TEST_CASE("an unchanged address leaves the pin alone", "[cstore]") {
@@ -295,6 +326,39 @@ TEST_CASE("repointRememberedAddress migrates IP, pin, and legacy key without clo
     CHECK(collided.status == RepointStatus::RowCollision);
     CHECK_FALSE(collided.row.has_value());
     CHECK(store.remembered().size() == 2);
+}
+
+TEST_CASE("a satellite that refused this device still has when its id changes", "[cstore][trust]") {
+    ConnectionStore store(makeSharedSettings());
+    store.rememberSatellite(server("", "10.0.0.5"));
+    store.refuseSatelliteSharedKey(legacyId("10.0.0.5"));
+
+    REQUIRE(store.repointRememberedAddress(legacyId("10.0.0.5"), "10.0.0.6").ok());
+    CHECK_FALSE(store.isSatelliteSharedKeyRefused(legacyId("10.0.0.5")));
+    CHECK(store.isSatelliteSharedKeyRefused(legacyId("10.0.0.6")));
+
+    store.rememberSatellite(server("m1", "10.0.0.6")); // the same box, now with a machineId
+    CHECK(store.isSatelliteSharedKeyRefused(midId("m1")));
+
+    store.forgetSatellite(midId("m1"));
+    CHECK_FALSE(store.isSatelliteSharedKeyRefused(midId("m1")));
+}
+
+TEST_CASE("repointRememberedAddress changes nothing for a satellite nobody knows, or that stays",
+          "[cstore]") {
+    ConnectionStore store(makeSharedSettings());
+    store.rememberSatellite(server("m1", "10.0.0.5"));
+    CHECK(store.repointRememberedAddress(midId("m2"), "10.0.0.6").status ==
+          RepointStatus::NotFound);
+    CHECK(store.repointRememberedAddress(midId("m1"), "").status == RepointStatus::NotFound);
+    CHECK(store.repointRememberedAddress(midId("m2"), "10.0.0.6", "", 0, 0, 0).status ==
+          RepointStatus::NotFound);
+    CHECK(store.repointRememberedAddress(midId("m1"), "", "", 0, 0, 0).status ==
+          RepointStatus::NotFound);
+    const auto same = store.repointRememberedAddress(midId("m1"), "10.0.0.5");
+    CHECK(same.status == RepointStatus::Unchanged);
+    REQUIRE(same.row.has_value());
+    CHECK(same.row->ip == QStringLiteral("10.0.0.5"));
 }
 
 TEST_CASE("repointRememberedAddress refuses IP collision with a different trusted pin",

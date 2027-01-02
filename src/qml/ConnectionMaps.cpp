@@ -28,40 +28,6 @@
 
 namespace dish::qml {
 
-namespace {
-
-reducer::UiLinkState toUiLinkState(models::LinkState s) {
-    return static_cast<reducer::UiLinkState>(s);
-}
-
-} // namespace
-
-QString dotColorToken(models::LinkState s) {
-    switch (reducer::dotColorForState(toUiLinkState(s))) {
-    case reducer::DotColor::Success:
-        return QStringLiteral("success");
-    case reducer::DotColor::Primary:
-        return QStringLiteral("primary");
-    case reducer::DotColor::Warning:
-        return QStringLiteral("warning");
-    case reducer::DotColor::Muted:
-        return QStringLiteral("muted");
-    }
-    return {};
-}
-
-QString glyphToken(models::LinkState s) {
-    switch (reducer::glyphForConnection(reducer::ConnectionKind::Satellite, toUiLinkState(s))) {
-    case reducer::ConnectionGlyph::SatelliteBase:
-        return QStringLiteral("satelliteBase");
-    case reducer::ConnectionGlyph::SatelliteConnected:
-        return QStringLiteral("satelliteConnected");
-    case reducer::ConnectionGlyph::SatelliteOff:
-        return QStringLiteral("satelliteOff");
-    }
-    return {};
-}
-
 bool isMoonlightRowLive(const QString& sessionToken, const net::MoonlightHostRow& row) {
     return sessionToken == QLatin1String("live") || row.phaseToken == QLatin1String("streaming") ||
            row.phaseToken == QLatin1String("faltering");
@@ -145,9 +111,11 @@ QVariantMap buildSatellitePcDetail(const SatellitePcDetailInput& in) {
     m[QStringLiteral("ip")] = QString::fromStdString(r.ip);
     m[QStringLiteral("hostname")] = in.rememberedHostname;
     m[QStringLiteral("httpPort")] = in.rememberedHttpPort;
-    m[QStringLiteral("remembered")] = in.isRemembered;
+    m[QStringLiteral("remembered")] = in.isRemembered || r.remembered;
     m[QStringLiteral("udpPort")] = r.udpPort;
     m[QStringLiteral("linkState")] = tokens::linkStateToken(r.live);
+    m[QStringLiteral("trust")] = tokens::satelliteTrustToken(r.trust);
+    m[QStringLiteral("pairing")] = in.pairing;
     m[QStringLiteral("chip")] = tokens::chipToken(r.chip);
     m[QStringLiteral("liveLink")] = reducer::isLiveLink(r.live);
     m[QStringLiteral("latencyText")] =
@@ -175,9 +143,9 @@ QVariantMap buildSatellitePcDetail(const SatellitePcDetailInput& in) {
     m[QStringLiteral("moonlightAppName")] = QString();
     m[QStringLiteral("moonlightRunningApp")] = QString();
     m[QStringLiteral("moonlightRefusal")] = QString();
-    m[QStringLiteral("discovered")] = true;
-    m[QStringLiteral("paired")] = r.live != reducer::UiLinkState::Stale &&
-                                  r.live != reducer::UiLinkState::Found && in.hasPersistedPairing;
+    m[QStringLiteral("discovered")] = r.discovered;
+    m[QStringLiteral("paired")] = r.trust == reducer::SatelliteTrust::Paired;
+    m[QStringLiteral("retrying")] = r.retrying;
     m[QStringLiteral("boundControllers")] = in.boundControllers;
     m[QStringLiteral("vendorToken")] = QStringLiteral("satellite");
     m[QStringLiteral("vendorDisplayName")] = QStringLiteral("Dish Satellite");
@@ -202,6 +170,8 @@ QVariantMap buildDiscoveredSatellitePcDetail(const QString& pcId,
     m[QStringLiteral("remembered")] = false;
     m[QStringLiteral("udpPort")] = target.udpPort;
     m[QStringLiteral("linkState")] = QStringLiteral("found");
+    m[QStringLiteral("trust")] = QStringLiteral("notPaired");
+    m[QStringLiteral("pairing")] = false;
     m[QStringLiteral("chip")] = QStringLiteral("found");
     m[QStringLiteral("liveLink")] = false;
     m[QStringLiteral("latencyText")] = QString();
@@ -303,6 +273,7 @@ QVariantMap buildSessionHeaderSummary(const QVariantList& pcs, int streamingSlot
             ++connectingCount;
             liveEntries.append(pc);
         } else if ((state == QLatin1String("stale") || busy ||
+                    pc.value(QStringLiteral("retrying")).toBool() ||
                     pc.value(QStringLiteral("moonlightSessionState")) ==
                         QStringLiteral("dropped")) &&
                    !pc.value(QStringLiteral("boundControllers")).toList().isEmpty()) {
@@ -412,10 +383,16 @@ QVariantList buildMoonlightHostRows(const QList<net::MoonlightHostRow>& rows) {
     return out;
 }
 
-QVariantList buildDiscoveredServerRows(const QList<models::DiscoveredServer>& discovered,
-                                       const QSet<QString>& persistedRowIds) {
+QVariantList
+buildDiscoveredServerRows(const QList<models::DiscoveredServer>& discovered,
+                          const QSet<QString>& pairedRowIds,
+                          const std::vector<composer::ConnectionRow>& rememberedUnpaired,
+                          const QSet<QString>& pairingIds, const QSet<QString>& rememberedIds) {
     QVariantList out;
-    for (const auto& s : reducer::serversVisibleInFound(discovered, persistedRowIds)) {
+    QSet<QString> seen;
+    for (const auto& s : reducer::serversVisibleInFound(discovered, pairedRowIds)) {
+        const QString id = s.id();
+        seen.insert(id);
         QVariantMap m;
         m[QStringLiteral("name")] = s.name;
         m[QStringLiteral("ip")] = s.ip;
@@ -424,9 +401,33 @@ QVariantList buildDiscoveredServerRows(const QList<models::DiscoveredServer>& di
         m[QStringLiteral("httpPort")] = s.httpPort;
         m[QStringLiteral("machineId")] = s.machineId;
         m[QStringLiteral("source")] = discoverySourceLabel(s.source);
-        m[QStringLiteral("id")] = s.id();
+        m[QStringLiteral("id")] = id;
         m[QStringLiteral("tier")] =
             tokens::tierToken(reducer::linkTierFor(reducer::ConnectionKind::Satellite));
+        m[QStringLiteral("discovered")] = true;
+        m[QStringLiteral("remembered")] = rememberedIds.contains(id);
+        m[QStringLiteral("pairing")] = pairingIds.contains(id);
+        out.append(m);
+    }
+    for (const auto& row : rememberedUnpaired) {
+        if (!row.remembered || row.trust != reducer::SatelliteTrust::NotPaired) { continue; }
+        const QString id = QString::fromStdString(row.id);
+        if (pairedRowIds.contains(id) || seen.contains(id)) { continue; }
+        seen.insert(id);
+        QVariantMap m;
+        m[QStringLiteral("name")] = QString::fromStdString(row.label);
+        m[QStringLiteral("ip")] = QString::fromStdString(row.ip);
+        m[QStringLiteral("udpPort")] = row.udpPort;
+        m[QStringLiteral("pairPort")] = models::kDefaultPairPort;
+        m[QStringLiteral("httpPort")] = models::kDefaultHttpPort;
+        m[QStringLiteral("machineId")] = QString();
+        m[QStringLiteral("source")] = QString();
+        m[QStringLiteral("id")] = id;
+        m[QStringLiteral("tier")] = tokens::tierToken(row.tier);
+        m[QStringLiteral("discovered")] = false;
+        m[QStringLiteral("remembered")] = true;
+        m[QStringLiteral("pairing")] =
+            pairingIds.contains(id) || row.live == reducer::UiLinkState::Connecting;
         out.append(m);
     }
     return out;

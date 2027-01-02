@@ -8,7 +8,9 @@
 #include "core/moonlight/MoonlightCrypto.h"
 #include "core/moonlight/MoonlightPairing.h"
 #include "core/moonlight/MoonlightRtsp.h"
+#include "core/ports/IClock.h"
 #include "repository/MoonlightHostRepository.h"
+#include "source/net/LanSocket.h"
 #include "source/screen/ScreenVideoDecoder.h"
 
 #include <QHostAddress>
@@ -911,7 +913,8 @@ void MoonlightSession::beginRtspAndControl() {
         const int colon = target.lastIndexOf(QLatin1Char(':'));
         if (colon >= 0) { rtspPort = static_cast<std::uint16_t>(target.mid(colon + 1).toUShort()); }
 
-        MoonlightRtspClient rtsp(ip, rtspPort);
+        const ports::SystemClock clock;
+        MoonlightRtspClient rtsp(ip, rtspPort, clock);
         const auto result =
             decodeMedia ? rtsp.handshake(announce)
                         : rtsp.handshake(fallbackMode.width, fallbackMode.height, fallbackMode.fps);
@@ -972,7 +975,7 @@ void MoonlightSession::onPingTick() {
     auto ping = [&](QUdpSocket*& socket, std::uint16_t port, const std::string& payload) {
         if (port == 0) { return; }
         if (socket == nullptr) {
-            socket = new QUdpSocket(this);
+            socket = source::net::lanSocket<QUdpSocket>(this);
             // Any local port: the SS_PING form is matched by its payload, not by
             // where it came from, and the host answers whatever it observes.
             if (!socket->bind(QHostAddress::AnyIPv4, 0)) {

@@ -939,10 +939,6 @@
         <translation>Connexions</translation>
     </message>
     <message>
-        <source>Found</source>
-        <translation>Trouvée</translation>
-    </message>
-    <message>
         <source>Connecting…</source>
         <translation>Connexion…</translation>
     </message>
@@ -1032,7 +1028,7 @@
     </message>
     <message>
         <source>Connected</source>
-        <translation>Connectée</translation>
+        <translation>Connecté</translation>
     </message>
     <message>
         <source>Connection lost</source>
@@ -1049,6 +1045,10 @@
     <message>
         <source>Install Satellite on a PC on the same network, or use Custom connection above.</source>
         <translation>Installez Satellite sur un PC du même réseau ou utilisez Connexion personnalisée ci-dessus.</translation>
+    </message>
+    <message>
+        <source>Found · Not paired yet</source>
+        <translation>Trouvé · Pas encore appairé</translation>
     </message>
     <message>
         <source>Moonlight</source>
@@ -1092,7 +1092,7 @@
     </message>
     <message>
         <source>Ready</source>
-        <translation>Prête</translation>
+        <translation>Prêt</translation>
     </message>
     <message>
         <source>Replaced by a newer session</source>
@@ -1149,6 +1149,10 @@
     <message>
         <source>Forget</source>
         <translation>Oublier</translation>
+    </message>
+    <message>
+        <source>Not paired yet</source>
+        <translation>Pas encore appairé</translation>
     </message>
     <message>
         <source>Forget PC</source>
@@ -1445,6 +1449,10 @@
     <message>
         <source>Waiting · %1</source>
         <translation>En attente · %1</translation>
+    </message>
+    <message>
+        <source>Saved for Xbox controller %1, not for this controller</source>
+        <translation>Enregistré pour la manette Xbox %1, pas pour cette manette</translation>
     </message>
     <message>
         <source>Emulated as %1</source>
@@ -2926,16 +2934,20 @@
         <translation>Utilisée</translation>
     </message>
     <message>
+        <source>Needs pairing</source>
+        <translation>Appairage requis</translation>
+    </message>
+    <message>
+        <source>Not paired yet</source>
+        <translation>Pas encore appairé</translation>
+    </message>
+    <message>
         <source>Offline</source>
         <translation>Hors ligne</translation>
     </message>
     <message>
-        <source>Pair needed</source>
-        <translation>Appairage requis</translation>
-    </message>
-    <message>
         <source>Ready</source>
-        <translation>Prête</translation>
+        <translation>Prêt</translation>
     </message>
     <message>
         <source>All slots full. Binding here unbinds %1.</source>
@@ -3338,6 +3350,10 @@
     <message>
         <source>Unbind</source>
         <translation>Délier</translation>
+    </message>
+    <message>
+        <source>Not paired yet</source>
+        <translation>Pas encore appairé</translation>
     </message>
     <message>
         <source>PC</source>
@@ -4796,7 +4812,7 @@
     </message>
     <message>
         <source>Found</source>
-        <translation>Trouvée</translation>
+        <translation>Trouvé</translation>
     </message>
     <message>
         <source>Needs pairing</source>
@@ -4808,7 +4824,7 @@
     </message>
     <message>
         <source>Ready</source>
-        <translation>Prête</translation>
+        <translation>Prêt</translation>
     </message>
     <message>
         <source>Connecting…</source>
@@ -5309,7 +5325,7 @@
     </message>
     <message>
         <source>Connected</source>
-        <translation>Connectée</translation>
+        <translation>Connecté</translation>
     </message>
     <message>
         <source>PC is busy</source>
@@ -5326,6 +5342,10 @@
     <message>
         <source>Offline</source>
         <translation>Hors ligne</translation>
+    </message>
+    <message>
+        <source>Found · Not paired yet</source>
+        <translation>Trouvé · Pas encore appairé</translation>
     </message>
     <message>
         <source>Protocol v%1 · %2</source>
@@ -8158,7 +8178,7 @@
     </message>
     <message>
         <source>Found</source>
-        <translation>Trouvée</translation>
+        <translation>Trouvé</translation>
     </message>
     <message>
         <source>Needs pairing</source>
@@ -8170,7 +8190,7 @@
     </message>
     <message>
         <source>Ready</source>
-        <translation>Prête</translation>
+        <translation>Prêt</translation>
     </message>
     <message>
         <source>Connecting…</source>
@@ -8215,10 +8235,6 @@
         </translation>
     </message>
     <message>
-        <source>Needs pairing, PIN</source>
-        <translation>Appairage requis, PIN</translation>
-    </message>
-    <message>
         <source>No PCs found yet</source>
         <translation>Aucun PC trouvé pour l&apos;instant</translation>
     </message>
@@ -8241,6 +8257,10 @@
     <message>
         <source>Moonlight hosts</source>
         <translation>Hôtes Moonlight</translation>
+    </message>
+    <message>
+        <source>Not paired yet</source>
+        <translation>Pas encore appairé</translation>
     </message>
     <message>
         <source>Moonlight host · %1</source>
@@ -9126,6 +9146,20 @@
     <message>
         <source>Could not reach Dish Satellite, Sunshine, Apollo, or Punktfunk at that address.</source>
         <translation>Impossible de joindre Dish Satellite, Sunshine, Apollo ou Punktfunk à cette adresse.</translation>
+    </message>
+</context>
+<context>
+    <name>dish::qml::ControllerCardMaps</name>
+    <message>
+        <source>%1 is Xbox controller %2, so it is bound to %3 again</source>
+        <translation>%1 est la manette Xbox %2 et se trouve donc de nouveau liée à %3</translation>
+    </message>
+</context>
+<context>
+    <name>dish::qml::ControllersViewModel</name>
+    <message>
+        <source>Undo</source>
+        <translation>Annuler</translation>
     </message>
 </context>
 <context>

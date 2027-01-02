@@ -939,10 +939,6 @@
         <translation>Verbindungen</translation>
     </message>
     <message>
-        <source>Found</source>
-        <translation>Gefunden</translation>
-    </message>
-    <message>
         <source>Connecting…</source>
         <translation>Verbindet…</translation>
     </message>
@@ -1051,6 +1047,10 @@
         <translation>Installiere Satellite auf einem PC im selben Netzwerk oder nutze oben Benutzerdefinierte Verbindung.</translation>
     </message>
     <message>
+        <source>Found · Not paired yet</source>
+        <translation>Gefunden · Noch nicht gekoppelt</translation>
+    </message>
+    <message>
         <source>Moonlight</source>
         <translation>Moonlight</translation>
     </message>
@@ -1149,6 +1149,10 @@
     <message>
         <source>Forget</source>
         <translation>Entfernen</translation>
+    </message>
+    <message>
+        <source>Not paired yet</source>
+        <translation>Noch nicht gekoppelt</translation>
     </message>
     <message>
         <source>Forget PC</source>
@@ -1445,6 +1449,10 @@
     <message>
         <source>Waiting · %1</source>
         <translation>Wartend · %1</translation>
+    </message>
+    <message>
+        <source>Saved for Xbox controller %1, not for this controller</source>
+        <translation>Für Xbox-Controller %1 gespeichert, nicht für diesen Controller</translation>
     </message>
     <message>
         <source>Emulated as %1</source>
@@ -2926,12 +2934,16 @@
         <translation>In Verwendung</translation>
     </message>
     <message>
-        <source>Offline</source>
-        <translation>Offline</translation>
+        <source>Needs pairing</source>
+        <translation>Kopplung nötig</translation>
     </message>
     <message>
-        <source>Pair needed</source>
-        <translation>Kopplung nötig</translation>
+        <source>Not paired yet</source>
+        <translation>Noch nicht gekoppelt</translation>
+    </message>
+    <message>
+        <source>Offline</source>
+        <translation>Offline</translation>
     </message>
     <message>
         <source>Ready</source>
@@ -3338,6 +3350,10 @@
     <message>
         <source>Unbind</source>
         <translation>Trennen</translation>
+    </message>
+    <message>
+        <source>Not paired yet</source>
+        <translation>Noch nicht gekoppelt</translation>
     </message>
     <message>
         <source>PC</source>
@@ -5326,6 +5342,10 @@
     <message>
         <source>Offline</source>
         <translation>Offline</translation>
+    </message>
+    <message>
+        <source>Found · Not paired yet</source>
+        <translation>Gefunden · Noch nicht gekoppelt</translation>
     </message>
     <message>
         <source>Protocol v%1 · %2</source>
@@ -8215,10 +8235,6 @@
         </translation>
     </message>
     <message>
-        <source>Needs pairing, PIN</source>
-        <translation>Kopplung nötig, PIN</translation>
-    </message>
-    <message>
         <source>No PCs found yet</source>
         <translation>Noch keine PCs gefunden</translation>
     </message>
@@ -8241,6 +8257,10 @@
     <message>
         <source>Moonlight hosts</source>
         <translation>Moonlight-Hosts</translation>
+    </message>
+    <message>
+        <source>Not paired yet</source>
+        <translation>Noch nicht gekoppelt</translation>
     </message>
     <message>
         <source>Moonlight host · %1</source>
@@ -9126,6 +9146,20 @@
     <message>
         <source>Could not reach Dish Satellite, Sunshine, Apollo, or Punktfunk at that address.</source>
         <translation>Dish Satellite, Sunshine, Apollo oder Punktfunk konnten unter dieser Adresse nicht erreicht werden.</translation>
+    </message>
+</context>
+<context>
+    <name>dish::qml::ControllerCardMaps</name>
+    <message>
+        <source>%1 is Xbox controller %2, so it is bound to %3 again</source>
+        <translation>%1 ist Xbox-Controller %2 und deshalb wieder %3 zugeordnet</translation>
+    </message>
+</context>
+<context>
+    <name>dish::qml::ControllersViewModel</name>
+    <message>
+        <source>Undo</source>
+        <translation>Rückgängig</translation>
     </message>
 </context>
 <context>

@@ -39,6 +39,7 @@
 #include <vector>
 
 #include <QDateTime>
+#include <QEventLoop>
 #include <QLocale>
 #include <QStringList>
 #include <QtConcurrent/QtConcurrent>
@@ -168,8 +169,9 @@ AppModel::AppModel(Surroundings surroundings, QObject* parent)
       backgroundCoordinator_(std::make_unique<composer::BackgroundCoordinator>(
           &backgroundStore_, tray_.get(), notifier_.get(), nullptr)),
       sleepCoordinator_(std::make_unique<composer::SleepCoordinator>(
-          sleepMonitor_.get(), connections_.get(),
+          sleepMonitor_.get(), [this](reducer::SleepEffect effect) { onSleepEffect(effect); },
           [this] { return streamingSlotCount_.value() > 0; }, nullptr)),
+      goodbyeWait_(surroundings.goodbyeWait),
       trayComposer_(backgroundCoordinator_->windowVisible(), streamingSlotCount_, trayContext_),
       trayController_(trayComposer_.state(), tray_.get()),
       startupGateway_(std::make_unique<source::WindowsRunKeyStartupGateway>()),
@@ -316,6 +318,7 @@ AppModel::AppModel(Surroundings surroundings, QObject* parent)
         /*emitCurrent=*/false);
     QObject::connect(&moonlight_, &net::MoonlightManager::sessionPhaseChanged, this,
                      [this](const QString&) {
+                         republishRouting();
                          reconcileForegroundDiscovery();
                          reconcileInputRateTimer();
                          reconcileHighRateSession();
@@ -414,8 +417,6 @@ AppModel::AppModel(Surroundings surroundings, QObject* parent)
                      &AppModel::rescanAll);
     taskbarUpdateSub_ = updateCoordinator_.status().subscribe(
         [this](const reducer::UpdateStatus&) { republishTaskbar(); }, /*emitCurrent=*/false);
-    QObject::connect(sleepCoordinator_.get(), &composer::SleepCoordinator::sleepEffectApplied, this,
-                     &AppModel::onSleepEffect);
 
     // Every actuator cap goes through the one router, so the descriptor claims
     // exactly what actuate*() would land: the SDL probe for a framework slot,
@@ -510,7 +511,6 @@ AppModel::AppModel(Surroundings surroundings, QObject* parent)
         const auto bindings = hub_->bindings();
         for (auto it = bindings.cbegin(); it != bindings.cend(); ++it) {
             republishSlotCaps(it.key());
-            if (!featureSettings_->rumbleForwardingEnabled()) { stopMotors(it.key()); }
         }
     });
     // A trackpad pick moves the pad's decoder and the slot's declared touchpadMode.
@@ -560,7 +560,6 @@ AppModel::AppModel(Surroundings surroundings, QObject* parent)
     wakeController_.start();
     themeController_.start();
     crashController_.start();
-    rumbleSwitchController_.start();
 
     // The CounterSource borrows processor_, which outlives it. slotId is the
     // SDL device id or USB-direct synthetic key — exactly the key
@@ -624,9 +623,8 @@ AppModel::~AppModel() {
     if (backgroundCoordinator_ != nullptr) {
         QObject::disconnect(backgroundCoordinator_.get(), nullptr, this, nullptr);
     }
-    if (sleepCoordinator_ != nullptr) {
-        QObject::disconnect(sleepCoordinator_.get(), nullptr, this, nullptr);
-    }
+    sleepCoordinator_.reset();
+    endGoodbyeWaits();
     if (multiStream_ != nullptr) {
         QObject::disconnect(multiStream_.get(), nullptr, this, nullptr);
     }
@@ -1012,6 +1010,7 @@ void AppModel::republishTaskbar() {
     in.updateTotalBytes = static_cast<std::uint64_t>(upd.totalBytes);
 
     for (const auto& summary : state_.connections) {
+        if (summary.trust == reducer::SatelliteTrust::NotPaired) { continue; }
         reducer::JumpListPcEntry pc;
         pc.id = summary.id.toStdString();
         const QString fallback = summary.detail.isEmpty() ? summary.id : summary.detail;
@@ -1069,22 +1068,48 @@ void AppModel::reconcileForegroundDiscovery(bool forceRescan) {
     if (activeChanged) { emit discoveryActiveChanged(); }
 }
 
+// Windows stops the PC once its suspend broadcast is answered, and a goodbye leaves only while
+// this thread's event loop runs. Each suspend notice therefore waits until every satellite has
+// been told, and no longer than the single budget set when the sleep began.
+void AppModel::letGoodbyesLeave() {
+    if (wifi_ == nullptr || !wifi_->isSayingGoodbye() || goodbyeTime_.hasExpired()) { return; }
+    QEventLoop loop;
+    QObject::connect(wifi_.get(), &net::WifiConnectionManager::goodbyesSaid, &loop,
+                     &QEventLoop::quit);
+    QTimer::singleShot(goodbyeTime_.remainingTimeAsDuration(), &loop, &QEventLoop::quit);
+    const QPointer<AppModel> self(this);
+    goodbyeLoops_.push_back(&loop);
+    loop.exec(QEventLoop::ExcludeUserInputEvents);
+    if (self != nullptr) { std::erase(goodbyeLoops_, &loop); }
+}
+
+void AppModel::endGoodbyeWaits() {
+    goodbyeTime_.setRemainingTime(0);
+    for (QEventLoop* loop : goodbyeLoops_) { loop->quit(); }
+}
+
 void AppModel::onSleepEffect(reducer::SleepEffect effect) {
     switch (effect) {
     case reducer::SleepEffect::None:
         break;
     case reducer::SleepEffect::TearDown:
         sleeping_ = true;
-        if (powerBridge_ != nullptr) { powerBridge_->pauseForSleep(); }
+        powerBridge_->pauseForSleep();
+        connections_->prepareForSleep();
+        goodbyeTime_.setRemainingTime(goodbyeWait_);
         reconcileForegroundDiscovery();
         reconcileInputRateTimer();
         reconcileHighRateSession();
+        letGoodbyesLeave();
+        break;
+    case reducer::SleepEffect::Hold:
+        letGoodbyesLeave();
         break;
     case reducer::SleepEffect::Reconnect:
+        endGoodbyeWaits();
         sleeping_ = false;
-        // D-100: fast < 1.5 s reconnect after Windows Modern Standby / handheld resume.
-        wifi_->autoReconnectAll();
-        if (powerBridge_ != nullptr) { powerBridge_->resumeFromSleep(); }
+        connections_->resumeFromSleep();
+        powerBridge_->resumeFromSleep();
         reconcileForegroundDiscovery(/*forceRescan=*/true);
         reconcileInputRateTimer();
         reconcileHighRateSession();
@@ -1775,11 +1800,6 @@ reducer::HostAudioVerdict AppModel::hostControllerAudioFor(const QString& hostId
 void AppModel::deliverRumble(const QString& slotId, std::uint16_t strong, std::uint16_t weak,
                              std::uint16_t durationMs) {
     router_->deliverRumble(slotId, strong, weak, durationMs);
-}
-
-void AppModel::stopMotors(const QString& slotId) {
-    actuateRumble(slotId, reducer::kRumbleStop.strong, reducer::kRumbleStop.weak,
-                  reducer::kRumbleStop.durationMs);
 }
 
 void AppModel::actuateRumble(const QString& slotId, std::uint16_t strong, std::uint16_t weak,

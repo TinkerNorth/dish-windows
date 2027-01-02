@@ -187,6 +187,22 @@ MoonlightHostRepository::binding(const QString& slotId) const {
     return std::nullopt;
 }
 
+void MoonlightHostRepository::dropPadNumbers() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto list = readBindings();
+    bool changed = false;
+    for (qsizetype i = 0; i < list.size(); ++i) {
+        if (!list[i].padIdentity.isEmpty()) {
+            const QString key = QStringLiteral("saved:%1").arg(i);
+            if (list[i].slotId != key) {
+                list[i].slotId = key;
+                changed = true;
+            }
+        }
+    }
+    if (changed) { writeBindings(list); }
+}
+
 void MoonlightHostRepository::rememberBinding(const models::MoonlightBinding& binding) {
     if (!binding.isValid()) { return; }
     std::lock_guard<std::mutex> lock(mutex_);
