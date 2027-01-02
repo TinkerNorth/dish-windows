@@ -176,7 +176,7 @@ class BrandGlyphImageProvider final : public QQuickImageProvider {
     };
 
     static constexpr int kMaxGlyphExtentPx = 512;
-    static constexpr qsizetype kMaxImageCacheBytes = 8 * 1024 * 1024;
+    static constexpr qsizetype kMaxImageCacheBytes = qsizetype{8} * 1024 * 1024;
     std::mutex cacheMtx_;
     QHash<QString, std::shared_ptr<CachedSvg>> svgCache_;
     QCache<QString, QImage> imageCache_{kMaxImageCacheBytes};

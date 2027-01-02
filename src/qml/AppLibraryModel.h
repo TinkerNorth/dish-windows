@@ -3,10 +3,10 @@
 //
 // Typed, virtualized QSortFilterProxyModel for D-104 Game Library grids and
 // launcher rails. Backs an internal diffed source model (ModelListDiff.h) with
-// Qt's proxy filtering/sorting, 32 ms coalesced artwork invalidation guarded by
-// dataChangeRelevanceFlags() so art updates never trigger sort/filter churn,
-// and canonical FNV-1a 64-bit fallback palette + monogram metadata. Lives in
-// dish_core (zero Qt Quick link).
+// Qt's proxy filtering/sorting, 32 ms coalesced artwork invalidation emitted
+// directly at proxy indices so art updates never trigger dynamic sort/filter
+// churn, and canonical FNV-1a 64-bit fallback palette + monogram metadata.
+// Lives in dish_core (zero Qt Quick link).
 
 #pragma once
 
@@ -109,11 +109,10 @@ class AppLibraryModel : public QSortFilterProxyModel {
   protected:
     bool filterAcceptsRow(int sourceRow, const QModelIndex& sourceParent) const override;
     bool lessThan(const QModelIndex& sourceLeft, const QModelIndex& sourceRight) const override;
-    Q_INVOKABLE QSortFilterProxyModel::DataChangeRelevanceFlags
-    dataChangeRelevanceFlags(const QModelIndex& sourceTopLeft, const QModelIndex& sourceBottomRight,
-                             const QList<int>& roles) const;
 
   private:
+    void notifyArtRows(const QList<int>& sourceRows, const QList<int>& roles);
+
     std::unique_ptr<AppLibrarySourceModel> source_;
     QString searchQuery_;
     QString sourceFilter_ = QStringLiteral("all");

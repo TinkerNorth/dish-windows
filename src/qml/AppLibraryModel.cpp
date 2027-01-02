@@ -13,6 +13,7 @@
 #include <QUrl>
 
 #include <algorithm>
+#include <functional>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -62,7 +63,10 @@ class AppLibrarySourceModel final : public QAbstractListModel {
         int artRevision = 0;
     };
 
-    explicit AppLibrarySourceModel(QObject* parent = nullptr) : QAbstractListModel(parent) {
+    using ArtNotifyFn = std::function<void(const QList<int>&, const QList<int>&)>;
+
+    explicit AppLibrarySourceModel(ArtNotifyFn onArtRows, QObject* parent = nullptr)
+        : QAbstractListModel(parent), onArtRows_(std::move(onArtRows)) {
         artCoalesceTimer_.setSingleShot(true);
         artCoalesceTimer_.setInterval(32);
         QObject::connect(&artCoalesceTimer_, &QTimer::timeout, this,
@@ -199,11 +203,18 @@ class AppLibrarySourceModel final : public QAbstractListModel {
         artRevisions_.clear();
         pendingArtAppIds_.clear();
         if (entries_.empty()) { return; }
-        for (Entry& e : entries_) { e = makeEntry(pcId_, e.dto, 0); }
+        QList<int> rows;
+        rows.reserve(static_cast<qsizetype>(entries_.size()));
+        for (int row = 0; row < static_cast<int>(entries_.size()); ++row) {
+            Entry& e = entries_[static_cast<std::size_t>(row)];
+            e = makeEntry(pcId_, e.dto, 0);
+            rows.push_back(row);
+        }
         using R = AppLibraryModel::Roles;
-        emit dataChanged(index(0, 0), index(static_cast<int>(entries_.size()) - 1, 0),
-                         {R::PcIdRole, R::HasArtRole, R::ArtUrlRole, R::HeroUrlRole, R::LogoUrlRole,
-                          R::ArtAspectRole, R::ArtRevisionRole});
+        if (onArtRows_) {
+            onArtRows_(rows, {R::PcIdRole, R::HasArtRole, R::ArtUrlRole, R::HeroUrlRole,
+                              R::LogoUrlRole, R::ArtAspectRole, R::ArtRevisionRole});
+        }
     }
 
     void setApps(const QString& pcId, const QList<models::ScreenAppDto>& apps) {
@@ -356,16 +367,18 @@ class AppLibrarySourceModel final : public QAbstractListModel {
         for (const QString& appId : batch) {
             artRevisions_.insert(appId, artRevisions_.value(appId, 0) + 1);
         }
+        QList<int> updatedRows;
         for (int row = 0; row < static_cast<int>(entries_.size()); ++row) {
             Entry& e = entries_[static_cast<std::size_t>(row)];
             if (!batch.contains(e.dto.id)) { continue; }
             e.dto.hasArt = true;
             e = makeEntry(pcId_, e.dto, artRevisions_.value(e.dto.id, 1));
-            const QModelIndex idx = index(row, 0);
-            emit dataChanged(idx, idx, artRoles);
+            updatedRows.push_back(row);
         }
+        if (!updatedRows.isEmpty() && onArtRows_) { onArtRows_(updatedRows, artRoles); }
     }
 
+    ArtNotifyFn onArtRows_;
     QString pcId_;
     std::vector<Entry> entries_;
     QSet<QString> customSettingsAppIds_;
@@ -375,7 +388,10 @@ class AppLibrarySourceModel final : public QAbstractListModel {
 };
 
 AppLibraryModel::AppLibraryModel(QObject* parent)
-    : QSortFilterProxyModel(parent), source_(std::make_unique<AppLibrarySourceModel>(this)) {
+    : QSortFilterProxyModel(parent),
+      source_(std::make_unique<AppLibrarySourceModel>(
+          [this](const QList<int>& rows, const QList<int>& roles) { notifyArtRows(rows, roles); },
+          this)) {
     setSourceModel(source_.get());
     setDynamicSortFilter(true);
     sort(0, Qt::AscendingOrder);
@@ -535,36 +551,13 @@ bool AppLibraryModel::lessThan(const QModelIndex& sourceLeft,
     return cmp != 0 ? (cmp < 0) : (sourceLeft.row() < sourceRight.row());
 }
 
-QSortFilterProxyModel::DataChangeRelevanceFlags
-AppLibraryModel::dataChangeRelevanceFlags(const QModelIndex& /*sourceTopLeft*/,
-                                          const QModelIndex& /*sourceBottomRight*/,
-                                          const QList<int>& roles) const {
-    if (roles.isEmpty()) { return DataChangeRelevanceFlag::RelevantForFilteringAndSorting; }
-    DataChangeRelevanceFlags flags = DataChangeRelevanceFlag::NotRelevant;
-    for (const int role : roles) {
-        switch (role) {
-        case AppIdRole:
-        case NameRole:
-        case KindRole:
-        case SourceRole:
-        case CategoryRole:
-        case RunningRole:
-        case FavoriteRole:
-            flags |= DataChangeRelevanceFlag::RelevantForFilteringAndSorting;
-            break;
-        case InstalledRole:
-        case HasCustomSettingsRole:
-            flags |= DataChangeRelevanceFlag::RelevantForFiltering;
-            break;
-        case PlaytimeMinutesRole:
-        case LastPlayedEpochSecRole:
-            flags |= DataChangeRelevanceFlag::RelevantForSorting;
-            break;
-        default:
-            break;
-        }
+void AppLibraryModel::notifyArtRows(const QList<int>& sourceRows, const QList<int>& roles) {
+    // Emit art-only role changes straight on proxy indices so dynamicSortFilter
+    // never re-evaluates filterAcceptsRow()/lessThan() for artwork refreshes.
+    for (const int srcRow : sourceRows) {
+        const QModelIndex proxyIdx = mapFromSource(source_->index(srcRow, 0));
+        if (proxyIdx.isValid()) { emit dataChanged(proxyIdx, proxyIdx, roles); }
     }
-    return flags;
 }
 
 } // namespace dish::qml
