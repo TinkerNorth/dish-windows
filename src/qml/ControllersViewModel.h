@@ -24,7 +24,7 @@
 #include "core/reducer/TouchpadRouting.h"
 #include "qml/CapabilityMaps.h"
 #include "qml/SlotListModel.h"
-#include "source/store/LightbarEnabledStore.h"
+#include "source/store/SlotToggleStore.h"
 
 #include <QHash>
 #include <QList>

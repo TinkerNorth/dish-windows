@@ -35,10 +35,12 @@ class ControllerTypeStore : public arch::StateSource<ControllerTypeMap> {
     // The override type for a (connection, slot), or nullopt when unset. nullopt
     // is the caller's cue to fall back to the hardware-classified type.
     std::optional<int> typeFor(const std::string& connectionId, const std::string& slotId) const {
-        const auto& snapshot = state().value();
-        const auto it = snapshot.find({connectionId, slotId});
-        if (it == snapshot.end()) { return std::nullopt; }
-        return it->second;
+        const std::pair<std::string, std::string> key{connectionId, slotId};
+        return state().read([&key](const ControllerTypeMap& snapshot) -> std::optional<int> {
+            const auto it = snapshot.find(key);
+            if (it == snapshot.end()) { return std::nullopt; }
+            return it->second;
+        });
     }
 
     // Set (overwrite) the override for a (connection, slot).

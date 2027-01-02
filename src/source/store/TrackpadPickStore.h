@@ -32,10 +32,12 @@ class TrackpadPickStore : public arch::StateSource<TrackpadPickMap> {
     // The pick for a slot, or nullopt when the user never picked one: the ladder
     // decides what absence means, per model.
     std::optional<std::string> pickFor(const std::string& slotId) const {
-        const auto& snapshot = state().value();
-        const auto it = snapshot.find(slotId);
-        if (it == snapshot.end()) { return std::nullopt; }
-        return it->second;
+        return state().read(
+            [&slotId](const TrackpadPickMap& snapshot) -> std::optional<std::string> {
+                const auto it = snapshot.find(slotId);
+                if (it == snapshot.end()) { return std::nullopt; }
+                return it->second;
+            });
     }
 
     // Persist + republish. A pick the repository would refuse is refused here too.

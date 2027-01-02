@@ -5,8 +5,9 @@
 
 #include "Network/SatelliteClient.h"
 #include "QSettingsFixture.h"
-#include "repository/LightbarPreferenceRepository.h"
-#include "source/store/LightbarEnabledStore.h"
+#include "repository/SettingsKeys.h"
+#include "repository/SlotToggleRepository.h"
+#include "source/store/SlotToggleStore.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -14,7 +15,7 @@
 
 using dish::LightbarColor;
 using dish::lightbarColorFromLightbarMessage;
-using dish::repository::LightbarPreferenceRepository;
+using dish::repository::SlotToggleRepository;
 using dish::source::LightbarEnabledStore;
 using dish::test::makeSharedSettings;
 using LightbarMessage = dish::net::SatelliteClient::LightbarMessage;
@@ -72,8 +73,9 @@ TEST_CASE("LightbarEnabledStore defaults to Follow game, persists per slot, and 
           "[lightbar][store]") {
     const auto settings = makeSharedSettings();
     const QString slotId = QStringLiteral("usb:054c:0ce6");
+    const QString key = QLatin1String(dish::repository::keys::kLightbarPreferencesKey);
     {
-        LightbarPreferenceRepository repo(settings);
+        SlotToggleRepository repo(key, settings);
         LightbarEnabledStore store(&repo);
         CHECK(LightbarEnabledStore::kDefaultEnabled);
         CHECK(store.isEnabled(slotId));
@@ -86,7 +88,7 @@ TEST_CASE("LightbarEnabledStore defaults to Follow game, persists per slot, and 
     }
     // Survives restart over the same QSettings backend.
     {
-        LightbarPreferenceRepository repo(settings);
+        SlotToggleRepository repo(key, settings);
         LightbarEnabledStore store(&repo);
         CHECK_FALSE(store.isEnabled(slotId));
         REQUIRE(repo.get(slotId).has_value());
