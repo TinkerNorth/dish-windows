@@ -1151,8 +1151,16 @@
         <translation>Esquecer</translation>
     </message>
     <message>
+        <source>Waking…</source>
+        <translation>Acordando…</translation>
+    </message>
+    <message>
         <source>Not paired yet</source>
         <translation>Ainda não pareado</translation>
+    </message>
+    <message>
+        <source>Still waiting for the PC</source>
+        <translation>Ainda aguardando o PC</translation>
     </message>
     <message>
         <source>Forget PC</source>
@@ -3573,6 +3581,14 @@
         <translation>Atualização necessária</translation>
     </message>
     <message>
+        <source>Waking…</source>
+        <translation>Acordando…</translation>
+    </message>
+    <message>
+        <source>Still waiting for the PC</source>
+        <translation>Ainda aguardando o PC</translation>
+    </message>
+    <message>
         <source>Screen off on the PC</source>
         <translation>Tela desligada no PC</translation>
     </message>
@@ -5344,6 +5360,18 @@
         <translation>Off-line</translation>
     </message>
     <message>
+        <source>Could not find that hostname on your network.</source>
+        <translation>Não foi possível encontrar esse nome de host na sua rede.</translation>
+    </message>
+    <message>
+        <source>Still waiting for the PC</source>
+        <translation>Ainda aguardando o PC</translation>
+    </message>
+    <message>
+        <source>Waking…</source>
+        <translation>Acordando…</translation>
+    </message>
+    <message>
         <source>Found · Not paired yet</source>
         <translation>Encontrado · Ainda não pareado</translation>
     </message>
@@ -5465,6 +5493,14 @@
     <message>
         <source>Forget %1</source>
         <translation>Esquecer %1</translation>
+    </message>
+    <message>
+        <source>Looking up…</source>
+        <translation>Procurando…</translation>
+    </message>
+    <message>
+        <source>Looking up address…</source>
+        <translation>Procurando endereço…</translation>
     </message>
     <message>
         <source>Forget PC</source>
@@ -7062,10 +7098,6 @@
         <translation>Manter o computador ativo</translation>
     </message>
     <message>
-        <source>While playing: hold only while a bound controller is being used. While connected: hold for as long as a controller is streaming, however long it sits still.</source>
-        <translation>Enquanto joga: segura apenas enquanto um controle vinculado estiver em uso. Enquanto conectado: segura enquanto um controle estiver transmitindo, por mais tempo que ele fique parado.</translation>
-    </message>
-    <message>
         <source>Let go after this much stillness</source>
         <translation>Liberar após este tempo parado</translation>
     </message>
@@ -7296,6 +7328,10 @@
     <message>
         <source>Power and screen</source>
         <translation>Energia e tela</translation>
+    </message>
+    <message>
+        <source>While playing: hold only while a bound controller is being used. While connected: hold for as long as a controller is streaming, however long it sits still. On battery with Modern Standby, Windows ends wake holds 5 minutes after display sleep.</source>
+        <translation>Enquanto joga: segura apenas enquanto um controle vinculado estiver em uso. Enquanto conectado: segura enquanto um controle estiver transmitindo, por mais tempo que ele fique parado. Na bateria com Modern Standby, o Windows encerra o bloqueio de suspensão 5 minutos após a tela desligar.</translation>
     </message>
     <message>
         <source>Platform and input</source>
@@ -9147,12 +9183,44 @@
         <source>Could not reach Dish Satellite, Sunshine, Apollo, or Punktfunk at that address.</source>
         <translation>Não foi possível alcançar Dish Satellite, Sunshine, Apollo ou Punktfunk nesse endereço.</translation>
     </message>
+    <message>
+        <source>%1 didn&apos;t wake up. Check Wake-on-LAN in BIOS or Windows network settings.</source>
+        <translation>%1 não acordou. Verifique Wake-on-LAN na BIOS ou nas configurações de rede do Windows.</translation>
+    </message>
 </context>
 <context>
     <name>dish::qml::ControllerCardMaps</name>
     <message>
         <source>%1 is Xbox controller %2, so it is bound to %3 again</source>
         <translation>%1 é o controle Xbox %2, por isso está vinculado a %3 de novo</translation>
+    </message>
+    <message>
+        <source>%1 is on the saved USB port, so it is bound to %2 again</source>
+        <translation>%1 está na porta USB salva, por isso está vinculado a %2 de novo</translation>
+    </message>
+    <message>
+        <source>%1 matches the saved controller model, so it is bound to %2 again</source>
+        <translation>%1 corresponde ao modelo de controle salvo, por isso está vinculado a %2 de novo</translation>
+    </message>
+    <message>
+        <source>%1 took the saved controller slot, so it is bound to %2 again</source>
+        <translation>%1 ocupou o slot de controle salvo, por isso está vinculado a %2 de novo</translation>
+    </message>
+    <message>
+        <source>Saved for Xbox controller %1, not for this controller</source>
+        <translation>Salvo para o controle Xbox %1, não para este controle</translation>
+    </message>
+    <message>
+        <source>Saved for this USB port, not for this controller</source>
+        <translation>Salvo para esta porta USB, não para este controle</translation>
+    </message>
+    <message>
+        <source>Saved for this controller model, not for this controller</source>
+        <translation>Salvo para este modelo de controle, não para este controle</translation>
+    </message>
+    <message>
+        <source>Saved for this controller slot, not for this controller</source>
+        <translation>Salvo para este slot de controle, não para este controle</translation>
     </message>
 </context>
 <context>

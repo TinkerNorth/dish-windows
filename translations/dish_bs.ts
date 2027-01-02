@@ -1159,8 +1159,16 @@
         <translation>Zaboravi</translation>
     </message>
     <message>
+        <source>Waking…</source>
+        <translation>Buđenje…</translation>
+    </message>
+    <message>
         <source>Not paired yet</source>
         <translation>Još nije uparen</translation>
+    </message>
+    <message>
+        <source>Still waiting for the PC</source>
+        <translation>Još se čeka računar</translation>
     </message>
     <message>
         <source>Forget PC</source>
@@ -3589,6 +3597,14 @@
         <translation>Potrebno ažuriranje</translation>
     </message>
     <message>
+        <source>Waking…</source>
+        <translation>Buđenje…</translation>
+    </message>
+    <message>
+        <source>Still waiting for the PC</source>
+        <translation>Još se čeka računar</translation>
+    </message>
+    <message>
         <source>Screen off on the PC</source>
         <translation>Ekran je isključen na računaru</translation>
     </message>
@@ -5365,6 +5381,18 @@
         <translation>Van veze</translation>
     </message>
     <message>
+        <source>Could not find that hostname on your network.</source>
+        <translation>Nije moguće pronaći taj naziv hosta na tvojoj mreži.</translation>
+    </message>
+    <message>
+        <source>Still waiting for the PC</source>
+        <translation>Još se čeka računar</translation>
+    </message>
+    <message>
+        <source>Waking…</source>
+        <translation>Buđenje…</translation>
+    </message>
+    <message>
         <source>Found · Not paired yet</source>
         <translation>Pronađen · Još nije uparen</translation>
     </message>
@@ -5487,6 +5515,14 @@
     <message>
         <source>Forget %1</source>
         <translation>Zaboravi %1</translation>
+    </message>
+    <message>
+        <source>Looking up…</source>
+        <translation>Traženje…</translation>
+    </message>
+    <message>
+        <source>Looking up address…</source>
+        <translation>Traženje adrese…</translation>
     </message>
     <message>
         <source>Forget PC</source>
@@ -7088,10 +7124,6 @@
         <translation>Drži računar budnim</translation>
     </message>
     <message>
-        <source>While playing: hold only while a bound controller is being used. While connected: hold for as long as a controller is streaming, however long it sits still.</source>
-        <translation>Dok se igra: drži budnim samo dok se povezani kontroler koristi. Dok je povezan: drži budnim sve dok kontroler strima, koliko god dugo mirovao.</translation>
-    </message>
-    <message>
         <source>Let go after this much stillness</source>
         <translation>Pusti nakon ovoliko mirovanja</translation>
     </message>
@@ -7322,6 +7354,10 @@
     <message>
         <source>Power and screen</source>
         <translation>Napajanje i ekran</translation>
+    </message>
+    <message>
+        <source>While playing: hold only while a bound controller is being used. While connected: hold for as long as a controller is streaming, however long it sits still. On battery with Modern Standby, Windows ends wake holds 5 minutes after display sleep.</source>
+        <translation>Dok se igra: drži budnim samo dok se povezani kontroler koristi. Dok je povezan: drži budnim sve dok kontroler strima, koliko god dugo mirovao. Na bateriji sa Modern Standby, Windows prekida zadržavanje budnosti 5 minuta nakon gašenja ekrana.</translation>
     </message>
     <message>
         <source>Platform and input</source>
@@ -9181,12 +9217,44 @@
         <source>Could not reach Dish Satellite, Sunshine, Apollo, or Punktfunk at that address.</source>
         <translation>Nije moguće dosegnuti Dish Satellite, Sunshine, Apollo ili Punktfunk na toj adresi.</translation>
     </message>
+    <message>
+        <source>%1 didn&apos;t wake up. Check Wake-on-LAN in BIOS or Windows network settings.</source>
+        <translation>%1 se nije probudio. Provjerite Wake-on-LAN u BIOS-u ili mrežnim postavkama Windowsa.</translation>
+    </message>
 </context>
 <context>
     <name>dish::qml::ControllerCardMaps</name>
     <message>
         <source>%1 is Xbox controller %2, so it is bound to %3 again</source>
         <translation>%1 je Xbox kontroler %2, pa je ponovo povezan s %3</translation>
+    </message>
+    <message>
+        <source>%1 is on the saved USB port, so it is bound to %2 again</source>
+        <translation>%1 je na sačuvanom USB portu, pa je ponovo povezan s %2</translation>
+    </message>
+    <message>
+        <source>%1 matches the saved controller model, so it is bound to %2 again</source>
+        <translation>%1 odgovara sačuvanom modelu kontrolera, pa je ponovo povezan s %2</translation>
+    </message>
+    <message>
+        <source>%1 took the saved controller slot, so it is bound to %2 again</source>
+        <translation>%1 je zauzeo sačuvani slot kontrolera, pa je ponovo povezan s %2</translation>
+    </message>
+    <message>
+        <source>Saved for Xbox controller %1, not for this controller</source>
+        <translation>Sačuvano za Xbox kontroler %1, a ne za ovaj kontroler</translation>
+    </message>
+    <message>
+        <source>Saved for this USB port, not for this controller</source>
+        <translation>Sačuvano za ovaj USB port, a ne za ovaj kontroler</translation>
+    </message>
+    <message>
+        <source>Saved for this controller model, not for this controller</source>
+        <translation>Sačuvano za ovaj model kontrolera, a ne za ovaj kontroler</translation>
+    </message>
+    <message>
+        <source>Saved for this controller slot, not for this controller</source>
+        <translation>Sačuvano za ovaj slot kontrolera, a ne za ovaj kontroler</translation>
     </message>
 </context>
 <context>
