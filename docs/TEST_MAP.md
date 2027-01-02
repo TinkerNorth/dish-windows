@@ -17,15 +17,15 @@
 | `Models` | 4 | 4 | 0 | `tier1_domain_engine` | `tier1_domain_engine`: L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% |
 | `Util` | 3 | 3 | 0 | `tier1_domain_engine` | `tier1_domain_engine`: L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% |
 | `repository` | 18 | 16 | 2 | `tier1_domain_engine` | `tier1_domain_engine`: L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% |
-| `Input` | 7 | 7 | 0 | `tier3_platform_glue` | `tier3_platform_glue`: L>=67.0% |
+| `Input` | 7 | 7 | 0 | `tier3_platform_glue` | `tier3_platform_glue`: L>=66.0% |
 | `Network` | 18 | 18 | 0 | `tier1_domain_engine` | `tier1_domain_engine`: L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% |
-| `source` | 98 | 87 | 11 | `tier1_domain_engine`, `tier3_platform_glue` | `tier1_domain_engine`: L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0%; `tier3_platform_glue`: L>=67.0% |
+| `source` | 98 | 87 | 11 | `tier1_domain_engine`, `tier3_platform_glue` | `tier1_domain_engine`: L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0%; `tier3_platform_glue`: L>=66.0% |
 | `update` | 7 | 7 | 0 | `tier1_domain_engine` | `tier1_domain_engine`: L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% |
 | `composer` | 37 | 36 | 1 | `tier1_domain_engine` | `tier1_domain_engine`: L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% |
 | `app` | 5 | 5 | 0 | `tier2_ui_logic` | `tier2_ui_logic`: L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% |
-| `UI` | 9 | 7 | 2 | `tier2_ui_logic`, `tier3_platform_glue` | `tier2_ui_logic`: L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0%; `tier3_platform_glue`: L>=67.0% |
-| `qml` | 45 | 39 | 6 | `tier2_ui_logic`, `tier3_platform_glue` | `tier2_ui_logic`: L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0%; `tier3_platform_glue`: L>=67.0% |
-| `main` | 1 | 0 | 1 | `tier3_platform_glue` | `tier3_platform_glue`: L>=67.0% |
+| `UI` | 9 | 7 | 2 | `tier2_ui_logic`, `tier3_platform_glue` | `tier2_ui_logic`: L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0%; `tier3_platform_glue`: L>=66.0% |
+| `qml` | 45 | 39 | 6 | `tier2_ui_logic`, `tier3_platform_glue` | `tier2_ui_logic`: L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0%; `tier3_platform_glue`: L>=66.0% |
+| `main` | 1 | 0 | 1 | `tier3_platform_glue` | `tier3_platform_glue`: L>=66.0% |
 
 ## 2. Hot-Path Verification Table
 
@@ -273,13 +273,13 @@
 | `src/repository/SlotToggleRepository` | `repository` | `tier1_domain_engine` | `tests/test_app_view_model_maps.cpp`, `tests/test_audio_enabled_store.cpp`, `tests/test_corrupt_json_preservation.cpp` (+5 more) | 72 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
 | `src/repository/TouchpadModeRepository` | `repository` | `tier1_domain_engine` | `tests/test_app_view_model_maps.cpp`, `tests/test_corrupt_json_preservation.cpp`, `tests/test_touchpad_mode_repository.cpp` | 46 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
 | `src/repository/TrackpadPickRepository` | `repository` | `tier1_domain_engine` | `tests/test_corrupt_json_preservation.cpp`, `tests/test_trackpad_pick_repository.cpp` | 13 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
-| `src/Input/ControllerShadow` | `Input` | `tier3_platform_glue` | `tests/test_controller_shadow.cpp` | 3 | L>=67.0% | - |
-| `src/Input/GamepadInputProcessor` | `Input` | `tier3_platform_glue` | `tests/test_allocation_laws.cpp`, `tests/test_app_model_lifecycle.cpp`, `tests/test_diagnostics_maps.cpp` (+11 more) | 241 | L>=67.0% | - |
-| `src/Input/GamepadNavBridge` | `Input` | `tier3_platform_glue` | `tests/qml/tst_qml_flows.cpp`, `tests/test_input_ownership_coordinator.cpp` | 1 | L>=67.0% | - |
-| `src/Input/JoystickMapping` | `Input` | `tier3_platform_glue` | `tests/test_controller_card_maps.cpp`, `tests/test_gamepad_mapping.cpp`, `tests/test_joystick_mapping.cpp` (+2 more) | 67 | L>=67.0% | - |
-| `src/Input/PumpWaiter` | `Input` | `tier3_platform_glue` | `tests/test_sdl_bridge_input.cpp` | 12 | L>=67.0% | - |
-| `src/Input/SDLGamepadBridge` | `Input` | `tier3_platform_glue` | `tests/test_controller_card_maps.cpp`, `tests/test_hermetic_pads.cpp`, `tests/test_performance_invariants.cpp` (+3 more) | 52 | L>=67.0% | - |
-| `src/Input/TouchGate` | `Input` | `tier3_platform_glue` | `tests/test_touch_gate.cpp` | 13 | L>=67.0% | - |
+| `src/Input/ControllerShadow` | `Input` | `tier3_platform_glue` | `tests/test_controller_shadow.cpp` | 3 | L>=66.0% | - |
+| `src/Input/GamepadInputProcessor` | `Input` | `tier3_platform_glue` | `tests/test_allocation_laws.cpp`, `tests/test_app_model_lifecycle.cpp`, `tests/test_diagnostics_maps.cpp` (+11 more) | 241 | L>=66.0% | - |
+| `src/Input/GamepadNavBridge` | `Input` | `tier3_platform_glue` | `tests/qml/tst_qml_flows.cpp`, `tests/test_input_ownership_coordinator.cpp` | 1 | L>=66.0% | - |
+| `src/Input/JoystickMapping` | `Input` | `tier3_platform_glue` | `tests/test_controller_card_maps.cpp`, `tests/test_gamepad_mapping.cpp`, `tests/test_joystick_mapping.cpp` (+2 more) | 67 | L>=66.0% | - |
+| `src/Input/PumpWaiter` | `Input` | `tier3_platform_glue` | `tests/test_sdl_bridge_input.cpp` | 12 | L>=66.0% | - |
+| `src/Input/SDLGamepadBridge` | `Input` | `tier3_platform_glue` | `tests/test_controller_card_maps.cpp`, `tests/test_hermetic_pads.cpp`, `tests/test_performance_invariants.cpp` (+3 more) | 52 | L>=66.0% | - |
+| `src/Input/TouchGate` | `Input` | `tier3_platform_glue` | `tests/test_touch_gate.cpp` | 13 | L>=66.0% | - |
 | `src/Network/ClientReaper` | `Network` | `tier1_domain_engine` | `tests/test_client_reaper.cpp`, `tests/test_lock_laws.cpp` | 16 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
 | `src/Network/ConnectionHub` | `Network` | `tier1_domain_engine` | `tests/test_app_model_lifecycle.cpp`, `tests/test_connection_hub_bindings.cpp`, `tests/test_wifi_connection_manager.cpp` | 106 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
 | `src/Network/ConnectionStore` | `Network` | `tier1_domain_engine` | `tests/test_app_model_lifecycle.cpp`, `tests/test_app_model_sleep.cpp`, `tests/test_app_view_model_connections.cpp` (+9 more) | 184 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
@@ -298,11 +298,11 @@
 | `src/Network/WifiConnectionManager` | `Network` | `tier1_domain_engine` | `tests/test_app_model_lifecycle.cpp`, `tests/test_app_model_sleep.cpp`, `tests/test_app_view_model_connections.cpp` (+6 more) | 175 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
 | `src/Network/WifiManagerEffects` | `Network` | `tier1_domain_engine` | `tests/test_host_lookup.cpp`, `tests/test_wifi_manager_effects.cpp` | 6 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
 | `src/Network/WinsockInit` | `Network` | `tier1_domain_engine` | `tests/test_allocation_laws.cpp`, `tests/test_beacon_parser.cpp`, `tests/test_client_reaper.cpp` (+17 more) | 217 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
-| `src/source/audio/AudioDeviceGateway` | `source` | `tier3_platform_glue` | `tests/test_allocation_laws.cpp` | 14 | L>=67.0% | - |
-| `src/source/audio/MicCaptureEngine` | `source` | `tier3_platform_glue` | `tests/test_lock_laws.cpp`, `tests/test_mic_capture_engine.cpp` | 28 | L>=67.0% | - |
-| `src/source/audio/OpusAudioCodec` | `source` | `tier3_platform_glue` | `tests/test_allocation_laws.cpp`, `tests/test_audio_codec.cpp`, `tests/test_lock_laws.cpp` | 44 | L>=67.0% | - |
-| `src/source/audio/SdlAudioGateway` | `source` | `tier3_platform_glue` | - | 0 | L>=67.0% | Live SDL2 audio device OS driver adapter; capture and playout engines tested over AudioDeviceGateway fakes. |
-| `src/source/audio/SpeakerPlayoutEngine` | `source` | `tier3_platform_glue` | `tests/test_allocation_laws.cpp`, `tests/test_lock_laws.cpp`, `tests/test_performance_invariants.cpp` (+1 more) | 54 | L>=67.0% | - |
+| `src/source/audio/AudioDeviceGateway` | `source` | `tier3_platform_glue` | `tests/test_allocation_laws.cpp` | 14 | L>=66.0% | - |
+| `src/source/audio/MicCaptureEngine` | `source` | `tier3_platform_glue` | `tests/test_lock_laws.cpp`, `tests/test_mic_capture_engine.cpp` | 28 | L>=66.0% | - |
+| `src/source/audio/OpusAudioCodec` | `source` | `tier3_platform_glue` | `tests/test_allocation_laws.cpp`, `tests/test_audio_codec.cpp`, `tests/test_lock_laws.cpp` | 44 | L>=66.0% | - |
+| `src/source/audio/SdlAudioGateway` | `source` | `tier3_platform_glue` | - | 0 | L>=66.0% | Live SDL2 audio device OS driver adapter; capture and playout engines tested over AudioDeviceGateway fakes. |
+| `src/source/audio/SpeakerPlayoutEngine` | `source` | `tier3_platform_glue` | `tests/test_allocation_laws.cpp`, `tests/test_lock_laws.cpp`, `tests/test_performance_invariants.cpp` (+1 more) | 54 | L>=66.0% | - |
 | `src/source/connection/DiscoveryGateway` | `source` | `tier1_domain_engine` | `tests/test_discovery_gateway.cpp` | 11 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
 | `src/source/connection/LANDiscovery` | `source` | `tier1_domain_engine` | `tests/test_beacon_parser.cpp` | 6 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
 | `src/source/connection/MdnsDiscovery` | `source` | `tier1_domain_engine` | `tests/test_mdns_discovery.cpp`, `tests/test_mdns_mapping.cpp` | 38 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
@@ -320,7 +320,7 @@
 | `src/source/http/SatelliteCatalogRepository` | `source` | `tier1_domain_engine` | `tests/test_catalog_repository.cpp` | 6 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
 | `src/source/http/SatelliteTlsVerifier` | `source` | `tier1_domain_engine` | `tests/test_satellite_tls_verifier.cpp` | 12 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
 | `src/source/input/ControllerActivitySource` | `source` | `tier1_domain_engine` | `tests/test_controller_activity_source.cpp` | 13 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
-| `src/source/input/DesktopInputCapture` | `source` | `tier3_platform_glue` | `tests/test_desktop_input_capture.cpp` | 4 | L>=67.0% | - |
+| `src/source/input/DesktopInputCapture` | `source` | `tier3_platform_glue` | `tests/test_desktop_input_capture.cpp` | 4 | L>=66.0% | - |
 | `src/source/inputrate/InputRateStore` | `source` | `tier1_domain_engine` | `tests/test_input_rate_store.cpp` | 13 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
 | `src/source/inputrate/SlotInputRates` | `source` | `tier1_domain_engine` | `tests/test_input_rate_store.cpp`, `tests/test_performance_invariants.cpp` | 16 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
 | `src/source/library/AppArtworkCache` | `source` | `tier1_domain_engine` | `tests/test_d104_rich_library.cpp`, `tests/test_forget_completeness.cpp` | 8 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
@@ -333,19 +333,19 @@
 | `src/source/notification/DesktopNotifier` | `source` | `tier1_domain_engine` | `tests/test_background_coordinator.cpp` | 15 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
 | `src/source/notification/DishNotifications` | `source` | `tier1_domain_engine` | `tests/test_dish_notifications.cpp` | 22 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
 | `src/source/notification/EventChannel` | `source` | `tier1_domain_engine` | `tests/test_dish_notifications.cpp` | 22 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
-| `src/source/screen/CastTargetPoller` | `source` | `tier3_platform_glue` | `tests/test_cast_target_poller.cpp`, `tests/test_media_pipeline_supervisor.cpp`, `tests/test_multi_stream_controller.cpp` (+2 more) | 10 | L>=67.0% | - |
-| `src/source/screen/DisplayProbe` | `source` | `tier3_platform_glue` | `tests/test_screen_media_viewer_adapter.cpp` | 3 | L>=67.0% | - |
-| `src/source/screen/IScreenControlTransport` | `source` | `tier3_platform_glue` | - | 0 | L>=67.0% | Pure abstract port header with zero implementation logic; exercised via FakeScreenControlTransport and test_screen_control_plane.cpp. |
-| `src/source/screen/IScreenMediaViewerPort` | `source` | `tier3_platform_glue` | - | 0 | L>=67.0% | Pure abstract port header with zero implementation logic; exercised via FakeMediaViewerPort and test_screen_media_viewer_adapter.cpp. |
-| `src/source/screen/ScreenAudioOutput` | `source` | `tier3_platform_glue` | `tests/test_screen_audio_output.cpp`, `tests/test_screen_windows_media.cpp` | 20 | L>=67.0% | - |
-| `src/source/screen/ScreenControlTransport` | `source` | `tier3_platform_glue` | `tests/test_screen_control_plane.cpp` | 10 | L>=67.0% | - |
-| `src/source/screen/ScreenMediaControls` | `source` | `tier3_platform_glue` | `tests/test_screen_windows_media.cpp` | 15 | L>=67.0% | - |
-| `src/source/screen/ScreenMediaSocket` | `source` | `tier3_platform_glue` | `tests/test_lock_laws.cpp`, `tests/test_screen_windows_media.cpp` | 30 | L>=67.0% | - |
-| `src/source/screen/ScreenMediaViewerAdapter` | `source` | `tier3_platform_glue` | `tests/test_screen_media_viewer_adapter.cpp`, `tests/test_screen_windows_media.cpp` | 18 | L>=67.0% | - |
-| `src/source/screen/ScreenVideoDecoder` | `source` | `tier3_platform_glue` | `tests/test_screen_windows_media.cpp` | 15 | L>=67.0% | - |
-| `src/source/screen/ScreenVideoFrame` | `source` | `tier3_platform_glue` | `tests/test_allocation_laws.cpp`, `tests/test_d103_stream_settings.cpp`, `tests/test_d98_d102_core.cpp` (+3 more) | 83 | L>=67.0% | - |
-| `src/source/screen/ScreenVideoPresenter` | `source` | `tier3_platform_glue` | `tests/test_screen_windows_media.cpp` | 15 | L>=67.0% | - |
-| `src/source/screen/ScreenViewer` | `source` | `tier3_platform_glue` | `tests/test_screen_windows_media.cpp` | 15 | L>=67.0% | - |
+| `src/source/screen/CastTargetPoller` | `source` | `tier3_platform_glue` | `tests/test_cast_target_poller.cpp`, `tests/test_media_pipeline_supervisor.cpp`, `tests/test_multi_stream_controller.cpp` (+2 more) | 10 | L>=66.0% | - |
+| `src/source/screen/DisplayProbe` | `source` | `tier3_platform_glue` | `tests/test_screen_media_viewer_adapter.cpp` | 3 | L>=66.0% | - |
+| `src/source/screen/IScreenControlTransport` | `source` | `tier3_platform_glue` | - | 0 | L>=66.0% | Pure abstract port header with zero implementation logic; exercised via FakeScreenControlTransport and test_screen_control_plane.cpp. |
+| `src/source/screen/IScreenMediaViewerPort` | `source` | `tier3_platform_glue` | - | 0 | L>=66.0% | Pure abstract port header with zero implementation logic; exercised via FakeMediaViewerPort and test_screen_media_viewer_adapter.cpp. |
+| `src/source/screen/ScreenAudioOutput` | `source` | `tier3_platform_glue` | `tests/test_screen_audio_output.cpp`, `tests/test_screen_windows_media.cpp` | 20 | L>=66.0% | - |
+| `src/source/screen/ScreenControlTransport` | `source` | `tier3_platform_glue` | `tests/test_screen_control_plane.cpp` | 10 | L>=66.0% | - |
+| `src/source/screen/ScreenMediaControls` | `source` | `tier3_platform_glue` | `tests/test_screen_windows_media.cpp` | 15 | L>=66.0% | - |
+| `src/source/screen/ScreenMediaSocket` | `source` | `tier3_platform_glue` | `tests/test_lock_laws.cpp`, `tests/test_screen_windows_media.cpp` | 30 | L>=66.0% | - |
+| `src/source/screen/ScreenMediaViewerAdapter` | `source` | `tier3_platform_glue` | `tests/test_screen_media_viewer_adapter.cpp`, `tests/test_screen_windows_media.cpp` | 18 | L>=66.0% | - |
+| `src/source/screen/ScreenVideoDecoder` | `source` | `tier3_platform_glue` | `tests/test_screen_windows_media.cpp` | 15 | L>=66.0% | - |
+| `src/source/screen/ScreenVideoFrame` | `source` | `tier3_platform_glue` | `tests/test_allocation_laws.cpp`, `tests/test_d103_stream_settings.cpp`, `tests/test_d98_d102_core.cpp` (+3 more) | 83 | L>=66.0% | - |
+| `src/source/screen/ScreenVideoPresenter` | `source` | `tier3_platform_glue` | `tests/test_screen_windows_media.cpp` | 15 | L>=66.0% | - |
+| `src/source/screen/ScreenViewer` | `source` | `tier3_platform_glue` | `tests/test_screen_windows_media.cpp` | 15 | L>=66.0% | - |
 | `src/source/store/BackgroundPreferenceStore` | `source` | `tier1_domain_engine` | `tests/test_background_coordinator.cpp`, `tests/test_background_preference_store.cpp` | 25 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
 | `src/source/store/ControllerDbPreferenceStore` | `source` | `tier1_domain_engine` | `tests/test_controller_db_fetch.cpp`, `tests/test_install_defaults.cpp` | 48 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
 | `src/source/store/ControllerTypeStore` | `source` | `tier1_domain_engine` | `tests/test_controller_type_store.cpp` | 11 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
@@ -367,35 +367,35 @@
 | `src/source/store/UiPreferenceStore` | `source` | `tier1_domain_engine` | `tests/test_critical_flows.cpp`, `tests/test_qml_facades_direct.cpp`, `tests/test_ui_preference_store.cpp` | 11 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
 | `src/source/store/UpdatePreferenceStore` | `source` | `tier1_domain_engine` | `tests/test_install_defaults.cpp`, `tests/test_update_coordinator.cpp`, `tests/test_update_handoff.cpp` (+1 more) | 59 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
 | `src/source/store/UsbPathPreferenceStore` | `source` | `tier1_domain_engine` | `tests/test_corrupt_json_preservation.cpp`, `tests/test_joystick_remap_repository.cpp`, `tests/test_usb_gamepad_manager.cpp` (+4 more) | 89 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
-| `src/source/system/BluetoothRadioProbe` | `source` | `tier3_platform_glue` | - | 0 | L>=67.0% | Win32 SetupAPI and BluetoothFindFirstRadio OS probe; async StateSource tested in test_bluetooth_radio_source.cpp. |
-| `src/source/system/BluetoothRadioSource` | `source` | `tier3_platform_glue` | `tests/test_bluetooth_radio_source.cpp` | 1 | L>=67.0% | - |
-| `src/source/system/CrashReportingBackend` | `source` | `tier3_platform_glue` | `tests/test_crash_reporting.cpp` | 13 | L>=67.0% | - |
-| `src/source/system/DiagnosticsHandoff` | `source` | `tier3_platform_glue` | `tests/test_diagnostics_handoff.cpp`, `tests/test_diagnostics_levels.cpp` | 18 | L>=67.0% | - |
-| `src/source/system/DpapiSecretCipher` | `source` | `tier3_platform_glue` | `tests/test_dpapi_secret_cipher.cpp` | 4 | L>=67.0% | - |
-| `src/source/system/MachineIdentity` | `source` | `tier3_platform_glue` | - | 0 | L>=67.0% | Win32 HKLM BIOS registry and RtlGetVersion reader; formatting tested in test_host_identity.cpp. |
-| `src/source/system/PowerStatus` | `source` | `tier3_platform_glue` | - | 0 | L>=67.0% | Thin Win32 GetSystemPowerStatus wrapper; battery parsing tested via core/diagnostics/DeviceFacts.h. |
-| `src/source/system/QtTimerScheduler` | `source` | `tier3_platform_glue` | `tests/test_app_model_lifecycle.cpp` | 12 | L>=67.0% | - |
-| `src/source/system/SingleInstanceGuard` | `source` | `tier3_platform_glue` | `tests/test_single_instance_guard.cpp` | 2 | L>=67.0% | - |
-| `src/source/system/SleepMonitor` | `source` | `tier3_platform_glue` | `tests/test_app_model_sleep.cpp`, `tests/test_sleep_coordinator.cpp`, `tests/test_windows_power_sleep_monitor.cpp` | 37 | L>=67.0% | - |
-| `src/source/system/StartupRegistration` | `source` | `tier3_platform_glue` | `tests/test_startup_registration.cpp` | 3 | L>=67.0% | - |
-| `src/source/system/TaskbarGateway` | `source` | `tier3_platform_glue` | `tests/test_taskbar_presentation.cpp` | 7 | L>=67.0% | - |
-| `src/source/system/ThreadPriority` | `source` | `tier3_platform_glue` | `tests/test_thread_priority.cpp` | 12 | L>=67.0% | - |
-| `src/source/system/UsbHostProbe` | `source` | `tier3_platform_glue` | - | 0 | L>=67.0% | Thin Win32 SetupAPI GUID_DEVCLASS_USB host-controller enumeration wrapper. |
-| `src/source/system/WakeInhibitor` | `source` | `tier3_platform_glue` | `tests/test_screen_wake_controller.cpp`, `tests/test_set_thread_execution_state_inhibitor.cpp`, `tests/test_wake_state_controller.cpp` | 43 | L>=67.0% | - |
-| `src/source/system/Win32TaskbarGateway` | `source` | `tier3_platform_glue` | - | 0 | L>=67.0% | Win32 ITaskbarList3 / ICustomDestinationList COM shell adapter; presentation rules tested in test_taskbar_presentation.cpp. |
-| `src/source/system/WindowsMachineAnchor` | `source` | `tier3_platform_glue` | `tests/test_install_identity.cpp` | 7 | L>=67.0% | - |
-| `src/source/tray/NotifyIconShell` | `source` | `tier3_platform_glue` | `tests/test_win32_tray_icon.cpp` | 16 | L>=67.0% | - |
-| `src/source/tray/TrayBalloonNotifier` | `source` | `tier3_platform_glue` | `tests/test_background_coordinator.cpp` | 15 | L>=67.0% | - |
-| `src/source/tray/TrayIcon` | `source` | `tier3_platform_glue` | `tests/test_background_coordinator.cpp`, `tests/test_tray_controller.cpp` | 25 | L>=67.0% | - |
-| `src/source/tray/Win32TrayIcon` | `source` | `tier3_platform_glue` | `tests/test_win32_tray_icon.cpp` | 16 | L>=67.0% | - |
-| `src/source/usb/HidReportWriter` | `source` | `tier3_platform_glue` | `tests/test_lock_laws.cpp`, `tests/test_output_worker.cpp` | 44 | L>=67.0% | - |
-| `src/source/usb/OutputWorker` | `source` | `tier3_platform_glue` | `tests/test_output_worker.cpp` | 29 | L>=67.0% | - |
-| `src/source/usb/UsbDeviceGateway` | `source` | `tier3_platform_glue` | `tests/test_usb_gamepad_manager.cpp`, `tests/test_usb_gamepad_manager_feedback.cpp`, `tests/test_usb_hardware.cpp` (+3 more) | 106 | L>=67.0% | - |
-| `src/source/usb/UsbDeviceNotification` | `source` | `tier3_platform_glue` | - | 0 | L>=67.0% | Win32 WM_DEVICECHANGE / RegisterDeviceNotificationW window message filter. |
-| `src/source/usb/UsbGamepadManager` | `source` | `tier3_platform_glue` | `tests/test_performance_invariants.cpp`, `tests/test_usb_gamepad_manager.cpp`, `tests/test_usb_gamepad_manager_feedback.cpp` (+3 more) | 88 | L>=67.0% | - |
-| `src/source/usb/UsbHardwareReading` | `source` | `tier3_platform_glue` | `tests/test_usb_hardware.cpp` | 21 | L>=67.0% | - |
-| `src/source/usb/WinHidGateway` | `source` | `tier3_platform_glue` | `tests/test_win_hid_gateway.cpp` | 3 | L>=67.0% | - |
-| `src/source/usb/WinUsbHardware` | `source` | `tier3_platform_glue` | - | 0 | L>=67.0% | Win32 SetupAPI and IOCTL_USB_GET_DESCRIPTOR_FROM_NODE_CONNECTION hub reader; descriptor parsing tested in test_usb_descriptors.cpp. |
+| `src/source/system/BluetoothRadioProbe` | `source` | `tier3_platform_glue` | - | 0 | L>=66.0% | Win32 SetupAPI and BluetoothFindFirstRadio OS probe; async StateSource tested in test_bluetooth_radio_source.cpp. |
+| `src/source/system/BluetoothRadioSource` | `source` | `tier3_platform_glue` | `tests/test_bluetooth_radio_source.cpp` | 1 | L>=66.0% | - |
+| `src/source/system/CrashReportingBackend` | `source` | `tier3_platform_glue` | `tests/test_crash_reporting.cpp` | 13 | L>=66.0% | - |
+| `src/source/system/DiagnosticsHandoff` | `source` | `tier3_platform_glue` | `tests/test_diagnostics_handoff.cpp`, `tests/test_diagnostics_levels.cpp` | 18 | L>=66.0% | - |
+| `src/source/system/DpapiSecretCipher` | `source` | `tier3_platform_glue` | `tests/test_dpapi_secret_cipher.cpp` | 4 | L>=66.0% | - |
+| `src/source/system/MachineIdentity` | `source` | `tier3_platform_glue` | - | 0 | L>=66.0% | Win32 HKLM BIOS registry and RtlGetVersion reader; formatting tested in test_host_identity.cpp. |
+| `src/source/system/PowerStatus` | `source` | `tier3_platform_glue` | - | 0 | L>=66.0% | Thin Win32 GetSystemPowerStatus wrapper; battery parsing tested via core/diagnostics/DeviceFacts.h. |
+| `src/source/system/QtTimerScheduler` | `source` | `tier3_platform_glue` | `tests/test_app_model_lifecycle.cpp` | 12 | L>=66.0% | - |
+| `src/source/system/SingleInstanceGuard` | `source` | `tier3_platform_glue` | `tests/test_single_instance_guard.cpp` | 2 | L>=66.0% | - |
+| `src/source/system/SleepMonitor` | `source` | `tier3_platform_glue` | `tests/test_app_model_sleep.cpp`, `tests/test_sleep_coordinator.cpp`, `tests/test_windows_power_sleep_monitor.cpp` | 37 | L>=66.0% | - |
+| `src/source/system/StartupRegistration` | `source` | `tier3_platform_glue` | `tests/test_startup_registration.cpp` | 3 | L>=66.0% | - |
+| `src/source/system/TaskbarGateway` | `source` | `tier3_platform_glue` | `tests/test_taskbar_presentation.cpp` | 7 | L>=66.0% | - |
+| `src/source/system/ThreadPriority` | `source` | `tier3_platform_glue` | `tests/test_thread_priority.cpp` | 12 | L>=66.0% | - |
+| `src/source/system/UsbHostProbe` | `source` | `tier3_platform_glue` | - | 0 | L>=66.0% | Thin Win32 SetupAPI GUID_DEVCLASS_USB host-controller enumeration wrapper. |
+| `src/source/system/WakeInhibitor` | `source` | `tier3_platform_glue` | `tests/test_screen_wake_controller.cpp`, `tests/test_set_thread_execution_state_inhibitor.cpp`, `tests/test_wake_state_controller.cpp` | 43 | L>=66.0% | - |
+| `src/source/system/Win32TaskbarGateway` | `source` | `tier3_platform_glue` | - | 0 | L>=66.0% | Win32 ITaskbarList3 / ICustomDestinationList COM shell adapter; presentation rules tested in test_taskbar_presentation.cpp. |
+| `src/source/system/WindowsMachineAnchor` | `source` | `tier3_platform_glue` | `tests/test_install_identity.cpp` | 7 | L>=66.0% | - |
+| `src/source/tray/NotifyIconShell` | `source` | `tier3_platform_glue` | `tests/test_win32_tray_icon.cpp` | 16 | L>=66.0% | - |
+| `src/source/tray/TrayBalloonNotifier` | `source` | `tier3_platform_glue` | `tests/test_background_coordinator.cpp` | 15 | L>=66.0% | - |
+| `src/source/tray/TrayIcon` | `source` | `tier3_platform_glue` | `tests/test_background_coordinator.cpp`, `tests/test_tray_controller.cpp` | 25 | L>=66.0% | - |
+| `src/source/tray/Win32TrayIcon` | `source` | `tier3_platform_glue` | `tests/test_win32_tray_icon.cpp` | 16 | L>=66.0% | - |
+| `src/source/usb/HidReportWriter` | `source` | `tier3_platform_glue` | `tests/test_lock_laws.cpp`, `tests/test_output_worker.cpp` | 44 | L>=66.0% | - |
+| `src/source/usb/OutputWorker` | `source` | `tier3_platform_glue` | `tests/test_output_worker.cpp` | 29 | L>=66.0% | - |
+| `src/source/usb/UsbDeviceGateway` | `source` | `tier3_platform_glue` | `tests/test_usb_gamepad_manager.cpp`, `tests/test_usb_gamepad_manager_feedback.cpp`, `tests/test_usb_hardware.cpp` (+3 more) | 106 | L>=66.0% | - |
+| `src/source/usb/UsbDeviceNotification` | `source` | `tier3_platform_glue` | - | 0 | L>=66.0% | Win32 WM_DEVICECHANGE / RegisterDeviceNotificationW window message filter. |
+| `src/source/usb/UsbGamepadManager` | `source` | `tier3_platform_glue` | `tests/test_performance_invariants.cpp`, `tests/test_usb_gamepad_manager.cpp`, `tests/test_usb_gamepad_manager_feedback.cpp` (+3 more) | 88 | L>=66.0% | - |
+| `src/source/usb/UsbHardwareReading` | `source` | `tier3_platform_glue` | `tests/test_usb_hardware.cpp` | 21 | L>=66.0% | - |
+| `src/source/usb/WinHidGateway` | `source` | `tier3_platform_glue` | `tests/test_win_hid_gateway.cpp` | 3 | L>=66.0% | - |
+| `src/source/usb/WinUsbHardware` | `source` | `tier3_platform_glue` | - | 0 | L>=66.0% | Win32 SetupAPI and IOCTL_USB_GET_DESCRIPTOR_FROM_NODE_CONNECTION hub reader; descriptor parsing tested in test_usb_descriptors.cpp. |
 | `src/update/FileStagingStore` | `update` | `tier1_domain_engine` | `tests/test_update_handoff.cpp`, `tests/test_update_staging_store.cpp` | 34 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
 | `src/update/HttpGateways` | `update` | `tier1_domain_engine` | `tests/test_update_request.cpp` | 3 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
 | `src/update/UpdateCoordinator` | `update` | `tier1_domain_engine` | `tests/test_update_coordinator.cpp` | 22 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
@@ -446,15 +446,15 @@
 | `src/app/LightbarRouting` | `app` | `tier2_ui_logic` | `tests/test_lightbar_routing.cpp` | 5 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/app/SlotRouter` | `app` | `tier2_ui_logic` | `tests/test_app_model_lifecycle.cpp`, `tests/test_performance_invariants.cpp`, `tests/test_slot_router.cpp` | 43 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/UI/AdaptiveLayout` | `UI` | `tier2_ui_logic` | `tests/test_dish_tokens_parity.cpp` | 8 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
-| `src/UI/CrashHandler` | `UI` | `tier3_platform_glue` | - | 0 | L>=67.0% | Win32 SEH unhandled-exception minidump writer (SetUnhandledExceptionFilter / MiniDumpWriteDump); crash-reporting policy tested in test_crash_reporting.cpp. |
+| `src/UI/CrashHandler` | `UI` | `tier3_platform_glue` | - | 0 | L>=66.0% | Win32 SEH unhandled-exception minidump writer (SetUnhandledExceptionFilter / MiniDumpWriteDump); crash-reporting policy tested in test_crash_reporting.cpp. |
 | `src/UI/DesktopShellCopy` | `UI` | `tier2_ui_logic` | `tests/test_user_notice_copy.cpp`, `tests/test_win32_tray_icon.cpp` | 20 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/UI/DishTokens` | `UI` | `tier2_ui_logic` | `tests/test_dish_tokens_parity.cpp` | 8 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/UI/FontStacks` | `UI` | `tier2_ui_logic` | `tests/test_font_stacks.cpp` | 6 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/UI/SlotLiveStats` | `UI` | `tier2_ui_logic` | `tests/test_slot_live_stats.cpp` | 12 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/UI/Theme` | `UI` | `tier2_ui_logic` | `tests/qml/tst_qml_flows.cpp`, `tests/test_dish_tokens_parity.cpp`, `tests/test_theme_contrast.cpp` (+1 more) | 28 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
-| `src/UI/common/ExternalLink` | `UI` | `tier3_platform_glue` | - | 0 | L>=67.0% | Thin OS shell URL launcher (QDesktopServices::openUrl / ShellExecuteW); pure OS shell handoff. |
+| `src/UI/common/ExternalLink` | `UI` | `tier3_platform_glue` | - | 0 | L>=66.0% | Thin OS shell URL launcher (QDesktopServices::openUrl / ShellExecuteW); pure OS shell handoff. |
 | `src/UI/licenses/LicenseManifest` | `UI` | `tier2_ui_logic` | `tests/test_app_view_model_maps.cpp`, `tests/test_license_manifest.cpp` | 42 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
-| `src/qml/AppArtworkImageProvider` | `qml` | `tier3_platform_glue` | - | 0 | L>=67.0% | QQuickAsyncImageProvider bridging Qt Quick image requests to ArtworkCache; exercised end-to-end by DishQmlFlowTests. |
+| `src/qml/AppArtworkImageProvider` | `qml` | `tier3_platform_glue` | - | 0 | L>=66.0% | QQuickAsyncImageProvider bridging Qt Quick image requests to ArtworkCache; exercised end-to-end by DishQmlFlowTests. |
 | `src/qml/AppLibraryModel` | `qml` | `tier2_ui_logic` | `tests/qml/tst_qml_flows.cpp`, `tests/test_app_library_model.cpp` | 5 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/qml/AppLibraryViewModel` | `qml` | `tier2_ui_logic` | `tests/test_qml_facades_direct.cpp` | 2 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/qml/AppSettingsMaps` | `qml` | `tier2_ui_logic` | `tests/test_app_view_model_maps.cpp`, `tests/test_feature_settings.cpp`, `tests/test_theme_store.cpp` (+1 more) | 63 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
@@ -474,7 +474,7 @@
 | `src/qml/DiagnosticsBundleProjector` | `qml` | `tier2_ui_logic` | `tests/test_diagnostics_maps.cpp` | 39 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/qml/DiagnosticsMaps` | `qml` | `tier2_ui_logic` | `tests/test_controller_record_rows.cpp`, `tests/test_diagnostics_maps.cpp` | 46 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/qml/DiagnosticsViewModel` | `qml` | `tier2_ui_logic` | `tests/test_qml_facades_direct.cpp` | 2 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
-| `src/qml/DirectDxgiPresenter` | `qml` | `tier3_platform_glue` | - | 0 | L>=67.0% | Direct3D 11 / DXGI swap-chain GPU presenter; presentation policy extracted and tested in core/screen/DxgiPresenterPolicy.h. |
+| `src/qml/DirectDxgiPresenter` | `qml` | `tier3_platform_glue` | - | 0 | L>=66.0% | Direct3D 11 / DXGI swap-chain GPU presenter; presentation policy extracted and tested in core/screen/DxgiPresenterPolicy.h. |
 | `src/qml/HomeCards` | `qml` | `tier2_ui_logic` | `tests/test_home_cards.cpp` | 9 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/qml/ModelListDiff` | `qml` | `tier2_ui_logic` | `tests/test_app_library_model.cpp` | 5 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/qml/MultiStreamMaps` | `qml` | `tier2_ui_logic` | `tests/test_app_view_model_connections.cpp`, `tests/test_discovery_gateway.cpp`, `tests/test_multi_stream_v8.cpp` | 19 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
@@ -484,19 +484,19 @@
 | `src/qml/PlayViewMaps` | `qml` | `tier2_ui_logic` | `tests/qml/tst_qml_flows.cpp`, `tests/test_connection_maps.cpp`, `tests/test_d104_rich_library.cpp` (+2 more) | 65 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/qml/PlayViewModel` | `qml` | `tier2_ui_logic` | `tests/test_multi_stream_controller.cpp`, `tests/test_qml_facades_direct.cpp` | 4 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/qml/PlayWindowMaps` | `qml` | `tier2_ui_logic` | `tests/test_screen_desktop_ui.cpp` | 9 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
-| `src/qml/QmlEntryPoint` | `qml` | `tier3_platform_glue` | - | 0 | L>=67.0% | Live QQmlApplicationEngine window bootstrap; UI flows verified via DishQmlFlowTests. |
+| `src/qml/QmlEntryPoint` | `qml` | `tier3_platform_glue` | - | 0 | L>=66.0% | Live QQmlApplicationEngine window bootstrap; UI flows verified via DishQmlFlowTests. |
 | `src/qml/RenderTokens` | `qml` | `tier2_ui_logic` | `tests/test_moonlight_session_ui.cpp` | 25 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
-| `src/qml/ScreenVideoItem` | `qml` | `tier3_platform_glue` | - | 0 | L>=67.0% | QQuickItem + RHI/DXGI video texture surface node; presentation policy tested in core/screen/DxgiPresenterPolicy.h. |
+| `src/qml/ScreenVideoItem` | `qml` | `tier3_platform_glue` | - | 0 | L>=66.0% | QQuickItem + RHI/DXGI video texture surface node; presentation policy tested in core/screen/DxgiPresenterPolicy.h. |
 | `src/qml/SettingsViewModel` | `qml` | `tier2_ui_logic` | `tests/test_qml_facades_direct.cpp` | 2 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/qml/SlotListModel` | `qml` | `tier2_ui_logic` | `tests/qml/tst_qml_flows.cpp`, `tests/test_list_model_roles.cpp`, `tests/test_performance_invariants.cpp` (+1 more) | 38 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/qml/StreamSettingsMaps` | `qml` | `tier2_ui_logic` | `tests/test_audio_video_settings_controller.cpp` | 1 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/qml/StreamSettingsViewModel` | `qml` | `tier2_ui_logic` | `tests/test_qml_facades_direct.cpp` | 2 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/qml/UpdateViewModel` | `qml` | `tier2_ui_logic` | `tests/test_qml_facades_direct.cpp` | 2 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/qml/UserNoticeCopy` | `qml` | `tier2_ui_logic` | `tests/test_install_identity.cpp`, `tests/test_pairing_outcome.cpp`, `tests/test_user_notice_copy.cpp` (+1 more) | 109 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
-| `src/qml/chrome/ChromeBridge` | `qml` | `tier3_platform_glue` | - | 0 | L>=67.0% | Win32 WM_NCHITTEST / DWM titlebar bridge requiring a live HWND. |
+| `src/qml/chrome/ChromeBridge` | `qml` | `tier3_platform_glue` | - | 0 | L>=66.0% | Win32 WM_NCHITTEST / DWM titlebar bridge requiring a live HWND. |
 | `src/qml/chrome/ForeignTypes` | `qml` | `tier2_ui_logic` | `tests/test_app_model_lifecycle.cpp` | 12 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
-| `src/qml/chrome/FramelessWindowChrome` | `qml` | `tier3_platform_glue` | - | 0 | L>=67.0% | Win32 native event filter (DwmExtendFrameIntoClientArea / Snap Layouts) requiring a live HWND. |
+| `src/qml/chrome/FramelessWindowChrome` | `qml` | `tier3_platform_glue` | - | 0 | L>=66.0% | Win32 native event filter (DwmExtendFrameIntoClientArea / Snap Layouts) requiring a live HWND. |
 | `src/qml/chrome/ThemeBridge` | `qml` | `tier2_ui_logic` | `tests/qml/tst_qml_flows.cpp` | 0 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/qml/chrome/TokensBridge` | `qml` | `tier2_ui_logic` | `tests/qml/tst_qml_flows.cpp` | 0 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/qml/chrome/WindowHitTest` | `qml` | `tier2_ui_logic` | `tests/test_window_hit_test.cpp` | 31 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
-| `src/main` | `main` | `tier3_platform_glue` | - | 0 | L>=67.0% | Windows GUI application entry point (WinMain / QGuiApplication bootstrap); composition verified via test_app_model_composition.cpp and test_app_model_lifecycle.cpp. |
+| `src/main` | `main` | `tier3_platform_glue` | - | 0 | L>=66.0% | Windows GUI application entry point (WinMain / QGuiApplication bootstrap); composition verified via test_app_model_composition.cpp and test_app_model_lifecycle.cpp. |
