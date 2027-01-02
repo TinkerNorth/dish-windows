@@ -57,6 +57,7 @@ set(DISH_TEST_SOURCES
     test_moonlight_behaviour.cpp
     test_moonlight_keepalive.cpp
     test_moonlight_rx_lock.cpp
+    test_moonlight_control_channel.cpp
     test_moonlight_launch_audio.cpp
     test_moonlight_replug.cpp
     test_moonlight_motion_switch.cpp
@@ -207,6 +208,7 @@ set(DISH_TEST_SOURCES
     test_touch_gate.cpp
     test_thread_primitives.cpp
     test_turn_queue.cpp
+    test_fixed_slab_pool.cpp
     test_satellite_client_send_path.cpp
     test_satellite_sender.cpp
     test_path_choice.cpp
@@ -392,6 +394,7 @@ add_executable(DishCoreTests
     test_screen_transient_clock.cpp
     test_special_key_map.cpp
     test_turn_queue.cpp
+    test_fixed_slab_pool.cpp
     test_wake_session_machine.cpp
     test_image_completeness.cpp)
 set_target_properties(DishCoreTests PROPERTIES

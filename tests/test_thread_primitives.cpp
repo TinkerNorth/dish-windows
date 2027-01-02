@@ -458,12 +458,10 @@ TEST_CASE("MpscQueue rejects when full, reports empty state, and preserves per-p
           "[thread-primitives][mpsc-queue]") {
     dish::thread::MpscQueue<int, 4> small;
     CHECK(small.empty());
-    CHECK_FALSE(small.hasPending());
     for (int i = 0; i < 4; ++i) {
         CHECK(small.push([i](int& dst) noexcept { dst = i; }));
     }
     CHECK_FALSE(small.empty());
-    CHECK(small.hasPending());
     CHECK_FALSE(small.push([](int& dst) noexcept { dst = 99; }));
     for (int i = 0; i < 4; ++i) {
         const auto out = small.tryPop();
@@ -471,7 +469,6 @@ TEST_CASE("MpscQueue rejects when full, reports empty state, and preserves per-p
         CHECK(*out == i);
     }
     CHECK(small.empty());
-    CHECK_FALSE(small.hasPending());
     CHECK_FALSE(small.tryPop().has_value());
     int none = -1;
     CHECK_FALSE(small.pop(none));

@@ -24,6 +24,8 @@
 #include <QUdpSocket>
 #include <QUrl>
 
+#include <sodium.h>
+
 #include <array>
 #include <cstdint>
 #include <utility>
@@ -137,6 +139,7 @@ MoonlightSession::~MoonlightSession() {
     // mediaReceiver_ so onHdrModeEvent() can never race mediaReceiver_ teardown.
     control_->disconnect();
     closeMediaSockets();
+    sodium_memzero(rikey_.data(), rikey_.size());
 }
 
 void MoonlightSession::cancelInFlightHandshake() {
@@ -331,6 +334,7 @@ void MoonlightSession::runEffects(const std::vector<moonlight::SessionEffect>& e
             // Join MoonlightRx strictly BEFORE stopping mediaReceiver_.
             control_->disconnect();
             closeMediaSockets();
+            sodium_memzero(rikey_.data(), rikey_.size());
             qCInfo(lcMoonlightSession) << host_.ip << "tearing our end of the session down";
             break;
         case moonlight::SessionEffect::CancelOnHost:
@@ -656,9 +660,11 @@ void MoonlightSession::reconfigureStream(const QString& appId,
     streaming_->store(false, std::memory_order_release);
     control_->disconnect();
     closeMediaSockets();
+    sodium_memzero(rikey_.data(), rikey_.size());
 
-    const auto rikeyBytes = moonlight::crypto::randomBytes(16);
+    auto rikeyBytes = moonlight::crypto::randomBytes(16);
     rikey_ = toKey16(rikeyBytes);
+    sodium_memzero(rikeyBytes.data(), rikeyBytes.size());
     const auto idBytes = moonlight::crypto::randomBytes(4);
     rikeyId_ = bits::loadLe32(idBytes.data());
 
@@ -721,8 +727,10 @@ void MoonlightSession::beginLaunch() {
     resumeAvailable_ = false;
 
     // Fresh control-stream key material for this session.
-    const auto rikeyBytes = moonlight::crypto::randomBytes(16);
+    auto rikeyBytes = moonlight::crypto::randomBytes(16);
     rikey_ = toKey16(rikeyBytes);
+    const QString rikeyHex = QString::fromStdString(moonlight::crypto::hexEncode(rikeyBytes));
+    sodium_memzero(rikeyBytes.data(), rikeyBytes.size());
     const auto idBytes = moonlight::crypto::randomBytes(4);
     rikeyId_ = bits::loadLe32(idBytes.data());
 
@@ -749,7 +757,7 @@ void MoonlightSession::beginLaunch() {
         {QStringLiteral("mode"), modeString},
         {QStringLiteral("additionalStates"), QStringLiteral("1")},
         {QStringLiteral("sops"), QStringLiteral("0")},
-        {QStringLiteral("rikey"), QString::fromStdString(moonlight::crypto::hexEncode(rikeyBytes))},
+        {QStringLiteral("rikey"), rikeyHex},
         {QStringLiteral("rikeyid"), QString::number(rikeyId_)},
         {QStringLiteral("localAudioPlayMode"),
          streamOptions_.decodeMedia ? QStringLiteral("0") : QStringLiteral("1")},
@@ -951,9 +959,13 @@ void MoonlightSession::startControlConnectAsync(std::uint64_t gen,
                                           handshakePtr = std::move(handshakePtr), gen,
                                           ip = std::move(ip), rikey]() mutable {
         const std::lock_guard<thread::TrackedMutex> serial(bridge->connectSerialMtx);
-        if (cancelFlag->load(std::memory_order_acquire)) { return; }
+        if (cancelFlag->load(std::memory_order_acquire)) {
+            sodium_memzero(rikey.data(), rikey.size());
+            return;
+        }
         const bool ok =
             control->connect(ip, handshakePtr->controlPort, rikey, handshakePtr->connectData);
+        sodium_memzero(rikey.data(), rikey.size());
         if (cancelFlag->load(std::memory_order_acquire)) {
             if (ok) { control->disconnect(); }
             return;
@@ -964,6 +976,7 @@ void MoonlightSession::startControlConnectAsync(std::uint64_t gen,
                 s.onRtspFinished(true, ok, *handshakePtr);
             });
     });
+    sodium_memzero(rikey.data(), rikey.size());
 }
 
 void MoonlightSession::onRtspFinished(bool rtspOk, bool controlOk,

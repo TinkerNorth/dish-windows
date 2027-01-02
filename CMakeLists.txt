@@ -346,6 +346,7 @@ set(DISH_PURE_CORE_SOURCES
     src/core/audio/PadAudioMatcher.h
     src/core/audio/AudioEnginePolicy.h
     src/core/audio/AudioRefusal.h
+    src/core/thread/FixedSlabPool.h
     src/core/thread/GraceEpoch.h
     src/core/thread/MpscQueue.h
     src/core/thread/TurnQueue.h

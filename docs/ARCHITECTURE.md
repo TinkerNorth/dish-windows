@@ -334,7 +334,7 @@ The threads in the app:
 | Heartbeat | [`SatelliteClient`](../src/Network/SatelliteClient.h) | Per-session keepalive sends and ping arming |
 | Sender | [`SatelliteSender`](../src/Network/SatelliteSender.h), one per session | The datagrams a sending thread left past its bound, or cold deferred pings; asleep otherwise |
 | Receive | `SatelliteClient` | Ack decode, RTT sampling, the feedback callbacks (rumble, lightbar, trigger effects, player LEDs, mic LED), the hand-off of speaker and haptics frames to the playout thread, close-notify |
-| MoonlightRx | [`MoonlightControlChannel`](../src/Network/MoonlightControlChannel.h) | Exclusive owner of ENet host/peer, AES-GCM seal/open, draining the lock-free outbound `MpscRing` (woken via loopback UDP + `WSAPoll`) and dispatching inbound rumble/RGB LED directly through `SlotRouter`'s lock-free feedback table |
+| MoonlightRx | [`MoonlightControlChannel`](../src/Network/MoonlightControlChannel.h) | Sleeps in `WSAPoll` outside the `TurnQueue` turn, enters `alone()` to pump `enet_host_service(..., 0)`, periodic keepalives, and overflow/deferred outbound items, then decrypts inbound packets (dedicated `decCtx_`) and dispatches host rumble, RGB LED, adaptive trigger, and player LED events through `SlotRouter`'s lock-free feedback table strictly outside the turn |
 | Playout | [`SpeakerPlayoutEngine`](../src/source/audio/SpeakerPlayoutEngine.h) | The reorder window, the Opus decode and the capped queue to the pad's own endpoint, off the receive thread |
 | Mic capture | [`SdlAudioGateway`](../src/source/audio/SdlAudioGateway.h), one per open capture | The 20 ms window, the Opus encode and the send through the slot's mic sender, which reads the published table |
 | `dish-update` | [`UpdateCoordinator`](../src/update/UpdateCoordinator.h) | The update payload download, its incremental hash, and every staging-directory write. Progress is marshalled back queued and throttled. Nothing here touches the input path. |
@@ -374,22 +374,24 @@ another thread changes reaches them in one of five ways, each with one owner:
   on its way to the pad and the Diagnostics bench reads to give a surface back.
   The mailbox's and the ledger's writers take turns on a flag held for a few
   stores.
-- **A turn.** What a session sends with, its socket, key and counter
-  ([`SatelliteSender`](../src/Network/SatelliteSender.h), over
-  [`TurnQueue`](../src/core/thread/TurnQueue.h)): the next section.
+- **A turn.** What a session sends with: Satellite's socket, key, and counter
+  ([`SatelliteSender`](../src/Network/SatelliteSender.h)) and Moonlight's
+  bidirectional ENet host, peer, AES-GCM seal context, sequence counter, and
+  preallocated packet slots
+  ([`MoonlightControlChannel`](../src/Network/MoonlightControlChannel.h)), both
+  over [`TurnQueue`](../src/core/thread/TurnQueue.h): the next section.
 - **A single-consumer handoff.** The bridge's device list goes to the GUI and
   the GUI's suppressed ids and remaps go to the SDL thread through
   [`LatestValue`](../src/core/thread/LatestValue.h); a session's handlers reach
   its receive thread the same way.
 - **A bounded queue.** Speaker and haptic frames go to the playout thread
-  through [`MpscQueue`](../src/core/thread/MpscQueue.h), outbound Moonlight
-  control commands go from the input threads to `MoonlightRx` through a
-  cache-line-aligned Vyukov [`MpscQueue`](../src/core/thread/MpscQueue.h), round
-  trips to the latency readers go through
-  [`SpscRing`](../src/core/thread/SpscRing.h), and a worker sleeps on
-  [`WorkerWake`](../src/core/thread/WorkerWake.h). `GraceEpoch::Slot`,
-  `SpscRing::Position`, `MpscQueue` cells and positions, and `TurnQueue`'s turn
-  word carry explicit 64-byte cache-line padding to prevent cross-core false
+  through [`MpscQueue`](../src/core/thread/MpscQueue.h), round trips to the
+  latency readers go through [`SpscRing`](../src/core/thread/SpscRing.h), and a
+  worker sleeps on [`WorkerWake`](../src/core/thread/WorkerWake.h).
+  `GraceEpoch::Slot`, `SpscRing::Position`, `MpscQueue` cells and positions,
+  `TurnQueue`'s turn word, and
+  [`FixedSlabPool`](../src/core/thread/FixedSlabPool.h)'s freelist head and
+  counters carry explicit 64-byte cache-line padding to prevent cross-core false
   sharing without triggering MSVC C4324.
 
 [`tests/test_lock_laws.cpp`](../tests/test_lock_laws.cpp) runs every hot thread
@@ -432,6 +434,28 @@ sentence above, and Law 8b of
 [`tests/test_allocation_laws.cpp`](../tests/test_allocation_laws.cpp) pins that
 an uncontended report leaves on the calling thread with zero sender-thread CPU
 cycles and a contended report makes zero `sendto` calls and zero allocations.
+
+A report for a Moonlight host uses the same
+[`TurnQueue`](../src/core/thread/TurnQueue.h) protocol over its bidirectional
+ENet engine: input threads (`SdlInput`, `UsbReader`, desktop input) leave a
+command in the ring, take the turn when it is free, seal directly into a
+preallocated `ENET_PACKET_FLAG_NO_ALLOCATE` slot with `ControlCipher::seal()`,
+allocate ENet packet and command structs from the lock-free 64-bit ABA-tagged
+[`FixedSlabPool`](../src/core/thread/FixedSlabPool.h) installed once on
+`ENetCallbacks` (zero steady-state heap allocations), and issue one coalesced
+`enet_host_flush` per turn (`WSASendMsg` on ENet's non-blocking UDP socket)
+without waking `MoonlightRx`. When another thread holds the turn, the producer
+returns immediately with zero sends and zero allocations. Overflow past
+`kMostPerCall` and cold/low-priority callers (arrival, atomic weight-2 replug,
+battery, IDR/RFI/FEC control) wake `MoonlightRx` via its loopback UDP wake
+socket without stealing the turn from MMCSS-elevated input threads.
+`MoonlightRx` sleeps in `WSAPoll` strictly outside the turn, enters `alone()`
+to service ENet and drain outbound work, and runs inbound `ControlCipher::open`
+(dedicated `decCtx_`) plus callbacks strictly outside the turn.
+[`tests/test_moonlight_control_channel.cpp`](../tests/test_moonlight_control_channel.cpp),
+[`tests/test_fixed_slab_pool.cpp`](../tests/test_fixed_slab_pool.cpp), and Law
+11 of [`tests/test_allocation_laws.cpp`](../tests/test_allocation_laws.cpp) pin
+these contracts alongside Satellite.
 
 ### Performance, idle-power, and UI reactivity invariants
 

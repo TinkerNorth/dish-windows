@@ -71,6 +71,7 @@ on:
       - "tests/Fake*.h"
       - "tests/InstalledCatalog.h"
       - "tests/MoonlightFakeControlHost.h"
+      - "tests/MoonlightLoopbackPeer.h"
       - "tests/MoonlightSessionTestAccess.h"
       - "tests/PinnedModels.h"
       - "tests/QSettingsFixture.h"
