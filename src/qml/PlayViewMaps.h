@@ -111,6 +111,7 @@ struct SatellitePlayCardInput {
     int activeControllerCount = 0;
     int maxControllers = 0;
     bool canWake = false;
+    QString wakePhase = QStringLiteral("idle");
     QSet<QString> customizedApps;
 };
 
@@ -127,6 +128,7 @@ struct MoonlightPlayCardInput {
     int activeControllerCount = 0;
     int maxControllers = 0;
     bool canWake = false;
+    QString wakePhase = QStringLiteral("idle");
     QSet<QString> customizedApps;
 };
 
@@ -187,6 +189,7 @@ struct PlayCardsAssemblyInput {
     std::function<int(const QString&)> hostSlotCapacityFor;
     std::function<QString(const QString&)> macAddressForPc;
     std::function<bool(const QString&)> canWakePc;
+    std::function<QString(const QString&)> wakePhaseForPc;
     std::function<QString(const QString&, const QString&)> moonlightSessionState;
 };
 

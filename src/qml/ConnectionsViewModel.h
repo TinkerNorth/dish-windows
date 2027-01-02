@@ -136,6 +136,7 @@ class ConnectionsViewModel : public QObject {
     bool addManualSatellite(const QString& ip, const QString& name = QString(),
                             int udpPort = dish::models::kDefaultUdpPort);
     bool canWakePc(const QString& pcId) const;
+    QString wakePhaseForPc(const QString& pcId) const;
     QString macAddressForPc(const QString& pcId) const;
     QString pcWebUiUrl(const QString& pcId) const;
     QVariantList unifiedPcCards() const;
@@ -184,6 +185,7 @@ class ConnectionsViewModel : public QObject {
                                                 bool pairing, bool needsPairing, bool serverBusy,
                                                 bool isMoonlight, bool canOpenDetail) const;
     Q_INVOKABLE bool wakePc(const QString& pcId);
+    Q_INVOKABLE void cancelWakePc(const QString& pcId);
     Q_INVOKABLE void putPcToSleep(const QString& pcId);
 
   signals:

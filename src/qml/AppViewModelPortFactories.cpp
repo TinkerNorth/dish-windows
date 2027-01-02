@@ -433,6 +433,7 @@ PlayViewModelPorts makePlayViewModelPorts(const AppShellHandles& h) {
         return cn()->macAddressForPc(id);
     };
     p.canWakePc = [cn = h.connections](const QString& id) { return cn()->canWakePc(id); };
+    p.wakePhaseForPc = [cn = h.connections](const QString& id) { return cn()->wakePhaseForPc(id); };
     p.allAppsForPc = [libVm = h.libraryVm](const QString& id) {
         auto* lvm = libVm();
         return lvm != nullptr ? lvm->allAppsForPc(id) : QVariantList{};

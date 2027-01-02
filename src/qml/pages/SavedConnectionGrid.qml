@@ -35,7 +35,8 @@ Kit.CardGrid {
             backendAvailable: row.backendAvailable !== false,
             lastCloseReason: row.lastCloseReason ?? -1,
             mouseControlStatus: row.mouseControlStatus,
-            moonlightSessionState: row.moonlightSessionState || ""
+            moonlightSessionState: row.moonlightSessionState || "",
+            wakePhase: row.wakePhase || "idle"
         };
     }
 
@@ -184,7 +185,15 @@ Kit.CardGrid {
         }
     }
 
+    function isPcWaking(pc) {
+        if (pc.liveLink) return false;
+        const w = String(pc.wakePhase || "idle");
+        return w === "waking" || w === "stillWaiting";
+    }
+
     function pcStatusToken(pc) {
+        if (page.isPcWaking(pc))
+            return "connecting";
         const kind = String(pc.kind || "satellite");
         const st = String(pc.linkState || "");
         const mSt = String(pc.moonlightSessionState || "");
@@ -218,6 +227,8 @@ Kit.CardGrid {
     }
 
     function pcStatusLabel(pc) {
+        if (page.isPcWaking(pc))
+            return qsTranslate("ConnectionsPage", "Waking…");
         const kind = String(pc.kind || "satellite");
         const st = String(pc.linkState || "");
         const mSt = String(pc.moonlightSessionState || "");
@@ -267,6 +278,8 @@ Kit.CardGrid {
     }
 
     function pcNoteText(pc) {
+        if (page.isPcWaking(pc))
+            return qsTranslate("ConnectionsPage", "Still waiting for the PC");
         if (pc.pointerRefused === true)
             return qsTranslate("ConnectionsPage", "Pointer input blocked by elevated window");
         const mouse = String(pc.mouseControlStatus || "unknown");
@@ -284,6 +297,8 @@ Kit.CardGrid {
     }
 
     function pcPrimaryActionLabel(pc) {
+        if (page.isPcWaking(pc))
+            return qsTranslate("ConnectionsPage", "Cancel");
         const st = String(pc.linkState || "");
         const mSt = String(pc.moonlightSessionState || "");
         if (pc.liveLink)
@@ -336,7 +351,8 @@ Kit.CardGrid {
                 compat: cell.model.compat, mouseControlStatus: cell.model.mouseControlStatus,
                 pointerRefused: cell.model.pointerRefused, backendAvailable: cell.model.backendAvailable,
                 lastCloseReason: cell.model.lastCloseReason,
-                moonlightSessionState: cell.moon ? cell.model.moonlightSessionState : ""
+                moonlightSessionState: cell.moon ? cell.model.moonlightSessionState : "",
+                wakePhase: cell.model.wakePhase || "idle"
             })
 
             Kit.PcCard {
@@ -358,6 +374,10 @@ Kit.CardGrid {
                 contextMenuItemsProvider: function () { return page.pcContextMenu(cell.pc, true, true); }
                 onOpenRequested: page.runPcContextAction(cell.pc, "open")
                 onPrimaryActionRequested: {
+                    if (page.isPcWaking(cell.pc)) {
+                        App.connections.cancelWakePc(cell.pc.id);
+                        return;
+                    }
                     const state = cell.pc.moonlightSessionState;
                     if (cell.pc.liveLink)
                         page.runPcContextAction(cell.pc, "disconnect");

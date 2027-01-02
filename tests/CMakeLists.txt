@@ -32,6 +32,7 @@ set(DISH_TEST_SOURCES
     test_host_lookup.cpp
     test_lan_socket.cpp
     test_wake_on_lan_sender.cpp
+    test_wake_session_machine.cpp
     # Moonlight (GameStream) path.
     test_moonlight_control.cpp
     test_moonlight_touch_differ.cpp
@@ -387,7 +388,8 @@ add_executable(DishCoreTests
     test_moonlight_binding_reattach.cpp
     test_screen_transient_clock.cpp
     test_special_key_map.cpp
-    test_turn_queue.cpp)
+    test_turn_queue.cpp
+    test_wake_session_machine.cpp)
 set_target_properties(DishCoreTests PROPERTIES
     AUTOMOC OFF
     AUTORCC OFF

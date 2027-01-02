@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Dish contributors.
 //
 // Pure Wake-on-LAN (AMD Magic Packet) MAC parser, 102-byte packet builder,
-// directed-broadcast address calculator, and Wake-and-Play 35 s state helper
-// (D-101). Zero locks, zero Qt, zero sockets.
+// directed-broadcast address calculator, and Wake-and-Play 90 s state constants
+// (D-101, D-116). Zero locks, zero Qt, zero sockets.
 
 #pragma once
 
@@ -20,8 +20,10 @@ inline constexpr std::size_t kMacAddressBytes = 6U;
 inline constexpr std::size_t kWolMagicPacketBytes = 102U;
 inline constexpr std::uint16_t kWolPrimaryPort = 9U;
 inline constexpr std::uint16_t kWolFallbackPort = 7U;
-inline constexpr int kWakePollTimeoutMs = 35'000;
-inline constexpr int kWakePollIntervalMs = 1'500;
+// D-116 canonical Wake-on-LAN timing contract (contracts/multiprotocol-and-latency.json).
+inline constexpr int kWakePollTimeoutMs = 90'000;
+inline constexpr int kWakePollIntervalMs = 1'000;
+inline constexpr int kWakeStillWaitingAfterMs = 15'000;
 
 using MacBytes = std::array<std::uint8_t, kMacAddressBytes>;
 using WolMagicPacket = std::array<std::uint8_t, kWolMagicPacketBytes>;

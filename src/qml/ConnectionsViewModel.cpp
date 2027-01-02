@@ -86,6 +86,26 @@ ConnectionsViewModel::ConnectionsViewModel(ConnectionsPorts ports, QObject* pare
             });
     }
 
+    if (ports_.powerBridge != nullptr) {
+        QObject::connect(ports_.powerBridge, &composer::PowerLifecycleBridge::wakeStateChanged,
+                         this, [this](const QString&) {
+                             emit stateChanged();
+                             emit moonlightHostsChanged();
+                             if (ports_.onNonLatencyChanged) { ports_.onNonLatencyChanged(); }
+                         });
+        QObject::connect(
+            ports_.powerBridge, &composer::PowerLifecycleBridge::wakeTimedOut, this,
+            [this](const QString& pcId) {
+                if (!ports_.postErrorMessage) { return; }
+                const QVariantMap detail = pcDetail(pcId);
+                const QString label = detail.value(QStringLiteral("label")).toString();
+                const QString pcName = label.isEmpty() ? pcId : label;
+                ports_.postErrorMessage(
+                    tr("%1 didn't wake up. Check Wake-on-LAN in BIOS or Windows network settings.")
+                        .arg(pcName));
+            });
+    }
+
     onConnectionsChanged();
 }
 
@@ -346,8 +366,18 @@ bool ConnectionsViewModel::canWakePc(const QString& pcId) const {
     return ports_.powerBridge != nullptr && ports_.powerBridge->canWakePc(pcId);
 }
 
+QString ConnectionsViewModel::wakePhaseForPc(const QString& pcId) const {
+    if (ports_.powerBridge == nullptr) { return QStringLiteral("idle"); }
+    const auto tok = dish::net::wakePhaseToken(ports_.powerBridge->wakePhase(pcId));
+    return QString::fromLatin1(tok.data(), static_cast<qsizetype>(tok.size()));
+}
+
 bool ConnectionsViewModel::wakePc(const QString& pcId) {
     return ports_.powerBridge != nullptr && ports_.powerBridge->wakePc(pcId);
+}
+
+void ConnectionsViewModel::cancelWakePc(const QString& pcId) {
+    if (ports_.powerBridge != nullptr) { ports_.powerBridge->cancelWakePc(pcId); }
 }
 
 void ConnectionsViewModel::putPcToSleep(const QString& pcId) {
@@ -453,6 +483,7 @@ PcDetailLookupContext ConnectionsViewModel::makeDetailContext() const {
     ctx.webUiUrl = [this](const QString& id) { return pcWebUiUrl(id); };
     ctx.macAddress = [this](const QString& id) { return macAddressForPc(id); };
     ctx.canWake = [this](const QString& id) { return canWakePc(id); };
+    ctx.wakePhase = [this](const QString& id) { return wakePhaseForPc(id); };
     return ctx;
 }
 
@@ -485,7 +516,8 @@ void ConnectionsViewModel::cancelCustomConnection() {
 
 QVariantList ConnectionsViewModel::savedConnectionCards(bool availableOnly) const {
     return buildSavedConnectionCardsFor(connectionModel_, ports_.moonlight,
-                                        ports_.moonlightSessionState, availableOnly);
+                                        ports_.moonlightSessionState, availableOnly,
+                                        [this](const QString& id) { return wakePhaseForPc(id); });
 }
 
 bool ConnectionsViewModel::submitPairRelay(const QString& host, const QString& code,

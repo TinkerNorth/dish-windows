@@ -5,6 +5,7 @@
 // made of. Each fact is changed alone, and only the keys that are its own move.
 
 #include "qml/ConnectionMaps.h"
+#include "qml/PlayViewMaps.h"
 
 #include "MapDifference.h"
 #include "Models/Models.h"
@@ -406,4 +407,54 @@ TEST_CASE("connection maps: the lists of hosts and of found PCs carry what their
     CHECK_FALSE(merged.last().toMap().value(QStringLiteral("discovered")).toBool());
     CHECK(merged.last().toMap().value(QStringLiteral("remembered")).toBool());
     CHECK(merged.last().toMap().value(QStringLiteral("pairing")).toBool());
+}
+
+TEST_CASE("play card maps: D-116 Waking -> StillWaiting -> TimedOut -> online transitions",
+          "[maps][play][wol][d116]") {
+    dish::qml::SatellitePlayCardInput sat;
+    sat.row.id = "mid:m1";
+    sat.row.label = "Den PC";
+    sat.row.trust = dish::reducer::SatelliteTrust::Paired;
+    sat.row.live = dish::reducer::UiLinkState::Saved;
+    sat.canWake = true;
+
+    sat.wakePhase = QStringLiteral("waking");
+    const QVariantMap waking = dish::qml::buildSatellitePlayCard(sat);
+    CHECK(text(waking, "status") == QStringLiteral("waking"));
+    CHECK(text(waking, "mark") == QStringLiteral("spinner"));
+    CHECK(text(waking, "fix") == QStringLiteral("cancelWake"));
+    CHECK_FALSE(waking.value(QStringLiteral("tilesEnabled")).toBool());
+
+    sat.wakePhase = QStringLiteral("stillWaiting");
+    const QVariantMap still = dish::qml::buildSatellitePlayCard(sat);
+    CHECK(text(still, "status") == QStringLiteral("stillWaiting"));
+    CHECK(text(still, "mark") == QStringLiteral("spinner"));
+    CHECK(text(still, "fix") == QStringLiteral("cancelWake"));
+    CHECK_FALSE(still.value(QStringLiteral("tilesEnabled")).toBool());
+
+    sat.wakePhase = QStringLiteral("timedOut");
+    const QVariantMap timedOut = dish::qml::buildSatellitePlayCard(sat);
+    CHECK(text(timedOut, "status") == QStringLiteral("offline"));
+    CHECK(text(timedOut, "fix") == QStringLiteral("tryAgainWake"));
+
+    // Moonlight Play card carries the identical D-116 Waking -> StillWaiting -> TimedOut surface.
+    dish::qml::MoonlightPlayCardInput moon;
+    moon.row.id = QStringLiteral("ml:ip:192.0.2.10");
+    moon.row.name = QStringLiteral("Living Room PC");
+    moon.row.paired = true;
+    moon.row.discovered = false;
+    moon.canWake = true;
+    moon.wakePhase = QStringLiteral("stillWaiting");
+    const QVariantMap moonStill = dish::qml::buildMoonlightPlayCard(moon);
+    CHECK(text(moonStill, "status") == QStringLiteral("stillWaiting"));
+    CHECK(text(moonStill, "mark") == QStringLiteral("spinner"));
+    CHECK(text(moonStill, "fix") == QStringLiteral("cancelWake"));
+    CHECK_FALSE(moonStill.value(QStringLiteral("tilesEnabled")).toBool());
+
+    // Once the host answers (discovered = true), idle wake returns Ready cleanly.
+    moon.row.discovered = true;
+    moon.wakePhase = QStringLiteral("idle");
+    const QVariantMap moonOnline = dish::qml::buildMoonlightPlayCard(moon);
+    CHECK(text(moonOnline, "status") == QStringLiteral("ready"));
+    CHECK(text(moonOnline, "fix").isEmpty());
 }

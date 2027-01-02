@@ -326,9 +326,32 @@ AppModel::AppModel(Surroundings surroundings, QObject* parent)
                          republishTaskbar();
                      });
     QObject::connect(&moonlight_, &net::MoonlightManager::hostsChanged, this, [this] {
+        if (powerBridge_ != nullptr) {
+            for (const auto& row : moonlight_.hostRows()) {
+                if (row.discovered || row.phaseToken == QLatin1String("streaming") ||
+                    row.phaseToken == QLatin1String("faltering")) {
+                    powerBridge_->notifyPcOnline(row.id);
+                }
+            }
+        }
         republishTrayContext();
         republishTaskbar();
     });
+    QObject::connect(wifi_.get(), &net::WifiConnectionManager::discoveredChanged, this, [this] {
+        if (powerBridge_ == nullptr) { return; }
+        for (const auto& srv : wifi_->discoveredServers()) {
+            powerBridge_->notifyPcOnline(srv.id());
+        }
+    });
+    QObject::connect(connections_.get(), &composer::ConnectionCoordinator::connectionsChanged, this,
+                     [this] {
+                         if (powerBridge_ == nullptr) { return; }
+                         for (const auto& r : connections_->connections().value()) {
+                             if (reducer::isLiveLink(r.live) || r.discovered) {
+                                 powerBridge_->notifyPcOnline(QString::fromStdString(r.id));
+                             }
+                         }
+                     });
     QObject::connect(&moonlight_, &net::MoonlightManager::scanningChanged, this,
                      [this] { republishTrayContext(); });
     QObject::connect(wifi_.get(), &net::WifiConnectionManager::scanningChanged, this,
@@ -391,6 +414,14 @@ AppModel::AppModel(Surroundings surroundings, QObject* parent)
         hostPower.probeMoonlightHost = [this](const QString& pcId) { moonlight_.probeHost(pcId); };
         hostPower.reconnectSatellite = [this](const QString& pcId) {
             connections_->reconnectConnection(pcId);
+        };
+        hostPower.launchQueuedApp = [this](const QString& pcId, const QString& appId) {
+            if (pcId.isEmpty() || appId.isEmpty()) { return; }
+            if (pcId.startsWith(QLatin1String("ml:"))) {
+                moonlight_.connectHost(pcId, appId);
+            } else if (multiStream_ != nullptr) {
+                multiStream_->playApp(pcId, appId);
+            }
         };
         hostPower.requestSatelliteSleep =
             [this](const QString& pcId, std::function<void(int, bool, const QString&)> onResult) {

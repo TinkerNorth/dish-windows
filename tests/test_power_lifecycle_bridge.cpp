@@ -265,3 +265,98 @@ TEST_CASE("PowerLifecycleBridge destructor cancels pending 400 ms quit-flush tim
     scheduler.fireAllDue();
     CHECK(doneCalls == 0);
 }
+
+TEST_CASE("PowerLifecycleBridge D-116 90 s wake window: 15 s StillWaiting, Cancel, re-wake race, "
+          "and late-answer policy",
+          "[composer][power][wol][d116]") {
+    dish::test::ensureApp();
+    FakeClock clock(100'000, 1'000'000ULL);
+    FakeTimerScheduler scheduler(&clock);
+    FakeScreenControlTransport transport;
+    CastTargetPoller castPoller(&transport, &scheduler);
+    ScreenSessionRegistry registry(&transport, &castPoller, &clock, &scheduler);
+    MediaPipelineSupervisor media(&transport, std::make_unique<FakeMediaViewerPort>(),
+                                  std::make_unique<FakeSystemMediaControlsPort>(), nullptr, nullptr,
+                                  &clock, &scheduler);
+    MultiStreamController multiStream(&transport, &registry, &media, &castPoller);
+    PowerLifecycleBridge bridge(&transport, &registry, &media, &multiStream, &castPoller, nullptr,
+                                &clock, &scheduler);
+
+    int reconnectCalls = 0;
+    std::vector<std::pair<QString, QString>> launchedApps;
+    dish::composer::HostPowerPort port;
+    port.macAddressForPc = [](const QString&) { return QStringLiteral("AA:BB:CC:DD:EE:FF"); };
+    port.lastIpForPc = [](const QString&) { return QStringLiteral("192.168.1.50"); };
+    port.isMoonlightHost = [](const QString&) { return false; };
+    port.sendWakeOnLan = [](const std::string&, const std::string&) { return true; };
+    port.reconnectSatellite = [&](const QString&) { ++reconnectCalls; };
+    port.launchQueuedApp = [&](const QString& pcId, const QString& appId) {
+        launchedApps.emplace_back(pcId, appId);
+    };
+    bridge.setHostPowerPort(std::move(port));
+
+    int stateChanges = 0;
+    int timeouts = 0;
+    QObject::connect(&bridge, &PowerLifecycleBridge::wakeStateChanged, &bridge,
+                     [&](const QString&) { ++stateChanges; });
+    QObject::connect(&bridge, &PowerLifecycleBridge::wakeTimedOut, &bridge,
+                     [&](const QString&) { ++timeouts; });
+
+    const QString pc = QStringLiteral("sat-1");
+    REQUIRE(bridge.wakePc(pc, QStringLiteral("steam:100")));
+    CHECK(bridge.wakePhase(pc) == dish::net::WakePhase::Waking);
+    CHECK(bridge.isWakingPc(pc));
+    CHECK(reconnectCalls == 1);
+
+    // Advance 14 s at 1 Hz: still Waking, keeps polling.
+    for (int s = 0; s < 14; ++s) {
+        clock.advanceMs(1'000);
+        scheduler.fireAllDue();
+    }
+    CHECK(bridge.wakePhase(pc) == dish::net::WakePhase::Waking);
+    CHECK(reconnectCalls == 15);
+
+    // 15th second transitions to StillWaiting.
+    clock.advanceMs(1'000);
+    scheduler.fireAllDue();
+    CHECK(bridge.wakePhase(pc) == dish::net::WakePhase::StillWaiting);
+    CHECK(timeouts == 0);
+
+    // Cancel immediately stops polling and drops queued app.
+    bridge.cancelWakePc(pc);
+    CHECK(bridge.wakePhase(pc) == dish::net::WakePhase::Idle);
+    CHECK_FALSE(bridge.isWakingPc(pc));
+    const int pollsAtCancel = reconnectCalls;
+    clock.advanceMs(5'000);
+    scheduler.fireAllDue();
+    CHECK(reconnectCalls == pollsAtCancel);
+
+    // Immediate re-wake starts a clean 90 s window and times out at 90 s.
+    REQUIRE(bridge.wakePc(pc, QStringLiteral("steam:200")));
+    CHECK(bridge.wakePhase(pc) == dish::net::WakePhase::Waking);
+    for (int s = 0; s < 89; ++s) {
+        clock.advanceMs(1'000);
+        scheduler.fireAllDue();
+    }
+    CHECK(bridge.wakePhase(pc) == dish::net::WakePhase::StillWaiting);
+    CHECK(timeouts == 0);
+
+    clock.advanceMs(1'000);
+    scheduler.fireAllDue();
+    CHECK(bridge.wakePhase(pc) == dish::net::WakePhase::TimedOut);
+    CHECK(timeouts == 1);
+
+    // Late answer after 90 s clears TimedOut -> Idle WITHOUT launching expired queued app.
+    bridge.notifyPcOnline(pc);
+    CHECK(bridge.wakePhase(pc) == dish::net::WakePhase::Idle);
+    CHECK(launchedApps.empty());
+
+    // Online BEFORE 90 s launches queued app and stops polling.
+    REQUIRE(bridge.wakePc(pc, QStringLiteral("steam:300")));
+    clock.advanceMs(20'000);
+    bridge.notifyPcOnline(pc);
+    CHECK(bridge.wakePhase(pc) == dish::net::WakePhase::Idle);
+    REQUIRE(launchedApps.size() == 1U);
+    CHECK(launchedApps[0].second == QStringLiteral("steam:300"));
+    CHECK(stateChanges > 0);
+}

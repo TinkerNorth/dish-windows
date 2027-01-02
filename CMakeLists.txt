@@ -302,6 +302,7 @@ set(DISH_PURE_CORE_SOURCES
     src/core/net/HostProtocolAdapter.h
     src/core/net/WakeOnLan.h
     src/core/net/WakeOnLan.cpp
+    src/core/net/WakeSessionMachine.h
     src/core/net/DishDeepLink.h
     src/core/update/UpdateVersion.h
     src/core/update/UpdateVersion.cpp

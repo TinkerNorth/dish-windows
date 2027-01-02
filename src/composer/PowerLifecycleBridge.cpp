@@ -50,6 +50,8 @@ PowerLifecycleBridge::~PowerLifecycleBridge() {
         scheduler_->cancel(quitFlushTimer_);
         quitFlushTimer_ = ports::kInvalidTimerHandle;
     }
+    for (auto& [key, rec] : wakeSessions_) { cancelWakeTimer(rec); }
+    wakeSessions_.clear();
 }
 
 void PowerLifecycleBridge::onSessionLocked() { emit releaseDesktopInputRequested(); }
@@ -260,20 +262,119 @@ bool PowerLifecycleBridge::canWakePc(const QString& pcId) const {
     return dish::net::parseMacAddress(macAddressForPc(pcId).toStdString()).has_value();
 }
 
-bool PowerLifecycleBridge::wakePc(const QString& pcId) {
+void PowerLifecycleBridge::cancelWakeTimer(WakeRecord& rec) {
+    if (scheduler_ != nullptr && rec.timer != ports::kInvalidTimerHandle) {
+        scheduler_->cancel(rec.timer);
+        rec.timer = ports::kInvalidTimerHandle;
+    }
+}
+
+void PowerLifecycleBridge::pollWakingHost(const QString& pcId) {
+    const bool isMoon = hostPower_.isMoonlightHost && hostPower_.isMoonlightHost(pcId);
+    if (isMoon) {
+        if (hostPower_.probeMoonlightHost) { hostPower_.probeMoonlightHost(pcId); }
+    } else if (hostPower_.reconnectSatellite) {
+        hostPower_.reconnectSatellite(pcId);
+    }
+}
+
+void PowerLifecycleBridge::scheduleWakeTick(const QString& pcId, std::uint64_t token) {
+    if (scheduler_ == nullptr) { return; }
+    auto it = wakeSessions_.find(pcId.toStdString());
+    if (it == wakeSessions_.end()) { return; }
+    cancelWakeTimer(it->second);
+    QPointer<PowerLifecycleBridge> self(this);
+    it->second.timer =
+        scheduler_->scheduleOnce(dish::net::kWakePollIntervalMs, [self, pcId, token] {
+            if (self != nullptr) { self->onWakeTick(pcId, token); }
+        });
+}
+
+void PowerLifecycleBridge::onWakeTick(const QString& pcId, std::uint64_t token) {
+    auto it = wakeSessions_.find(pcId.toStdString());
+    if (it == wakeSessions_.end()) { return; }
+    it->second.timer = ports::kInvalidTimerHandle;
+    const std::int64_t nowMs = clock_ != nullptr ? clock_->nowMs() : 0;
+    const auto outcome = it->second.state.onTick(nowMs, token);
+    switch (outcome.action) {
+    case dish::net::WakeTickAction::Ignore:
+        return;
+    case dish::net::WakeTickAction::Poll:
+        if (outcome.phaseChanged) { emit wakeStateChanged(pcId); }
+        pollWakingHost(pcId);
+        // Re-check: pollWakingHost may have settled the host synchronously in tests.
+        if (const auto after = wakeSessions_.find(pcId.toStdString());
+            after != wakeSessions_.end() && after->second.state.attemptToken == token &&
+            dish::net::isWakeActive(after->second.state.phase)) {
+            scheduleWakeTick(pcId, token);
+        }
+        return;
+    case dish::net::WakeTickAction::TimedOut:
+        emit wakeStateChanged(pcId);
+        emit wakeTimedOut(pcId);
+        return;
+    }
+}
+
+bool PowerLifecycleBridge::wakePc(const QString& pcId, const QString& queuedAppId) {
     const QString mac = macAddressForPc(pcId);
     if (mac.isEmpty() || !hostPower_.sendWakeOnLan) { return false; }
     const QString lastIp = hostPower_.lastIpForPc ? hostPower_.lastIpForPc(pcId) : QString();
     const bool sent = hostPower_.sendWakeOnLan(mac.toStdString(), lastIp.toStdString());
-    if (sent) {
-        const bool isMoon = hostPower_.isMoonlightHost && hostPower_.isMoonlightHost(pcId);
-        if (isMoon) {
-            if (hostPower_.probeMoonlightHost) { hostPower_.probeMoonlightHost(pcId); }
-        } else if (hostPower_.reconnectSatellite) {
-            hostPower_.reconnectSatellite(pcId);
-        }
+    if (!sent) { return false; }
+
+    auto& rec = wakeSessions_[pcId.toStdString()];
+    cancelWakeTimer(rec);
+    const std::int64_t nowMs = clock_ != nullptr ? clock_->nowMs() : 0;
+    const std::optional<std::string> appOpt =
+        queuedAppId.isEmpty() ? std::nullopt
+                              : std::optional<std::string>(queuedAppId.toStdString());
+    const std::uint64_t token = rec.state.start(nowMs, appOpt);
+    emit wakeStateChanged(pcId);
+    pollWakingHost(pcId);
+    if (const auto after = wakeSessions_.find(pcId.toStdString());
+        after != wakeSessions_.end() && after->second.state.attemptToken == token &&
+        dish::net::isWakeActive(after->second.state.phase)) {
+        scheduleWakeTick(pcId, token);
     }
-    return sent;
+    return true;
+}
+
+void PowerLifecycleBridge::cancelWakePc(const QString& pcId) {
+    if (pcId.isEmpty()) { return; }
+    auto it = wakeSessions_.find(pcId.toStdString());
+    if (it == wakeSessions_.end()) { return; }
+    cancelWakeTimer(it->second);
+    const bool changed = it->second.state.cancel();
+    if (changed) { emit wakeStateChanged(pcId); }
+}
+
+void PowerLifecycleBridge::notifyPcOnline(const QString& pcId) {
+    if (pcId.isEmpty()) { return; }
+    auto it = wakeSessions_.find(pcId.toStdString());
+    if (it == wakeSessions_.end()) { return; }
+    cancelWakeTimer(it->second);
+    const auto outcome = it->second.state.onPcOnline();
+    if (outcome.phaseChanged) { emit wakeStateChanged(pcId); }
+    if (outcome.launchAppId.has_value() && hostPower_.launchQueuedApp) {
+        hostPower_.launchQueuedApp(pcId, QString::fromStdString(*outcome.launchAppId));
+    }
+}
+
+void PowerLifecycleBridge::forgetPc(const QString& pcId) {
+    if (pcId.isEmpty()) { return; }
+    auto it = wakeSessions_.find(pcId.toStdString());
+    if (it == wakeSessions_.end()) { return; }
+    cancelWakeTimer(it->second);
+    const bool changed = it->second.state.onPcForgotten();
+    wakeSessions_.erase(it);
+    if (changed) { emit wakeStateChanged(pcId); }
+}
+
+dish::net::WakePhase PowerLifecycleBridge::wakePhase(const QString& pcId) const noexcept {
+    const auto it = wakeSessions_.find(pcId.toStdString());
+    if (it == wakeSessions_.end()) { return dish::net::WakePhase::Idle; }
+    return it->second.state.phase;
 }
 
 void PowerLifecycleBridge::putPcToSleep(const QString& pcId,

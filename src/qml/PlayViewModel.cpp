@@ -278,7 +278,7 @@ QVariantList PlayViewModel::playCards() const {
          moonlightPlayOpen_, moonlightPlayHostId_, moonlightPlayAppId_, tr("This PC"),
          ports_.wifiConnection, [this](const QString& id) { return playDestinationFor(id); },
          ports_.hostBoundSlotCount, ports_.hostSlotCapacityFor, ports_.macAddressForPc,
-         ports_.canWakePc, ports_.moonlightSessionState});
+         ports_.canWakePc, ports_.wakePhaseForPc, ports_.moonlightSessionState});
 }
 
 QVariantMap PlayViewModel::pcScreenDetail(const QString& pcId) const {

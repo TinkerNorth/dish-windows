@@ -943,6 +943,7 @@ class QmlFlowApp final : public QObject {
     }
     Q_INVOKABLE bool canWakePc(const QString&) const { return false; }
     Q_INVOKABLE bool wakePc(const QString&) { return true; }
+    Q_INVOKABLE void cancelWakePc(const QString&) {}
     Q_INVOKABLE void putPcToSleep(const QString&) {}
     Q_INVOKABLE QVariantMap streamQuickSettings(const QString& pcId) const {
         return liveStreamSettings(pcId, playAppId_);

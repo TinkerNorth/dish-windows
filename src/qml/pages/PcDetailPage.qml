@@ -92,6 +92,8 @@ Kit.Page {
         && (page.isUnpairedMoonlight || page.moonlightSessionState === "notPaired")
     readonly property string pcLabel: String(page.detail.label || qsTr("PC"))
     readonly property bool isLive: Boolean(page.detail.liveLink)
+    readonly property string wakePhase: String(page.detail.wakePhase || "idle")
+    readonly property bool isWaking: !page.isLive && (page.wakePhase === "waking" || page.wakePhase === "stillWaiting")
     readonly property bool isConnecting: !page.isLive && (page.linkState === "connecting"
         || page.linkState === "launching" || page.isPairing
         || (page.isMoonlight && (page.moonlightSessionState === "joining" || page.moonlightSessionState === "appsLoading")))
@@ -508,6 +510,7 @@ Kit.Page {
                             stateToken: (page.isLive && !page.isMoonlight
                                          && page.detail.backendAvailable === false) ? "warning"
                                       : page.isLive ? "live"
+                                      : page.isWaking ? "connecting"
                                       : page.detail.serverBusy === true ? "warning"
                                       : page.isPairing ? "connecting"
                                       : (page.isRefusedSatellite || page.moonlightRefused) ? "error"
@@ -524,6 +527,7 @@ Kit.Page {
 
                             Label {
                                 text: page.isLive ? qsTr("Connected")
+                                    : page.isWaking ? (page.wakePhase === "stillWaiting" ? qsTr("Still waiting for the PC") : qsTr("Waking…"))
                                     : page.detail.serverBusy === true ? qsTr("PC is busy")
                                     : page.isPairing ? qsTr("Pairing…")
                                     : (page.moonlightRefused || page.isRefusedSatellite) ? qsTr("Needs pairing")
@@ -565,19 +569,17 @@ Kit.Page {
                         spacing: Tokens.s3
 
                         Kit.DishButton {
-                            visible: !page.isLive && Boolean(page.detail.canWake)
-                            text: qsTr("Wake PC")
+                            visible: !page.isLive && (page.isWaking || Boolean(page.detail.canWake))
+                            text: page.isWaking ? qsTr("Cancel") : qsTr("Wake PC")
                             variant: Kit.DishButton.Outline
-                            onClicked: App.connections.wakePc(page.pcId)
+                            onClicked: page.isWaking ? App.connections.cancelWakePc(page.pcId) : App.connections.wakePc(page.pcId)
                         }
-
                         Kit.DishButton {
                             visible: page.isLive && Boolean(page.detail.hostSleepAllowed)
                             text: qsTr("Put PC to sleep")
                             variant: Kit.DishButton.Outline
                             onClicked: App.connections.putPcToSleep(page.pcId)
                         }
-
                         Kit.DishButton {
                             visible: String(page.detail.webUiUrl || "").length > 0
                             text: qsTr("Open web UI")
