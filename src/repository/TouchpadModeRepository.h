@@ -20,9 +20,9 @@
 
 #include "architecture/Repository.h"
 #include "core/reducer/TouchpadModeResolve.h"
+#include "repository/QSettingsJsonRows.h"
 
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QJsonObject>
 #include <QSettings>
 #include <QString>
@@ -117,15 +117,8 @@ class TouchpadModeRepository : public arch::KeyedRepository<QString, TouchpadMod
 
     // Both assume mutex_ is held.
     std::vector<Row> readRows() const {
-        const auto raw = settings_->value(QLatin1String(kTouchpadModeListKey)).toByteArray();
-        if (raw.isEmpty()) { return {}; }
-        QJsonParseError err{};
-        const auto doc = QJsonDocument::fromJson(raw, &err);
-        // Corrupt or non-array blob -> empty; garbled prefs must not crash.
-        if (err.error != QJsonParseError::NoError || !doc.isArray()) { return {}; }
-
         std::vector<Row> out;
-        for (const auto& v : doc.array()) {
+        for (const auto& v : readJsonArray(*settings_, QLatin1String(kTouchpadModeListKey))) {
             if (!v.isObject()) { continue; }
             const auto obj = v.toObject();
             const QString sat = obj.value(QLatin1String("sat")).toString();
@@ -144,8 +137,7 @@ class TouchpadModeRepository : public arch::KeyedRepository<QString, TouchpadMod
             arr.append(
                 QJsonObject{{"k", r.key}, {"sat", r.value.satelliteId}, {"mode", r.value.mode}});
         }
-        settings_->setValue(QLatin1String(kTouchpadModeListKey),
-                            QJsonDocument(arr).toJson(QJsonDocument::Compact));
+        writeJsonArray(*settings_, QLatin1String(kTouchpadModeListKey), arr);
     }
 
     std::shared_ptr<QSettings> settings_;

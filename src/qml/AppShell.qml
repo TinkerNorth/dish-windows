@@ -54,7 +54,7 @@ Item {
     property bool modalDialogOpen: false
     property bool shellInteractive: true
     property var _focusStack: []
-    readonly property Window hostWindow: Window.window
+    readonly property var hostWindow: Window.window
     readonly property Item hostOverlay: Overlay.overlay
     readonly property bool hasPendingDraft: Boolean(shell._cur && shell._cur.blocksLeave === true)
     readonly property string activeLivePcName: String(shell.sessionSummary.activeLabel || "")

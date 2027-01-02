@@ -8,11 +8,9 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Effects
 import QtQuick.Layouts
 import Dish.Chrome
-import Dish.Kit.Face as Face
 import "kit" as Kit
 
 Item {
@@ -174,88 +172,34 @@ Item {
                 Layout.alignment: Qt.AlignVCenter
             }
 
-            AbstractButton {
+            Kit.DarkCinemaButton {
                 id: forceCloseBtn
                 visible: banner.isStillRunning
-                leftPadding: Tokens.s4
-                rightPadding: Tokens.s4
+                destructive: true
                 topPadding: Tokens.s1
                 bottomPadding: Tokens.s1
-                implicitHeight: Math.max(Tokens.minTouch - Tokens.s2,
-                                         forceCloseLabel.implicitHeight + Tokens.s2)
-                hoverEnabled: true
-                focusPolicy: Qt.StrongFocus
-
-                Accessible.role: Accessible.Button
-                Accessible.name: qsTr("Force close")
-
+                implicitHeight: Tokens.minTouch - Tokens.s2
+                text: qsTr("Force close")
                 onClicked: banner.forceCloseRequested()
-
-                background: Item {
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: Tokens.radiusChip
-                        color: forceCloseBtn.hovered ? Theme.playPillErrorFill : "transparent"
-                        border.width: 1
-                        border.color: Theme.playPillError
-                    }
-                    Face.FocusFace {
-                        anchors.fill: parent
-                        active: forceCloseBtn.visualFocus
-                        cornerRadius: Tokens.radiusChip
-                        contrastThemeActive: Theme.contrastThemeActive
-                        ringColor: Theme.playPillText
-                        innerColor: Theme.playPillSurface
-                    }
-                }
-
-                contentItem: Text {
-                    id: forceCloseLabel
-                    text: qsTr("Force close")
-                    font.pixelSize: Tokens.textDetail
-                    font.weight: Font.DemiBold
-                    color: Theme.playPillError
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                }
             }
 
-            AbstractButton {
+            Kit.DarkCinemaButton {
                 id: dismissBtn
                 visible: banner.isStillRunning
+                surface: "ghost"
+                cornerRadius: Tokens.radiusChip
+                leftPadding: Tokens.s0
+                rightPadding: Tokens.s0
+                topPadding: Tokens.s0
+                bottomPadding: Tokens.s0
                 implicitWidth: Tokens.minTouch - Tokens.s2
                 implicitHeight: Tokens.minTouch - Tokens.s2
-                hoverEnabled: true
-                focusPolicy: Qt.StrongFocus
-
-                Accessible.role: Accessible.Button
+                labelPixelSize: Tokens.textBody
+                boldLabel: false
+                mutedLabel: true
+                text: "×"
                 Accessible.name: qsTr("Dismiss")
-
                 onClicked: banner.dismissStillRunningRequested()
-
-                background: Item {
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: Tokens.radiusChip
-                        color: dismissBtn.hovered ? Theme.playPillHover : "transparent"
-                    }
-                    Face.FocusFace {
-                        anchors.fill: parent
-                        active: dismissBtn.visualFocus
-                        cornerRadius: Tokens.radiusChip
-                        contrastThemeActive: Theme.contrastThemeActive
-                        ringColor: Theme.playPillText
-                        innerColor: Theme.playPillSurface
-                    }
-                }
-
-                contentItem: Text {
-                    text: "×"
-                    font.pixelSize: Tokens.textBody
-                    color: Theme.playPillMuted
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                }
             }
         }
     }

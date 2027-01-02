@@ -132,10 +132,16 @@ TEST_CASE("card assembly: a PC a scan found has a page before anybody pairs it",
     const auto found = dish::test::satelliteNamed(QStringLiteral("Attic PC"), QStringLiteral("m9"),
                                                   QStringLiteral("192.0.2.90"));
     house.scanSees({found});
-    const QVariantMap page = dish::qml::buildPcDetailFor(found.id(), house.lookup());
+    auto ctx = house.lookup();
+    ctx.macAddress = [](const QString&) { return QStringLiteral("11:22:33:44:55:66"); };
+    ctx.canWake = [](const QString&) { return true; };
+    const QVariantMap page = dish::qml::buildPcDetailFor(found.id(), ctx);
     CHECK(text(page, "label") == QStringLiteral("Attic PC"));
     CHECK(text(page, "linkState") == QStringLiteral("found"));
     CHECK_FALSE(page.value(QStringLiteral("remembered")).toBool());
+    CHECK(text(page, "macAddress") == QStringLiteral("11:22:33:44:55:66"));
+    CHECK(page.value(QStringLiteral("canWake")).toBool());
+    CHECK_FALSE(page.value(QStringLiteral("retrying")).toBool());
 }
 
 TEST_CASE("card assembly: a Moonlight host's page gathers its session and its bindings",

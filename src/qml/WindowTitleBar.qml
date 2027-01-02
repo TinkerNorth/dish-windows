@@ -30,16 +30,16 @@ Item {
     // those buttons never receive a click.
     function publishRects() {
         ChromeBridge.setCaptionRect(Qt.rect(bar.x, bar.y, bar.width, bar.height));
-        var p = maximizeButton.mapToItem(null, 0, 0);
+        const p = maximizeButton.mapToItem(null, 0, 0);
         ChromeBridge.setMaximizeButtonRect(
             Qt.rect(p.x, p.y, maximizeButton.width, maximizeButton.height));
-        var m = minimizeButton.mapToItem(null, 0, 0);
+        const m = minimizeButton.mapToItem(null, 0, 0);
         ChromeBridge.setMinimizeButtonRect(
             Qt.rect(m.x, m.y, minimizeButton.width, minimizeButton.height));
-        var c = closeButton.mapToItem(null, 0, 0);
+        const c = closeButton.mapToItem(null, 0, 0);
         ChromeBridge.setCloseButtonRect(Qt.rect(c.x, c.y, closeButton.width, closeButton.height));
         if (hamburger.visible) {
-            var g = hamburger.mapToItem(null, 0, 0);
+            const g = hamburger.mapToItem(null, 0, 0);
             ChromeBridge.setLeftClientRect(Qt.rect(g.x, g.y, hamburger.width, hamburger.height));
         } else {
             ChromeBridge.setLeftClientRect(Qt.rect(0, 0, 0, 0));
@@ -47,7 +47,7 @@ Item {
         // An EMPTY rect while the pill is hidden, which is most of the app's
         // life: no update means no carve-out at all.
         if (updatePill.visible) {
-            var u = updatePill.mapToItem(null, 0, 0);
+            const u = updatePill.mapToItem(null, 0, 0);
             ChromeBridge.setUpdatePillRect(
                 Qt.rect(u.x, u.y, updatePill.width, updatePill.height));
         } else {

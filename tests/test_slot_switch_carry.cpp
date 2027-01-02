@@ -7,10 +7,8 @@
 
 #include "core/reducer/BindingPresence.h"
 #include "core/reducer/SlotPathFields.h"
-#include "repository/AudioPreferenceRepository.h"
-#include "repository/LightbarPreferenceRepository.h"
-#include "repository/MotionPreferenceRepository.h"
-#include "repository/RumblePreferenceRepository.h"
+#include "repository/SettingsKeys.h"
+#include "repository/SlotToggleRepository.h"
 #include "source/store/SlotSwitches.h"
 
 #include "QSettingsFixture.h"
@@ -29,10 +27,8 @@ using dish::reducer::BoundSlot;
 using dish::reducer::PresentSlot;
 using dish::reducer::resolveBindingPresence;
 using dish::reducer::slotPathVpKey;
-using dish::repository::AudioPreferenceRepository;
-using dish::repository::LightbarPreferenceRepository;
-using dish::repository::MotionPreferenceRepository;
-using dish::repository::RumblePreferenceRepository;
+using dish::repository::SlotToggleRepository;
+namespace keys = dish::repository::keys;
 using dish::source::carrySlotSwitches;
 using dish::source::LightbarEnabledStore;
 using dish::source::MicEnabledStore;
@@ -54,20 +50,22 @@ const std::string kSatellite = "wifi:a";
 // instance over the same file is a restart.
 struct Switches {
     explicit Switches(const std::shared_ptr<QSettings>& settings)
-        : motionRepo(settings), rumbleRepo(settings),
-          micRepo(QStringLiteral("mic_preferences"), settings),
-          speakerRepo(QStringLiteral("speaker_preferences"), settings), lightbarRepo(settings) {}
+        : motionRepo(QLatin1String(keys::kMotionPreferencesKey), settings),
+          rumbleRepo(QLatin1String(keys::kRumblePreferencesKey), settings),
+          micRepo(QLatin1String(keys::kMicPreferencesKey), settings),
+          speakerRepo(QLatin1String(keys::kSpeakerPreferencesKey), settings),
+          lightbarRepo(QLatin1String(keys::kLightbarPreferencesKey), settings) {}
 
     SlotSwitchStores stores() { return {motion, rumble, lightbar, mic, speaker}; }
     bool rumbleOn(const std::string& slotId) const {
         return rumble.isEnabled(QString::fromStdString(slotId));
     }
 
-    MotionPreferenceRepository motionRepo;
-    RumblePreferenceRepository rumbleRepo;
-    AudioPreferenceRepository micRepo;
-    AudioPreferenceRepository speakerRepo;
-    LightbarPreferenceRepository lightbarRepo;
+    SlotToggleRepository motionRepo;
+    SlotToggleRepository rumbleRepo;
+    SlotToggleRepository micRepo;
+    SlotToggleRepository speakerRepo;
+    SlotToggleRepository lightbarRepo;
     MotionEnabledStore motion{&motionRepo};
     RumbleEnabledStore rumble{&rumbleRepo};
     MicEnabledStore mic{&micRepo};

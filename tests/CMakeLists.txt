@@ -93,9 +93,8 @@ set(DISH_TEST_SOURCES
     test_gamepad_button_layouts.cpp
     test_deadzones.cpp
     test_deadzone_repository.cpp
-    test_motion_preference_repository.cpp
+    test_slot_toggle_repository.cpp
     test_motion_enabled_store.cpp
-    test_rumble_preference_repository.cpp
     test_rumble_enabled_store.cpp
     test_slot_switch_carry.cpp
     test_motion_backend_status_store.cpp
@@ -256,7 +255,6 @@ set(DISH_TEST_SOURCES
     test_satellite_client_audio.cpp
     test_host_audio_verdict.cpp
     test_audio_enabled_store.cpp
-    test_audio_preference_repository.cpp
     test_wifi_connection_audio.cpp
     test_wifi_connection_descriptor.cpp
     test_pad_audio_matcher.cpp

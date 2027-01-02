@@ -7,6 +7,8 @@
 // hide-to-background, the keep-awake confirm and the wizard leave guard — and
 // all of them run before the window may go.
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Window
@@ -248,11 +250,13 @@ ApplicationWindow {
         anchors.top: parent.top
     }
 
+    readonly property var activeRootItem: appRoot.currentItem
+
     Connections {
         target: ChromeBridge
         function onNavigateBackRequested() {
             if (appRoot.depth > 1) {
-                const top = appRoot.currentItem;
+                const top = root.activeRootItem;
                 if (top && typeof top.handleBack === "function" && top.handleBack())
                     return;
                 appRoot.pop();

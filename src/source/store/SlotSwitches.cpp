@@ -5,21 +5,37 @@
 
 #include <QString>
 
+#include <optional>
+
 namespace dish::source {
 
 namespace {
 
-// One store's half of the carry. Motion, mic and speaker are keyed by std::string
-// and rumble by QString, so the key type is the store's own.
-template <class Store, class Key>
-void carrySwitch(Store& store, const Key& fromSlotId, const Key& toSlotId) {
-    const auto switches = store.state().value();
-    const auto it = switches.find(fromSlotId);
-    if (it == switches.end()) {
+void carrySwitch(SlotToggleStore& store, const std::string& fromSlotId,
+                 const std::string& toSlotId) {
+    const auto found =
+        store.state().read([&fromSlotId](const SlotToggleMap& switches) -> std::optional<bool> {
+            const auto it = switches.find(fromSlotId);
+            return it == switches.end() ? std::nullopt : std::optional<bool>(it->second);
+        });
+    if (!found.has_value()) {
         store.forget(toSlotId);
         return;
     }
-    store.setEnabled(toSlotId, it->second);
+    store.setEnabled(toSlotId, *found);
+}
+
+void carrySwitch(QtSlotToggleStore& store, const QString& fromSlotId, const QString& toSlotId) {
+    const auto found =
+        store.state().read([&fromSlotId](const QtSlotToggleMap& switches) -> std::optional<bool> {
+            const auto it = switches.find(fromSlotId);
+            return it == switches.end() ? std::nullopt : std::optional<bool>(it->second);
+        });
+    if (!found.has_value()) {
+        store.forget(toSlotId);
+        return;
+    }
+    store.setEnabled(toSlotId, *found);
 }
 
 } // namespace

@@ -11,11 +11,12 @@
 #include "core/model/Protocol.h"
 #include "core/reducer/TouchpadModeResolve.h"
 #include "repository/DeadzoneRepository.h"
-#include "repository/MotionPreferenceRepository.h"
+#include "repository/SettingsKeys.h"
+#include "repository/SlotToggleRepository.h"
 #include "repository/TouchpadModeRepository.h"
 #include "source/store/CrashReportingStore.h"
-#include "source/store/MotionEnabledStore.h"
 #include "source/store/OnboardingPreferenceStore.h"
+#include "source/store/SlotToggleStore.h"
 #include "source/store/ThemePreferenceStore.h"
 #include "source/store/TouchpadModeStore.h"
 #include "UI/licenses/LicenseManifest.h"
@@ -59,7 +60,7 @@ using dish::reducer::KeepAwakeMode;
 using dish::reducer::KeepAwakeReach;
 using dish::reducer::resolveTouchpadMode;
 using dish::repository::DeadzoneRepository;
-using dish::repository::MotionPreferenceRepository;
+using dish::repository::SlotToggleRepository;
 using dish::repository::TouchpadModeRepository;
 using dish::source::CrashReportingStore;
 using dish::source::MotionEnabledStore;
@@ -315,7 +316,8 @@ TEST_CASE("crash-reporting toggle forwards through the store", "[appvm][crash]")
 
 TEST_CASE("deadzoneRowFor seeds the default profile for an unset device", "[appvm][deadzone]") {
     DeadzoneRepository repo(makeSharedSettings());
-    MotionPreferenceRepository motionRepo(makeSharedSettings());
+    SlotToggleRepository motionRepo(QLatin1String(dish::repository::keys::kMotionPreferencesKey),
+                                    makeSharedSettings());
     MotionEnabledStore motion(&motionRepo);
 
     const auto row = deadzoneRowFor(QStringLiteral("pad-1"), QStringLiteral("DualSense"),
@@ -332,7 +334,8 @@ TEST_CASE("deadzoneRowFor seeds the default profile for an unset device", "[appv
 TEST_CASE("deadzoneRowFor reflects a stored override + a disabled motion toggle",
           "[appvm][deadzone]") {
     DeadzoneRepository repo(makeSharedSettings());
-    MotionPreferenceRepository motionRepo(makeSharedSettings());
+    SlotToggleRepository motionRepo(QLatin1String(dish::repository::keys::kMotionPreferencesKey),
+                                    makeSharedSettings());
     MotionEnabledStore motion(&motionRepo);
 
     repo.setDeadzones(QStringLiteral("pad-1"), {5000, 40});
@@ -347,7 +350,8 @@ TEST_CASE("deadzoneRowFor reflects a stored override + a disabled motion toggle"
 
 TEST_CASE("deadzone/motion are keyed by device id and stay independent", "[appvm][deadzone]") {
     DeadzoneRepository repo(makeSharedSettings());
-    MotionPreferenceRepository motionRepo(makeSharedSettings());
+    SlotToggleRepository motionRepo(QLatin1String(dish::repository::keys::kMotionPreferencesKey),
+                                    makeSharedSettings());
     MotionEnabledStore motion(&motionRepo);
 
     repo.setDeadzones(QStringLiteral("a"), {1111, 11});
