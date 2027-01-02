@@ -94,15 +94,23 @@ class Drain {
     explicit Drain(const Receiver& receiver)
         : reader_([this, &receiver] {
               while (!stop_.load(std::memory_order_acquire)) {
-                  if (auto pkt = receiver.next()) { packets_.push_back(std::move(*pkt)); }
+                  if (auto pkt = receiver.next()) {
+                      packets_.push_back(std::move(*pkt));
+                      received_.fetch_add(1, std::memory_order_release);
+                  }
               }
-              while (auto pkt = receiver.next()) { packets_.push_back(std::move(*pkt)); }
+              while (auto pkt = receiver.next()) {
+                  packets_.push_back(std::move(*pkt));
+                  received_.fetch_add(1, std::memory_order_release);
+              }
           }) {}
     ~Drain() { finish(); }
     Drain(const Drain&) = delete;
     Drain& operator=(const Drain&) = delete;
     Drain(Drain&&) = delete;
     Drain& operator=(Drain&&) = delete;
+
+    std::size_t received() const { return received_.load(std::memory_order_acquire); }
 
     const std::vector<std::vector<std::uint8_t>>& finish() {
         stop_.store(true, std::memory_order_release);
@@ -112,6 +120,7 @@ class Drain {
 
   private:
     std::atomic<bool> stop_{false};
+    std::atomic<std::size_t> received_{0};
     std::vector<std::vector<std::uint8_t>> packets_;
     std::thread reader_;
 };
@@ -144,6 +153,7 @@ TEST_CASE("senders on several threads put their counters on the wire in order",
     constexpr int kEach = 500;
     Drain drain(receiver);
     sendFrom(client, kThreads, kEach);
+    client.closeSocket();
 
     std::vector<std::uint32_t> counters;
     for (const auto& pkt : drain.finish()) {
@@ -154,7 +164,6 @@ TEST_CASE("senders on several threads put their counters on the wire in order",
     CHECK(std::adjacent_find(counters.begin(), counters.end(),
                              [](std::uint32_t a, std::uint32_t b) { return b <= a; }) ==
           counters.end());
-    client.closeSocket();
 }
 
 TEST_CASE("a re-key during sends never pairs one key with the other key's counters",
@@ -168,20 +177,29 @@ TEST_CASE("a re-key during sends never pairs one key with the other key's counte
     client.setConnectionParams(kToken, oldKey, dish::proto::kProtocolVersion);
 
     Drain drain(receiver);
-    std::atomic<bool> stop{false};
+    std::atomic<bool> rekeyed{false};
     std::vector<std::thread> senders;
     for (int t = 0; t < 3; ++t) {
-        senders.emplace_back([&client, &stop] {
-            while (!stop.load(std::memory_order_relaxed)) {
+        senders.emplace_back([&client, &rekeyed] {
+            int sent = 0;
+            while (!rekeyed.load(std::memory_order_acquire)) {
                 client.sendReport(0, 1, 0, 0, 0, 0, 0, 0, 0);
+                if (++sent % 8 == 0) { std::this_thread::yield(); }
+            }
+            for (int i = 0; i < 100; ++i) {
+                client.sendReport(0, 1, 0, 0, 0, 0, 0, 0, 0);
+                if (i % 8 == 0) { std::this_thread::yield(); }
             }
         });
     }
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    const auto oldDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (drain.received() == 0 && std::chrono::steady_clock::now() < oldDeadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
     client.setConnectionParams(kToken, newKey, dish::proto::kProtocolVersion);
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    stop.store(true);
+    rekeyed.store(true, std::memory_order_release);
     for (auto& s : senders) { s.join(); }
+    client.closeSocket();
 
     int switches = 0;
     int oldSeen = 0;
@@ -213,7 +231,6 @@ TEST_CASE("a re-key during sends never pairs one key with the other key's counte
     CHECK(switches == 1);
     CHECK(oldSeen > 0);
     CHECK(newSeen > 0);
-    client.closeSocket();
 }
 
 TEST_CASE("a send buffer the receiver never drains drops datagrams instead of blocking",
