@@ -14,7 +14,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtQuick.Window
 import Dish.Chrome
 import Dish.Kit.Face as Face
 
@@ -130,30 +129,11 @@ Item {
             border.color: slot.edge
         }
 
-        // An empty slot's edge is rendered asynchronously via image://ui/dashed-rect.
-        function colorHex(c) {
-            function b(v) {
-                const n = Math.max(0, Math.min(255, Math.round(v * 255)));
-                return (n < 16 ? "0" : "") + n.toString(16);
-            }
-            return b(c.a) + b(c.r) + b(c.g) + b(c.b);
-        }
-
-        Image {
-            id: dashedEdge
+        DashedFrame {
             anchors.fill: parent
             visible: slot.empty
-            asynchronous: true
-            smooth: false
-            readonly property real dpr: Math.max(1.0, Screen.devicePixelRatio)
-            readonly property int physW: Math.round(dashedEdge.width * dashedEdge.dpr)
-            readonly property int physH: Math.round(dashedEdge.height * dashedEdge.dpr)
-            sourceSize.width: Math.max(2, dashedEdge.physW)
-            sourceSize.height: Math.max(2, dashedEdge.physH)
-            source: dashedEdge.visible && dashedEdge.physW >= 2 && dashedEdge.physH >= 2
-                    ? "image://ui/dashed-rect/" + Tokens.radiusCard + "/"
-                      + Math.round(dashedEdge.dpr * 100) + "/" + slot.colorHex(slot.edge)
-                    : ""
+            radius: Tokens.radiusCard
+            strokeColor: slot.edge
         }
 
         Column {

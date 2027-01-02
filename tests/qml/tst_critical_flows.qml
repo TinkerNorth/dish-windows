@@ -41,6 +41,29 @@ Item {
         return null;
     }
 
+    function findVisibleObject(item, name, visited) {
+        if (!item)
+            return null;
+        const seen = visited || [];
+        if (seen.indexOf(item) >= 0)
+            return null;
+        seen.push(item);
+        if (item.objectName === name && item.visible)
+            return item;
+        const containers = [item.children, item.data, item.contentData, item.contentChildren];
+        for (let c = 0; c < containers.length; ++c) {
+            const list = containers[c];
+            if (!list)
+                continue;
+            for (let i = 0; i < list.length; ++i) {
+                const hit = findVisibleObject(list[i], name, seen);
+                if (hit)
+                    return hit;
+            }
+        }
+        return null;
+    }
+
     function findObject(item, name, visited) {
         if (!item)
             return null;
@@ -61,7 +84,7 @@ Item {
                     return hit;
             }
         }
-        const singles = [item.contentItem, item.currentItem, item.header, item.footer];
+        const singles = [item.item, item.contentItem, item.currentItem, item.header, item.footer];
         for (let s = 0; s < singles.length; ++s) {
             if (singles[s] && singles[s] !== item) {
                 const hit = findObject(singles[s], name, seen);
@@ -76,6 +99,36 @@ Item {
         id: shellComponent
         AppShell {
             anchors.fill: parent
+        }
+    }
+
+    Component {
+        id: contextMenuComponent
+        Kit.DishContextMenu {
+            items: [
+                { id: "open", label: "Open", group: 0, destructive: false },
+                { id: "connect", label: "Connect", group: 0, destructive: false },
+                { id: "forget", label: "Forget", group: 1, destructive: true }
+            ]
+        }
+    }
+
+    Component {
+        id: actionCardComponent
+        Kit.ActionCard {
+            width: 280
+            height: 80
+            title: "Add controller"
+            showPlus: true
+        }
+    }
+
+    Component {
+        id: wizardBannerComponent
+        Kit.WizardBanner {
+            width: 720
+            padSlot: ({ title: "Looking", sub: "scanning", empty: true, hot: true, tone: "accent" })
+            hostSlot: ({ title: "No host", sub: "", empty: true, hot: false, tone: "accent" })
         }
     }
 
@@ -731,7 +784,7 @@ Item {
             const qsDrawer = root.findObject(win.contentItem, "playQuickSettingsDrawer");
             verify(qsDrawer !== null);
             tryVerify(function () { return qsDrawer.drawerOpen; });
-            const scrim = root.findObject(win.contentItem, "playSubDrawerScrim");
+            const scrim = root.findVisibleObject(win.Overlay.overlay, "playSubDrawerScrim");
             verify(scrim !== null && scrim.visible);
             win.surfaceHost.handlePlayBack("scrim");
             tryVerify(function () { return !qsDrawer.drawerOpen; });
@@ -868,6 +921,86 @@ Item {
             App.settings.setTelemetryHudMode("off");
             App.play.closePlayWindow();
             tryVerify(function () { return !App.play.playWindowOpen; });
+        }
+
+        function test_round4_b2_play_side_drawer_context_menu_and_dashed_frame() {
+            // 1. PlaySideDrawer (H02): in-scene modal Popup (Popup.Item, Popup.NoAutoClose)
+            //    with scrim click and Escape unwinding only the drawer while keeping
+            //    CommandOverlay open and PlayOverlayStack as sole owner.
+            const win = createTemporaryObject(playWindowComponent, root);
+            verify(win !== null);
+            App.testOpenPlayWindow("steam:1091500", "Cyberpunk 2077", false);
+            tryVerify(function () { return win.visible; });
+
+            win.handleEscapeKey();
+            tryVerify(function () { return win.overlayVisible; });
+            App.play.overlay.openSubDrawer("videoSettings", "video", true);
+            const qsDrawer = root.findObject(win.contentItem, "playQuickSettingsDrawer");
+            verify(qsDrawer !== null);
+            tryVerify(function () { return qsDrawer.opened; });
+            compare(qsDrawer.modal, true);
+            compare(qsDrawer.focus, true);
+            compare(qsDrawer.popupType, Popup.Item);
+            compare(qsDrawer.closePolicy, Popup.NoAutoClose);
+
+            // Real scrim click unwinds only the sub-drawer via Overlay.onReleased.
+            const scrim = root.findVisibleObject(win.Overlay.overlay, "playSubDrawerScrim");
+            verify(scrim !== null && scrim.visible);
+            mouseClick(scrim, 12, 12);
+            tryVerify(function () { return !qsDrawer.drawerOpen && !qsDrawer.visible; });
+            compare(win.overlayVisible, true);
+
+            // Real Escape key inside the focused drawer unwinds only the sub-drawer.
+            App.play.overlay.openSubDrawer("roster", "roster", true);
+            const rosterDrawer = root.findObject(win.contentItem, "playRosterDrawer");
+            verify(rosterDrawer !== null);
+            tryVerify(function () { return rosterDrawer.opened; });
+            const closeBtn = root.findObject(rosterDrawer, "rosterDrawerCloseButton");
+            verify(closeBtn !== null);
+            tryVerify(function () { return closeBtn.activeFocus; });
+            keyClick(Qt.Key_Escape);
+            tryVerify(function () { return !rosterDrawer.drawerOpen && !rosterDrawer.visible; });
+            compare(win.overlayVisible, true);
+
+            // Bottom-docked PlayVirtualKeyboard shares PlaySideDrawer Popup invariants.
+            App.play.overlay.openSubDrawer("virtualKeyboard", "keyboard", true);
+            const osk = root.findObject(win.contentItem, "playVirtualKeyboard");
+            verify(osk !== null);
+            tryVerify(function () { return osk.opened; });
+            compare(osk.dockBottom, true);
+            compare(osk.popupType, Popup.Item);
+            compare(osk.closePolicy, Popup.NoAutoClose);
+            App.play.overlay.clearAll();
+            App.play.closePlayWindow();
+            tryVerify(function () { return !App.play.playWindowOpen; });
+
+            // 2. DishContextMenu (H04): native MenuSeparator between distinct groups + trigger.
+            const ctxMenu = createTemporaryObject(contextMenuComponent, root);
+            verify(ctxMenu !== null);
+            let triggered = "";
+            ctxMenu.actionTriggered.connect(function (id) { triggered = id; });
+            verify(ctxMenu.popup(20, 20));
+            const menuPopup = root.findObject(ctxMenu, "dishContextMenuPopup");
+            verify(menuPopup !== null);
+            tryVerify(function () { return menuPopup.visible; });
+            // 3 MenuItems + 1 native MenuSeparator between group 0 and group 1.
+            compare(menuPopup.count, 4);
+            const sep = menuPopup.itemAt(2);
+            verify(sep !== null && (sep instanceof MenuSeparator));
+            const firstItem = menuPopup.itemAt(0);
+            verify(firstItem !== null);
+            firstItem.triggered();
+            compare(triggered, "open");
+            ctxMenu.close();
+
+            // 3. ActionCard & WizardBanner (H05): GPU QtQuick.Shapes DashedFrame renders
+            //    cleanly with zero image://ui/ provider registered.
+            const card = createTemporaryObject(actionCardComponent, root);
+            verify(card !== null);
+            waitForRendering(card);
+            const banner = createTemporaryObject(wizardBannerComponent, root);
+            verify(banner !== null);
+            waitForRendering(banner);
         }
     }
 }

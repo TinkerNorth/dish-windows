@@ -14,14 +14,13 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Dish.Chrome
-import Dish.Kit.Face as Face
+import "kit" as Kit
 
-FocusScope {
+Kit.PlaySideDrawer {
     id: drawer
 
     property string pcId: ""
     property string appId: ""
-    property bool drawerOpen: false
     property var stateMap: ({})
 
     property int draftAudioChannels: 0
@@ -172,7 +171,7 @@ FocusScope {
         return qsTr("Uses Satellite settings on this PC. Prefers a virtual audio device so PC speakers stay quiet.");
     }
 
-    signal closeRequested()
+    initialFocusItem: audioDrawerDoneBtn
 
     function reloadFromStore() {
         if (drawer.pcId.length === 0)
@@ -203,7 +202,6 @@ FocusScope {
         if (drawer.drawerOpen) {
             drawer.savedNoticeText = "";
             drawer.reloadFromStore();
-            audioDrawerDoneBtn.forceActiveFocus(Qt.PopupFocusReason);
         }
     }
     onPcIdChanged: {
@@ -220,77 +218,6 @@ FocusScope {
         function onStreamSettingsChanged() {
             if (drawer.drawerOpen)
                 drawer.reloadFromStore();
-        }
-    }
-
-    Keys.onEscapePressed: function (event) {
-        event.accepted = true;
-        drawer.closeRequested();
-    }
-
-    visible: drawer.drawerOpen
-    enabled: drawer.drawerOpen
-    width: Math.min(Tokens.handheldDrawerWidth, parent ? parent.width - Tokens.s8 : Tokens.handheldDrawerWidth)
-
-    Rectangle {
-        anchors.fill: parent
-        radius: Tokens.radiusDialog
-        color: Theme.playPillSurface
-        border.width: Theme.contrastThemeActive ? 2 : 1
-        border.color: Theme.playPillBorder
-    }
-
-    MouseArea {
-        anchors.fill: parent
-        acceptedButtons: Qt.LeftButton
-    }
-
-    component ChoiceChip: AbstractButton {
-        id: chip
-        property bool selected: false
-        leftPadding: Tokens.s4
-        rightPadding: Tokens.s4
-        topPadding: Tokens.s2
-        bottomPadding: Tokens.s2
-        implicitHeight: Math.max(Tokens.minTouch, chipLabel.implicitHeight + Tokens.s3)
-        hoverEnabled: true
-        focusPolicy: Qt.StrongFocus
-        Accessible.role: Accessible.RadioButton
-        Accessible.checked: chip.selected
-        Accessible.name: chip.text
-
-        background: Item {
-            Rectangle {
-                anchors.fill: parent
-                radius: Tokens.radiusChip
-                color: !chip.enabled ? "transparent"
-                     : chip.selected ? Theme.playPillActiveFill
-                     : chip.hovered ? Theme.playPillHover
-                     : "transparent"
-                border.width: 1
-                border.color: !chip.enabled ? Theme.playPillBorder
-                            : chip.selected ? Theme.playPillPrimary
-                            : Theme.playPillBorder
-            }
-            Face.FocusFace {
-                anchors.fill: parent
-                active: chip.visualFocus
-                cornerRadius: Tokens.radiusChip
-                contrastThemeActive: Theme.contrastThemeActive
-                ringColor: Theme.playPillText
-                innerColor: Theme.playPillSurface
-            }
-        }
-        contentItem: Text {
-            id: chipLabel
-            text: chip.text
-            font.pixelSize: Tokens.textDetail
-            font.weight: chip.selected ? Font.DemiBold : Font.Normal
-            color: !chip.enabled ? Theme.playPillDisabled
-                 : chip.selected ? Theme.playPillPrimary
-                 : Theme.playPillText
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
         }
     }
 
@@ -341,17 +268,17 @@ FocusScope {
                     Layout.fillWidth: true
                 }
 
-                ChoiceChip {
+                Kit.DarkCinemaButton {
                     objectName: "audioStreamResetAuto"
                     text: qsTr("Reset audio to default")
                     enabled: drawer.hasLiveAudioOverrides
                     onClicked: drawer.resetAudioToDefault()
                 }
 
-                ChoiceChip {
+                Kit.DarkCinemaButton {
                     id: audioDrawerDoneBtn
                     text: qsTr("Done")
-                    onClicked: drawer.closeRequested()
+                    onClicked: drawer.closeRequested("done")
                 }
             }
 
@@ -448,10 +375,10 @@ FocusScope {
                         wrapMode: Text.WordWrap
                     }
 
-                    ChoiceChip {
+                    Kit.DarkCinemaButton {
                         visible: !drawer.soundStrategyLockedByHost
                         text: qsTr("Use Virtual sound")
-                        selected: true
+                        active: true
                         onClicked: {
                             drawer.draftSoundStrategy = "virtual_sink";
                             drawer.commitKnob("soundStrategy", "virtual_sink");
@@ -461,11 +388,11 @@ FocusScope {
             }
 
             // Reclaim audio when another device holds it
-            ChoiceChip {
+            Kit.DarkCinemaButton {
                 objectName: "audioStreamBringHereButton"
                 visible: drawer.showBringSoundHere
                 text: qsTr("Bring sound here")
-                selected: true
+                active: true
                 onClicked: {
                     if (drawer.pcId.length > 0)
                         App.play.setScreenSoundWithScreen(drawer.pcId);
@@ -495,42 +422,46 @@ FocusScope {
                 Flow {
                     Layout.fillWidth: true
                     spacing: Tokens.s2
-                    ChoiceChip {
+                    Kit.DarkCinemaButton {
                         objectName: "audioStreamRouteWithScreen"
+                        radioRole: true
                         text: qsTr("This device only")
                         enabled: drawer.hostSoundSupported
-                        selected: drawer.activeRouteToken === "with_stream"
-                                  || drawer.activeRouteToken === "device_only"
+                        active: drawer.activeRouteToken === "with_stream"
+                                || drawer.activeRouteToken === "device_only"
                         onClicked: {
                             if (drawer.pcId.length > 0)
                                 App.play.setScreenAudioRouteV8(drawer.pcId, "with_stream");
                         }
                     }
-                    ChoiceChip {
+                    Kit.DarkCinemaButton {
                         objectName: "audioStreamRouteBoth"
+                        radioRole: true
                         text: qsTr("Here + PC speakers")
                         enabled: drawer.hostSoundSupported
-                        selected: drawer.activeRouteToken === "both"
+                        active: drawer.activeRouteToken === "both"
                         onClicked: {
                             if (drawer.pcId.length > 0)
                                 App.play.setScreenAudioRouteV8(drawer.pcId, "both");
                         }
                     }
-                    ChoiceChip {
+                    Kit.DarkCinemaButton {
                         objectName: "audioStreamRoutePcOnly"
+                        radioRole: true
                         text: qsTr("PC speakers only")
                         enabled: drawer.hostSoundSupported
-                        selected: drawer.activeRouteToken === "pc_only"
+                        active: drawer.activeRouteToken === "pc_only"
                         onClicked: {
                             if (drawer.pcId.length > 0)
                                 App.play.setScreenAudioRouteV8(drawer.pcId, "pc_only");
                         }
                     }
-                    ChoiceChip {
+                    Kit.DarkCinemaButton {
                         objectName: "audioStreamRouteOff"
+                        radioRole: true
                         text: qsTr("Off")
                         enabled: drawer.hostSoundSupported
-                        selected: drawer.activeRouteToken === "off"
+                        active: drawer.activeRouteToken === "off"
                         onClicked: {
                             if (drawer.pcId.length > 0)
                                 App.play.setScreenAudioRouteV8(drawer.pcId, "off");
@@ -551,21 +482,23 @@ FocusScope {
                 Flow {
                     Layout.fillWidth: true
                     spacing: Tokens.s2
-                    ChoiceChip {
+                    Kit.DarkCinemaButton {
                         objectName: "audioStreamLocalActive"
+                        radioRole: true
                         text: qsTr("Active")
                         enabled: drawer.audioReceiving || !drawer.isSatellite
-                        selected: !drawer.userLocalSoundMuted
+                        active: !drawer.userLocalSoundMuted
                         onClicked: {
                             if (drawer.pcId.length > 0)
                                 App.play.setScreenSoundLocalMuted(drawer.pcId, false);
                         }
                     }
-                    ChoiceChip {
+                    Kit.DarkCinemaButton {
                         objectName: "audioStreamLocalMuted"
+                        radioRole: true
                         text: qsTr("Muted locally")
                         enabled: drawer.audioReceiving || !drawer.isSatellite
-                        selected: drawer.userLocalSoundMuted
+                        active: drawer.userLocalSoundMuted
                         onClicked: {
                             if (drawer.pcId.length > 0)
                                 App.play.setScreenSoundLocalMuted(drawer.pcId, true);
@@ -601,28 +534,32 @@ FocusScope {
                 Flow {
                     Layout.fillWidth: true
                     spacing: Tokens.s2
-                    ChoiceChip {
+                    Kit.DarkCinemaButton {
+                        radioRole: true
                         text: qsTr("Auto")
                         enabled: drawer.hostSoundSupported
-                        selected: drawer.draftAudioChannels === 0
+                        active: drawer.draftAudioChannels === 0
                         onClicked: { drawer.draftAudioChannels = 0; drawer.commitKnob("audioChannels", 0); }
                     }
-                    ChoiceChip {
+                    Kit.DarkCinemaButton {
+                        radioRole: true
                         text: qsTr("Stereo")
                         enabled: drawer.hostSoundSupported
-                        selected: drawer.draftAudioChannels === 2
+                        active: drawer.draftAudioChannels === 2
                         onClicked: { drawer.draftAudioChannels = 2; drawer.commitKnob("audioChannels", 2); }
                     }
-                    ChoiceChip {
+                    Kit.DarkCinemaButton {
+                        radioRole: true
                         text: qsTr("5.1 surround")
                         enabled: drawer.hostSoundSupported
-                        selected: drawer.draftAudioChannels === 6
+                        active: drawer.draftAudioChannels === 6
                         onClicked: { drawer.draftAudioChannels = 6; drawer.commitKnob("audioChannels", 6); }
                     }
-                    ChoiceChip {
+                    Kit.DarkCinemaButton {
+                        radioRole: true
                         text: qsTr("7.1 surround")
                         enabled: drawer.hostSoundSupported
-                        selected: drawer.draftAudioChannels === 8
+                        active: drawer.draftAudioChannels === 8
                         onClicked: { drawer.draftAudioChannels = 8; drawer.commitKnob("audioChannels", 8); }
                     }
                 }
@@ -643,7 +580,7 @@ FocusScope {
                 Layout.fillWidth: true
                 spacing: Tokens.s2
 
-                ChoiceChip {
+                Kit.DarkCinemaButton {
                     objectName: "audioStreamAdvancedToggle"
                     text: drawer.advancedCaptureExpanded
                           ? qsTr("Hide advanced PC capture")
@@ -672,22 +609,25 @@ FocusScope {
                     Flow {
                         Layout.fillWidth: true
                         spacing: Tokens.s2
-                        ChoiceChip {
+                        Kit.DarkCinemaButton {
+                            radioRole: true
                             text: qsTr("Auto")
                             enabled: drawer.hostSoundSupported && !drawer.soundStrategyLockedByHost
-                            selected: drawer.draftSoundStrategy === "auto"
+                            active: drawer.draftSoundStrategy === "auto"
                             onClicked: { drawer.draftSoundStrategy = "auto"; drawer.commitKnob("soundStrategy", "auto"); }
                         }
-                        ChoiceChip {
+                        Kit.DarkCinemaButton {
+                            radioRole: true
                             text: qsTr("Virtual")
                             enabled: drawer.hostSoundSupported && !drawer.soundStrategyLockedByHost
-                            selected: drawer.draftSoundStrategy === "virtual_sink"
+                            active: drawer.draftSoundStrategy === "virtual_sink"
                             onClicked: { drawer.draftSoundStrategy = "virtual_sink"; drawer.commitKnob("soundStrategy", "virtual_sink"); }
                         }
-                        ChoiceChip {
+                        Kit.DarkCinemaButton {
+                            radioRole: true
                             text: qsTr("Shared")
                             enabled: drawer.hostSoundSupported && !drawer.soundStrategyLockedByHost
-                            selected: drawer.draftSoundStrategy === "loopback_shared"
+                            active: drawer.draftSoundStrategy === "loopback_shared"
                             onClicked: { drawer.draftSoundStrategy = "loopback_shared"; drawer.commitKnob("soundStrategy", "loopback_shared"); }
                         }
                     }
@@ -707,22 +647,24 @@ FocusScope {
                     Flow {
                         Layout.fillWidth: true
                         spacing: Tokens.s2
-                        ChoiceChip {
+                        Kit.DarkCinemaButton {
                             objectName: "audioStreamSourceSystem"
+                            radioRole: true
                             text: qsTr("System default")
                             enabled: drawer.hostSoundSupported
-                            selected: drawer.v8AudioSource !== "app_process"
-                                      && drawer.v8AudioSource !== "exclude_voice"
+                            active: drawer.v8AudioSource !== "app_process"
+                                    && drawer.v8AudioSource !== "exclude_voice"
                             onClicked: {
                                 if (drawer.pcId.length > 0)
                                     App.play.setScreenAudioRouteV8(drawer.pcId, "", "system_default");
                             }
                         }
-                        ChoiceChip {
+                        Kit.DarkCinemaButton {
                             objectName: "audioStreamSourceApp"
+                            radioRole: true
                             text: qsTr("App only")
                             enabled: drawer.hostSoundSupported
-                            selected: drawer.v8AudioSource === "app_process"
+                            active: drawer.v8AudioSource === "app_process"
                             onClicked: {
                                 if (drawer.pcId.length > 0)
                                     App.play.setScreenAudioRouteV8(drawer.pcId, "", "app_process");
@@ -743,11 +685,11 @@ FocusScope {
                 Layout.fillWidth: true
                 spacing: Tokens.s2
 
-                ChoiceChip {
+                Kit.DarkCinemaButton {
                     objectName: "audioStreamSaveForGame"
                     visible: drawer.appId.length > 0 && drawer.appId !== "desktop"
                     enabled: drawer.hasLiveAudioOverrides
-                    selected: enabled
+                    active: enabled
                     text: qsTr("Save audio for this game")
                     onClicked: {
                         App.streamSettings.promoteLiveAudioSettingsToGame(drawer.pcId, drawer.appId);
@@ -755,10 +697,10 @@ FocusScope {
                     }
                 }
 
-                ChoiceChip {
+                Kit.DarkCinemaButton {
                     objectName: "audioStreamSaveForPc"
                     enabled: drawer.hasLiveAudioOverrides
-                    selected: enabled
+                    active: enabled
                     text: qsTr("Save audio for this PC")
                     onClicked: {
                         App.streamSettings.promoteLiveAudioSettingsToPc(drawer.pcId);

@@ -45,6 +45,7 @@ set(DISH_KIT_QML_FILES
     src/qml/kit/SelectRow.qml
     src/qml/kit/OptionCard.qml
     src/qml/kit/ActionCard.qml
+    src/qml/kit/DashedFrame.qml
     # The shared loading/error/empty states every page binds. See
     # ARCHITECTURE.md §7 "bind all the states".
     src/qml/kit/LoadingSpinner.qml
@@ -77,6 +78,8 @@ set(DISH_KIT_QML_FILES
     src/qml/kit/DirectOfferCard.qml
     src/qml/kit/SessionPopover.qml
     src/qml/kit/DishContextMenu.qml
+    src/qml/kit/DarkCinemaButton.qml
+    src/qml/kit/PlaySideDrawer.qml
     src/qml/kit/CardGrid.qml
     # D-100 Windows Gaming Handheld top LB/RB nav strip & bottom prompt bar.
     src/qml/kit/HandheldNavBar.qml

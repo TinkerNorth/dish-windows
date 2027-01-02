@@ -11,7 +11,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Window
 import Dish.Chrome
 import "kit" as Kit
@@ -322,83 +321,44 @@ FocusScope {
         }
     }
 
-    // Layer 2 scrim: clicking outside an open sub-drawer dismisses ONLY that
-    // sub-drawer and returns focus cleanly to the CommandOverlay opener button.
-    Rectangle {
-        id: subDrawerScrim
-        objectName: "playSubDrawerScrim"
-        anchors.fill: parent
-        visible: App.play.overlay.activeSubDrawer.length > 0 && App.play.overlay.activeSubDrawer !== "destination"
-        color: Theme.playOverlayScrim
-
-        MouseArea {
-            anchors.fill: parent
-            acceptedButtons: Qt.LeftButton
-            onClicked: host.handlePlayBack("scrim")
-        }
-    }
-
     // Layer 2: Edge-docked Video stream drawer (0 audio knobs).
     PlayQuickSettingsDrawer {
         id: quickSettingsDrawer
         objectName: "playQuickSettingsDrawer"
-        anchors.right: parent.right
-        anchors.rightMargin: Tokens.s6
-        anchors.top: parent.top
-        anchors.topMargin: Tokens.s24 + Tokens.s4
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: Tokens.s24 + Tokens.s8
         drawerOpen: App.play.overlay.activeSubDrawer === "videoSettings"
         pcId: host.pcId
         appId: host.appId
-        onCloseRequested: host.handlePlayBack("done")
+        onCloseRequested: function (trigger) { host.handlePlayBack(trigger); }
     }
 
     // Layer 2: Edge-docked Audio stream drawer (Satellite + Moonlight).
     PlayAudioStreamDrawer {
         id: audioStreamDrawer
         objectName: "playAudioStreamDrawer"
-        anchors.right: parent.right
-        anchors.rightMargin: Tokens.s6
-        anchors.top: parent.top
-        anchors.topMargin: Tokens.s24 + Tokens.s4
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: Tokens.s24 + Tokens.s8
         drawerOpen: App.play.overlay.activeSubDrawer === "audioSettings"
         pcId: host.pcId
         appId: host.appId
         stateMap: host.stateMap
-        onCloseRequested: host.handlePlayBack("done")
+        onCloseRequested: function (trigger) { host.handlePlayBack(trigger); }
     }
 
     // Layer 2: Multi-stream Viewer Roster drawer.
     MultiStreamRosterDrawer {
         id: rosterDrawer
         objectName: "playRosterDrawer"
-        anchors.right: parent.right
-        anchors.rightMargin: Tokens.s6
-        anchors.top: parent.top
-        anchors.topMargin: Tokens.s24 + Tokens.s4
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: Tokens.s24 + Tokens.s8
         drawerOpen: App.play.overlay.activeSubDrawer === "roster"
         pcId: host.pcId
-        onCloseRequested: host.handlePlayBack("done")
+        onCloseRequested: function (trigger) { host.handlePlayBack(trigger); }
     }
 
     // Layer 2: Built-in Virtual Keyboard drawer (Desktop Mode).
     PlayVirtualKeyboard {
         id: virtualKeyboard
         objectName: "playVirtualKeyboard"
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: Tokens.s24 + Tokens.s8
-        width: Math.min(Tokens.contentMaxReading, parent.width - Tokens.s12)
-        height: Tokens.s24 * 7
         keyboardOpen: App.play.overlay.activeSubDrawer === "virtualKeyboard"
         onTextSubmitted: function (text) { App.play.sendVirtualKeyboardText(text); }
         onSpecialKeyPressed: function (keyToken) { App.play.sendSpecialKey(keyToken); }
-        onCloseRequested: host.handlePlayBack("done")
+        onCloseRequested: function (trigger) { host.handlePlayBack(trigger); }
     }
 
     // Layer 2: Cast Destination picker sheet.

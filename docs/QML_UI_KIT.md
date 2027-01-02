@@ -81,13 +81,15 @@ meaning anything.
 
 ## Component inventory
 
-56 QML files in `src/qml/kit/` (plus 3 platform-chrome faces in `src/qml/kit/face/`).
+59 QML files in `src/qml/kit/` (plus 3 platform-chrome faces in `src/qml/kit/face/`).
 
 ### Primitives
 
 | Component | Base | Key API |
 |---|---|---|
 | `DishButton` | `Button` | `variant: Primary \| Outline \| Destructive` (default `Outline`), `size: Normal \| Small`. The one button type; new code uses this. |
+| `DarkCinemaButton` | `AbstractButton` | `surface: "chip" \| "filled" \| "key" \| "ghost"`, `active`, `destructive`, `radioRole`, `shortcutHint`. Unified dark-cinema button for Play window overlays, drawers, banner, and virtual keyboard (`playPill*` tokens). |
+| `DashedFrame` | `Shape` | `radius`, `strokeColor`, `strokeWidth`, `dashPattern`. GPU `QtQuick.Shapes` rounded dashed border used by `ActionCard` and `WizardBanner`. |
 | `KitButton` | `DishButton` | Alias for `variant: Primary`, kept so existing call sites keep working. |
 | `OutlineButton` | `DishButton` | Alias for `variant: Outline`. |
 | `RowButton` | `AbstractButton` | `title`, `subtitle`. A full-width, focusable, keyboard-activatable list row. Donation rails and license rows are these, never cursor-pointer divs. |
@@ -141,6 +143,7 @@ meaning anything.
 | `StepList` | `Column` | The apply overlay's steps: done, active with a rotating ring, pending hollow, failed. |
 | `ApplyOverlay` | `ContentDialog` | `steps`, `cancellable`, `slowHint`, `cancelRequested()`. Two callers: the wizard's Review page and Edit binding. |
 | `ContentDialog` | `Popup` | The dialog shell. See below. |
+| `PlaySideDrawer` | `Popup` | In-scene modal dark-cinema drawer (`Popup.Item`, `Popup.NoAutoClose`, `dockBottom`) for Play window sub-drawers; routes scrim clicks and Escape through `closeRequested(trigger)` so `PlayOverlayStack` owns Z-order and focus return. |
 | `ConfirmDialog` | `ContentDialog` | Plus `bodyText` and `bulletLines`. **Reject has default focus.** The discard confirm, Forget host, Forget controller, and the keep-awake quit confirm. |
 | `BlockerDialog` | `ContentDialog` | The two **terminal** blockers only: `ConnectionLost` and `ControllerUnplugged`. An unsteady link is an inline `ErrorBanner`, not a modal. |
 | `KitGallery` | `Item` | Every component in every state, with a theme switcher. No runtime entry point; reached by a developer editing `Main.qml`. The C6 artifact. |

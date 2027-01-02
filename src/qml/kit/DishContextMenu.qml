@@ -2,9 +2,9 @@
 // Copyright (C) 2026 Dish contributors.
 //
 // DishContextMenu — Fluent 2 card context menu (D-49). Pure kit component:
-// renders ordered 3-group items with hairline group dividers, shadow.overlay
-// elevation (disabled in Contrast Themes), destructive Theme.error styling,
-// arrow cursor, and Contrast Theme Highlight/HighlightText selection.
+// renders ordered 3-group items with native MenuSeparator group dividers,
+// shadow.overlay elevation (disabled in Contrast Themes), destructive
+// Theme.error styling, arrow cursor, and Contrast Theme selection.
 //
 // Instantiated lazily via Loader only when popup() is invoked, so idle cards
 // allocate zero closed Menu, MultiEffect, TextMetrics, or MenuItem objects.
@@ -60,10 +60,78 @@ Item {
     }
 
     Component {
+        id: menuSeparatorComponent
+
+        MenuSeparator {
+            padding: Tokens.s0
+            topPadding: Tokens.s1
+            bottomPadding: Tokens.s1
+            leftPadding: Tokens.s2
+            rightPadding: Tokens.s2
+
+            contentItem: Rectangle {
+                implicitHeight: 1
+                color: Theme.contrastThemeActive ? Theme.onSurface : Theme.outline
+            }
+        }
+    }
+
+    Component {
+        id: menuItemComponent
+
+        MenuItem {
+            id: menuItem
+
+            property string actionId: ""
+            property string actionLabel: ""
+            property bool isDestructive: false
+
+            text: menuItem.actionLabel
+            leftPadding: Tokens.s4
+            rightPadding: Tokens.s4
+            topPadding: Tokens.s2
+            bottomPadding: Tokens.s2
+            implicitHeight: Math.max(Tokens.minTouch, labelText.implicitHeight + Tokens.s4)
+
+            Accessible.role: Accessible.MenuItem
+            Accessible.name: menuItem.actionLabel
+
+            HoverHandler { cursorShape: Qt.ArrowCursor }
+
+            background: Rectangle {
+                radius: Tokens.radiusChip
+                color: !menuItem.highlighted
+                       ? "transparent"
+                       : Theme.contrastThemeActive
+                         ? Theme.primaryFill
+                         : menuItem.isDestructive
+                           ? Theme.errorFill
+                           : Theme.hoverWash
+            }
+
+            contentItem: Text {
+                id: labelText
+                text: menuItem.actionLabel
+                font.pixelSize: Tokens.textBody
+                color: Theme.contrastThemeActive
+                       ? (menuItem.highlighted ? Theme.onPrimaryFill : Theme.onSurface)
+                       : menuItem.isDestructive
+                         ? Theme.error
+                         : Theme.onSurface
+                elide: Text.ElideRight
+                verticalAlignment: Text.AlignVCenter
+            }
+
+            onTriggered: root.actionTriggered(menuItem.actionId)
+        }
+    }
+
+    Component {
         id: menuComponent
 
         Menu {
             id: menu
+            objectName: "dishContextMenuPopup"
 
             padding: Tokens.s1
             topPadding: Tokens.s1
@@ -77,6 +145,23 @@ Item {
                 : Tokens.sheetMaxWidth
 
             Component.onCompleted: {
+                const list = root._activeItems || [];
+                const itemParent = menu.contentItem ? menu.contentItem : root;
+                for (let i = 0; i < list.length; ++i) {
+                    const entry = list[i];
+                    if (i > 0 && Number(entry.group || 0) !== Number(list[i - 1].group || 0)) {
+                        const sep = menuSeparatorComponent.createObject(itemParent) as MenuSeparator;
+                        if (sep)
+                            menu.addItem(sep);
+                    }
+                    const item = menuItemComponent.createObject(itemParent, {
+                        actionId: String(entry.id || ""),
+                        actionLabel: String(entry.label || ""),
+                        isDestructive: Boolean(entry.destructive)
+                    }) as MenuItem;
+                    if (item)
+                        menu.addItem(item);
+                }
                 if (root.parent)
                     menu.popup(root.parent, root._popupX, root._popupY);
                 else
@@ -121,83 +206,6 @@ Item {
                     shadowBlur: Theme.contrastThemeActive ? 0.0 : Math.min(1.0, Theme.shadowOverlayBlur / 64.0)
                     shadowVerticalOffset: Theme.shadowOverlayY
                     shadowColor: Theme.shadowOverlayColor
-                }
-            }
-
-            Repeater {
-                model: root._activeItems
-
-                delegate: MenuItem {
-                    id: menuItem
-                    required property int index
-                    required property var modelData
-
-                    readonly property string actionId: String(menuItem.modelData.id || "")
-                    readonly property string actionLabel: String(menuItem.modelData.label || "")
-                    readonly property int itemGroup: Number(menuItem.modelData.group || 0)
-                    readonly property bool isDestructive: Boolean(menuItem.modelData.destructive)
-                    readonly property bool separatorBefore: menuItem.index > 0
-                        && root._activeItems
-                        && root._activeItems.length > menuItem.index
-                        && menuItem.itemGroup !== Number(root._activeItems[menuItem.index - 1].group || 0)
-                    readonly property int sepOffset: menuItem.separatorBefore ? (Tokens.s2 + 1) : 0
-
-                    text: menuItem.actionLabel
-                    leftPadding: Tokens.s4
-                    rightPadding: Tokens.s4
-                    topPadding: Tokens.s2 + menuItem.sepOffset
-                    bottomPadding: Tokens.s2
-                    implicitHeight: Math.max(Tokens.minTouch, labelText.implicitHeight + Tokens.s4)
-                                    + menuItem.sepOffset
-
-                    Accessible.role: Accessible.MenuItem
-                    Accessible.name: menuItem.actionLabel
-
-                    HoverHandler { cursorShape: Qt.ArrowCursor }
-
-                    background: Item {
-                        Rectangle {
-                            visible: menuItem.separatorBefore
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.leftMargin: Tokens.s2
-                            anchors.rightMargin: Tokens.s2
-                            y: Tokens.s1
-                            height: 1
-                            color: Theme.contrastThemeActive ? Theme.onSurface : Theme.outline
-                        }
-
-                        Rectangle {
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.top: parent.top
-                            anchors.topMargin: menuItem.sepOffset
-                            anchors.bottom: parent.bottom
-                            radius: Tokens.radiusChip
-                            color: !menuItem.highlighted
-                                   ? "transparent"
-                                   : Theme.contrastThemeActive
-                                     ? Theme.primaryFill
-                                     : menuItem.isDestructive
-                                       ? Theme.errorFill
-                                       : Theme.hoverWash
-                        }
-                    }
-
-                    contentItem: Text {
-                        id: labelText
-                        text: menuItem.actionLabel
-                        font.pixelSize: Tokens.textBody
-                        color: Theme.contrastThemeActive
-                               ? (menuItem.highlighted ? Theme.onPrimaryFill : Theme.onSurface)
-                               : menuItem.isDestructive
-                                 ? Theme.error
-                                 : Theme.onSurface
-                        elide: Text.ElideRight
-                        verticalAlignment: Text.AlignVCenter
-                    }
-
-                    onTriggered: root.actionTriggered(menuItem.actionId)
                 }
             }
         }
