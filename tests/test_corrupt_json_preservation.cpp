@@ -216,3 +216,55 @@ TEST_CASE("Corrupt JSON stores keep disk and in-memory StateSource consistent (X
     quickStore.migratePcId(QStringLiteral("mid:pc1"), QStringLiteral("mid:pc2"));
     CHECK(settings->value(legacyKey).toByteArray() == kCorruptBlob);
 }
+
+TEST_CASE("StreamSettings migratePcId preserves corrupt per-game and legacy destination blobs "
+          "(X-15, B4)",
+          "[x15][store][stream-settings]") {
+    auto settings = makeSharedSettings();
+    const QString fromPc = QStringLiteral("mid:old");
+    const QString toPc = QStringLiteral("mid:new");
+    const QString encFrom = QString::fromLatin1(QUrl::toPercentEncoding(fromPc));
+    const QString encTo = QString::fromLatin1(QUrl::toPercentEncoding(toPc));
+
+    // 1. PerGameStreamSettingsStore: mixed valid + corrupt source keys and corrupt dest key.
+    PerGameStreamSettingsStore gameStore(settings);
+    dish::screen::StreamSettingsOverrides validOv{};
+    validOv.maxBitrateKbps = 45000;
+    gameStore.saveOverrides(fromPc, QStringLiteral("appValid"), validOv);
+    gameStore.saveOverrides(fromPc, QStringLiteral("appBlockedByDest"), validOv);
+
+    const QString corruptSrcKey =
+        QStringLiteral("stream_settings/game/%1/appCorruptSrc").arg(encFrom);
+    const QString corruptDestKey =
+        QStringLiteral("stream_settings/game/%1/appBlockedByDest").arg(encTo);
+    settings->setValue(corruptSrcKey, kCorruptBlob);
+    settings->setValue(corruptDestKey, kCorruptBlob);
+    settings->sync();
+
+    gameStore.migratePcId(fromPc, toPc);
+
+    // Valid unblocked app migrated cleanly and was removed from fromPc.
+    CHECK(gameStore.overridesFor(toPc, QStringLiteral("appValid")).maxBitrateKbps == 45000);
+    CHECK_FALSE(gameStore.hasOverrides(fromPc, QStringLiteral("appValid")));
+    // Corrupt source blob was NOT wiped by migratePcId.
+    CHECK(settings->value(corruptSrcKey).toByteArray() == kCorruptBlob);
+    // Corrupt destination blob was preserved AND valid source was NOT deleted when dest blocked.
+    CHECK(settings->value(corruptDestKey).toByteArray() == kCorruptBlob);
+    CHECK(gameStore.overridesFor(fromPc, QStringLiteral("appBlockedByDest")).maxBitrateKbps ==
+          45000);
+
+    // 2. PerPcStreamSettingsStore: corrupt toLegacy blocks migration without deleting valid source.
+    PerPcStreamSettingsStore pcStore(settings);
+    dish::screen::StreamSettingsOverrides pcOv{};
+    pcOv.maxBitrateKbps = 55000;
+    pcStore.saveOverrides(fromPc, pcOv);
+
+    const QString corruptToLegacy = QStringLiteral("stream_quick_settings/%1").arg(toPc);
+    settings->setValue(corruptToLegacy, kCorruptBlob);
+    settings->sync();
+
+    pcStore.migratePcId(fromPc, toPc);
+
+    CHECK(settings->value(corruptToLegacy).toByteArray() == kCorruptBlob);
+    CHECK(pcStore.overridesFor(fromPc).maxBitrateKbps == 55000);
+}

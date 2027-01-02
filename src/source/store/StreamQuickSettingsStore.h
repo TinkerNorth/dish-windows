@@ -223,9 +223,11 @@ class PerPcStreamSettingsStore {
         const QString fromKey = QLatin1String(kKeyPrefix) + detail::encodeSettingsSegment(fromPcId);
         const QString fromLegacy = QLatin1String(kLegacyKeyPrefix) + fromPcId;
         const QString toKey = QLatin1String(kKeyPrefix) + detail::encodeSettingsSegment(toPcId);
+        const QString toLegacy = QLatin1String(kLegacyKeyPrefix) + toPcId;
         if (repository::loadJsonObject(*settings_, fromKey).isCorrupt() ||
             repository::loadJsonObject(*settings_, fromLegacy).isCorrupt() ||
-            repository::loadJsonObject(*settings_, toKey).isCorrupt()) {
+            repository::loadJsonObject(*settings_, toKey).isCorrupt() ||
+            repository::loadJsonObject(*settings_, toLegacy).isCorrupt()) {
             return;
         }
         const auto existing = overridesFor(fromPcId);
@@ -307,13 +309,28 @@ class PerGameStreamSettingsStore {
 
     void migratePcId(const QString& fromPcId, const QString& toPcId) {
         if (fromPcId.isEmpty() || toPcId.isEmpty() || fromPcId == toPcId || !settings_) { return; }
-        const QSet<QString> appIds = customizedAppIdsForPc(fromPcId);
-        for (const QString& appId : appIds) {
-            if (!hasOverrides(toPcId, appId)) {
-                saveOverrides(toPcId, appId, overridesFor(fromPcId, appId));
+        const QString fromPrefix =
+            QLatin1String(kKeyPrefix) + detail::encodeSettingsSegment(fromPcId) + QLatin1Char('/');
+        bool mutated = false;
+        for (const QString& fullKey : settings_->allKeys()) {
+            if (!fullKey.startsWith(fromPrefix)) { continue; }
+            const QString encApp = fullKey.mid(fromPrefix.size());
+            const QString appId = QUrl::fromPercentEncoding(encApp.toUtf8());
+            if (appId.isEmpty()) { continue; }
+            const auto fromLoaded = repository::loadJsonObject(*settings_, fullKey);
+            if (fromLoaded.isCorrupt()) { continue; }
+            const QString toKey = keyFor(toPcId, appId);
+            if (repository::loadJsonObject(*settings_, toKey).isCorrupt()) { continue; }
+            if (fromLoaded.status == repository::JsonLoadStatus::Ok) {
+                const auto existing = detail::streamOverridesFromJson(fromLoaded.object);
+                if (!existing.isEmpty() && !hasOverrides(toPcId, appId)) {
+                    saveOverrides(toPcId, appId, existing);
+                }
             }
+            settings_->remove(fullKey);
+            mutated = true;
         }
-        clearAllForPc(fromPcId);
+        if (mutated) { settings_->sync(); }
     }
 
   private:
