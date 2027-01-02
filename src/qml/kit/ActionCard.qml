@@ -7,7 +7,6 @@
 
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Window
 import Dish.Chrome
 import Dish.Kit.Face as Face
 
@@ -21,14 +20,6 @@ AbstractButton {
 
     readonly property color borderColor: card.placeholder ? Theme.outline
                                        : card.enabled ? Theme.primary : Theme.disabledFg
-
-    function colorHex(c) {
-        function b(v) {
-            const n = Math.max(0, Math.min(255, Math.round(v * 255)));
-            return (n < 16 ? "0" : "") + n.toString(16);
-        }
-        return b(c.a) + b(c.r) + b(c.g) + b(c.b);
-    }
 
     focusPolicy: card.placeholder ? Qt.NoFocus : Qt.StrongFocus
     hoverEnabled: !card.placeholder
@@ -75,21 +66,12 @@ AbstractButton {
             }
         }
 
-        Image {
+        DashedFrame {
             id: dashedBorder
             anchors.fill: parent
             visible: !card.visualFocus
-            asynchronous: true
-            smooth: false
-            readonly property real dpr: Math.max(1.0, Screen.devicePixelRatio)
-            readonly property int physW: Math.round(dashedBorder.width * dashedBorder.dpr)
-            readonly property int physH: Math.round(dashedBorder.height * dashedBorder.dpr)
-            sourceSize.width: Math.max(2, dashedBorder.physW)
-            sourceSize.height: Math.max(2, dashedBorder.physH)
-            source: dashedBorder.visible && dashedBorder.physW >= 2 && dashedBorder.physH >= 2
-                    ? "image://ui/dashed-rect/" + Tokens.radiusCard + "/"
-                      + Math.round(dashedBorder.dpr * 100) + "/" + card.colorHex(card.borderColor)
-                    : ""
+            radius: Tokens.radiusCard
+            strokeColor: card.borderColor
         }
     }
 

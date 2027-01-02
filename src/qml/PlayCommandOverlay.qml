@@ -10,11 +10,10 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Effects
 import QtQuick.Layouts
 import Dish.Chrome
-import Dish.Kit.Face as Face
+import "kit" as Kit
 
 FocusScope {
     id: overlay
@@ -186,86 +185,6 @@ FocusScope {
         onTriggered: overlay.dismiss()
     }
 
-    component OverlayButton: AbstractButton {
-        id: btn
-
-        property bool activeState: false
-        property bool destructive: false
-        property string shortcutHint: ""
-
-        leftPadding: Tokens.s5
-        rightPadding: Tokens.s5
-        topPadding: Tokens.s2
-        bottomPadding: Tokens.s2
-        implicitHeight: Math.max(Tokens.minTouch,
-                                 btnRow.implicitHeight + btn.topPadding + btn.bottomPadding)
-        hoverEnabled: true
-        focusPolicy: Qt.StrongFocus
-
-        Accessible.role: Accessible.Button
-        Accessible.name: btn.text
-
-        onHoveredChanged: {
-            if (btn.hovered)
-                overlay.restartAutoHide();
-        }
-        onActiveFocusChanged: {
-            if (btn.activeFocus)
-                overlay.restartAutoHide();
-        }
-
-        background: Item {
-            Rectangle {
-                anchors.fill: parent
-                radius: Tokens.radiusButton
-                color: !btn.enabled ? "transparent"
-                     : btn.destructive && btn.hovered ? Theme.playPillErrorFill
-                     : btn.activeState ? Theme.playPillActiveFill
-                     : btn.hovered ? Theme.playPillHover
-                     : "transparent"
-                border.width: btn.activeState || btn.destructive || Theme.contrastThemeActive ? 1 : 0
-                border.color: btn.destructive ? Theme.playPillError
-                            : btn.activeState ? Theme.playPillPrimary
-                            : Theme.playPillBorder
-            }
-            Face.FocusFace {
-                anchors.fill: parent
-                active: btn.visualFocus
-                cornerRadius: Tokens.radiusButton
-                contrastThemeActive: Theme.contrastThemeActive
-                ringColor: Theme.playPillText
-                innerColor: Theme.playPillSurface
-            }
-        }
-
-        contentItem: RowLayout {
-            id: btnRow
-            spacing: Tokens.s2
-
-            Text {
-                text: btn.text
-                font.pixelSize: Tokens.textDetail
-                font.weight: Font.DemiBold
-                color: !btn.enabled ? Theme.playPillDisabled
-                     : btn.destructive ? Theme.playPillError
-                     : btn.activeState ? Theme.playPillPrimary
-                     : Theme.playPillText
-                elide: Text.ElideRight
-                verticalAlignment: Text.AlignVCenter
-            }
-
-            Text {
-                visible: btn.shortcutHint.length > 0
-                text: btn.shortcutHint
-                font.family: Tokens.monoFamily
-                font.pixelSize: Tokens.textMonoDetail
-                color: Theme.playPillMuted
-                verticalAlignment: Text.AlignVCenter
-                Accessible.ignored: true
-            }
-        }
-    }
-
     // ── Soft top edge scrim + title bar ──────────────────────────────────────
     Rectangle {
         id: topScrim
@@ -313,17 +232,19 @@ FocusScope {
             }
 
             // Quiet top-bar mode & sound status indicators when relevant.
-            OverlayButton {
+            Kit.DarkCinemaButton {
                 id: modeSwitchBtn
                 objectName: "playOverlayModeButton"
+                surface: "ghost"
                 text: overlay.sessionInputMode === "desktop" ? qsTr("Desktop mode") : qsTr("Game mode")
-                activeState: overlay.sessionInputMode === "desktop"
+                active: overlay.sessionInputMode === "desktop"
                 onClicked: overlay.toggleInputModeRequested()
             }
 
-            OverlayButton {
+            Kit.DarkCinemaButton {
                 id: topRosterBadge
                 objectName: "playOverlayRosterButton"
+                surface: "ghost"
                 visible: overlay.multiStream
                 text: overlay.myInputPolicyLabel.length > 0
                       ? qsTr("%1 · %2").arg(qsTr("%n viewers", "", Math.max(1, overlay.activeViewerCount)))
@@ -332,9 +253,10 @@ FocusScope {
                 onClicked: overlay.openRosterRequested()
             }
 
-            OverlayButton {
+            Kit.DarkCinemaButton {
                 id: topSoundIndicator
                 objectName: "playOverlayTopSoundIndicator"
+                surface: "ghost"
                 visible: overlay.showTopSoundIndicator
                 text: overlay.topSoundIndicatorLabel
                 onClicked: {
@@ -345,41 +267,17 @@ FocusScope {
                 }
             }
 
-            AbstractButton {
+            Kit.DarkCinemaButton {
                 id: closeOverlayBtn
+                surface: "ghost"
                 implicitWidth: Tokens.minTouch
-                implicitHeight: Tokens.minTouch
-                hoverEnabled: true
-                focusPolicy: Qt.StrongFocus
-
-                Accessible.role: Accessible.Button
+                leftPadding: Tokens.s0
+                rightPadding: Tokens.s0
+                labelPixelSize: Tokens.textHeading
+                boldLabel: false
+                text: "×"
                 Accessible.name: qsTr("Resume")
-
                 onClicked: overlay.dismiss()
-
-                background: Item {
-                    Rectangle {
-                        anchors.fill: parent
-                        radius: Tokens.radiusButton
-                        color: closeOverlayBtn.hovered ? Theme.playPillHover : "transparent"
-                    }
-                    Face.FocusFace {
-                        anchors.fill: parent
-                        active: closeOverlayBtn.visualFocus
-                        cornerRadius: Tokens.radiusButton
-                        contrastThemeActive: Theme.contrastThemeActive
-                        ringColor: Theme.playPillText
-                        innerColor: Theme.playPillSurface
-                    }
-                }
-
-                contentItem: Text {
-                    text: "×"
-                    font.pixelSize: Tokens.textHeading
-                    color: Theme.playPillText
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
-                }
             }
         }
     }
@@ -459,9 +357,10 @@ FocusScope {
                         wrapMode: Text.WordWrap
                     }
 
-                    OverlayButton {
+                    Kit.DarkCinemaButton {
+                        surface: "ghost"
                         text: overlay.diagnosticButtonLabel
-                        activeState: true
+                        active: true
                         onClicked: overlay.diagnosticFixRequested(overlay.diagnosticAction)
                     }
                 }
@@ -491,12 +390,13 @@ FocusScope {
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
                     model: overlay.switchableApps
-                    delegate: OverlayButton {
+                    delegate: Kit.DarkCinemaButton {
                         id: switchAppBtn
                         required property var modelData
                         readonly property string itemAppId: String(switchAppBtn.modelData.id || "")
+                        surface: "ghost"
                         text: String(switchAppBtn.modelData.name || switchAppBtn.modelData.id || "")
-                        activeState: switchAppBtn.itemAppId.length > 0 && switchAppBtn.itemAppId === overlay.currentAppId
+                        active: switchAppBtn.itemAppId.length > 0 && switchAppBtn.itemAppId === overlay.currentAppId
                         onClicked: {
                             if (switchAppBtn.itemAppId.length > 0)
                                 overlay.switchAppRequested(switchAppBtn.itemAppId);
@@ -510,59 +410,66 @@ FocusScope {
                 Layout.fillWidth: true
                 spacing: Tokens.s2
 
-                OverlayButton {
+                Kit.DarkCinemaButton {
                     id: resumeBtn
                     objectName: "playOverlayResumeButton"
+                    surface: "ghost"
                     text: qsTr("Resume")
                     onClicked: overlay.dismiss()
                 }
 
-                OverlayButton {
+                Kit.DarkCinemaButton {
                     id: leaveStreamBtn
                     objectName: "playOverlayLeaveStreamButton"
+                    surface: "ghost"
                     text: qsTr("Leave stream")
                     onClicked: overlay.leaveStreamRequested()
                 }
 
-                OverlayButton {
+                Kit.DarkCinemaButton {
                     id: closeAppBtn
                     objectName: "playOverlayCloseAppButton"
+                    surface: "ghost"
                     visible: overlay.showCloseApp && !overlay.appStillRunning
                     text: qsTr("Close app")
                     onClicked: overlay.closeAppRequested()
                 }
 
-                OverlayButton {
+                Kit.DarkCinemaButton {
                     id: forceCloseBtn
                     objectName: "playOverlayForceCloseButton"
+                    surface: "ghost"
                     visible: overlay.showCloseApp && overlay.appStillRunning
                     text: qsTr("Force close")
                     destructive: true
                     onClicked: overlay.forceCloseRequested()
                 }
 
-                OverlayButton {
+                Kit.DarkCinemaButton {
                     id: quickSettingsBtn
                     objectName: "playOverlayQuickSettingsButton"
+                    surface: "ghost"
                     text: qsTr("Video stream")
                     onClicked: overlay.openQuickSettingsRequested()
                 }
 
-                OverlayButton {
+                Kit.DarkCinemaButton {
                     id: telemetryBtn
                     objectName: "playOverlayTelemetryButton"
+                    surface: "ghost"
                     text: overlay.telemetryMode === "compact" ? qsTr("Stats: Compact")
                         : overlay.telemetryMode === "full" ? qsTr("Stats: Full")
                         : qsTr("Telemetry")
-                    activeState: overlay.telemetryEnabled || overlay.telemetryMode !== "off"
+                    active: overlay.telemetryEnabled || overlay.telemetryMode !== "off"
                     Accessible.checkable: true
                     Accessible.checked: overlay.telemetryEnabled || overlay.telemetryMode !== "off"
                     onClicked: overlay.toggleTelemetryRequested()
                 }
 
-                OverlayButton {
+                Kit.DarkCinemaButton {
                     id: soundBtn
                     objectName: "playOverlaySoundButton"
+                    surface: "ghost"
                     visible: overlay.soundAction !== "none"
                     enabled: overlay.soundAction !== "soundNotSupported"
                     text: overlay.soundButtonLabel
@@ -574,104 +481,118 @@ FocusScope {
                     }
                 }
 
-                OverlayButton {
+                Kit.DarkCinemaButton {
                     id: pointerLockBtn
                     objectName: "playOverlayPointerLockButton"
+                    surface: "ghost"
                     visible: overlay.sessionInputMode === "game"
                     text: overlay.pointerLocked ? qsTr("Unlock pointer") : qsTr("Lock pointer")
-                    activeState: overlay.pointerLocked
+                    active: overlay.pointerLocked
                     onClicked: overlay.togglePointerLockRequested()
                 }
 
-                OverlayButton {
+                Kit.DarkCinemaButton {
                     id: oskBtn
                     objectName: "playOverlayKeyboardButton"
+                    surface: "ghost"
                     visible: overlay.sessionInputMode === "desktop"
                     text: qsTr("Keyboard")
                     onClicked: overlay.openVirtualKeyboardRequested()
                 }
 
-                OverlayButton {
+                Kit.DarkCinemaButton {
                     id: clipBtn
                     objectName: "playOverlayClipboardButton"
+                    surface: "ghost"
                     visible: overlay.sessionInputMode === "desktop" && overlay.canSyncClipboard
                     text: qsTr("Send clipboard")
                     onClicked: overlay.syncClipboardRequested()
                 }
 
-                OverlayButton {
+                Kit.DarkCinemaButton {
                     id: moveScreenBtn
                     objectName: "playOverlayMoveDestinationButton"
+                    surface: "ghost"
                     visible: overlay.canMoveDestination
                     text: qsTr("Move screen to…")
                     onClicked: overlay.openDestinationRequested()
                 }
 
-                OverlayButton {
+                Kit.DarkCinemaButton {
                     id: viewersBtn
+                    surface: "ghost"
                     visible: overlay.multiStream
                     text: qsTr("Viewers")
                     onClicked: overlay.openRosterRequested()
                 }
 
-                OverlayButton {
+                Kit.DarkCinemaButton {
                     id: altTabBtn
+                    surface: "ghost"
                     visible: overlay.sessionInputMode === "desktop"
                     text: qsTr("Alt+Tab")
                     onClicked: overlay.specialKeyRequested("altTab")
                 }
 
-                OverlayButton {
+                Kit.DarkCinemaButton {
                     id: winKeyBtn
+                    surface: "ghost"
                     visible: overlay.sessionInputMode === "desktop"
                     text: qsTr("Win")
                     onClicked: overlay.specialKeyRequested("win")
                 }
 
-                OverlayButton {
+                Kit.DarkCinemaButton {
                     id: ctrlAltDelBtn
+                    surface: "ghost"
                     visible: overlay.sessionInputMode === "desktop"
                     text: qsTr("Ctrl+Alt+Del")
                     onClicked: overlay.specialKeyRequested("ctrlAltDel")
                 }
 
-                OverlayButton {
+                Kit.DarkCinemaButton {
                     id: escKeyBtn
+                    surface: "ghost"
                     visible: overlay.sessionInputMode === "desktop"
                     text: qsTr("Esc")
                     onClicked: overlay.specialKeyRequested("esc")
                 }
 
-                OverlayButton {
+                Kit.DarkCinemaButton {
                     id: showDesktopBtn
+                    surface: "ghost"
                     visible: overlay.sessionInputMode === "desktop"
                     text: qsTr("Show desktop")
                     onClicked: overlay.specialKeyRequested("showDesktop")
                 }
 
-                OverlayButton {
+                Kit.DarkCinemaButton {
                     id: altF4Btn
+                    surface: "ghost"
                     visible: overlay.sessionInputMode === "desktop"
                     text: qsTr("Alt+F4")
                     onClicked: overlay.specialKeyRequested("altF4")
                 }
 
-                OverlayButton {
+                Kit.DarkCinemaButton {
                     id: taskMgrBtn
+                    surface: "ghost"
                     visible: overlay.sessionInputMode === "desktop"
                     text: qsTr("Task Manager")
                     onClicked: overlay.specialKeyRequested("ctrlShiftEsc")
                 }
 
-                OverlayButton {
+                Kit.DarkCinemaButton {
                     id: guideBtn
+                    surface: "ghost"
                     text: qsTr("Send Guide")
                     onClicked: overlay.specialKeyRequested("guide")
                 }
 
-                OverlayButton {
+                Kit.DarkCinemaButton {
                     id: fullscreenBtn
                     objectName: "playOverlayFullscreenButton"
+                    surface: "ghost"
                     text: overlay.isFullScreen ? qsTr("Exit full screen") : qsTr("Full screen")
                     shortcutHint: "F11"
                     onClicked: overlay.toggleFullscreenRequested()

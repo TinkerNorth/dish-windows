@@ -29,11 +29,10 @@
 #include "core/reducer/TouchpadRouting.h"
 #include "core/thread/TrackedMutex.h"
 #include "core/wire/SessionCrypto.h"
-#include "repository/MotionPreferenceRepository.h"
-#include "repository/RumblePreferenceRepository.h"
+#include "repository/SettingsKeys.h"
+#include "repository/SlotToggleRepository.h"
 #include "source/audio/SpeakerPlayoutEngine.h"
-#include "source/store/MotionEnabledStore.h"
-#include "source/store/RumbleEnabledStore.h"
+#include "source/store/SlotToggleStore.h"
 #include "source/usb/UsbDeviceGateway.h"
 #include "source/usb/UsbGamepadManager.h"
 
@@ -552,10 +551,12 @@ class HotPathRig {
     using HandlerFor = std::function<LoopbackSatellite::Handler(int session)>;
 
     HotPathRig(int sessions, const HandlerFor& handlerFor, bool timeCriticalSatellites = false)
-        : settings_(makeSharedSettings()), sessionKey_(derivedSessionKey()), motionRepo_(settings_),
-          rumbleRepo_(settings_), motionEnabledStore_(&motionRepo_),
-          rumbleEnabledStore_(&rumbleRepo_), featureSettings_(settingsFile(settings_)),
-          moonlight_(settings_), speakerEngine_(&audioGateway_), bridge_(&processor_, padModels_),
+        : settings_(makeSharedSettings()), sessionKey_(derivedSessionKey()),
+          motionRepo_(QLatin1String(repository::keys::kMotionPreferencesKey), settings_),
+          rumbleRepo_(QLatin1String(repository::keys::kRumblePreferencesKey), settings_),
+          motionEnabledStore_(&motionRepo_), rumbleEnabledStore_(&rumbleRepo_),
+          featureSettings_(settingsFile(settings_)), moonlight_(settings_),
+          speakerEngine_(&audioGateway_), bridge_(&processor_, padModels_),
           usbManager_(&usbGateway_, &processor_, nullptr, nullptr),
           store_(std::make_unique<net::ConnectionStore>(settingsFile(settings_))),
           rest_(new FakeSatelliteRest),
@@ -698,8 +699,8 @@ class HotPathRig {
 
     std::shared_ptr<QSettings> settings_;
     SessionKey sessionKey_;
-    repository::MotionPreferenceRepository motionRepo_;
-    repository::RumblePreferenceRepository rumbleRepo_;
+    repository::SlotToggleRepository motionRepo_;
+    repository::SlotToggleRepository rumbleRepo_;
     source::MotionEnabledStore motionEnabledStore_;
     source::RumbleEnabledStore rumbleEnabledStore_;
     FeatureSettings featureSettings_;

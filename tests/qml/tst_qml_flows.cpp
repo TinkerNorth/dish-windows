@@ -1960,7 +1960,6 @@ class QuickFlowSetup final : public QObject {
         }
         engine->setImportPathList(importPaths);
         engine->addImageProvider(QStringLiteral("brand"), new DummyImageProvider);
-        engine->addImageProvider(QStringLiteral("ui"), new DummyImageProvider);
         engine->addImageProvider(QStringLiteral("app-art"), new DummyImageProvider);
     }
 

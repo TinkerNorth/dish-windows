@@ -13,16 +13,14 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Dish.Chrome
-import Dish.Kit.Face as Face
+import "kit" as Kit
 import "shared" as Shared
 
-FocusScope {
+Kit.PlaySideDrawer {
     id: drawer
 
     property string pcId: ""
     property string appId: ""
-    property bool drawerOpen: false
-
     property int revision: 0
     property string savedNoticeText: ""
 
@@ -35,13 +33,12 @@ FocusScope {
     readonly property bool isMoonlight: Boolean(drawer.liveMap && drawer.liveMap.isMoonlight)
     readonly property bool hasLiveVideoOverrides: Boolean(drawer.liveMap && drawer.liveMap.hasLiveVideoOverrides)
 
-    signal closeRequested()
+    initialFocusItem: drawerDoneBtn
 
     onDrawerOpenChanged: {
         if (drawer.drawerOpen) {
             drawer.savedNoticeText = "";
             drawer.revision += 1;
-            drawerDoneBtn.forceActiveFocus(Qt.PopupFocusReason);
         }
     }
     onPcIdChanged: {
@@ -58,76 +55,6 @@ FocusScope {
         enabled: drawer.drawerOpen
         function onStreamSettingsChanged() { drawer.revision += 1; }
         function onDisplayProbeChanged() { drawer.revision += 1; }
-    }
-
-    Keys.onEscapePressed: function (event) {
-        event.accepted = true;
-        drawer.closeRequested();
-    }
-
-    visible: drawer.drawerOpen
-    enabled: drawer.drawerOpen
-    width: Math.min(Tokens.handheldDrawerWidth, parent ? parent.width - Tokens.s8 : Tokens.handheldDrawerWidth)
-
-    Rectangle {
-        anchors.fill: parent
-        radius: Tokens.radiusDialog
-        color: Theme.playPillSurface
-        border.width: Theme.contrastThemeActive ? 2 : 1
-        border.color: Theme.playPillBorder
-    }
-
-    MouseArea {
-        anchors.fill: parent
-        acceptedButtons: Qt.LeftButton
-    }
-
-    component DrawerChipButton: AbstractButton {
-        id: chip
-        property bool accent: false
-        leftPadding: Tokens.s4
-        rightPadding: Tokens.s4
-        topPadding: Tokens.s2
-        bottomPadding: Tokens.s2
-        implicitHeight: Math.max(Tokens.minTouch, chipLabel.implicitHeight + Tokens.s3)
-        hoverEnabled: true
-        focusPolicy: Qt.StrongFocus
-        Accessible.role: Accessible.Button
-        Accessible.name: chip.text
-
-        background: Item {
-            Rectangle {
-                anchors.fill: parent
-                radius: Tokens.radiusChip
-                color: !chip.enabled ? "transparent"
-                     : chip.accent ? Theme.playPillActiveFill
-                     : chip.hovered ? Theme.playPillHover
-                     : "transparent"
-                border.width: 1
-                border.color: !chip.enabled ? Theme.playPillBorder
-                            : chip.accent ? Theme.playPillPrimary
-                            : Theme.playPillBorder
-            }
-            Face.FocusFace {
-                anchors.fill: parent
-                active: chip.visualFocus
-                cornerRadius: Tokens.radiusChip
-                contrastThemeActive: Theme.contrastThemeActive
-                ringColor: Theme.playPillText
-                innerColor: Theme.playPillSurface
-            }
-        }
-        contentItem: Text {
-            id: chipLabel
-            text: chip.text
-            font.pixelSize: Tokens.textDetail
-            font.weight: chip.accent ? Font.DemiBold : Font.Normal
-            color: !chip.enabled ? Theme.playPillDisabled
-                 : chip.accent ? Theme.playPillPrimary
-                 : Theme.playPillText
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
-        }
     }
 
     ScrollView {
@@ -153,7 +80,7 @@ FocusScope {
                     Layout.fillWidth: true
                 }
 
-                DrawerChipButton {
+                Kit.DarkCinemaButton {
                     objectName: "videoStreamResetDefault"
                     text: qsTr("Reset video to default")
                     enabled: drawer.hasLiveVideoOverrides
@@ -165,11 +92,11 @@ FocusScope {
                     }
                 }
 
-                DrawerChipButton {
+                Kit.DarkCinemaButton {
                     id: drawerDoneBtn
                     objectName: "videoStreamDoneButton"
                     text: qsTr("Done")
-                    onClicked: drawer.closeRequested()
+                    onClicked: drawer.closeRequested("done")
                 }
             }
 
@@ -202,11 +129,11 @@ FocusScope {
                 Layout.fillWidth: true
                 spacing: Tokens.s2
 
-                DrawerChipButton {
+                Kit.DarkCinemaButton {
                     objectName: "videoStreamSaveForGame"
                     visible: drawer.appId.length > 0 && drawer.appId !== "desktop"
                     enabled: drawer.hasLiveVideoOverrides
-                    accent: enabled
+                    active: enabled
                     text: qsTr("Save video for this game")
                     onClicked: {
                         App.streamSettings.promoteLiveVideoSettingsToGame(drawer.pcId, drawer.appId);
@@ -214,10 +141,10 @@ FocusScope {
                     }
                 }
 
-                DrawerChipButton {
+                Kit.DarkCinemaButton {
                     objectName: "videoStreamSaveForPc"
                     enabled: drawer.hasLiveVideoOverrides
-                    accent: enabled
+                    active: enabled
                     text: qsTr("Save video for this PC")
                     onClicked: {
                         App.streamSettings.promoteLiveVideoSettingsToPc(drawer.pcId);

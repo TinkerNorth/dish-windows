@@ -3,10 +3,10 @@
 
 #include "repository/RememberedScreenGrantRepository.h"
 
+#include "repository/QSettingsJsonRows.h"
 #include "repository/SettingsKeys.h"
 
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QJsonObject>
 
 #include <utility>
@@ -28,14 +28,8 @@ RememberedScreenGrantRepository::RememberedScreenGrantRepository(
 }
 
 QMap<QString, models::RememberedScreenGrant> RememberedScreenGrantRepository::readEntries() const {
-    const auto raw = settings_->value(QLatin1String(keys::kScreenGrantsKey)).toByteArray();
-    if (raw.isEmpty()) { return {}; }
-    QJsonParseError err{};
-    const auto doc = QJsonDocument::fromJson(raw, &err);
-    if (err.error != QJsonParseError::NoError || !doc.isObject()) { return {}; }
-
     QMap<QString, models::RememberedScreenGrant> entries;
-    for (const auto& e : doc.object().value(QLatin1String("entries")).toArray()) {
+    for (const auto& e : readJsonArray(*settings_, QLatin1String(keys::kScreenGrantsKey))) {
         if (!e.isObject()) { continue; }
         const auto eo = e.toObject();
         const QString key = eo.value(QLatin1String(kSchemaKey)).toString();
@@ -52,8 +46,7 @@ void RememberedScreenGrantRepository::writeEntries(
     for (auto it = entries.constBegin(); it != entries.constEnd(); ++it) {
         arr.append(QJsonObject{{kSchemaKey, it.key()}, {kSchemaVal, it.value().toJson()}});
     }
-    const auto doc = QJsonDocument(QJsonObject{{"entries", arr}});
-    settings_->setValue(QLatin1String(keys::kScreenGrantsKey), doc.toJson(QJsonDocument::Compact));
+    writeJsonArray(*settings_, QLatin1String(keys::kScreenGrantsKey), arr, /*wrapEntries=*/true);
 }
 
 std::optional<models::RememberedScreenGrant>

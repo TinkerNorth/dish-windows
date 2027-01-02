@@ -41,13 +41,13 @@
 #include "source/system/SingleInstanceGuard.h"
 
 #include <QByteArray>
+#include <QCache>
 #include <QEvent>
 #include <QFile>
 #include <QGuiApplication>
 #include <QHash>
 #include <QImage>
 #include <QPainter>
-#include <QPen>
 #include <QQmlApplicationEngine>
 #include <QQmlExtensionPlugin>
 #include <QQuickImageProvider>
@@ -98,9 +98,10 @@ class BrandGlyphImageProvider final : public QQuickImageProvider {
                                      .arg(clampedReq.isValid() ? clampedReq.height() : 0);
         {
             const std::lock_guard<std::mutex> lock(cacheMtx_);
-            if (const auto it = imageCache_.constFind(cacheKey); it != imageCache_.constEnd()) {
-                if (size != nullptr) { *size = it.value().size(); }
-                return it.value();
+            if (const QImage* cached = imageCache_.object(cacheKey); cached != nullptr) {
+                const QImage copy = *cached;
+                if (size != nullptr) { *size = copy.size(); }
+                return copy;
             }
         }
 
@@ -162,8 +163,8 @@ class BrandGlyphImageProvider final : public QQuickImageProvider {
 
         {
             const std::lock_guard<std::mutex> lock(cacheMtx_);
-            if (imageCache_.size() >= kMaxCachedImages) { imageCache_.clear(); }
-            imageCache_.insert(cacheKey, img);
+            const auto cost = std::max<qsizetype>(1, img.sizeInBytes());
+            imageCache_.insert(cacheKey, new QImage(img), cost);
         }
         return img;
     }
@@ -175,76 +176,10 @@ class BrandGlyphImageProvider final : public QQuickImageProvider {
     };
 
     static constexpr int kMaxGlyphExtentPx = 512;
-    static constexpr qsizetype kMaxCachedImages = 256;
+    static constexpr qsizetype kMaxImageCacheBytes = qsizetype{8} * 1024 * 1024;
     std::mutex cacheMtx_;
     QHash<QString, std::shared_ptr<CachedSvg>> svgCache_;
-    QHash<QString, QImage> imageCache_;
-};
-
-// Lightweight async vector-stroke provider for rounded dashed borders (ActionCard, WizardBanner) so
-// QML cards never allocate per-item software Canvas 2D contexts or JS FBOs.
-class UiVectorImageProvider final : public QQuickImageProvider {
-  public:
-    UiVectorImageProvider()
-        : QQuickImageProvider(QQuickImageProvider::Image,
-                              QQmlImageProviderBase::ForceAsynchronousImageLoading) {}
-
-    QImage requestImage(const QString& id, QSize* size, const QSize& requestedSize) override {
-        const QStringList parts = id.split(QLatin1Char('/'));
-        if (parts.size() != 4 || parts[0] != QLatin1String("dashed-rect")) { return {}; }
-
-        bool radiusOk = false;
-        bool dprOk = false;
-        const double radius = std::clamp(parts[1].toDouble(&radiusOk), 0.0, 64.0);
-        const int dpr100 = std::clamp(parts[2].toInt(&dprOk), 50, 400);
-        const QColor color(QStringLiteral("#") + parts[3]);
-        if (!radiusOk || !dprOk || !color.isValid()) { return {}; }
-
-        if (!requestedSize.isValid() || requestedSize.width() < 2 || requestedSize.height() < 2) {
-            return {};
-        }
-        const QSize clamped(std::min(requestedSize.width(), 4096),
-                            std::min(requestedSize.height(), 4096));
-        const QString cacheKey =
-            QStringLiteral("%1@%2x%3").arg(id).arg(clamped.width()).arg(clamped.height());
-        {
-            const std::lock_guard<std::mutex> lock(cacheMtx_);
-            if (const auto it = imageCache_.constFind(cacheKey); it != imageCache_.constEnd()) {
-                if (size != nullptr) { *size = it.value().size(); }
-                return it.value();
-            }
-        }
-
-        const double dpr = static_cast<double>(dpr100) / 100.0;
-        const double logicalW = static_cast<double>(clamped.width()) / dpr;
-        const double logicalH = static_cast<double>(clamped.height()) / dpr;
-        if (logicalW < 2.0 || logicalH < 2.0) { return {}; }
-
-        QImage img(clamped, QImage::Format_ARGB32_Premultiplied);
-        img.fill(Qt::transparent);
-        QPainter painter(&img);
-        painter.setRenderHint(QPainter::Antialiasing, true);
-        painter.scale(dpr, dpr);
-        QPen pen(color, 1.0, Qt::CustomDashLine, Qt::FlatCap, Qt::RoundJoin);
-        pen.setDashPattern({3.0, 3.0});
-        painter.setPen(pen);
-        painter.setBrush(Qt::NoBrush);
-        painter.drawRoundedRect(QRectF(0.5, 0.5, logicalW - 1.0, logicalH - 1.0), radius, radius);
-        painter.end();
-
-        if (size != nullptr) { *size = clamped; }
-        {
-            const std::lock_guard<std::mutex> lock(cacheMtx_);
-            if (imageCache_.size() >= kMaxCachedImages) { imageCache_.clear(); }
-            imageCache_.insert(cacheKey, img);
-        }
-        return img;
-    }
-
-  private:
-    static constexpr qsizetype kMaxCachedImages = 128;
-    std::mutex cacheMtx_;
-    QHash<QString, QImage> imageCache_;
+    QCache<QString, QImage> imageCache_{kMaxImageCacheBytes};
 };
 
 void registerListModelTypes() {
@@ -689,7 +624,6 @@ int runQmlApp(dish::AppModel& model, const StartupOptions& options) {
 
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("brand"), new BrandGlyphImageProvider);
-    engine.addImageProvider(QStringLiteral("ui"), new UiVectorImageProvider);
     auto artworkCache = std::make_shared<source::library::AppArtworkCache>();
     appVm.setArtworkCache(artworkCache);
     engine.addImageProvider(QStringLiteral("app-art"),

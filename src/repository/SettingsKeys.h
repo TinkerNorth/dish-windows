@@ -51,6 +51,13 @@ inline constexpr const char* kMoonlightServerCertPrefix = "moonlight_server_cert
 // be two different devices.
 inline constexpr const char* kMoonlightBindingListKey = "moonlight_binding_list";
 
+// Per-slot toggle lists, each one compact JSON array under its own key.
+inline constexpr const char* kMotionPreferencesKey = "motion_preferences";
+inline constexpr const char* kRumblePreferencesKey = "rumble_preferences";
+inline constexpr const char* kLightbarPreferencesKey = "lightbar_preferences";
+inline constexpr const char* kMicPreferencesKey = "mic_preferences";
+inline constexpr const char* kSpeakerPreferencesKey = "speaker_preferences";
+
 // Retired key names, kept only so old installs can be upgraded in place.
 inline constexpr const char* kLegacyWifiListKey = "wifi_list";
 inline constexpr const char* kLegacySharedKeyPrefix = "wifi_shared_key/";

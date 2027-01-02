@@ -72,7 +72,8 @@ struct SatellitePcDetailInput {
 QVariantMap buildMoonlightPcDetail(const MoonlightPcDetailInput& in);
 QVariantMap buildSatellitePcDetail(const SatellitePcDetailInput& in);
 QVariantMap buildDiscoveredSatellitePcDetail(const QString& pcId,
-                                             const models::DiscoveredServer& target);
+                                             const models::DiscoveredServer& target,
+                                             const QString& macAddress = {}, bool canWake = false);
 
 QVariantMap buildMoonlightPcTelemetry(const net::MoonlightHostRow& row, const QString& sessionToken,
                                       int boundSlots, const QString& appVersion);

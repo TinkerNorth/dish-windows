@@ -36,10 +36,12 @@ class TouchpadModeStore : public arch::StateSource<TouchpadModeMap> {
     // The pick for a satellite, or nullopt when the user never picked one: no
     // invented default here, because each caller decides what absence means.
     std::optional<std::string> modeFor(const std::string& satelliteId) const {
-        const auto& snapshot = state().value();
-        const auto it = snapshot.find(satelliteId);
-        if (it == snapshot.end()) { return std::nullopt; }
-        return it->second;
+        return state().read(
+            [&satelliteId](const TouchpadModeMap& snapshot) -> std::optional<std::string> {
+                const auto it = snapshot.find(satelliteId);
+                if (it == snapshot.end()) { return std::nullopt; }
+                return it->second;
+            });
     }
 
     // Persist + republish the pick for a satellite. A mode the repository would

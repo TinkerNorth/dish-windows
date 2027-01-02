@@ -425,6 +425,8 @@ set(DISH_IO_SOURCES
     src/Models/MoonlightHost.h
     src/Models/MoonlightHost.cpp
     src/Models/CoreAdapters.h
+    src/repository/QSettingsJsonRows.h
+    src/repository/QSettingsJsonRows.cpp
     src/repository/SettingsKeys.h
     src/repository/RememberedWifiEq.h
     src/repository/SecretCipher.h
@@ -444,14 +446,8 @@ set(DISH_IO_SOURCES
     src/repository/MoonlightHostRepository.cpp
     src/repository/DeadzoneRepository.h
     src/repository/DeadzoneRepository.cpp
-    src/repository/MotionPreferenceRepository.h
-    src/repository/MotionPreferenceRepository.cpp
-    src/repository/RumblePreferenceRepository.h
-    src/repository/RumblePreferenceRepository.cpp
-    src/repository/LightbarPreferenceRepository.h
-    src/repository/LightbarPreferenceRepository.cpp
-    src/repository/AudioPreferenceRepository.h
-    src/repository/AudioPreferenceRepository.cpp
+    src/repository/SlotToggleRepository.h
+    src/repository/SlotToggleRepository.cpp
     src/source/controllerdb/ControllerDbJson.h
     src/source/controllerdb/ControllerDbJson.cpp
     src/source/controllerdb/ControllerDbStore.h
@@ -466,16 +462,10 @@ set(DISH_IO_SOURCES
     src/source/store/ControllerTypeStore.h
     src/source/store/ControllerTypeStore.cpp
     src/source/store/KeepAwakePreferenceStore.h
-    src/source/store/MotionEnabledStore.h
-    src/source/store/MotionEnabledStore.cpp
-    src/source/store/RumbleEnabledStore.h
-    src/source/store/RumbleEnabledStore.cpp
-    src/source/store/LightbarEnabledStore.h
-    src/source/store/LightbarEnabledStore.cpp
+    src/source/store/SlotToggleStore.h
+    src/source/store/SlotToggleStore.cpp
     src/source/store/SlotSwitches.h
     src/source/store/SlotSwitches.cpp
-    src/source/store/AudioEnabledStore.h
-    src/source/store/AudioEnabledStore.cpp
     src/source/store/MicMuteStore.h
     src/source/store/MicMuteStore.cpp
     src/source/store/SatelliteMotionBackendStatusStore.h

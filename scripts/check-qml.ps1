@@ -5,7 +5,7 @@
 .DESCRIPTION
     Must run after a debug build: qt_add_qml_module generates the Dish.Chrome
     qmldir/qmltypes into the build tree, which importing pages resolve against.
-    Every category gates at its default level, `unqualified` included: App,
+    Runs with --max-warnings 0 so every qmllint warning fails the gate; App,
     Theme and Tokens are all module singletons the generated qmltypes describe,
     so every name a page reads resolves statically (docs/QML_CONTRACT.md).
 
@@ -48,6 +48,7 @@ $qtQml = Join-Path (Split-Path -Parent $QtBin) 'qml'
 $files = git ls-files 'src/qml/*.qml'
 if (-not $files) { throw 'git ls-files found no QML files' }
 & (Join-Path $QtBin 'qmllint.exe') `
+    --max-warnings 0 `
     -I $BuildDir `
     -I (Join-Path $BuildDir 'qml') `
     -I $qtQml `

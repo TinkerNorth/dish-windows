@@ -97,7 +97,9 @@ QVariantMap buildPcDetailFor(const QString& pcId, const PcDetailLookupContext& c
             return buildSatellitePcDetail(in);
         }
         if (const auto target = ctx.wifi->resolveServerTarget(pcId); target.has_value()) {
-            return buildDiscoveredSatellitePcDetail(pcId, *target);
+            return buildDiscoveredSatellitePcDetail(
+                pcId, *target, ctx.macAddress ? ctx.macAddress(pcId) : QString(),
+                ctx.canWake && ctx.canWake(pcId));
         }
     }
     return {};

@@ -46,38 +46,80 @@ QString moonlightHostLabel(const QList<net::MoonlightHostRow>& rows, const QStri
     return hostId;
 }
 
+namespace {
+
+// Shared baseline schema for every PC detail page (Moonlight, paired/remembered
+// Satellite, and discovered unpaired Satellite) so no PC page can silently omit
+// fields like macAddress, canWake, or retrying (WIN-32).
+QVariantMap basePcDetail(const QString& id, const QString& kind) {
+    return {
+        {QStringLiteral("id"), id},
+        {QStringLiteral("kind"), kind},
+        {QStringLiteral("label"), QString()},
+        {QStringLiteral("ip"), QString()},
+        {QStringLiteral("hostname"), QString()},
+        {QStringLiteral("httpPort"), 0},
+        {QStringLiteral("remembered"), false},
+        {QStringLiteral("udpPort"), 0},
+        {QStringLiteral("linkState"), QString()},
+        {QStringLiteral("trust"), QString()},
+        {QStringLiteral("pairing"), false},
+        {QStringLiteral("chip"), QString()},
+        {QStringLiteral("liveLink"), false},
+        {QStringLiteral("latencyText"), QString()},
+        {QStringLiteral("latencySamples"), 0},
+        {QStringLiteral("maxControllers"), 0},
+        {QStringLiteral("ownSlots"), 0},
+        {QStringLiteral("otherSlots"), 0},
+        {QStringLiteral("settledProtocol"), 0},
+        {QStringLiteral("compat"), QStringLiteral("current")},
+        {QStringLiteral("mouseControlStatus"), QStringLiteral("notSupported")},
+        {QStringLiteral("pointerRefused"), false},
+        {QStringLiteral("serverBusy"), false},
+        {QStringLiteral("backendAvailable"), true},
+        {QStringLiteral("lastCloseReason"), -1},
+        {QStringLiteral("serverVersion"), QString()},
+        {QStringLiteral("backendName"), QString()},
+        {QStringLiteral("hostMic"), false},
+        {QStringLiteral("hostSpeaker"), false},
+        {QStringLiteral("hostHapticAudio"), false},
+        {QStringLiteral("moonlightSessionState"), QString()},
+        {QStringLiteral("moonlightTrust"), QString()},
+        {QStringLiteral("moonlightAppName"), QString()},
+        {QStringLiteral("moonlightRunningApp"), QString()},
+        {QStringLiteral("moonlightRefusal"), QString()},
+        {QStringLiteral("discovered"), false},
+        {QStringLiteral("paired"), false},
+        {QStringLiteral("retrying"), false},
+        {QStringLiteral("boundControllers"), QVariantList{}},
+        {QStringLiteral("vendorToken"), QStringLiteral("satellite")},
+        {QStringLiteral("vendorDisplayName"), QStringLiteral("Dish Satellite")},
+        {QStringLiteral("webUiUrl"), QString()},
+        {QStringLiteral("macAddress"), QString()},
+        {QStringLiteral("canWake"), false},
+        {QStringLiteral("supportsOtpPairing"), false},
+        {QStringLiteral("viewOnlyPermission"), false},
+        {QStringLiteral("hostSleepAllowed"), false},
+    };
+}
+
+} // namespace
+
 QVariantMap buildMoonlightPcDetail(const MoonlightPcDetailInput& in) {
-    QVariantMap m;
+    QVariantMap m = basePcDetail(in.row.id, QStringLiteral("moonlight"));
     const bool isLive = isMoonlightRowLive(in.sessionToken, in.row);
-    const QString normalizedLinkState = normalizedMoonlightLinkState(isLive, in.row);
-    m[QStringLiteral("id")] = in.row.id;
-    m[QStringLiteral("kind")] = QStringLiteral("moonlight");
     m[QStringLiteral("label")] = in.row.name.isEmpty() ? in.row.ip : in.row.name;
     m[QStringLiteral("ip")] = in.row.ip;
-    m[QStringLiteral("hostname")] = QString();
     m[QStringLiteral("httpPort")] =
         in.remembered.has_value() ? in.remembered->httpPort : models::kMoonlightHttpPort;
     m[QStringLiteral("remembered")] = in.remembered.has_value();
     m[QStringLiteral("udpPort")] = 47989;
-    m[QStringLiteral("linkState")] = normalizedLinkState;
+    m[QStringLiteral("linkState")] = normalizedMoonlightLinkState(isLive, in.row);
     m[QStringLiteral("liveLink")] = isLive;
-    m[QStringLiteral("latencyText")] = QString();
-    m[QStringLiteral("latencySamples")] = 0;
     m[QStringLiteral("maxControllers")] = reducer::kMoonlightMaxControllers;
     m[QStringLiteral("ownSlots")] = in.ownSlots;
-    m[QStringLiteral("otherSlots")] = 0;
-    m[QStringLiteral("settledProtocol")] = 0;
-    m[QStringLiteral("compat")] = QStringLiteral("current");
-    m[QStringLiteral("mouseControlStatus")] = QStringLiteral("notSupported");
-    m[QStringLiteral("pointerRefused")] = false;
     m[QStringLiteral("serverBusy")] = in.sessionToken == QLatin1String("busyOther");
-    m[QStringLiteral("backendAvailable")] = true;
-    m[QStringLiteral("lastCloseReason")] = -1;
-    m[QStringLiteral("serverVersion")] = QString();
     m[QStringLiteral("backendName")] = QStringLiteral("moonlight");
-    m[QStringLiteral("hostMic")] = false;
-    m[QStringLiteral("hostSpeaker")] = false;
-    m[QStringLiteral("hostHapticAudio")] = false;
     m[QStringLiteral("moonlightSessionState")] = in.sessionToken;
     m[QStringLiteral("moonlightTrust")] = in.trustToken;
     m[QStringLiteral("moonlightAppName")] = in.row.appName;
@@ -96,17 +138,14 @@ QVariantMap buildMoonlightPcDetail(const MoonlightPcDetailInput& in) {
     m[QStringLiteral("canWake")] = in.canWake;
     m[QStringLiteral("supportsOtpPairing")] = in.row.supportsOtpPairing;
     m[QStringLiteral("viewOnlyPermission")] = in.row.viewOnlyPermission;
-    m[QStringLiteral("hostSleepAllowed")] = false;
     return m;
 }
 
 QVariantMap buildSatellitePcDetail(const SatellitePcDetailInput& in) {
-    QVariantMap m;
     const auto& r = in.row;
     const QString pcId = QString::fromStdString(r.id);
+    QVariantMap m = basePcDetail(pcId, QStringLiteral("satellite"));
     const auto mouseSv = reducer::mouseControlStatusToken(r.mouseControlStatus);
-    m[QStringLiteral("id")] = pcId;
-    m[QStringLiteral("kind")] = QStringLiteral("satellite");
     m[QStringLiteral("label")] = QString::fromStdString(r.label);
     m[QStringLiteral("ip")] = QString::fromStdString(r.ip);
     m[QStringLiteral("hostname")] = in.rememberedHostname;
@@ -138,67 +177,31 @@ QVariantMap buildSatellitePcDetail(const SatellitePcDetailInput& in) {
     m[QStringLiteral("hostMic")] = in.hostMic;
     m[QStringLiteral("hostSpeaker")] = in.hostSpeaker;
     m[QStringLiteral("hostHapticAudio")] = in.hostHapticAudio;
-    m[QStringLiteral("moonlightSessionState")] = QString();
-    m[QStringLiteral("moonlightTrust")] = QString();
-    m[QStringLiteral("moonlightAppName")] = QString();
-    m[QStringLiteral("moonlightRunningApp")] = QString();
-    m[QStringLiteral("moonlightRefusal")] = QString();
     m[QStringLiteral("discovered")] = r.discovered;
     m[QStringLiteral("paired")] = r.trust == reducer::SatelliteTrust::Paired;
     m[QStringLiteral("retrying")] = r.retrying;
     m[QStringLiteral("boundControllers")] = in.boundControllers;
-    m[QStringLiteral("vendorToken")] = QStringLiteral("satellite");
-    m[QStringLiteral("vendorDisplayName")] = QStringLiteral("Dish Satellite");
-    m[QStringLiteral("webUiUrl")] = QString();
     m[QStringLiteral("macAddress")] = in.macAddress;
     m[QStringLiteral("canWake")] = in.canWake;
-    m[QStringLiteral("supportsOtpPairing")] = false;
-    m[QStringLiteral("viewOnlyPermission")] = false;
-    m[QStringLiteral("hostSleepAllowed")] = false;
     return m;
 }
 
 QVariantMap buildDiscoveredSatellitePcDetail(const QString& pcId,
-                                             const models::DiscoveredServer& target) {
-    QVariantMap m;
-    m[QStringLiteral("id")] = pcId;
-    m[QStringLiteral("kind")] = QStringLiteral("satellite");
+                                             const models::DiscoveredServer& target,
+                                             const QString& macAddress, bool canWake) {
+    QVariantMap m = basePcDetail(pcId, QStringLiteral("satellite"));
     m[QStringLiteral("label")] = target.name.isEmpty() ? target.ip : target.name;
     m[QStringLiteral("ip")] = target.ip;
     m[QStringLiteral("hostname")] = target.hostname;
     m[QStringLiteral("httpPort")] = target.httpPort;
-    m[QStringLiteral("remembered")] = false;
     m[QStringLiteral("udpPort")] = target.udpPort;
     m[QStringLiteral("linkState")] = QStringLiteral("found");
     m[QStringLiteral("trust")] = QStringLiteral("notPaired");
-    m[QStringLiteral("pairing")] = false;
     m[QStringLiteral("chip")] = QStringLiteral("found");
-    m[QStringLiteral("liveLink")] = false;
-    m[QStringLiteral("latencyText")] = QString();
-    m[QStringLiteral("latencySamples")] = 0;
     m[QStringLiteral("maxControllers")] = reducer::kDefaultSatelliteMaxControllers;
-    m[QStringLiteral("ownSlots")] = 0;
-    m[QStringLiteral("otherSlots")] = 0;
-    m[QStringLiteral("settledProtocol")] = 0;
-    m[QStringLiteral("compat")] = QStringLiteral("current");
-    m[QStringLiteral("mouseControlStatus")] = QStringLiteral("notSupported");
-    m[QStringLiteral("pointerRefused")] = false;
-    m[QStringLiteral("serverBusy")] = false;
-    m[QStringLiteral("backendAvailable")] = true;
-    m[QStringLiteral("lastCloseReason")] = -1;
-    m[QStringLiteral("serverVersion")] = QString();
-    m[QStringLiteral("backendName")] = QString();
-    m[QStringLiteral("hostMic")] = false;
-    m[QStringLiteral("hostSpeaker")] = false;
-    m[QStringLiteral("hostHapticAudio")] = false;
-    m[QStringLiteral("moonlightSessionState")] = QString();
-    m[QStringLiteral("moonlightTrust")] = QString();
-    m[QStringLiteral("moonlightAppName")] = QString();
-    m[QStringLiteral("moonlightRunningApp")] = QString();
-    m[QStringLiteral("moonlightRefusal")] = QString();
     m[QStringLiteral("discovered")] = true;
-    m[QStringLiteral("paired")] = false;
-    m[QStringLiteral("boundControllers")] = QVariantList{};
+    m[QStringLiteral("macAddress")] = macAddress;
+    m[QStringLiteral("canWake")] = canWake;
     return m;
 }
 

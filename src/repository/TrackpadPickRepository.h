@@ -17,9 +17,9 @@
 
 #include "architecture/Repository.h"
 #include "core/reducer/TrackpadPickResolve.h"
+#include "repository/QSettingsJsonRows.h"
 
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QJsonObject>
 #include <QSettings>
 #include <QString>
@@ -110,13 +110,8 @@ class TrackpadPickRepository : public arch::KeyedRepository<QString, TrackpadPic
 
     // Both assume mutex_ is held.
     std::vector<Row> readRows() const {
-        const auto raw = settings_->value(QLatin1String(kTrackpadPickListKey)).toByteArray();
-        if (raw.isEmpty()) { return {}; }
-        QJsonParseError err{};
-        const auto doc = QJsonDocument::fromJson(raw, &err);
-        if (err.error != QJsonParseError::NoError || !doc.isArray()) { return {}; }
         std::vector<Row> out;
-        for (const auto& v : doc.array()) {
+        for (const auto& v : readJsonArray(*settings_, QLatin1String(kTrackpadPickListKey))) {
             if (!v.isObject()) { continue; }
             const auto obj = v.toObject();
             const QString key = obj.value(QLatin1String("k")).toString();
@@ -137,8 +132,7 @@ class TrackpadPickRepository : public arch::KeyedRepository<QString, TrackpadPic
                                    {QLatin1String("slot"), r.value.slotId},
                                    {QLatin1String("pick"), r.value.pick}});
         }
-        settings_->setValue(QLatin1String(kTrackpadPickListKey), QJsonDocument(arr).toJson());
-        settings_->sync();
+        writeJsonArray(*settings_, QLatin1String(kTrackpadPickListKey), arr);
     }
 
     std::shared_ptr<QSettings> settings_;
