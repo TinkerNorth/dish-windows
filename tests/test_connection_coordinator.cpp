@@ -14,7 +14,9 @@
 #include "SatelliteRun.h"
 #include "ServerPacket.h"
 #include "core/model/Protocol.h"
+#include "core/net/AutoProbe.h"
 #include "core/reducer/SatelliteLinkState.h"
+#include "repository/MoonlightHostRepository.h"
 #include "satellite_client_test_access.h"
 #include "wifi_connection_test_access.h"
 
@@ -26,6 +28,7 @@
 #include <QSettings>
 #include <QString>
 #include <QStringList>
+#include <QTcpServer>
 
 #include <array>
 #include <chrono>
@@ -567,4 +570,52 @@ TEST_CASE("coordinator: prepareForSleep clears in-flight custom connection busy 
     f.moonlightIsThere();
     CHECK(f.outcomes.empty());
     CHECK_FALSE(f.rows.customConnectionBusy());
+}
+
+TEST_CASE("coordinator: auto-probe propagates LAN 800 ms and WAN 2500 ms timeout budgets",
+          "[coord][custom][win27]") {
+    AddRun f;
+    f.rest->hold();
+    REQUIRE(f.rows.addCustomConnectionAuto(kPcAddress));
+    REQUIRE_FALSE(f.rest->requests().empty());
+    CHECK(f.rest->requests().back().timeoutMs == dish::net::kAutoProbeLanTimeoutMs);
+    CHECK(f.moonlight.lastCustomProbeTimeoutMs() == dish::net::kAutoProbeLanTimeoutMs);
+
+    f.rows.cancelCustomConnection();
+
+    // Non-LAN address uses the WAN 2500 ms budget.
+    REQUIRE(f.rows.addCustomConnectionAuto(QStringLiteral("203.0.113.10"), {},
+                                           QStringLiteral("moonlight")));
+    CHECK(f.moonlight.lastCustomProbeTimeoutMs() == dish::net::kAutoProbeWanTimeoutMs);
+}
+
+TEST_CASE("coordinator: auto-probe prefers a paired Moonlight host over an unpaired Satellite",
+          "[coord][custom][win27]") {
+    AddRun f;
+    // Bind a local listener so Moonlight's post-probe mTLS /applist stays strictly inside this
+    // test process (HermeticNetwork).
+    QTcpServer localTls;
+    REQUIRE(localTls.listen(QHostAddress::LocalHost, 0));
+    const QString loopback = QStringLiteral("127.0.0.1");
+    dish::models::MoonlightHost mlHost;
+    mlHost.name = QStringLiteral("Den PC");
+    mlHost.ip = loopback;
+    mlHost.httpsPort = localTls.serverPort();
+    mlHost.uuid = QStringLiteral("uuid-1");
+    mlHost.paired = true;
+    dish::repository::MoonlightHostRepository mlRepo(f.settings);
+    mlRepo.rememberHost(mlHost);
+    mlRepo.setServerCert(mlHost.id(), QStringLiteral("pinned-cert"));
+
+    f.rest->answer("POST", kPairRoute, kAsksForAPin);
+    f.rest->hold();
+    REQUIRE(f.rows.addCustomConnectionAuto(loopback));
+    f.rest->release();
+    f.settle();
+    f.moonlightIsThere();
+
+    REQUIRE(f.outcomes.size() == 1);
+    CHECK(f.outcomes.front().ok);
+    CHECK(f.outcomes.front().transport == QStringLiteral("moonlight"));
+    CHECK_FALSE(f.outcomes.front().needsPairing);
 }

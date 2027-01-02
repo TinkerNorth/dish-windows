@@ -596,8 +596,11 @@ void MoonlightManager::setCustomProbeEffectsForTest(HostLookup lookup,
 void MoonlightManager::probeCustomResolvedHost(std::uint64_t gen, const QString& resolvedIp,
                                                const QString& displayHost, int httpPort,
                                                int httpsPort, const QString& trimmedName,
-                                               CustomProbeCb cb) {
+                                               CustomProbeCb cb, int timeoutMs) {
     if (gen != customProbeGeneration_) { return; }
+    const int effectiveTimeoutMs =
+        timeoutMs > 0 ? timeoutMs : MoonlightHttpClient::kPlainDeadlineMs;
+    lastCustomProbeTimeoutMs_ = effectiveTimeoutMs;
 
     auto onReply = [this, gen, resolvedIp, displayHost, httpPort, httpsPort, trimmedName,
                     callback = std::move(cb)](const MoonlightXmlResponse& r) {
@@ -663,12 +666,12 @@ void MoonlightManager::probeCustomResolvedHost(std::uint64_t gen, const QString&
     if (customProbeHttp_ == nullptr) { customProbeHttp_ = new MoonlightHttpClient(this); }
     const QString uniqueId = repo_->getOrCreateUniqueId();
     customProbeHttp_->getHttp(resolvedIp, httpPort, QStringLiteral("/serverinfo"),
-                              {{QStringLiteral("uniqueid"), uniqueId}},
-                              MoonlightHttpClient::kPlainDeadlineMs, std::move(onReply));
+                              {{QStringLiteral("uniqueid"), uniqueId}}, effectiveTimeoutMs,
+                              std::move(onReply));
 }
 
 void MoonlightManager::probeCustomHost(const QString& address, const QString& name,
-                                       CustomProbeCb cb) {
+                                       CustomProbeCb cb, int timeoutMs) {
     cancelCustomProbe();
     const std::uint64_t gen = customProbeGeneration_;
     const auto parsed = parseHostPort(address.toStdString(), models::kMoonlightHttpPort);
@@ -693,11 +696,12 @@ void MoonlightManager::probeCustomHost(const QString& address, const QString& na
     const QString trimmedName = name.trimmed();
 
     if (isIpLiteral(parsed->host)) {
-        probeCustomResolvedHost(gen, hostQ, hostQ, httpPort, httpsPort, trimmedName, std::move(cb));
+        probeCustomResolvedHost(gen, hostQ, hostQ, httpPort, httpsPort, trimmedName, std::move(cb),
+                                timeoutMs);
         return;
     }
 
-    auto onResolved = [this, gen, hostQ, httpPort, httpsPort, trimmedName,
+    auto onResolved = [this, gen, hostQ, httpPort, httpsPort, trimmedName, timeoutMs,
                        callback = std::move(cb)](const QStringList& addresses) mutable {
         if (gen != customProbeGeneration_) { return; }
         std::vector<std::string> candidates;
@@ -712,7 +716,7 @@ void MoonlightManager::probeCustomHost(const QString& address, const QString& na
             return;
         }
         probeCustomResolvedHost(gen, QString::fromStdString(*picked), hostQ, httpPort, httpsPort,
-                                trimmedName, std::move(callback));
+                                trimmedName, std::move(callback), timeoutMs);
     };
 
     lookUpHost_(hostQ, this, std::move(onResolved));

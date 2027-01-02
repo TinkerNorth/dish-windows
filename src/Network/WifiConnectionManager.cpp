@@ -571,11 +571,19 @@ bool WifiConnectionManager::consumeCustomError(const QString& id, const QString&
     return true;
 }
 
+int WifiConnectionManager::customProbeTimeoutMsFor(const QString& id) const {
+    if (pendingCustomProbe_.has_value() && pendingCustomProbe_->server.id() == id &&
+        pendingCustomProbe_->timeoutMs > 0) {
+        return pendingCustomProbe_->timeoutMs;
+    }
+    return 0;
+}
+
 void WifiConnectionManager::probeCustomResolvedSatellite(std::uint64_t gen,
                                                          const QString& resolvedIp,
                                                          const QString& displayHost, int port,
                                                          int udpPort, const QString& trimmedName,
-                                                         CustomConnectCb cb) {
+                                                         CustomConnectCb cb, int timeoutMs) {
     if (gen != customProbeGen_) { return; }
 
     const bool isHostnameInput = !displayHost.isEmpty() && !isIpLiteral(displayHost.toStdString());
@@ -664,12 +672,12 @@ void WifiConnectionManager::probeCustomResolvedSatellite(std::uint64_t gen,
         return;
     }
 
-    pendingCustomProbe_ = PendingCustomProbe{gen, server, wasKnown, std::move(cb)};
+    pendingCustomProbe_ = PendingCustomProbe{gen, server, wasKnown, std::move(cb), timeoutMs};
     connectTo(server, ConnectIntent::UserInitiated);
 }
 
 void WifiConnectionManager::connectCustomAddress(const QString& address, const QString& name,
-                                                 CustomConnectCb cb, int udpPort) {
+                                                 CustomConnectCb cb, int udpPort, int timeoutMs) {
     cancelCustomConnect();
     const std::uint64_t gen = customProbeGen_;
     if (udpPort < 1 || udpPort > 65535) {
@@ -688,7 +696,7 @@ void WifiConnectionManager::connectCustomAddress(const QString& address, const Q
         switch (classifySatelliteHost(parsed->host)) {
         case SatelliteHostVerdict::Reachable:
             probeCustomResolvedSatellite(gen, hostQ, hostQ, parsed->port, udpPort, trimmedName,
-                                         std::move(cb));
+                                         std::move(cb), timeoutMs);
             return;
         case SatelliteHostVerdict::NotLocal:
             if (cb) { cb({false, false, {}, {}, nonLocalMsg(hostQ)}); }
@@ -700,7 +708,7 @@ void WifiConnectionManager::connectCustomAddress(const QString& address, const Q
         return;
     }
 
-    auto onResolved = [this, gen, hostQ, port = parsed->port, udpPort, trimmedName,
+    auto onResolved = [this, gen, hostQ, port = parsed->port, udpPort, trimmedName, timeoutMs,
                        callback = std::move(cb)](const QStringList& addresses) mutable {
         if (gen != customProbeGen_) { return; }
         std::vector<std::string> candidates;
@@ -710,7 +718,7 @@ void WifiConnectionManager::connectCustomAddress(const QString& address, const Q
         switch (choice.kind) {
         case ResolvedSatelliteHostKind::ValidPrivateIpv4:
             probeCustomResolvedSatellite(gen, QString::fromStdString(choice.ipv4), hostQ, port,
-                                         udpPort, trimmedName, std::move(callback));
+                                         udpPort, trimmedName, std::move(callback), timeoutMs);
             return;
         case ResolvedSatelliteHostKind::PublicOnly:
             if (callback) { callback({false, false, {}, {}, nonLocalMsg(hostQ)}); }
@@ -1294,12 +1302,14 @@ void WifiConnectionManager::pairAndConnect(WifiConnection* conn,
     pairingInFlight_.insert(conn->id());
     emit pairingInFlightChanged();
     const int offered = conn->offeredProtocolVersion();
-    http_->pair(server.ip, server.pairPort, deviceId_, deviceName_, QString(), QString(), offered,
-                [this, id = conn->id(), sentOn = QPointer<WifiConnection>(conn), server,
-                 offered](const models::PairResponse& response, bool pinMismatch) {
-                    onConnectPairReply(id, sentOn, server, offered,
-                                       PairingOutcome::classify(response, pinMismatch));
-                });
+    http_->pair(
+        server.ip, server.pairPort, deviceId_, deviceName_, QString(), QString(), offered,
+        [this, id = conn->id(), sentOn = QPointer<WifiConnection>(conn), server,
+         offered](const models::PairResponse& response, bool pinMismatch) {
+            onConnectPairReply(id, sentOn, server, offered,
+                               PairingOutcome::classify(response, pinMismatch));
+        },
+        customProbeTimeoutMsFor(conn->id()));
 }
 
 // The pair a user's connect starts with when no key is on file, sent without a PIN.
@@ -1404,14 +1414,15 @@ void WifiConnectionManager::openSession(WifiConnection* conn,
 
     const int offered = conn->offeredProtocolVersion();
     const bool requestScreen = shouldRequestScreen(conn, offered);
-    http_->putSession(server.ip, server.httpPort, deviceId_, deviceName_, creds->proof, descriptors,
-                      conn->wantsMouseControl(), requestScreen, offered,
-                      [this, request = SessionRequest(conn), server, intent, offered, requestScreen,
-                       sent = *creds,
-                       sentDescriptors](const models::SessionResponse& resp, bool pinMismatch) {
-                          onSessionReply(request, server, intent, offered, requestScreen, sent,
-                                         sentDescriptors, resp, pinMismatch);
-                      });
+    http_->putSession(
+        server.ip, server.httpPort, deviceId_, deviceName_, creds->proof, descriptors,
+        conn->wantsMouseControl(), requestScreen, offered,
+        [this, request = SessionRequest(conn), server, intent, offered, requestScreen,
+         sent = *creds, sentDescriptors](const models::SessionResponse& resp, bool pinMismatch) {
+            onSessionReply(request, server, intent, offered, requestScreen, sent, sentDescriptors,
+                           resp, pinMismatch);
+        },
+        customProbeTimeoutMsFor(id));
 }
 
 void WifiConnectionManager::onSessionReply(const SessionRequest& request,

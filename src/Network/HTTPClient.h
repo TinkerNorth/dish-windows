@@ -83,7 +83,8 @@ class HTTPClient : public QObject {
     void putSession(const QString& ip, int port, const QString& deviceId, const QString& deviceName,
                     const QString& hmacProof,
                     const QList<models::ControllerDescriptor>& controllers, bool mouseControl,
-                    bool requestScreen, int protocolVersion, SessionCb cb);
+                    bool requestScreen, int protocolVersion, SessionCb cb,
+                    int timeoutMs = kTimeoutMs);
 
     // GET /api/connections/{id} — the reconcile endpoint (applied state + epoch).
     void getSession(const QString& ip, int port, const QString& connectionId,
@@ -111,7 +112,8 @@ class HTTPClient : public QObject {
     // and every later call must present it. `protocolVersion` is the version to
     // OFFER, as on putSession.
     void pair(const QString& ip, int port, const QString& deviceId, const QString& deviceName,
-              const QString& pin, const QString& clientPin, int protocolVersion, PairCb cb);
+              const QString& pin, const QString& clientPin, int protocolVersion, PairCb cb,
+              int timeoutMs = kTimeoutMs);
 
     // GET /api/pair/status?deviceId=, the Path B approval poll.
     void pairStatus(const QString& ip, int port, const QString& deviceId, PairCb cb);
@@ -150,9 +152,7 @@ class HTTPClient : public QObject {
     void getScreenTargets(const QString& ip, int port, const QString& deviceId,
                           const QString& hmacProof, ScreenTargetsCb cb);
 
-    // ── Protocol 7: Fast auto-probe, app library & art, and host sleep ──────
-    // Unauthenticated lightweight identity probe (800 ms LAN / 2500 ms WAN).
-    void getHostProbe(const QString& ip, int port, int timeoutMs, RawCb cb);
+    // ── Protocol 7: App library & art, and host sleep ───────────────────────
     // Authenticated full app catalog (`GET /api/screen/library`).
     void getScreenLibrary(const QString& ip, int port, const QString& deviceId,
                           const QString& hmacProof, const QString& acceptLanguage, RawCb cb);

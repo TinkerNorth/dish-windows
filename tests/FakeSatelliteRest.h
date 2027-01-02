@@ -47,6 +47,7 @@ struct RecordedRequest {
     QByteArray deviceId;
     QByteArray hmacProof;
     QByteArray body;
+    int timeoutMs = 0;
 };
 
 // The value of the header field `name` a request carries, or empty.
@@ -151,6 +152,7 @@ class FakeSatelliteRest : public dish::http::HttpTransport {
         recorded.deviceId = headerOf(request, "X-Device-Id");
         recorded.hmacProof = headerOf(request, "X-Hmac-Proof");
         recorded.body = request.body;
+        recorded.timeoutMs = request.timeoutMs;
         requests_.push_back(recorded);
         const QByteArray key = routeKey(recorded.verb, recorded.path);
         const CannedAnswer answer = nextAnswer(key);

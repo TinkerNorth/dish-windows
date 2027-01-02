@@ -114,7 +114,7 @@ class WifiConnectionManager : public QObject {
     // enforces private/CGNAT IPv4 validation post-resolution, and probes reachability
     // before keeping an unremembered entry or closing the caller's dialog.
     void connectCustomAddress(const QString& address, const QString& name, CustomConnectCb cb,
-                              int udpPort = models::kDefaultUdpPort);
+                              int udpPort = models::kDefaultUdpPort, int timeoutMs = 0);
     void cancelCustomConnect();
 
     struct EditAddressResult {
@@ -438,7 +438,9 @@ class WifiConnectionManager : public QObject {
     bool isRemembered(const QString& id) const;
     void probeCustomResolvedSatellite(std::uint64_t gen, const QString& resolvedIp,
                                       const QString& displayHost, int port, int udpPort,
-                                      const QString& trimmedName, CustomConnectCb cb);
+                                      const QString& trimmedName, CustomConnectCb cb,
+                                      int timeoutMs = 0);
+    int customProbeTimeoutMsFor(const QString& id) const;
     bool settleCustomSuccess(const QString& id, bool needsPairing);
     bool consumeCustomError(const QString& id, const QString& message);
     void dropTemporaryCustomConnection(const QString& id);
@@ -487,6 +489,7 @@ class WifiConnectionManager : public QObject {
         models::DiscoveredServer server;
         bool wasAlreadyKnown = false;
         CustomConnectCb callback;
+        int timeoutMs = 0;
     };
     std::optional<PendingCustomProbe> pendingCustomProbe_;
     std::uint64_t customProbeGen_ = 0;

@@ -46,7 +46,7 @@ class ConnectionCoordinator : public QObject {
     bool customConnectionBusy() const noexcept { return customConnectionBusy_; }
     bool addCustomConnection(const QString& transport, const QString& address,
                              const QString& name = QString(),
-                             int udpPort = dish::models::kDefaultUdpPort);
+                             int udpPort = dish::models::kDefaultUdpPort, int timeoutMs = 0);
     bool addCustomConnectionAuto(const QString& address, const QString& name = QString(),
                                  const QString& protocolOverride = QStringLiteral("auto"),
                                  int udpPort = dish::models::kDefaultUdpPort);

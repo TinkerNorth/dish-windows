@@ -220,10 +220,12 @@ class MoonlightManager : public QObject {
                            std::function<void(const MoonlightXmlResponse&)> done)>;
 
     // Parses `host[:port]`, resolves hostnames asynchronously off the GUI thread,
-    // probes HTTP /serverinfo BEFORE persisting to the repository, and reports
-    // reachability / pairing readiness to `cb`.
-    void probeCustomHost(const QString& address, const QString& name, CustomProbeCb cb);
+    // probes HTTP /serverinfo BEFORE persisting to the repository within `timeoutMs`,
+    // and reports reachability / pairing readiness to `cb`.
+    void probeCustomHost(const QString& address, const QString& name, CustomProbeCb cb,
+                         int timeoutMs = MoonlightHttpClient::kPlainDeadlineMs);
     void cancelCustomProbe();
+    int lastCustomProbeTimeoutMs() const noexcept { return lastCustomProbeTimeoutMs_; }
     void setCustomProbeEffectsForTest(HostLookup lookup, PlainServerInfoProbeFn probeFn);
 
     // Run PIN pairing against the host; pairingFinished(id, ok) reports the end.
@@ -482,7 +484,7 @@ class MoonlightManager : public QObject {
     void launchPick(MoonlightSession* session, const models::MoonlightHost& host);
     void probeCustomResolvedHost(std::uint64_t gen, const QString& resolvedIp,
                                  const QString& displayHost, int httpPort, int httpsPort,
-                                 const QString& trimmedName, CustomProbeCb cb);
+                                 const QString& trimmedName, CustomProbeCb cb, int timeoutMs);
     EditAddressResult applyEditedHostAddress(const QString& id, const QString& resolvedIp,
                                              int httpPort, bool explicitPort);
     void onSessionAppListReady(const QString& id, const QStringList& ids, const QStringList& titles,
@@ -585,6 +587,7 @@ class MoonlightManager : public QObject {
     std::uint64_t scanGeneration_ = 0;
 
     std::uint64_t customProbeGeneration_ = 0;
+    int lastCustomProbeTimeoutMs_ = 0;
     std::uint64_t editAddressGeneration_ = 0;
     QString editAddressTargetId_;
     MoonlightHttpClient* customProbeHttp_ = nullptr;
