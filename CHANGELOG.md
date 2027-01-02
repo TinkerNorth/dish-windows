@@ -94,6 +94,17 @@ share a version number.
 
 ### Changed
 
+- **Direct Satellite datagram sending via `TurnQueue` (`SatelliteSender`).**
+  Controller input, motion, touchpad, and microphone datagrams now seal and send
+  directly on the calling thread instead of handing every datagram to a
+  dedicated sender thread, eliminating the per-report cross-thread wake-up
+  (~24%–65% lower median publish-to-datagram latency on Windows), while keeping
+  contended producers non-blocking and cold heartbeat pings deferred so
+  low-priority callers never hold the turn ahead of input threads. Heartbeat
+  timing is now stamped before the ping send so fast acks cannot outrace the
+  stamp, and pull requests touching the hot path are gated by an interleaved
+  merge-base latency comparison (`scripts/measurements-compare.py`).
+
 - Add a binding stays beside the Home title while you scroll. Connections
   and Setup show the network search above the list, even with many saved PCs.
   Found on network appears with the first result.

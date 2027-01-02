@@ -346,6 +346,7 @@ set(DISH_PURE_CORE_SOURCES
     src/core/audio/AudioRefusal.h
     src/core/thread/GraceEpoch.h
     src/core/thread/MpscQueue.h
+    src/core/thread/TurnQueue.h
     src/core/thread/WorkerWake.h
     src/core/thread/LatestValue.h
     src/core/thread/Seqlock.h
@@ -624,6 +625,8 @@ set(DISH_IO_SOURCES
     src/source/tray/TrayBalloonNotifier.cpp
     src/Network/WinsockInit.h
     src/Network/WinsockInit.cpp
+    src/Network/SatelliteSender.h
+    src/Network/SatelliteSender.cpp
     src/Network/SatelliteClient.h
     src/Network/SatelliteClient.cpp
     src/Network/ClientReaper.h

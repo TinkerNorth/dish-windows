@@ -205,7 +205,9 @@ set(DISH_TEST_SOURCES
     test_dirty_set.cpp
     test_touch_gate.cpp
     test_thread_primitives.cpp
-    test_satellite_client_send_gate.cpp
+    test_turn_queue.cpp
+    test_satellite_client_send_path.cpp
+    test_satellite_sender.cpp
     test_path_choice.cpp
     test_usb_path_resolution.cpp
     test_usb_claim_health.cpp
@@ -386,7 +388,8 @@ add_executable(DishCoreTests
     test_capability_solver.cpp
     test_moonlight_binding_reattach.cpp
     test_screen_transient_clock.cpp
-    test_special_key_map.cpp)
+    test_special_key_map.cpp
+    test_turn_queue.cpp)
 set_target_properties(DishCoreTests PROPERTIES
     AUTOMOC OFF
     AUTORCC OFF

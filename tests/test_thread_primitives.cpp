@@ -286,14 +286,15 @@ TEST_CASE("a reader that keeps opening brackets cannot starve the grace wait",
     SUCCEED("every wait returned");
 }
 
-TEST_CASE("a full multi-producer queue refuses the push and counts the drop",
+TEST_CASE("a full multi-producer queue refuses the push and keeps the items it holds",
           "[thread-primitives][mpsc]") {
     dish::thread::MpscQueue<int, 4> queue;
+    CHECK(queue.empty());
     for (int i = 0; i < 4; ++i) {
         CHECK(queue.push([i](int& cell) { cell = i; }));
     }
+    CHECK_FALSE(queue.empty());
     CHECK_FALSE(queue.push([](int& cell) { cell = 99; }));
-    CHECK(queue.dropped() == 1U);
     int out = -1;
     for (int i = 0; i < 4; ++i) {
         REQUIRE(queue.pop(out));
@@ -301,6 +302,33 @@ TEST_CASE("a full multi-producer queue refuses the push and counts the drop",
     }
     CHECK(queue.empty());
     CHECK_FALSE(queue.pop(out));
+}
+
+TEST_CASE("MpscQueue tryPop returns std::nullopt when empty and preserves FIFO values",
+          "[thread-primitives][mpsc]") {
+    dish::thread::MpscQueue<int, 4> queue;
+    CHECK_FALSE(queue.tryPop().has_value());
+    REQUIRE(queue.push([](int& cell) { cell = 10; }));
+    REQUIRE(queue.push([](int& cell) { cell = 20; }));
+    CHECK(queue.tryPop() == 10);
+    CHECK(queue.tryPop() == 20);
+    CHECK_FALSE(queue.tryPop().has_value());
+}
+
+TEST_CASE("every cell of a multi-producer queue starts a cache line", "[thread-primitives][mpsc]") {
+    using Report = std::array<std::uint8_t, 50>;
+    constexpr std::uintptr_t kLine = 64;
+    dish::thread::MpscQueue<Report, 4> queue;
+    std::vector<std::uintptr_t> places;
+    for (int i = 0; i < 4; ++i) {
+        REQUIRE(queue.push([&](Report& item) {
+            places.push_back(reinterpret_cast<std::uintptr_t>(item.data()));
+        }));
+    }
+    for (const std::uintptr_t at : places) {
+        CHECK(at % kLine == places.front() % kLine);
+        CHECK(at % kLine + sizeof(Report) <= kLine);
+    }
 }
 
 TEST_CASE("producers on several threads each keep their own order through the queue",
@@ -422,24 +450,29 @@ TEST_CASE("cache-line padding prevents false sharing in GraceEpoch, SpscRing, an
           "[thread-primitives][alignment]") {
     STATIC_REQUIRE(sizeof(dish::thread::GraceEpoch<4>) >= 4 * 64);
     STATIC_REQUIRE(sizeof(dish::thread::SpscRing<int, 4>) >= 2 * 64);
-    STATIC_REQUIRE(sizeof(dish::thread::MpscQueue<int, 4>) >= 3 * 64);
+    // 4 padded cells + 1 alignment-slack line + CellsSlot + enqueuePos_ + dequeuePos_.
+    STATIC_REQUIRE(sizeof(dish::thread::MpscQueue<int, 4>) >= 8 * 64);
 }
 
-TEST_CASE("MpscQueue rejects when full, reports pending state, and preserves per-producer order",
+TEST_CASE("MpscQueue rejects when full, reports empty state, and preserves per-producer order",
           "[thread-primitives][mpsc-queue]") {
     dish::thread::MpscQueue<int, 4> small;
+    CHECK(small.empty());
     CHECK_FALSE(small.hasPending());
     for (int i = 0; i < 4; ++i) {
         CHECK(small.push([i](int& dst) noexcept { dst = i; }));
     }
+    CHECK_FALSE(small.empty());
     CHECK(small.hasPending());
     CHECK_FALSE(small.push([](int& dst) noexcept { dst = 99; }));
     for (int i = 0; i < 4; ++i) {
-        int out = -1;
-        REQUIRE(small.pop(out));
-        CHECK(out == i);
+        const auto out = small.tryPop();
+        REQUIRE(out.has_value());
+        CHECK(*out == i);
     }
+    CHECK(small.empty());
     CHECK_FALSE(small.hasPending());
+    CHECK_FALSE(small.tryPop().has_value());
     int none = -1;
     CHECK_FALSE(small.pop(none));
 

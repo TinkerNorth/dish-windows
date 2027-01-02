@@ -449,8 +449,8 @@ same sources):
    and `tests/`, refusing any clang-format but the pinned one.
 3. The `debug` preset (`-DDISH_BUILD_TESTS=ON -DDISH_REQUIRE_TRANSLATIONS=ON`
    into `build/`), build, and `ctest --preset debug --parallel`, then the
-   measurements report's tests (`python -m unittest discover -s tests -p
-   'test_measurements_report.py'`).
+   measurements report and comparison tests (`python -m unittest discover -s
+   tests -p 'test_measurements_*.py'`).
 4. `scripts/check-qml.ps1`: `qmllint` over every tracked `src/qml/**/*.qml`.
    Every category gates at its default level, nothing downgraded: `App`,
    `Theme` and `Tokens` are module singletons the generated `qmltypes`
@@ -485,14 +485,17 @@ tool pin in this file or the PR template drifts from `scripts/tools.ps1`, when
 a workflow pins its own vcpkg commit or Qt version, or when the protocol number
 here or in `docs/contract.md` differs from `src/core/model/Protocol.h`.
 
-`measurements.yml`, job `Measure (MSVC, Release, windows-2022)`, runs on pull
+`measurements.yml`, jobs `Measure (MSVC, Release, windows-2022)` and
+`Compare with the merge base (MSVC, Release, windows-2022)`, runs on pull
 requests that touch the input path (`src/`, `tools/bench/`, the lock-law test,
-its report or `CMakeLists.txt`), by hand, and from `release.yml`. It builds
-the input-path bench and its lock-statistics twin in the release
-configuration, runs the lock laws and the benches, and fails when the SDL
-input, USB reader, receive or mic capture thread takes a lock;
-[`tools/bench/README.md`](tools/bench/README.md), "Release measurements", has
-the rest.
+the report or comparison scripts, presets or `CMakeLists.txt`), by hand, and
+from `release.yml`. It builds the input-path bench and its lock-statistics twin
+in the release configuration, runs the lock laws and the benches, and fails
+when the SDL input, USB reader, receive or mic capture thread takes a lock; on
+a pull request the merge base's bench and the head's take turns on one runner,
+and a median latency that rose beyond the spread of the turns fails it.
+[`tools/bench/README.md`](tools/bench/README.md), "Release measurements" and
+"Against the merge base", has the rest.
 
 Security gates:
 
@@ -652,8 +655,8 @@ thread, a Direct pad's raw-HID read thread, and each session's receive thread.
 None of them takes a lock, allocates per report, or waits on the network, the
 GUI or a pad, and a mic capture thread sends its frames without a lock too. If
 you are modifying `SDLGamepadBridge`, `GamepadInputProcessor`,
-`SlotRouter`, `UsbGamepadManager`'s publisher or its output worker, or
-`SatelliteClient`:
+`SlotRouter`, `UsbGamepadManager`'s publisher or its output worker,
+`SatelliteClient` or `SatelliteSender`:
 
 - State another thread changes reaches these threads as an immutable snapshot
   (`SlotRouter`'s table, read inside a grace epoch; the bridge's inputs through
@@ -668,13 +671,19 @@ you are modifying `SDLGamepadBridge`, `GamepadInputProcessor`,
   waits on a reader. It is not a `TrackedMutex`, so the lock laws do not
   count it; a new one names itself here and gets a test that its reader
   takes no turn.
+- A report is sent by the thread that made it. Handing it to another thread
+  costs a wake-up, which is dearer than the send itself. Where only one thread
+  at a time may do something, the one that is doing it does it for the others
+  too, and they go on (`TurnQueue`, as `SatelliteSender` uses it).
 - Buffers live on the stack or in fixed records; nothing on the path allocates.
 - No `QObject::connect` cross-thread signals on the send path.
 - Both rules are enforced, not hoped for: `tests/test_lock_laws.cpp`
   (`DishLockLawTests`, built with `-DDISH_LOCK_STATS=ON`) fails when one of these
   threads takes any tracked lock, and `tools/bench` measures the path and its
   locks on every run; `measurements.yml` runs both on a pull request that
-  touches the path and before every release. Run both after a change here; see
+  touches the path and before every release, and fails when a lock-statistics
+  run shows one of these roles taking a lock or when a median latency rose
+  against the merge base. Run both after a change here; see
   [`tools/bench/README.md`](tools/bench/README.md).
 - Preserve `IP_TOS = 0xB8` (DSCP EF) on every send. Windows strips it silently
   for non-administrator processes, but the call stays so a machine with the

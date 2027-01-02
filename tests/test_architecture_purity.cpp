@@ -147,6 +147,8 @@ TEST_CASE("Hot-path subsystems contain zero raw std::mutex, QMutex, or std::cond
         srcDir / "app" / "SlotRouter.cpp",
         srcDir / "Network" / "SatelliteClient.h",
         srcDir / "Network" / "SatelliteClient.cpp",
+        srcDir / "Network" / "SatelliteSender.h",
+        srcDir / "Network" / "SatelliteSender.cpp",
         srcDir / "Network" / "MoonlightControlChannel.h",
         srcDir / "Network" / "MoonlightControlChannel.cpp",
         srcDir / "Network" / "MoonlightMediaReceiver.h",

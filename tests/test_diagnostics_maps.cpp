@@ -150,10 +150,11 @@ std::int64_t steadyNowUs() {
 void goLiveWithAck(WifiConnection& conn, const std::vector<std::uint8_t>& ackPayload) {
     auto client = std::make_shared<SatelliteClient>();
     client->setConnectionParams(kToken, kKey, proto::kProtocolVersion);
+    // First, as the heartbeat a connection starts arms a ping of its own when none is outstanding.
+    SatelliteClientTestAccess::armPing(*client, steadyNowUs() - kPingAgeUs);
     conn.markConnecting();
     conn.markConnected(client, QStringLiteral("conn-1"), /*epoch=*/4,
                        /*mouseControlGranted=*/true, {}, {}, {}, {});
-    SatelliteClientTestAccess::armPing(*client, steadyNowUs() - kPingAgeUs);
     const auto ack =
         dish::test::sealServerPacket(kToken, kKey, proto::kMsgHeartbeatAck, ackPayload, 1);
     REQUIRE_FALSE(ack.empty());

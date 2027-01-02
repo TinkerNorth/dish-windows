@@ -66,14 +66,15 @@ which runs Qt's loop at 200 Hz on the same pacer and does the GUI's work there.
 | scenario | what runs |
 |---|---|
 | S1 | pad A at `--rate` (1000 Hz), nothing else |
-| S2 | S1 plus pad B at 250 Hz, published by the same SdlInput thread, as the one SDL thread serves every pad. A dish binds one pad per satellite session (`ConnectionHub::bind` evicts the slot already bound to the connection, and `WifiConnection::sendTarget` names only its bound slot), so pad B streams to a second session |
+| S2 | S1 plus pad B at 250 Hz on a session of its own, published by the same SdlInput thread, as the one SDL thread serves every pad |
 | S3 | S2 plus the GUI while a pad plays: routing republish every 100 ms, `devices()` every 100 ms, `inspect()` at 30 Hz, `inputCounters()` at 1 Hz |
 | S4 | S3 plus 100 rumbles and 10 light-bar colours a second from pad A's satellite to the receive thread, which routes them to the SDL output queue ("queued for SDL") |
 | S5 | S4 plus the session's heartbeat thread (a ping every 2 s, acked) and an AudioCapture thread sending mic frames at `--mic-hz` (50) through pad A's mic sender (the hub's in 2.5.0, `SlotRouter`'s now) on pad A's session; `S5 (mic 1000 Hz)` is the `--mic-hz 1000` run |
 | S6 | a Direct DualSense alone: a UsbReader thread hands `UsbGamepadManager`'s report sink a full USB DualSense report (input, motion, touchpad and battery valid, as the decoder leaves them) at `--rate`, on a third session |
 | S7 | S4 plus the GUI binding and unbinding pad C on a fourth session every 200 ms, the desktop's equivalent of the satellite's 200 ms plug |
+| S8 | three threads on one session: pad D at `--rate` on the SdlInput thread, the Direct DualSense at `--rate` on its UsbReader thread, and the AudioCapture thread's mic frames, with the session's heartbeats. All are due at the same instants, so nearly every report meets another thread sending |
 
-The heartbeat threads are stopped outside S5, so S5 is the only scenario with heartbeat traffic.
+The heartbeat threads are stopped outside S5 and S8, so only those two carry heartbeat traffic.
 Each scenario runs `--secs` (3) seconds, `--reps` (3) times, interleaved after a discarded warm-up
 pass of at most a second each, and the table shows the rep whose p99.9 of its first producer is the
 median. `frames` counts the reports that arrived; `over 1 ms` counts those slower than 1 ms;
@@ -109,6 +110,26 @@ harness's own accounting, never a latency: every producer sent and was heard, ev
 after its deadline with the median within 1 ms (streams of 8 frames or more), the GUI's reads ran,
 feedback reached the SDL queue, mic frames, the DualSense's motion and touchpad, and the toggles
 happened, every datagram decrypted, and the results were written.
+
+### Against the merge base
+
+A number from another run says little: the processors GitHub's runners have
+differ by more than a report costs. So on a pull request `measurements.yml`
+builds the merge base's bench and the head's on one runner and has them take
+turns, fifteen each (`scripts/measurements-compare.py run --receiver block`),
+and compares each row's medians (`judge`): a row fails when the middle half of
+the head's rounds lies above the middle half of the base's, by 10 % or more.
+Dropped or renamed base rows, partial rounds, duplicate rows, and non-finite or
+non-positive latencies fail the comparison with exit code 2. The same two
+commands work on any machine:
+
+```powershell
+python -I scripts/measurements-compare.py run --base <bench> --head <bench> --turns turns
+python -I scripts/measurements-compare.py judge --turns turns
+```
+
+`gh workflow run measurements.yml --ref <branch> -f compare_with=<commit>`
+compares a branch with any commit it holds.
 
 ## Caveats
 
@@ -668,6 +689,46 @@ as fast and wins about as often as not, so those reports wait out one mic send, 
 pad A's p99 at 50 Hz (one report in twenty) and its median at 1 kHz. At 997 Hz, where the two
 drift past each other, after matches before. A capture thread is clocked by its audio device and not
 by the pump, so the app meets the 997 Hz case.
+
+### Direct send via `TurnQueue` (`SatelliteSender`)
+
+Unconditionally handing every datagram to a dedicated sender thread added a cross-thread wake-up
+to every report (~22 us on Windows, more than twice the cost of a warm Winsock loopback `sendto`).
+`SatelliteSender` now sends directly on the calling thread through `TurnQueue`
+([`docs/ARCHITECTURE.md`](../../docs/ARCHITECTURE.md), "Sending a report: one thread, and nobody
+waits"), with `kMostPerCall = 5` (calibrated from ~22 us wake cost over ~5 us warm Winsock
+`sendto`, covering a simultaneous two-pad + motion + touchpad + mic tick inline) and cold
+heartbeat pings routed through `sendDeferred()` so normal-priority callers never hold the turn
+ahead of MMCSS-elevated input threads.
+
+Interleaved Release (`/O2`, LTO) comparison on AMD Ryzen 9 7900X (24 logical CPUs, Windows 11
+build 26300), 15 rounds of 1 s per scenario, spinning receivers, `origin/main` (`99020b0`, dedicated
+sender thread) vs `SatelliteSender` (`kMostPerCall = 5`), medians of the rounds in microseconds:
+
+| scenario | producer | base p50 (IQR) | head p50 (IQR) | change | base p99 | head p99 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| S1 | A | 32.3 (29.8 to 33.4) | 24.5 (22.5 to 25.6) | -24% | 77.7 | 70.1 |
+| S2 | A | 32.7 (30.7 to 34.1) | 23.5 (21.5 to 25.0) | -28% | 75.7 | 78.3 |
+| S2 | B | 34.7 (32.4 to 37.2) | 12.2 (11.1 to 12.9) | -65% | 76.9 | 46.0 |
+| S3 | A | 32.5 (31.0 to 35.2) | 23.5 (22.1 to 25.8) | -28% | 86.4 | 86.6 |
+| S3 | B | 35.4 (32.0 to 36.4) | 12.5 (10.2 to 13.1) | -65% | 78.3 | 46.3 |
+| S4 | A | 32.7 (31.3 to 34.3) | 24.3 (21.5 to 24.5) | -26% | 73.9 | 64.5 |
+| S4 | B | 35.5 (30.9 to 37.7) | 12.4 (10.4 to 13.0) | -65% | 68.4 | 36.5 |
+| S5 | A | 32.8 (32.2 to 34.1) | 23.6 (22.3 to 25.9) | -28% | 87.0 | 78.3 |
+| S5 | B | 34.7 (33.3 to 36.1) | 12.0 (10.8 to 13.0) | -65% | 68.6 | 52.4 |
+| S6 | DualSense | 34.4 (32.6 to 35.7) | 23.2 (22.6 to 24.1) | -33% | 101.9 | 70.0 |
+| S7 | A | 32.3 (30.9 to 34.2) | 23.3 (20.3 to 24.2) | -28% | 88.6 | 65.0 |
+| S7 | B | 33.8 (30.7 to 34.6) | 12.4 (10.4 to 12.8) | -63% | 71.1 | 48.3 |
+| S8 | D | 36.1 (32.8 to 36.7) | 27.7 (25.5 to 29.4) | -23% | 81.2 | 116.7 |
+| S8 | DualSense | 34.3 (30.7 to 36.4) | 26.4 (24.5 to 28.2) | -23% | 82.8 | 125.0 |
+
+With `--receiver block` (10 rounds of 1 s, CI mode against untouched `99020b0`), medians drop 15%
+to 53% (`S1 A` 44.5 -> 36.6 us, `S2 B` 49.1 -> 24.1 us, `S5 B` 46.7 -> 22.1 us, `S6 DualSense`
+47.2 -> 35.5 us) and p99 drops 21% to 55% across every shared row.
+
+Beside 24 busy CPU threads (10 rounds of 1 s, spinning receivers), every median still drops 21% to
+62% (`S1 A` 33.7 -> 26.2 us, `S5 A` 32.2 -> 25.2 us, `S5 B` 35.8 -> 13.6 us, `S8 D` 35.5 -> 27.9
+us, `S8 DualSense` 34.4 -> 27.1 us).
 
 ### Commands
 
