@@ -19,13 +19,9 @@
 #include <chrono>
 #include <cstring>
 #include <thread>
+#include <utility>
 
 namespace dish::net {
-
-// Windows has no MSG_NOSIGNAL and raises no SIGPIPE, so 0 is correct here.
-#ifndef MSG_NOSIGNAL
-#define MSG_NOSIGNAL 0
-#endif
 
 namespace {
 constexpr std::size_t kAuthTag = 16;   // Poly1305 tag appended by the AEAD
@@ -79,9 +75,16 @@ SatelliteClient::SatelliteClient() {
     initRxWakeSocket();
 }
 
+SatelliteClient::SatelliteClient(SatelliteSender::SendDatagram sendDatagram)
+    : sender_(wireCounters_, std::move(sendDatagram)) {
+    static_cast<void>(sodium_init());
+    initRxWakeSocket();
+}
+
 SatelliteClient::~SatelliteClient() {
     closeSocket();
     closeRxWakeSocket();
+    material_.store(Material{});
 #ifdef _WIN32
     if (qwaveModule_ != nullptr) {
         ::FreeLibrary(static_cast<HMODULE>(qwaveModule_));
@@ -144,7 +147,7 @@ bool SatelliteClient::openSocket(const std::string& ip, int port) {
     DWORD tos = 0xB8;
     ::setsockopt(s, IPPROTO_IP, IP_TOS, reinterpret_cast<const char*>(&tos), sizeof(tos));
 
-    // A sender never blocks: a datagram the send buffer cannot take is dropped (softDrops), and
+    // A sender never blocks: a datagram the send buffer cannot take is dropped, and
     // the receive thread waits in WSAPoll instead of in recvfrom.
     u_long nonBlocking = 1;
     if (::ioctlsocket(s, FIONBIO, &nonBlocking) != 0) {
@@ -173,7 +176,6 @@ bool SatelliteClient::openSocket(const std::string& ip, int port) {
     }
 
     closeSocket();
-    dest_ = addr;
 #ifdef _WIN32
     if (qwaveModule_ == nullptr) {
         qwaveModule_ = ::LoadLibraryExW(L"qwave.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
@@ -188,7 +190,7 @@ bool SatelliteClient::openSocket(const std::string& ip, int port) {
             HANDLE h = nullptr;
             if (createHandle(&ver, &h) != FALSE && h != nullptr) {
                 QosFlowId flowId = 0UL;
-                sockaddr_in qosDest = dest_;
+                sockaddr_in qosDest = addr;
                 if (addFlow(h, s, reinterpret_cast<PSOCKADDR>(&qosDest), kQosTrafficTypeControl,
                             kQosNonAdaptiveFlow, &flowId) != FALSE) {
                     qosHandle_ = h;
@@ -200,20 +202,17 @@ bool SatelliteClient::openSocket(const std::string& ip, int port) {
         }
     }
 #endif
-    // Drain any stale queued entries from a previous socket while txThread_ is stopped.
-    TxPacket stale;
-    while (txQueue_->pop(stale)) {}
     sock_.store(s, std::memory_order_release);
-    startTxLoop();
+    sender_.open(s, addr);
     return true;
 }
 
-// The sender thread is joined BEFORE closing the socket handle so no sendto()
-// can ever target a closed or recycled Win32 SOCKET handle.
+// The socket closes only after the receive loop and the sender have let go of it, and after the
+// qWAVE flow has been detached, so nothing reads or sends on a closed or recycled handle.
 void SatelliteClient::closeSocket() {
     stopHeartbeat();
     stopReceiveLoop();
-    stopTxLoop();
+    sender_.close();
     const SOCKET s = sock_.exchange(INVALID_SOCKET, std::memory_order_acq_rel);
 #ifdef _WIN32
     if (qosHandle_ != nullptr && qwaveModule_ != nullptr) {
@@ -253,12 +252,12 @@ void SatelliteClient::setConnectionParams(const std::array<std::uint8_t, 4>& tok
         const std::uint32_t written = materialSeq_.generation() + 2;
         materialSeq_.beginWrite();
         material_.store(Material{token, key});
-        // Safe to restart only because the key rotated with the token; the recv
-        // guard resets so the first server packet is accepted.
-        sendCounter_.store(1, std::memory_order_release);
+        // The replay guard resets so the first server packet is accepted.
         recvMark_.store(std::uint64_t{written} << 32U, std::memory_order_release);
         materialSeq_.endWrite();
     }
+    // After the receive side, so an answer to the first datagram under the new key can be read.
+    sender_.rekey(token, key);
     missedAcks_.store(0, std::memory_order_relaxed);
     connectionAlive_.store(true, std::memory_order_relaxed);
     latestAck_.store(0, std::memory_order_release);
@@ -465,135 +464,28 @@ bool SatelliteClient::sendMicAudio(int controllerIndex, std::uint16_t seq, const
     if (opus == nullptr || opusLen == 0 || opusLen > proto::kAudioWireMaxOpusBytes) {
         return false;
     }
-    std::array<std::uint8_t, proto::kUdpMaxInnerPayloadBytes> payload;
     const auto header = encodeAudioFrameHeader(static_cast<std::uint8_t>(controllerIndex), seq);
-    std::memcpy(payload.data(), header.data(), header.size());
-    std::memcpy(payload.data() + header.size(), opus, opusLen);
-    return sendEncrypted(kMsgMicAudio, payload.data(), header.size() + opusLen);
+    return sendEncryptedParts(kMsgMicAudio, header.data(), header.size(), opus, opusLen);
 }
 
 bool SatelliteClient::readMaterial(Material& out, std::uint32_t& generation) const {
     return materialSeq_.readWithGeneration([&] { out = material_.load(); }, generation);
 }
 
-void SatelliteClient::startTxLoop() {
-    if (txRunning_.exchange(true, std::memory_order_acq_rel)) { return; }
-    txStopping_.store(false, std::memory_order_release);
-    txThread_ = std::thread([this] { txLoop(); });
-}
-
-void SatelliteClient::stopTxLoop() {
-    if (!txRunning_.exchange(false, std::memory_order_acq_rel)) { return; }
-    txStopping_.store(true, std::memory_order_seq_cst);
-    txWake_.notify();
-    if (txThread_.joinable()) { txThread_.join(); }
-}
-
-void SatelliteClient::txLoop() {
-    // Dedicated MMCSS Games sender thread: takes zero TrackedMutexes (verified by Law 3) and
-    // serializes counter draws, ChaCha20-Poly1305 AEAD, and non-blocking sendto() with zero
-    // cross-thread spinlock contention or priority inversion.
-    const thread::ScopedThreadRole role(thread::ThreadRole::Receive);
-    const source::ScopedThreadPriority priority(thread::ThreadRole::Receive);
-    TxPacket pkt;
-    for (;;) {
-        txWake_.sleepUnless([this] {
-            return txStopping_.load(std::memory_order_seq_cst) ||
-                   (txQueue_ != nullptr && !txQueue_->empty());
-        });
-        while (txQueue_ != nullptr && txQueue_->pop(pkt)) {
-            sealAndSendOnTx(pkt.generation, pkt.msgType, pkt.payload.data(), pkt.len);
-        }
-        if (txStopping_.load(std::memory_order_seq_cst) &&
-            (txQueue_ == nullptr || txQueue_->empty())) {
-            return;
-        }
-    }
-}
-
-void SatelliteClient::sealAndSendOnTx(std::uint32_t generation, std::uint16_t msgType,
-                                      const std::uint8_t* payload, std::size_t len) {
-    const SOCKET sock = sock_.load(std::memory_order_acquire);
-    if (sock == INVALID_SOCKET) { return; }
-
-    Material m;
-    std::uint32_t curGen = 0;
-    if (!readMaterial(m, curGen) || curGen != generation) { return; }
-
-    const auto ctr = reducer::wireSendCounter(sendCounter_.fetch_add(1, std::memory_order_acq_rel));
-    if (!ctr.has_value() || materialSeq_.generation() != generation) { return; }
-
-    constexpr std::size_t kSmallInnerPayloadMax = 64;
-    constexpr std::size_t kSmallPacketBytes =
-        kHeaderSize + kInnerHeaderSize + kSmallInnerPayloadMax + kAuthTag;
-    const std::uint32_t tokenBe = bits::loadBe32(m.token.data());
-
-    auto sealAndSend = [&](std::uint8_t* packetData) {
-        std::uint8_t* const inner = packetData + kHeaderSize;
-        const std::size_t innerLen = kInnerHeaderSize + len;
-        bits::storeBe16(inner, msgType);
-        bits::storeBe16(inner + 2, static_cast<std::uint16_t>(len));
-        if (len > 0) { std::memcpy(inner + kInnerHeaderSize, payload, len); }
-        std::memcpy(packetData, m.token.data(), m.token.size());
-        bits::storeBe32(packetData + 4, *ctr);
-        unsigned long long cipherLen = 0;
-        if (wire::encryptPacket(m.key.data(), wire::kDirClientToServer, *ctr, tokenBe, inner,
-                                innerLen, inner, &cipherLen)) {
-            const int rc = ::sendto(sock, reinterpret_cast<const char*>(packetData),
-                                    static_cast<int>(kHeaderSize + cipherLen), MSG_NOSIGNAL,
-                                    reinterpret_cast<const sockaddr*>(&dest_), sizeof(dest_));
-            if (rc == SOCKET_ERROR && ::WSAGetLastError() == WSAEWOULDBLOCK) {
-                softDrops_.fetch_add(1, std::memory_order_relaxed);
-            }
-        }
-    };
-
-    if (len <= kSmallInnerPayloadMax) {
-        std::array<std::uint8_t, kSmallPacketBytes> smallPacket;
-        sealAndSend(smallPacket.data());
-        return;
-    }
-    std::array<std::uint8_t, proto::kUdpDatagramMaxBytes> largePacket;
-    sealAndSend(largePacket.data());
-}
-
 bool SatelliteClient::sendEncrypted(std::uint16_t msgType, const std::uint8_t* payload,
                                     std::size_t len) {
-    if (sock_.load(std::memory_order_acquire) == INVALID_SOCKET ||
-        !txRunning_.load(std::memory_order_acquire) || txQueue_ == nullptr) {
-        return false;
-    }
-    // Datagram ceiling. Nothing legitimate approaches it — everything but
-    // audio sits under 30 bytes, and a real 20 ms Opus packet is ~80-240 — so
-    // an oversize payload is a caller bug: refuse it here rather than emit a
-    // fragmented datagram the satellite would truncate and fail the AEAD on.
-    // Logged once per client, not per frame (see oversizeSendLogged_).
-    if (len > proto::kUdpMaxInnerPayloadBytes) {
-        if (!oversizeSendLogged_.exchange(true, std::memory_order_relaxed)) {
-            qWarning("SatelliteClient: refusing oversize payload (%zu > %zu bytes, msgType 0x%04X)",
-                     len, proto::kUdpMaxInnerPayloadBytes, msgType);
-        }
-        return false;
-    }
-    if (!reducer::wireSendCounter(sendCounter_.load(std::memory_order_relaxed)).has_value()) {
-        return false;
-    }
-    const std::uint32_t generation = materialSeq_.generation();
-    if ((generation & 1U) != 0U) { return false; }
+    return sendEncryptedParts(msgType, nullptr, 0, payload, len);
+}
 
-    const bool queued = txQueue_->push([&](TxPacket& pkt) {
-        pkt.generation = generation;
-        pkt.msgType = msgType;
-        pkt.len = static_cast<std::uint16_t>(len);
-        if (len > 0) { std::memcpy(pkt.payload.data(), payload, len); }
-    });
-    if (!queued) {
-        softDrops_.fetch_add(1, std::memory_order_relaxed);
-        return false;
-    }
-    wireCounters_.countSent(msgType);
-    txWake_.notify();
-    return true;
+bool SatelliteClient::sendEncryptedDeferred(std::uint16_t msgType, const std::uint8_t* payload,
+                                            std::size_t len) {
+    return sender_.sendDeferred(sender_.session(), msgType, nullptr, 0, payload, len);
+}
+
+bool SatelliteClient::sendEncryptedParts(std::uint16_t msgType, const std::uint8_t* prefix,
+                                         std::size_t prefixLen, const std::uint8_t* payload,
+                                         std::size_t payloadLen) {
+    return sender_.send(sender_.session(), msgType, prefix, prefixLen, payload, payloadLen);
 }
 
 void SatelliteClient::startHeartbeat() {
@@ -612,19 +504,10 @@ void SatelliteClient::stopHeartbeat() {
 void SatelliteClient::heartbeatLoop() {
     const thread::ScopedThreadRole role(thread::ThreadRole::Heartbeat);
     while (heartbeatRunning_.load(std::memory_order_acquire)) {
-        const std::uint64_t screenPacked = screenHeartbeatEpoch_.load(std::memory_order_acquire);
-        const bool sendEpoch =
-            proto::settledSpeaksScreen(settledProtocolVersion_.load(std::memory_order_relaxed)) &&
-            ((screenPacked & kScreenEpochActiveBit) != 0U);
-        if (sendEpoch) {
-            const auto payload = encodeScreenHeartbeatPayload(bits::low32(screenPacked));
-            sendEncrypted(kMsgHeartbeatPing, payload.data(), payload.size());
-        } else {
-            sendEncrypted(kMsgHeartbeatPing, nullptr, 0);
-        }
         // Arm only when no ping is outstanding, or the outstanding one aged past
         // the loss cap. Overwriting would pair a late ack with the newer ping's
-        // stamp and read artificially low.
+        // stamp and read artificially low. Both happen before the send so an ack
+        // that arrives before the send returns pairs with this ping.
         const std::int64_t now = nowSteadyUs();
         if (reducer::shouldArmPing(pingSentUs_.load(std::memory_order_relaxed), now)) {
             pingSentUs_.store(now, std::memory_order_relaxed);
@@ -632,6 +515,16 @@ void SatelliteClient::heartbeatLoop() {
         const int missed = missedAcks_.fetch_add(1, std::memory_order_relaxed) + 1;
         if (missed >= kHeartbeatMissMax) {
             connectionAlive_.store(false, std::memory_order_relaxed);
+        }
+        const std::uint64_t screenPacked = screenHeartbeatEpoch_.load(std::memory_order_acquire);
+        const bool sendEpoch =
+            proto::settledSpeaksScreen(settledProtocolVersion_.load(std::memory_order_relaxed)) &&
+            ((screenPacked & kScreenEpochActiveBit) != 0U);
+        if (sendEpoch) {
+            const auto payload = encodeScreenHeartbeatPayload(bits::low32(screenPacked));
+            sendEncryptedDeferred(kMsgHeartbeatPing, payload.data(), payload.size());
+        } else {
+            sendEncryptedDeferred(kMsgHeartbeatPing, nullptr, 0);
         }
         heartbeatWake_.sleepUnlessFor(
             [this] { return !heartbeatRunning_.load(std::memory_order_acquire); },

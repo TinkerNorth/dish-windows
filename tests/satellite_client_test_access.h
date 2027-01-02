@@ -5,18 +5,19 @@
 
 #include "Network/SatelliteClient.h"
 
+#include <cstddef>
 #include <cstdint>
 
 namespace dish::net {
 
-// The one definition of the test-only friend seam declared in SatelliteClient.h,
-// shared by every test TU that needs it (ODR).
+// The one definition of the test-only friend seam declared in SatelliteClient.h and
+// SatelliteSender.h, shared by every test TU that needs it (ODR).
 class SatelliteClientTestAccess {
   public:
     // Parks the send counter so nonce exhaustion is reachable without 2^64 sends.
-    // `next` is the value sendEncrypted draws next.
+    // `next` is the value the next datagram takes.
     static void seedSendCounter(SatelliteClient& client, std::uint64_t next) {
-        client.sendCounter_.store(next, std::memory_order_relaxed);
+        client.sender_.nextCounter_.store(next, std::memory_order_relaxed);
     }
 
     // Drives the receive dispatch with a fully framed datagram, so the wire
@@ -40,6 +41,34 @@ class SatelliteClientTestAccess {
     // an ack fed through processIncoming lands a round trip in the window.
     static void armPing(SatelliteClient& client, std::int64_t sentUs) {
         client.pingSentUs_.store(sentUs, std::memory_order_relaxed);
+    }
+
+    // Places a framed datagram directly into the sender's ring without taking the turn:
+    // deterministically reproduces the race window where producers finished leave() (or passed
+    // open_.load() before close()) and were preempted before takeTurn().
+    static bool leaveInRing(SatelliteSender& sender, std::uint32_t session, std::uint16_t msgType,
+                            const std::uint8_t* body, std::size_t bodySize) {
+        return sender.writeToRing(session, msgType, nullptr, 0, body, bodySize);
+    }
+
+    // Inspects whether any leftover token remains on the handover semaphore after close().
+    static bool tryAcquireHandover(SatelliteSender& sender) {
+        return sender.handedOver_.try_acquire();
+    }
+
+    // Inspects whether an oversize refusal has already been logged in the current session.
+    static bool oversizeLogged(const SatelliteSender& sender) {
+        return sender.oversizeLogged_.load(std::memory_order_relaxed);
+    }
+
+    // Native OS handle of the sender overflow thread (Win32 HANDLE on Windows), for verifying
+    // via QueryThreadCycleTime that idle direct sends never wake the sender thread.
+    static void* senderThreadHandle(SatelliteSender& sender) {
+        return sender.thread_.native_handle();
+    }
+
+    static void* senderThreadHandle(SatelliteClient& client) {
+        return client.sender_.thread_.native_handle();
     }
 };
 

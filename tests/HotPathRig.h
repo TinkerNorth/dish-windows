@@ -53,6 +53,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -84,10 +85,12 @@ inline constexpr std::size_t kHeaderBytes = 8;
 inline constexpr std::size_t kInnerHeaderBytes = 4;
 inline constexpr std::size_t kTagBytes = 16;
 inline constexpr std::uint16_t kAckEpoch = 1;
-inline constexpr std::uint16_t kAckBitmap = 1;
+inline constexpr std::uint16_t kFirstControllerOnly = 1;
 
 inline QString sessionsPath() { return QStringLiteral("/api/connections"); }
-inline QString controllerPath() { return QStringLiteral("/api/connections/conn_1/controllers/0"); }
+inline QString controllerPath(int index = 0) {
+    return QStringLiteral("/api/connections/conn_1/controllers/%1").arg(index);
+}
 
 inline QByteArray grantJson() {
     return QStringLiteral(R"({"connectionId":"conn_1","token":"00000001",)"
@@ -96,8 +99,10 @@ inline QByteArray grantJson() {
         .toUtf8();
 }
 
-inline QByteArray controllerAppliedJson() {
-    return QByteArrayLiteral(R"({"epoch":1,"controller":{"ctrlIdx":0,"result":"ok"}})");
+inline QByteArray controllerAppliedJson(int index = 0) {
+    return QStringLiteral(R"({"epoch":1,"controller":{"ctrlIdx":%1,"result":"ok"}})")
+        .arg(index)
+        .toUtf8();
 }
 
 // The key both ends derive from the grant above and the pairing key every rig session is paired
@@ -200,6 +205,12 @@ class LoopbackSatellite {
     // Spinning on a non-blocking socket, as the satellite's own receive loop does, keeps this
     // thread's wake-up out of what a datagram's arrival stamp measures.
     void setSpinning(bool spinning) { spinning_.store(spinning, std::memory_order_relaxed); }
+
+    // The controllers its acks report, a bit each: one the dish registered and does not find there
+    // it applies again.
+    void setActiveControllers(std::uint16_t bitmap) {
+        activeControllers_.store(bitmap, std::memory_order_relaxed);
+    }
     std::uint16_t port() const { return bound_.port; }
     bool knowsDish() const { return knowsDish_.load(std::memory_order_acquire); }
     std::uint64_t rejected() const { return rejected_.load(std::memory_order_relaxed); }
@@ -289,11 +300,12 @@ class LoopbackSatellite {
     }
 
     void sendAck() {
+        const std::uint16_t active = activeControllers_.load(std::memory_order_relaxed);
         std::array<std::uint8_t, proto::kHeartbeatAckPayloadBytes> ack{};
         ack[0] = 1;
-        ack[1] = 1;
+        ack[1] = static_cast<std::uint8_t>(std::popcount(active));
         writeBe16(ack.data() + 2, kAckEpoch);
-        writeBe16(ack.data() + 4, kAckBitmap);
+        writeBe16(ack.data() + 4, active);
         if (sendToDish(proto::kMsgHeartbeatAck, ack.data(), ack.size())) {
             acksSent_.fetch_add(1, std::memory_order_relaxed);
         }
@@ -307,6 +319,7 @@ class LoopbackSatellite {
     std::atomic<bool> knowsDish_{false};
     std::atomic<std::uint64_t> rejected_{0};
     std::atomic<std::uint64_t> acksSent_{0};
+    std::atomic<std::uint16_t> activeControllers_{kFirstControllerOnly};
     std::mutex sendMtx_;
     std::uint32_t sendCounter_ = 0;
     std::atomic<bool> spinning_{false};
@@ -554,8 +567,12 @@ class HotPathRig {
               hub_.get(), manager_.get(), &processor_, &bridge_, &usbManager_, &moonlight_,
               &motionEnabledStore_, &rumbleEnabledStore_, &featureSettings_, &speakerEngine_}) {
         rest_->answer("PUT", sessionsPath(), CannedAnswer{200, grantJson()});
-        rest_->answer("PUT", controllerPath(), CannedAnswer{200, controllerAppliedJson()});
-        rest_->answer("DELETE", controllerPath(), CannedAnswer{200, QByteArrayLiteral("{}")});
+        for (int idx = 0; idx < 4; ++idx) {
+            rest_->answer("PUT", controllerPath(idx),
+                          CannedAnswer{200, controllerAppliedJson(idx)});
+            rest_->answer("DELETE", controllerPath(idx),
+                          CannedAnswer{200, QByteArrayLiteral("{}")});
+        }
         for (int i = 0; i < sessions; ++i) {
             satellites_.push_back(std::make_unique<LoopbackSatellite>(sessionKey_, handlerFor(i),
                                                                       timeCriticalSatellites));
@@ -611,7 +628,9 @@ class HotPathRig {
     // Binds a slot through the hub and waits for the satellite to have applied it.
     bool bind(const QString& slotId, int session) {
         hub_->bind(slotId, connectionId(session));
-        return pumpUntil([this, session] { return connection(session)->registeredBitmap() == 1; });
+        return pumpUntil([this, &slotId, session] {
+            return connection(session)->sendTarget(slotId).has_value();
+        });
     }
 
     void unbind(const QString& slotId) { hub_->unbind(slotId); }
