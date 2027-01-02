@@ -69,14 +69,16 @@ jobs:
         shell: pwsh
         run: ./scripts/qml-lint-literals.ps1 -Mode error
 
-      # Mechanical architectural, layering & lifetime guard (fail fast before C++ compile).
-      - name: Architecture & layering guard
+      # Mechanical architectural, layering, coverage-gate & test-map guards (fail fast before C++ compile).
+      - name: Architecture, scripts & test-map guards
         shell: pwsh
         run: |
-          python -I scripts/test_check_architecture.py
-          if ($LASTEXITCODE -ne 0) { throw 'test_check_architecture.py failed' }
+          python -I -m unittest discover -s scripts -p "test_*.py"
+          if ($LASTEXITCODE -ne 0) { throw 'scripts unit tests failed' }
           python -I scripts/check-architecture.py
           if ($LASTEXITCODE -ne 0) { throw 'check-architecture.py failed' }
+          python -I scripts/generate_test_map.py --check
+          if ($LASTEXITCODE -ne 0) { throw 'docs/TEST_MAP.md is out of date' }
 
       # A stale .ts is not a compile error, so nothing else catches a string
       # added without a catalogue entry.
@@ -348,7 +350,7 @@ jobs:
             -DQT_QML_NO_CACHEGEN=TRUE
 
       - name: Build (ASan)
-        run: cmake --build build-asan --target DishCoreTests DishTests DishTrackedMutexStatsTests DishIsolationTests --parallel 4
+        run: cmake --build build-asan --target DishCoreTests DishTests DishTrackedMutexStatsTests DishIsolationTests DishFuzzCorpusTests --parallel 4
 
       - name: Run tests (ASan)
         shell: pwsh
@@ -361,11 +363,141 @@ jobs:
         shell: pwsh
         run: ./scripts/check-tests-left-nothing.ps1
 
+  # CI-blocking clang-cl + llvm-cov + -fcoverage-mcdc tiered coverage gate.
+  coverage:
+    name: Coverage & MC/DC gate (clang-cl + llvm-cov)
+    runs-on: windows-2022
+    timeout-minutes: 45
+
+    env:
+      VCPKG_DEFAULT_TRIPLET: x64-windows
+      VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}\vcpkg-bincache,readwrite
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Windows toolchain, Qt and vcpkg
+        uses: ./.github/actions/setup-windows-env
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Locate LLVM toolchain (clang-cl, llvm-profdata, llvm-cov)
+        shell: pwsh
+        run: |
+          $candidates = @(
+            'C:\Program Files\LLVM\bin',
+            'C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Tools\Llvm\x64\bin',
+            'C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\Llvm\x64\bin'
+          )
+          $llvmBin = $null
+          foreach ($dir in $candidates) {
+            if ((Test-Path (Join-Path $dir 'clang-cl.exe')) -and
+                (Test-Path (Join-Path $dir 'llvm-profdata.exe')) -and
+                (Test-Path (Join-Path $dir 'llvm-cov.exe'))) {
+              $llvmBin = $dir
+              break
+            }
+          }
+          if (-not $llvmBin) {
+            $cmd = Get-Command clang-cl.exe -ErrorAction Stop
+            $llvmBin = Split-Path -Parent $cmd.Source
+          }
+          Add-Content -Path $env:GITHUB_PATH -Value $llvmBin -Encoding utf8
+          $env:PATH = "$llvmBin;$env:PATH"
+          Write-Output "Using LLVM toolchain at $llvmBin"
+          clang-cl --version
+          llvm-cov --version
+
+      - name: Configure (clang-cl + LLVM coverage + MC/DC)
+        shell: pwsh
+        run: |
+          cmake -S . -B build-cov -G Ninja `
+            -DCMAKE_BUILD_TYPE=Debug `
+            -DCMAKE_C_COMPILER=clang-cl `
+            -DCMAKE_CXX_COMPILER=clang-cl `
+            -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" `
+            -DDISH_COVERAGE=ON `
+            -DDISH_ENABLE_WARNINGS=OFF `
+            -DDISH_ENABLE_LTO=OFF `
+            -DDISH_ENABLE_PCH=OFF `
+            -DQT_QML_NO_CACHEGEN=TRUE `
+            -DDISH_TEST_SHARDS=12
+          if ($LASTEXITCODE -ne 0) { throw 'cmake configure (coverage) failed' }
+
+      - name: Build instrumented test suites
+        run: cmake --build build-cov --target DishCoreTests DishTests DishAllocLawTests DishTrackedMutexStatsTests DishQmlFlowTests DishIsolationTests DishFuzzCorpusTests --parallel 4
+
+      - name: Run instrumented tests
+        shell: pwsh
+        run: |
+          $profDir = Join-Path (Resolve-Path 'build-cov').Path 'profraw'
+          if (Test-Path $profDir) { Remove-Item -Recurse -Force $profDir }
+          New-Item -ItemType Directory -Force $profDir | Out-Null
+          $env:LLVM_PROFILE_FILE = Join-Path $profDir 'win-%p-%m.profraw'
+          ctest --test-dir build-cov --parallel --output-on-failure
+          if ($LASTEXITCODE -ne 0) { throw 'ctest (coverage) failed' }
+
+      - name: Merge profiles, export llvm-cov JSON & enforce tiered floors
+        shell: pwsh
+        run: |
+          $profFiles = @(Get-ChildItem -Path 'build-cov/profraw' -Filter '*.profraw' | Select-Object -ExpandProperty FullName)
+          if ($profFiles.Count -eq 0) { throw 'No .profraw files produced by coverage test run' }
+          [System.IO.File]::WriteAllLines((Join-Path (Resolve-Path 'build-cov').Path 'profraw-list.txt'), $profFiles)
+          & llvm-profdata merge -sparse -f build-cov/profraw-list.txt -o build-cov/merged.profdata
+          if ($LASTEXITCODE -ne 0) { throw 'llvm-profdata merge failed' }
+
+          $ignoreRe = '(^|[/\\])(tests|build|build-cov|vcpkg_installed|third_party|Qt|Program Files|Windows Kits|include)[/\\]|_autogen[/\\]|qrc_|moc_'
+          & llvm-cov export -format=text --skip-expansions `
+            "-instr-profile=build-cov/merged.profdata" `
+            "--ignore-filename-regex=$ignoreRe" `
+            build-cov/DishTests.exe `
+            -object build-cov/DishCoreTests.exe `
+            -object build-cov/DishAllocLawTests.exe `
+            -object build-cov/DishTrackedMutexStatsTests.exe `
+            -object build-cov/DishQmlFlowTests.exe `
+            -object build-cov/DishIsolationTests.exe `
+            -object build-cov/DishFuzzCorpusTests.exe > build-cov/coverage.json
+          if ($LASTEXITCODE -ne 0) { throw 'llvm-cov export failed' }
+
+          $gateArgs = @(
+            '-I', 'scripts/check_coverage.py',
+            '--llvm-cov', 'build-cov/coverage.json',
+            '--ratchet', 'scripts/coverage-ratchet.json',
+            '--out-json', 'build-cov/coverage-summary.json',
+            '--summary-md', $env:GITHUB_STEP_SUMMARY
+          )
+          if ($env:GITHUB_EVENT_NAME -eq 'pull_request' -and $env:GITHUB_BASE_REF) {
+            $gateArgs += @('--diff-base', "origin/$($env:GITHUB_BASE_REF)")
+          }
+          & python @gateArgs
+          if ($LASTEXITCODE -ne 0) { throw 'Coverage gate failed' }
+
+      - name: Upload coverage summary
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-summary
+          path: build-cov/coverage-summary.json
+          retention-days: 7
+          if-no-files-found: warn
+          overwrite: true
+
+      - name: The tests left nothing on the runner
+        shell: pwsh
+        run: ./scripts/check-tests-left-nothing.ps1
+
   # Required status check on main (branch protection expects this exact job
   # name). Aggregates all parallel lanes so none can fail silently.
   ci:
     name: Build, test, lint, format
-    needs: [debug-test, clang-tidy, release-package, asan]
+    needs: [debug-test, clang-tidy, release-package, asan, coverage]
     if: ${{ always() && !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -377,13 +509,15 @@ jobs:
           CLANG_TIDY: ${{ needs.clang-tidy.result }}
           RELEASE_PACKAGE: ${{ needs.release-package.result }}
           ASAN: ${{ needs.asan.result }}
+          COVERAGE: ${{ needs.coverage.result }}
         run: |
           set -euo pipefail
           echo "debug-test:      ${DEBUG_TEST}"
           echo "clang-tidy:      ${CLANG_TIDY}"
           echo "release-package: ${RELEASE_PACKAGE}"
           echo "asan:            ${ASAN}"
-          for result in "${DEBUG_TEST}" "${CLANG_TIDY}" "${RELEASE_PACKAGE}" "${ASAN}"; do
+          echo "coverage:        ${COVERAGE}"
+          for result in "${DEBUG_TEST}" "${CLANG_TIDY}" "${RELEASE_PACKAGE}" "${ASAN}" "${COVERAGE}"; do
             if [ "$result" != "success" ]; then
               echo "::error::One or more Windows CI lanes failed."
               exit 1

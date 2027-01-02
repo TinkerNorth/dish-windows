@@ -443,3 +443,40 @@ TEST_CASE("bridge feedback: what is meant for a pad the bridge does not hold goe
     CHECK(pad.pad().leds() == 0);
     CHECK(pad.pad().effects() == 0);
 }
+
+TEST_CASE(
+    "bridge feedback: an immediate zero rumble on XInput cancels any pending auto-stop expiry",
+    "[sdl-bridge][feedback][xinput]") {
+    OnePad pad(kThirdOnXInput, /*xinputTakesIt=*/true);
+    // Start a timed XInput rumble so xinputRumbleHasExpiry becomes active.
+    pad.rumble(0x8000, 0x4000, 500);
+    REQUIRE(pad.passAt(0));
+    REQUIRE(XInputPads::calls == 1);
+    REQUIRE(XInputPads::last[2] == hp::motors(0x8000, 0x4000));
+
+    // Zero rumble bypasses cadence gating, stops motors immediately, and clears
+    // the pending XInput auto-stop expiry so nothing remains deferred.
+    pad.rumble(0, 0, 0);
+    CHECK_FALSE(pad.passAt(4));
+    CHECK(XInputPads::calls == 2);
+    CHECK(XInputPads::last[2] == 0U);
+}
+
+TEST_CASE("bridge feedback: stopMotors zeroes rumble and optionally releases DualSense triggers",
+          "[sdl-bridge][feedback][dualsense]") {
+    OnePad pad(kThroughSdl, /*xinputTakesIt=*/true, HidParser::DualSense);
+    pad.tell(&tellTriggers);
+    pad.rumble(0x7000, 0x3000, 200);
+    CHECK_FALSE(pad.passAt(0));
+    CHECK(pad.pad().effects() == 1);
+    CHECK(pad.throughSdl() == 1);
+
+    pad.tell([](SDLGamepadBridge& bridge, std::uint32_t index) {
+        bridge.stopMotors(index, /*releaseTriggers=*/true);
+        // Out-of-range device index is a safe no-op.
+        bridge.stopMotors(1000, /*releaseTriggers=*/true);
+    });
+    CHECK_FALSE(pad.passAt(20));
+    CHECK(pad.pad().effects() == 2);
+    CHECK(pad.lastThroughSdl() == 0U);
+}

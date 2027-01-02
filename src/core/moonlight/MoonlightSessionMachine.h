@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 //
 // The Moonlight session lifecycle as a pure, total reducer FSM, in the same
-// shape as core/reducer/UsbPathMachine and SatelliteSessionMachine: state+event
+// shape as core/reducer/UsbPathMachine: state+event
 // -> next state + effects returned as DATA. The coordinator (Network/
 // MoonlightSession) turns world signals into events, runs reduce(), and executes
 // the effects against the HTTP / RTSP / ENet layers.

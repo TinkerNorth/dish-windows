@@ -1,0 +1,147 @@
+{
+  "schema_version": 1,
+  "title": "LLVM Coverage + MC/DC Gate (`dish-windows`)",
+  "hysteresis_pct": 0.25,
+  "min_diff_lines_for_gate": 10,
+  "min_diff_branches_for_gate": 6,
+  "auto_ratchet_nudge_delta_pct": 1.0,
+  "max_coverage_exclusions": 0,
+  "source_prefixes": [
+    "src/"
+  ],
+  "scan_roots": [
+    "src"
+  ],
+  "exclude_patterns": [
+    "_autogen/",
+    "\\.rcc/",
+    "^src/UI/DishTokens\\.h$"
+  ],
+  "path_guards": {
+    "src/core/": [
+      "line",
+      "branch",
+      "region",
+      "function",
+      "mcdc"
+    ],
+    "src/architecture/": [
+      "line",
+      "function"
+    ]
+  },
+  "tiers": {
+    "tier0_pure_core": {
+      "include": [
+        "^src/core/",
+        "^src/architecture/"
+      ],
+      "exclude": [],
+      "floors": {
+        "line": 94.5,
+        "branch": 84.5,
+        "region": 92.5,
+        "function": 95.0,
+        "mcdc": 62.5
+      },
+      "north_star": {
+        "line": 100.0,
+        "branch": 100.0,
+        "region": 100.0,
+        "function": 100.0,
+        "mcdc": 95.0
+      },
+      "diff_floors": {
+        "line": 90.0,
+        "branch": 85.0
+      }
+    },
+    "tier1_domain_engine": {
+      "include": [
+        "^src/composer/",
+        "^src/repository/",
+        "^src/Network/",
+        "^src/update/",
+        "^src/Models/",
+        "^src/Util/",
+        "^src/source/(?:http|connection|controllerdb|net|store|diagnostics|library|notification|inputrate|input)/"
+      ],
+      "exclude": [
+        "^src/source/input/DesktopInputCapture\\.(?:cpp|h)$"
+      ],
+      "floors": {
+        "line": 80.5,
+        "branch": 61.5,
+        "region": 75.5,
+        "function": 83.0
+      },
+      "north_star": {
+        "line": 90.0,
+        "branch": 80.0,
+        "region": 85.0,
+        "function": 90.0
+      },
+      "diff_floors": {
+        "line": 80.0,
+        "branch": 75.0
+      }
+    },
+    "tier2_ui_logic": {
+      "include": [
+        "^src/app/",
+        "^src/UI/",
+        "^src/qml/"
+      ],
+      "exclude": [
+        "DirectDxgiPresenter\\.(?:cpp|h)$",
+        "ScreenVideoItem\\.(?:cpp|h)$",
+        "^src/qml/chrome/FramelessWindowChrome\\.(?:cpp|h)$",
+        "^src/qml/chrome/ChromeBridge\\.(?:cpp|h)$",
+        "^src/qml/QmlEntryPoint\\.(?:cpp|h)$",
+        "^src/qml/AppArtworkImageProvider\\.(?:cpp|h)$",
+        "^src/UI/CrashHandler\\.(?:cpp|h)$",
+        "^src/UI/common/ExternalLink\\.(?:cpp|h)$"
+      ],
+      "floors": {
+        "line": 54.5,
+        "branch": 38.5,
+        "region": 46.0,
+        "function": 46.0
+      },
+      "north_star": {
+        "line": 85.0,
+        "branch": 75.0,
+        "region": 80.0,
+        "function": 85.0
+      },
+      "diff_floors": {
+        "line": 75.0,
+        "branch": 68.0
+      }
+    },
+    "tier3_platform_glue": {
+      "include": [
+        "^src/source/(?:usb|screen|system|tray|audio)/",
+        "^src/source/input/DesktopInputCapture\\.(?:cpp|h)$",
+        "^src/Input/",
+        "DirectDxgiPresenter\\.(?:cpp|h)$",
+        "ScreenVideoItem\\.(?:cpp|h)$",
+        "^src/qml/chrome/FramelessWindowChrome\\.(?:cpp|h)$",
+        "^src/qml/chrome/ChromeBridge\\.(?:cpp|h)$",
+        "^src/qml/QmlEntryPoint\\.(?:cpp|h)$",
+        "^src/qml/AppArtworkImageProvider\\.(?:cpp|h)$",
+        "^src/UI/CrashHandler\\.(?:cpp|h)$",
+        "^src/UI/common/ExternalLink\\.(?:cpp|h)$",
+        "^src/main\\.cpp$"
+      ],
+      "exclude": [],
+      "floors": {
+        "line": 67.0
+      },
+      "north_star": {
+        "line": 75.0
+      },
+      "diff_floors": {}
+    }
+  }
+}

@@ -121,8 +121,6 @@ set(DISH_TEST_SOURCES
     test_trackpad_pick_store.cpp
     test_touchpad_mode_repository.cpp
     test_touchpad_mode_store.cpp
-    test_pairing_machine.cpp
-    test_satellite_session_machine.cpp
     test_udp_opcodes.cpp
     test_session_reconcile.cpp
     test_satellite_link_state.cpp
@@ -349,7 +347,14 @@ set(DISH_TEST_SOURCES
     test_gamepad_ui_routing.cpp
     test_handheld_detection.cpp
     test_app_model_lifecycle.cpp
+    test_app_model_composition.cpp
     test_app_model_sleep.cpp
+    test_win_hid_collection.cpp
+    test_win_hid_gateway.cpp
+    test_screen_media_viewer_adapter.cpp
+    test_pure_core_properties.cpp
+    test_pure_core_contracts.cpp
+    test_cross_client_golden_vectors.cpp
     test_screen_transient_clock.cpp
     test_cast_target_poller.cpp
     test_screen_session_registry.cpp
@@ -400,7 +405,10 @@ add_executable(DishCoreTests
     test_fixed_slab_pool.cpp
     test_wake_session_machine.cpp
     test_image_completeness.cpp
-    test_install_identity_verdict.cpp)
+    test_install_identity_verdict.cpp
+    test_win_hid_collection.cpp
+    test_pure_core_properties.cpp
+    test_pure_core_contracts.cpp)
 set_target_properties(DishCoreTests PROPERTIES
     AUTOMOC OFF
     AUTORCC OFF
@@ -425,13 +433,44 @@ else()
     catch_discover_tests(DishCoreTests TEST_PREFIX "purecore/")
 endif()
 
-# Mechanical static architecture guard tests (ERR-R4-W01 & ERR-R4-W10).
+# Deterministic parser fuzz corpus & mutation suite (103a §4.3): runs committed
+# seeds + 5,000 SplitMix64 mutations per parser under Debug, ASan, and Coverage.
+add_executable(DishFuzzCorpusTests
+    CrtAssertToStderr.cpp
+    fuzz/test_fuzz_corpus.cpp)
+target_include_directories(DishFuzzCorpusTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(DishFuzzCorpusTests
+    PRIVATE
+        dish_io
+        Qt6::Core
+        Qt6::Network
+        Catch2::Catch2WithMain
+        dish_warnings
+        dish_strict)
+add_test(NAME DishFuzzCorpusTests COMMAND DishFuzzCorpusTests)
+if(WIN32)
+    set(_dish_fuzz_env
+        "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Network>")
+    if(DISH_ENABLE_ASAN AND DISH_ASAN_RUNTIME_DIR)
+        list(APPEND _dish_fuzz_env "PATH=path_list_prepend:${DISH_ASAN_RUNTIME_DIR}")
+    endif()
+    set_tests_properties(DishFuzzCorpusTests PROPERTIES
+        ENVIRONMENT_MODIFICATION "${_dish_fuzz_env}")
+endif()
+
+# Mechanical static architecture, coverage-gate, and test-map guards.
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if(Python3_FOUND)
     add_test(NAME ArchitectureGuardSelfTests
         COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/scripts/test_check_architecture.py)
+    add_test(NAME CoverageGateSelfTests
+        COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/scripts/test_check_coverage.py)
+    add_test(NAME TestMapSelfTests
+        COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/scripts/test_generate_test_map.py)
     add_test(NAME ArchitectureGuards
         COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/scripts/check-architecture.py)
+    add_test(NAME TestMapSync
+        COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/scripts/generate_test_map.py --check)
 endif()
 
 # The input-path bench's pure helpers, tested here because they decide what the bench reports.
@@ -672,12 +711,40 @@ function(dish_isolate_tests folder)
     get_property(targets DIRECTORY ${folder} PROPERTY BUILDSYSTEM_TARGETS)
     foreach(target IN LISTS targets)
         get_target_property(type ${target} TYPE)
-        if(NOT type STREQUAL "EXECUTABLE" OR target IN_LIST runs_no_test)
+        if(NOT type STREQUAL "EXECUTABLE")
+            continue()
+        endif()
+        set_target_properties(${target} PROPERTIES JOB_POOL_LINK dish_exe_deploy)
+        if(target IN_LIST runs_no_test)
             continue()
         endif()
         target_sources(${target} PRIVATE HermeticProcess.cpp HermeticPads.cpp)
         if(NOT target IN_LIST no_network_guard)
             target_sources(${target} PRIVATE HermeticNetwork.cpp)
+        endif()
+        if(DISH_COVERAGE)
+            # Instrument test TUs with MC/DC as well so header-only units under
+            # src/core/ and src/architecture/ instantiated inside tests record
+            # full Line/Branch/Region/Function/MC/DC coverage. llvm-cov filters
+            # out tests/ at export time.
+            if(MSVC)
+                target_compile_options(${target} PRIVATE
+                    /clang:-fprofile-instr-generate
+                    /clang:-fcoverage-mapping
+                    /clang:-fcoverage-mcdc
+                    "SHELL:-Xclang -fmcdc-max-conditions=16")
+            else()
+                target_compile_options(${target} PRIVATE
+                    -fprofile-instr-generate
+                    -fcoverage-mapping
+                    -fcoverage-mcdc
+                    "SHELL:-Xclang -fmcdc-max-conditions=16")
+            endif()
+            if(DISH_CLANG_PROFILE_RT)
+                target_link_libraries(${target} PRIVATE "${DISH_CLANG_PROFILE_RT}")
+            else()
+                target_link_options(${target} PRIVATE -fprofile-instr-generate)
+            endif()
         endif()
     endforeach()
     get_property(folders DIRECTORY ${folder} PROPERTY SUBDIRECTORIES)

@@ -14,9 +14,9 @@
 #include "composer/PowerLifecycleBridge.h"
 #include "composer/ScreenSessionRegistry.h"
 #include "fakes/FakeClock.h"
+#include "fakes/FakeMediaViewerPort.h"
 #include "source/screen/CastTargetPoller.h"
 #include "source/screen/ScreenControlTransport.h"
-#include "source/screen/ScreenMediaViewerAdapter.h"
 #include "source/system/QtTimerScheduler.h"
 
 #include <memory>
@@ -29,6 +29,8 @@ struct ScreenStackHarness {
     dish::source::screen::ScreenControlTransport transport;
     dish::source::screen::CastTargetPoller castPoller;
     dish::composer::ScreenSessionRegistry registry;
+    FakeMediaViewerPort* viewer = nullptr;
+    FakeSystemMediaControlsPort* smtc = nullptr;
     dish::composer::MediaPipelineSupervisor media;
     dish::composer::MultiStreamController multiStream;
     dish::composer::PowerLifecycleBridge power;
@@ -38,14 +40,27 @@ struct ScreenStackHarness {
         : clock(initialNowMs), scheduler(nullptr), transport(wifi, store, nullptr),
           castPoller(&transport, &scheduler, nullptr),
           registry(&transport, &castPoller, &clock, &scheduler, nullptr),
-          media(&transport, std::make_unique<dish::source::screen::ScreenMediaViewerAdapter>(),
-                std::make_unique<dish::source::screen::WinSystemMediaControlsAdapter>(), nullptr,
-                nullptr, &clock, &scheduler, nullptr),
+          media(&transport, makeViewer(viewer), makeSmtc(smtc), nullptr, nullptr, &clock,
+                &scheduler, nullptr),
           multiStream(&transport, &registry, &media, &castPoller, nullptr),
           power(&transport, &registry, &media, &multiStream, &castPoller, nullptr, &clock,
                 &scheduler, nullptr) {}
 
     ~ScreenStackHarness() { power.prepareQuitStopScreen(); }
+
+  private:
+    static std::unique_ptr<dish::source::screen::IScreenMediaViewerPort>
+    makeViewer(FakeMediaViewerPort*& out) {
+        auto v = std::make_unique<FakeMediaViewerPort>();
+        out = v.get();
+        return v;
+    }
+    static std::unique_ptr<dish::source::screen::ISystemMediaControlsPort>
+    makeSmtc(FakeSystemMediaControlsPort*& out) {
+        auto s = std::make_unique<FakeSystemMediaControlsPort>();
+        out = s.get();
+        return s;
+    }
 };
 
 } // namespace dish::test

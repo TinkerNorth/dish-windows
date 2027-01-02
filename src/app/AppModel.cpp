@@ -21,6 +21,7 @@
 #include "core/reducer/SlotPathFields.h"
 #include "core/reducer/TouchpadRouting.h"
 #include "core/reducer/UsbTwinDedup.h"
+#include "source/audio/SdlAudioGateway.h"
 #include "source/net/WakeOnLanSender.h"
 #include "source/screen/ScreenMediaViewerAdapter.h"
 #include "source/system/PowerStatus.h"
@@ -125,7 +126,57 @@ AppModel::Surroundings AppModel::Surroundings::ofThisPc() {
             .wifi = net::realWifiManagerEffects(),
             .moonlightScan = &net::MoonlightManager::scanLan,
             .machineAnchor = std::make_shared<source::WindowsMachineAnchor>(),
-            .connectionSettings = nullptr};
+            .connectionSettings = nullptr,
+            .httpClient = nullptr,
+            .audio = std::make_unique<source::audio::SdlAudioGateway>(),
+            .mediaViewer = std::make_unique<source::screen::ScreenMediaViewerAdapter>(),
+            .mediaControls = std::make_unique<source::screen::WinSystemMediaControlsAdapter>(),
+            .startup = std::make_unique<source::WindowsRunKeyStartupGateway>(),
+            .scheduler = std::make_unique<source::WindowsSchedulerGateway>(),
+            .controllerDb = std::make_unique<source::controllerdb::HttpControllerDbGateway>(),
+            .crashBackend = std::make_unique<composer::SentryCrashReportingBackend>(),
+            .bluetoothProbe = &source::probeBluetoothRadio,
+            .mailShell = source::windowsMailShell(),
+            .machineIdentity = source::readMachineIdentity(),
+            .readPowerStatus = &source::readPowerStatus,
+            .countUsbHostControllers = &source::countUsbHostControllers};
+}
+
+net::ConnectionHub::SlotCapabilityCallbacks AppModel::makeHubCallbacks() {
+    net::ConnectionHub::SlotCapabilityCallbacks callbacks;
+    callbacks.lightbar = [this](const QString& slotId) {
+        return reducer::slotCarriesFeedback(feedbackInputs(slotId),
+                                            reducer::FeedbackKind::Lightbar);
+    };
+    callbacks.triggerEffects = [this](const QString& slotId) {
+        return reducer::slotCarriesFeedback(feedbackInputs(slotId),
+                                            reducer::FeedbackKind::TriggerEffects);
+    };
+    callbacks.playerLeds = [this](const QString& slotId) {
+        return reducer::slotCarriesFeedback(feedbackInputs(slotId),
+                                            reducer::FeedbackKind::PlayerLeds);
+    };
+    callbacks.motion = [this](const QString& slotId) {
+        return featureSettings_->motionForwardingEnabled() && slotHardware(slotId).hasMotion &&
+               motionEnabledStore_.isEnabled(slotId.toStdString());
+    };
+    callbacks.rumble = [this](const QString& slotId) {
+        return featureSettings_->rumbleForwardingEnabled() &&
+               reducer::slotCarriesFeedback(feedbackInputs(slotId), reducer::FeedbackKind::Rumble);
+    };
+    callbacks.mic = [this](const QString& slotId) { return micCapAdvertised(slotId); };
+    callbacks.speaker = [this](const QString& slotId) { return speakerCapAdvertised(slotId); };
+    callbacks.hapticAudio = [this](const QString& slotId) {
+        return hapticAudioCapAdvertised(slotId);
+    };
+    callbacks.extendedButtons = [this](const QString& slotId) {
+        return slotHardware(slotId).hasExtendedButtons;
+    };
+    callbacks.controllerType = [this](const QString& slotId) {
+        return resolveControllerType(slotId);
+    };
+    callbacks.touchpadMode = [this](const QString& slotId) { return declaredTouchpadMode(slotId); };
+    return callbacks;
 }
 
 AppModel::AppModel(Surroundings surroundings, QObject* parent)
@@ -138,9 +189,12 @@ AppModel::AppModel(Surroundings surroundings, QObject* parent)
           connectionSettings_, std::move(surroundings.machineAnchor))),
       settledIdentity_(installIdentity_->settle()),
       store_(std::make_unique<net::ConnectionStore>(connectionSettings_, installIdentity_)),
-      wifi_(std::make_unique<net::WifiConnectionManager>(store_.get(), new net::HTTPClient,
-                                                         std::move(surroundings.wifi), nullptr)),
-      hub_(std::make_unique<net::ConnectionHub>(wifi_.get(), store_.get(), nullptr)),
+      wifi_(std::make_unique<net::WifiConnectionManager>(
+          store_.get(),
+          surroundings.httpClient ? surroundings.httpClient.release() : new net::HTTPClient,
+          std::move(surroundings.wifi), nullptr)),
+      hub_(std::make_unique<net::ConnectionHub>(wifi_.get(), store_.get(), makeHubCallbacks(),
+                                                nullptr)),
       connections_(
           std::make_unique<composer::ConnectionCoordinator>(wifi_.get(), hub_.get(), nullptr)),
       diagnosticsRecorder_(connections_->connections(), &diagnosticsLog_, &wallClockMs),
@@ -155,7 +209,8 @@ AppModel::AppModel(Surroundings surroundings, QObject* parent)
       wakeComposer_(streamingSlotCount_, controllerActivity_.state(), keepAwakeStore_.state(),
                     screenPictureAwake_),
       wakeController_(wakeComposer_.state(), inhibitor_.get()),
-      themeController_(themeStore_.state()), crashController_(crashStore_.state(), &crashBackend_),
+      crashBackend_(std::move(surroundings.crashBackend)), themeController_(themeStore_.state()),
+      crashController_(crashStore_.state(), crashBackend_.get()),
       tray_(std::move(surroundings.tray)),
       notifier_(std::make_unique<source::TrayBalloonNotifier>(tray_.get())),
       sleepMonitor_(std::move(surroundings.sleepMonitor)),
@@ -168,16 +223,17 @@ AppModel::AppModel(Surroundings surroundings, QObject* parent)
           screenTransport_.get(), castPoller_.get(), &screenClock_, screenScheduler_.get(),
           nullptr)),
       mediaSupervisor_(std::make_unique<composer::MediaPipelineSupervisor>(
-          screenTransport_.get(), std::make_unique<source::screen::ScreenMediaViewerAdapter>(),
-          std::make_unique<source::screen::WinSystemMediaControlsAdapter>(), &displayWakePort_,
-          &moonlight_, &screenClock_, screenScheduler_.get(), nullptr)),
+          screenTransport_.get(), std::move(surroundings.mediaViewer),
+          std::move(surroundings.mediaControls), &displayWakePort_, &moonlight_, &screenClock_,
+          screenScheduler_.get(), nullptr)),
       multiStream_(std::make_unique<composer::MultiStreamController>(
           screenTransport_.get(), screenRegistry_.get(), mediaSupervisor_.get(), castPoller_.get(),
           nullptr)),
       powerBridge_(std::make_unique<composer::PowerLifecycleBridge>(
           screenTransport_.get(), screenRegistry_.get(), mediaSupervisor_.get(), multiStream_.get(),
           castPoller_.get(), sleepMonitor_.get(), &screenClock_, screenScheduler_.get(), nullptr)),
-      bluetoothRadio_(std::make_unique<source::BluetoothRadioSource>(nullptr)),
+      bluetoothRadio_(std::make_unique<source::BluetoothRadioSource>(
+          std::move(surroundings.bluetoothProbe), nullptr)),
       backgroundCoordinator_(std::make_unique<composer::BackgroundCoordinator>(
           &backgroundStore_, tray_.get(), notifier_.get(), nullptr)),
       sleepCoordinator_(std::make_unique<composer::SleepCoordinator>(
@@ -186,20 +242,28 @@ AppModel::AppModel(Surroundings surroundings, QObject* parent)
       goodbyeWait_(surroundings.goodbyeWait),
       trayComposer_(backgroundCoordinator_->windowVisible(), streamingSlotCount_, trayContext_),
       trayController_(trayComposer_.state(), tray_.get()),
-      startupGateway_(std::make_unique<source::WindowsRunKeyStartupGateway>()),
+      startupGateway_(std::move(surroundings.startup)),
       taskbarGateway_(std::move(surroundings.taskbar)), taskbarController_(taskbarGateway_.get()),
       updateCoordinator_(&updatePrefs_, nullptr),
       catalogHttp_(std::make_unique<net::HTTPClient>(nullptr)), catalogRepo_(catalogHttp_.get()),
-      motionEnabledStore_(&motionPrefRepo_), joystickRemapStore_(&joystickRemapRepo_),
-      catalogSnapshot_(composer::CatalogSnapshot{}), catalogComposer_(catalogSnapshot_),
-      usbPathStore_(&usbPathRepo_), usbGateway_(surroundings.usb(padModels_)), usbObserver_(this),
-      usbNotify_(nullptr),
+      motionEnabledStore_(&motionPrefRepo_), audioGateway_(std::move(surroundings.audio)),
+      micEngine_(audioGateway_.get()), speakerEngine_(audioGateway_.get()),
+      joystickRemapStore_(&joystickRemapRepo_), catalogSnapshot_(composer::CatalogSnapshot{}),
+      catalogComposer_(catalogSnapshot_), usbPathStore_(&usbPathRepo_),
+      usbGateway_(surroundings.usb(padModels_)), usbObserver_(this), usbNotify_(nullptr),
       usbScanWatcher_(
           std::make_unique<QFutureWatcher<std::vector<source::usb::UsbDeviceInfo>>>(nullptr)),
       usbDepartureConfirmTimer_(std::make_unique<QTimer>(nullptr)),
       usbDirectHealthTimer_(std::make_unique<QTimer>(nullptr)),
       usbFallbackScanTimer_(std::make_unique<QTimer>(nullptr)),
-      inputRateTimer_(std::make_unique<QTimer>(nullptr)) {
+      schedulerGateway_(std::move(surroundings.scheduler)), highResTimer_(1, *schedulerGateway_),
+      inputRateTimer_(std::make_unique<QTimer>(nullptr)),
+      controllerDbGateway_(std::move(surroundings.controllerDb)),
+      machine_(std::move(surroundings.machineIdentity)),
+      readPowerStatus_(std::move(surroundings.readPowerStatus)),
+      countUsbHostControllers_(std::move(surroundings.countUsbHostControllers)),
+      diagnosticsHandoff_(std::make_unique<source::DiagnosticsHandoff>(
+          std::move(surroundings.mailShell), nullptr)) {
     QObject::connect(hub_.get(), &net::ConnectionHub::changed, this, &AppModel::onHubChanged);
     QObject::connect(bridge_.get(), &input::SDLGamepadBridge::devicesChanged, this,
                      &AppModel::onBridgeDevicesChanged);
@@ -462,71 +526,6 @@ AppModel::AppModel(Surroundings surroundings, QObject* parent)
     taskbarUpdateSub_ = updateCoordinator_.status().subscribe(
         [this](const reducer::UpdateStatus&) { republishTaskbar(); }, /*emitCurrent=*/false);
 
-    // Every actuator cap goes through the one router, so the descriptor claims
-    // exactly what actuate*() would land: the SDL probe for a framework slot,
-    // the parser family plus a live claim for a synthetic one.
-    hub_->setLightbarCapabilityFn([this](const QString& slotId) {
-        return reducer::slotCarriesFeedback(feedbackInputs(slotId),
-                                            reducer::FeedbackKind::Lightbar);
-    });
-
-    // Protocol 2. The router's answer: a live Direct claim, or a Standard slot
-    // whose SDL driver takes the DualSense effect body. Any other Standard
-    // slot never advertises them, so the satellite never sends 0x0010 /
-    // 0x0011 into a path that would drop them.
-    hub_->setTriggerEffectsCapabilityFn([this](const QString& slotId) {
-        return reducer::slotCarriesFeedback(feedbackInputs(slotId),
-                                            reducer::FeedbackKind::TriggerEffects);
-    });
-    hub_->setPlayerLedsCapabilityFn([this](const QString& slotId) {
-        return reducer::slotCarriesFeedback(feedbackInputs(slotId),
-                                            reducer::FeedbackKind::PlayerLeds);
-    });
-
-    // CAP_MOTION is sent iff the pad HAS a gyro and the user left motion
-    // enabled, so an Xbox pad never advertises it. Same rule as
-    // MotionCapability::toCapBits. A synthetic slot reads the parser family, so
-    // a Direct-claimed DualSense/DS4/Switch Pro advertises the IMU its decoder
-    // streams (a bridge-only scan used to miss it, and the satellite dropped
-    // every MOTION packet a Direct pad sent).
-    hub_->setMotionCapabilityFn([this](const QString& slotId) {
-        return featureSettings_->motionForwardingEnabled() && slotHardware(slotId).hasMotion &&
-               motionEnabledStore_.isEnabled(slotId.toStdString());
-    });
-
-    // CAP_RUMBLE follows the active path's real actuator and the global rumble gate.
-    hub_->setRumbleCapabilityFn([this](const QString& slotId) {
-        return featureSettings_->rumbleForwardingEnabled() &&
-               reducer::slotCarriesFeedback(feedbackInputs(slotId), reducer::FeedbackKind::Rumble);
-    });
-
-    // CAP_MIC / CAP_SPEAKER / CAP_HAPTIC_AUDIO are promises the host streams on,
-    // or lights the mute lamp on, with no check of its own, so each is the
-    // engines' own rule (audio::audioCapAdvertised): the audio route (the
-    // matcher's answer for the slot's USB pad, on either HID path), the
-    // per-binding toggle, the host's grant on the bound connection, and no
-    // endpoint the audio stack refused. The haptic lanes ride the speaker
-    // toggle: one endpoint, one switch, and a user who switched the pad's
-    // audio off wants the host to fall back to rumble, not to keep streaming
-    // a waveform nobody plays.
-    hub_->setMicCapabilityFn([this](const QString& slotId) { return micCapAdvertised(slotId); });
-    hub_->setSpeakerCapabilityFn(
-        [this](const QString& slotId) { return speakerCapAdvertised(slotId); });
-    hub_->setHapticAudioCapabilityFn(
-        [this](const QString& slotId) { return hapticAudioCapAdvertised(slotId); });
-    // CAP_EXTENDED_BUTTONS (protocol 4) is the pad's own: the model table for a
-    // Direct pad, SDL's mapping for a Standard one. No user switch, like the
-    // other hardware facts.
-    hub_->setExtendedButtonsCapabilityFn(
-        [this](const QString& slotId) { return slotHardware(slotId).hasExtendedButtons; });
-
-    // The user's Emulate override wins over the SDL hardware classification;
-    // resolveControllerType applies that ladder.
-    hub_->setControllerTypeFn(
-        [this](const QString& slotId) { return resolveControllerType(slotId); });
-
-    hub_->setTouchpadModeFn([this](const QString& slotId) { return declaredTouchpadMode(slotId); });
-
     // Dormant until start() arms the scan timer. reconcile() then auto-claims
     // the verified fast-lane models; every other or failed pad stays on SDL via
     // the FSM's Routed phase.
@@ -538,8 +537,8 @@ AppModel::AppModel(Surroundings surroundings, QObject* parent)
         &lightbarEnabledStore_});
     router_->attach();
     benchClock_ = std::make_unique<composer::QtBenchClock>();
-    bench_ = std::make_unique<composer::FeedbackBenchCoordinator>(router_.get(), &audioGateway_,
-                                                                  &padOutcomes_, benchClock_.get());
+    bench_ = std::make_unique<composer::FeedbackBenchCoordinator>(
+        router_.get(), audioGateway_.get(), &padOutcomes_, benchClock_.get());
     QObject::connect(bench_.get(), &composer::FeedbackBenchCoordinator::benchChanged, this,
                      &AppModel::reconcileHighRateSession);
     // The rumble and per-controller light bar switches ride the published routes, so a flip
@@ -642,12 +641,9 @@ AppModel::AppModel(Surroundings surroundings, QObject* parent)
     controllerDbSub_ = controllerDbStore_->state().subscribe(
         [this](const source::controllerdb::ControllerDbStatus&) { refreshPadModels(); },
         /*emitCurrent=*/false);
-    controllerDbGateway_ = std::make_unique<source::controllerdb::HttpControllerDbGateway>();
     controllerDbCoordinator_ = std::make_unique<composer::ControllerDbCoordinator>(
         controllerDbStore_.get(), &controllerDbPrefs_, controllerDbGateway_.get(), &wallClockMs,
         nullptr);
-    machine_ = source::readMachineIdentity();
-    diagnosticsHandoff_ = std::make_unique<source::DiagnosticsHandoff>(nullptr);
 
     rebuild();
 }
@@ -748,11 +744,11 @@ AppModel::~AppModel() {
 }
 
 std::optional<diagnostics::PowerStatusBytes> AppModel::readPowerStatus() const {
-    return source::readPowerStatus();
+    return readPowerStatus_ ? readPowerStatus_() : std::nullopt;
 }
 
 std::optional<int> AppModel::countUsbHostControllers() const {
-    return source::countUsbHostControllers();
+    return countUsbHostControllers_ ? countUsbHostControllers_() : std::nullopt;
 }
 
 void AppModel::installRumbleHandlers() {
@@ -1916,8 +1912,8 @@ void AppModel::resolveAudioRoutes() {
     // audio stack about every sound card only runs when USB pads or audio
     // endpoints actually changed.
     auto routes = audio::resolvePadAudioRoutes(
-        pads, audioGateway_.captureDeviceNames(), audioGateway_.playbackDeviceNames(),
-        [this](const std::string& name) { return audioGateway_.playbackDeviceChannels(name); });
+        pads, audioGateway_->captureDeviceNames(), audioGateway_->playbackDeviceNames(),
+        [this](const std::string& name) { return audioGateway_->playbackDeviceChannels(name); });
     if (!router_->setPadAudioRoutes(std::move(routes))) { return; }
     // The caps fold reads the routes, so every bound slot's descriptor has to
     // re-fold and re-PUT — this is the "an endpoint appeared/vanished
@@ -2136,9 +2132,9 @@ void AppModel::onAudioDevicesChanged() {
     const bool anyUsbPads = usbManager_ != nullptr && !usbManager_->controllers().empty();
     if (!anyUsbPads && lastAudioPadCandidates_.empty()) { return; }
     const audio::RefusedSlots lapsedPlayout =
-        speakerEngine_.closeOnDevicesAbsent(audioGateway_.playbackDeviceNames());
+        speakerEngine_.closeOnDevicesAbsent(audioGateway_->playbackDeviceNames());
     const audio::RefusedSlots lapsedCapture =
-        micEngine_.closeOnDevicesAbsent(audioGateway_.captureDeviceNames());
+        micEngine_.closeOnDevicesAbsent(audioGateway_->captureDeviceNames());
     resolveAudioRoutes();
     reconcileAudioEngines();
     for (const auto& slotId : lapsedPlayout) { republishSlotCaps(QString::fromStdString(slotId)); }

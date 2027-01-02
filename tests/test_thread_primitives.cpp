@@ -202,6 +202,8 @@ TEST_CASE("a consumer of the latest value sees values in publish order, ending w
         if (const auto got = box.take()) {
             if (got->value <= last) { increasing = false; }
             last = got->value;
+        } else {
+            std::this_thread::yield();
         }
     }
     producer.join();
@@ -229,14 +231,21 @@ TEST_CASE("a ring carries a producer thread's items to a consumer thread in orde
     SpscRing<std::uint64_t, 64> ring;
     std::thread producer([&] {
         for (std::uint64_t i = 0; i < kItems;) {
-            if (ring.push(i)) { ++i; }
+            if (ring.push(i)) {
+                ++i;
+            } else {
+                std::this_thread::yield();
+            }
         }
     });
     std::uint64_t expected = 0;
     bool ordered = true;
     while (expected < kItems) {
         std::uint64_t out = 0;
-        if (!ring.pop(out)) { continue; }
+        if (!ring.pop(out)) {
+            std::this_thread::yield();
+            continue;
+        }
         if (out != expected) { ordered = false; }
         ++expected;
     }
@@ -342,7 +351,11 @@ TEST_CASE("producers on several threads each keep their own order through the qu
             for (int i = 0; i < kEach;) {
                 const auto item =
                     (static_cast<std::uint64_t>(p) << 32) | static_cast<std::uint64_t>(i);
-                if (queue.push([item](std::uint64_t& cell) { cell = item; })) { ++i; }
+                if (queue.push([item](std::uint64_t& cell) { cell = item; })) {
+                    ++i;
+                } else {
+                    std::this_thread::yield();
+                }
             }
         });
     }
@@ -351,7 +364,10 @@ TEST_CASE("producers on several threads each keep their own order through the qu
     int popped = 0;
     std::uint64_t item = 0;
     while (popped < kProducers * kEach) {
-        if (!queue.pop(item)) { continue; }
+        if (!queue.pop(item)) {
+            std::this_thread::yield();
+            continue;
+        }
         const auto producer = static_cast<std::size_t>(item >> 32);
         const auto sequence = static_cast<std::int64_t>(item & 0xFFFFFFFFU);
         ordered = ordered && sequence == last[producer] + 1;
@@ -482,7 +498,11 @@ TEST_CASE("MpscQueue rejects when full, reports empty state, and preserves per-p
             for (int i = 0; i < kEach;) {
                 const auto item =
                     (static_cast<std::uint64_t>(p) << 32U) | static_cast<std::uint64_t>(i);
-                if (queue.push([item](std::uint64_t& dst) noexcept { dst = item; })) { ++i; }
+                if (queue.push([item](std::uint64_t& dst) noexcept { dst = item; })) {
+                    ++i;
+                } else {
+                    std::this_thread::yield();
+                }
             }
         });
     }
@@ -491,7 +511,10 @@ TEST_CASE("MpscQueue rejects when full, reports empty state, and preserves per-p
     int popped = 0;
     std::uint64_t item = 0;
     while (popped < kProducers * kEach) {
-        if (!queue.pop(item)) { continue; }
+        if (!queue.pop(item)) {
+            std::this_thread::yield();
+            continue;
+        }
         const auto producer = static_cast<std::size_t>(item >> 32U);
         const auto sequence = static_cast<std::int64_t>(item & 0xFFFFFFFFU);
         ordered = ordered && sequence == last[producer] + 1;

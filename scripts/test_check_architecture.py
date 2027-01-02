@@ -373,6 +373,78 @@ class CheckRepoRulesTests(unittest.TestCase):
         ratchet_errs = [e for e in errs if e.startswith("[RATCHET]")]
         self.assertEqual(len(ratchet_errs), 7, msg=f"Expected 7 stale ratchet errors, got: {ratchet_errs}")
 
+    def test_arch9b_forbids_real_os_adapters_outside_contract_tests(self) -> None:
+        _, errs = self._make_repo(
+            {
+                "src/core/Foo.h": "struct Foo {};\n",
+                "tests/test_foo.cpp": (
+                    '#include "core/Foo.h"\n'
+                    '#include "source/usb/WinHidGateway.h"\n'
+                    "void bad() {\n"
+                    "    WinHidGateway gw;\n"
+                    "    ScreenMediaViewerAdapter adapter;\n"
+                    "}\n"
+                ),
+                "tests/test_win_hid_gateway.cpp": (
+                    '#include "source/usb/WinHidGateway.h"\n'
+                    "void ok() { WinHidGateway gw; }\n"
+                ),
+                "scripts/test-enumeration.json": json.dumps(
+                    {"schema_version": 1, "max_exemptions": 0, "suite_overrides": {}, "exemptions": {}}
+                ),
+            }
+        )
+        arch9b = [e for e in errs if "[ARCH-9b]" in e]
+        self.assertEqual(len(arch9b), 2, msg=f"Expected 2 ARCH-9b hits, got: {arch9b}")
+        self.assertTrue(all("tests/test_foo.cpp" in e for e in arch9b))
+
+    def test_arch13_catches_unmapped_stale_duplicate_blank_reason_and_over_budget(self) -> None:
+        _, errs = self._make_repo(
+            {
+                "src/core/Covered.h": "struct Covered {};\n",
+                "src/core/Unmapped.h": "struct Unmapped {};\n",
+                "src/core/DualListed.h": "struct DualListed {};\n",
+                "src/core/BlankReason.h": "struct BlankReason {};\n",
+                "src/core/ValidExempt.h": "struct ValidExempt {};\n",
+                "tests/test_covered.cpp": '#include "core/Covered.h"\n',
+                "scripts/test-enumeration.json": json.dumps(
+                    {
+                        "schema_version": 1,
+                        "max_exemptions": 2,
+                        "suite_overrides": {
+                            "core/DualListed": ["tests/test_covered.cpp"],
+                            "core/StaleOverride": ["tests/test_covered.cpp"],
+                        },
+                        "exemptions": {
+                            "core/DualListed": "also in overrides",
+                            "core/BlankReason": "   ",
+                            "core/ValidExempt": "pure OS shim",
+                            "core/StaleExempt": "deleted unit",
+                            "core/Covered": "redundant exemption",
+                        },
+                    }
+                ),
+            }
+        )
+        arch13 = [e for e in errs if "[ARCH-13]" in e]
+        joined = "\n".join(arch13)
+        self.assertIn("unmapped unit 'src/core/Unmapped'", joined)
+        self.assertIn("stale suite_overrides entry 'core/StaleOverride'", joined)
+        self.assertIn("stale exemption entry 'core/StaleExempt'", joined)
+        self.assertIn("duplicate enumeration entry 'core/DualListed'", joined)
+        self.assertIn("blank exemption reason for 'core/BlankReason'", joined)
+        self.assertIn("redundant exemption 'core/Covered'", joined)
+        self.assertIn("exemption budget exceeded: 5 exemptions > max_exemptions 2", joined)
+
+    def test_arch13_missing_manifest_fails_closed_when_tests_exist(self) -> None:
+        _, errs = self._make_repo(
+            {
+                "src/core/Foo.h": "struct Foo {};\n",
+                "tests/test_foo.cpp": '#include "core/Foo.h"\n',
+            }
+        )
+        self.assertTrue(any("[ARCH-13] missing unit-test enumeration manifest" in e for e in errs))
+
 
 if __name__ == "__main__":
     unittest.main()

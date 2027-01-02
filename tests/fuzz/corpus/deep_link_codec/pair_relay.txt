@@ -1,0 +1,1 @@
+dish://pair-relay?code=123456&host=10.0.0.5

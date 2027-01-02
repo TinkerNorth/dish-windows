@@ -9,6 +9,7 @@
 #include "Models/Models.h"
 #include "Network/ConnectionHub.h"
 #include "Network/ConnectionStore.h"
+#include "Network/HTTPClient.h"
 #include "Network/MoonlightManager.h"
 #include "Network/WifiConnectionManager.h"
 #include "app/SlotRouter.h"
@@ -60,8 +61,8 @@
 #include "core/audio/AudioRefusal.h"
 #include "core/audio/PadAudioMatcher.h"
 #include "core/thread/TrackedMutex.h"
+#include "source/audio/AudioDeviceGateway.h"
 #include "source/audio/MicCaptureEngine.h"
-#include "source/audio/SdlAudioGateway.h"
 #include "source/audio/SpeakerPlayoutEngine.h"
 #include "source/controllerdb/ControllerDbGateway.h"
 #include "source/controllerdb/ControllerDbStore.h"
@@ -165,6 +166,21 @@ class AppModel : public QObject {
         // Optional injected QSettings for connection/identity tests; nullptr uses
         // the default HKCU\Software\Dish\Dish store.
         std::shared_ptr<QSettings> connectionSettings;
+        // Optional injected HTTPClient for hermetic REST tests; nullptr creates a live client.
+        std::unique_ptr<net::HTTPClient> httpClient;
+        // Machine-facing audio, media, OS shell, telemetry, and hardware-probe seams (WIN-12).
+        std::unique_ptr<source::audio::AudioDeviceGateway> audio;
+        std::unique_ptr<source::screen::IScreenMediaViewerPort> mediaViewer;
+        std::unique_ptr<source::screen::ISystemMediaControlsPort> mediaControls;
+        std::unique_ptr<source::StartupGateway> startup;
+        std::unique_ptr<source::SchedulerGateway> scheduler;
+        std::unique_ptr<source::controllerdb::ControllerDbPort> controllerDb;
+        std::unique_ptr<composer::CrashReportingBackend> crashBackend;
+        source::BluetoothRadioSource::ProbeFn bluetoothProbe;
+        source::MailShell mailShell;
+        source::MachineIdentity machineIdentity;
+        std::function<std::optional<diagnostics::PowerStatusBytes>()> readPowerStatus;
+        std::function<std::optional<int>()> countUsbHostControllers;
         // How long a suspend waits for session goodbyes to leave before answering Windows.
         std::chrono::milliseconds goodbyeWait{1000};
 
@@ -693,6 +709,7 @@ class AppModel : public QObject {
     // guard makes a no-op. A drop is announced on errorMessage: the gate acts on
     // the user's behalf, so it owes them the reason.
     void applyBindingPresence();
+    net::ConnectionHub::SlotCapabilityCallbacks makeHubCallbacks();
 
     std::shared_ptr<QSettings> connectionSettings_;
     std::shared_ptr<repository::InstallIdentity> installIdentity_;
@@ -747,7 +764,7 @@ class AppModel : public QObject {
     source::OnboardingPreferenceStore onboardingStore_;
     source::ThemePreferenceStore themeStore_;
     source::CrashReportingStore crashStore_;
-    composer::SentryCrashReportingBackend crashBackend_;
+    std::unique_ptr<composer::CrashReportingBackend> crashBackend_;
     composer::ThemeController themeController_;
     composer::CrashReportingController crashController_;
 
@@ -844,12 +861,11 @@ class AppModel : public QObject {
     int capturingMicSlots_ = 0;
 
     // Declaration order: the gateway must outlive the engines that borrow it
-    // (members destroy in reverse order, so it is declared first). The gateway
-    // owns SDL_INIT_AUDIO — NOT the SDL bridge, whose gamepad subsystems
-    // stop/start independently.
-    source::audio::SdlAudioGateway audioGateway_;
-    source::audio::MicCaptureEngine micEngine_{&audioGateway_};
-    source::audio::SpeakerPlayoutEngine speakerEngine_{&audioGateway_};
+    // (members destroy in reverse order, so it is declared first). Production
+    // injects SdlAudioGateway; tests inject an in-memory fake.
+    std::unique_ptr<source::audio::AudioDeviceGateway> audioGateway_;
+    source::audio::MicCaptureEngine micEngine_;
+    source::audio::SpeakerPlayoutEngine speakerEngine_;
 
     // Absent = never picked; declaredTouchpadMode sends ds4 for it.
     repository::TouchpadModeRepository touchpadModeRepo_;
@@ -942,8 +958,8 @@ class AppModel : public QObject {
     std::unique_ptr<QTimer> usbFallbackScanTimer_;
     std::vector<audio::AudioPadCandidate> lastAudioPadCandidates_;
     bool audioEndpointsDirty_ = true;
-    source::WindowsSchedulerGateway schedulerGateway_;
-    source::DynamicTimerPeriod highResTimer_{1, schedulerGateway_};
+    std::unique_ptr<source::SchedulerGateway> schedulerGateway_;
+    source::DynamicTimerPeriod highResTimer_;
     bool inputInspectionActive_ = false;
     bool inputCaptureActive_ = false;
     reducer::PollRateSampler usbPollSampler_;
@@ -995,7 +1011,7 @@ class AppModel : public QObject {
     // talks to both and holds a subscription to the preference store.
     source::ControllerDbPreferenceStore controllerDbPrefs_;
     std::unique_ptr<source::controllerdb::ControllerDbStore> controllerDbStore_;
-    std::unique_ptr<source::controllerdb::HttpControllerDbGateway> controllerDbGateway_;
+    std::unique_ptr<source::controllerdb::ControllerDbPort> controllerDbGateway_;
     std::unique_ptr<composer::ControllerDbCoordinator> controllerDbCoordinator_;
     arch::Observable<source::controllerdb::ControllerDbStatus>::Subscription controllerDbSub_;
     // Refreshed at every rebuild: a pad keeps what it was matched to until it leaves.
@@ -1003,6 +1019,8 @@ class AppModel : public QObject {
     void refreshAttachedIdentities();
     source::PadTestOutcomeStore padOutcomes_;
     source::MachineIdentity machine_;
+    std::function<std::optional<diagnostics::PowerStatusBytes>()> readPowerStatus_;
+    std::function<std::optional<int>()> countUsbHostControllers_;
     std::unique_ptr<source::DiagnosticsHandoff> diagnosticsHandoff_;
     // The Diagnostics bench drives pads through router_ and the audio gateway and records into
     // padOutcomes_; made once the router exists, and let go first in the destructor, the clock
