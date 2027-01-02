@@ -124,11 +124,11 @@ MoonlightSession::~MoonlightSession() {
     // unbind, so the app the host is running is left for the next session to resume.
     cancelInFlightHandshake();
     {
-        const std::lock_guard<std::mutex> lock(bridge_->gateMtx);
+        const std::lock_guard<thread::TrackedMutex> lock(bridge_->gateMtx);
         bridge_->session = nullptr;
     }
     {
-        const std::lock_guard<std::mutex> lock(bridge_->hdrMtx);
+        const std::lock_guard<thread::TrackedMutex> lock(bridge_->hdrMtx);
         bridge_->mediaReceiver = nullptr;
     }
     if (pingTimer_ != nullptr) { pingTimer_->stop(); }
@@ -244,7 +244,7 @@ void MoonlightSession::wireControlHandlers() {
     });
     control_->setHdrModeHandler([bridge](const moonlight::HdrModeEvent& e) {
         {
-            const std::lock_guard<std::mutex> lock(bridge->hdrMtx);
+            const std::lock_guard<thread::TrackedMutex> lock(bridge->hdrMtx);
             if (bridge->mediaReceiver != nullptr) {
                 screen::Hdr10MasteringMetadata meta{};
                 if (e.enabled && e.hasMetadata) {
@@ -392,7 +392,7 @@ void MoonlightSession::onRtspNamedPorts(const RtspHandshakeResult& rtsp) {
         startPinging();
     } else {
         {
-            const std::lock_guard<std::mutex> lock(bridge_->hdrMtx);
+            const std::lock_guard<thread::TrackedMutex> lock(bridge_->hdrMtx);
             bridge_->mediaReceiver = mediaReceiver_.get();
         }
         if (streamOptions_.decodeMedia) { emit mediaReceiverChanged(); }
@@ -401,7 +401,7 @@ void MoonlightSession::onRtspNamedPorts(const RtspHandshakeResult& rtsp) {
 
 void MoonlightSession::closeMediaSockets() {
     {
-        const std::lock_guard<std::mutex> lock(bridge_->hdrMtx);
+        const std::lock_guard<thread::TrackedMutex> lock(bridge_->hdrMtx);
         bridge_->mediaReceiver = nullptr;
     }
     const bool hadMedia = mediaReceiver_ != nullptr && mediaReceiver_->isRunning();
@@ -915,7 +915,7 @@ void MoonlightSession::beginRtspAndControl() {
 
     QPointer<MoonlightSession> self(this);
     auto onRtspDone = [self, gen](std::optional<RtspHandshakeResult> result,
-                                  std::string failedStage) {
+                                  const std::string& failedStage) {
         if (self == nullptr || gen != self->handshakeGeneration_) { return; }
         self->rtspExchange_ = nullptr;
         if (!result.has_value() || result->controlPort == 0) {
@@ -942,23 +942,27 @@ void MoonlightSession::startControlConnectAsync(std::uint64_t gen,
     activeControlCancel_ = cancelFlag;
     auto control = control_;
     auto bridge = bridge_;
+    auto handshakePtr = std::make_shared<RtspHandshakeResult>(handshake);
     std::string ip = host_.ip.toStdString();
     std::array<std::uint8_t, 16> rikey = rikey_;
 
     QThreadPool::globalInstance()->start([control = std::move(control), bridge = std::move(bridge),
-                                          cancelFlag = std::move(cancelFlag), gen,
-                                          ip = std::move(ip), rikey, handshake]() {
-        const std::lock_guard<std::mutex> serial(bridge->connectSerialMtx);
+                                          cancelFlag = std::move(cancelFlag),
+                                          handshakePtr = std::move(handshakePtr), gen,
+                                          ip = std::move(ip), rikey]() mutable {
+        const std::lock_guard<thread::TrackedMutex> serial(bridge->connectSerialMtx);
         if (cancelFlag->load(std::memory_order_acquire)) { return; }
-        const bool ok = control->connect(ip, handshake.controlPort, rikey, handshake.connectData);
+        const bool ok =
+            control->connect(ip, handshakePtr->controlPort, rikey, handshakePtr->connectData);
         if (cancelFlag->load(std::memory_order_acquire)) {
             if (ok) { control->disconnect(); }
             return;
         }
-        CallbackBridge::invokeOnSession(bridge, [gen, ok, handshake](MoonlightSession& s) {
-            if (gen != s.handshakeGeneration_) { return; }
-            s.onRtspFinished(true, ok, handshake);
-        });
+        CallbackBridge::invokeOnSession(
+            bridge, [gen, ok, handshakePtr = std::move(handshakePtr)](MoonlightSession& s) {
+                if (gen != s.handshakeGeneration_) { return; }
+                s.onRtspFinished(true, ok, *handshakePtr);
+            });
     });
 }
 

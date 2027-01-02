@@ -392,12 +392,12 @@ class MoonlightSession : public QObject {
         DirectPlayerLedsHandler playerLeds;
     };
     struct CallbackBridge {
-        std::mutex gateMtx;
+        thread::TrackedMutex gateMtx{"moonlight.callbackGate"};
         MoonlightSession* session = nullptr;
-        std::mutex hdrMtx;
+        thread::TrackedMutex hdrMtx{"moonlight.hdrMedia"};
         MoonlightMediaReceiver* mediaReceiver = nullptr;
         // Serializes overlapping background ENet connect() calls on control_ (never locked on GUI).
-        std::mutex connectSerialMtx;
+        thread::TrackedMutex connectSerialMtx{"moonlight.controlConnect"};
         std::shared_ptr<moonlight::MoonlightMotionGate> motionGate;
         // Per controller number, the live mix of the host's two rumble streams. Only touched on
         // the ENet receive thread (both handlers run there), so no lock and no heap alloc.
@@ -424,14 +424,14 @@ class MoonlightSession : public QObject {
         }
         template <typename Fn>
         static void invokeOnSession(const std::shared_ptr<CallbackBridge>& bridge, Fn&& fn) {
-            const std::lock_guard<std::mutex> lock(bridge->gateMtx);
+            const std::lock_guard<thread::TrackedMutex> lock(bridge->gateMtx);
             if (bridge->session == nullptr) { return; }
             QMetaObject::invokeMethod(
                 bridge->session,
                 [bridge, call = std::forward<Fn>(fn)]() mutable {
                     MoonlightSession* live = nullptr;
                     {
-                        const std::lock_guard<std::mutex> inner(bridge->gateMtx);
+                        const std::lock_guard<thread::TrackedMutex> inner(bridge->gateMtx);
                         live = bridge->session;
                     }
                     if (live != nullptr) { call(*live); }
