@@ -397,46 +397,6 @@ scenario (times in microseconds):
 | vigem | V1 | wifi.client | SdlInput | 3774 | 0 | 0 | 0.2 | 0.1 | 0.2 |
 | vigem | V1 | satellite.send | SdlInput | 3774 | 0 | 0 | 0.1 | 0.1 | 42.0 |
 
-### Direct send via `TurnQueue` (`SatelliteSender`)
-
-Unconditionally handing every datagram to a dedicated sender thread added a cross-thread wake-up
-to every report (~22 us on Windows, more than twice the cost of a warm Winsock loopback `sendto`).
-`SatelliteSender` now sends directly on the calling thread through `TurnQueue`
-([`docs/ARCHITECTURE.md`](../../docs/ARCHITECTURE.md), "Sending a report: one thread, and nobody
-waits"), with `kMostPerCall = 5` (calibrated from ~22 us wake cost over ~5 us warm Winsock
-`sendto`, covering a simultaneous two-pad + motion + touchpad + mic tick inline) and cold
-heartbeat pings routed through `sendDeferred()` so normal-priority callers never hold the turn
-ahead of MMCSS-elevated input threads.
-
-Interleaved Release (`/O2`, LTO) comparison on AMD Ryzen 9 7900X (24 logical CPUs, Windows 11
-build 26300), 15 rounds of 1 s per scenario, spinning receivers, `origin/main` (`99020b0`, dedicated
-sender thread) vs `SatelliteSender` (`kMostPerCall = 5`), medians of the rounds in microseconds:
-
-| scenario | producer | base p50 (IQR) | head p50 (IQR) | change | base p99 | head p99 |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| S1 | A | 32.3 (29.8 to 33.4) | 24.5 (22.5 to 25.6) | -24% | 77.7 | 70.1 |
-| S2 | A | 32.7 (30.7 to 34.1) | 23.5 (21.5 to 25.0) | -28% | 75.7 | 78.3 |
-| S2 | B | 34.7 (32.4 to 37.2) | 12.2 (11.1 to 12.9) | -65% | 76.9 | 46.0 |
-| S3 | A | 32.5 (31.0 to 35.2) | 23.5 (22.1 to 25.8) | -28% | 86.4 | 86.6 |
-| S3 | B | 35.4 (32.0 to 36.4) | 12.5 (10.2 to 13.1) | -65% | 78.3 | 46.3 |
-| S4 | A | 32.7 (31.3 to 34.3) | 24.3 (21.5 to 24.5) | -26% | 73.9 | 64.5 |
-| S4 | B | 35.5 (30.9 to 37.7) | 12.4 (10.4 to 13.0) | -65% | 68.4 | 36.5 |
-| S5 | A | 32.8 (32.2 to 34.1) | 23.6 (22.3 to 25.9) | -28% | 87.0 | 78.3 |
-| S5 | B | 34.7 (33.3 to 36.1) | 12.0 (10.8 to 13.0) | -65% | 68.6 | 52.4 |
-| S6 | DualSense | 34.4 (32.6 to 35.7) | 23.2 (22.6 to 24.1) | -33% | 101.9 | 70.0 |
-| S7 | A | 32.3 (30.9 to 34.2) | 23.3 (20.3 to 24.2) | -28% | 88.6 | 65.0 |
-| S7 | B | 33.8 (30.7 to 34.6) | 12.4 (10.4 to 12.8) | -63% | 71.1 | 48.3 |
-| S8 | D | 36.1 (32.8 to 36.7) | 27.7 (25.5 to 29.4) | -23% | 81.2 | 116.7 |
-| S8 | DualSense | 34.3 (30.7 to 36.4) | 26.4 (24.5 to 28.2) | -23% | 82.8 | 125.0 |
-
-With `--receiver block` (10 rounds of 1 s, CI mode against untouched `99020b0`), medians drop 15%
-to 53% (`S1 A` 44.5 -> 36.6 us, `S2 B` 49.1 -> 24.1 us, `S5 B` 46.7 -> 22.1 us, `S6 DualSense`
-47.2 -> 35.5 us) and p99 drops 21% to 55% across every shared row.
-
-Beside 24 busy CPU threads (10 rounds of 1 s, spinning receivers), every median still drops 21% to
-62% (`S1 A` 33.7 -> 26.2 us, `S5 A` 32.2 -> 25.2 us, `S5 B` 35.8 -> 13.6 us, `S8 D` 35.5 -> 27.9
-us, `S8 DualSense` 34.4 -> 27.1 us).
-
 ### Commands
 
 ```

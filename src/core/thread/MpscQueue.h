@@ -48,18 +48,18 @@ template <typename T, std::size_t Capacity> class MpscQueue {
     static constexpr std::size_t kCapacity = Capacity;
 
     MpscQueue() noexcept(std::is_nothrow_default_constructible_v<Cell>)
-        : cells_(initCells(cellStorage_.data(), cellStorage_.size())) {}
+        : cells_{initCells(cellStorage_.data(), cellStorage_.size()), {}} {}
     MpscQueue(const MpscQueue&) = delete;
     MpscQueue& operator=(const MpscQueue&) = delete;
     MpscQueue(MpscQueue&&) = delete;
     MpscQueue& operator=(MpscQueue&&) = delete;
-    ~MpscQueue() { cells_->~CellArray(); }
+    ~MpscQueue() { cells_.value->~CellArray(); }
 
     // `fill` writes the claimed cell; false when the queue is full.
     template <typename Fill> bool push(Fill&& fill) noexcept {
         std::uint64_t pos = enqueuePos_.value.load(std::memory_order_relaxed);
         for (;;) {
-            Cell& cell = (*cells_)[static_cast<std::size_t>(pos & kMask)];
+            Cell& cell = (*cells_.value)[static_cast<std::size_t>(pos & kMask)];
             const std::uint64_t sequence = cell.sequence.load(std::memory_order_acquire);
             const auto lag = static_cast<std::int64_t>(sequence - pos);
             if (lag == 0) {
@@ -82,7 +82,7 @@ template <typename T, std::size_t Capacity> class MpscQueue {
     // The oldest item, used where it lies and its cell freed after; false when the queue is empty.
     template <typename Use> bool consume(Use&& use) noexcept {
         const std::uint64_t pos = dequeuePos_.value.load(std::memory_order_relaxed);
-        Cell& cell = (*cells_)[static_cast<std::size_t>(pos & kMask)];
+        Cell& cell = (*cells_.value)[static_cast<std::size_t>(pos & kMask)];
         if (cell.sequence.load(std::memory_order_acquire) != pos + 1) { return false; }
         use(cell.item);
         cell.sequence.store(pos + Capacity, std::memory_order_release);
@@ -104,7 +104,7 @@ template <typename T, std::size_t Capacity> class MpscQueue {
 
     bool empty() const noexcept {
         const std::uint64_t pos = dequeuePos_.value.load(std::memory_order_relaxed);
-        const Cell& cell = (*cells_)[static_cast<std::size_t>(pos & kMask)];
+        const Cell& cell = (*cells_.value)[static_cast<std::size_t>(pos & kMask)];
         return cell.sequence.load(std::memory_order_seq_cst) != pos + 1;
     }
 
@@ -123,6 +123,12 @@ template <typename T, std::size_t Capacity> class MpscQueue {
     using CellArray = std::array<Cell, Capacity>;
     static_assert(sizeof(Cell) % kLineBytes == 0, "each cell spans whole cache lines");
     static_assert(alignof(Cell) <= kLineBytes, "cell alignment fits inside a cache line");
+
+    struct CellsSlot {
+        CellArray* const value;
+        std::array<char, kLineBytes - sizeof(CellArray*)> padding{};
+    };
+    static_assert(sizeof(CellsSlot) == kLineBytes);
 
     struct Position {
         std::atomic<std::uint64_t> value{0};
@@ -144,9 +150,11 @@ template <typename T, std::size_t Capacity> class MpscQueue {
 
     // Inline storage with kLineBytes slack aligned in initCells(): guarantees every Cell starts at
     // byte 0 of a 64-byte cache line (so a controller report shares the single line empty() just
-    // read) without putting alignas(64) on Cell or MpscQueue.
+    // read) without putting alignas(64) on Cell or MpscQueue. CellsSlot keeps the read-only
+    // cells_.value pointer 64 bytes clear of enqueuePos_.value so producer CAS writes never bounce
+    // the consumer's pointer line.
     alignas(Cell) std::array<std::byte, sizeof(CellArray) + kLineBytes> cellStorage_;
-    CellArray* const cells_;
+    CellsSlot cells_;
     Position enqueuePos_{};
     Position dequeuePos_{};
 };

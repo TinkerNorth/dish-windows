@@ -450,7 +450,8 @@ TEST_CASE("cache-line padding prevents false sharing in GraceEpoch, SpscRing, an
           "[thread-primitives][alignment]") {
     STATIC_REQUIRE(sizeof(dish::thread::GraceEpoch<4>) >= 4 * 64);
     STATIC_REQUIRE(sizeof(dish::thread::SpscRing<int, 4>) >= 2 * 64);
-    STATIC_REQUIRE(sizeof(dish::thread::MpscQueue<int, 4>) >= 3 * 64);
+    // 4 padded cells + 1 alignment-slack line + CellsSlot + enqueuePos_ + dequeuePos_.
+    STATIC_REQUIRE(sizeof(dish::thread::MpscQueue<int, 4>) >= 8 * 64);
 }
 
 TEST_CASE("MpscQueue rejects when full, reports empty state, and preserves per-producer order",

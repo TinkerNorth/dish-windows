@@ -498,8 +498,9 @@ TEST_CASE("destroying a sender wipes its session key from memory", "[satellite-s
     CHECK(allZero);
 }
 
-TEST_CASE("pre-close stragglers and >8 residual items across close then open transmit nothing",
-          "[satellite-sender]") {
+TEST_CASE(
+    "pre-close stragglers and >kMostPerCall residual items across close then open transmit nothing",
+    "[satellite-sender]") {
     Rig rig;
     const std::uint32_t beforeClose = rig.sender.session();
     rig.sender.close();
@@ -560,7 +561,8 @@ TEST_CASE("repeated open/close cycles after bursts drain handover tokens and avo
     CHECK(threadCycles(handle) == asleepAt);
 }
 
-TEST_CASE("rekey discards >8 queued old-session items immediately without waking the sender thread",
+TEST_CASE("rekey discards >kMostPerCall queued old-session items immediately without waking the "
+          "sender thread",
           "[satellite-sender]") {
     Rig rig;
     void* const handle = dish::net::SatelliteClientTestAccess::senderThreadHandle(rig.sender);
