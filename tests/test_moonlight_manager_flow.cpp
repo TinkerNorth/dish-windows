@@ -798,3 +798,134 @@ TEST_CASE("disconnectHost cancels an active pairing cleanly", "[moonlight][flow]
     REQUIRE_FALSE(after.pairingRefused);
     REQUIRE(*fx.manager->sessionPhase(kIdA) != dish::moonlight::SessionPhase::Pairing);
 }
+
+// ── Edit host address (WIN-35) ──────────────────────────────────────────────
+
+TEST_CASE("Editing a Moonlight host to a hostname resolves via HostLookup and migrates state",
+          "[moonlight][flow][win35]") {
+    Fixture fx;
+    MoonlightHost h = host(QStringLiteral("Study PC"), kIpA);
+    h.paired = true;
+    fx.store->rememberHost(h);
+    fx.store->setServerCert(kIdA, QStringLiteral("pinned-cert-pem"));
+    fx.remember(QStringLiteral("sdl:0"), kIdA, dish::models::kMoonlightDevicePlayStation);
+
+    QString lookedUpHost;
+    std::function<void(const QStringList&)> deliverLookup;
+    fx.manager->setCustomProbeEffectsForTest(
+        [&](const QString& name, QObject*, std::function<void(const QStringList&)> done) {
+            lookedUpHost = name;
+            deliverLookup = std::move(done);
+        },
+        nullptr);
+
+    bool cbCalled = false;
+    MoonlightManager::EditAddressResult asyncRes;
+    const auto immediate =
+        fx.manager->editHostAddress(kIdA, QStringLiteral("study-pc.local:47999"),
+                                    [&](const MoonlightManager::EditAddressResult& r) {
+                                        cbCalled = true;
+                                        asyncRes = r;
+                                    });
+    REQUIRE_FALSE(immediate.ok);
+    REQUIRE(immediate.pending);
+    REQUIRE(lookedUpHost == QStringLiteral("study-pc.local"));
+    REQUIRE_FALSE(cbCalled);
+    // Raw hostname was NEVER persisted while lookup is in flight.
+    REQUIRE(fx.storedHost(kIdA));
+    REQUIRE_FALSE(fx.storedHost(QStringLiteral("ml:ip:study-pc.local")));
+
+    REQUIRE(deliverLookup != nullptr);
+    deliverLookup({kIpB});
+
+    REQUIRE(cbCalled);
+    REQUIRE(asyncRes.ok);
+    REQUIRE_FALSE(asyncRes.pending);
+    REQUIRE(asyncRes.newId == kIdB);
+    REQUIRE_FALSE(fx.storedHost(kIdA));
+    REQUIRE(fx.storedHost(kIdB));
+    const auto migrated = fx.manager->rememberedHostInfo(kIdB);
+    REQUIRE(migrated.has_value());
+    REQUIRE(migrated->ip == kIpB);
+    REQUIRE(migrated->httpPort == 47999);
+    REQUIRE(migrated->httpsPort == 47994);
+    REQUIRE(fx.store->serverCert(kIdB) == QStringLiteral("pinned-cert-pem"));
+    const auto binding = fx.manager->binding(QStringLiteral("sdl:0"));
+    REQUIRE(binding.has_value());
+    REQUIRE(binding->hostId == kIdB);
+}
+
+TEST_CASE("Editing a Moonlight host to an unresolvable hostname reports hostNotFound without "
+          "corrupting the host",
+          "[moonlight][flow][win35]") {
+    Fixture fx;
+    MoonlightHost h = host(QStringLiteral("Study PC"), kIpA);
+    h.paired = true;
+    fx.store->rememberHost(h);
+    fx.store->setServerCert(kIdA, QStringLiteral("pinned-cert-pem"));
+
+    std::function<void(const QStringList&)> deliverLookup;
+    fx.manager->setCustomProbeEffectsForTest(
+        [&](const QString&, QObject*, std::function<void(const QStringList&)> done) {
+            deliverLookup = std::move(done);
+        },
+        nullptr);
+
+    bool cbCalled = false;
+    MoonlightManager::EditAddressResult asyncRes;
+    const auto immediate =
+        fx.manager->editHostAddress(kIdA, QStringLiteral("does-not-exist.local"),
+                                    [&](const MoonlightManager::EditAddressResult& r) {
+                                        cbCalled = true;
+                                        asyncRes = r;
+                                    });
+    REQUIRE(immediate.pending);
+    REQUIRE_FALSE(cbCalled);
+    deliverLookup({});
+    REQUIRE(cbCalled);
+    REQUIRE_FALSE(asyncRes.ok);
+    REQUIRE(asyncRes.errorToken == QStringLiteral("hostNotFound"));
+    REQUIRE(fx.storedHost(kIdA));
+    REQUIRE(fx.store->serverCert(kIdA) == QStringLiteral("pinned-cert-pem"));
+}
+
+TEST_CASE("Cancelling an in-flight Moonlight hostname edit drops the stale lookup result",
+          "[moonlight][flow][win35]") {
+    Fixture fx;
+    MoonlightHost h = host(QStringLiteral("Study PC"), kIpA);
+    fx.store->rememberHost(h);
+
+    std::function<void(const QStringList&)> deliverLookup;
+    fx.manager->setCustomProbeEffectsForTest(
+        [&](const QString&, QObject*, std::function<void(const QStringList&)> done) {
+            deliverLookup = std::move(done);
+        },
+        nullptr);
+
+    bool cbCalled = false;
+    const auto res = fx.manager->editHostAddress(
+        kIdA, QStringLiteral("study-pc.local"),
+        [&](const MoonlightManager::EditAddressResult&) { cbCalled = true; });
+    REQUIRE(res.pending);
+
+    fx.manager->cancelEditHostAddress();
+    deliverLookup({kIpB});
+
+    REQUIRE_FALSE(cbCalled);
+    REQUIRE(fx.storedHost(kIdA));
+    REQUIRE_FALSE(fx.storedHost(kIdB));
+}
+
+TEST_CASE("Synchronous editHostAddress without callback refuses raw hostnames",
+          "[moonlight][flow][win35]") {
+    Fixture fx;
+    MoonlightHost h = host(QStringLiteral("Study PC"), kIpA);
+    fx.store->rememberHost(h);
+
+    const auto res = fx.manager->editHostAddress(kIdA, QStringLiteral("study-pc.local"));
+    REQUIRE_FALSE(res.ok);
+    REQUIRE_FALSE(res.pending);
+    REQUIRE(res.errorToken == QStringLiteral("hostNotFound"));
+    REQUIRE(fx.storedHost(kIdA));
+    REQUIRE_FALSE(fx.storedHost(QStringLiteral("ml:ip:study-pc.local")));
+}

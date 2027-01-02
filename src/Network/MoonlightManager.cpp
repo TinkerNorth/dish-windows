@@ -405,20 +405,23 @@ std::optional<models::MoonlightHost> MoonlightManager::rememberedHostInfo(const 
     return rememberedHost(id);
 }
 
-MoonlightManager::EditAddressResult MoonlightManager::editHostAddress(const QString& id,
-                                                                      const QString& rawAddress) {
-    const auto existing = rememberedHost(id);
-    if (!existing.has_value()) { return {false, id, QStringLiteral("notFound")}; }
+void MoonlightManager::cancelEditHostAddress() {
+    ++editAddressGeneration_;
+    editAddressTargetId_.clear();
+}
 
-    const auto parsed = parseHostPort(rawAddress.trimmed().toStdString(), existing->httpPort);
-    if (!parsed.has_value()) { return {false, id, QStringLiteral("invalidAddress")}; }
+MoonlightManager::EditAddressResult
+MoonlightManager::applyEditedHostAddress(const QString& id, const QString& resolvedIp, int httpPort,
+                                         bool explicitPort) {
+    const auto existing = rememberedHost(id);
+    if (!existing.has_value()) { return {false, false, id, QStringLiteral("notFound")}; }
 
     models::MoonlightHost updated = *existing;
-    updated.ip = QString::fromStdString(parsed->host);
-    if (parsed->explicitPort) {
-        updated.httpPort = parsed->port;
-        if (parsed->port != models::kMoonlightHttpPort && parsed->port > 5) {
-            updated.httpsPort = parsed->port - 5;
+    updated.ip = resolvedIp;
+    if (explicitPort) {
+        updated.httpPort = httpPort;
+        if (httpPort != models::kMoonlightHttpPort && httpPort > 5) {
+            updated.httpsPort = httpPort - 5;
         } else {
             updated.httpsPort = models::kMoonlightHttpsPort;
         }
@@ -427,22 +430,26 @@ MoonlightManager::EditAddressResult MoonlightManager::editHostAddress(const QStr
     const QString newId = updated.id();
     if (newId == id && updated.httpPort == existing->httpPort &&
         updated.httpsPort == existing->httpsPort) {
-        return {true, id, {}};
+        return {true, false, id, {}};
     }
     if (newId != id && rememberedHost(newId).has_value()) {
-        return {false, id, QStringLiteral("rowCollision")};
+        return {false, false, id, QStringLiteral("rowCollision")};
     }
 
     const auto oldCert = repo_->serverCert(id);
     if (newId != id && oldCert.has_value()) {
         const auto destCert = repo_->serverCert(newId);
         if (destCert.has_value() && *destCert != *oldCert) {
-            return {false, id, QStringLiteral("pinConflict")};
+            return {false, false, id, QStringLiteral("pinConflict")};
         }
     }
 
     MoonlightSession* oldSession = detachSessionFromStore(id);
     releaseRoutesAt(id);
+    if (activeMediaHostId_ == id) {
+        activeMediaHostId_.clear();
+        emit mediaSinkChanged();
+    }
     retireSession(oldSession);
     if (oldSession != nullptr) {
         QObject::connect(oldSession, &QObject::destroyed, this, [this, id] {
@@ -464,13 +471,75 @@ MoonlightManager::EditAddressResult MoonlightManager::editHostAddress(const QStr
         }
         bindings_ = repo_->bindings();
         probes_.remove(id);
+        cachedAppsByHost_.remove(id);
         repo_->forgetHost(id);
     } else {
         probes_.remove(id);
     }
     emit hostsChanged();
     probeHost(newId);
-    return {true, newId, {}};
+    return {true, false, newId, {}};
+}
+
+MoonlightManager::EditAddressResult
+MoonlightManager::editHostAddress(const QString& id, const QString& rawAddress, EditAddressCb cb) {
+    const auto existing = rememberedHost(id);
+    if (!existing.has_value()) { return {false, false, id, QStringLiteral("notFound")}; }
+
+    const auto parsed = parseHostPort(rawAddress.trimmed().toStdString(), existing->httpPort);
+    if (!parsed.has_value()) { return {false, false, id, QStringLiteral("invalidAddress")}; }
+
+    const QString hostQ = QString::fromStdString(parsed->host);
+    if (isIpLiteral(parsed->host)) {
+        cancelEditHostAddress();
+        return applyEditedHostAddress(id, hostQ, parsed->port, parsed->explicitPort);
+    }
+
+    // Never persist a raw hostname into host.ip: RTSP and media ping UDP packets
+    // require a resolved numeric address (WIN-35). Resolve off the GUI thread via
+    // lookUpHost_ and apply the edit once a reachable numeric address comes back.
+    if (!cb) { return {false, false, id, QStringLiteral("hostNotFound")}; }
+
+    cancelEditHostAddress();
+    const std::uint64_t gen = editAddressGeneration_;
+    editAddressTargetId_ = id;
+    const int targetPort = parsed->port;
+    const bool explicitPort = parsed->explicitPort;
+
+    struct PendingState {
+        bool inStart = true;
+        bool settled = false;
+        EditAddressResult result;
+    };
+    auto pending = std::make_shared<PendingState>();
+
+    auto onResolved = [this, gen, id, targetPort, explicitPort, pending,
+                       callback = std::move(cb)](const QStringList& addresses) mutable {
+        if (gen != editAddressGeneration_) { return; }
+        editAddressTargetId_.clear();
+        std::vector<std::string> candidates;
+        candidates.reserve(static_cast<std::size_t>(addresses.size()));
+        for (const QString& a : addresses) { candidates.push_back(a.toStdString()); }
+        const auto picked = pickMoonlightResolvedAddress(candidates);
+        EditAddressResult res;
+        if (!picked.has_value()) {
+            res = {false, false, id, QStringLiteral("hostNotFound")};
+        } else {
+            res = applyEditedHostAddress(id, QString::fromStdString(*picked), targetPort,
+                                         explicitPort);
+        }
+        if (pending->inStart) {
+            pending->settled = true;
+            pending->result = std::move(res);
+            return;
+        }
+        callback(res);
+    };
+
+    lookUpHost_(hostQ, this, std::move(onResolved));
+    pending->inStart = false;
+    if (pending->settled) { return pending->result; }
+    return {false, true, id, {}};
 }
 
 void MoonlightManager::cancelCustomProbe() { ++customProbeGeneration_; }
@@ -1370,6 +1439,7 @@ void MoonlightManager::retireSession(MoonlightSession* session) {
 // The steps run in this order for the reasons each one carries, and in no other.
 void MoonlightManager::forgetHost(const QString& id) {
     qCInfo(lcMoonlightManager) << "forget:" << id << "dropping every piece of state it owns";
+    if (editAddressTargetId_ == id) { cancelEditHostAddress(); }
     discoveredMisses_.erase(id.toStdString());
     MoonlightSession* session = detachSessionFromStore(id);
     releaseRoutesAt(id);

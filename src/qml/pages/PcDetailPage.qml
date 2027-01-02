@@ -184,12 +184,12 @@ Kit.Page {
     StackView.onDeactivating: {
         page.showOnPickerOpen = false;
         App.play.cancelPendingScreenPlay(page.pcId);
+        if (App.connections.editAddressBusy) App.connections.cancelEditConnectionAddress();
     }
-
     Component.onDestruction: {
-        if (page.showOnPickerOpen)
-            App.play.setScreenTargetPickerOpen(page.pcId, false);
+        if (page.showOnPickerOpen) App.play.setScreenTargetPickerOpen(page.pcId, false);
         App.play.cancelPendingScreenPlay(page.pcId);
+        if (App.connections.editAddressBusy) App.connections.cancelEditConnectionAddress();
     }
 
     Connections { target: App.play; function onScreenStateChanged() { page.screenRevision += 1; } }
@@ -205,6 +205,10 @@ Kit.Page {
         }
         function onMoonlightAppsChanged(id) {
             if (id === page.pcId) page.moonlightAppsList = App.library.moonlightAppsFor(page.pcId);
+        }
+        function onEditAddressFinished(ok, oldId, newId, errorToken) {
+            if (oldId === page.pcId && editAddressDialog.visible)
+                page.finishEditAddress(ok, newId, errorToken);
         }
     }
     Connections { target: App.streamSettings; function onStreamSettingsChanged() { page.streamSettingsRevision += 1; } }
@@ -421,47 +425,40 @@ Kit.Page {
     }
 
     function editAddressErrorText(token) {
-        if (token === "invalidAddress")
-            return qsTr("Enter a valid IPv4 address or hostname, such as 192.168.1.50.");
-        if (token === "invalidPort")
-            return qsTr("Enter a valid UDP port between 1 and 65535.");
-        if (token === "nonLocalAddress")
-            return qsTr("Refusing to use a non-local address. Use a private LAN or VPN IPv4 address.");
-        if (token === "ipv6NotSupported")
-            return qsTr("Satellite can only be reached over IPv4.");
-        if (token === "pinConflict")
-            return qsTr("Another PC is already trusted at that address. Forget the other PC first to preserve TLS pin safety.");
-        if (token === "rowCollision")
-            return qsTr("Another remembered PC already uses that address and port.");
+        if (token === "invalidAddress") return qsTr("Enter a valid IPv4 address or hostname, such as 192.168.1.50.");
+        if (token === "invalidPort") return qsTr("Enter a valid UDP port between 1 and 65535.");
+        if (token === "nonLocalAddress") return qsTr("Refusing to use a non-local address. Use a private LAN or VPN IPv4 address.");
+        if (token === "ipv6NotSupported") return qsTr("Satellite can only be reached over IPv4.");
+        if (token === "hostNotFound") return qsTr("Could not find that hostname on your network.");
+        if (token === "pinConflict") return qsTr("Another PC is already trusted at that address. Forget the other PC first to preserve TLS pin safety.");
+        if (token === "rowCollision") return qsTr("Another remembered PC already uses that address and port.");
         return qsTr("Could not update this PC’s address.");
     }
 
+    function finishEditAddress(ok, nextId, errorToken) {
+        if (!ok) { page.editAddressError = page.editAddressErrorText(String(errorToken || "")); return; }
+        const idStr = String(nextId || "");
+        if (idStr.length > 0 && idStr !== page.pcId) page.pcId = idStr;
+        page.editAddressError = "";
+        editAddressDialog.close();
+        page.revision += 1;
+        if (page.shellApi) page.shellApi.toast(qsTr("Updated address for %1.").arg(page.pcLabel), "success");
+    }
+
     function submitEditAddress() {
+        if (App.connections.editAddressBusy) return;
         const rawAddr = editAddressField.text.trim();
         let udpPort = 0;
         if (!page.isMoonlight) {
             const rawUdp = editUdpPortField.text.trim();
             if (rawUdp.length > 0) {
-                if (!/^\d+$/.test(rawUdp)) {
-                    page.editAddressError = page.editAddressErrorText("invalidPort");
-                    return;
-                }
+                if (!/^\d+$/.test(rawUdp)) { page.editAddressError = page.editAddressErrorText("invalidPort"); return; }
                 udpPort = Number(rawUdp);
             }
         }
         const res = App.connections.editConnectionAddress(page.pcId, rawAddr, udpPort);
-        if (!res || !Boolean(res.ok)) {
-            page.editAddressError = page.editAddressErrorText(String(res ? res.errorToken : ""));
-            return;
-        }
-        const nextId = String(res.newId || "");
-        if (nextId.length > 0 && nextId !== page.pcId)
-            page.pcId = nextId;
-        page.editAddressError = "";
-        editAddressDialog.close();
-        page.revision += 1;
-        if (page.shellApi)
-            page.shellApi.toast(qsTr("Updated address for %1.").arg(page.pcLabel), "success");
+        if (res && Boolean(res.pending)) { page.editAddressError = ""; return; }
+        page.finishEditAddress(Boolean(res && res.ok), res ? res.newId : "", res ? res.errorToken : "");
     }
 
     function rttSummaryText() {
@@ -1635,27 +1632,26 @@ Kit.Page {
         id: editAddressDialog
         eyebrow: qsTr("Edit address")
         heading: qsTr("Update address for %1").arg(page.pcLabel)
-        acceptText: qsTr("Save")
+        acceptText: App.connections.editAddressBusy ? qsTr("Looking up…") : qsTr("Save")
         rejectText: qsTr("Cancel")
-        acceptEnabled: editAddressField.text.trim().length > 0
+        acceptEnabled: !App.connections.editAddressBusy && editAddressField.text.trim().length > 0
         onAccepted: page.submitEditAddress()
-        onRejected: editAddressDialog.close()
+        onRejected: { App.connections.cancelEditConnectionAddress(); editAddressDialog.close(); }
 
         body: [
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: Tokens.s2
-
                 Label {
                     text: qsTr("Address or hostname")
                     font.pixelSize: Tokens.textDetail
                     color: Theme.mutedStrong
                     Layout.fillWidth: true
                 }
-
                 Kit.KitTextField {
                     id: editAddressField
                     Layout.fillWidth: true
+                    enabled: !App.connections.editAddressBusy
                     placeholderText: page.isMoonlight ? "192.168.1.20" : "192.168.1.50"
                     onTextChanged: page.editAddressError = ""
                     onAccepted: page.submitEditAddress()
@@ -1665,14 +1661,12 @@ Kit.Page {
                 visible: !page.isMoonlight
                 Layout.fillWidth: true
                 spacing: Tokens.s2
-
                 Label {
                     text: qsTr("UDP streaming port")
                     font.pixelSize: Tokens.textDetail
                     color: Theme.mutedStrong
                     Layout.fillWidth: true
                 }
-
                 Kit.KitTextField {
                     id: editUdpPortField
                     Layout.fillWidth: true
@@ -1682,10 +1676,10 @@ Kit.Page {
                 }
             },
             Label {
-                visible: page.editAddressError.length > 0
-                text: page.editAddressError
+                visible: App.connections.editAddressBusy || page.editAddressError.length > 0
+                text: App.connections.editAddressBusy ? qsTr("Looking up address…") : page.editAddressError
                 font.pixelSize: Tokens.textDetail
-                color: Theme.error
+                color: App.connections.editAddressBusy ? Theme.mutedStrong : Theme.error
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }

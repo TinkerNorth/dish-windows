@@ -428,9 +428,48 @@ QVariantMap ConnectionsViewModel::editConnectionAddress(const QString& pcId, con
         return out;
     }
     if (isMoonlightHost(pcId) && ports_.moonlight != nullptr) {
-        const auto res = ports_.moonlight->editHostAddress(pcId, address);
-        if (res.ok && ports_.reattachMoonlightBindings) { ports_.reattachMoonlightBindings(); }
+        const QPointer<ConnectionsViewModel> self(this);
+        auto onFinished = [self, pcId](const net::MoonlightManager::EditAddressResult& res) {
+            if (self == nullptr) { return; }
+            if (self->editAddressBusy_) {
+                self->editAddressBusy_ = false;
+                emit self->editAddressBusyChanged();
+            }
+            if (res.ok) {
+                if (!res.newId.isEmpty() && res.newId != pcId &&
+                    self->ports_.migrateAvSettingsPcId) {
+                    self->ports_.migrateAvSettingsPcId(pcId, res.newId);
+                }
+                if (self->ports_.reattachMoonlightBindings) {
+                    self->ports_.reattachMoonlightBindings();
+                }
+            }
+            emit self->editAddressFinished(res.ok, pcId, res.newId, res.errorToken);
+        };
+        const auto res = ports_.moonlight->editHostAddress(pcId, address, std::move(onFinished));
+        if (res.pending) {
+            if (!editAddressBusy_) {
+                editAddressBusy_ = true;
+                emit editAddressBusyChanged();
+            }
+            out[QStringLiteral("ok")] = false;
+            out[QStringLiteral("pending")] = true;
+            out[QStringLiteral("newId")] = pcId;
+            out[QStringLiteral("errorToken")] = QString();
+            return out;
+        }
+        if (editAddressBusy_) {
+            editAddressBusy_ = false;
+            emit editAddressBusyChanged();
+        }
+        if (res.ok) {
+            if (!res.newId.isEmpty() && res.newId != pcId && ports_.migrateAvSettingsPcId) {
+                ports_.migrateAvSettingsPcId(pcId, res.newId);
+            }
+            if (ports_.reattachMoonlightBindings) { ports_.reattachMoonlightBindings(); }
+        }
         out[QStringLiteral("ok")] = res.ok;
+        out[QStringLiteral("pending")] = false;
         out[QStringLiteral("newId")] = res.newId;
         out[QStringLiteral("errorToken")] = res.errorToken;
         return out;
@@ -456,9 +495,18 @@ QVariantMap ConnectionsViewModel::editConnectionAddress(const QString& pcId, con
         if (ports_.migrateAvSettingsPcId) { ports_.migrateAvSettingsPcId(pcId, res.newId); }
     }
     out[QStringLiteral("ok")] = res.ok;
+    out[QStringLiteral("pending")] = false;
     out[QStringLiteral("newId")] = res.newId;
     out[QStringLiteral("errorToken")] = res.errorToken;
     return out;
+}
+
+void ConnectionsViewModel::cancelEditConnectionAddress() {
+    if (ports_.moonlight != nullptr) { ports_.moonlight->cancelEditHostAddress(); }
+    if (editAddressBusy_) {
+        editAddressBusy_ = false;
+        emit editAddressBusyChanged();
+    }
 }
 
 QVariantMap ConnectionsViewModel::pcDetail(const QString& pcId) const {
