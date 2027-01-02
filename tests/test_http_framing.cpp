@@ -251,16 +251,43 @@ TEST_CASE("conflicting Content-Length or unsupported Transfer-Encoding is malfor
     REQUIRE(dupOk.state == State::Complete);
     CHECK(dupOk.response.body == "hello");
 
-    // Multiple Transfer-Encoding headers: last coding must be chunked.
-    const auto teSecondChunked = parseHttpResponse(
-        "HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip\r\nTransfer-Encoding: chunked\r\n\r\n"
-        "5\r\nhello\r\n0\r\n\r\n",
-        false);
-    REQUIRE(teSecondChunked.state == State::Complete);
-    CHECK(teSecondChunked.response.body == "hello");
-
-    // Non-chunked Transfer-Encoding cannot be safely framed.
+    // Stacked, duplicate, unsupported, or empty Transfer-Encoding headers are all malformed:
+    // HttpFraming only supports a single "chunked" transfer coding (RFC 9112 §6.1 / X-13).
+    CHECK(parseHttpResponse(
+              "HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip\r\nTransfer-Encoding: chunked\r\n\r\n"
+              "5\r\nhello\r\n0\r\n\r\n",
+              false)
+              .state == State::Malformed);
+    CHECK(parseHttpResponse("HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, chunked\r\n\r\n"
+                            "5\r\nhello\r\n0\r\n\r\n",
+                            false)
+              .state == State::Malformed);
+    CHECK(parseHttpResponse("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked, chunked\r\n\r\n"
+                            "5\r\nhello\r\n0\r\n\r\n",
+                            false)
+              .state == State::Malformed);
+    CHECK(parseHttpResponse(
+              "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: \r\n\r\n"
+              "5\r\nhello\r\n0\r\n\r\n",
+              false)
+              .state == State::Malformed);
+    CHECK(parseHttpResponse("HTTP/1.1 200 OK\r\nTransfer-Encoding: bogus, chunked\r\n\r\n"
+                            "5\r\nhello\r\n0\r\n\r\n",
+                            false)
+              .state == State::Malformed);
     CHECK(
         parseHttpResponse("HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip\r\n\r\nhello", true).state ==
         State::Malformed);
+
+    // RFC 9112 §5.1: reject empty field names, obs-fold leading space, and space before colon.
+    CHECK(parseHttpResponse("HTTP/1.1 200 OK\r\nTransfer-Encoding : chunked\r\n\r\n"
+                            "5\r\nhello\r\n0\r\n\r\n",
+                            false)
+              .state == State::Malformed);
+    CHECK(parseHttpResponse("HTTP/1.1 200 OK\r\nContent-Length : 5\r\n\r\nhello", false).state ==
+          State::Malformed);
+    CHECK(parseHttpResponse("HTTP/1.1 200 OK\r\n: value\r\n\r\nhello", true).state ==
+          State::Malformed);
+    CHECK(parseHttpResponse("HTTP/1.1 200 OK\r\n obs-fold: value\r\n\r\nhello", true).state ==
+          State::Malformed);
 }

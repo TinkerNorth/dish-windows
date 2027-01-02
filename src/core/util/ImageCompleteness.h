@@ -46,8 +46,9 @@ inline bool tagEquals(std::span<const std::uint8_t> b, std::size_t off,
 
 } // namespace detail
 
-// PNG: 8-byte signature followed by length+type+data+CRC chunks starting with IHDR (len 13)
-// and terminating at a complete IEND (len 0) chunk with its 4-byte CRC present.
+// PNG: 8-byte signature followed by length+type+data+CRC chunks starting with IHDR (len 13),
+// containing at least one IDAT chunk, and terminating at a complete IEND (len 0) chunk with its
+// 4-byte CRC present.
 inline bool isCompletePng(std::span<const std::uint8_t> bytes) noexcept {
     static constexpr std::uint8_t kSig[8] = {0x89U, 0x50U, 0x4EU, 0x47U,
                                              0x0DU, 0x0AU, 0x1AU, 0x0AU};
@@ -55,6 +56,7 @@ inline bool isCompletePng(std::span<const std::uint8_t> bytes) noexcept {
 
     std::size_t pos = 8U;
     bool first = true;
+    bool sawIdat = false;
     while (pos < bytes.size()) {
         if (bytes.size() - pos < 12U) { return false; }
         const std::uint32_t len = detail::readBe32(bytes, pos);
@@ -66,7 +68,8 @@ inline bool isCompletePng(std::span<const std::uint8_t> bytes) noexcept {
             if (!detail::tagEquals(bytes, pos + 4U, "IHDR") || len != 13U) { return false; }
             first = false;
         }
-        if (detail::tagEquals(bytes, pos + 4U, "IEND")) { return len == 0U; }
+        if (detail::tagEquals(bytes, pos + 4U, "IDAT")) { sawIdat = true; }
+        if (detail::tagEquals(bytes, pos + 4U, "IEND")) { return len == 0U && sawIdat; }
         pos += chunkTotal;
     }
     return false;
@@ -148,7 +151,23 @@ inline bool isCompleteWebp(std::span<const std::uint8_t> bytes) noexcept {
     return hasImageChunk;
 }
 
-// GIF: GIF87a/GIF89a header + logical screen descriptor + optional GCT, ending with trailer 0x3B.
+namespace detail {
+
+inline bool skipGifSubBlocks(std::span<const std::uint8_t> bytes, std::size_t& pos) noexcept {
+    for (;;) {
+        if (pos >= bytes.size()) { return false; }
+        const std::size_t blockSize = bytes[pos++];
+        if (blockSize == 0U) { return true; }
+        if (bytes.size() - pos < blockSize) { return false; }
+        pos += blockSize;
+    }
+}
+
+} // namespace detail
+
+// GIF: GIF87a/GIF89a header + logical screen descriptor + optional GCT, then structural walk of
+// extension (0x21) and image descriptor (0x2C, with optional LCT + LZW min code size + data
+// sub-blocks) blocks through trailer 0x3B (allowing trailing padding after 0x3B).
 inline bool isCompleteGif(std::span<const std::uint8_t> bytes) noexcept {
     if (bytes.size() < 14U) { return false; }
     if (std::memcmp(bytes.data(), "GIF87a", 6U) != 0 &&
@@ -156,20 +175,54 @@ inline bool isCompleteGif(std::span<const std::uint8_t> bytes) noexcept {
         return false;
     }
     const std::uint8_t packed = bytes[10];
-    std::size_t minHeader = 13U;
+    std::size_t pos = 13U;
     if ((packed & 0x80U) != 0U) {
-        const std::size_t gctEntries = std::size_t{1U} << ((packed & 0x07U) + 1U);
-        minHeader += gctEntries * 3U;
+        const std::size_t gctBytes = (std::size_t{1U} << ((packed & 0x07U) + 1U)) * 3U;
+        if (bytes.size() - pos < gctBytes) { return false; }
+        pos += gctBytes;
     }
-    if (bytes.size() <= minHeader) { return false; }
-    return bytes.back() == 0x3BU;
+
+    bool sawImage = false;
+    while (pos < bytes.size()) {
+        const std::uint8_t introducer = bytes[pos++];
+        if (introducer == 0x3BU) { return sawImage; }
+        if (introducer == 0x2CU) { // Image Descriptor
+            if (bytes.size() - pos < 9U) { return false; }
+            const std::uint8_t imgPacked = bytes[pos + 8U];
+            pos += 9U;
+            if ((imgPacked & 0x80U) != 0U) {
+                const std::size_t lctBytes = (std::size_t{1U} << ((imgPacked & 0x07U) + 1U)) * 3U;
+                if (bytes.size() - pos < lctBytes) { return false; }
+                pos += lctBytes;
+            }
+            if (pos >= bytes.size()) { return false; }
+            ++pos; // LZW minimum code size
+            if (!detail::skipGifSubBlocks(bytes, pos)) { return false; }
+            sawImage = true;
+            continue;
+        }
+        if (introducer == 0x21U) { // Extension block (label + sub-blocks)
+            if (pos >= bytes.size()) { return false; }
+            ++pos;
+            if (!detail::skipGifSubBlocks(bytes, pos)) { return false; }
+            continue;
+        }
+        return false;
+    }
+    return false;
 }
 
-// BMP: "BM" header declaring file size in bytes (bfSize >= 14) with all bytes present.
+// BMP: 14-byte BITMAPFILEHEADER + DIB header (>= 12 bytes) fitting within declared file size,
+// valid pixel data offset, and all declared file bytes present.
 inline bool isCompleteBmp(std::span<const std::uint8_t> bytes) noexcept {
-    if (bytes.size() < 14U || bytes[0] != 'B' || bytes[1] != 'M') { return false; }
+    if (bytes.size() < 26U || bytes[0] != 'B' || bytes[1] != 'M') { return false; }
     const std::uint32_t fileSize = detail::readLe32(bytes, 2U);
-    return fileSize >= 14U && bytes.size() >= static_cast<std::size_t>(fileSize);
+    const std::uint32_t pixelOffset = detail::readLe32(bytes, 10U);
+    const std::uint32_t dibSize = detail::readLe32(bytes, 14U);
+    if (fileSize < 26U || dibSize < 12U) { return false; }
+    const std::uint64_t headerEnd = std::uint64_t{14U} + dibSize;
+    if (headerEnd > fileSize || pixelOffset < headerEnd || pixelOffset > fileSize) { return false; }
+    return bytes.size() >= static_cast<std::size_t>(fileSize);
 }
 
 // ICO: ICONDIR header + count >= 1 directory entries whose image payloads fit in `bytes`.

@@ -66,7 +66,7 @@ MoonlightXmlResponse parseMoonlightXml(const QByteArray& body, int httpStatus) {
     }
     resp.resumeAvailable = resp.value(QStringLiteral("resume")) == QLatin1String("1");
     resp.xmlValid = sawRoot && !xml.hasError();
-    if (httpStatus >= 200 && httpStatus <= 299 && !body.isEmpty() && !resp.xmlValid) {
+    if (httpStatus >= 200 && httpStatus <= 299 && !resp.xmlValid) {
         resp.reachable = false;
         resp.statusCode = 0;
         resp.values.clear();
@@ -225,13 +225,13 @@ MoonlightXmlResponse answered(const http::HttpResult& result, const QString& pat
     MoonlightXmlResponse resp = parseMoonlightXml(body, httpStatus);
     resp.reachable = true;
     resp.httpStatus = httpStatus;
-    // A 2xx reply with a non-empty truncated or malformed XML body must never appear ok()
+    // A 2xx reply with an empty, truncated, or malformed XML body must never appear ok()
     // or carry partial tags (X-13); callers gate on `r.reachable && r.ok()`.
-    if (httpStatus >= 200 && httpStatus <= 299 && !body.isEmpty() && !resp.xmlValid) {
+    if (httpStatus >= 200 && httpStatus <= 299 && !resp.xmlValid) {
         resp.statusCode = 0;
         resp.values.clear();
         qCWarning(lcMoonlightHttp)
-            << path << "truncated or malformed XML body (http" << httpStatus << ")";
+            << path << "empty, truncated, or malformed XML body (http" << httpStatus << ")";
         return resp;
     }
     if (resp.ok()) {

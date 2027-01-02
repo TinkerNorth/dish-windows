@@ -469,3 +469,24 @@ TEST_CASE("moonlight session: truncated binary artwork from /appasset is rejecte
     CHECK_FALSE(ok);
     CHECK(received.isEmpty());
 }
+
+TEST_CASE("moonlight http: an empty HTTP 200 body fails probe and reports ok() == false (X-13)",
+          "[moonlight][http][wire][x13]") {
+    dish::test::ensureApp();
+    BareStatusOrigin empty200("HTTP/1.1 200 OK");
+    REQUIRE(empty200.listening());
+
+    const auto answered = probeAnswered(empty200.port());
+    REQUIRE(answered.has_value());
+    CHECK_FALSE(*answered);
+
+    REQUIRE(dish::test::useTestTlsBackend());
+    FakeHttpsListener host;
+    REQUIRE(host.listening());
+    host.respond = [](const SeenRequest&) { return HttpsAnswer{200, QByteArray()}; };
+    PairedClient client;
+    const auto reply = serverInfoFrom(client.http, host.port());
+    CHECK(reply.reachable);
+    CHECK_FALSE(reply.xmlValid);
+    CHECK_FALSE(reply.ok());
+}

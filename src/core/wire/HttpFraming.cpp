@@ -86,11 +86,41 @@ std::optional<int> statusOf(std::string_view line) {
     return static_cast<int>(*code);
 }
 
-// "Name: value" -> {"name", "value"}. A line with no colon is not a field.
+// RFC 9110 §5.6.2 tchar token character.
+bool isTokenChar(unsigned char c) noexcept {
+    if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) { return true; }
+    switch (c) {
+    case '!':
+    case '#':
+    case '$':
+    case '%':
+    case '&':
+    case '\'':
+    case '*':
+    case '+':
+    case '-':
+    case '.':
+    case '^':
+    case '_':
+    case '`':
+    case '|':
+    case '~':
+        return true;
+    default:
+        return false;
+    }
+}
+
+// "Name: value" -> {"name", "value"}. RFC 9112 §5.1 forbids empty field names, leading
+// whitespace (obs-fold), and whitespace between field-name and colon.
 std::optional<HttpHeader> fieldOf(std::string_view line) {
     const std::size_t colon = line.find(':');
-    if (colon == std::string_view::npos) { return std::nullopt; }
-    return HttpHeader{lowered(line.substr(0, colon)), std::string(trimmed(line.substr(colon + 1)))};
+    if (colon == std::string_view::npos || colon == 0U) { return std::nullopt; }
+    const std::string_view rawName = line.substr(0U, colon);
+    for (const char ch : rawName) {
+        if (!isTokenChar(static_cast<unsigned char>(ch))) { return std::nullopt; }
+    }
+    return HttpHeader{lowered(rawName), std::string(trimmed(line.substr(colon + 1U)))};
 }
 
 // "1a;name=value" -> 26. A chunk extension carries nothing this client reads.
@@ -127,22 +157,28 @@ HttpParse readHead(Cursor& cursor, bool peerClosed) {
 }
 
 // RFC 9112 6.3, in its order: a 204 or a 304 never has a body, chunked transfer coding outranks a
-// declared length (any unsupported transfer coding is malformed), multiple conflicting
-// Content-Length headers are malformed, and a body with neither ends when the peer closes.
+// declared length (only a single "chunked" transfer coding is supported; stacked, duplicate,
+// empty, or unsupported codings are malformed), multiple conflicting Content-Length headers are
+// malformed, and a body with neither ends when the peer closes.
 Framing framingOf(const HttpResponse& head) {
     if (head.status == 204 || head.status == 304) { return Framing::None; }
 
     bool sawTransferEncoding = false;
-    std::string lastTransferCoding;
+    int chunkedCount = 0;
+    bool transferEncodingInvalid = false;
     bool sawContentLength = false;
     for (const auto& [name, value] : head.headers) {
         if (name == "transfer-encoding") {
             sawTransferEncoding = true;
             std::string_view rest = value;
-            while (!rest.empty()) {
+            for (;;) {
                 const std::size_t comma = rest.find(',');
-                const std::string_view part = trimmed(rest.substr(0, comma));
-                if (!part.empty()) { lastTransferCoding = lowered(part); }
+                const std::string_view part = trimmed(rest.substr(0U, comma));
+                if (part.empty() || lowered(part) != "chunked") {
+                    transferEncodingInvalid = true;
+                } else {
+                    ++chunkedCount;
+                }
                 if (comma == std::string_view::npos) { break; }
                 rest.remove_prefix(comma + 1U);
             }
@@ -151,7 +187,8 @@ Framing framingOf(const HttpResponse& head) {
         }
     }
     if (sawTransferEncoding) {
-        return lastTransferCoding == "chunked" ? Framing::Chunked : Framing::Invalid;
+        return (!transferEncodingInvalid && chunkedCount == 1) ? Framing::Chunked
+                                                               : Framing::Invalid;
     }
     if (sawContentLength) { return Framing::Length; }
     return Framing::UntilClose;

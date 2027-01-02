@@ -62,13 +62,30 @@ std::vector<std::uint8_t> minimalWebp() {
 }
 
 std::vector<std::uint8_t> minimalGif() {
-    // GIF89a + 7-byte screen descriptor (no GCT) + 1 byte + trailer 0x3B.
-    return {'G', 'I', 'F', '8', '9', 'a', 1, 0, 1, 0, 0x00, 0, 0, 0x2C, 0x3B};
+    // GIF89a + 7-byte screen descriptor (2-color GCT: 6 bytes) + GCE extension (0x21 0xF9) +
+    // Image Descriptor (0x2C) + LZW min code size + 3-byte sub-block containing 0x3B inside LZW
+    // data (so prefix truncation at that byte proves we do NOT rely on bytes.back() == 0x3B) +
+    // sub-block terminator 0x00 + trailer 0x3B.
+    return {
+        'G',  'I',  'F',  '8',  '9',  'a',              // Header
+        1,    0,    1,    0,    0x80, 0,    0,          // LSD: 1x1, GCT flag + size=0 (2 colors)
+        0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF,             // 2-entry GCT (6 bytes)
+        0x21, 0xF9, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, // Graphic Control Extension
+        0x2C, 0,    0,    0,    0,    1,    0,    1,    0, 0x00, // Image Descriptor (no LCT)
+        0x02,                                                    // LZW min code size
+        0x03, 0x4C, 0x3B, 0x01, // 3-byte LZW sub-block (contains 0x3B!)
+        0x00,                   // sub-block terminator
+        0x3B,                   // GIF trailer
+    };
 }
 
 std::vector<std::uint8_t> minimalBmp() {
-    // "BM" + bfSize=18 + 12 bytes.
-    return {'B', 'M', 18, 0, 0, 0, 0, 0, 0, 0, 14, 0, 0, 0, 1, 2, 3, 4};
+    // "BM" + bfSize=30 + reserved + bfOffBits=26 + 12-byte BITMAPCOREHEADER + 4 pixel bytes.
+    return {
+        'B', 'M', 30, 0, 0, 0, 0, 0, 0, 0, 26, 0, 0, 0, // 14-byte file header
+        12,  0,   0,  0, 1, 0, 1, 0, 1, 0, 24, 0,       // 12-byte BITMAPCOREHEADER
+        1,   2,   3,  4,                                // 4 pixel bytes
+    };
 }
 
 std::vector<std::uint8_t> minimalIco() {
@@ -123,4 +140,35 @@ TEST_CASE("ImageCompleteness rejects malformed containers and spoofed magic byte
         0,    0,    0,    0,    0,    0,    0,    0,    0,    0,    0,
     };
     CHECK_FALSE(isCompleteImagePayload(hugePng));
+
+    // PNG with IHDR + IEND but no IDAT image data (N2).
+    const std::vector<std::uint8_t> noIdatPng{
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, // sig
+        0x00, 0x00, 0x00, 0x0D, 'I',  'H',  'D',  'R',  // IHDR
+        0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, // 1x1
+        0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53, 0xDE, 0x00, 0x00,
+        0x00, 0x00, 'I',  'E',  'N',  'D',  0xAE, 0x42, 0x60, 0x82,
+    };
+    CHECK_FALSE(isCompleteImagePayload(noIdatPng));
+
+    // GIF with trailing padding bytes after valid 0x3B trailer is accepted (B2).
+    std::vector<std::uint8_t> paddedGif = minimalGif();
+    paddedGif.push_back(0x00);
+    paddedGif.push_back(0x00);
+    CHECK(isCompleteImagePayload(paddedGif));
+
+    // GIF with GCT and immediate 0x3B trailer but no image descriptor is rejected.
+    const std::vector<std::uint8_t> emptyGif{
+        'G', 'I', 'F', '8', '9', 'a', 1, 0, 1, 0, 0x00, 0, 0, 0x3B,
+    };
+    CHECK_FALSE(isCompleteImagePayload(emptyGif));
+
+    // BMP with invalid DIB header size or pixel offset past file size is rejected (N2).
+    auto badDibBmp = minimalBmp();
+    badDibBmp[14] = 4; // dibSize < 12
+    CHECK_FALSE(isCompleteImagePayload(badDibBmp));
+
+    auto badOffBmp = minimalBmp();
+    badOffBmp[10] = 40; // pixelOffset > fileSize (30)
+    CHECK_FALSE(isCompleteImagePayload(badOffBmp));
 }
