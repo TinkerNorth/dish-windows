@@ -193,19 +193,59 @@ class CheckRepoRulesTests(unittest.TestCase):
 
     def test_arch11_persisted_keys_documented_in_privacy(self) -> None:
         _, errs = self._make_repo({
-            "PRIVACY.md": "Documented keys: `known_key`.\n",
+            "PRIVACY.md": "Documented keys: `known_key` and prose mention of bare_prose_key.\n",
             "src/source/store/DemoStore.h": (
                 "#include <QSettings>\n"
                 'inline constexpr const char* kKnownKey = "known_key";\n'
                 'inline constexpr const char* kSecretNewKey = "undocumented_key";\n'
+                'inline constexpr std::string_view kBareProseKey = "bare_prose_key";\n'
+                'inline constexpr char kArrayKey[] = "array_key";\n'
                 'constexpr const char* kFieldKey = "vk";\n'
+                "void write(QSettings& settings) {\n"
+                '    constexpr std::string_view kLastHost = "last_host";\n'
+                "    settings.setValue(kLastHost, 1);\n"
+                '    settings.setValue(QStringLiteral("direct_literal_key"), 1);\n'
+                '    QSettings().contains("temp_literal_key");\n'
+                "}\n"
+            ),
+            "src/source/system/OsReader.cpp": (
+                "#include <QSettings>\n"
+                "void readOs() {\n"
+                '    QSettings reg("HKEY_LOCAL_MACHINE\\\\HARDWARE\\\\BIOS", QSettings::NativeFormat);\n'
+                '    reg.value("SystemProductName");\n'
+                "}\n"
             ),
         })
         arch11 = [e for e in errs if "[ARCH-11]" in e]
         self.assertEqual(
             arch11,
-            ["[ARCH-11] src/source/store/DemoStore.h: persisted QSettings key 'undocumented_key' "
-             "(kSecretNewKey) is missing from PRIVACY.md"],
+            [
+                "[ARCH-11] src/source/store/DemoStore.h: persisted QSettings key 'undocumented_key' "
+                "(kSecretNewKey) is missing from PRIVACY.md",
+                "[ARCH-11] src/source/store/DemoStore.h: persisted QSettings key 'bare_prose_key' "
+                "(kBareProseKey) is missing from PRIVACY.md",
+                "[ARCH-11] src/source/store/DemoStore.h: persisted QSettings key 'array_key' "
+                "(kArrayKey) is missing from PRIVACY.md",
+                "[ARCH-11] src/source/store/DemoStore.h: persisted QSettings key 'last_host' "
+                "(kLastHost) is missing from PRIVACY.md",
+                "[ARCH-11] src/source/store/DemoStore.h: persisted QSettings key 'direct_literal_key' "
+                "(settings.setValue) is missing from PRIVACY.md",
+                "[ARCH-11] src/source/store/DemoStore.h: persisted QSettings key 'temp_literal_key' "
+                "(QSettings().contains) is missing from PRIVACY.md",
+            ],
+        )
+
+    def test_arch11_missing_privacy_doc_fails_closed(self) -> None:
+        _, errs = self._make_repo({
+            "src/source/store/DemoStore.h": (
+                "#include <QSettings>\n"
+                'inline constexpr const char* kKnownKey = "known_key";\n'
+            ),
+        })
+        arch11 = [e for e in errs if "[ARCH-11]" in e]
+        self.assertEqual(
+            arch11,
+            ["[ARCH-11] PRIVACY.md is missing while src/ persists 1 QSettings key(s)"],
         )
 
     def test_stale_ratchet_checked_on_all_seven_maps(self) -> None:
