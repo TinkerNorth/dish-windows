@@ -138,7 +138,7 @@ QVariantList buildUnifiedPcCardsFor(const PcDetailLookupContext& ctx) {
                               ? net::HostProtocolKind::Punktfunk
                               : net::HostProtocolKind::GameStream;
             ep.paired = mRow.paired;
-            ep.online = mRow.discovered;
+            ep.online = mRow.discovered || mRow.probeAnswered;
             raw.push_back(std::move(ep));
         }
     }
@@ -193,7 +193,8 @@ QVariantList buildSavedConnectionCardsFor(
             const QString state = moonlightSessionState ? moonlightSessionState(host.id, QString())
                                                         : QStringLiteral("notPaired");
             const bool live = isMoonlightRowLive(state, host);
-            const bool ready = host.discovered && state != QLatin1String("dropped");
+            const bool ready =
+                (host.discovered || host.probeAnswered) && state != QLatin1String("dropped");
             const bool busy =
                 state == QLatin1String("busyOther") || state == QLatin1String("hostFull");
             const auto hostId = host.id.toStdString();

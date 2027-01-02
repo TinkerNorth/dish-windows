@@ -22,13 +22,17 @@
 #include "Network/MoonlightHttpClient.h"
 #include "Network/MoonlightManager.h"
 #include "Network/MoonlightSession.h"
+#include "qml/PlayViewMaps.h"
 #include "repository/MoonlightHostRepository.h"
 
+#include "MoonlightFakeHost.h"
 #include "QSettingsFixture.h"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <QCoreApplication>
+#include <QDeadlineTimer>
+#include <QEventLoop>
 #include <QString>
 #include <QStringList>
 
@@ -984,4 +988,66 @@ TEST_CASE("MoonlightManager prepareForSleep cancels active pairing cleanly",
     REQUIRE_FALSE(after.pairingActive);
     REQUIRE_FALSE(after.pairingRefused);
     REQUIRE(fx.manager->sessionPhase(kIdA) == dish::moonlight::SessionPhase::Closed);
+}
+
+TEST_CASE("Manual-IP Moonlight host that answers probeHost() marks row.probeAnswered online "
+          "without mDNS and clears PlayCard waking state (X-14, B3)",
+          "[moonlight][flow][wol][d116]") {
+    Fixture fx;
+    dish::test::MoonlightFakeHost fake(QStringLiteral("4271"));
+    REQUIRE(fake.listening());
+
+    // Remember a manual-IP Moonlight host that is NOT in mDNS discovered_.
+    MoonlightHost manual;
+    manual.name = QStringLiteral("Manual PC");
+    manual.ip = QStringLiteral("127.0.0.1");
+    manual.httpPort = fake.port();
+    manual.httpsPort = fake.port();
+    manual.macAddress = QStringLiteral("AA:BB:CC:DD:EE:FF");
+    manual.paired = false;
+    fx.store->rememberHost(manual);
+    const QString hostId = manual.id();
+
+    // Before probe answers: offline (not discovered, not probeAnswered) -> Play card shows waking.
+    auto beforeRows = fx.manager->hostRows();
+    REQUIRE(beforeRows.size() == 1);
+    CHECK_FALSE(beforeRows[0].discovered);
+    CHECK_FALSE(beforeRows[0].probeAnswered);
+
+    dish::qml::MoonlightPlayCardInput cardBefore;
+    cardBefore.row = beforeRows[0];
+    cardBefore.canWake = true;
+    cardBefore.wakePhase = QStringLiteral("waking");
+    const QVariantMap mapBefore = dish::qml::buildMoonlightPlayCard(cardBefore);
+    CHECK(mapBefore.value(QStringLiteral("status")).toString() == QStringLiteral("waking"));
+    CHECK(mapBefore.value(QStringLiteral("fix")).toString() == QStringLiteral("cancelWake"));
+
+    // Probe answers /serverinfo without any mDNS discovery -> hostsChanged fires with
+    // probeAnswered == true (even though discovered stays false).
+    bool sawOnlineAfterProbe = false;
+    QObject::connect(fx.manager.get(), &MoonlightManager::hostsChanged, [&] {
+        for (const auto& r : fx.manager->hostRows()) {
+            if (r.id == hostId && (r.discovered || r.probeAnswered)) { sawOnlineAfterProbe = true; }
+        }
+    });
+    fx.manager->probeHost(hostId);
+    const QDeadlineTimer deadline(3000);
+    while (!sawOnlineAfterProbe && !deadline.hasExpired()) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    }
+    REQUIRE(sawOnlineAfterProbe);
+
+    const auto afterRows = fx.manager->hostRows();
+    REQUIRE(afterRows.size() == 1);
+    CHECK_FALSE(afterRows[0].discovered);
+    CHECK(afterRows[0].probeAnswered);
+
+    // Play card now transitions to ready and drops the waking overlay.
+    dish::qml::MoonlightPlayCardInput cardAfter;
+    cardAfter.row = afterRows[0];
+    cardAfter.canWake = true;
+    cardAfter.wakePhase = QStringLiteral("waking");
+    const QVariantMap mapAfter = dish::qml::buildMoonlightPlayCard(cardAfter);
+    CHECK(mapAfter.value(QStringLiteral("status")).toString() == QStringLiteral("ready"));
+    CHECK(mapAfter.value(QStringLiteral("fix")).toString().isEmpty());
 }

@@ -284,7 +284,9 @@ QList<MoonlightHostRow> MoonlightManager::hostRows() const {
             phaseTokens.insert(it.key(), moonlightPhaseToken(it.value()->phase()));
         }
     }
-    return mergeMoonlightRows(repo_->hosts(), discovered_, phaseTokens);
+    QList<MoonlightHostRow> rows = mergeMoonlightRows(repo_->hosts(), discovered_, phaseTokens);
+    for (auto& row : rows) { row.probeAnswered = probes_.value(row.id).answered; }
+    return rows;
 }
 
 void MoonlightManager::startDiscovery() {

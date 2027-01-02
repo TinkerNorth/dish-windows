@@ -328,7 +328,8 @@ AppModel::AppModel(Surroundings surroundings, QObject* parent)
     QObject::connect(&moonlight_, &net::MoonlightManager::hostsChanged, this, [this] {
         if (powerBridge_ != nullptr) {
             for (const auto& row : moonlight_.hostRows()) {
-                if (row.discovered || row.phaseToken == QLatin1String("streaming") ||
+                if (row.discovered || row.probeAnswered ||
+                    row.phaseToken == QLatin1String("streaming") ||
                     row.phaseToken == QLatin1String("faltering")) {
                     powerBridge_->notifyPcOnline(row.id);
                 }
@@ -413,7 +414,7 @@ AppModel::AppModel(Surroundings surroundings, QObject* parent)
         };
         hostPower.probeMoonlightHost = [this](const QString& pcId) { moonlight_.probeHost(pcId); };
         hostPower.reconnectSatellite = [this](const QString& pcId) {
-            connections_->reconnectConnection(pcId);
+            connections_->reconnectConnectionForWake(pcId);
         };
         hostPower.launchQueuedApp = [this](const QString& pcId, const QString& appId) {
             if (pcId.isEmpty() || appId.isEmpty()) { return; }

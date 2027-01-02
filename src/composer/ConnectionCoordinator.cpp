@@ -195,6 +195,26 @@ void ConnectionCoordinator::reconnectConnection(const QString& connectionId) {
     }
 }
 
+void ConnectionCoordinator::reconnectConnectionForWake(const QString& connectionId) {
+    // Lift any prior explicit-disconnect hold for this PC, then poll silently
+    // (AutoReconnect) so unreachable/refused attempts during boot emit zero
+    // error toasts (D-116).
+    wifi_->clearUserDisconnectHold(connectionId);
+    for (const auto& s : wifi_->discoveredServers()) {
+        if (s.id() == connectionId) {
+            wifi_->connectTo(s, net::ConnectIntent::AutoReconnect);
+            return;
+        }
+    }
+    wifi_->startDiscovery();
+    for (const auto& r : wifi_->remembered()) {
+        if (r.id == connectionId) {
+            wifi_->reconnectRemembered(r, net::ConnectIntent::AutoReconnect);
+            return;
+        }
+    }
+}
+
 void ConnectionCoordinator::disconnectConnection(const QString& connectionId) {
     wifi_->disconnect(connectionId);
 }

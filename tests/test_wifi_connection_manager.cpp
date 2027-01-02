@@ -2549,4 +2549,24 @@ TEST_CASE("wifi manager: capabilities MAC address is persisted to the remembered
     REQUIRE(f.store->remembered().size() == 1);
     CHECK(f.store->remembered()[0].macAddress == QStringLiteral("11:22:33:44:55:66"));
     f.manager->disconnect(f.id);
+
+    // N1: macAddressFor() validates capabilities fallback through parseMacAddress() so an
+    // invalid MAC in capabilities never leaks out as a WoL target.
+    ManagerFixture badMac;
+    badMac.effects.allowLinks();
+    badMac.rest->answer("PUT", kSessionsPath, CannedAnswer{200, kGrant});
+    badMac.rest->answer("DELETE", kGrantedSessionPath, CannedAnswer{200, "{}"});
+    badMac.rest->answer(
+        "GET", QStringLiteral("/api/server/capabilities"),
+        CannedAnswer{200,
+                     R"({"protocolVersion":6,"serverVersion":"2.9.0","maxControllers":16,)"
+                     R"("macAddress":"not-a-valid-mac","macAddresses":["00:00:00:00:00:00"]})"});
+    badMac.manager->connectTo(badMac.server, ConnectIntent::UserInitiated);
+    REQUIRE(pumpUntil([&badMac] { return badMac.state() == SessionState::Live; }));
+    REQUIRE(pumpUntil([&badMac] {
+        const auto* c = badMac.manager->get(badMac.id);
+        return c != nullptr && c->lastCapabilities().has_value();
+    }));
+    CHECK(badMac.manager->macAddressFor(badMac.id).isEmpty());
+    badMac.manager->disconnect(badMac.id);
 }

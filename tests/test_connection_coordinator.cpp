@@ -619,3 +619,42 @@ TEST_CASE("coordinator: auto-probe prefers a paired Moonlight host over an unpai
     CHECK(f.outcomes.front().transport == QStringLiteral("moonlight"));
     CHECK_FALSE(f.outcomes.front().needsPairing);
 }
+
+TEST_CASE("coordinator: reconnectConnectionForWake polls silently without spamming error toasts "
+          "while reconnectConnection still reports user-initiated errors (X-14, B3)",
+          "[coord][wol][d116]") {
+    AddRun f;
+    // Remember a paired Satellite PC with a shared key, then explicitly disconnect it so
+    // userDisconnected_ is armed.
+    const DiscoveredServer pc =
+        sat(QStringLiteral("m-wake"), kPcAddress, QStringLiteral("Desk PC"));
+    const QString satId = pc.id();
+    f.store.remember(pc);
+    f.store.setSharedKey(kPairingKeyHex, satId);
+    f.manager.disconnect(satId);
+
+    int errorEvents = 0;
+    QObject::connect(&f.manager, &dish::net::WifiConnectionManager::connectionEvent, &f.manager,
+                     [&](const dish::net::ConnectionEvent& evt) {
+                         if (evt.kind == dish::net::ConnectionEventKind::Error) { ++errorEvents; }
+                     });
+
+    // Make session PUT fail (simulating a PC that is still booting after WoL).
+    f.rest->answer("PUT", kSessionsRoute, CannedAnswer{0, ""});
+
+    // Multiple 1 Hz wake polls lift the user-disconnect hold and send requests, yet emit 0 errors.
+    f.rows.reconnectConnectionForWake(satId);
+    f.settle();
+    const std::size_t requestsAfterFirst = f.rest->requests().size();
+    CHECK(requestsAfterFirst >= 1U);
+    CHECK(errorEvents == 0);
+
+    f.rows.reconnectConnectionForWake(satId);
+    f.settle();
+    CHECK(errorEvents == 0);
+
+    // Explicit user-initiated reconnect on the same failing host still surfaces the error toast.
+    f.rows.reconnectConnection(satId);
+    f.settle();
+    CHECK(errorEvents >= 1);
+}

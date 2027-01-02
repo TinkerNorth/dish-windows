@@ -2444,24 +2444,34 @@ void WifiConnectionManager::autoReconnectAll() {
 
 QString WifiConnectionManager::macAddressFor(const QString& id) const {
     if (id.isEmpty()) { return {}; }
+    auto validatedMac = [](const QString& raw) -> QString {
+        const auto parsed = dish::net::parseMacAddress(raw.trimmed().toStdString());
+        return parsed.has_value() ? QString::fromStdString(dish::net::formatMacAddress(*parsed))
+                                  : QString{};
+    };
     if (const auto* conn = connections_.value(id, nullptr)) {
-        if (!conn->server().macAddress.isEmpty()) { return conn->server().macAddress; }
+        if (const QString mac = validatedMac(conn->server().macAddress); !mac.isEmpty()) {
+            return mac;
+        }
         if (const auto& caps = conn->lastCapabilities(); caps.has_value()) {
-            if (!caps->macAddress.trimmed().isEmpty()) { return caps->macAddress.trimmed(); }
+            if (const QString mac = validatedMac(caps->macAddress); !mac.isEmpty()) { return mac; }
             for (const QString& candidate : caps->macAddresses) {
-                if (!candidate.trimmed().isEmpty()) { return candidate.trimmed(); }
+                if (const QString mac = validatedMac(candidate); !mac.isEmpty()) { return mac; }
             }
         }
     }
     for (const auto& r : store_->remembered()) {
-        if (r.id == id && !r.macAddress.isEmpty()) { return r.macAddress; }
+        if (r.id == id) {
+            if (const QString mac = validatedMac(r.macAddress); !mac.isEmpty()) { return mac; }
+        }
     }
     for (const auto& d : discovered_) {
-        if (d.id() == id && !d.macAddress.isEmpty()) { return d.macAddress; }
+        if (d.id() == id) {
+            if (const QString mac = validatedMac(d.macAddress); !mac.isEmpty()) { return mac; }
+        }
     }
-    if (const auto it = lastSeenDiscovered_.constFind(id);
-        it != lastSeenDiscovered_.constEnd() && !it->macAddress.isEmpty()) {
-        return it->macAddress;
+    if (const auto it = lastSeenDiscovered_.constFind(id); it != lastSeenDiscovered_.constEnd()) {
+        if (const QString mac = validatedMac(it->macAddress); !mac.isEmpty()) { return mac; }
     }
     return {};
 }

@@ -134,6 +134,10 @@ class WifiConnectionManager : public QObject {
     // hostname (if any) without overlapping lookups and falling back to last known IP.
     void reconnectRemembered(const models::RememberedWifi& row,
                              ConnectIntent intent = ConnectIntent::AutoReconnect);
+    // Clears the session-scoped user-disconnect hold for `id` so silent wake polling
+    // (ConnectIntent::AutoReconnect) can reach a previously-disconnected PC without
+    // emitting UserInitiated error toasts while the PC is still booting (D-116).
+    void clearUserDisconnectHold(const QString& id) { userDisconnected_.remove(id); }
     void pairWithPin(const models::DiscoveredServer& server, const QString& pin);
 
     // Posts a generated clientPin, then polls /api/pair/status until the operator

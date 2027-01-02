@@ -455,15 +455,16 @@ QVariantMap buildMoonlightPlayCard(const MoonlightPlayCardInput& in) {
     card[QStringLiteral("vendorToken")] =
         row.vendorToken.isEmpty() ? QStringLiteral("sunshine") : row.vendorToken;
     card[QStringLiteral("vendorDisplayName")] = vendorDisplay;
+    const bool isReachable = row.discovered || row.probeAnswered;
     card[QStringLiteral("status")] =
         isLive ? QStringLiteral("showingHere")
-               : (row.discovered ? QStringLiteral("ready") : QStringLiteral("offline"));
+               : (isReachable ? QStringLiteral("ready") : QStringLiteral("offline"));
     card[QStringLiteral("mark")] =
         isLive ? QStringLiteral("live")
-               : (row.discovered ? QStringLiteral("ready") : QStringLiteral("offline"));
+               : (isReachable ? QStringLiteral("ready") : QStringLiteral("offline"));
     card[QStringLiteral("tone")] =
         isLive ? QStringLiteral("success")
-               : (row.discovered ? QStringLiteral("primary") : QStringLiteral("muted"));
+               : (isReachable ? QStringLiteral("primary") : QStringLiteral("muted"));
     card[QStringLiteral("fix")] = QString();
     card[QStringLiteral("castTargetName")] = QString();
     card[QStringLiteral("tilesEnabled")] = true;
@@ -487,7 +488,7 @@ QVariantMap buildMoonlightPlayCard(const MoonlightPlayCardInput& in) {
     card[QStringLiteral("canWake")] = in.canWake;
     card[QStringLiteral("wakePhase")] =
         in.wakePhase.isEmpty() ? QStringLiteral("idle") : in.wakePhase;
-    if (!isLive && !row.discovered) {
+    if (!isLive && !isReachable) {
         if (in.wakePhase == QLatin1String("waking") ||
             in.wakePhase == QLatin1String("stillWaiting")) {
             card[QStringLiteral("status")] = in.wakePhase;

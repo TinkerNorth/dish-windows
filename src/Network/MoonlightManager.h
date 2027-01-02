@@ -97,6 +97,7 @@ struct MoonlightHostRow {
     QString ip;
     bool paired = false;
     bool discovered = false;
+    bool probeAnswered = false;
     // "idle" | "pairing" | "paired" | "launching" | "connecting" | "streaming" |
     // "faltering" | "closed" | "failed".
     QString phaseToken;
@@ -112,10 +113,10 @@ struct MoonlightHostRow {
 
     bool operator==(const MoonlightHostRow& o) const {
         return id == o.id && name == o.name && ip == o.ip && paired == o.paired &&
-               discovered == o.discovered && phaseToken == o.phaseToken && appName == o.appName &&
-               deviceType == o.deviceType && vendorToken == o.vendorToken &&
-               macAddress == o.macAddress && maxControllers == o.maxControllers &&
-               supportsOtpPairing == o.supportsOtpPairing &&
+               discovered == o.discovered && probeAnswered == o.probeAnswered &&
+               phaseToken == o.phaseToken && appName == o.appName && deviceType == o.deviceType &&
+               vendorToken == o.vendorToken && macAddress == o.macAddress &&
+               maxControllers == o.maxControllers && supportsOtpPairing == o.supportsOtpPairing &&
                viewOnlyPermission == o.viewOnlyPermission;
     }
 };
