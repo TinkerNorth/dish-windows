@@ -14,17 +14,23 @@
 //   8. SatelliteClient direct seal-and-send (TurnQueue + ChaCha20-Poly1305 AEAD TX/RX)
 //   8b. SatelliteClient direct-send & zero-sender-thread-wakeup law (idle + contended)
 //   9. SpeakerPlayoutEngine steady-state deliver/decodeAndQueue (4-ch spread + Opus)
+//  10. SPSC retired-input handoff
+//  11. MoonlightControlChannel direct ENet sends (process-wide zero alloc + zero slab fallbacks)
 
 #include "HotPathRig.h"
 #include "InstalledCatalog.h"
 #include "Input/GamepadInputProcessor.h"
+#include "MoonlightLoopbackPeer.h"
+#include "Network/MoonlightControlChannel.h"
 #include "Network/SatelliteClient.h"
 #include "Network/WinsockInit.h"
+#include "moonlight_control_channel_test_access.h"
 #include "satellite_client_test_access.h"
 #include "core/audio/AudioJitter.h"
 #include "core/input/UsbOutputReports.h"
 #include "core/input/UsbReportParsers.h"
 #include "core/model/Protocol.h"
+#include "core/moonlight/MoonlightControl.h"
 #include "core/moonlight/MoonlightCrypto.h"
 #include "core/screen/AudioRenderFeeder.h"
 #include "core/screen/LaneReceiver.h"
@@ -72,9 +78,14 @@ namespace {
 
 thread_local bool g_countAllocs = false;
 thread_local std::uint64_t g_allocCount = 0U;
+std::atomic<bool> g_countAllThreads{false};
+std::atomic<std::uint64_t> g_globalAllocCount{0U};
 
 void* trackedAlloc(std::size_t size) {
     if (g_countAllocs) { ++g_allocCount; }
+    if (g_countAllThreads.load(std::memory_order_relaxed)) {
+        g_globalAllocCount.fetch_add(1U, std::memory_order_relaxed);
+    }
     const std::size_t bytes = size == 0U ? 1U : size;
     void* ptr = std::malloc(bytes);
     if (ptr == nullptr) { throw std::bad_alloc(); }
@@ -103,6 +114,25 @@ class ZeroAllocScope {
   private:
     bool prevCounting_ = false;
     std::uint64_t prevCount_ = 0U;
+};
+
+// Counts allocations across ALL threads (including background RX/loopback
+// threads) during steady-state execution.
+class ProcessZeroAllocScope {
+  public:
+    ProcessZeroAllocScope() noexcept {
+        g_globalAllocCount.store(0U, std::memory_order_seq_cst);
+        g_countAllThreads.store(true, std::memory_order_seq_cst);
+    }
+
+    ~ProcessZeroAllocScope() noexcept { g_countAllThreads.store(false, std::memory_order_seq_cst); }
+
+    ProcessZeroAllocScope(const ProcessZeroAllocScope&) = delete;
+    ProcessZeroAllocScope& operator=(const ProcessZeroAllocScope&) = delete;
+
+    std::uint64_t count() const noexcept {
+        return g_globalAllocCount.load(std::memory_order_seq_cst);
+    }
 };
 
 std::vector<std::uint8_t> encodeOpus5msTone(OpusEncoder* enc, double freqHz, std::uint32_t step) {
@@ -994,4 +1024,159 @@ TEST_CASE("alloc law 10: SPSC retired-input handoff performs zero allocations on
         allocs = guard.count();
     }
     CHECK(allocs == 0U);
+}
+
+TEST_CASE("alloc law 11: MoonlightControlChannel direct sends perform zero heap allocations, "
+          "zero ENet slab fallbacks across all threads, and zero sends or allocs when contended",
+          "[alloc][laws][moonlight]") {
+    using namespace std::chrono_literals;
+    constexpr std::array<std::uint8_t, 16> kKey = {0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88,
+                                                   0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF, 0x01};
+
+    SECTION("uncontended direct sends: zero process-wide allocs and zero ENet slab fallbacks") {
+        dish::test::MoonlightLoopbackPeer peer(kKey);
+        REQUIRE(peer.listening());
+
+        dish::net::MoonlightControlChannel channel;
+        REQUIRE(channel.connect("127.0.0.1", peer.port(), kKey, 0U, 5000));
+        REQUIRE(channel.isConnected());
+        const auto peerDeadline = std::chrono::steady_clock::now() + 5s;
+        while (!peer.connected() && std::chrono::steady_clock::now() < peerDeadline) {
+            std::this_thread::sleep_for(1ms);
+        }
+        REQUIRE(peer.connected());
+
+        // Warm up one direct send + ACK cycle outside the allocation guard.
+        dish::moonlight::ControllerState warm;
+        warm.controllerNumber = 0U;
+        warm.activeGamepadMask = 1U;
+        warm.rightStickX = 100;
+        channel.sendControllerState(warm);
+        const auto warmDeadline = std::chrono::steady_clock::now() + 5s;
+        while (peer.receivedInput() < 1U && std::chrono::steady_clock::now() < warmDeadline) {
+            std::this_thread::sleep_for(1ms);
+        }
+        REQUIRE(peer.receivedInput() >= 1U);
+        peer.resetCounters();
+
+        const std::uint64_t fallbackBefore = dish::net::enetSlabFallbackAllocations();
+        std::uint64_t allocs = 0U;
+        constexpr std::uint64_t kRounds = 80U;
+        constexpr std::uint64_t kExpected = kRounds * 3U;
+        {
+            const ProcessZeroAllocScope guard;
+            for (std::uint64_t i = 0U; i < kRounds; ++i) {
+                dish::moonlight::ControllerState st;
+                st.controllerNumber = 0U;
+                st.activeGamepadMask = 1U;
+                st.buttonFlags = 0x1000U;
+                st.leftStickX = static_cast<std::int16_t>(i * 10U);
+                st.rightStickX = static_cast<std::int16_t>(i);
+                channel.sendControllerState(st);
+                channel.sendControllerMotion(0U, dish::moonlight::kMotionGyro, 0.1F, -0.2F, 0.3F);
+                channel.sendControllerTouch(0U, dish::moonlight::kTouchEventMove, 1U, 0.5F, 0.5F,
+                                            1.0F);
+                std::this_thread::sleep_for(250us);
+            }
+            const auto rxDeadline = std::chrono::steady_clock::now() + 5s;
+            while (peer.receivedInput() < kExpected &&
+                   std::chrono::steady_clock::now() < rxDeadline) {
+                std::this_thread::sleep_for(1ms);
+            }
+            allocs = guard.count();
+        }
+        const std::uint64_t fallbackAfter = dish::net::enetSlabFallbackAllocations();
+
+        channel.stop(false);
+        peer.stop();
+
+        CHECK(allocs == 0U);
+        CHECK(fallbackAfter == fallbackBefore);
+        CHECK(peer.receivedInput() == kExpected);
+        CHECK(peer.rejected() == 0U);
+    }
+
+    SECTION("contended producer leaves Moonlight reports with zero sends and zero allocations") {
+        struct ContendHook {
+            std::thread::id producerId;
+            std::atomic<bool> blockFirst{true};
+            std::latch holderInside{1};
+            std::latch releaseHolder{1};
+            std::atomic<std::uint64_t> producerFlushes{0U};
+
+            static void onFlush(void* raw) noexcept {
+                auto* self = static_cast<ContendHook*>(raw);
+                if (std::this_thread::get_id() == self->producerId) {
+                    self->producerFlushes.fetch_add(1U, std::memory_order_relaxed);
+                }
+                if (self->blockFirst.exchange(false, std::memory_order_acq_rel)) {
+                    self->holderInside.count_down();
+                    self->releaseHolder.wait();
+                }
+            }
+        } hook{std::this_thread::get_id()};
+
+        dish::test::MoonlightLoopbackPeer peer(kKey);
+        REQUIRE(peer.listening());
+
+        dish::net::MoonlightControlChannel channel;
+        REQUIRE(channel.connect("127.0.0.1", peer.port(), kKey, 0U, 5000));
+        const auto peerDeadline = std::chrono::steady_clock::now() + 5s;
+        while (!peer.connected() && std::chrono::steady_clock::now() < peerDeadline) {
+            std::this_thread::sleep_for(1ms);
+        }
+        REQUIRE(peer.connected());
+        // Let initial connect settle before installing the flush-blocking hook.
+        std::this_thread::sleep_for(15ms);
+        dish::net::MoonlightControlChannelTestAccess::setFlushHook(channel, &ContendHook::onFlush,
+                                                                   &hook);
+
+        const std::uint64_t fallbackBefore = dish::net::enetSlabFallbackAllocations();
+
+        std::thread holder([&channel] {
+            dish::moonlight::ControllerState first;
+            first.controllerNumber = 0U;
+            first.activeGamepadMask = 1U;
+            first.rightStickX = 1;
+            channel.sendControllerState(first);
+        });
+        hook.holderInside.wait();
+
+        constexpr std::uint64_t kRounds = 40U;
+        constexpr std::uint64_t kProducerReports = kRounds * 3U;
+        std::uint64_t allocs = 0U;
+        {
+            const ZeroAllocScope guard;
+            for (std::uint64_t i = 0U; i < kRounds; ++i) {
+                dish::moonlight::ControllerState st;
+                st.controllerNumber = 0U;
+                st.activeGamepadMask = 1U;
+                st.rightStickX = static_cast<std::int16_t>(i + 2U);
+                channel.sendControllerState(st);
+                channel.sendControllerMotion(0U, dish::moonlight::kMotionGyro, 0.2F, 0.1F, -0.3F);
+                channel.sendControllerTouch(0U, dish::moonlight::kTouchEventMove, 1U, 0.25F, 0.75F,
+                                            1.0F);
+            }
+            allocs = guard.count();
+        }
+        CHECK(allocs == 0U);
+        CHECK(hook.producerFlushes.load(std::memory_order_acquire) == 0U);
+
+        hook.releaseHolder.count_down();
+        holder.join();
+
+        const auto rxDeadline = std::chrono::steady_clock::now() + 5s;
+        while (peer.receivedInput() < 1U + kProducerReports &&
+               std::chrono::steady_clock::now() < rxDeadline) {
+            std::this_thread::sleep_for(1ms);
+        }
+        const std::uint64_t fallbackAfter = dish::net::enetSlabFallbackAllocations();
+
+        channel.stop(false);
+        peer.stop();
+
+        CHECK(peer.receivedInput() == 1U + kProducerReports);
+        CHECK(peer.rejected() == 0U);
+        CHECK(fallbackAfter == fallbackBefore);
+    }
 }

@@ -181,3 +181,46 @@ TEST_CASE("randomBytes returns non-empty distinct OS CSPRNG bytes", "[moonlight]
     REQUIRE(a != b);
     REQUIRE(a != c::Bytes(32U, 0U));
 }
+
+TEST_CASE("ControlCipher matches Wolf vectors, rejects unkeyed calls, and wipes state on clearKey",
+          "[moonlight][crypto][gcm]") {
+    const auto key = key16("EDF04A215C4FBEA20934120C8480D855");
+    const auto plaintext = *c::hexDecode("060212000000000E05000000033400C00000059F0329");
+    const auto expectedHex =
+        "01002A00060000005A4D999FB2542F85BDD39D99F77EB825254569D2C04E21241B5CEC01BD3F93129718EC"
+        "C1F153";
+    const auto expectedPkt = *c::hexDecode(expectedHex);
+
+    c::ControlCipher cipher;
+    std::array<std::uint8_t, 256> out{};
+    CHECK_FALSE(cipher.hasKey());
+    CHECK(cipher.seal(6U, plaintext.data(), plaintext.size(), out.data()) == 0U);
+    CHECK_FALSE(
+        cipher.open(expectedPkt.data(), expectedPkt.size(), out.data(), out.size()).has_value());
+
+    REQUIRE(cipher.setKey(key));
+    CHECK(cipher.hasKey());
+    const std::size_t sealedLen = cipher.seal(6U, plaintext.data(), plaintext.size(), out.data());
+    REQUIRE(sealedLen == expectedPkt.size());
+    CHECK(c::hexEncode(out.data(), sealedLen) == expectedHex);
+
+    std::array<std::uint8_t, 256> opened{};
+    const auto openedLen = cipher.open(out.data(), sealedLen, opened.data(), opened.size());
+    REQUIRE(openedLen.has_value());
+    REQUIRE(*openedLen == plaintext.size());
+    CHECK(c::Bytes(opened.data(), opened.data() + *openedLen) == plaintext);
+
+    // clearKey wipes key material and rejects both directions until re-keyed.
+    cipher.clearKey();
+    CHECK_FALSE(cipher.hasKey());
+    CHECK(cipher.seal(6U, plaintext.data(), plaintext.size(), out.data()) == 0U);
+    CHECK_FALSE(cipher.open(expectedPkt.data(), expectedPkt.size(), opened.data(), opened.size())
+                    .has_value());
+
+    // Re-keying after clearKey restores both directions cleanly.
+    REQUIRE(cipher.setKey(key));
+    CHECK(cipher.hasKey());
+    const std::size_t resealedLen = cipher.seal(6U, plaintext.data(), plaintext.size(), out.data());
+    REQUIRE(resealedLen == expectedPkt.size());
+    CHECK(c::hexEncode(out.data(), resealedLen) == expectedHex);
+}

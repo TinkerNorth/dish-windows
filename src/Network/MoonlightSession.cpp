@@ -22,6 +22,8 @@
 #include <QUdpSocket>
 #include <QUrl>
 
+#include <sodium.h>
+
 #include <array>
 #include <cstdint>
 #include <utility>
@@ -127,6 +129,7 @@ MoonlightSession::~MoonlightSession() {
     // mediaReceiver_ so onHdrModeEvent() can never race mediaReceiver_ teardown.
     control_->disconnect();
     closeMediaSockets();
+    sodium_memzero(rikey_.data(), rikey_.size());
 }
 
 void MoonlightSession::setDirectRumbleHandler(DirectRumbleHandler h) {
@@ -340,6 +343,7 @@ void MoonlightSession::runEffects(const std::vector<moonlight::SessionEffect>& e
             // Join MoonlightRx strictly BEFORE stopping mediaReceiver_.
             control_->disconnect();
             closeMediaSockets();
+            sodium_memzero(rikey_.data(), rikey_.size());
             qCInfo(lcMoonlightSession) << host_.ip << "tearing our end of the session down";
             break;
         case moonlight::SessionEffect::CancelOnHost:
@@ -657,9 +661,11 @@ void MoonlightSession::reconfigureStream(const QString& appId,
     streaming_->store(false, std::memory_order_release);
     control_->disconnect();
     closeMediaSockets();
+    sodium_memzero(rikey_.data(), rikey_.size());
 
-    const auto rikeyBytes = moonlight::crypto::randomBytes(16);
+    auto rikeyBytes = moonlight::crypto::randomBytes(16);
     rikey_ = toKey16(rikeyBytes);
+    sodium_memzero(rikeyBytes.data(), rikeyBytes.size());
     const auto idBytes = moonlight::crypto::randomBytes(4);
     rikeyId_ = bits::loadLe32(idBytes.data());
 
@@ -717,8 +723,10 @@ void MoonlightSession::beginLaunch() {
     resumeAvailable_ = false;
 
     // Fresh control-stream key material for this session.
-    const auto rikeyBytes = moonlight::crypto::randomBytes(16);
+    auto rikeyBytes = moonlight::crypto::randomBytes(16);
     rikey_ = toKey16(rikeyBytes);
+    const QString rikeyHex = QString::fromStdString(moonlight::crypto::hexEncode(rikeyBytes));
+    sodium_memzero(rikeyBytes.data(), rikeyBytes.size());
     const auto idBytes = moonlight::crypto::randomBytes(4);
     rikeyId_ = bits::loadLe32(idBytes.data());
 
@@ -745,7 +753,7 @@ void MoonlightSession::beginLaunch() {
         {QStringLiteral("mode"), modeString},
         {QStringLiteral("additionalStates"), QStringLiteral("1")},
         {QStringLiteral("sops"), QStringLiteral("0")},
-        {QStringLiteral("rikey"), QString::fromStdString(moonlight::crypto::hexEncode(rikeyBytes))},
+        {QStringLiteral("rikey"), rikeyHex},
         {QStringLiteral("rikeyid"), QString::number(rikeyId_)},
         {QStringLiteral("localAudioPlayMode"),
          streamOptions_.decodeMedia ? QStringLiteral("0") : QStringLiteral("1")},
@@ -907,7 +915,7 @@ void MoonlightSession::beginRtspAndControl() {
     activeAnnounce_ = announce;
 
     worker_ = std::thread([this, target = std::move(target), ip = std::move(ip), rikey, decodeMedia,
-                           fallbackMode, announce] {
+                           fallbackMode, announce]() mutable {
         // target is "ip:port".
         std::uint16_t rtspPort = 48010;
         const int colon = target.lastIndexOf(QLatin1Char(':'));
@@ -919,6 +927,7 @@ void MoonlightSession::beginRtspAndControl() {
             decodeMedia ? rtsp.handshake(announce)
                         : rtsp.handshake(fallbackMode.width, fallbackMode.height, fallbackMode.fps);
         if (!result.has_value() || result->controlPort == 0) {
+            sodium_memzero(rikey.data(), rikey.size());
             const QString stage = QString::fromStdString(rtsp.lastStage());
             QMetaObject::invokeMethod(
                 this,
@@ -937,6 +946,7 @@ void MoonlightSession::beginRtspAndControl() {
             this, [this, handshake = *result] { onRtspNamedPorts(handshake); },
             Qt::QueuedConnection);
         const bool ok = control_->connect(ip, result->controlPort, rikey, result->connectData);
+        sodium_memzero(rikey.data(), rikey.size());
         QMetaObject::invokeMethod(
             this, [this, ok, handshake = *result] { onRtspFinished(true, ok, handshake); },
             Qt::QueuedConnection);

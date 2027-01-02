@@ -23,6 +23,9 @@
 #include <string>
 #include <vector>
 
+// OpenSSL's EVP_CIPHER_CTX without pulling evp.h into every includer.
+struct evp_cipher_ctx_st;
+
 namespace dish::moonlight::crypto {
 
 inline constexpr std::size_t kAesBlock = 16;
@@ -65,6 +68,50 @@ std::optional<Bytes> sealControl(const std::array<std::uint8_t, kAesKey128>& key
 // (tamper). The sequence number is read from the packet, not supplied.
 std::optional<Bytes> openControl(const std::array<std::uint8_t, kAesKey128>& key,
                                  const std::uint8_t* packet, std::size_t len);
+
+// Bidirectional AES-128-GCM control cipher with independent encrypt (encCtx_)
+// and decrypt (decCtx_) OpenSSL contexts so outbound sealing (serialized under
+// TurnQueue's turn) and inbound opening (MoonlightRx, strictly outside the
+// turn) run concurrently with zero locks and zero steady-state allocations.
+class ControlCipher {
+  public:
+    static constexpr std::size_t kHeaderSize = 4U; // type + len
+    static constexpr std::size_t kSeqSize = 4U;
+    static constexpr std::size_t kTagSize = kGcmTagSize;
+    static constexpr std::size_t kOverhead = kHeaderSize + kSeqSize + kTagSize;
+
+    ControlCipher();
+    ~ControlCipher();
+
+    ControlCipher(const ControlCipher&) = delete;
+    ControlCipher& operator=(const ControlCipher&) = delete;
+    ControlCipher(ControlCipher&&) = delete;
+    ControlCipher& operator=(ControlCipher&&) = delete;
+
+    // Installs the 16-byte rikey and prepares both directions. Must succeed
+    // before seal/open; returns false on an OpenSSL failure.
+    bool setKey(const std::array<std::uint8_t, kAesKey128>& key);
+    // Wipes the key material and resets both EVP contexts so subsequent
+    // seal/open calls are rejected until the next setKey().
+    void clearKey() noexcept;
+    bool hasKey() const noexcept { return keySet_; }
+
+    // Seals `plaintext` directly into `out` (capacity >= ptLen + kOverhead).
+    // Returns total sealed packet length, or 0 on failure (no key, invalid
+    // length, or OpenSSL error).
+    std::size_t seal(std::uint32_t seq, const std::uint8_t* plaintext, std::size_t ptLen,
+                     std::uint8_t* out) noexcept;
+
+    // Opens a full ENCRYPTED packet into `out` (capacity `outCap`), verifying
+    // the GCM tag. Returns plaintext length or std::nullopt on failure.
+    std::optional<std::size_t> open(const std::uint8_t* packet, std::size_t len, std::uint8_t* out,
+                                    std::size_t outCap) noexcept;
+
+  private:
+    evp_cipher_ctx_st* encCtx_ = nullptr;
+    evp_cipher_ctx_st* decCtx_ = nullptr;
+    bool keySet_ = false;
+};
 
 // The hot-path sealer: one OpenSSL cipher context and one output buffer, reused
 // across every packet, so a per-report send does zero heap allocation and never
