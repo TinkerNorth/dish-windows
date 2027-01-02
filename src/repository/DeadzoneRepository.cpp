@@ -3,6 +3,7 @@
 
 #include "repository/DeadzoneRepository.h"
 
+#include "repository/QSettingsJsonRows.h"
 #include "repository/SettingsKeys.h"
 
 #include <QJsonDocument>
@@ -96,12 +97,16 @@ std::vector<DeadzoneEntry> DeadzoneRepository::all() const {
 
 void DeadzoneRepository::put(const QString& deviceId, const DeadzoneEntry& value) {
     std::lock_guard<std::mutex> lock(mutex_);
-    settings_->setValue(storageKey(deviceId), encodeEntry(value));
+    const QString key = storageKey(deviceId);
+    if (loadJsonObject(*settings_, key).isCorrupt()) { return; } // preserve corrupt JSON (X-15)
+    settings_->setValue(key, encodeEntry(value));
 }
 
 void DeadzoneRepository::remove(const QString& deviceId) {
     std::lock_guard<std::mutex> lock(mutex_);
-    settings_->remove(storageKey(deviceId));
+    const QString key = storageKey(deviceId);
+    if (loadJsonObject(*settings_, key).isCorrupt()) { return; } // preserve corrupt JSON (X-15)
+    settings_->remove(key);
 }
 
 void DeadzoneRepository::clear() {

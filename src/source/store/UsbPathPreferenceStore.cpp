@@ -3,6 +3,8 @@
 
 #include "source/store/UsbPathPreferenceStore.h"
 
+#include "repository/QSettingsJsonRows.h"
+
 #include <QJsonDocument>
 #include <QJsonObject>
 
@@ -61,20 +63,20 @@ std::optional<UsbPathEntry> decodeValue(const QString& storageKey, const QJsonVa
 
 } // namespace
 
-std::map<QString, UsbPathEntry> UsbPathPreferenceRepository::readMap() const {
-    const auto raw = settings_->value(QLatin1String(kChoicesKey)).toByteArray();
-    if (raw.isEmpty()) { return {}; }
-    QJsonParseError err{};
-    const auto doc = QJsonDocument::fromJson(raw, &err);
-    // Corrupt blob / wrong shape -> empty (don't crash on garbled prefs).
-    if (err.error != QJsonParseError::NoError || !doc.isObject()) { return {}; }
+std::optional<std::map<QString, UsbPathEntry>> UsbPathPreferenceRepository::readMap() const {
+    const auto loaded = repository::loadJsonObject(*settings_, QLatin1String(kChoicesKey));
+    if (loaded.isCorrupt()) { return std::nullopt; }
 
     std::map<QString, UsbPathEntry> out;
-    const auto obj = doc.object();
-    for (auto it = obj.begin(); it != obj.end(); ++it) {
+    for (auto it = loaded.object.begin(); it != loaded.object.end(); ++it) {
         if (auto entry = decodeValue(it.key(), it.value())) { out.emplace(it.key(), *entry); }
     }
     return out;
+}
+
+bool UsbPathPreferenceRepository::isCorrupt() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return repository::loadJsonObject(*settings_, QLatin1String(kChoicesKey)).isCorrupt();
 }
 
 void UsbPathPreferenceRepository::writeMap(const std::map<QString, UsbPathEntry>& map) {
@@ -91,31 +93,37 @@ void UsbPathPreferenceRepository::writeMap(const std::map<QString, UsbPathEntry>
 std::optional<UsbPathEntry> UsbPathPreferenceRepository::get(const QString& key) const {
     std::lock_guard<std::mutex> lock(mutex_);
     const auto map = readMap();
-    const auto it = map.find(key);
-    if (it == map.end()) { return std::nullopt; }
+    if (!map.has_value()) { return std::nullopt; }
+    const auto it = map->find(key);
+    if (it == map->end()) { return std::nullopt; }
     return it->second;
 }
 
 std::vector<UsbPathEntry> UsbPathPreferenceRepository::all() const {
     std::lock_guard<std::mutex> lock(mutex_);
+    const auto map = readMap();
+    if (!map.has_value()) { return {}; }
     std::vector<UsbPathEntry> out;
-    for (const auto& [key, entry] : readMap()) { out.push_back(entry); }
+    out.reserve(map->size());
+    for (const auto& [key, entry] : *map) { out.push_back(entry); }
     return out;
 }
 
 void UsbPathPreferenceRepository::put(const QString& key, const UsbPathEntry& value) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto map = readMap();
+    if (!map.has_value()) { return; } // preserve corrupt JSON blob on disk (X-15)
     // Storage key authoritative; store the value verbatim under it.
-    map[key] = value;
-    writeMap(map);
+    (*map)[key] = value;
+    writeMap(*map);
 }
 
 void UsbPathPreferenceRepository::remove(const QString& key) {
     std::lock_guard<std::mutex> lock(mutex_);
     auto map = readMap();
-    map.erase(key);
-    writeMap(map);
+    if (!map.has_value()) { return; } // preserve corrupt JSON blob on disk (X-15)
+    map->erase(key);
+    writeMap(*map);
 }
 
 void UsbPathPreferenceRepository::clear() {
@@ -155,7 +163,10 @@ void UsbPathPreferenceStore::setChoice(int vendorId, int productId, reducer::Pat
     });
     if (unchanged) { return; }
 
-    if (repo_ != nullptr) { repo_->put(UsbPathEntry{usbPathKeyFor(vendorId, productId), choice}); }
+    if (repo_ != nullptr) {
+        if (repo_->isCorrupt()) { return; }
+        repo_->put(UsbPathEntry{usbPathKeyFor(vendorId, productId), choice});
+    }
     setState([&](const UsbPathChoiceMap& cur) {
         UsbPathChoiceMap next = cur;
         next[key] = choice;
@@ -165,7 +176,10 @@ void UsbPathPreferenceStore::setChoice(int vendorId, int productId, reducer::Pat
 
 void UsbPathPreferenceStore::clearChoice(int vendorId, int productId) {
     const std::string key = usbPathKeyFor(vendorId, productId).toStdString();
-    if (repo_ != nullptr) { repo_->remove(usbPathKeyFor(vendorId, productId)); }
+    if (repo_ != nullptr) {
+        if (repo_->isCorrupt()) { return; }
+        repo_->remove(usbPathKeyFor(vendorId, productId));
+    }
     setState([&](const UsbPathChoiceMap& cur) {
         if (cur.find(key) == cur.end()) { return cur; }
         UsbPathChoiceMap next = cur;

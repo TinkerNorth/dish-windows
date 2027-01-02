@@ -49,6 +49,7 @@ class TouchpadModeStore : public arch::StateSource<TouchpadModeMap> {
     void setMode(const std::string& satelliteId, const std::string& mode) {
         if (!reducer::isValidTouchpadModeName(mode)) { return; }
         if (repo_ != nullptr) {
+            if (repo_->isCorrupt()) { return; }
             repo_->put(repository::TouchpadModePreference{QString::fromStdString(satelliteId),
                                                           QString::fromStdString(mode)});
         }
@@ -62,7 +63,10 @@ class TouchpadModeStore : public arch::StateSource<TouchpadModeMap> {
     // Drop any persisted pick for a satellite (e.g. rolling back an aborted apply).
     // A no-op (no emit) if it was already absent.
     void clearMode(const std::string& satelliteId) {
-        if (repo_ != nullptr) { repo_->remove(QString::fromStdString(satelliteId)); }
+        if (repo_ != nullptr) {
+            if (repo_->isCorrupt()) { return; }
+            repo_->remove(QString::fromStdString(satelliteId));
+        }
         setState([&](const TouchpadModeMap& current) {
             if (current.find(satelliteId) == current.end()) { return current; }
             TouchpadModeMap next = current;

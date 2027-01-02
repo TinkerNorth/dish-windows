@@ -3,6 +3,7 @@
 
 #include "repository/MoonlightHostRepository.h"
 
+#include "repository/QSettingsJsonRows.h"
 #include "repository/SecretValue.h"
 #include "repository/SettingsKeys.h"
 
@@ -78,20 +79,22 @@ QString MoonlightHostRepository::getOrCreateUniqueId() {
     return fresh;
 }
 
-QList<models::MoonlightHost> MoonlightHostRepository::readHosts() const {
-    const QByteArray raw =
-        settings_->value(QLatin1String(keys::kMoonlightHostListKey)).toString().toUtf8();
+std::optional<QList<models::MoonlightHost>> MoonlightHostRepository::readHosts() const {
+    const auto loaded = loadJsonArray(*settings_, QLatin1String(keys::kMoonlightHostListKey));
+    if (loaded.isCorrupt()) { return std::nullopt; }
     QList<models::MoonlightHost> out;
-    if (raw.isEmpty()) { return out; }
-    const QJsonDocument doc = QJsonDocument::fromJson(raw);
-    if (!doc.isArray()) { return out; } // corrupt blob must not brick the list
-    for (const auto v : doc.array()) {
+    for (const auto v : loaded.array) {
         if (v.isObject()) {
             const auto host = models::MoonlightHost::fromJson(v.toObject());
             if (host.isValid()) { out.append(host); }
         }
     }
     return out;
+}
+
+bool MoonlightHostRepository::hostsCorrupt() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return loadJsonArray(*settings_, QLatin1String(keys::kMoonlightHostListKey)).isCorrupt();
 }
 
 void MoonlightHostRepository::writeHosts(const QList<models::MoonlightHost>& hosts) {
@@ -103,33 +106,35 @@ void MoonlightHostRepository::writeHosts(const QList<models::MoonlightHost>& hos
 
 QList<models::MoonlightHost> MoonlightHostRepository::hosts() const {
     std::lock_guard<std::mutex> lock(mutex_);
-    return readHosts();
+    return readHosts().value_or(QList<models::MoonlightHost>{});
 }
 
 void MoonlightHostRepository::rememberHost(const models::MoonlightHost& host) {
     if (!host.isValid()) { return; }
     std::lock_guard<std::mutex> lock(mutex_);
     auto list = readHosts();
+    if (!list.has_value()) { return; } // preserve corrupt JSON blob on disk (X-15)
     const QString id = host.id();
-    for (auto& h : list) {
+    for (auto& h : *list) {
         if (h.id() == id) {
             h = host; // upsert in place
-            writeHosts(list);
+            writeHosts(*list);
             return;
         }
     }
-    list.append(host);
-    writeHosts(list);
+    list->append(host);
+    writeHosts(*list);
 }
 
 void MoonlightHostRepository::forgetHost(const QString& id) {
     std::lock_guard<std::mutex> lock(mutex_);
-    auto list = readHosts();
-    QList<models::MoonlightHost> kept;
-    for (const auto& h : list) {
-        if (h.id() != id) { kept.append(h); }
+    if (const auto list = readHosts(); list.has_value()) {
+        QList<models::MoonlightHost> kept;
+        for (const auto& h : *list) {
+            if (h.id() != id) { kept.append(h); }
+        }
+        writeHosts(kept);
     }
-    writeHosts(kept);
     settings_->remove(QLatin1String(keys::kMoonlightServerCertPrefix) + id);
 }
 
@@ -150,20 +155,22 @@ void MoonlightHostRepository::clearServerCert(const QString& id) {
     settings_->remove(QLatin1String(keys::kMoonlightServerCertPrefix) + id);
 }
 
-QList<models::MoonlightBinding> MoonlightHostRepository::readBindings() const {
-    const QByteArray raw =
-        settings_->value(QLatin1String(keys::kMoonlightBindingListKey)).toString().toUtf8();
+std::optional<QList<models::MoonlightBinding>> MoonlightHostRepository::readBindings() const {
+    const auto loaded = loadJsonArray(*settings_, QLatin1String(keys::kMoonlightBindingListKey));
+    if (loaded.isCorrupt()) { return std::nullopt; }
     QList<models::MoonlightBinding> out;
-    if (raw.isEmpty()) { return out; }
-    const QJsonDocument doc = QJsonDocument::fromJson(raw);
-    if (!doc.isArray()) { return out; } // corrupt blob must not brick the list
-    for (const auto v : doc.array()) {
+    for (const auto v : loaded.array) {
         if (v.isObject()) {
             const auto binding = models::MoonlightBinding::fromJson(v.toObject());
             if (binding.isValid()) { out.append(binding); }
         }
     }
     return out;
+}
+
+bool MoonlightHostRepository::bindingsCorrupt() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return loadJsonArray(*settings_, QLatin1String(keys::kMoonlightBindingListKey)).isCorrupt();
 }
 
 void MoonlightHostRepository::writeBindings(const QList<models::MoonlightBinding>& bindings) {
@@ -175,13 +182,15 @@ void MoonlightHostRepository::writeBindings(const QList<models::MoonlightBinding
 
 QList<models::MoonlightBinding> MoonlightHostRepository::bindings() const {
     std::lock_guard<std::mutex> lock(mutex_);
-    return readBindings();
+    return readBindings().value_or(QList<models::MoonlightBinding>{});
 }
 
 std::optional<models::MoonlightBinding>
 MoonlightHostRepository::binding(const QString& slotId) const {
     std::lock_guard<std::mutex> lock(mutex_);
-    for (const auto& b : readBindings()) {
+    const auto list = readBindings();
+    if (!list.has_value()) { return std::nullopt; }
+    for (const auto& b : *list) {
         if (b.slotId == slotId) { return b; }
     }
     return std::nullopt;
@@ -190,38 +199,42 @@ MoonlightHostRepository::binding(const QString& slotId) const {
 void MoonlightHostRepository::dropPadNumbers() {
     std::lock_guard<std::mutex> lock(mutex_);
     auto list = readBindings();
+    if (!list.has_value()) { return; } // preserve corrupt JSON blob on disk (X-15)
     bool changed = false;
-    for (qsizetype i = 0; i < list.size(); ++i) {
-        if (!list[i].padIdentity.isEmpty()) {
+    for (qsizetype i = 0; i < list->size(); ++i) {
+        if (!(*list)[i].padIdentity.isEmpty()) {
             const QString key = QStringLiteral("saved:%1").arg(i);
-            if (list[i].slotId != key) {
-                list[i].slotId = key;
+            if ((*list)[i].slotId != key) {
+                (*list)[i].slotId = key;
                 changed = true;
             }
         }
     }
-    if (changed) { writeBindings(list); }
+    if (changed) { writeBindings(*list); }
 }
 
 void MoonlightHostRepository::rememberBinding(const models::MoonlightBinding& binding) {
     if (!binding.isValid()) { return; }
     std::lock_guard<std::mutex> lock(mutex_);
     auto list = readBindings();
-    for (auto& b : list) {
+    if (!list.has_value()) { return; } // preserve corrupt JSON blob on disk (X-15)
+    for (auto& b : *list) {
         if (b.slotId == binding.slotId) {
             b = binding; // upsert in place
-            writeBindings(list);
+            writeBindings(*list);
             return;
         }
     }
-    list.append(binding);
-    writeBindings(list);
+    list->append(binding);
+    writeBindings(*list);
 }
 
 void MoonlightHostRepository::forgetBinding(const QString& slotId) {
     std::lock_guard<std::mutex> lock(mutex_);
+    const auto list = readBindings();
+    if (!list.has_value()) { return; } // preserve corrupt JSON blob on disk (X-15)
     QList<models::MoonlightBinding> kept;
-    for (const auto& b : readBindings()) {
+    for (const auto& b : *list) {
         if (b.slotId != slotId) { kept.append(b); }
     }
     writeBindings(kept);
@@ -229,8 +242,10 @@ void MoonlightHostRepository::forgetBinding(const QString& slotId) {
 
 void MoonlightHostRepository::forgetBindingsForHost(const QString& hostId) {
     std::lock_guard<std::mutex> lock(mutex_);
+    const auto list = readBindings();
+    if (!list.has_value()) { return; } // preserve corrupt JSON blob on disk (X-15)
     QList<models::MoonlightBinding> kept;
-    for (const auto& b : readBindings()) {
+    for (const auto& b : *list) {
         if (b.hostId != hostId) { kept.append(b); }
     }
     writeBindings(kept);

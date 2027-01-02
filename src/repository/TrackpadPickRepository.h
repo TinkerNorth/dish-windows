@@ -58,9 +58,16 @@ class TrackpadPickRepository : public arch::KeyedRepository<QString, TrackpadPic
 
     QString keyOf(const TrackpadPickPreference& value) const override { return value.slotId; }
 
+    bool isCorrupt() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return loadJsonArray(*settings_, QLatin1String(kTrackpadPickListKey)).isCorrupt();
+    }
+
     std::optional<TrackpadPickPreference> get(const QString& slotId) const override {
         std::lock_guard<std::mutex> lock(mutex_);
-        for (const auto& r : readRows()) {
+        const auto rows = readRows();
+        if (!rows.has_value()) { return std::nullopt; }
+        for (const auto& r : *rows) {
             if (r.key == slotId) { return r.value; }
         }
         return std::nullopt;
@@ -68,8 +75,11 @@ class TrackpadPickRepository : public arch::KeyedRepository<QString, TrackpadPic
 
     std::vector<TrackpadPickPreference> all() const override {
         std::lock_guard<std::mutex> lock(mutex_);
+        const auto rows = readRows();
+        if (!rows.has_value()) { return {}; }
         std::vector<TrackpadPickPreference> out;
-        for (const auto& r : readRows()) { out.push_back(r.value); }
+        out.reserve(rows->size());
+        for (const auto& r : *rows) { out.push_back(r.value); }
         return out;
     }
 
@@ -77,20 +87,22 @@ class TrackpadPickRepository : public arch::KeyedRepository<QString, TrackpadPic
         if (!reducer::isValidTrackpadPickName(value.pick.toStdString())) { return; }
         std::lock_guard<std::mutex> lock(mutex_);
         auto rows = readRows();
-        rows.erase(
-            std::remove_if(rows.begin(), rows.end(), [&](const Row& r) { return r.key == slotId; }),
-            rows.end());
-        rows.push_back(Row{slotId, value});
-        writeRows(rows);
+        if (!rows.has_value()) { return; } // preserve corrupt JSON blob on disk (X-15)
+        rows->erase(std::remove_if(rows->begin(), rows->end(),
+                                   [&](const Row& r) { return r.key == slotId; }),
+                    rows->end());
+        rows->push_back(Row{slotId, value});
+        writeRows(*rows);
     }
 
     void remove(const QString& slotId) override {
         std::lock_guard<std::mutex> lock(mutex_);
         auto rows = readRows();
-        rows.erase(
-            std::remove_if(rows.begin(), rows.end(), [&](const Row& r) { return r.key == slotId; }),
-            rows.end());
-        writeRows(rows);
+        if (!rows.has_value()) { return; } // preserve corrupt JSON blob on disk (X-15)
+        rows->erase(std::remove_if(rows->begin(), rows->end(),
+                                   [&](const Row& r) { return r.key == slotId; }),
+                    rows->end());
+        writeRows(*rows);
     }
 
     void clear() override {
@@ -109,9 +121,11 @@ class TrackpadPickRepository : public arch::KeyedRepository<QString, TrackpadPic
     };
 
     // Both assume mutex_ is held.
-    std::vector<Row> readRows() const {
+    std::optional<std::vector<Row>> readRows() const {
+        const auto loaded = loadJsonArray(*settings_, QLatin1String(kTrackpadPickListKey));
+        if (loaded.isCorrupt()) { return std::nullopt; }
         std::vector<Row> out;
-        for (const auto& v : readJsonArray(*settings_, QLatin1String(kTrackpadPickListKey))) {
+        for (const auto& v : loaded.array) {
             if (!v.isObject()) { continue; }
             const auto obj = v.toObject();
             const QString key = obj.value(QLatin1String("k")).toString();

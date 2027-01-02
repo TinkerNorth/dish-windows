@@ -61,6 +61,7 @@ class JoystickRemapRepository : public arch::KeyedRepository<QString, JoystickRe
     void put(const QString& key, const JoystickRemapEntry& value) override;
     void remove(const QString& key) override;
     void clear() override;
+    bool isCorrupt() const;
 
     using arch::KeyedRepository<QString, JoystickRemapEntry>::put;
     using arch::KeyedRepository<QString, JoystickRemapEntry>::removeValue;
@@ -72,7 +73,7 @@ class JoystickRemapRepository : public arch::KeyedRepository<QString, JoystickRe
 
   private:
     // Read/write the whole storageKey->entry map. Both assume mutex_ is held.
-    std::map<QString, JoystickRemapEntry> readMap() const;
+    std::optional<std::map<QString, JoystickRemapEntry>> readMap() const;
     void writeMap(const std::map<QString, JoystickRemapEntry>& map);
 
     std::shared_ptr<QSettings> settings_;

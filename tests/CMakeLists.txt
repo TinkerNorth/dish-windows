@@ -327,6 +327,7 @@ set(DISH_TEST_SOURCES
     test_d98_d102_core.cpp
     test_d103_stream_settings.cpp
     test_d104_rich_library.cpp
+    test_corrupt_json_preservation.cpp
     test_protocol7_golden_vectors.cpp
     test_moonlight_video_stream.cpp
     test_screen_audio_output.cpp

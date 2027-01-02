@@ -11,6 +11,7 @@
 #pragma once
 
 #include "core/screen/StreamQuickSettings.h"
+#include "repository/QSettingsJsonRows.h"
 
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -127,15 +128,16 @@ class GlobalStreamSettingsStore {
 
     ::dish::screen::StreamSettingsOverrides load() const {
         if (!settings_) { return {}; }
-        const QByteArray raw = settings_->value(QLatin1String(kKey)).toByteArray();
-        if (raw.isEmpty()) { return {}; }
-        auto o = detail::streamOverridesFromJson(QJsonDocument::fromJson(raw).object());
+        const auto loaded = repository::loadJsonObject(*settings_, QLatin1String(kKey));
+        if (loaded.status != repository::JsonLoadStatus::Ok) { return {}; }
+        auto o = detail::streamOverridesFromJson(loaded.object);
         o.stripRedundantAutoInPlace();
         return o;
     }
 
     void save(const ::dish::screen::StreamSettingsOverrides& raw) {
         if (!settings_) { return; }
+        if (repository::loadJsonObject(*settings_, QLatin1String(kKey)).isCorrupt()) { return; }
         auto o = raw;
         o.stripRedundantAutoInPlace();
         if (o.isEmpty()) {
@@ -172,15 +174,16 @@ class PerPcStreamSettingsStore {
     ::dish::screen::StreamSettingsOverrides overridesFor(const QString& pcId) const {
         if (pcId.isEmpty() || !settings_) { return {}; }
         const QString key = QLatin1String(kKeyPrefix) + detail::encodeSettingsSegment(pcId);
-        const QByteArray raw = settings_->value(key).toByteArray();
-        if (!raw.isEmpty()) {
-            return detail::streamOverridesFromJson(QJsonDocument::fromJson(raw).object());
+        const auto primary = repository::loadJsonObject(*settings_, key);
+        if (primary.status == repository::JsonLoadStatus::Ok) {
+            return detail::streamOverridesFromJson(primary.object);
         }
+        if (primary.isCorrupt()) { return {}; }
         // Fallback migration from D-101 legacy key.
-        const QByteArray legacyRaw =
-            settings_->value(QLatin1String(kLegacyKeyPrefix) + pcId).toByteArray();
-        if (legacyRaw.isEmpty()) { return {}; }
-        auto o = detail::streamOverridesFromJson(QJsonDocument::fromJson(legacyRaw).object());
+        const auto legacy =
+            repository::loadJsonObject(*settings_, QLatin1String(kLegacyKeyPrefix) + pcId);
+        if (legacy.status != repository::JsonLoadStatus::Ok) { return {}; }
+        auto o = detail::streamOverridesFromJson(legacy.object);
         o.stripRedundantAutoInPlace();
         return o;
     }
@@ -189,10 +192,15 @@ class PerPcStreamSettingsStore {
 
     void saveOverrides(const QString& pcId, const ::dish::screen::StreamSettingsOverrides& raw) {
         if (pcId.isEmpty() || !settings_) { return; }
+        const QString key = QLatin1String(kKeyPrefix) + detail::encodeSettingsSegment(pcId);
+        const QString legacyKey = QLatin1String(kLegacyKeyPrefix) + pcId;
+        if (repository::loadJsonObject(*settings_, key).isCorrupt() ||
+            repository::loadJsonObject(*settings_, legacyKey).isCorrupt()) {
+            return; // preserve corrupt JSON blob on disk (X-15)
+        }
         auto o = raw;
         o.sanitizeInPlace();
-        const QString key = QLatin1String(kKeyPrefix) + detail::encodeSettingsSegment(pcId);
-        settings_->remove(QLatin1String(kLegacyKeyPrefix) + pcId);
+        settings_->remove(legacyKey);
         if (o.isEmpty()) {
             settings_->remove(key);
             settings_->sync();
@@ -212,6 +220,14 @@ class PerPcStreamSettingsStore {
 
     void migratePcId(const QString& fromPcId, const QString& toPcId) {
         if (fromPcId.isEmpty() || toPcId.isEmpty() || fromPcId == toPcId || !settings_) { return; }
+        const QString fromKey = QLatin1String(kKeyPrefix) + detail::encodeSettingsSegment(fromPcId);
+        const QString fromLegacy = QLatin1String(kLegacyKeyPrefix) + fromPcId;
+        const QString toKey = QLatin1String(kKeyPrefix) + detail::encodeSettingsSegment(toPcId);
+        if (repository::loadJsonObject(*settings_, fromKey).isCorrupt() ||
+            repository::loadJsonObject(*settings_, fromLegacy).isCorrupt() ||
+            repository::loadJsonObject(*settings_, toKey).isCorrupt()) {
+            return;
+        }
         const auto existing = overridesFor(fromPcId);
         if (!existing.isEmpty() && !hasOverrides(toPcId)) { saveOverrides(toPcId, existing); }
         resetOverrides(fromPcId);
@@ -233,9 +249,9 @@ class PerGameStreamSettingsStore {
     ::dish::screen::StreamSettingsOverrides overridesFor(const QString& pcId,
                                                          const QString& appId) const {
         if (pcId.isEmpty() || appId.isEmpty() || !settings_) { return {}; }
-        const QByteArray raw = settings_->value(keyFor(pcId, appId)).toByteArray();
-        if (raw.isEmpty()) { return {}; }
-        return detail::streamOverridesFromJson(QJsonDocument::fromJson(raw).object());
+        const auto loaded = repository::loadJsonObject(*settings_, keyFor(pcId, appId));
+        if (loaded.status != repository::JsonLoadStatus::Ok) { return {}; }
+        return detail::streamOverridesFromJson(loaded.object);
     }
 
     bool hasOverrides(const QString& pcId, const QString& appId) const {
@@ -245,9 +261,10 @@ class PerGameStreamSettingsStore {
     void saveOverrides(const QString& pcId, const QString& appId,
                        const ::dish::screen::StreamSettingsOverrides& raw) {
         if (pcId.isEmpty() || appId.isEmpty() || !settings_) { return; }
+        const QString key = keyFor(pcId, appId);
+        if (repository::loadJsonObject(*settings_, key).isCorrupt()) { return; }
         auto o = raw;
         o.sanitizeInPlace();
-        const QString key = keyFor(pcId, appId);
         if (o.isEmpty()) {
             settings_->remove(key);
             settings_->sync();
@@ -320,9 +337,10 @@ class StreamQuickSettingsStore {
     ::dish::screen::StreamQuickSettings settingsFor(const QString& pcId) const {
         ::dish::screen::StreamQuickSettings s{};
         if (pcId.isEmpty() || !settings_) { return s; }
-        const QByteArray raw = settings_->value(QLatin1String(kKeyPrefix) + pcId).toByteArray();
-        if (raw.isEmpty()) { return s; }
-        const QJsonObject obj = QJsonDocument::fromJson(raw).object();
+        const auto loaded =
+            repository::loadJsonObject(*settings_, QLatin1String(kKeyPrefix) + pcId);
+        if (loaded.status != repository::JsonLoadStatus::Ok) { return s; }
+        const QJsonObject& obj = loaded.object;
         s.resolution =
             obj.value(QStringLiteral("resolution")).toString(QStringLiteral("auto")).toStdString();
         s.maxWidth = obj.value(QStringLiteral("maxWidth")).toInt(0);
@@ -350,10 +368,12 @@ class StreamQuickSettingsStore {
 
     void saveSettings(const QString& pcId, const ::dish::screen::StreamQuickSettings& raw) {
         if (pcId.isEmpty() || !settings_) { return; }
+        const QString key = QLatin1String(kKeyPrefix) + pcId;
+        if (repository::loadJsonObject(*settings_, key).isCorrupt()) { return; }
         auto s = raw;
         s.clampInPlace();
         if (s.isAllAuto()) {
-            settings_->remove(QLatin1String(kKeyPrefix) + pcId);
+            settings_->remove(key);
             settings_->sync();
             return;
         }
@@ -384,6 +404,12 @@ class StreamQuickSettingsStore {
 
     void migratePcId(const QString& fromPcId, const QString& toPcId) {
         if (fromPcId.isEmpty() || toPcId.isEmpty() || fromPcId == toPcId || !settings_) { return; }
+        const QString fromKey = QLatin1String(kKeyPrefix) + fromPcId;
+        const QString toKey = QLatin1String(kKeyPrefix) + toPcId;
+        if (repository::loadJsonObject(*settings_, fromKey).isCorrupt() ||
+            repository::loadJsonObject(*settings_, toKey).isCorrupt()) {
+            return;
+        }
         const auto existing = settingsFor(fromPcId);
         if (!existing.isAllAuto() && settingsFor(toPcId).isAllAuto()) {
             saveSettings(toPcId, existing);
