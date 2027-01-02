@@ -38,7 +38,7 @@ ColumnLayout {
     // state may stand between the user and a bound controller.
     readonly property bool canAdvance: true
     readonly property string primaryLabel: qsTr("Continue ›")
-    readonly property string hint: page.state === "hostFull"
+    readonly property string hint: page.sessionState === "hostFull"
                                    ? qsTr("Unbind a controller on this host to make room.")
                                    : ""
 
@@ -55,7 +55,7 @@ ColumnLayout {
     // ── Host state ──────────────────────────────────────────────────────────
     // One token, resolved in C++ from what a probe answered. QML localizes and
     // colours from it and never re-derives it.
-    property string state: "checking"
+    property string sessionState: "checking"
     property var apps: []
     property string pin: ""
     // Bumped on every host move so the invokable-backed readouts re-evaluate: a
@@ -69,7 +69,7 @@ ColumnLayout {
             return;
         // Re-probed on entering the step, never polled.
         App.connections.probeMoonlightHost(page.draft.hostId);
-        if (page.state !== "notPaired")
+        if (page.sessionState !== "notPaired")
             App.connections.refreshMoonlightApps(page.draft.hostId);
         page.refresh();
     }
@@ -77,7 +77,7 @@ ColumnLayout {
     function refresh() {
         if (!page.isMoonlight)
             return;
-        page.state = App.setup.moonlightSessionState(page.draft.hostId, page.draft.slotId);
+        page.sessionState = App.setup.moonlightSessionState(page.draft.hostId, page.draft.slotId);
         page.accounting += 1;
     }
 
@@ -108,7 +108,7 @@ ColumnLayout {
     // that could not be read is re-read; a session the host refused or could not
     // finish is asked for again.
     function retryBanner() {
-        if (page.state === "appsFailed")
+        if (page.sessionState === "appsFailed")
             page.reload();
         else
             page.startSession();
@@ -153,7 +153,7 @@ ColumnLayout {
     readonly property string hostName: page.draft.hostName
 
     function titleText() {
-        switch (page.state) {
+        switch (page.sessionState) {
         case "notPaired":
             return qsTr("Not paired yet");
         case "pairingRefused":
@@ -191,7 +191,7 @@ ColumnLayout {
     }
 
     function bodyText() {
-        switch (page.state) {
+        switch (page.sessionState) {
         case "notPaired":
             return qsTr("%1 needs a one time PIN before Dish can start a session. Pair now, or add the controller and pair later.").arg(page.hostName);
         case "pairingPin":
@@ -231,9 +231,9 @@ ColumnLayout {
     }
 
     function spinnerText() {
-        if (page.state === "pairingPin")
+        if (page.sessionState === "pairingPin")
             return qsTr("Waiting for the host to accept the PIN…");
-        if (page.state === "appsLoading")
+        if (page.sessionState === "appsLoading")
             return qsTr("Reading the app list from %1…").arg(page.hostName);
         return qsTr("Checking %1…").arg(page.hostName);
     }
@@ -244,20 +244,20 @@ ColumnLayout {
                                     && App.setup.moonlightSessionIsProblem(page.draft.hostId,
                                                                      page.draft.slotId)
 
-    readonly property bool spinning: page.state === "checking" || page.state === "pairingPin"
-                                     || page.state === "appsLoading"
-    readonly property bool banner: page.state === "appsFailed" || page.state === "refused"
-                                   || page.state === "setupFailed"
-    readonly property bool calloutState: page.state === "notPaired" || page.state === "pairingRefused"
-                                         || page.state === "unreachable"
-                                         || page.state === "remembered"
-                                         || page.state === "trustLost"
-                                         || page.state === "hostReplaced"
-                                         || page.state === "hostFull"
-                                         || page.state === "busyOther"
-                                         || page.state === "resumeFailed"
-                                         || page.state === "dropped"
-                                         || page.state === "endedByHost"
+    readonly property bool spinning: page.sessionState === "checking" || page.sessionState === "pairingPin"
+                                     || page.sessionState === "appsLoading"
+    readonly property bool banner: page.sessionState === "appsFailed" || page.sessionState === "refused"
+                                   || page.sessionState === "setupFailed"
+    readonly property bool calloutState: page.sessionState === "notPaired" || page.sessionState === "pairingRefused"
+                                         || page.sessionState === "unreachable"
+                                         || page.sessionState === "remembered"
+                                         || page.sessionState === "trustLost"
+                                         || page.sessionState === "hostReplaced"
+                                         || page.sessionState === "hostFull"
+                                         || page.sessionState === "busyOther"
+                                         || page.sessionState === "resumeFailed"
+                                         || page.sessionState === "dropped"
+                                         || page.sessionState === "endedByHost"
 
     // ── Head ────────────────────────────────────────────────────────────────
     Kit.Eyebrow {
@@ -278,7 +278,7 @@ ColumnLayout {
     // The body sits outside the callout for the states that are not a problem;
     // the rest carry it inside one, next to what to do about it.
     Label {
-        visible: !page.calloutState && !page.banner && page.state !== "noApps"
+        visible: !page.calloutState && !page.banner && page.sessionState !== "noApps"
                  && page.bodyText().length > 0
         text: page.bodyText()
         color: Theme.muted
@@ -298,7 +298,7 @@ ColumnLayout {
     }
 
     RowLayout {
-        visible: page.state === "pairingPin"
+        visible: page.sessionState === "pairingPin"
         spacing: Tokens.s4
         Layout.fillWidth: true
 
@@ -318,7 +318,7 @@ ColumnLayout {
 
     // ── Live ────────────────────────────────────────────────────────────────
     RowLayout {
-        visible: page.state === "live"
+        visible: page.sessionState === "live"
         spacing: Tokens.s4
         Layout.fillWidth: true
 
@@ -341,7 +341,7 @@ ColumnLayout {
 
     // ── Nothing to pick ─────────────────────────────────────────────────────
     Kit.EmptyState {
-        visible: page.state === "noApps"
+        visible: page.sessionState === "noApps"
         glyph: "satellite-off"
         title: qsTr("No apps on this host")
         body: qsTr("%1 has no apps set up yet. Add one on the host, or add the controller and Dish will start whatever the host lists first.").arg(page.hostName)
@@ -356,16 +356,16 @@ ColumnLayout {
     // ── Could not read it ───────────────────────────────────────────────────
     Kit.ErrorBanner {
         visible: page.banner
-        tone: page.state === "appsFailed" ? Kit.ErrorBanner.Warning : Kit.ErrorBanner.Error
-        text: page.state === "appsFailed"
+        tone: page.sessionState === "appsFailed" ? Kit.ErrorBanner.Warning : Kit.ErrorBanner.Error
+        text: page.sessionState === "appsFailed"
               ? qsTr("Could not read the app list from %1").arg(page.hostName)
-              : page.state === "setupFailed"
+              : page.sessionState === "setupFailed"
                 ? qsTr("Could not finish the session on %1").arg(page.hostName)
                 : qsTr("%1 refused the session: %2")
                     .arg(page.hostName).arg(App.setup.moonlightRefusalMessage(page.draft.hostId))
-        detail: page.state === "appsFailed"
+        detail: page.sessionState === "appsFailed"
                 ? qsTr("Dish will start whatever the host lists first. Retry once %1 is reachable.").arg(page.hostName)
-                : page.state === "setupFailed"
+                : page.sessionState === "setupFailed"
                   ? qsTr("The app started but the stream did not come up, so Dish closed it again.")
                   : qsTr("Add the controller anyway and Dish will try again the next time you use it.")
         showRetry: true
@@ -382,57 +382,57 @@ ColumnLayout {
         Layout.fillWidth: true
 
         Kit.DishButton {
-            visible: page.state === "notPaired"
+            visible: page.sessionState === "notPaired"
             text: qsTr("Pair now")
             variant: Kit.DishButton.Primary
             size: Kit.DishButton.Small
             onClicked: page.startPairing()
         }
         Kit.DishButton {
-            visible: page.state === "trustLost" || page.state === "hostReplaced"
+            visible: page.sessionState === "trustLost" || page.sessionState === "hostReplaced"
             text: qsTr("Pair again")
             variant: Kit.DishButton.Primary
             size: Kit.DishButton.Small
             onClicked: page.startPairing()
         }
         Kit.DishButton {
-            visible: page.state === "pairingRefused"
+            visible: page.sessionState === "pairingRefused"
             text: qsTr("Try again")
             variant: Kit.DishButton.Primary
             size: Kit.DishButton.Small
             onClicked: page.startPairing()
         }
         Kit.DishButton {
-            visible: page.state === "busyOther" || page.state === "resumeFailed"
+            visible: page.sessionState === "busyOther" || page.sessionState === "resumeFailed"
             text: qsTr("Close the app on %1").arg(page.hostName)
             variant: Kit.DishButton.Destructive
             size: Kit.DishButton.Small
             onClicked: page.quitApp()
         }
         Kit.DishButton {
-            visible: page.state === "dropped"
+            visible: page.sessionState === "dropped"
             text: qsTr("Reconnect")
             variant: Kit.DishButton.Primary
             size: Kit.DishButton.Small
             onClicked: page.startSession()
         }
         Kit.DishButton {
-            visible: page.state === "endedByHost"
+            visible: page.sessionState === "endedByHost"
             text: qsTr("Start a session")
             variant: Kit.DishButton.Primary
             size: Kit.DishButton.Small
             onClicked: page.startSession()
         }
         Kit.DishButton {
-            visible: page.state === "unreachable" || page.state === "remembered"
-                     || page.state === "busyOther" || page.state === "resumeFailed"
+            visible: page.sessionState === "unreachable" || page.sessionState === "remembered"
+                     || page.sessionState === "busyOther" || page.sessionState === "resumeFailed"
             text: qsTr("Retry")
             variant: Kit.DishButton.Outline
             size: Kit.DishButton.Small
             onClicked: page.reload()
         }
         Kit.DishButton {
-            visible: page.state === "hostFull"
+            visible: page.sessionState === "hostFull"
             text: qsTr("See controllers on %1").arg(page.hostName)
             variant: Kit.DishButton.Outline
             size: Kit.DishButton.Small
@@ -442,7 +442,7 @@ ColumnLayout {
 
     // ── The pick, and only when there is one to make ────────────────────────
     Repeater {
-        model: page.state === "newSession" || page.state === "pickRemoved" ? page.apps : []
+        model: page.sessionState === "newSession" || page.sessionState === "pickRemoved" ? page.apps : []
 
         delegate: Kit.SelectRow {
             id: appRow
@@ -459,7 +459,7 @@ ColumnLayout {
     }
 
     Label {
-        visible: page.state === "newSession" && page.draft.appId.length === 0
+        visible: page.sessionState === "newSession" && page.draft.appId.length === 0
         text: qsTr("Without a pick, Dish starts whatever %1 lists first.").arg(page.hostName)
         color: Theme.mutedStrong
         font.pixelSize: Tokens.textDetail

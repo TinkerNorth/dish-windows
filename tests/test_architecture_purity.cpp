@@ -53,6 +53,8 @@ TEST_CASE("QML uses FluentWinUI3 with zero bare QtQuick.Controls.Basic imports",
         CHECK(text.find("Tokens.textChip") == std::string::npos);
         CHECK(text.find("qmllint disable") == std::string::npos);
     }
+    const std::string checkQmlScript = readText(repoRoot() / "scripts" / "check-qml.ps1");
+    CHECK(checkQmlScript.find("--max-warnings 0") != std::string::npos);
 }
 
 TEST_CASE("Dish.Kit.Face consists of exactly the 3 Windows adapter files",

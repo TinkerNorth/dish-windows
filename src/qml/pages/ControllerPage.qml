@@ -210,7 +210,7 @@ Kit.Page {
 
                 Rectangle {
                     Layout.fillWidth: true
-                    height: Theme.bandBorderWidth
+                    Layout.preferredHeight: Theme.bandBorderWidth
                     color: Theme.outlineSubtle
                 }
 

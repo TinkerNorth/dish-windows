@@ -45,9 +45,9 @@ ApplicationWindow {
     readonly property bool isFullScreen: playWindow.visibility === Window.FullScreen
     readonly property bool overlayVisible: App.play.overlay.commandOverlayOpen
     readonly property bool anyConfirmOpen: App.play.overlay.hasConfirm
-    readonly property bool interactiveOverlayOpen: surfaceHost.interactiveOverlayOpen
-    readonly property bool directPresenterBlocked: surfaceHost.directPresenterBlocked
-    readonly property alias surfaceHost: surfaceHost
+    readonly property bool interactiveOverlayOpen: surfaceHostItem.interactiveOverlayOpen
+    readonly property bool directPresenterBlocked: surfaceHostItem.directPresenterBlocked
+    readonly property alias surfaceHost: surfaceHostItem
     readonly property alias telemetryHud: telemetryHud
 
     property int priorVisibility: Window.Windowed
@@ -170,7 +170,7 @@ ApplicationWindow {
     }
 
     function handleEscapeKey() {
-        surfaceHost.handlePlayBack("escape");
+        surfaceHostItem.handlePlayBack("escape");
     }
 
     function syncPlayOpenState() {
@@ -271,7 +271,7 @@ ApplicationWindow {
     }
 
     PlaySurfaceHost {
-        id: surfaceHost
+        id: surfaceHostItem
         anchors.fill: parent
         pcId: playWindow.pcId
         pcLabel: playWindow.pcLabel
