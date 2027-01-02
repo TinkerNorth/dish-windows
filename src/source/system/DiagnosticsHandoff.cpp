@@ -175,7 +175,8 @@ bool DiagnosticsHandoff::send(const DiagnosticsMail& mail) {
 // The worker's body: Simple MAPI wants an apartment of its own on the thread that calls it.
 void DiagnosticsHandoff::runMapi(const DiagnosticsMail& mail) {
     const HRESULT com = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    const std::optional<unsigned long> answer = shell_.sendThroughMapi(mail);
+    const std::optional<unsigned long> answer =
+        shell_.sendThroughMapi ? shell_.sendThroughMapi(mail) : std::nullopt;
     if (SUCCEEDED(com)) { ::CoUninitialize(); }
     QMetaObject::invokeMethod(
         this, [this, mail, answer] { onMapiAnswered(mail, answer); }, Qt::QueuedConnection);
@@ -187,7 +188,7 @@ void DiagnosticsHandoff::onMapiAnswered(const DiagnosticsMail& mail,
     const QString fileName = QFileInfo(mail.attachmentPath).fileName();
     switch (diagnostics::nextStepAfterMapi(answer)) {
     case diagnostics::MailStep::RevealFolder:
-        shell_.reveal(mail.attachmentPath);
+        if (shell_.reveal) { shell_.reveal(mail.attachmentPath); }
         emit handedOff(true, fileName);
         return;
     case diagnostics::MailStep::OpenMailtoAndRevealFolder:
@@ -198,8 +199,8 @@ void DiagnosticsHandoff::onMapiAnswered(const DiagnosticsMail& mail,
 }
 
 void DiagnosticsHandoff::openMailtoAndReveal(const DiagnosticsMail& mail) {
-    shell_.openMailto(mailtoUrl(mail.to, mail.subject, mail.body));
-    shell_.reveal(mail.attachmentPath);
+    if (shell_.openMailto) { shell_.openMailto(mailtoUrl(mail.to, mail.subject, mail.body)); }
+    if (shell_.reveal) { shell_.reveal(mail.attachmentPath); }
 }
 
 } // namespace dish::source

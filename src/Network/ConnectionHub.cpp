@@ -10,7 +10,11 @@
 namespace dish::net {
 
 ConnectionHub::ConnectionHub(WifiConnectionManager* wifi, ConnectionStore* store, QObject* parent)
-    : QObject(parent), wifi_(wifi), store_(store) {
+    : ConnectionHub(wifi, store, SlotCapabilityCallbacks{}, parent) {}
+
+ConnectionHub::ConnectionHub(WifiConnectionManager* wifi, ConnectionStore* store,
+                             SlotCapabilityCallbacks callbacks, QObject* parent)
+    : QObject(parent), wifi_(wifi), store_(store), callbacks_(std::move(callbacks)) {
     QObject::connect(wifi_, &WifiConnectionManager::poolChanged, this, &ConnectionHub::rebuild);
     // A scan moves Idle paired entries between Ready and Saved, so every row's
     // LinkState has to be re-derived.
@@ -48,17 +52,18 @@ QStringList ConnectionHub::boundSlotsFor(const QString& id) const {
 WifiConnection::SlotAttachSpec ConnectionHub::makeAttachSpec(const QString& slotId) const {
     WifiConnection::SlotAttachSpec spec;
     spec.slotId = slotId;
-    spec.hasLightbar = lightbarCapabilityFn_ && lightbarCapabilityFn_(slotId);
-    spec.hasMotion = motionCapabilityFn_ && motionCapabilityFn_(slotId);
-    spec.hasRumble = rumbleCapabilityFn_ && rumbleCapabilityFn_(slotId);
-    spec.hasTriggerEffects = triggerEffectsCapabilityFn_ && triggerEffectsCapabilityFn_(slotId);
-    spec.hasPlayerLeds = playerLedsCapabilityFn_ && playerLedsCapabilityFn_(slotId);
-    spec.hasMic = micCapabilityFn_ && micCapabilityFn_(slotId);
-    spec.hasSpeaker = speakerCapabilityFn_ && speakerCapabilityFn_(slotId);
-    spec.hasHapticAudio = hapticAudioCapabilityFn_ && hapticAudioCapabilityFn_(slotId);
-    spec.hasExtendedButtons = extendedButtonsCapabilityFn_ && extendedButtonsCapabilityFn_(slotId);
-    spec.controllerType = controllerTypeFn_ ? controllerTypeFn_(slotId) : 0;
-    spec.touchpadMode = touchpadModeFn_ ? touchpadModeFn_(slotId) : proto::kTouchpadModeOff;
+    spec.hasLightbar = callbacks_.lightbar && callbacks_.lightbar(slotId);
+    spec.hasMotion = callbacks_.motion && callbacks_.motion(slotId);
+    spec.hasRumble = callbacks_.rumble && callbacks_.rumble(slotId);
+    spec.hasTriggerEffects = callbacks_.triggerEffects && callbacks_.triggerEffects(slotId);
+    spec.hasPlayerLeds = callbacks_.playerLeds && callbacks_.playerLeds(slotId);
+    spec.hasMic = callbacks_.mic && callbacks_.mic(slotId);
+    spec.hasSpeaker = callbacks_.speaker && callbacks_.speaker(slotId);
+    spec.hasHapticAudio = callbacks_.hapticAudio && callbacks_.hapticAudio(slotId);
+    spec.hasExtendedButtons = callbacks_.extendedButtons && callbacks_.extendedButtons(slotId);
+    spec.controllerType = callbacks_.controllerType ? callbacks_.controllerType(slotId) : 0;
+    spec.touchpadMode =
+        callbacks_.touchpadMode ? callbacks_.touchpadMode(slotId) : proto::kTouchpadModeOff;
     return spec;
 }
 

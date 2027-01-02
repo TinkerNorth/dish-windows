@@ -7,16 +7,22 @@
 
 #include "app/AppModel.h"
 #include "core/controllerdb/PadModel.h"
+#include "FakeSatelliteRest.h"
 #include "FakeWifiEffects.h"
 #include "HotPathRig.h"
+#include "fakes/FakeMediaViewerPort.h"
+#include "repository/MachineAnchorPort.h"
+#include "source/audio/AudioDeviceGateway.h"
+#include "source/controllerdb/ControllerDbGateway.h"
 #include "source/controllerdb/ControllerDbStore.h"
 #include "source/inputrate/SlotInputRates.h"
 #include "source/system/SleepMonitor.h"
+#include "source/system/StartupRegistration.h"
 #include "source/system/TaskbarGateway.h"
+#include "source/system/ThreadPriority.h"
 #include "source/system/WakeInhibitor.h"
 #include "source/tray/NotifyIconShell.h"
 #include "source/tray/Win32TrayIcon.h"
-#include "repository/MachineAnchorPort.h"
 
 #include <QString>
 
@@ -103,6 +109,83 @@ class InMemoryMachineAnchor final : public repository::MachineAnchorPort {
     bool allowWrite = true;
 };
 
+class NoopAudioGateway final : public source::audio::AudioDeviceGateway {
+  public:
+    std::vector<std::string> captureDeviceNames() override { return {}; }
+    std::vector<std::string> playbackDeviceNames() override { return {}; }
+    int playbackDeviceChannels(const std::string&) override { return 0; }
+    int openCapture(const std::string&,
+                    std::function<void(const std::int16_t*, std::size_t)>) override {
+        return source::audio::kNoAudioDevice;
+    }
+    void closeCapture(int) override {}
+    int openPlayback(const std::string&, int) override { return source::audio::kNoAudioDevice; }
+    bool queuePlayback(int, const std::int16_t*, std::size_t) override { return false; }
+    std::size_t queuedPlaybackBytes(int) override { return 0; }
+    void resumePlayback(int) override {}
+    void closePlayback(int) override {}
+};
+
+class NoopStartupGateway final : public source::StartupGateway {
+  public:
+    source::StartupStatus status() const override { return status_; }
+    bool setEnabled(bool enabled) override {
+        status_ = enabled ? source::StartupStatus::Enabled : source::StartupStatus::Disabled;
+        return true;
+    }
+
+  private:
+    source::StartupStatus status_ = source::StartupStatus::Disabled;
+};
+
+class NoopSchedulerGateway final : public source::SchedulerGateway {
+  public:
+    void* joinGamesTask() override { return nullptr; }
+    void leaveGamesTask(void*) override {}
+    std::optional<int> threadPriority() override { return std::nullopt; }
+    bool setThreadPriority(int) override { return true; }
+    bool beginTimerPeriod(unsigned periodMs) override {
+        lastPeriodMs = periodMs;
+        ++begins;
+        return true;
+    }
+    void endTimerPeriod(unsigned periodMs) override {
+        lastPeriodMs = periodMs;
+        ++ends;
+    }
+    unsigned lastPeriodMs = 0;
+    int begins = 0;
+    int ends = 0;
+};
+
+class NoopControllerDbPort final : public source::controllerdb::ControllerDbPort {
+  public:
+    void get(const QString&, const QByteArray&, Callback done) override {
+        if (done) {
+            source::controllerdb::DbReply reply{};
+            reply.status = 304;
+            done(reply);
+        }
+    }
+    void cancel() override {}
+};
+
+class NoopCrashReportingBackend final : public composer::CrashReportingBackend {
+  public:
+    void setEnabled(bool enabled) override { enabled_ = enabled; }
+    bool enabled_ = false;
+};
+
+inline source::MailShell noopMailShell() {
+    return {[](const source::DiagnosticsMail&) -> std::optional<unsigned long> { return 0UL; },
+            [](const QByteArray&) {}, [](const QString&) {}};
+}
+
+inline source::MachineIdentity testMachineIdentity() {
+    return source::MachineIdentity{QStringLiteral("Test PC"), QStringLiteral("Windows 11 Test"),
+                                   QStringLiteral("x86_64"), 11};
+}
+
 // `wifi` must outlive the model.
 // Each call gets a fresh per-instance InMemoryMachineAnchor unless the caller
 // passes a shared one explicitly, so test cases in the same shard never couple
@@ -112,15 +195,36 @@ isolatedModel(FakeWifiEffects& wifi,
               std::unique_ptr<source::SleepMonitor> power = std::make_unique<AlwaysAwake>(),
               std::chrono::milliseconds goodbyeWait = std::chrono::milliseconds{0},
               std::shared_ptr<repository::MachineAnchorPort> anchor = nullptr,
-              std::shared_ptr<QSettings> connectionSettings = nullptr) {
+              std::shared_ptr<QSettings> connectionSettings = nullptr,
+              std::unique_ptr<net::HTTPClient> httpClient = nullptr) {
     if (anchor == nullptr) { anchor = std::make_shared<InMemoryMachineAnchor>(); }
     return std::make_unique<AppModel>(AppModel::Surroundings{
-        std::make_unique<NoopWakeInhibitor>(), std::move(power),
-        std::make_unique<source::Win32TrayIcon>(std::make_unique<NoNotificationArea>()),
-        std::make_unique<NoTaskbar>(),
-        [](const controllerdb::PadModelResolver& m) { return std::make_unique<NoUsbPads>(m); },
-        wifi.effects(), &scanUntilCancelled, std::move(anchor), std::move(connectionSettings),
-        goodbyeWait});
+        .inhibitor = std::make_unique<NoopWakeInhibitor>(),
+        .sleepMonitor = std::move(power),
+        .tray = std::make_unique<source::Win32TrayIcon>(std::make_unique<NoNotificationArea>()),
+        .taskbar = std::make_unique<NoTaskbar>(),
+        .usb =
+            [](const controllerdb::PadModelResolver& m) { return std::make_unique<NoUsbPads>(m); },
+        .wifi = wifi.effects(),
+        .moonlightScan = &scanUntilCancelled,
+        .machineAnchor = std::move(anchor),
+        .connectionSettings = std::move(connectionSettings),
+        .httpClient = std::move(httpClient),
+        .audio = std::make_unique<NoopAudioGateway>(),
+        .mediaViewer = std::make_unique<FakeMediaViewerPort>(),
+        .mediaControls = std::make_unique<FakeSystemMediaControlsPort>(),
+        .startup = std::make_unique<NoopStartupGateway>(),
+        .scheduler = std::make_unique<NoopSchedulerGateway>(),
+        .controllerDb = std::make_unique<NoopControllerDbPort>(),
+        .crashBackend = std::make_unique<NoopCrashReportingBackend>(),
+        .bluetoothProbe = [] { return source::BluetoothRadioState{false, false}; },
+        .mailShell = noopMailShell(),
+        .machineIdentity = testMachineIdentity(),
+        .readPowerStatus = []() -> std::optional<diagnostics::PowerStatusBytes> {
+            return std::nullopt;
+        },
+        .countUsbHostControllers = []() -> std::optional<int> { return 2; },
+        .goodbyeWait = goodbyeWait});
 }
 
 } // namespace dish::test

@@ -46,6 +46,40 @@ option(DISH_REQUIRE_TRANSLATIONS
 # lock and thread role. The release preset never sets it, so the shipped binary has plain mutexes.
 option(DISH_LOCK_STATS "Count tracked-lock use per lock and thread role" OFF)
 option(DISH_BUILD_BENCH "Build the input-path latency bench (tools/bench)" OFF)
+option(DISH_COVERAGE "Enable Clang/LLVM source-based coverage (+ MC/DC on pure core)" OFF)
+
+# WIN-37: Dish's POST_BUILD windeployqt, vcpkg z-applocal, and Catch2 discovery
+# all touch runtime DLLs in CMAKE_BINARY_DIR. Serializing final executable
+# link+POST_BUILD edges in a depth-1 Ninja pool keeps all C++ compilation 100%
+# parallel while making concurrent Qt6Guid.dll / vcpkg DLL races impossible.
+set_property(GLOBAL APPEND PROPERTY JOB_POOLS dish_exe_deploy=1)
+
+set(DISH_CLANG_PROFILE_RT "")
+if(DISH_COVERAGE)
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        message(FATAL_ERROR "DISH_COVERAGE=ON requires Clang or clang-cl (got ${CMAKE_CXX_COMPILER_ID})")
+    endif()
+    set(DISH_ENABLE_LTO OFF CACHE BOOL "Disabled under DISH_COVERAGE" FORCE)
+    set(DISH_ENABLE_PCH OFF CACHE BOOL "Disabled under DISH_COVERAGE" FORCE)
+    if(WIN32)
+        execute_process(
+            COMMAND "${CMAKE_CXX_COMPILER}" -print-resource-dir
+            OUTPUT_VARIABLE _dish_clang_res_dir
+            RESULT_VARIABLE _dish_clang_res_rc
+            OUTPUT_STRIP_TRAILING_WHITESPACE)
+        if(NOT _dish_clang_res_rc EQUAL 0 OR "${_dish_clang_res_dir}" STREQUAL "")
+            message(FATAL_ERROR "DISH_COVERAGE=ON: failed to query '${CMAKE_CXX_COMPILER} -print-resource-dir'")
+        endif()
+        file(TO_CMAKE_PATH "${_dish_clang_res_dir}" _dish_clang_res_dir)
+        set(DISH_CLANG_PROFILE_RT "${_dish_clang_res_dir}/lib/windows/clang_rt.profile-x86_64.lib")
+        if(NOT EXISTS "${DISH_CLANG_PROFILE_RT}")
+            message(FATAL_ERROR "DISH_COVERAGE=ON: profile runtime not found at '${DISH_CLANG_PROFILE_RT}'")
+        endif()
+        message(STATUS "dish: LLVM coverage + MC/DC ON (runtime: ${DISH_CLANG_PROFILE_RT})")
+    else()
+        message(STATUS "dish: LLVM coverage + MC/DC ON")
+    endif()
+endif()
 
 set(DISH_ASAN_RUNTIME_DIR "")
 if(DISH_ENABLE_ASAN)
@@ -82,9 +116,13 @@ add_library(dish_strict   INTERFACE)
 if(MSVC)
     # /Zc:__cplusplus because MSVC otherwise reports __cplusplus as 199711L.
     # UNICODE/_UNICODE so the Win32 API resolves to the wide-char variants.
+    # clang-cl already uses a conforming preprocessor and warns on /Zc:preprocessor.
     target_compile_options(dish_warnings INTERFACE
-        /W4 /permissive- /Zc:__cplusplus /Zc:preprocessor
+        /W4 /permissive- /Zc:__cplusplus
         /utf-8)
+    if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        target_compile_options(dish_warnings INTERFACE /Zc:preprocessor)
+    endif()
     target_compile_definitions(dish_warnings INTERFACE
         UNICODE _UNICODE
         WIN32_LEAN_AND_MEAN
@@ -192,6 +230,9 @@ add_library(enet STATIC ${_enet_sources})
 set_target_properties(enet PROPERTIES AUTOMOC OFF AUTORCC OFF AUTOUIC OFF)
 target_include_directories(enet SYSTEM PUBLIC ${enet_SOURCE_DIR}/include)
 if(WIN32)
+    # Windows SDK <qos2.h> already defines QOS_FLOWID and PQOS_FLOWID (as ULONG),
+    # so enet/win32.c's fallback UINT32 typedefs conflict under Clang.
+    target_compile_definitions(enet PRIVATE HAS_QOS_FLOWID HAS_PQOS_FLOWID)
     target_link_libraries(enet PUBLIC ws2_32 winmm)
 endif()
 
@@ -285,6 +326,7 @@ set(DISH_PURE_CORE_SOURCES
     src/core/input/PadTransport.h
     src/core/input/UsbReportParsers.h
     src/core/input/UsbHidLayout.h
+    src/core/input/WinHidCollection.h
     src/core/input/WinUsbTopology.h
     src/core/input/InputReadout.h
     src/core/input/SpecialKeyMap.h
@@ -988,6 +1030,34 @@ qt_extract_metatypes(dish_app_qml)
 
 set(_dish_layer_targets dish_pure_core dish_io dish_composer dish_app_qml)
 
+if(DISH_COVERAGE)
+    # Apply MC/DC flags consistently across all 4 first-party libraries (and
+    # test TUs in tests/CMakeLists.txt) so inline functions in src/core/ and
+    # src/architecture/ headers emit identical MC/DC bitmap metadata across
+    # every TU (avoiding COMDAT bitmap-size mismatches in llvm-profdata merge).
+    if(MSVC)
+        set(_dish_cov_mcdc
+            /clang:-fprofile-instr-generate
+            /clang:-fcoverage-mapping
+            /clang:-fcoverage-mcdc
+            "SHELL:-Xclang -fmcdc-max-conditions=16")
+    else()
+        set(_dish_cov_mcdc
+            -fprofile-instr-generate
+            -fcoverage-mapping
+            -fcoverage-mcdc
+            "SHELL:-Xclang -fmcdc-max-conditions=16")
+    endif()
+    foreach(_dish_cov_target IN LISTS _dish_layer_targets)
+        target_compile_options(${_dish_cov_target} PRIVATE ${_dish_cov_mcdc})
+    endforeach()
+    if(DISH_CLANG_PROFILE_RT)
+        target_link_libraries(dish_pure_core PUBLIC "${DISH_CLANG_PROFILE_RT}")
+    else()
+        target_link_options(dish_pure_core PUBLIC -fprofile-instr-generate)
+    endif()
+endif()
+
 if(DISH_ENABLE_PCH)
     # Standard C++ headers only: never include Qt headers in the PCH because Qt
     # defines `slots`/`signals`/`emit` macros by default, which breaks pure-C++
@@ -1037,7 +1107,7 @@ if(sentry_FOUND)
                 "${DISH_CRASHPAD_HANDLER}" "$<TARGET_FILE_DIR:Dish>"
         COMMENT "Staging crashpad_handler beside dish.exe")
 endif()
-set_target_properties(Dish PROPERTIES OUTPUT_NAME dish)
+set_target_properties(Dish PROPERTIES OUTPUT_NAME dish JOB_POOL_LINK dish_exe_deploy)
 target_link_libraries(Dish PRIVATE dish_app_qml Qt6::Gui Qt6::Svg dish_warnings dish_strict)
 # MSVC Release size & codegen optimizations: unconditional (independent of
 # Sentry) so every shipped or local Release binary strips unreferenced COMDATs
@@ -1345,7 +1415,7 @@ endif()
 if(WIN32)
     get_target_property(_qt_qmake Qt6::qmake IMPORTED_LOCATION)
     get_filename_component(_qt_bin_dir "${_qt_qmake}" DIRECTORY)
-    find_program(WINDEPLOYQT_EXECUTABLE windeployqt HINTS "${_qt_bin_dir}")
+    find_program(WINDEPLOYQT_EXECUTABLE windeployqt HINTS "${_qt_bin_dir}" NO_DEFAULT_PATH)
     if(WINDEPLOYQT_EXECUTABLE)
         add_custom_command(TARGET Dish POST_BUILD
             COMMAND "${WINDEPLOYQT_EXECUTABLE}"

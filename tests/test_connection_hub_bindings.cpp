@@ -157,30 +157,35 @@ TEST_CASE("hub: the PC is told of what the controller has, each thing for itself
           "[hub][descriptor]") {
     namespace proto = dish::proto;
     using Answer = std::function<bool(const QString&)>;
+    using Callbacks = ConnectionHub::SlotCapabilityCallbacks;
     struct Row {
-        void (ConnectionHub::*install)(Answer);
+        Answer Callbacks::* field;
         std::uint16_t cap;
     };
-    const auto row =
-        GENERATE(Row{&ConnectionHub::setLightbarCapabilityFn, proto::kCapLightbar},
-                 Row{&ConnectionHub::setMotionCapabilityFn, proto::kCapMotion},
-                 Row{&ConnectionHub::setRumbleCapabilityFn, proto::kCapRumble},
-                 Row{&ConnectionHub::setTriggerEffectsCapabilityFn, proto::kCapTriggerEffects},
-                 Row{&ConnectionHub::setPlayerLedsCapabilityFn, proto::kCapPlayerLeds},
-                 Row{&ConnectionHub::setMicCapabilityFn, proto::kCapMic},
-                 Row{&ConnectionHub::setSpeakerCapabilityFn, proto::kCapSpeaker},
-                 Row{&ConnectionHub::setHapticAudioCapabilityFn, proto::kCapHapticAudio},
-                 Row{&ConnectionHub::setExtendedButtonsCapabilityFn, proto::kCapExtendedButtons});
+    const auto row = GENERATE(
+        Row{&Callbacks::lightbar, proto::kCapLightbar}, Row{&Callbacks::motion, proto::kCapMotion},
+        Row{&Callbacks::rumble, proto::kCapRumble},
+        Row{&Callbacks::triggerEffects, proto::kCapTriggerEffects},
+        Row{&Callbacks::playerLeds, proto::kCapPlayerLeds}, Row{&Callbacks::mic, proto::kCapMic},
+        Row{&Callbacks::speaker, proto::kCapSpeaker},
+        Row{&Callbacks::hapticAudio, proto::kCapHapticAudio},
+        Row{&Callbacks::extendedButtons, proto::kCapExtendedButtons});
     SatelliteRun h;
     askFor(h, QStringLiteral("Study PC"), QStringLiteral("m1"), QStringLiteral("10.0.0.1"));
-    const auto capsOf = [&h](const QString& slotId) {
-        h.hub.bind(slotId, kSatellite);
-        return h.manager.get(kSatellite)->descriptorFor(slotId)->caps;
-    };
-    const std::uint16_t whatEveryPadHas = capsOf(QStringLiteral("before"));
+    CHECK_FALSE(h.hub.hasAllCapabilityCallbacks());
+
+    h.hub.bind(QStringLiteral("before"), kSatellite);
+    const std::uint16_t whatEveryPadHas =
+        h.manager.get(kSatellite)->descriptorFor(QStringLiteral("before"))->caps;
     CHECK((whatEveryPadHas & row.cap) == 0);
 
-    (h.hub.*row.install)([](const QString& slotId) { return slotId == kSlot; });
+    Callbacks cbs;
+    cbs.*(row.field) = [](const QString& slotId) { return slotId == kSlot; };
+    ConnectionHub configured(&h.manager, &h.store, std::move(cbs));
+    const auto capsOf = [&](const QString& slotId) {
+        configured.bind(slotId, kSatellite);
+        return h.manager.get(kSatellite)->descriptorFor(slotId)->caps;
+    };
     CHECK(capsOf(kSlot) == (whatEveryPadHas | row.cap));
     CHECK(capsOf(QStringLiteral("another")) == whatEveryPadHas);
 }
@@ -195,10 +200,55 @@ TEST_CASE("hub: the PC is told the controller's type and what its touchpad is fo
     CHECK(plain->type == proto::kControllerTypeXbox);
     CHECK(plain->touchpadMode == proto::kTouchpadModeOff);
 
-    h.hub.setControllerTypeFn([](const QString&) { return proto::kControllerTypePlayStation; });
-    h.hub.setTouchpadModeFn([](const QString&) { return proto::kTouchpadModeMouse; });
-    h.hub.bind(kSlot, kSatellite);
+    ConnectionHub::SlotCapabilityCallbacks cbs;
+    cbs.lightbar = [](const QString&) { return false; };
+    cbs.motion = [](const QString&) { return false; };
+    cbs.rumble = [](const QString&) { return false; };
+    cbs.triggerEffects = [](const QString&) { return false; };
+    cbs.playerLeds = [](const QString&) { return false; };
+    cbs.mic = [](const QString&) { return false; };
+    cbs.speaker = [](const QString&) { return false; };
+    cbs.hapticAudio = [](const QString&) { return false; };
+    cbs.extendedButtons = [](const QString&) { return false; };
+    cbs.controllerType = [](const QString&) { return proto::kControllerTypePlayStation; };
+    cbs.touchpadMode = [](const QString&) { return proto::kTouchpadModeMouse; };
+
+    ConnectionHub configured(&h.manager, &h.store, std::move(cbs));
+    CHECK(configured.hasAllCapabilityCallbacks());
+    configured.bind(kSlot, kSatellite);
     const auto sony = h.manager.get(kSatellite)->descriptorFor(kSlot);
     CHECK(sony->type == proto::kControllerTypePlayStation);
     CHECK(sony->touchpadMode == proto::kTouchpadModeMouse);
+
+    // Verify SlotCapabilityCallbacks::allSet() requires every single resolver.
+    ConnectionHub::SlotCapabilityCallbacks full;
+    full.lightbar = [](const QString&) { return false; };
+    full.motion = [](const QString&) { return false; };
+    full.rumble = [](const QString&) { return false; };
+    full.triggerEffects = [](const QString&) { return false; };
+    full.playerLeds = [](const QString&) { return false; };
+    full.mic = [](const QString&) { return false; };
+    full.speaker = [](const QString&) { return false; };
+    full.hapticAudio = [](const QString&) { return false; };
+    full.extendedButtons = [](const QString&) { return false; };
+    full.controllerType = [](const QString&) { return 0; };
+    full.touchpadMode = [](const QString&) { return std::uint8_t{0}; };
+    REQUIRE(full.allSet());
+
+    auto checkMissing = [&](auto clearFn) {
+        auto copy = full;
+        clearFn(copy);
+        CHECK_FALSE(copy.allSet());
+    };
+    checkMissing([](auto& c) { c.lightbar = nullptr; });
+    checkMissing([](auto& c) { c.motion = nullptr; });
+    checkMissing([](auto& c) { c.rumble = nullptr; });
+    checkMissing([](auto& c) { c.triggerEffects = nullptr; });
+    checkMissing([](auto& c) { c.playerLeds = nullptr; });
+    checkMissing([](auto& c) { c.mic = nullptr; });
+    checkMissing([](auto& c) { c.speaker = nullptr; });
+    checkMissing([](auto& c) { c.hapticAudio = nullptr; });
+    checkMissing([](auto& c) { c.extendedButtons = nullptr; });
+    checkMissing([](auto& c) { c.controllerType = nullptr; });
+    checkMissing([](auto& c) { c.touchpadMode = nullptr; });
 }

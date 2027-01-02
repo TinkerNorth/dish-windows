@@ -737,17 +737,6 @@ Wiring them rewrites the live UDP session loop and the SDL input threading,
 which the unit suite cannot exercise (no socket, no satellite, no controller in
 CI), so each needs a device-in-the-loop test pass.
 
-- [`SatelliteSessionMachine`](../src/core/reducer/SatelliteSessionMachine.h):
-  Discovered, Pairing, Linking, Live, Faltering, Reconnecting, Stale,
-  Failed(reason), modelled on `UsbPathMachine`, with `retryAttempt` and
-  `nextRetryAtMs` on the state so the UI can show "Reconnecting (n)". It exists
-  because `WifiConnectionManager` currently has a `Faltering` state nothing
-  reaches, invisible reconnect backoff, and no captured failure reason.
-  `WifiConnectionManager` is meant to become its coordinator.
-- [`PairingMachine`](../src/core/reducer/PairingMachine.h): Idle, Submitting,
-  Succeeded, Failed(reason), consuming the existing pure `classifyPair` verdict.
-  `Succeeded` is reached only on a real `SessionConfirmedLive` event, replacing
-  the "infer success from a rising online count" heuristic.
 - [`CaptureMode`](../src/core/input/CaptureMode.h): Idle and
   Capturing(slot, target), a single owner for the press-to-assign lifecycle,
   reusing the bridge's capture-threshold predicates. Today the state is split
@@ -800,12 +789,11 @@ CI), so each needs a device-in-the-loop test pass.
 
 - **Pure core is the contract.** Every reducer, mapper, and `AsyncState`
   transition has a Catch2 test that pins the full decision space with no mocks
-  (`test_async_state`, `test_usb_path_machine`, `test_pairing_machine`,
+  (`test_async_state`, `test_usb_path_machine`,
   `test_catalog_repository`, `test_capability_solver`,
-  `test_apply_binding_machine`, `test_binding_presence`, `test_capture_mode`,
-  `test_satellite_session_machine`). If logic is not testable without standing
-  up a live `QObject`, socket, or SDL, it is in the wrong layer: move the
-  decision into `core/`.
+  `test_apply_binding_machine`, `test_binding_presence`, `test_capture_mode`).
+  If logic is not testable without standing up a live `QObject`, socket, or SDL,
+  it is in the wrong layer: move the decision into `core/`.
 - **The design system is tested.** `test_theme_store` pins palette completeness
   (every dark role has a light value, and they differ). `test_theme_contrast`
   computes WCAG 2.1 ratios over the real palette values in both palettes, so a

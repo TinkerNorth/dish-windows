@@ -4,10 +4,11 @@
 #include "source/usb/WinHidGateway.h"
 
 #include "core/input/HidTransport.h"
-#include "core/input/VirtualPadFilter.h"
 #include "core/input/UsbHidLayout.h"
 #include "core/input/UsbOutputReports.h"
 #include "core/input/UsbReportParsers.h"
+#include "core/input/VirtualPadFilter.h"
+#include "core/input/WinHidCollection.h"
 #include "source/system/ThreadPriority.h"
 #include "source/usb/WinUsbHardware.h"
 
@@ -26,27 +27,6 @@
 namespace dish::source::usb {
 
 namespace {
-
-// HID usage page / usages for game controllers (HID Usage Tables §4).
-// How long an OUT report may sit unacknowledged before it is abandoned. Well
-// under the 2 s heartbeat, so a wedged pad can never back the feedback caller
-// up into the session's liveness.
-
-constexpr USAGE kUsagePageGenericDesktop = 0x01;
-constexpr USAGE kUsageJoystick = 0x04;
-constexpr USAGE kUsageGamepad = 0x05;
-// The Steam Controller's game interface is vendor-defined HID with no gamepad
-// usages, so Android never enumerates it as a gamepad and neither does this
-// filter; it is admitted by model, not by shape.
-constexpr USAGE kUsagePageVendor = 0xFF00;
-
-// A path with no interface part, which no Steam Controller receiver's pad has.
-constexpr int kNoInterface = -1;
-
-// Microsoft's vendor id. Xbox pads are XInput-claimed and won't appear as HID,
-// but a few Microsoft HID peripherals share the VID; we skip MS-VID gamepad
-// collections defensively so we never fight XInput for an Xbox pad.
-constexpr int kVidMicrosoft = 0x045E;
 
 std::string wideToUtf8(const wchar_t* w) {
     if (w == nullptr) { return {}; }
@@ -106,33 +86,16 @@ std::string productName(HANDLE h, const std::string& fallbackPath) {
     return fallbackPath;
 }
 
-// Whether this HID collection is the one the model's parser decodes: the
-// vendor-defined game interface for the Steam Controllers (their keyboard and
-// mouse collections share the VID:PID), a gamepad/joystick collection for
-// every other family. The 2015 pad's is on page 0xFF00. The 2026 pad's is taken
-// to be anywhere on the vendor-defined pages (0xFF00 to 0xFFFF), which no pad
-// has confirmed yet: SDL reads it without looking at the page.
 bool collectionMatchesParser(const HIDP_CAPS& caps, input::usbparse::HidParser parser) {
-    if (parser == input::usbparse::HidParser::SteamController) {
-        return caps.UsagePage == kUsagePageVendor;
-    }
-    if (parser == input::usbparse::HidParser::SteamTriton) {
-        return caps.UsagePage >= kUsagePageVendor;
-    }
-    return caps.UsagePage == kUsagePageGenericDesktop &&
-           (caps.Usage == kUsageGamepad || caps.Usage == kUsageJoystick);
+    return input::winhid::collectionMatchesParser(caps.UsagePage, caps.Usage, parser);
 }
 
-// Whether the collection at this path carries a pad: every one does but a Steam Controller
-// receiver's keyboard, comms and pogo-pin interfaces, whose pads ride its slots only.
 bool pathCarriesPad(const std::string& path, const dish::controllerdb::PadModel& model) {
-    if (!model.isReceiver()) { return true; }
-    const int iface = input::hidInterfaceNumberFromPath(path).value_or(kNoInterface);
-    return model.receiverSlots().holds(iface);
+    return input::winhid::pathCarriesPad(path, model);
 }
 
 bool pathIsTheClaimedPad(const std::string& path, DEVINST collection, const UsbDeviceInfo& device) {
-    const int iface = input::hidInterfaceNumberFromPath(path).value_or(kNoInterface);
+    const int iface = input::hidInterfaceNumberFromPath(path).value_or(input::winhid::kNoInterface);
     return isTheClaimedPad(usbDeviceOf(collection), iface, device);
 }
 
@@ -261,7 +224,8 @@ std::optional<UsbDeviceInfo> probeInterface(const HidInterface& hid,
     std::optional<UsbDeviceInfo> info;
     // Microsoft-VID gamepad collections are skipped: Xbox pads belong to XInput, not this raw-HID
     // path, and should not be fought over.
-    const bool readable = readCollection(h, attrs, caps) && attrs.VendorID != kVidMicrosoft;
+    const bool readable =
+        readCollection(h, attrs, caps) && !input::winhid::isMicrosoftHidVendor(attrs.VendorID);
     if (readable) {
         seen.push_back(path);
         const dish::controllerdb::PadModel& model =
@@ -293,15 +257,14 @@ bool inputHasNoReportId(PHIDP_PREPARSED_DATA preparsed, const HIDP_CAPS& caps) {
     const bool buttonsRead =
         buttonCount == 0 || HidP_GetButtonCaps(HidP_Input, buttons.data(), &buttonCount,
                                                preparsed) == HIDP_STATUS_SUCCESS;
-    const bool anyCaps = valueCount > 0 || buttonCount > 0;
-    if (!valuesRead || !buttonsRead || !anyCaps) { return false; }
-    values.resize(valueCount);
-    buttons.resize(buttonCount);
-    const bool valuesHaveNoId = std::all_of(
-        values.begin(), values.end(), [](const HIDP_VALUE_CAPS& v) { return v.ReportID == 0; });
-    const bool buttonsHaveNoId = std::all_of(
-        buttons.begin(), buttons.end(), [](const HIDP_BUTTON_CAPS& b) { return b.ReportID == 0; });
-    return valuesHaveNoId && buttonsHaveNoId;
+    if (!valuesRead || !buttonsRead) { return false; }
+    std::vector<std::uint8_t> valueIds;
+    valueIds.reserve(valueCount);
+    for (USHORT i = 0; i < valueCount; ++i) { valueIds.push_back(values[i].ReportID); }
+    std::vector<std::uint8_t> buttonIds;
+    buttonIds.reserve(buttonCount);
+    for (USHORT i = 0; i < buttonCount; ++i) { buttonIds.push_back(buttons[i].ReportID); }
+    return input::winhid::inputCapsHaveNoReportId(valueIds, buttonIds);
 }
 
 } // namespace
@@ -309,222 +272,87 @@ bool inputHasNoReportId(PHIDP_PREPARSED_DATA preparsed, const HIDP_CAPS& caps) {
 // The caps-derived field map for GENERIC-HID pads. Windows exposes preparsed
 // data instead of the raw report descriptor, so HidP_GetUsageValue/GetUsages
 // against it replaces the bit-offset walk of core/input/UsbHidLayout.h; the
-// scaling and the button-index mapping stay in that shared pure header so the
-// cross-client decode rules have one home.
+// field assignment and decode live in core/input/WinHidCollection.h so the
+// entire mapping logic is unit-tested without Win32 HID handles.
 struct WinHidGateway::HidPDecode {
     PHIDP_PREPARSED_DATA preparsed = nullptr;
-    bool valid = false;
+    input::winhid::GenericHidFieldMap map;
 
-    struct Axis {
-        bool present = false;
-        USAGE page = 0;
-        USAGE usage = 0;
-        input::usbhid::HidAxis scale;
-    };
-    Axis lx, ly, rx, ry, lt, rt;
-    bool hasHat = false;
-    USAGE hatPage = 0;
-    USAGE hatUsage = 0;
-    std::int32_t hatLogicalMin = 0;
-    std::int32_t hatLogicalMax = 0;
-    bool hasButtons = false;
-    USAGE buttonPage = 0;
-    USAGE buttonUsageMin = 0;
-    input::usbhid::ButtonOrder order = input::usbhid::ButtonOrder::Western;
+    bool valid() const noexcept { return map.valid; }
 
     ~HidPDecode() {
         if (preparsed != nullptr) { HidD_FreePreparsedData(preparsed); }
-    }
-
-    // First declaration of an axis wins, mirroring UsbHidLayout::assignUsage.
-    void assign(USAGE page, USAGE usage, const HIDP_VALUE_CAPS& vc) {
-        Axis* slot = nullptr;
-        if (page == 0x01) {
-            switch (usage) {
-            case 0x30:
-                slot = &lx;
-                break;
-            case 0x31:
-                slot = &ly;
-                break;
-            case 0x32:
-                slot = &rx;
-                break;
-            case 0x35:
-                slot = &ry;
-                break;
-            case 0x33:
-                slot = &lt;
-                break;
-            case 0x34:
-                slot = &rt;
-                break;
-            case 0x39:
-                if (!hasHat) {
-                    hasHat = true;
-                    hatPage = page;
-                    hatUsage = usage;
-                    hatLogicalMin = vc.LogicalMin;
-                    hatLogicalMax = vc.LogicalMax;
-                }
-                return;
-            default:
-                return;
-            }
-        } else if (page == 0x02) {
-            if (usage == 0xC5) {
-                slot = &lt;
-            } else if (usage == 0xC4) {
-                slot = &rt;
-            } else {
-                return;
-            }
-        } else {
-            return;
-        }
-        if (slot->present) { return; }
-        slot->present = true;
-        slot->page = page;
-        slot->usage = usage;
-        slot->scale.present = true;
-        slot->scale.bitSize = static_cast<std::uint8_t>(vc.BitSize);
-        slot->scale.logicalMin = vc.LogicalMin;
-        slot->scale.logicalMax = vc.LogicalMax;
     }
 
     void build(input::usbhid::ButtonOrder buttonOrder) {
         HIDP_CAPS caps{};
         if (HidP_GetCaps(preparsed, &caps) != HIDP_STATUS_SUCCESS) { return; }
 
+        std::vector<input::winhid::GenericHidValueCap> pureValues;
         std::vector<HIDP_VALUE_CAPS> vcaps(caps.NumberInputValueCaps);
         USHORT vlen = caps.NumberInputValueCaps;
         if (vlen > 0 &&
             HidP_GetValueCaps(HidP_Input, vcaps.data(), &vlen, preparsed) == HIDP_STATUS_SUCCESS) {
-            for (USHORT i = 0; i < vlen; i++) {
+            pureValues.reserve(vlen);
+            for (USHORT i = 0; i < vlen; ++i) {
                 const auto& vc = vcaps[i];
-                if (vc.IsRange != 0) {
-                    for (USAGE u = vc.Range.UsageMin; u <= vc.Range.UsageMax; u++) {
-                        assign(vc.UsagePage, u, vc);
-                    }
-                } else {
-                    assign(vc.UsagePage, vc.NotRange.Usage, vc);
-                }
+                input::winhid::GenericHidValueCap out{};
+                out.usagePage = vc.UsagePage;
+                out.isRange = vc.IsRange != 0;
+                out.usageMin = out.isRange ? vc.Range.UsageMin : vc.NotRange.Usage;
+                out.usageMax = out.isRange ? vc.Range.UsageMax : vc.NotRange.Usage;
+                out.bitSize = static_cast<std::uint8_t>(std::min<unsigned int>(vc.BitSize, 255U));
+                out.logicalMin = vc.LogicalMin;
+                out.logicalMax = vc.LogicalMax;
+                pureValues.push_back(out);
             }
         }
 
+        std::vector<input::winhid::GenericHidButtonCap> pureButtons;
         std::vector<HIDP_BUTTON_CAPS> bcaps(caps.NumberInputButtonCaps);
         USHORT blen = caps.NumberInputButtonCaps;
         if (blen > 0 &&
             HidP_GetButtonCaps(HidP_Input, bcaps.data(), &blen, preparsed) == HIDP_STATUS_SUCCESS) {
-            for (USHORT i = 0; i < blen; i++) {
+            pureButtons.reserve(blen);
+            for (USHORT i = 0; i < blen; ++i) {
                 const auto& bc = bcaps[i];
-                if (bc.UsagePage != 0x09 || hasButtons) { continue; }
-                hasButtons = true;
-                buttonPage = bc.UsagePage;
-                buttonUsageMin = bc.IsRange != 0 ? bc.Range.UsageMin : bc.NotRange.Usage;
+                input::winhid::GenericHidButtonCap out{};
+                out.usagePage = bc.UsagePage;
+                out.isRange = bc.IsRange != 0;
+                out.usageMin = out.isRange ? bc.Range.UsageMin : bc.NotRange.Usage;
+                out.usageMax = out.isRange ? bc.Range.UsageMax : bc.NotRange.Usage;
+                pureButtons.push_back(out);
             }
         }
 
-        order = buttonOrder;
-        // Same validity rule as parseReportDescriptor: something gamepad-like
-        // must exist, else the fixed-offset fallback stays in charge.
-        valid = lx.present || ly.present || hasButtons || hasHat;
-    }
-
-    std::int32_t readValue(const Axis& a, PCHAR report, ULONG len) const {
-        ULONG raw = 0;
-        if (HidP_GetUsageValue(HidP_Input, a.page, 0, a.usage, &raw, preparsed, report, len) !=
-            HIDP_STATUS_SUCCESS) {
-            return 0;
-        }
-        return static_cast<std::int32_t>(raw);
+        map.build(pureValues, pureButtons, buttonOrder);
     }
 
     bool decode(const std::uint8_t* buf, std::size_t len, input::usbparse::ParsedReport& s) const {
-        if (!valid) { return false; }
         auto* report = reinterpret_cast<PCHAR>(const_cast<std::uint8_t*>(buf));
         const auto rlen = static_cast<ULONG>(len);
-
-        using input::usbhid::axisIsDirection;
-        using input::usbhid::directionBits;
-        using input::usbhid::scaleAxis16;
-        using input::usbhid::scaleTrig8;
-        std::uint16_t b = 0;
-        if (axisIsDirection(lx.scale)) {
-            b = static_cast<std::uint16_t>(
-                b | directionBits(static_cast<std::uint32_t>(readValue(lx, report, rlen)), lx.scale,
-                                  static_cast<std::uint16_t>(input::layout::kXusbDpadLeft),
-                                  static_cast<std::uint16_t>(input::layout::kXusbDpadRight)));
-        } else if (lx.present) {
-            s.lx = scaleAxis16(static_cast<std::uint32_t>(readValue(lx, report, rlen)), lx.scale,
-                               false);
-        }
-        if (axisIsDirection(ly.scale)) {
-            b = static_cast<std::uint16_t>(
-                b | directionBits(static_cast<std::uint32_t>(readValue(ly, report, rlen)), ly.scale,
-                                  static_cast<std::uint16_t>(input::layout::kXusbDpadUp),
-                                  static_cast<std::uint16_t>(input::layout::kXusbDpadDown)));
-        } else if (ly.present) {
-            s.ly = scaleAxis16(static_cast<std::uint32_t>(readValue(ly, report, rlen)), ly.scale,
-                               true);
-        }
-        if (rx.present) {
-            s.rx = scaleAxis16(static_cast<std::uint32_t>(readValue(rx, report, rlen)), rx.scale,
-                               false);
-        }
-        if (ry.present) {
-            s.ry = scaleAxis16(static_cast<std::uint32_t>(readValue(ry, report, rlen)), ry.scale,
-                               true);
-        }
-        if (lt.present) {
-            s.lt = scaleTrig8(static_cast<std::uint32_t>(readValue(lt, report, rlen)), lt.scale);
-        }
-        if (rt.present) {
-            s.rt = scaleTrig8(static_cast<std::uint32_t>(readValue(rt, report, rlen)), rt.scale);
-        }
-
-        if (hasHat) {
+        const auto readValue = [this, report, rlen](std::uint16_t page, std::uint16_t usage,
+                                                    std::uint32_t& out) noexcept -> bool {
             ULONG raw = 0;
-            if (HidP_GetUsageValue(HidP_Input, hatPage, 0, hatUsage, &raw, preparsed, report,
-                                   rlen) == HIDP_STATUS_SUCCESS) {
-                const int dir = static_cast<int>(raw) - static_cast<int>(hatLogicalMin);
-                const int range = static_cast<int>(hatLogicalMax) - static_cast<int>(hatLogicalMin);
-                if (dir >= 0 && dir <= range && dir <= 7) {
-                    b = static_cast<std::uint16_t>(b | input::usbhid::dpadBitsForDir(dir));
-                }
+            if (HidP_GetUsageValue(HidP_Input, page, 0, usage, &raw, preparsed, report, rlen) !=
+                HIDP_STATUS_SUCCESS) {
+                return false;
             }
-        }
-        if (hasButtons) {
-            std::array<USAGE, 64> usages{};
-            auto count = static_cast<ULONG>(usages.size());
-            if (HidP_GetUsages(HidP_Input, buttonPage, 0, usages.data(), &count, preparsed, report,
-                               rlen) == HIDP_STATUS_SUCCESS) {
-                const input::usbhid::ButtonOrderMap& map = input::usbhid::buttonOrderMap(order);
-                bool leftTrigger = false;
-                bool rightTrigger = false;
-                for (ULONG i = 0; i < count; i++) {
-                    if (usages[i] < buttonUsageMin) { continue; }
-                    const auto index = static_cast<USAGE>(usages[i] - buttonUsageMin);
-                    if (index >= input::usbhid::kMaxButtons) { continue; }
-                    const auto idx = static_cast<std::uint8_t>(index);
-                    if (idx == map.leftTriggerIndex) {
-                        leftTrigger = true;
-                    } else if (idx == map.rightTriggerIndex) {
-                        rightTrigger = true;
-                    } else {
-                        b = static_cast<std::uint16_t>(b | map.bits[idx]);
-                    }
-                }
-                // A digital trigger is the whole truth about that trigger: an analog usage
-                // beside it only echoes the same button.
-                if (map.leftTriggerIndex != input::usbhid::kNoDigitalTrigger) {
-                    s.lt = leftTrigger ? 255 : 0;
-                    s.rt = rightTrigger ? 255 : 0;
-                }
+            out = static_cast<std::uint32_t>(raw);
+            return true;
+        };
+        const auto readButtons = [this, report, rlen](std::uint16_t page,
+                                                      std::span<std::uint16_t> outUsages,
+                                                      std::size_t& outCount) noexcept -> bool {
+            auto count = static_cast<ULONG>(outUsages.size());
+            if (HidP_GetUsages(HidP_Input, page, 0, outUsages.data(), &count, preparsed, report,
+                               rlen) != HIDP_STATUS_SUCCESS) {
+                return false;
             }
-        }
-        s.wButtons = b;
-        return true;
+            outCount = static_cast<std::size_t>(count);
+            return true;
+        };
+        return map.decode(readValue, readButtons, s);
     }
 };
 
@@ -653,9 +481,8 @@ ClaimResult WinHidGateway::claim(const UsbDeviceInfo& device,
         // framework was never stolen (we never claimed exclusively), so the SDL
         // path stays usable. PermissionDenied is reserved for ERROR_ACCESS_DENIED
         // on a device we did see.
-        const auto reason = (sawDevice && lastErr == ERROR_ACCESS_DENIED)
-                                ? reducer::DirectClaimFailure::PermissionDenied
-                                : reducer::DirectClaimFailure::Busy;
+        const auto reason =
+            input::winhid::classifyClaimFailure(sawDevice, lastErr == ERROR_ACCESS_DENIED);
         return ClaimResult::fail(reason, /*frameworkStolen=*/false);
     }
 
@@ -739,13 +566,8 @@ ReadOutcome readOneReport(HANDLE handle, OVERLAPPED& ov, std::array<std::uint8_t
     return ReadOutcome::Report;
 }
 
-// The Steam Controller's vendor collection is id-less, so Windows prepends a 0x00 report-id byte
-// the wire packet never carried; the decoders expect the packet as it left the device.
 void stripPrependedReportId(const std::uint8_t*& data, std::size_t& len) {
-    if (len > 1 && data[0] == 0x00) {
-        data += 1;
-        len -= 1;
-    }
+    input::winhid::stripPrependedReportId(data, len);
 }
 
 // Straight field copy: ParsedReport is the decoder's shape and UsbReport is the gateway's.
@@ -823,7 +645,7 @@ void WinHidGateway::controllerLeft(Claimed* c) {
 // per-model decoder chosen at claim time.
 bool WinHidGateway::decodeOneReport(Claimed* c, const std::uint8_t* data, std::size_t len,
                                     input::usbparse::ParsedReport& parsed) {
-    if (c->hidp != nullptr && c->hidp->valid) { return c->hidp->decode(data, len, parsed); }
+    if (c->hidp != nullptr && c->hidp->valid()) { return c->hidp->decode(data, len, parsed); }
     c->sticks.trackpadPick =
         static_cast<input::usbparse::TrackpadPick>(c->trackpadPick.load(std::memory_order_relaxed));
     return input::usbparse::decodeReport(c->parser, data, len, parsed, c->sticks, &c->micMute);

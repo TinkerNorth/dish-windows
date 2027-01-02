@@ -76,6 +76,31 @@ REAL_PC_OFFER_RE = re.compile(
     rf"static\s+[\w:<>]+\s+{REAL_PC}\(\);|^[\w:<>]+\s+[\w:]+::{REAL_PC}\(\)\s*\{{"
 )
 
+# ARCH-9b (WIN-23): Real Windows OS/hardware adapters may only be instantiated
+# in tests/ inside their dedicated contract test file — never assembled by hand
+# in generic test harnesses or unit tests.
+REAL_OS_ADAPTER_CONTRACT_TESTS: dict[str, set[str]] = {
+    "WinHidGateway": {"tests/test_win_hid_gateway.cpp"},
+    "ScreenMediaViewerAdapter": {
+        "tests/test_screen_media_viewer_adapter.cpp",
+        "tests/test_screen_windows_media.cpp",
+    },
+    "WinSystemMediaControlsAdapter": {"tests/test_screen_media_viewer_adapter.cpp"},
+    "WindowsMachineAnchor": {"tests/test_install_identity.cpp"},
+    "WindowsRunKeyStartupGateway": {"tests/test_startup_registration.cpp"},
+    "Win32TaskbarGateway": {"tests/test_taskbar_presentation.cpp"},
+    "WindowsPowerSleepMonitor": {"tests/test_windows_power_sleep_monitor.cpp"},
+    "SetThreadExecutionStateInhibitor": {"tests/test_set_thread_execution_state_inhibitor.cpp"},
+    "SdlAudioGateway": set(),
+    "HttpControllerDbGateway": {"tests/test_controller_db_gateway.cpp"},
+    "SentryCrashReportingBackend": {"tests/test_crash_reporting.cpp"},
+    "WindowsSchedulerGateway": {"tests/test_thread_priority.cpp"},
+}
+_REAL_OS_ADAPTER_RE = re.compile(
+    r"\b(" + "|".join(sorted(REAL_OS_ADAPTER_CONTRACT_TESTS)) + r")\b"
+)
+_CPP_FWD_DECL_RE = re.compile(r"^\s*(?:class|struct)\s+\w+\s*;\s*$")
+
 # ARCH-10: what asks Windows for a proxy, made in src/. A socket to a host in the house has one
 # maker, which keeps it off the proxy; these make requests to the internet, which go through one.
 LAN_SOCKET = "src/source/net/LanSocket.h"
@@ -438,7 +463,7 @@ def tarjan_sccs(graph: dict[str, set[str]]) -> list[list[str]]:
 def takers_of_the_real_pc(root: Path) -> list[str]:
     """ARCH-9: only main() takes the PC it runs on; a test or a tool brings stand-ins."""
     errors: list[str] = []
-    for p in sorted(q for folder in ("src", "tests", "tools") for q in (root / folder).rglob("*")):
+    for p in sorted(q for folder in ("src", "tests", "tools") if (root / folder).exists() for q in (root / folder).rglob("*")):
         rel = str(p.relative_to(root)).replace("\\", "/")
         if p.suffix not in {".h", ".hpp", ".cpp", ".c"} or rel == "src/main.cpp":
             continue
@@ -448,6 +473,298 @@ def takers_of_the_real_pc(root: Path) -> list[str]:
         for lineno, code in enumerate(strip_comments_and_strings(text), 1):
             if REAL_PC in code and not REAL_PC_OFFER_RE.search(code):
                 errors.append(f"[ARCH-9] {rel}:{lineno}: {REAL_PC}() is for src/main.cpp alone")
+    return errors
+
+
+def real_os_adapters_in_tests(root: Path) -> list[str]:
+    """ARCH-9b (WIN-23): forbid direct use of concrete Windows OS adapters in tests/
+    outside each adapter's dedicated contract test file."""
+    tests_dir = root / "tests"
+    if not tests_dir.exists():
+        return []
+    errors: list[str] = []
+    for p in sorted(tests_dir.rglob("*")):
+        if not p.is_file() or p.suffix not in {".h", ".hpp", ".cpp", ".c"}:
+            continue
+        rel = str(p.relative_to(root)).replace("\\", "/")
+        raw = p.read_text("utf-8", errors="replace")
+        if not _REAL_OS_ADAPTER_RE.search(raw):
+            continue
+        for lineno, code in enumerate(strip_comments_and_strings(raw), 1):
+            if _SOCKET_INCLUDE_RE.match(code) or _CPP_FWD_DECL_RE.match(code):
+                continue
+            for m in _REAL_OS_ADAPTER_RE.finditer(code):
+                adapter = m.group(1)
+                allowed = REAL_OS_ADAPTER_CONTRACT_TESTS[adapter]
+                if rel not in allowed:
+                    allowed_str = ", ".join(sorted(allowed))
+                    errors.append(
+                        f"[ARCH-9b] {rel}:{lineno}: real OS adapter '{adapter}' may only be used "
+                        f"in its dedicated contract test ({allowed_str}); inject a fake instead"
+                    )
+    return errors
+
+
+def _camel_to_snake(name: str) -> str:
+    s1 = re.sub(r"(.)([A-Z][a-z]+)", r"\1_\2", name)
+    return re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", s1).lower()
+
+
+def collect_unit_enumeration(
+    root: Path,
+) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+    """Return `(units_to_src_files, auto_matched_unit_to_test_files)` under `root`."""
+    src = root / "src"
+    tests_dir = root / "tests"
+    units: dict[str, list[str]] = defaultdict(list)
+    if src.exists():
+        for p in sorted(src.rglob("*")):
+            if not p.is_file() or p.suffix not in {".h", ".hpp", ".cpp", ".c"}:
+                continue
+            rel = str(p.relative_to(src)).replace("\\", "/")
+            stem = str(Path(rel).with_suffix("")).replace("\\", "/")
+            units[stem].append(rel)
+
+    auto_suites: dict[str, set[str]] = defaultdict(set)
+    if tests_dir.exists():
+        test_files = sorted(
+            p
+            for p in tests_dir.rglob("*")
+            if p.is_file()
+            and p.suffix in {".cpp", ".h"}
+            and (p.name.startswith("test_") or p.name.startswith("tst_"))
+        )
+        test_by_stem = {
+            tf.stem: str(tf.relative_to(root)).replace("\\", "/") for tf in test_files
+        }
+        inc_local_re = re.compile(r'^\s*#\s*include\s*"([^"]+)"', re.MULTILINE)
+        for tf in test_files:
+            rel_tf = str(tf.relative_to(root)).replace("\\", "/")
+            txt = tf.read_text("utf-8", errors="replace")
+            for m in inc_local_re.finditer(txt):
+                hdr_stem = str(Path(m.group(1)).with_suffix("")).replace("\\", "/")
+                if hdr_stem in units:
+                    auto_suites[hdr_stem].add(rel_tf)
+                else:
+                    suffix = "/" + hdr_stem
+                    for u in units:
+                        if u.endswith(suffix):
+                            auto_suites[u].add(rel_tf)
+
+        for u in units:
+            cand = "test_" + _camel_to_snake(Path(u).name)
+            if cand in test_by_stem:
+                auto_suites[u].add(test_by_stem[cand])
+
+    return (
+        {k: sorted(v) for k, v in sorted(units.items())},
+        {k: sorted(v) for k, v in sorted(auto_suites.items())},
+    )
+
+
+# ARCH-13 pinned ceilings & canonical required layers in Python code so JSON-only
+# edits cannot weaken the exemption budget or drop an entire architectural layer.
+MAX_ENUMERATION_EXEMPTIONS = 25
+REQUIRED_ENUMERATION_LAYERS: frozenset[str] = frozenset(
+    {
+        "architecture",
+        "core",
+        "Models",
+        "Util",
+        "repository",
+        "Input",
+        "Network",
+        "source",
+        "update",
+        "composer",
+        "app",
+        "UI",
+        "qml",
+        "main",
+    }
+)
+_SUITE_ALLOWED_SUFFIXES = {".cpp", ".cc", ".cxx", ".qml", ".py"}
+_TEST_CASE_RE = re.compile(
+    r"^\s*(?:TEST_CASE|SCENARIO|TEMPLATE_TEST_CASE|TEST_CASE_METHOD)\s*\("
+    r"|^\s*function\s+test_\w+\s*\("
+    r"|^\s*def\s+test_\w+\s*\(",
+    re.MULTILINE,
+)
+_QUICK_TEST_MAIN_RE = re.compile(r"\bQUICK_TEST_MAIN(?:_WITH_SETUP)?\s*\(")
+
+
+def count_test_cases_in_suite(path: Path) -> int:
+    """Count recognized test cases in a suite file.
+
+    For Qt Quick Test C++ runner files (`QUICK_TEST_MAIN` / `QUICK_TEST_MAIN_WITH_SETUP`),
+    also counts `function test_*()` cases across sibling `tst_*.qml` files.
+    """
+    if not path.is_file():
+        return 0
+    txt = path.read_text("utf-8", errors="replace")
+    count = len(_TEST_CASE_RE.findall(txt))
+    if path.suffix in {".cpp", ".cc", ".cxx"} and _QUICK_TEST_MAIN_RE.search(txt):
+        for qml in sorted(path.parent.glob("tst_*.qml")):
+            if qml.is_file():
+                count += len(_TEST_CASE_RE.findall(qml.read_text("utf-8", errors="replace")))
+    return count
+
+
+def unit_test_enumeration(
+    root: Path,
+    enum_path: Path | None = None,
+    *,
+    require_all_layers: bool | None = None,
+) -> list[str]:
+    """ARCH-13: every logical C/C++ unit in src/ must map to a concrete test suite
+    or carry a reasoned, shrink-only exemption in scripts/test-enumeration.json."""
+    tests_dir = root / "tests"
+    if enum_path is None:
+        enum_path = root / "scripts" / "test-enumeration.json"
+    if require_all_layers is None:
+        require_all_layers = root.resolve() == DEFAULT_ROOT.resolve()
+    if not enum_path.exists():
+        # Small synthetic repos in architecture guard unit tests omit tests/ and
+        # test-enumeration.json; fail closed on the real repo or whenever tests/ has files.
+        if require_all_layers or (tests_dir.exists() and any(tests_dir.rglob("*"))):
+            return [
+                f"[ARCH-13] missing unit-test enumeration manifest: "
+                f"{str(enum_path.relative_to(root)).replace(chr(92), '/')}"
+            ]
+        return []
+
+    try:
+        manifest = json.loads(enum_path.read_text("utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return [f"[ARCH-13] unreadable scripts/test-enumeration.json: {exc}"]
+
+    if not isinstance(manifest, dict):
+        return ["[ARCH-13] scripts/test-enumeration.json root must be a JSON object"]
+
+    raw_overrides = manifest.get("suite_overrides", {})
+    raw_exemptions = manifest.get("exemptions", {})
+    max_exemptions = manifest.get("max_exemptions")
+
+    errors: list[str] = []
+    if not isinstance(raw_overrides, dict) or not isinstance(raw_exemptions, dict):
+        return ["[ARCH-13] suite_overrides and exemptions must be JSON objects"]
+    if not isinstance(max_exemptions, int) or isinstance(max_exemptions, bool) or max_exemptions < 0:
+        return ["[ARCH-13] max_exemptions must be a non-negative integer"]
+    if max_exemptions > MAX_ENUMERATION_EXEMPTIONS:
+        errors.append(
+            f"[ARCH-13] max_exemptions ({max_exemptions}) exceeds pinned ceiling "
+            f"{MAX_ENUMERATION_EXEMPTIONS} in check-architecture.py"
+        )
+
+    units, auto_suites = collect_unit_enumeration(root)
+
+    # Verify all canonical architectural layers are present on the real repository.
+    if require_all_layers:
+        present_layers = {layer_of("src/" + files[0]) for files in units.values()}
+        for req_layer in sorted(REQUIRED_ENUMERATION_LAYERS - present_layers):
+            errors.append(
+                f"[ARCH-13] required src/ layer '{req_layer}' has 0 discovered units"
+            )
+
+    # Check duplicate / dual-listed units (in both suite_overrides and exemptions).
+    for dup in sorted(set(raw_overrides) & set(raw_exemptions)):
+        errors.append(
+            f"[ARCH-13] duplicate enumeration entry '{dup}': listed in both suite_overrides and exemptions"
+        )
+
+    tests_root_resolved = tests_dir.resolve()
+
+    # Validate suite_overrides entries (stale unit, empty list, canonical tests/ containment, >=1 test case).
+    for unit, suites in sorted(raw_overrides.items()):
+        if unit not in units:
+            errors.append(
+                f"[ARCH-13] stale suite_overrides entry '{unit}': no matching unit under src/"
+            )
+            continue
+        if not isinstance(suites, list) or not suites:
+            errors.append(f"[ARCH-13] suite_overrides entry '{unit}' must list at least one test file")
+            continue
+        if len(suites) != len(set(suites)):
+            errors.append(f"[ARCH-13] duplicate suite path listed under suite_overrides['{unit}']")
+        for s in suites:
+            if not isinstance(s, str) or not s.strip():
+                errors.append(
+                    f"[ARCH-13] invalid suite path '{s}' in suite_overrides['{unit}']: path is blank"
+                )
+                continue
+            cand = Path(s)
+            if cand.is_absolute() or ".." in cand.parts:
+                errors.append(
+                    f"[ARCH-13] invalid suite path '{s}' in suite_overrides['{unit}']: "
+                    "must be a relative path inside tests/ without '..'"
+                )
+                continue
+            resolved = (root / cand).resolve()
+            if not resolved.is_file():
+                errors.append(
+                    f"[ARCH-13] stale suite path '{s}' in suite_overrides['{unit}']: file does not exist"
+                )
+                continue
+            try:
+                resolved.relative_to(tests_root_resolved)
+            except ValueError:
+                errors.append(
+                    f"[ARCH-13] invalid suite path '{s}' in suite_overrides['{unit}']: "
+                    "must resolve strictly inside tests/"
+                )
+                continue
+            if resolved.suffix not in _SUITE_ALLOWED_SUFFIXES:
+                errors.append(
+                    f"[ARCH-13] invalid suite path '{s}' in suite_overrides['{unit}']: "
+                    f"unsupported test file suffix '{resolved.suffix}'"
+                )
+                continue
+            if count_test_cases_in_suite(resolved) < 1:
+                errors.append(
+                    f"[ARCH-13] empty suite path '{s}' in suite_overrides['{unit}']: "
+                    "contains 0 recognized test cases"
+                )
+
+    # Validate exemptions entries (stale unit, blank reason, redundant exemption).
+    for unit, reason in sorted(raw_exemptions.items()):
+        if unit not in units:
+            errors.append(
+                f"[ARCH-13] stale exemption entry '{unit}': no matching unit under src/"
+            )
+            continue
+        if not isinstance(reason, str) or not reason.strip():
+            errors.append(
+                f"[ARCH-13] blank exemption reason for '{unit}': every exemption requires a non-empty reason"
+            )
+        if unit in auto_suites:
+            errors.append(
+                f"[ARCH-13] redundant exemption '{unit}': already covered by {', '.join(auto_suites[unit])}"
+            )
+
+    # Shrink-only exemption budget guard (enforced against both JSON budget and pinned ceiling).
+    if len(raw_exemptions) > MAX_ENUMERATION_EXEMPTIONS:
+        errors.append(
+            f"[ARCH-13] exemption count ({len(raw_exemptions)}) exceeds pinned ceiling "
+            f"{MAX_ENUMERATION_EXEMPTIONS}"
+        )
+    if len(raw_exemptions) > max_exemptions:
+        errors.append(
+            f"[ARCH-13] exemption budget exceeded: {len(raw_exemptions)} exemptions > max_exemptions {max_exemptions}"
+        )
+    elif len(raw_exemptions) < max_exemptions:
+        errors.append(
+            f"[RATCHET] Tighten scripts/test-enumeration.json max_exemptions: "
+            f"{max_exemptions} -> {len(raw_exemptions)}"
+        )
+
+    # Every logical unit in src/ must be accounted for.
+    for unit in sorted(units):
+        if unit not in auto_suites and unit not in raw_overrides and unit not in raw_exemptions:
+            errors.append(
+                f"[ARCH-13] unmapped unit 'src/{unit}': add a matching test suite, "
+                "suite_overrides entry, or reasoned exemption in scripts/test-enumeration.json"
+            )
+
     return errors
 
 
@@ -964,9 +1281,11 @@ def check_repo(root: Path, ratchet_path: Path | None = None) -> list[str]:
                             )
 
     errors.extend(takers_of_the_real_pc(root))
+    errors.extend(real_os_adapters_in_tests(root))
     errors.extend(makers_of_proxied_sockets(root))
     errors.extend(persisted_keys_documented_in_privacy(root))
     errors.extend(single_owner_of_install_identity(root))
+    errors.extend(unit_test_enumeration(root))
 
     # ARCH-4b: Module-level SCC cycle check
     seen_sccs: set[str] = set()

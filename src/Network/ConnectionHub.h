@@ -24,76 +24,54 @@ namespace dish::net {
 class ConnectionHub : public QObject {
     Q_OBJECT
   public:
+    // Per-slot hardware/policy capability resolvers stamped onto the REST
+    // descriptor at bind() time. Injected at construction so the hub is never
+    // half-wired by post-hoc setters; any omitted resolver defaults safely so
+    // it understates capability (false / Xbox / TouchpadModeOff).
+    using LightbarCapabilityFn = std::function<bool(const QString& slotId)>;
+    using MotionCapabilityFn = std::function<bool(const QString& slotId)>;
+    using RumbleCapabilityFn = std::function<bool(const QString& slotId)>;
+    using TriggerEffectsCapabilityFn = std::function<bool(const QString& slotId)>;
+    using PlayerLedsCapabilityFn = std::function<bool(const QString& slotId)>;
+    using MicCapabilityFn = std::function<bool(const QString& slotId)>;
+    using SpeakerCapabilityFn = std::function<bool(const QString& slotId)>;
+    using HapticAudioCapabilityFn = std::function<bool(const QString& slotId)>;
+    using ExtendedButtonsCapabilityFn = std::function<bool(const QString& slotId)>;
+    using ControllerTypeFn = std::function<int(const QString& slotId)>;
+    using TouchpadModeFn = std::function<std::uint8_t(const QString& slotId)>;
+
+    struct SlotCapabilityCallbacks {
+        LightbarCapabilityFn lightbar;
+        MotionCapabilityFn motion;
+        RumbleCapabilityFn rumble;
+        TriggerEffectsCapabilityFn triggerEffects;
+        PlayerLedsCapabilityFn playerLeds;
+        MicCapabilityFn mic;
+        SpeakerCapabilityFn speaker;
+        HapticAudioCapabilityFn hapticAudio;
+        ExtendedButtonsCapabilityFn extendedButtons;
+        ControllerTypeFn controllerType;
+        TouchpadModeFn touchpadMode;
+
+        bool allSet() const noexcept {
+            return static_cast<bool>(lightbar) && static_cast<bool>(motion) &&
+                   static_cast<bool>(rumble) && static_cast<bool>(triggerEffects) &&
+                   static_cast<bool>(playerLeds) && static_cast<bool>(mic) &&
+                   static_cast<bool>(speaker) && static_cast<bool>(hapticAudio) &&
+                   static_cast<bool>(extendedButtons) && static_cast<bool>(controllerType) &&
+                   static_cast<bool>(touchpadMode);
+        }
+    };
+
     ConnectionHub(WifiConnectionManager* wifi, ConnectionStore* store, QObject* parent = nullptr);
+    ConnectionHub(WifiConnectionManager* wifi, ConnectionStore* store,
+                  SlotCapabilityCallbacks callbacks, QObject* parent = nullptr);
 
     QList<models::ConnectionSummary> connections() const { return summaries_; }
     // A copy taken under the lock the UI thread writes under: the SatelliteClient
     // receive threads call this while the UI thread binds and unbinds.
     QHash<QString, QString> bindings() const;
-
-    // The seams below let bind() stamp per-device hardware facts onto the
-    // REST descriptor. AppModel installs them off the SDL bridge's device
-    // classification; each is unset in tests and before the bridge exists, and
-    // the fallbacks are chosen so an unset resolver understates capability.
-
-    // Unset means no lightbar, so CAP_LIGHTBAR is not advertised.
-    using LightbarCapabilityFn = std::function<bool(const QString& slotId)>;
-    void setLightbarCapabilityFn(LightbarCapabilityFn fn) { lightbarCapabilityFn_ = std::move(fn); }
-
-    // Unset means no motion, so CAP_MOTION is not advertised.
-    using MotionCapabilityFn = std::function<bool(const QString& slotId)>;
-    void setMotionCapabilityFn(MotionCapabilityFn fn) { motionCapabilityFn_ = std::move(fn); }
-
-    // Unset means no rumble, so CAP_RUMBLE is not advertised.
-    using RumbleCapabilityFn = std::function<bool(const QString& slotId)>;
-    void setRumbleCapabilityFn(RumbleCapabilityFn fn) { rumbleCapabilityFn_ = std::move(fn); }
-
-    // Protocol-2 actuators. Unset reads as "no", which is what an older build's
-    // wiring should mean: the satellite then never sends the message.
-    using TriggerEffectsCapabilityFn = std::function<bool(const QString& slotId)>;
-    void setTriggerEffectsCapabilityFn(TriggerEffectsCapabilityFn fn) {
-        triggerEffectsCapabilityFn_ = std::move(fn);
-    }
-
-    using PlayerLedsCapabilityFn = std::function<bool(const QString& slotId)>;
-    void setPlayerLedsCapabilityFn(PlayerLedsCapabilityFn fn) {
-        playerLedsCapabilityFn_ = std::move(fn);
-    }
-
-    // Controller audio. Unset reads as "no", same as the other actuators, so
-    // the satellite neither expects MIC_AUDIO nor sends SPEAKER_AUDIO for a
-    // slot this build cannot route. AppModel folds the audio route with the
-    // per-binding user toggle.
-    using MicCapabilityFn = std::function<bool(const QString& slotId)>;
-    void setMicCapabilityFn(MicCapabilityFn fn) { micCapabilityFn_ = std::move(fn); }
-
-    using SpeakerCapabilityFn = std::function<bool(const QString& slotId)>;
-    void setSpeakerCapabilityFn(SpeakerCapabilityFn fn) { speakerCapabilityFn_ = std::move(fn); }
-
-    // Protocol 3: whether the slot plays the haptic waveform itself. Unset
-    // reads as "no", which makes the host reduce the lanes to rumble instead.
-    using HapticAudioCapabilityFn = std::function<bool(const QString& slotId)>;
-    void setHapticAudioCapabilityFn(HapticAudioCapabilityFn fn) {
-        hapticAudioCapabilityFn_ = std::move(fn);
-    }
-
-    // Protocol 4: whether the slot's input sources an extended button. Unset
-    // reads as "no", so the descriptor claims only what a decoder fills.
-    using ExtendedButtonsCapabilityFn = std::function<bool(const QString& slotId)>;
-    void setExtendedButtonsCapabilityFn(ExtendedButtonsCapabilityFn fn) {
-        extendedButtonsCapabilityFn_ = std::move(fn);
-    }
-
-    // A proto CONTROLLER_TYPE_*, which is how a DualSense registers as a virtual
-    // DS4 rather than an Xbox pad. Unset means CONTROLLER_TYPE_XBOX.
-    using ControllerTypeFn = std::function<int(const QString& slotId)>;
-    void setControllerTypeFn(ControllerTypeFn fn) { controllerTypeFn_ = std::move(fn); }
-
-    // A proto::kTouchpadMode* value, folded by AppModel from the pad's touch
-    // source, the type's catalog gate, and the per-satellite pick. The satellite
-    // discards every MSG_TOUCHPAD unless the descriptor declares a mode.
-    using TouchpadModeFn = std::function<std::uint8_t(const QString& slotId)>;
-    void setTouchpadModeFn(TouchpadModeFn fn) { touchpadModeFn_ = std::move(fn); }
+    bool hasAllCapabilityCallbacks() const noexcept { return callbacks_.allSet(); }
 
     void bind(const QString& slotId, const QString& connectionId);
     void bindBatch(const QStringList& slotIds, const QString& connectionId);
@@ -123,17 +101,7 @@ class ConnectionHub : public QObject {
     // publishBindings; any other thread reads it only through bindings().
     QHash<QString, QString> bindings_;
     mutable thread::TrackedMutex bindingsMtx_{"hub.bindings"};
-    LightbarCapabilityFn lightbarCapabilityFn_;
-    MotionCapabilityFn motionCapabilityFn_;
-    RumbleCapabilityFn rumbleCapabilityFn_;
-    TriggerEffectsCapabilityFn triggerEffectsCapabilityFn_;
-    PlayerLedsCapabilityFn playerLedsCapabilityFn_;
-    MicCapabilityFn micCapabilityFn_;
-    SpeakerCapabilityFn speakerCapabilityFn_;
-    HapticAudioCapabilityFn hapticAudioCapabilityFn_;
-    ExtendedButtonsCapabilityFn extendedButtonsCapabilityFn_;
-    ControllerTypeFn controllerTypeFn_;
-    TouchpadModeFn touchpadModeFn_;
+    SlotCapabilityCallbacks callbacks_;
 };
 
 } // namespace dish::net

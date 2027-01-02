@@ -33,18 +33,28 @@ class FakeMediaViewerPort final : public dish::source::screen::IScreenMediaViewe
         ++openCalls;
         lastOpenReq = req;
         audioStoppedCb = std::move(onAudioStopped);
-        return openSucceeds;
+        if (!openSucceeds) { return false; }
+        reading.soundReady = req.wantSoundLoop;
+        reading.soundPlaying = req.wantSoundLoop && req.soundActive;
+        return true;
     }
-    void stopStream() override { ++stopStreamCalls; }
+    void stopStream() override {
+        ++stopStreamCalls;
+        reading.soundReady = false;
+        reading.soundPlaying = false;
+    }
     void stopVideoPipelineOnly() override { ++stopVideoOnlyCalls; }
     void close() override {
         ++closeCalls;
         bound = false;
+        reading.soundReady = false;
+        reading.soundPlaying = false;
     }
 
     void setSound(bool active) override {
         ++setSoundCalls;
         lastSoundActive = active;
+        reading.soundPlaying = reading.soundReady && active;
     }
     void setAudioChannels(std::uint8_t channels) override { lastAudioChannels = channels; }
     void reconfigureVideoDecoder(const std::string& codec, bool hdr10) override {

@@ -1,0 +1,134 @@
+{
+  "schema_version": 1,
+  "max_exemptions": 25,
+  "suite_overrides": {
+    "Input/PumpWaiter": [
+      "tests/test_sdl_bridge_input.cpp"
+    ],
+    "Models/ScreenModels": [
+      "tests/test_screen_control_plane.cpp",
+      "tests/test_models.cpp"
+    ],
+    "Network/MoonlightMediaReceiver": [
+      "tests/test_moonlight_video_stream.cpp"
+    ],
+    "composer/MediaViewBuilder": [
+      "tests/test_media_pipeline_supervisor.cpp"
+    ],
+    "composer/MultiStreamMediaEvents": [
+      "tests/test_multi_stream_controller.cpp"
+    ],
+    "composer/MultiStreamProjection": [
+      "tests/test_multi_stream_controller.cpp"
+    ],
+    "composer/MultiStreamTypes": [
+      "tests/test_multi_stream_controller.cpp"
+    ],
+    "composer/MultiStreamV8Actions": [
+      "tests/test_multi_stream_controller.cpp"
+    ],
+    "composer/ScreenStateMerger": [
+      "tests/test_screen_session_registry.cpp"
+    ],
+    "core/catalog/CatalogTypes": [
+      "tests/test_catalog_repository.cpp"
+    ],
+    "core/input/BluetoothServices": [
+      "tests/test_hid_transport.cpp"
+    ],
+    "core/input/CaptureThresholds": [
+      "tests/test_capture_mode.cpp"
+    ],
+    "core/input/ExtendedButtons": [
+      "tests/test_usb_report_parsers.cpp"
+    ],
+    "core/model/Appearance": [
+      "tests/test_theme_store.cpp"
+    ],
+    "core/model/BackgroundNoticeKind": [
+      "tests/test_background_coordinator.cpp"
+    ],
+    "core/screen/Secret": [
+      "tests/test_screen_core.cpp"
+    ],
+    "qml/AppViewModelPortFactories": [
+      "tests/test_qml_facades_direct.cpp",
+      "tests/test_app_view_model_connections.cpp"
+    ],
+    "qml/AppViewModelWiring": [
+      "tests/test_app_view_model_connections.cpp",
+      "tests/test_app_view_model_maps.cpp"
+    ],
+    "qml/ControllerCardAssembly": [
+      "tests/test_controller_card_maps.cpp"
+    ],
+    "qml/DiagnosticsBundleProjector": [
+      "tests/test_diagnostics_maps.cpp"
+    ],
+    "qml/ModelListDiff": [
+      "tests/test_app_library_model.cpp"
+    ],
+    "qml/PlayCardMaps": [
+      "tests/test_home_cards.cpp"
+    ],
+    "qml/PlayUiController": [
+      "tests/test_play_overlay_stack.cpp",
+      "tests/qml/tst_qml_flows.cpp"
+    ],
+    "qml/PlayWindowMaps": [
+      "tests/test_screen_desktop_ui.cpp"
+    ],
+    "qml/chrome/ThemeBridge": [
+      "tests/qml/tst_qml_flows.cpp"
+    ],
+    "qml/chrome/TokensBridge": [
+      "tests/qml/tst_qml_flows.cpp"
+    ],
+    "repository/OfflineAppLibraryStore": [
+      "tests/test_d104_rich_library.cpp"
+    ],
+    "source/http/HttpTransport": [
+      "tests/test_http_exchange.cpp",
+      "tests/test_http_client_wire.cpp"
+    ],
+    "source/net/LinkKindProbe": [
+      "tests/test_screen_media_viewer_adapter.cpp"
+    ],
+    "source/screen/DisplayProbe": [
+      "tests/test_screen_media_viewer_adapter.cpp"
+    ],
+    "source/screen/ScreenControlTransport": [
+      "tests/test_screen_control_plane.cpp"
+    ],
+    "source/tray/TrayBalloonNotifier": [
+      "tests/test_background_coordinator.cpp"
+    ]
+  },
+  "exemptions": {
+    "UI/CrashHandler": "Win32 SEH unhandled-exception minidump writer (SetUnhandledExceptionFilter / MiniDumpWriteDump); crash-reporting policy tested in test_crash_reporting.cpp.",
+    "UI/common/ExternalLink": "Thin OS shell URL launcher (QDesktopServices::openUrl / ShellExecuteW); pure OS shell handoff.",
+    "composer/BenchActuators": "Pure abstract port header with zero implementation logic; exercised via FeedbackBenchCoordinator and SlotRouter tests.",
+    "core/diagnostics/CrashReportingPort": "Pure abstract port header with zero implementation logic; exercised via test_crash_reporting.cpp.",
+    "core/diagnostics/HostSnapshotPort": "Pure abstract port header with zero implementation logic; exercised via test_diagnostics_bundle.cpp.",
+    "main": "Windows GUI application entry point (WinMain / QGuiApplication bootstrap); composition verified via test_app_model_composition.cpp and test_app_model_lifecycle.cpp.",
+    "qml/AppArtworkImageProvider": "QQuickAsyncImageProvider bridging Qt Quick image requests to ArtworkCache; exercised end-to-end by DishQmlFlowTests.",
+    "qml/DirectDxgiPresenter": "Direct3D 11 / DXGI swap-chain GPU presenter; presentation policy extracted and tested in core/screen/DxgiPresenterPolicy.h.",
+    "qml/QmlEntryPoint": "Live QQmlApplicationEngine window bootstrap; UI flows verified via DishQmlFlowTests.",
+    "qml/ScreenVideoItem": "QQuickItem + RHI/DXGI video texture surface node; presentation policy tested in core/screen/DxgiPresenterPolicy.h.",
+    "qml/chrome/ChromeBridge": "Win32 WM_NCHITTEST / DWM titlebar bridge requiring a live HWND.",
+    "qml/chrome/FramelessWindowChrome": "Win32 native event filter (DwmExtendFrameIntoClientArea / Snap Layouts) requiring a live HWND.",
+    "repository/MachineAnchorPort": "Pure abstract port header with zero implementation logic; implemented by WindowsMachineAnchor and tested in test_install_identity.cpp.",
+    "repository/SecretCipher": "Pure abstract port header with zero implementation logic; DPAPI implementation tested in test_dpapi_cipher.cpp.",
+    "source/audio/SdlAudioGateway": "Live SDL2 audio device OS driver adapter; capture and playout engines tested over AudioDeviceGateway fakes.",
+    "source/connection/PunktfunkDiscovery": "Live mDNS UDP socket wrapper for _punktfunk._udp; packet parsing tested in test_mdns_packet.cpp and DishFuzzCorpusTests.",
+    "source/screen/IScreenControlTransport": "Pure abstract port header with zero implementation logic; exercised via FakeScreenControlTransport and test_screen_control_plane.cpp.",
+    "source/screen/IScreenMediaViewerPort": "Pure abstract port header with zero implementation logic; exercised via FakeMediaViewerPort and test_screen_media_viewer_adapter.cpp.",
+    "source/system/BluetoothRadioProbe": "Win32 SetupAPI and BluetoothFindFirstRadio OS probe; async StateSource tested in test_bluetooth_radio_source.cpp.",
+    "source/system/MachineIdentity": "Win32 HKLM BIOS registry and RtlGetVersion reader; formatting tested in test_host_identity.cpp.",
+    "source/system/PowerStatus": "Thin Win32 GetSystemPowerStatus wrapper; battery parsing tested via core/diagnostics/DeviceFacts.h.",
+    "source/system/UsbHostProbe": "Thin Win32 SetupAPI GUID_DEVCLASS_USB host-controller enumeration wrapper.",
+    "source/system/Win32TaskbarGateway": "Win32 ITaskbarList3 / ICustomDestinationList COM shell adapter; presentation rules tested in test_taskbar_presentation.cpp.",
+    "source/usb/UsbDeviceNotification": "Win32 WM_DEVICECHANGE / RegisterDeviceNotificationW window message filter.",
+    "source/usb/WinUsbHardware": "Win32 SetupAPI and IOCTL_USB_GET_DESCRIPTOR_FROM_NODE_CONNECTION hub reader; descriptor parsing tested in test_usb_descriptors.cpp."
+  }
+}

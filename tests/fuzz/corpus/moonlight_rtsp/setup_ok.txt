@@ -1,0 +1,6 @@
+RTSP/1.0 200 OK
+CSeq: 3
+Transport: unicast;server_port=47999
+X-SS-Connect-Data: 4270471497
+X-SS-Ping-Payload: 0123456789ABCDEF
+
