@@ -443,4 +443,21 @@ TEST_CASE("async rtsp exchange: completes 7-step handshake without blocking and 
         QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
         CHECK_FALSE(doneCalled);
     }
+
+    SECTION(
+        "start() defers the first step so done never fires synchronously before start returns") {
+        QObject owner;
+        bool doneCalled = false;
+        // Port 0 / empty host triggers immediate error once beginCurrentStep runs; because
+        // start() defers beginCurrentStep via QueuedConnection, done must not run before
+        // start() returns and an immediate cancel() must suppress it completely.
+        auto* ex = dish::net::MoonlightRtspExchange::start(
+            &owner, "", 0, 1280, 720, 30,
+            [&](std::optional<dish::net::RtspHandshakeResult>, std::string) { doneCalled = true; },
+            500);
+        CHECK_FALSE(doneCalled);
+        ex->cancel();
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+        CHECK_FALSE(doneCalled);
+    }
 }

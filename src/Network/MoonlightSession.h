@@ -374,72 +374,49 @@ class MoonlightSession : public QObject {
     std::shared_ptr<MoonlightControlChannel> control_ = std::make_shared<MoonlightControlChannel>();
     QPointer<MoonlightRtspExchange> rtspExchange_;
     std::uint64_t handshakeGeneration_ = 0;
-    std::shared_ptr<std::atomic<bool>> activeControlCancel_ =
-        std::make_shared<std::atomic<bool>>(false);
+    // Generation of an in-flight async control_->start() dial awaiting LinkHandler (0 = none).
+    // Exchanged lock-free on MoonlightRx when the ENet handshake succeeds or fails (WIN-26).
+    std::atomic<std::uint64_t> pendingConnectGen_{0ULL};
 
     // Written from the ENet receive thread, read from input threads; lock-free atomics.
     std::shared_ptr<moonlight::MoonlightMotionGate> motionGate_ =
         std::make_shared<moonlight::MoonlightMotionGate>();
     std::shared_ptr<std::atomic<bool>> streaming_ = std::make_shared<std::atomic<bool>>(false);
 
-    // Ref-counted bridge shared between MoonlightSession, MoonlightControlChannel's receive
-    // callbacks, and any in-flight async ENet connect task so ~MoonlightSession() can return in
-    // 0 ms without blocking the GUI thread or exposing raw `this` to background threads (WIN-26).
+    // Active mediaReceiver_ published on GUI thread BEFORE control_->start() spawns MoonlightRx
+    // and cleared AFTER control_->disconnect() joins MoonlightRx, so setHdrModeHandler reads it
+    // lock-free on MoonlightRx (Lock Law 7: zero TrackedMutexes on MoonlightRx).
+    std::atomic<MoonlightMediaReceiver*> activeMediaReceiver_{nullptr};
+
     struct DirectHandlers {
         DirectRumbleHandler rumble;
         DirectRgbLedHandler rgbLed;
         DirectAdaptiveTriggersHandler adaptiveTriggers;
         DirectPlayerLedsHandler playerLeds;
     };
-    struct CallbackBridge {
-        thread::TrackedMutex gateMtx{"moonlight.callbackGate"};
-        MoonlightSession* session = nullptr;
-        thread::TrackedMutex hdrMtx{"moonlight.hdrMedia"};
-        MoonlightMediaReceiver* mediaReceiver = nullptr;
-        // Serializes overlapping background ENet connect() calls on control_ (never locked on GUI).
-        thread::TrackedMutex connectSerialMtx{"moonlight.controlConnect"};
-        std::shared_ptr<moonlight::MoonlightMotionGate> motionGate;
-        // Per controller number, the live mix of the host's two rumble streams. Only touched on
-        // the ENet receive thread (both handlers run there), so no lock and no heap alloc.
-        std::array<moonlight::RumbleMix, moonlight::kMaxPads> rumbleMix{};
-        thread::TrackedMutex directHandlersMtx{"moonlight.directHandlers"};
-        DirectHandlers directHandlersDraft;
-        thread::LatestValue<const DirectHandlers> directHandlersBox;
-        std::unique_ptr<const DirectHandlers> activeDirectHandlers;
+    // Per controller number, the live mix of the host's two rumble streams. Only touched on
+    // the ENet receive thread (both handlers run there), so no lock and no heap alloc.
+    std::array<moonlight::RumbleMix, moonlight::kMaxPads> rumbleMix_{};
+    thread::TrackedMutex directHandlersMtx_{"moonlight.directHandlers"};
+    DirectHandlers directHandlersDraft_;
+    thread::LatestValue<const DirectHandlers> directHandlersBox_;
+    std::unique_ptr<const DirectHandlers> activeDirectHandlers_;
 
-        const DirectHandlers* currentDirectHandlers() noexcept {
-            if (auto next = directHandlersBox.take()) { activeDirectHandlers = std::move(next); }
-            return activeDirectHandlers.get();
+    const DirectHandlers* currentDirectHandlers() noexcept {
+        if (auto next = directHandlersBox_.take()) { activeDirectHandlers_ = std::move(next); }
+        return activeDirectHandlers_.get();
+    }
+    moonlight::BodyRumble
+    updateRumbleMix(int controllerNumber,
+                    const std::function<moonlight::RumbleMix(moonlight::RumbleMix)>& apply) {
+        if (controllerNumber < 0 ||
+            static_cast<std::size_t>(controllerNumber) >= rumbleMix_.size()) {
+            return moonlight::mixRumble(apply(moonlight::RumbleMix{}));
         }
-        moonlight::BodyRumble
-        updateRumbleMix(int controllerNumber,
-                        const std::function<moonlight::RumbleMix(moonlight::RumbleMix)>& apply) {
-            if (controllerNumber < 0 ||
-                static_cast<std::size_t>(controllerNumber) >= rumbleMix.size()) {
-                return moonlight::mixRumble(apply(moonlight::RumbleMix{}));
-            }
-            auto& mix = rumbleMix[static_cast<std::size_t>(controllerNumber)];
-            mix = apply(mix);
-            return moonlight::mixRumble(mix);
-        }
-        template <typename Fn>
-        static void invokeOnSession(const std::shared_ptr<CallbackBridge>& bridge, Fn&& fn) {
-            const std::lock_guard<thread::TrackedMutex> lock(bridge->gateMtx);
-            if (bridge->session == nullptr) { return; }
-            QMetaObject::invokeMethod(
-                bridge->session,
-                [bridge, call = std::forward<Fn>(fn)]() mutable {
-                    MoonlightSession* live = nullptr;
-                    {
-                        const std::lock_guard<thread::TrackedMutex> inner(bridge->gateMtx);
-                        live = bridge->session;
-                    }
-                    if (live != nullptr) { call(*live); }
-                },
-                Qt::QueuedConnection);
-        }
-    };
-    std::shared_ptr<CallbackBridge> bridge_ = std::make_shared<CallbackBridge>();
+        auto& mix = rumbleMix_[static_cast<std::size_t>(controllerNumber)];
+        mix = apply(mix);
+        return moonlight::mixRumble(mix);
+    }
 
     moonlight::SessionState state_;
     QString pendingAppId_;

@@ -71,6 +71,18 @@ class MoonlightSessionTestAccess {
         session.onPingTick();
     }
 
+    // Starts the production async ENet control dial path (onRtspNamedPorts +
+    // startControlConnectAsync) using MoonlightControlChannel::start() + LinkHandler.
+    static void startControlAsync(MoonlightSession& session,
+                                  const std::array<std::uint8_t, 16>& key,
+                                  const RtspHandshakeResult& named) {
+        session.rikey_ = key;
+        settle(session, moonlight::SessionPhase::RtspHandshake);
+        const std::uint64_t gen = ++session.handshakeGeneration_;
+        session.onRtspNamedPorts(named);
+        session.startControlConnectAsync(gen, named);
+    }
+
     // The session's own control link, so a case can connect it to a host on loopback and read
     // what the session puts on the wire. Setup only, like settle.
     static MoonlightControlChannel& control(MoonlightSession& session) { return *session.control_; }

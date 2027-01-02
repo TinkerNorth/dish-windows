@@ -257,7 +257,9 @@ MoonlightRtspExchange* MoonlightRtspExchange::start(QObject* owner, std::string 
     auto* ex =
         new MoonlightRtspExchange(std::move(host), rtspPort, /*fullMedia=*/false, width, height,
                                   fps, std::nullopt, requestMs, std::move(done), owner);
-    ex->beginCurrentStep();
+    // Defer the first step to the event loop so `done` can never fire synchronously before the
+    // caller stores the returned pointer (WIN-26).
+    QMetaObject::invokeMethod(ex, &MoonlightRtspExchange::beginCurrentStep, Qt::QueuedConnection);
     return ex;
 }
 
@@ -267,7 +269,7 @@ MoonlightRtspExchange* MoonlightRtspExchange::start(QObject* owner, std::string 
                                                     int requestMs) {
     auto* ex = new MoonlightRtspExchange(std::move(host), rtspPort, /*fullMedia=*/true, 0, 0, 0,
                                          config, requestMs, std::move(done), owner);
-    ex->beginCurrentStep();
+    QMetaObject::invokeMethod(ex, &MoonlightRtspExchange::beginCurrentStep, Qt::QueuedConnection);
     return ex;
 }
 
