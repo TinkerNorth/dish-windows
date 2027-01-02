@@ -929,3 +929,59 @@ TEST_CASE("Synchronous editHostAddress without callback refuses raw hostnames",
     REQUIRE(fx.storedHost(kIdA));
     REQUIRE_FALSE(fx.storedHost(QStringLiteral("ml:ip:study-pc.local")));
 }
+
+// ── Sleep & resume lifecycle (WIN-36) ───────────────────────────────────────
+
+TEST_CASE("MoonlightManager prepareForSleep closes active sessions and clears live routes without "
+          "forgetting standing bindings",
+          "[moonlight][flow][win36]") {
+    Fixture fx;
+    MoonlightHost h = host(QStringLiteral("Study PC"), kIpA);
+    h.paired = true;
+    fx.store->rememberHost(h);
+    fx.store->setServerCert(kIdA, QStringLiteral("pinned-cert-pem"));
+    fx.remember(QStringLiteral("sdl:0"), kIdA, dish::models::kMoonlightDeviceXbox);
+
+    REQUIRE(fx.bind(QStringLiteral("sdl:0"), kIdA) == BindOutcome::Bound);
+    REQUIRE(fx.manager->hasActiveSession());
+    REQUIRE(fx.manager->hasBoundSlots());
+
+    int editCancelled = 0;
+    QObject::connect(fx.manager.get(), &MoonlightManager::editHostAddressCancelled,
+                     [&] { ++editCancelled; });
+    std::function<void(const QStringList&)> pendingLookup;
+    fx.manager->setCustomProbeEffectsForTest(
+        [&](const QString&, QObject*, std::function<void(const QStringList&)> done) {
+            pendingLookup = std::move(done);
+        },
+        nullptr);
+    const auto editRes = fx.manager->editHostAddress(
+        kIdA, QStringLiteral("study-pc.local"), [](const MoonlightManager::EditAddressResult&) {});
+    REQUIRE(editRes.pending);
+
+    fx.manager->prepareForSleep();
+
+    REQUIRE_FALSE(fx.manager->hasActiveSession());
+    REQUIRE_FALSE(fx.manager->hasBoundSlots());
+    REQUIRE(fx.manager->boundSlotCount(kIdA) == 0);
+    REQUIRE(fx.manager->sessionPhase(kIdA) == dish::moonlight::SessionPhase::Closed);
+    REQUIRE(editCancelled == 1);
+    // Standing binding survives sleep so the user can reconnect after waking.
+    REQUIRE(fx.manager->binding(QStringLiteral("sdl:0")).has_value());
+    REQUIRE(fx.manager->binding(QStringLiteral("sdl:0"))->hostId == kIdA);
+}
+
+TEST_CASE("MoonlightManager prepareForSleep cancels active pairing cleanly",
+          "[moonlight][flow][win36]") {
+    Fixture fx;
+    fx.manager->addManualHost(kIpA, QStringLiteral("Study PC"));
+    fx.manager->pairHost(kIdA, QStringLiteral("1234"));
+    REQUIRE(fx.manager->sessionUiInputs(kIdA, QString()).pairingActive);
+
+    fx.manager->prepareForSleep();
+
+    const auto after = fx.manager->sessionUiInputs(kIdA, QString());
+    REQUIRE_FALSE(after.pairingActive);
+    REQUIRE_FALSE(after.pairingRefused);
+    REQUIRE(fx.manager->sessionPhase(kIdA) == dish::moonlight::SessionPhase::Closed);
+}

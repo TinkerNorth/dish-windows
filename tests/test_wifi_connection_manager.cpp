@@ -2331,6 +2331,30 @@ TEST_CASE("wifi manager: renewal authorization failures apply only to the reques
     }
 }
 
+TEST_CASE("wifi manager: a late rekey grant after session close is handed back, unless forgotten",
+          "[manager][rekey][win36]") {
+    ManagerFixture f;
+    openForRenewal(f);
+    deliverOne(f, "GET", kDriverProbe);
+    const QByteArray lateGrant = R"({"connectionId":"conn_rekey_late","token":"00000002",)"
+                                 R"("sessionSalt":"1112131415161718","epoch":3,"controllers":[]})";
+    requestRenewal(f, CannedAnswer{200, lateGrant});
+
+    SECTION("session closed before rekey reply lands releases the late grant") {
+        f.manager->prepareForSleep();
+        REQUIRE(f.state() == SessionState::Idle);
+        f.releaseAndDeliver();
+        CHECK(f.state() == SessionState::Idle);
+        CHECK(f.rest->count("DELETE", QStringLiteral("/api/connections/conn_rekey_late")) == 1);
+    }
+
+    SECTION("forgotten satellite before rekey reply lands is not contacted") {
+        f.manager->forget(f.id);
+        f.releaseAndDeliver();
+        CHECK(f.rest->count("DELETE", QStringLiteral("/api/connections/conn_rekey_late")) == 0);
+    }
+}
+
 TEST_CASE("wifi manager: retrying a refused controller resends its unchanged descriptor",
           "[manager][binding]") {
     ManagerFixture f;

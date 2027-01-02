@@ -178,6 +178,10 @@ class MoonlightSession : public QObject {
     // Graceful teardown: TERMINATION + ENet disconnect + /cancel.
     void quit();
 
+    // Local teardown for OS sleep (PBT_APMSUSPEND): cancels pairing/handshake,
+    // disconnects ENet, and closes media sockets without sending GET /cancel.
+    void prepareForSleep();
+
     // GET /cancel on its own, with no live session of ours to tear down. This is
     // the answer to a host that refused /launch because an app is already
     // running and offered no <resume>: nothing local is streaming, so quit() has

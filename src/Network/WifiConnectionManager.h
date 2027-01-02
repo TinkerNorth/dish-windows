@@ -396,11 +396,12 @@ class WifiConnectionManager : public QObject {
                         const QString& proof);
 
     // The rekey PUT's reply, in three steps: is this still the session that asked, does the reply
-    // carry material, and adopt it.
-    void onRekeyReply(const SessionRequest& request, bool requestedScreen,
+    // carry material, and adopt it. Hands back any grant that lands after the session closed.
+    void onRekeyReply(const SessionRequest& request, const models::DiscoveredServer& server,
+                      bool requestedScreen,
                       const std::vector<reducer::DesiredSlot>& sentDescriptors,
-                      const std::array<std::uint8_t, 32>& pairingKey,
-                      const models::SessionResponse& resp, bool pinMismatch);
+                      const Credentials& sent, const models::SessionResponse& resp,
+                      bool pinMismatch);
     void adoptRekey(WifiConnection* c, const std::shared_ptr<SatelliteClient>& client,
                     bool requestedScreen, const models::SessionResponse& resp,
                     const SessionMaterial& material);

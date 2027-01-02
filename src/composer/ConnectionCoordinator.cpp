@@ -199,9 +199,16 @@ void ConnectionCoordinator::disconnectConnection(const QString& connectionId) {
     wifi_->disconnect(connectionId);
 }
 
-void ConnectionCoordinator::prepareForSleep() { wifi_->prepareForSleep(); }
+void ConnectionCoordinator::prepareForSleep() {
+    cancelCustomConnection();
+    wifi_->prepareForSleep();
+    if (moonlight_ != nullptr) { moonlight_->prepareForSleep(); }
+}
 
-void ConnectionCoordinator::resumeFromSleep() { wifi_->resumeFromSleep(); }
+void ConnectionCoordinator::resumeFromSleep() {
+    wifi_->resumeFromSleep();
+    if (moonlight_ != nullptr) { moonlight_->resumeFromSleep(); }
+}
 
 void ConnectionCoordinator::cancelCustomConnection() {
     ++customConnGeneration_;

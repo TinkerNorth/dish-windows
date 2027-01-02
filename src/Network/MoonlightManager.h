@@ -170,6 +170,11 @@ class MoonlightManager : public QObject {
     // out the full mDNS receive timeout.
     void cancelDiscovery();
 
+    // Close active sessions, cancel in-flight discovery/probes/edits, and clear
+    // live routes before OS suspend while keeping standing bindings intact (WIN-36).
+    void prepareForSleep();
+    void resumeFromSleep();
+
     // One sweep's result, applied on the main thread. Its own method rather than
     // a lambda body inside startDiscovery so the merge rule can be exercised
     // through the manager and not only against the pure function.
@@ -439,6 +444,7 @@ class MoonlightManager : public QObject {
     void playerLedsReceived(const QString& id, int controllerNumber, int ledMask);
     void hdrModeChanged(const QString& id, bool enabled);
     void mediaSinkChanged();
+    void editHostAddressCancelled();
 
   private:
     // forgetHost in order. Each step is what makes the next one safe, so they are named rather than

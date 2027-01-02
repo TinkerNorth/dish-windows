@@ -534,3 +534,37 @@ TEST_CASE("coordinator: without Moonlight the Satellite's answer is the whole an
     REQUIRE(f.outcomes.size() == 1);
     CHECK(f.outcomes.front().kind == CustomConnectionErrorKind::UnreachableAll);
 }
+
+TEST_CASE("coordinator: prepareForSleep clears in-flight custom connection busy state and closes "
+          "active Moonlight sessions",
+          "[coord][custom][win36]") {
+    AddRun f;
+    f.rest->hold();
+    int busySignals = 0;
+    QObject::connect(&f.rows, &ConnectionCoordinator::customConnectionChanged,
+                     [&] { ++busySignals; });
+
+    REQUIRE(f.rows.addCustomConnectionAuto(kPcAddress));
+    REQUIRE(f.rows.customConnectionBusy());
+    const int signalsBeforeSleep = busySignals;
+
+    // Also open an active Moonlight session to verify prepareForSleep tears it down.
+    const QString mlIp = QStringLiteral("192.0.2.77");
+    const QString mlId = QStringLiteral("ml:ip:") + mlIp;
+    f.moonlight.addManualHost(mlIp, QStringLiteral("Living Room"));
+    f.moonlight.pairHost(mlId, QStringLiteral("1234"));
+    REQUIRE(f.moonlight.sessionPhase(mlId) == dish::moonlight::SessionPhase::Pairing);
+
+    f.rows.prepareForSleep();
+
+    CHECK_FALSE(f.rows.customConnectionBusy());
+    CHECK(busySignals > signalsBeforeSleep);
+    CHECK(f.moonlight.sessionPhase(mlId) == dish::moonlight::SessionPhase::Closed);
+
+    // Late replies landing after suspend must not resurrect the cancelled add-PC sheet.
+    f.rest->release();
+    f.settle();
+    f.moonlightIsThere();
+    CHECK(f.outcomes.empty());
+    CHECK_FALSE(f.rows.customConnectionBusy());
+}

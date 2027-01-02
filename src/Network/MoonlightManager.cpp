@@ -376,6 +376,47 @@ void MoonlightManager::applyDiscoverySweep(const QList<models::MoonlightHost>& f
     if (listChanged) { emit hostsChanged(); }
 }
 
+void MoonlightManager::prepareForSleep() {
+    cancelDiscovery();
+    cancelCustomProbe();
+    cancelEditHostAddress();
+
+    // Snapshot keys: prepareForSleep emits phaseChanged -> hostsChanged.
+    const auto ids = sessions_.keys();
+    for (const QString& id : ids) {
+        const auto probeIt = probes_.find(id);
+        if (probeIt != probes_.end()) {
+            probeIt->pairingActive = false;
+            probeIt->appsInFlight = false;
+            probeIt->trustInFlight = false;
+        }
+        if (auto* session = sessions_.value(id, nullptr); session != nullptr) {
+            session->prepareForSleep();
+        }
+    }
+
+    const bool hadMedia = !activeMediaHostId_.isEmpty();
+    activeMediaHostId_.clear();
+
+    const bool hadRoutes = !routes_.empty();
+    if (hadRoutes) {
+        for (auto& [slotKey, route] : routes_) {
+            if (route.hot) { route.hot->active.store(false, std::memory_order_release); }
+        }
+        routes_.clear();
+        padSlots_.clear();
+        anyBound_.store(false, std::memory_order_relaxed);
+        publishHotRoutes();
+        emit routesChanged();
+    } else if (!padSlots_.isEmpty()) {
+        padSlots_.clear();
+    }
+    if (hadMedia) { emit mediaSinkChanged(); }
+    if (!ids.isEmpty() || hadRoutes) { emit hostsChanged(); }
+}
+
+void MoonlightManager::resumeFromSleep() { startDiscovery(); }
+
 bool MoonlightManager::addManualHost(const QString& ip, const QString& name) {
     const auto parsed = parseHostPort(ip.toStdString(), models::kMoonlightHttpPort);
     if (!parsed.has_value()) {
@@ -406,8 +447,10 @@ std::optional<models::MoonlightHost> MoonlightManager::rememberedHostInfo(const 
 }
 
 void MoonlightManager::cancelEditHostAddress() {
+    const bool wasActive = !editAddressTargetId_.isEmpty();
     ++editAddressGeneration_;
     editAddressTargetId_.clear();
+    if (wasActive) { emit editHostAddressCancelled(); }
 }
 
 MoonlightManager::EditAddressResult

@@ -222,3 +222,22 @@ TEST_CASE("A dropped session can be launched again without pairing again", "[moo
     REQUIRE(r.next->phase == SessionPhase::Launching);
     REQUIRE(has(r.effects, SessionEffect::BeginLaunch));
 }
+
+TEST_CASE("SystemSleep tears down active Moonlight phases locally without cancelling the host app",
+          "[moonlight][session][win36]") {
+    for (auto phase : {SessionPhase::Pairing, SessionPhase::Paired, SessionPhase::Launching,
+                       SessionPhase::RtspHandshake, SessionPhase::ControlConnecting,
+                       SessionPhase::Streaming, SessionPhase::Faltering}) {
+        const auto r = reduceSession(st(phase), SessionEvent::SystemSleep);
+        REQUIRE(r.next.has_value());
+        REQUIRE(r.next->phase == SessionPhase::Closed);
+        REQUIRE(has(r.effects, SessionEffect::Teardown));
+        REQUIRE_FALSE(has(r.effects, SessionEffect::CancelOnHost));
+    }
+
+    for (auto phase : {SessionPhase::Idle, SessionPhase::Closed, SessionPhase::Failed}) {
+        const auto r = reduceSession(st(phase), SessionEvent::SystemSleep);
+        REQUIRE_FALSE(r.next.has_value());
+        REQUIRE(r.effects.empty());
+    }
+}

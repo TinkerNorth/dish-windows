@@ -1187,4 +1187,14 @@ void MoonlightSession::quit() {
     dispatch(moonlight::SessionEvent::UserQuit);
 }
 
+void MoonlightSession::prepareForSleep() {
+    ++pairGeneration_;
+    if (state_.phase == moonlight::SessionPhase::Idle ||
+        state_.phase == moonlight::SessionPhase::Closed ||
+        state_.phase == moonlight::SessionPhase::Failed) {
+        return;
+    }
+    dispatch(moonlight::SessionEvent::SystemSleep);
+}
+
 } // namespace dish::net

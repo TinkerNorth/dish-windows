@@ -82,6 +82,7 @@ enum class SessionEvent : std::uint8_t {
     ControlDropped,
     Unreachable, // an HTTP/RTSP call could not reach the host
     UserQuit,    // local teardown request
+    SystemSleep, // OS is suspending; tear down local link without cancelling the host's app
 };
 
 // Effects the coordinator performs. Returned as data, executed at the edge.
@@ -287,6 +288,15 @@ inline SessionReduction reduceSession(const SessionState& s, SessionEvent e) {
             return {to(SessionPhase::Closed),
                     {SessionEffect::Teardown, SessionEffect::CancelOnHost}};
         }
+        return {to(SessionPhase::Closed), {SessionEffect::Teardown}};
+    case SessionEvent::SystemSleep:
+        if (s.phase == SessionPhase::Idle || s.phase == SessionPhase::Closed ||
+            s.phase == SessionPhase::Failed) {
+            return {}; // already down
+        }
+        // OS is going to sleep: tear down our local ENet/RTSP/media transport cleanly
+        // without issuing GET /cancel, so an app running on the host is not killed out
+        // from under the user and can be resumed after wake (WIN-36).
         return {to(SessionPhase::Closed), {SessionEffect::Teardown}};
     }
     return {};

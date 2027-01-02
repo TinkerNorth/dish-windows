@@ -1708,15 +1708,21 @@ void WifiConnectionManager::adoptRekey(WifiConnection* c,
     applyScreenGrant(c, requestedScreen, resp.screen, resp.screenGrantPresent);
 }
 
-// A late refusal must never revoke the pairing of a replacement session.
-void WifiConnectionManager::onRekeyReply(const SessionRequest& request, bool requestedScreen,
+// A late refusal must never revoke the pairing of a replacement session, and a late grant
+// landing after the session closed is handed back so the Satellite does not hold a ghost slot.
+void WifiConnectionManager::onRekeyReply(const SessionRequest& request,
+                                         const models::DiscoveredServer& server,
+                                         bool requestedScreen,
                                          const std::vector<reducer::DesiredSlot>& sentDescriptors,
-                                         const std::array<std::uint8_t, 32>& pairingKey,
+                                         const Credentials& sent,
                                          const models::SessionResponse& resp, bool pinMismatch) {
     auto* const conn = sessionTarget(request);
-    if (conn == nullptr || conn->state() != SessionState::Live) { return; }
+    if (conn == nullptr) { return; }
     const auto client = conn->client();
-    if (!client) { return; }
+    if (conn->state() != SessionState::Live || !client) {
+        handBackLateGrant(server, resp, sent.proof);
+        return;
+    }
 
     const auto verdict = reducer::classifyRest(restReplyOf(resp, pinMismatch));
     if (verdict == reducer::RestVerdict::Unauthorized) {
@@ -1726,7 +1732,7 @@ void WifiConnectionManager::onRekeyReply(const SessionRequest& request, bool req
     if (verdict != reducer::RestVerdict::Ok) { return; }
 
     // Heartbeat death retries a session that exhausts without a usable grant.
-    const auto material = sessionMaterialFrom(resp, pairingKey);
+    const auto material = sessionMaterialFrom(resp, sent.pairingKey);
     if (!material.has_value()) { return; }
     adoptRekey(conn, client, requestedScreen, resp, *material);
     applySessionControllers(conn, request, sentDescriptors, resp.controllers);
@@ -1743,10 +1749,11 @@ void WifiConnectionManager::rekey(WifiConnection* conn, const models::Discovered
     const bool requestScreen = shouldRequestScreen(conn, offered);
     http_->putSession(server.ip, server.httpPort, deviceId_, deviceName_, creds->proof, descriptors,
                       conn->wantsMouseControl(), requestScreen, offered,
-                      [this, request = SessionRequest(conn), requestScreen,
-                       sent = descriptorsToDesired(descriptors), pairingKey = creds->pairingKey](
-                          const models::SessionResponse& resp, bool pinMismatch) {
-                          onRekeyReply(request, requestScreen, sent, pairingKey, resp, pinMismatch);
+                      [this, request = SessionRequest(conn), server, requestScreen,
+                       sent = descriptorsToDesired(descriptors),
+                       sentCreds = *creds](const models::SessionResponse& resp, bool pinMismatch) {
+                          onRekeyReply(request, server, requestScreen, sent, sentCreds, resp,
+                                       pinMismatch);
                       });
 }
 
@@ -2494,6 +2501,7 @@ void WifiConnectionManager::rememberMacAddress(const QString& id, const QString&
 void WifiConnectionManager::prepareForSleep() {
     asleep_ = true;
     cancelDiscovery();
+    cancelCustomConnect();
     reconnectResolves_.clear();
     // Snapshot the keys: closeSession() fans out through poolChanged into the
     // hub's rebuild, which reshapes connections_ under a live iterator. Not
