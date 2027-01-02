@@ -310,6 +310,7 @@ set(DISH_PURE_CORE_SOURCES
     src/core/update/UpdateManifest.cpp
     src/core/util/Hex.h
     src/core/util/Hex.cpp
+    src/core/util/ImageCompleteness.h
     src/core/controllerdb/ControllerRecord.h
     src/core/controllerdb/Vocabulary.h
     src/core/controllerdb/ControllerCatalog.h

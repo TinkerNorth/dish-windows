@@ -29,6 +29,7 @@ set(DISH_TEST_SOURCES
     test_bench_support.cpp
     test_session_crypto.cpp
     test_http_framing.cpp
+    test_image_completeness.cpp
     test_host_lookup.cpp
     test_lan_socket.cpp
     test_wake_on_lan_sender.cpp
@@ -389,7 +390,8 @@ add_executable(DishCoreTests
     test_screen_transient_clock.cpp
     test_special_key_map.cpp
     test_turn_queue.cpp
-    test_wake_session_machine.cpp)
+    test_wake_session_machine.cpp
+    test_image_completeness.cpp)
 set_target_properties(DishCoreTests PROPERTIES
     AUTOMOC OFF
     AUTORCC OFF

@@ -3,6 +3,8 @@
 
 #include "source/library/AppArtworkCache.h"
 
+#include "core/util/ImageCompleteness.h"
+
 #include <QBuffer>
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -38,6 +40,10 @@ QString AppArtworkCache::cacheDirectory() const { return cacheDir_; }
 
 bool AppArtworkCache::hasValidImageMagic(const QByteArray& bytes) {
     if (bytes.size() < 4) { return false; }
+    const std::span<const std::uint8_t> span(
+        reinterpret_cast<const std::uint8_t*>(bytes.constData()),
+        static_cast<std::size_t>(bytes.size()));
+    if (!util::isCompleteImagePayload(span)) { return false; }
     QBuffer buffer;
     buffer.setData(bytes);
     if (!buffer.open(QIODevice::ReadOnly)) { return false; }

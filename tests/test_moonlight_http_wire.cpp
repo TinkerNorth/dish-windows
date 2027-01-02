@@ -401,3 +401,71 @@ TEST_CASE("moonlight session: a pairing phase refused under an HTTP error names 
     CHECK(session.failure() == SessionFailure::PairRejected);
     CHECK(session.failureMessage() == kOutOfOrder);
 }
+
+TEST_CASE("moonlight http: truncated 200 XML over the wire is rejected and never cached (X-13)",
+          "[moonlight][http][wire][x13]") {
+    REQUIRE(dish::test::useTestTlsBackend());
+    FakeHttpsListener host;
+    REQUIRE(host.listening());
+    host.respond = [](const SeenRequest&) {
+        return HttpsAnswer{200,
+                           R"(<root status_code="200"><hostname>Den</hostname><App><ID>1</ID>)"};
+    };
+    PairedClient client;
+
+    const auto reply = serverInfoFrom(client.http, host.port());
+
+    CHECK(reply.reachable);
+    CHECK_FALSE(reply.ok());
+    CHECK_FALSE(reply.xmlValid);
+    CHECK(reply.values.isEmpty());
+
+    // End-to-end: truncated /applist never populates cachedApps or reports ok=true.
+    const auto identity = dish::moonlight::generateIdentity();
+    REQUIRE(identity.has_value());
+    MoonlightSession session(hostOn(dish::test::closedLoopbackPort(), host.port()), *identity,
+                             nullptr);
+    bool gotApps = false;
+    bool appsOk = true;
+    QStringList appIds;
+    QObject::connect(&session, &MoonlightSession::appListReady, &session,
+                     [&](const QStringList& ids, const QStringList&, bool ok, bool) {
+                         appIds = ids;
+                         appsOk = ok;
+                         gotApps = true;
+                     });
+    session.refreshApps();
+    REQUIRE(dish::test::spinUntil([&] { return gotApps; }));
+    CHECK_FALSE(appsOk);
+    CHECK(appIds.isEmpty());
+    CHECK(session.cachedApps().isEmpty());
+}
+
+TEST_CASE("moonlight session: truncated binary artwork from /appasset is rejected (X-13)",
+          "[moonlight][http][wire][x13]") {
+    REQUIRE(dish::test::useTestTlsBackend());
+    FakeHttpsListener host;
+    REQUIRE(host.listening());
+    // Valid PNG magic + IHDR, cut off before IEND.
+    const QByteArray truncatedPng(
+        "\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00"
+        "\x90\x77\x53\xde\x00\x00\x00\x05IDAT\x78\x9c",
+        43);
+    host.respond = [truncatedPng](const SeenRequest&) { return HttpsAnswer{200, truncatedPng}; };
+    const auto identity = dish::moonlight::generateIdentity();
+    REQUIRE(identity.has_value());
+    MoonlightSession session(hostOn(dish::test::closedLoopbackPort(), host.port()), *identity,
+                             nullptr);
+
+    bool done = false;
+    bool ok = true;
+    QByteArray received("sentinel");
+    session.fetchAppArtwork(QStringLiteral("42"), [&](const QByteArray& bytes, bool success) {
+        received = bytes;
+        ok = success;
+        done = true;
+    });
+    REQUIRE(dish::test::spinUntil([&] { return done; }));
+    CHECK_FALSE(ok);
+    CHECK(received.isEmpty());
+}

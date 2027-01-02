@@ -448,3 +448,74 @@ TEST_CASE(
     for (auto& w : workers) { w.join(); }
     CHECK(successes.load(std::memory_order_relaxed) == 48);
 }
+
+TEST_CASE("D-104 AppArtworkCache rejects truncated PNG and JPEG payloads without caching (X-13)",
+          "[d104][art][x13]") {
+    QTemporaryDir tmp;
+    REQUIRE(tmp.isValid());
+    source::library::AppArtworkCache cache(tmp.path());
+
+    // Build real PNG and JPEG payloads via QImage so Qt's decoder would otherwise decode a
+    // truncated JPEG as a partial image if structural completeness weren't checked first.
+    QImage sample(64, 96, QImage::Format_RGB32);
+    sample.fill(QColor(24, 140, 210));
+    QByteArray fullPng;
+    {
+        QBuffer b(&fullPng);
+        REQUIRE(b.open(QIODevice::WriteOnly));
+        REQUIRE(sample.save(&b, "PNG"));
+    }
+    QByteArray fullJpeg;
+    {
+        QBuffer b(&fullJpeg);
+        REQUIRE(b.open(QIODevice::WriteOnly));
+        REQUIRE(sample.save(&b, "JPG", 85));
+    }
+
+    const QByteArray partialPng = fullPng.left(fullPng.size() - 8);
+    const QByteArray partialJpeg = fullJpeg.left(fullJpeg.size() - 2); // strips FF D9 EOI
+
+    CHECK_FALSE(source::library::AppArtworkCache::hasValidImageMagic(partialPng));
+    CHECK_FALSE(source::library::AppArtworkCache::hasValidImageMagic(partialJpeg));
+    CHECK(source::library::AppArtworkCache::decodeScaledImage(partialPng, QSize(64, 96)).isNull());
+    CHECK(source::library::AppArtworkCache::decodeScaledImage(partialJpeg, QSize(64, 96)).isNull());
+
+    CHECK_FALSE(cache
+                    .storeImageBytes(QStringLiteral("pc1"), QStringLiteral("trunc-png"),
+                                     QStringLiteral("cover"), partialPng, QStringLiteral("e-png"),
+                                     QSize(64, 96))
+                    .has_value());
+    CHECK_FALSE(cache
+                    .storeImageBytes(QStringLiteral("pc1"), QStringLiteral("trunc-jpg"),
+                                     QStringLiteral("cover"), partialJpeg, QStringLiteral("e-jpg"),
+                                     QSize(64, 96))
+                    .has_value());
+
+    // Neither memory nor disk should contain any entry for the rejected partial images.
+    CHECK_FALSE(cache
+                    .lookupDisk(QStringLiteral("pc1"), QStringLiteral("trunc-png"),
+                                QStringLiteral("cover"), QSize(64, 96))
+                    .has_value());
+    CHECK_FALSE(cache
+                    .lookupDisk(QStringLiteral("pc1"), QStringLiteral("trunc-jpg"),
+                                QStringLiteral("cover"), QSize(64, 96))
+                    .has_value());
+    CHECK(
+        cache.diskEtag(QStringLiteral("pc1"), QStringLiteral("trunc-png"), QStringLiteral("cover"))
+            .isEmpty());
+    CHECK(
+        cache.diskEtag(QStringLiteral("pc1"), QStringLiteral("trunc-jpg"), QStringLiteral("cover"))
+            .isEmpty());
+
+    // Complete PNG and JPEG still cache and reload cleanly.
+    REQUIRE(cache
+                .storeImageBytes(QStringLiteral("pc1"), QStringLiteral("ok-png"),
+                                 QStringLiteral("cover"), fullPng, QStringLiteral("e-ok-png"),
+                                 QSize(64, 96))
+                .has_value());
+    REQUIRE(cache
+                .storeImageBytes(QStringLiteral("pc1"), QStringLiteral("ok-jpg"),
+                                 QStringLiteral("cover"), fullJpeg, QStringLiteral("e-ok-jpg"),
+                                 QSize(64, 96))
+                .has_value());
+}

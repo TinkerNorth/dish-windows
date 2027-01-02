@@ -236,3 +236,31 @@ TEST_CASE("maxBodyBytes enforces TooLarge on Content-Length, chunked, and until-
         parseHttpResponse("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello", false, 16U).state ==
         State::Complete);
 }
+
+TEST_CASE("conflicting Content-Length or unsupported Transfer-Encoding is malformed (X-13)",
+          "[http][framing][x13]") {
+    // Conflicting duplicate Content-Length headers or comma list.
+    CHECK(parseHttpResponse(
+              "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nContent-Length: 10\r\n\r\nhello", false)
+              .state == State::Malformed);
+    CHECK(parseHttpResponse("HTTP/1.1 200 OK\r\nContent-Length: 5, 10\r\n\r\nhello", false).state ==
+          State::Malformed);
+    // Identical duplicate Content-Length is permitted per RFC 9110.
+    const auto dupOk = parseHttpResponse(
+        "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nContent-Length: 5\r\n\r\nhello", false);
+    REQUIRE(dupOk.state == State::Complete);
+    CHECK(dupOk.response.body == "hello");
+
+    // Multiple Transfer-Encoding headers: last coding must be chunked.
+    const auto teSecondChunked = parseHttpResponse(
+        "HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip\r\nTransfer-Encoding: chunked\r\n\r\n"
+        "5\r\nhello\r\n0\r\n\r\n",
+        false);
+    REQUIRE(teSecondChunked.state == State::Complete);
+    CHECK(teSecondChunked.response.body == "hello");
+
+    // Non-chunked Transfer-Encoding cannot be safely framed.
+    CHECK(
+        parseHttpResponse("HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip\r\n\r\nhello", true).state ==
+        State::Malformed);
+}

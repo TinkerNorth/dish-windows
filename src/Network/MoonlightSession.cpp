@@ -9,6 +9,7 @@
 #include "core/moonlight/MoonlightPairing.h"
 #include "core/moonlight/MoonlightRtsp.h"
 #include "core/ports/IClock.h"
+#include "core/util/ImageCompleteness.h"
 #include "repository/MoonlightHostRepository.h"
 #include "source/net/LanSocket.h"
 #include "source/screen/ScreenVideoDecoder.h"
@@ -696,16 +697,21 @@ void MoonlightSession::pairWithOtp(const QString& otp, const QString& passphrase
 
 void MoonlightSession::fetchAppArtwork(const QString& appId, ArtworkCallback cb) {
     if (!cb || appId.isEmpty()) { return; }
-    http_->getHttps(host_.ip, host_.httpsPort, QStringLiteral("/appasset"),
-                    {{QStringLiteral("uniqueid"), uniqueId_},
-                     {QStringLiteral("appid"), appId},
-                     {QStringLiteral("AssetType"), QStringLiteral("2")},
-                     {QStringLiteral("AssetIdx"), QStringLiteral("0")}},
-                    MoonlightHttpClient::kTlsDeadlineMs,
-                    [cb = std::move(cb)](const MoonlightXmlResponse& r) {
-                        const bool ok = r.reachable && r.httpStatus == 200 && !r.rawBody.isEmpty();
-                        cb(ok ? r.rawBody : QByteArray{}, ok);
-                    });
+    http_->getHttpsBinary(
+        host_.ip, host_.httpsPort, QStringLiteral("/appasset"),
+        {{QStringLiteral("uniqueid"), uniqueId_},
+         {QStringLiteral("appid"), appId},
+         {QStringLiteral("AssetType"), QStringLiteral("2")},
+         {QStringLiteral("AssetIdx"), QStringLiteral("0")}},
+        MoonlightHttpClient::kTlsDeadlineMs,
+        [cb = std::move(cb)](int httpStatus, bool reachable, const QByteArray& body) {
+            const std::span<const std::uint8_t> span(
+                reinterpret_cast<const std::uint8_t*>(body.constData()),
+                static_cast<std::size_t>(body.size()));
+            const bool ok = reachable && httpStatus == 200 && !body.isEmpty() &&
+                            util::isCompleteImagePayload(span);
+            cb(ok ? body : QByteArray{}, ok);
+        });
 }
 
 // The /launch request with every parameter beside the reason it is sent. Long because the
