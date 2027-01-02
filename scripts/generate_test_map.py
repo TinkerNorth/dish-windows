@@ -23,11 +23,12 @@ TEST_CASE_RE = re.compile(
 )
 
 # Canonical Hot-Path Verification Matrix (Round 4 Wave C / STRUCTURE-AND-COVERAGE.md).
+# Lock Law numbers match `tests/test_lock_laws.cpp` (Laws 1-14, 15 test cases) verbatim.
 HOT_PATHS: list[tuple[str, str, str, str, str, str, str]] = [
     (
         "Satellite `X-12` Input Send",
         "`SDLGamepadBridge` / `GamepadInputProcessor` / `SlotRouter` -> `TurnQueue` -> `SatelliteClient` (UDP 9876)",
-        "`DishLockLawTests` (`tests/test_lock_laws.cpp`: Laws 1-14, 15 cases)",
+        "`DishLockLawTests` (`tests/test_lock_laws.cpp`: Laws 1, 3, 4, 5, 6, 9, 10, 14)",
         "`DishAllocLawTests` (`tests/test_allocation_laws.cpp`: Laws 7, 7b, 8, 8b, 10)",
         "`input_path_bench` `S1`-`S8` (`tools/bench/input_path_bench.cpp`)",
         "`DishFuzzCorpusTests` (`session_crypto`, `deep_link_codec` / `proto7`)",
@@ -36,7 +37,7 @@ HOT_PATHS: list[tuple[str, str, str, str, str, str, str]] = [
     (
         "Moonlight `X-19` ENet Input Send",
         "`GamepadInputProcessor` / `SlotRouter` -> `TurnQueue` -> `MoonlightControlChannel` -> `FixedSlabPool` -> ENet",
-        "`DishLockLawTests` (`tests/test_lock_laws.cpp`: Laws 12-14)",
+        "`DishLockLawTests` (`tests/test_lock_laws.cpp`: Laws 7, 7b)",
         "`DishAllocLawTests` (`tests/test_allocation_laws.cpp`: Laws 4, 11)",
         "`input_path_bench` `S9`-`S10` (`tools/bench/input_path_bench.cpp`)",
         "`test_pure_core_properties.cpp` (`MoonlightSessionMachine`), `DishFuzzCorpusTests` (`moonlight_rtsp`)",
@@ -45,7 +46,7 @@ HOT_PATHS: list[tuple[str, str, str, str, str, str, str]] = [
     (
         "USB Direct Raw-HID Input & Output",
         "`WinHidGateway` read loop / `WinHidCollection` / `UsbReportParsers` / `UsbHidLayout` / `OutputWorker` / `UsbOutputReports`",
-        "`DishLockLawTests` (`tests/test_lock_laws.cpp`: Laws 1, 2, 6, 9, 10)",
+        "`DishLockLawTests` (`tests/test_lock_laws.cpp`: Laws 1, 2, 13)",
         "`DishAllocLawTests` (`tests/test_allocation_laws.cpp`: Laws 6, 7)",
         "`input_path_bench` `S1`-`S8` (`tools/bench/input_path_bench.cpp`)",
         "`test_pure_core_properties.cpp` (`UsbPathMachine`), `DishFuzzCorpusTests` (`usb_hid_layout`)",
@@ -54,7 +55,7 @@ HOT_PATHS: list[tuple[str, str, str, str, str, str, str]] = [
     (
         "Satellite Screen Video & Audio",
         "`ScreenViewer` / `LaneReceiver` / `FrameStore` / `ShardRebuild` / `Gf256` / `ScreenVideoSink` / `SoundDecoder` / `PlaybackBuffer` / `AudioRenderFeeder` / `SpeakerPlayoutEngine`",
-        "`DishLockLawTests` (`tests/test_lock_laws.cpp`: Laws 3, 4, 5, 7, 7b, 8, 11)",
+        "`DishLockLawTests` (`tests/test_lock_laws.cpp`: Laws 3, 4, 5, 8, 11, 12)",
         "`DishAllocLawTests` (`tests/test_allocation_laws.cpp`: Laws 1, 2, 2b, 3, 5, 9)",
         "Zero-alloc + lock-free render-feeder & sink invariants (`test_screen_thread_a.cpp`)",
         "`test_pure_core_properties.cpp` (`ReplayWindow`, `Gf256`, `ShardRebuild`, `FrameStore`), `DishFuzzCorpusTests` (`screen_wire`)",
@@ -63,7 +64,7 @@ HOT_PATHS: list[tuple[str, str, str, str, str, str, str]] = [
     (
         "Moonlight Video & Audio",
         "`MoonlightMediaReceiver` / `MoonlightVideoStream` / `MoonlightAudioStream` / `Gf256` SIMD / `MoonlightCrypto`",
-        "`DishLockLawTests` (`tests/test_lock_laws.cpp`: Laws 12-14)",
+        "`DishLockLawTests` (`tests/test_lock_laws.cpp`: Laws 7, 7b, 11, 12)",
         "`DishAllocLawTests` (`tests/test_allocation_laws.cpp`: Laws 2, 2b, 3, 4)",
         "Zero-alloc Vandermonde RS + AES-GCM/CBC decode invariants (`test_moonlight_video_stream.cpp`)",
         "`test_pure_core_properties.cpp` (`Gf256`), `DishFuzzCorpusTests` (`moonlight_rtp`)",
@@ -84,9 +85,20 @@ def _load_arch_module():
 
 
 def count_tests_in_file(path: Path) -> int:
+    arch = _load_arch_module()
+    return int(arch.count_test_cases_in_suite(path))
+
+
+def _load_required_json(path: Path, label: str) -> dict:
     if not path.is_file():
-        return 0
-    return len(TEST_CASE_RE.findall(path.read_text("utf-8", errors="replace")))
+        raise FileNotFoundError(f"Missing required {label}: {path}")
+    raw = path.read_text("utf-8-sig").strip()
+    if not raw:
+        raise ValueError(f"Empty required {label}: {path}")
+    data = json.loads(raw)
+    if not isinstance(data, dict) or not data:
+        raise ValueError(f"Required {label} must be a non-empty JSON object: {path}")
+    return data
 
 
 def tier_for_unit(rel_src_file: str, ratchet: dict) -> str:
@@ -125,12 +137,26 @@ def render_test_map(root: Path) -> str:
 
     enum_path = root / "scripts" / "test-enumeration.json"
     ratchet_path = root / "scripts" / "coverage-ratchet.json"
-    manifest = json.loads(enum_path.read_text("utf-8"))
-    ratchet = json.loads(ratchet_path.read_text("utf-8")) if ratchet_path.exists() else {}
+    manifest = _load_required_json(enum_path, "enumeration manifest")
+    ratchet = _load_required_json(ratchet_path, "coverage ratchet")
+    if not ratchet.get("tiers"):
+        raise ValueError(f"Coverage ratchet must define non-empty 'tiers': {ratchet_path}")
 
     overrides: dict[str, list[str]] = manifest.get("suite_overrides", {})
     exemptions: dict[str, str] = manifest.get("exemptions", {})
     max_exemptions: int = int(manifest.get("max_exemptions", 0))
+    if max_exemptions > arch.MAX_ENUMERATION_EXEMPTIONS:
+        raise ValueError(
+            f"test-enumeration.json max_exemptions ({max_exemptions}) exceeds pinned ceiling "
+            f"{arch.MAX_ENUMERATION_EXEMPTIONS}"
+        )
+    if root.resolve() == DEFAULT_ROOT.resolve():
+        present_layers = {arch.layer_of("src/" + files[0]) for files in units.values()}
+        missing_layers = sorted(arch.REQUIRED_ENUMERATION_LAYERS - present_layers)
+        if missing_layers:
+            raise ValueError(
+                f"Missing required src/ layer(s) while generating TEST_MAP.md: {', '.join(missing_layers)}"
+            )
 
     test_count_cache: dict[str, int] = {}
 
@@ -260,7 +286,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     out_path = args.out if args.out is not None else (args.root / "docs" / "TEST_MAP.md")
-    rendered = render_test_map(args.root)
+    try:
+        rendered = render_test_map(args.root)
+    except (FileNotFoundError, ValueError, json.JSONDecodeError) as exc:
+        print(f"generate_test_map: FAILED ({exc})", file=sys.stderr)
+        return 1
 
     if args.check:
         if not out_path.is_file():

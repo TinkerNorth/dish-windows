@@ -10,6 +10,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <utility>
 #include <vector>
@@ -261,6 +262,23 @@ TEST_CASE("WinHidCollection: GenericHidFieldMap rejects empty layout and handles
     CHECK_FALSE(empty.decode(
         [](std::uint16_t, std::uint16_t, std::uint32_t&) { return false; },
         [](std::uint16_t, std::span<std::uint16_t>, std::size_t&) { return false; }, parsed));
+
+    // Adversarial INT32_MIN/INT32_MAX hat bounds must not trigger signed overflow UB.
+    const std::vector<wh::GenericHidValueCap> extremeHat{
+        {0x01, 0x39, 0x39, false, 32, std::numeric_limits<std::int32_t>::min(),
+         std::numeric_limits<std::int32_t>::max()},
+    };
+    wh::GenericHidFieldMap hatMap;
+    hatMap.build(extremeHat, {}, usbhid::ButtonOrder::Western);
+    REQUIRE(hatMap.valid);
+    usbparse::ParsedReport out{};
+    REQUIRE(hatMap.decode(
+        [](std::uint16_t, std::uint16_t, std::uint32_t& raw) {
+            raw = 0xFFFFFFFFU;
+            return true;
+        },
+        [](std::uint16_t, std::span<std::uint16_t>, std::size_t&) { return false; }, out));
+    CHECK(out.wButtons == 0U);
 
     // Hat-only valid map with out-of-range hat and failing button read.
     const std::vector<wh::GenericHidValueCap> hatOnly{

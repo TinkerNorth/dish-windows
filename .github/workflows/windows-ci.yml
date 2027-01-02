@@ -473,8 +473,10 @@ jobs:
             '--out-json', 'build-cov/coverage-summary.json',
             '--summary-md', $env:GITHUB_STEP_SUMMARY
           )
-          if ($env:GITHUB_EVENT_NAME -eq 'pull_request' -and $env:GITHUB_BASE_REF) {
-            $gateArgs += @('--diff-base', "origin/$($env:GITHUB_BASE_REF)")
+          if ($env:GITHUB_EVENT_NAME -eq 'pull_request') {
+            $prBaseSha = '${{ github.event.pull_request.base.sha }}'
+            $diffBase = if ($prBaseSha) { $prBaseSha } elseif ($env:GITHUB_BASE_REF) { "origin/$($env:GITHUB_BASE_REF)" } else { '' }
+            if ($diffBase) { $gateArgs += @('--diff-base', $diffBase) }
           }
           & python @gateArgs
           if ($LASTEXITCODE -ne 0) { throw 'Coverage gate failed' }

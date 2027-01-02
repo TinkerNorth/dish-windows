@@ -40,6 +40,8 @@ EXCLUSION_RE = re.compile(
 )
 HUNK_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 SCAN_EXTS = {".c", ".cc", ".cpp", ".h", ".hpp"}
+# Pinned ceiling in Python code so a JSON-only ratchet edit cannot allow exclusions.
+MAX_COVERAGE_EXCLUSIONS = 0
 
 
 @dataclass
@@ -370,23 +372,45 @@ def scan_coverage_exclusions(
     repo_root: Path,
     scan_roots: list[str],
     exclude_patterns: list[str],
-) -> list[str]:
+) -> tuple[list[str], list[str]]:
+    """Scan configured `scan_roots` for banned coverage-exclusion pragmas/comments.
+
+    Returns `(marker_hits, scan_errors)` and fails closed if `scan_roots` is empty,
+    any root does not exist, or zero source files match `SCAN_EXTS`.
+    """
     excludes = compile_res(exclude_patterns)
     hits: list[str] = []
+    scan_errors: list[str] = []
+    if not scan_roots:
+        scan_errors.append("Coverage exclusion scan failed closed: scan_roots is empty")
+        return hits, scan_errors
+    scanned_files = 0
     for root_rel in scan_roots:
         src = repo_root / root_rel
         if not src.exists():
+            scan_errors.append(
+                f"Coverage exclusion scan failed closed: scan_root '{root_rel}' does not exist"
+            )
             continue
+        root_scanned = 0
         for p in sorted(src.rglob("*")):
             if not p.is_file() or p.suffix not in SCAN_EXTS:
                 continue
             rel = p.relative_to(repo_root).as_posix()
             if matches_any(rel, excludes):
                 continue
+            root_scanned += 1
             for lineno, text in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
                 if EXCLUSION_RE.search(text):
                     hits.append(f"{rel}:{lineno}: {text.strip()}")
-    return hits
+        if root_scanned == 0:
+            scan_errors.append(
+                f"Coverage exclusion scan failed closed: scan_root '{root_rel}' matched 0 source files"
+            )
+        scanned_files += root_scanned
+    if scanned_files == 0 and not scan_errors:
+        scan_errors.append("Coverage exclusion scan failed closed: 0 source files scanned")
+    return hits, scan_errors
 
 
 def check_path_guards(files: list[FileCoverage], ratchet: dict[str, Any]) -> list[str]:
@@ -420,12 +444,27 @@ def evaluate(
 
     errors.extend(check_path_guards(files, ratchet))
 
-    scan_roots = ratchet.get("scan_roots") or ratchet.get("source_prefixes") or ["src"]
-    excl_hits = scan_coverage_exclusions(repo_root, scan_roots, ratchet.get("exclude_patterns", []))
-    max_excl = int(ratchet.get("max_coverage_exclusions", 0))
-    if len(excl_hits) > max_excl:
+    scan_roots = ratchet.get("scan_roots")
+    if scan_roots is None:
+        scan_roots = ratchet.get("source_prefixes") or ["src"]
+    excl_hits, scan_errors = scan_coverage_exclusions(
+        repo_root, list(scan_roots), ratchet.get("exclude_patterns", [])
+    )
+    errors.extend(scan_errors)
+    raw_max_excl = ratchet.get("max_coverage_exclusions", MAX_COVERAGE_EXCLUSIONS)
+    if (
+        not isinstance(raw_max_excl, int)
+        or isinstance(raw_max_excl, bool)
+        or raw_max_excl != MAX_COVERAGE_EXCLUSIONS
+    ):
         errors.append(
-            f"Coverage exclusion markers found ({len(excl_hits)} > {max_excl}): {'; '.join(excl_hits[:10])}"
+            f"Coverage ratchet max_coverage_exclusions ({raw_max_excl!r}) must equal pinned "
+            f"ceiling {MAX_COVERAGE_EXCLUSIONS}"
+        )
+    if len(excl_hits) > MAX_COVERAGE_EXCLUSIONS:
+        errors.append(
+            f"Coverage exclusion markers found ({len(excl_hits)} > {MAX_COVERAGE_EXCLUSIONS}): "
+            f"{'; '.join(excl_hits[:10])}"
         )
 
     hyst = float(ratchet.get("hysteresis_pct", 0.25))

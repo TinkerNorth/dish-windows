@@ -132,11 +132,11 @@ TEST_CASE("AppModel composition: OS seams delegate to injected Surroundings with
         .connectionSettings = nullptr,
         .httpClient =
             std::make_unique<dish::net::HTTPClient>(new dish::test::FakeSatelliteRest, nullptr),
-        .audio = std::make_unique<dish::test::NoopAudioGateway>(),
+        .audio = nullptr,
         .mediaViewer = std::make_unique<dish::test::FakeMediaViewerPort>(),
         .mediaControls = std::make_unique<dish::test::FakeSystemMediaControlsPort>(),
         .startup = std::make_unique<dish::test::NoopStartupGateway>(),
-        .scheduler = std::make_unique<dish::test::NoopSchedulerGateway>(),
+        .scheduler = nullptr,
         .controllerDb = std::make_unique<dish::test::NoopControllerDbPort>(),
         .crashBackend = std::make_unique<dish::test::NoopCrashReportingBackend>(),
         .bluetoothProbe = [] { return dish::source::BluetoothRadioState{false, false}; },
@@ -147,6 +147,10 @@ TEST_CASE("AppModel composition: OS seams delegate to injected Surroundings with
         .goodbyeWait = std::chrono::milliseconds{0}});
     CHECK_FALSE(nullProbeModel.readPowerStatus().has_value());
     CHECK_FALSE(nullProbeModel.countUsbHostControllers().has_value());
+    nullProbeModel.start();
+    nullProbeModel.setInputInspectionActive(true);
+    CHECK_FALSE(nullProbeModel.isHighResTimerHeld());
+    nullProbeModel.setInputInspectionActive(false);
 
     // Controller mic indicator & toggleAllMics safe with zero armed slots.
     CHECK(model->micIndicator() == dish::reducer::MicIndicatorState::Hidden);

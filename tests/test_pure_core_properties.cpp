@@ -47,9 +47,11 @@ namespace net = dish::net;
 TEST_CASE("prop: MultiStreamSessionReducer preserves MS-1..MS-5 invariants",
           "[prop][multistream]") {
     PropGen rng(propSeed(0xA101ULL));
+    CAPTURE(rng.seed());
 
     for (int trial = 0; trial < 2000; ++trial) {
         rng.clearHistory();
+        INFO(rng.trace());
         reducer::MultiStreamPcState st{};
         st.speaksV8 = rng.coin();
         st.screenGranted = rng.coin();
@@ -162,11 +164,13 @@ TEST_CASE(
     "prop: PlayOverlayStack maintains strict Z-order, Layer-0 purity, and pointer-lock safety",
     "[prop][overlay]") {
     PropGen rng(propSeed(0xB202ULL));
+    CAPTURE(rng.seed());
 
     for (int trial = 0; trial < 250; ++trial) {
         rng.clearHistory();
         reducer::PlayOverlayStackState st{};
         for (int step = 0; step < 10; ++step) {
+            INFO(rng.trace());
             const auto op = rng.index(9U);
             switch (op) {
             case 0U: {
@@ -282,6 +286,7 @@ TEST_CASE(
 TEST_CASE("prop: AudioVideoSettingsReducer guarantees strict Video/Audio domain isolation & bounds",
           "[prop][av-settings]") {
     PropGen rng(propSeed(0xC303ULL));
+    CAPTURE(rng.seed());
 
     auto randomVideoOverride = [&rng]() {
         reducer::VideoSettingsOverride v{};
@@ -317,6 +322,7 @@ TEST_CASE("prop: AudioVideoSettingsReducer guarantees strict Video/Audio domain 
         c.globalAudio = randomAudioOverride();
 
         for (int step = 0; step < 10; ++step) {
+            INFO(rng.trace());
             const auto audioBefore = std::tuple{c.globalAudio, c.pcAudio, c.gameAudio, c.liveAudio};
             const auto videoBefore = std::tuple{c.globalVideo, c.pcVideo, c.gameVideo, c.liveVideo};
 
@@ -491,6 +497,7 @@ TEST_CASE("prop: GamepadOwnershipReducer satisfies all 5 invariants across all 1
 TEST_CASE("prop: ApplyBindingMachine enforces terminal absorption and cancel soundness",
           "[prop][apply-machine]") {
     PropGen rng(propSeed(0xD404ULL));
+    CAPTURE(rng.seed());
 
     for (int trial = 0; trial < 200; ++trial) {
         rng.clearHistory();
@@ -573,6 +580,7 @@ TEST_CASE("prop: ApplyBindingMachine enforces terminal absorption and cancel sou
 TEST_CASE("prop: UpdateMachine enforces Disabled silence, portable notify-only, and backoff bounds",
           "[prop][update-machine]") {
     PropGen rng(propSeed(0xE505ULL));
+    CAPTURE(rng.seed());
 
     dish::update::UpdateManifest newerManifest{};
     newerManifest.version = "3.0.0";
@@ -708,6 +716,7 @@ TEST_CASE("prop: UpdateMachine enforces Disabled silence, portable notify-only, 
 TEST_CASE("prop: UsbPathMachine maintains phase/id invariants and cancel silence",
           "[prop][usb-path]") {
     PropGen rng(propSeed(0xF606ULL));
+    CAPTURE(rng.seed());
 
     for (int trial = 0; trial < 200; ++trial) {
         rng.clearHistory();
@@ -805,6 +814,7 @@ TEST_CASE("prop: UsbPathMachine maintains phase/id invariants and cancel silence
 TEST_CASE("prop: MoonlightSessionMachine enforces CancelOnHost discipline across all transitions",
           "[prop][moonlight-session]") {
     PropGen rng(propSeed(0x1707ULL));
+    CAPTURE(rng.seed());
 
     for (int trial = 0; trial < 200; ++trial) {
         rng.clearHistory();
@@ -839,6 +849,7 @@ TEST_CASE("prop: MoonlightSessionMachine enforces CancelOnHost discipline across
 TEST_CASE("prop: WakeSessionMachine enforces monotonic tokens, 15s/90s deadlines, and late answers",
           "[prop][wake-session]") {
     PropGen rng(propSeed(0x2808ULL));
+    CAPTURE(rng.seed());
 
     for (int trial = 0; trial < 200; ++trial) {
         rng.clearHistory();
@@ -847,6 +858,7 @@ TEST_CASE("prop: WakeSessionMachine enforces monotonic tokens, 15s/90s deadlines
         std::uint64_t staleToken = 0U;
 
         for (int step = 0; step < 10; ++step) {
+            INFO(rng.trace());
             const std::uint64_t prevToken = st.attemptToken;
             switch (rng.index(6U)) {
             case 0U: {
@@ -932,6 +944,7 @@ TEST_CASE("prop: WakeSessionMachine enforces monotonic tokens, 15s/90s deadlines
 TEST_CASE("prop: InstallIdentityVerdict never wipes on unreadable inputs (X-15)",
           "[prop][install-identity]") {
     PropGen rng(propSeed(0x3909ULL));
+    CAPTURE(rng.seed());
 
     const std::string validGuid = "11111111-2222-3333-4444-555555555555";
     const std::string validAnchor = std::string(64, 'b');
@@ -939,6 +952,9 @@ TEST_CASE("prop: InstallIdentityVerdict never wipes on unreadable inputs (X-15)"
     const std::string wrongMark = std::string(64, 'f');
 
     for (int i = 0; i < 2000; ++i) {
+        rng.clearHistory();
+        rng.record("snap=" + std::to_string(i));
+        INFO(rng.trace());
         reducer::InstallIdentitySnapshot snap{};
         snap.settingsUnreadable = rng.coin() && rng.coin();
         const auto markPick = rng.index(4U);
@@ -991,14 +1007,18 @@ TEST_CASE("prop: InstallIdentityVerdict never wipes on unreadable inputs (X-15)"
 TEST_CASE("prop: ReplayWindow matches exact set oracle across reorders, duplicates, and jumps",
           "[prop][replay-window]") {
     PropGen rng(propSeed(0x4A0AULL));
+    CAPTURE(rng.seed());
 
     for (int trial = 0; trial < 40; ++trial) {
+        rng.clearHistory();
         screen::ReplayWindow win;
         std::set<std::uint64_t> oracle;
         std::uint64_t cursor = 1ULL + rng.index(50U);
 
         for (int step = 0; step < 50; ++step) {
             const auto mode = rng.index(5U);
+            rng.record("m=" + std::to_string(mode));
+            INFO(rng.trace());
             std::uint64_t pkt = cursor;
             if (mode == 0U) {
                 pkt = cursor + 1ULL + rng.index(5U);
@@ -1060,6 +1080,7 @@ TEST_CASE("prop: ReplayWindow matches exact set oracle across reorders, duplicat
 TEST_CASE("prop: Gf256 satisfies field axioms and SIMD matches scalar bit-for-bit",
           "[prop][gf256]") {
     PropGen rng(propSeed(0x5B0BULL));
+    CAPTURE(rng.seed());
 
     // Exhaustive inverse check on GF(2^8)* and zero annihilator.
     CHECK(screen::gfInv(0U) == 0U);
@@ -1107,12 +1128,16 @@ TEST_CASE("prop: Gf256 satisfies field axioms and SIMD matches scalar bit-for-bi
 
 TEST_CASE("prop: ShardRebuild recovers any k-of-n erasures bit-for-bit", "[prop][shard-rebuild]") {
     PropGen rng(propSeed(0x6C0CULL));
+    CAPTURE(rng.seed());
 
     for (int trial = 0; trial < 1000; ++trial) {
+        rng.clearHistory();
         const std::uint32_t k = 1U + rng.u32(16U);
         const std::uint32_t maxDrop = std::min<std::uint32_t>(k, 6U);
         const std::uint32_t m = 1U + rng.u32(maxDrop);
         const std::size_t shardBytes = 1U + rng.index(96U);
+        rng.record("k=" + std::to_string(k) + ",m=" + std::to_string(m));
+        INFO(rng.trace());
 
         std::vector<std::uint8_t> orig(k * shardBytes);
         for (auto& b : orig) { b = static_cast<std::uint8_t>(rng.next() & 0xFFU); }
@@ -1163,12 +1188,16 @@ TEST_CASE("prop: ShardRebuild recovers any k-of-n erasures bit-for-bit", "[prop]
 TEST_CASE("prop: FrameStore obeys memory cap, delivers bit-exact frames, and recycles slots",
           "[prop][frame-store]") {
     PropGen rng(propSeed(0x7D0DULL));
+    CAPTURE(rng.seed());
     constexpr std::uint32_t kMaxFrame = 16U * 1024U;
     screen::FrameStore store(kMaxFrame);
     CHECK(store.allocatedBytes() <= screen::FrameStore::kMaxMemoryBytes);
 
     std::uint64_t nowUs = 1000ULL;
     for (std::uint32_t frame = 1U; frame <= 200U; ++frame) {
+        rng.clearHistory();
+        rng.record("frame=" + std::to_string(frame));
+        INFO(rng.trace());
         nowUs += 8000ULL;
         const std::uint32_t payloadLen = 200U + rng.u32(4000U);
         screen::ShardPlan plan{};

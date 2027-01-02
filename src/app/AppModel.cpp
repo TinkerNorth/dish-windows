@@ -256,7 +256,10 @@ AppModel::AppModel(Surroundings surroundings, QObject* parent)
       usbDepartureConfirmTimer_(std::make_unique<QTimer>(nullptr)),
       usbDirectHealthTimer_(std::make_unique<QTimer>(nullptr)),
       usbFallbackScanTimer_(std::make_unique<QTimer>(nullptr)),
-      schedulerGateway_(std::move(surroundings.scheduler)), highResTimer_(1, *schedulerGateway_),
+      schedulerGateway_(std::move(surroundings.scheduler)),
+      highResTimer_(schedulerGateway_ != nullptr
+                        ? std::make_unique<source::DynamicTimerPeriod>(1, *schedulerGateway_)
+                        : nullptr),
       inputRateTimer_(std::make_unique<QTimer>(nullptr)),
       controllerDbGateway_(std::move(surroundings.controllerDb)),
       machine_(std::move(surroundings.machineIdentity)),
@@ -699,7 +702,7 @@ AppModel::~AppModel() {
     usbDirectHealthTimer_->stop();
     usbFallbackScanTimer_->stop();
     inputRateTimer_->stop();
-    highResTimer_.setActive(false);
+    if (highResTimer_ != nullptr) { highResTimer_->setActive(false); }
 
     bridge_->stop();
     if (powerBridge_ != nullptr) { powerBridge_->prepareQuitStopScreen(); }
@@ -1340,7 +1343,7 @@ void AppModel::reconcileHighRateSession() {
     const bool benchActive = bench_ != nullptr && bench_->anyRunning();
     const bool wantHighResTimer =
         awake && (streaming || inputInspectionActive_ || inputCaptureActive_ || benchActive);
-    highResTimer_.setActive(wantHighResTimer);
+    if (highResTimer_ != nullptr) { highResTimer_->setActive(wantHighResTimer); }
     bridge_->setHighRateActive(awake &&
                                (inputInspectionActive_ || inputCaptureActive_ || benchActive));
 }
@@ -1911,6 +1914,7 @@ void AppModel::resolveAudioRoutes() {
     // The channel query is per matched endpoint, not per device: asking the
     // audio stack about every sound card only runs when USB pads or audio
     // endpoints actually changed.
+    if (audioGateway_ == nullptr) { return; }
     auto routes = audio::resolvePadAudioRoutes(
         pads, audioGateway_->captureDeviceNames(), audioGateway_->playbackDeviceNames(),
         [this](const std::string& name) { return audioGateway_->playbackDeviceChannels(name); });
@@ -2131,6 +2135,7 @@ void AppModel::onAudioDevicesChanged() {
     audioEndpointsDirty_ = true;
     const bool anyUsbPads = usbManager_ != nullptr && !usbManager_->controllers().empty();
     if (!anyUsbPads && lastAudioPadCandidates_.empty()) { return; }
+    if (audioGateway_ == nullptr) { return; }
     const audio::RefusedSlots lapsedPlayout =
         speakerEngine_.closeOnDevicesAbsent(audioGateway_->playbackDeviceNames());
     const audio::RefusedSlots lapsedCapture =

@@ -31,11 +31,11 @@
 
 | Hot Path | Critical Units | Lock Laws | Alloc Laws | Bench (`S1`-`S10`) | Property & Fuzz | Sanitizers |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| Satellite `X-12` Input Send | `SDLGamepadBridge` / `GamepadInputProcessor` / `SlotRouter` -> `TurnQueue` -> `SatelliteClient` (UDP 9876) | `DishLockLawTests` (`tests/test_lock_laws.cpp`: Laws 1-14, 15 cases) | `DishAllocLawTests` (`tests/test_allocation_laws.cpp`: Laws 7, 7b, 8, 8b, 10) | `input_path_bench` `S1`-`S8` (`tools/bench/input_path_bench.cpp`) | `DishFuzzCorpusTests` (`session_crypto`, `deep_link_codec` / `proto7`) | MSVC ASan (`windows-ci.yml:asan`) |
-| Moonlight `X-19` ENet Input Send | `GamepadInputProcessor` / `SlotRouter` -> `TurnQueue` -> `MoonlightControlChannel` -> `FixedSlabPool` -> ENet | `DishLockLawTests` (`tests/test_lock_laws.cpp`: Laws 12-14) | `DishAllocLawTests` (`tests/test_allocation_laws.cpp`: Laws 4, 11) | `input_path_bench` `S9`-`S10` (`tools/bench/input_path_bench.cpp`) | `test_pure_core_properties.cpp` (`MoonlightSessionMachine`), `DishFuzzCorpusTests` (`moonlight_rtsp`) | MSVC ASan (`windows-ci.yml:asan`) |
-| USB Direct Raw-HID Input & Output | `WinHidGateway` read loop / `WinHidCollection` / `UsbReportParsers` / `UsbHidLayout` / `OutputWorker` / `UsbOutputReports` | `DishLockLawTests` (`tests/test_lock_laws.cpp`: Laws 1, 2, 6, 9, 10) | `DishAllocLawTests` (`tests/test_allocation_laws.cpp`: Laws 6, 7) | `input_path_bench` `S1`-`S8` (`tools/bench/input_path_bench.cpp`) | `test_pure_core_properties.cpp` (`UsbPathMachine`), `DishFuzzCorpusTests` (`usb_hid_layout`) | MSVC ASan (`windows-ci.yml:asan`) |
-| Satellite Screen Video & Audio | `ScreenViewer` / `LaneReceiver` / `FrameStore` / `ShardRebuild` / `Gf256` / `ScreenVideoSink` / `SoundDecoder` / `PlaybackBuffer` / `AudioRenderFeeder` / `SpeakerPlayoutEngine` | `DishLockLawTests` (`tests/test_lock_laws.cpp`: Laws 3, 4, 5, 7, 7b, 8, 11) | `DishAllocLawTests` (`tests/test_allocation_laws.cpp`: Laws 1, 2, 2b, 3, 5, 9) | Zero-alloc + lock-free render-feeder & sink invariants (`test_screen_thread_a.cpp`) | `test_pure_core_properties.cpp` (`ReplayWindow`, `Gf256`, `ShardRebuild`, `FrameStore`), `DishFuzzCorpusTests` (`screen_wire`) | MSVC ASan (`windows-ci.yml:asan`) |
-| Moonlight Video & Audio | `MoonlightMediaReceiver` / `MoonlightVideoStream` / `MoonlightAudioStream` / `Gf256` SIMD / `MoonlightCrypto` | `DishLockLawTests` (`tests/test_lock_laws.cpp`: Laws 12-14) | `DishAllocLawTests` (`tests/test_allocation_laws.cpp`: Laws 2, 2b, 3, 4) | Zero-alloc Vandermonde RS + AES-GCM/CBC decode invariants (`test_moonlight_video_stream.cpp`) | `test_pure_core_properties.cpp` (`Gf256`), `DishFuzzCorpusTests` (`moonlight_rtp`) | MSVC ASan (`windows-ci.yml:asan`) |
+| Satellite `X-12` Input Send | `SDLGamepadBridge` / `GamepadInputProcessor` / `SlotRouter` -> `TurnQueue` -> `SatelliteClient` (UDP 9876) | `DishLockLawTests` (`tests/test_lock_laws.cpp`: Laws 1, 3, 4, 5, 6, 9, 10, 14) | `DishAllocLawTests` (`tests/test_allocation_laws.cpp`: Laws 7, 7b, 8, 8b, 10) | `input_path_bench` `S1`-`S8` (`tools/bench/input_path_bench.cpp`) | `DishFuzzCorpusTests` (`session_crypto`, `deep_link_codec` / `proto7`) | MSVC ASan (`windows-ci.yml:asan`) |
+| Moonlight `X-19` ENet Input Send | `GamepadInputProcessor` / `SlotRouter` -> `TurnQueue` -> `MoonlightControlChannel` -> `FixedSlabPool` -> ENet | `DishLockLawTests` (`tests/test_lock_laws.cpp`: Laws 7, 7b) | `DishAllocLawTests` (`tests/test_allocation_laws.cpp`: Laws 4, 11) | `input_path_bench` `S9`-`S10` (`tools/bench/input_path_bench.cpp`) | `test_pure_core_properties.cpp` (`MoonlightSessionMachine`), `DishFuzzCorpusTests` (`moonlight_rtsp`) | MSVC ASan (`windows-ci.yml:asan`) |
+| USB Direct Raw-HID Input & Output | `WinHidGateway` read loop / `WinHidCollection` / `UsbReportParsers` / `UsbHidLayout` / `OutputWorker` / `UsbOutputReports` | `DishLockLawTests` (`tests/test_lock_laws.cpp`: Laws 1, 2, 13) | `DishAllocLawTests` (`tests/test_allocation_laws.cpp`: Laws 6, 7) | `input_path_bench` `S1`-`S8` (`tools/bench/input_path_bench.cpp`) | `test_pure_core_properties.cpp` (`UsbPathMachine`), `DishFuzzCorpusTests` (`usb_hid_layout`) | MSVC ASan (`windows-ci.yml:asan`) |
+| Satellite Screen Video & Audio | `ScreenViewer` / `LaneReceiver` / `FrameStore` / `ShardRebuild` / `Gf256` / `ScreenVideoSink` / `SoundDecoder` / `PlaybackBuffer` / `AudioRenderFeeder` / `SpeakerPlayoutEngine` | `DishLockLawTests` (`tests/test_lock_laws.cpp`: Laws 3, 4, 5, 8, 11, 12) | `DishAllocLawTests` (`tests/test_allocation_laws.cpp`: Laws 1, 2, 2b, 3, 5, 9) | Zero-alloc + lock-free render-feeder & sink invariants (`test_screen_thread_a.cpp`) | `test_pure_core_properties.cpp` (`ReplayWindow`, `Gf256`, `ShardRebuild`, `FrameStore`), `DishFuzzCorpusTests` (`screen_wire`) | MSVC ASan (`windows-ci.yml:asan`) |
+| Moonlight Video & Audio | `MoonlightMediaReceiver` / `MoonlightVideoStream` / `MoonlightAudioStream` / `Gf256` SIMD / `MoonlightCrypto` | `DishLockLawTests` (`tests/test_lock_laws.cpp`: Laws 7, 7b, 11, 12) | `DishAllocLawTests` (`tests/test_allocation_laws.cpp`: Laws 2, 2b, 3, 4) | Zero-alloc Vandermonde RS + AES-GCM/CBC decode invariants (`test_moonlight_video_stream.cpp`) | `test_pure_core_properties.cpp` (`Gf256`), `DishFuzzCorpusTests` (`moonlight_rtp`) | MSVC ASan (`windows-ci.yml:asan`) |
 
 ## 3. Per-Layer Unit Enumeration
 
@@ -110,7 +110,7 @@
 | `src/core/input/WinHidCollection` | `core` | `tier0_pure_core` | `tests/test_win_hid_collection.cpp` | 9 | L>=94.5%, B>=84.5%, R>=92.5%, F>=95.0%, MC/DC>=62.5% | - |
 | `src/core/input/WinUsbTopology` | `core` | `tier0_pure_core` | `tests/test_win_usb_topology.cpp` | 14 | L>=94.5%, B>=84.5%, R>=92.5%, F>=95.0%, MC/DC>=62.5% | - |
 | `src/core/library/FallbackArt` | `core` | `tier0_pure_core` | `tests/test_app_library_model.cpp`, `tests/test_cross_client_golden_vectors.cpp` | 11 | L>=94.5%, B>=84.5%, R>=92.5%, F>=95.0%, MC/DC>=62.5% | - |
-| `src/core/library/GameLibraryFilter` | `core` | `tier0_pure_core` | `tests/qml/tst_qml_flows.cpp`, `tests/test_d104_rich_library.cpp`, `tests/test_pure_core_contracts.cpp` | 20 | L>=94.5%, B>=84.5%, R>=92.5%, F>=95.0%, MC/DC>=62.5% | - |
+| `src/core/library/GameLibraryFilter` | `core` | `tier0_pure_core` | `tests/qml/tst_qml_flows.cpp`, `tests/test_d104_rich_library.cpp`, `tests/test_pure_core_contracts.cpp` | 35 | L>=94.5%, B>=84.5%, R>=92.5%, F>=95.0%, MC/DC>=62.5% | - |
 | `src/core/model/Appearance` | `core` | `tier0_pure_core` | `tests/test_theme_store.cpp` | 13 | L>=94.5%, B>=84.5%, R>=92.5%, F>=95.0%, MC/DC>=62.5% | - |
 | `src/core/model/BackgroundNoticeKind` | `core` | `tier0_pure_core` | `tests/test_background_coordinator.cpp` | 15 | L>=94.5%, B>=84.5%, R>=92.5%, F>=95.0%, MC/DC>=62.5% | - |
 | `src/core/model/IdentityKey` | `core` | `tier0_pure_core` | `tests/test_stable_key.cpp` | 4 | L>=94.5%, B>=84.5%, R>=92.5%, F>=95.0%, MC/DC>=62.5% | - |
@@ -151,7 +151,7 @@
 | `src/core/reducer/BenchSurfaces` | `core` | `tier0_pure_core` | `tests/test_bench_paths.cpp`, `tests/test_bench_surfaces.cpp`, `tests/test_slot_router.cpp` | 45 | L>=94.5%, B>=84.5%, R>=92.5%, F>=95.0%, MC/DC>=62.5% | - |
 | `src/core/reducer/BindingPresence` | `core` | `tier0_pure_core` | `tests/test_binding_presence.cpp`, `tests/test_direct_pad_key.cpp`, `tests/test_pad_identity_seed.cpp` (+1 more) | 34 | L>=94.5%, B>=84.5%, R>=92.5%, F>=95.0%, MC/DC>=62.5% | - |
 | `src/core/reducer/CapabilitySolver` | `core` | `tier0_pure_core` | `tests/test_capability_solver.cpp` | 29 | L>=94.5%, B>=84.5%, R>=92.5%, F>=95.0%, MC/DC>=62.5% | - |
-| `src/core/reducer/CardContextMenu` | `core` | `tier0_pure_core` | `tests/qml/tst_qml_flows.cpp`, `tests/test_card_context_menu.cpp`, `tests/test_d104_rich_library.cpp` (+1 more) | 23 | L>=94.5%, B>=84.5%, R>=92.5%, F>=95.0%, MC/DC>=62.5% | - |
+| `src/core/reducer/CardContextMenu` | `core` | `tier0_pure_core` | `tests/qml/tst_qml_flows.cpp`, `tests/test_card_context_menu.cpp`, `tests/test_d104_rich_library.cpp` (+1 more) | 38 | L>=94.5%, B>=84.5%, R>=92.5%, F>=95.0%, MC/DC>=62.5% | - |
 | `src/core/reducer/CatalogFeatureGate` | `core` | `tier0_pure_core` | `tests/test_catalog_feature_gate.cpp` | 13 | L>=94.5%, B>=84.5%, R>=92.5%, F>=95.0%, MC/DC>=62.5% | - |
 | `src/core/reducer/CatalogPrewarm` | `core` | `tier0_pure_core` | `tests/test_catalog_prewarm.cpp` | 5 | L>=94.5%, B>=84.5%, R>=92.5%, F>=95.0%, MC/DC>=62.5% | - |
 | `src/core/reducer/CloseNotify` | `core` | `tier0_pure_core` | `tests/test_session_manager.cpp`, `tests/test_udp_opcodes.cpp` | 25 | L>=94.5%, B>=84.5%, R>=92.5%, F>=95.0%, MC/DC>=62.5% | - |
@@ -219,7 +219,7 @@
 | `src/core/screen/PlayLayout` | `core` | `tier0_pure_core` | `tests/test_screen_desktop_ui.cpp` | 9 | L>=94.5%, B>=84.5%, R>=92.5%, F>=95.0%, MC/DC>=62.5% | - |
 | `src/core/screen/PlaybackBuffer` | `core` | `tier0_pure_core` | `tests/test_allocation_laws.cpp`, `tests/test_d98_d102_core.cpp`, `tests/test_lock_laws.cpp` (+1 more) | 59 | L>=94.5%, B>=84.5%, R>=92.5%, F>=95.0%, MC/DC>=62.5% | - |
 | `src/core/screen/ReplayWindow` | `core` | `tier0_pure_core` | `tests/test_d98_d102_core.cpp`, `tests/test_pure_core_properties.cpp`, `tests/test_screen_core.cpp` | 44 | L>=94.5%, B>=84.5%, R>=92.5%, F>=95.0%, MC/DC>=62.5% | - |
-| `src/core/screen/ScreenDecisions` | `core` | `tier0_pure_core` | `tests/qml/tst_qml_flows.cpp`, `tests/test_critical_flows.cpp`, `tests/test_pure_core_contracts.cpp` (+4 more) | 62 | L>=94.5%, B>=84.5%, R>=92.5%, F>=95.0%, MC/DC>=62.5% | - |
+| `src/core/screen/ScreenDecisions` | `core` | `tier0_pure_core` | `tests/qml/tst_qml_flows.cpp`, `tests/test_critical_flows.cpp`, `tests/test_pure_core_contracts.cpp` (+4 more) | 77 | L>=94.5%, B>=84.5%, R>=92.5%, F>=95.0%, MC/DC>=62.5% | - |
 | `src/core/screen/ScreenTelemetry` | `core` | `tier0_pure_core` | `tests/test_lock_laws.cpp`, `tests/test_pure_core_contracts.cpp`, `tests/test_screen_thread_a.cpp` | 41 | L>=94.5%, B>=84.5%, R>=92.5%, F>=95.0%, MC/DC>=62.5% | - |
 | `src/core/screen/ScreenTransientClock` | `core` | `tier0_pure_core` | `tests/test_screen_transient_clock.cpp` | 3 | L>=94.5%, B>=84.5%, R>=92.5%, F>=95.0%, MC/DC>=62.5% | - |
 | `src/core/screen/ScreenWire` | `core` | `tier0_pure_core` | `tests/fuzz/test_fuzz_corpus.cpp`, `tests/test_allocation_laws.cpp`, `tests/test_cross_client_golden_vectors.cpp` (+9 more) | 125 | L>=94.5%, B>=84.5%, R>=92.5%, F>=95.0%, MC/DC>=62.5% | - |
@@ -229,7 +229,7 @@
 | `src/core/screen/SoundDecoder` | `core` | `tier0_pure_core` | `tests/test_allocation_laws.cpp`, `tests/test_d98_d102_core.cpp`, `tests/test_lock_laws.cpp` (+1 more) | 59 | L>=94.5%, B>=84.5%, R>=92.5%, F>=95.0%, MC/DC>=62.5% | - |
 | `src/core/screen/StreamClock` | `core` | `tier0_pure_core` | `tests/test_lock_laws.cpp`, `tests/test_screen_core.cpp`, `tests/test_screen_windows_media.cpp` | 45 | L>=94.5%, B>=84.5%, R>=92.5%, F>=95.0%, MC/DC>=62.5% | - |
 | `src/core/screen/StreamDiagnostics` | `core` | `tier0_pure_core` | `tests/test_d98_d102_core.cpp`, `tests/test_pure_core_contracts.cpp` | 29 | L>=94.5%, B>=84.5%, R>=92.5%, F>=95.0%, MC/DC>=62.5% | - |
-| `src/core/screen/StreamQuickSettings` | `core` | `tier0_pure_core` | `tests/qml/tst_qml_flows.cpp`, `tests/test_app_library_model.cpp`, `tests/test_d103_stream_settings.cpp` (+2 more) | 46 | L>=94.5%, B>=84.5%, R>=92.5%, F>=95.0%, MC/DC>=62.5% | - |
+| `src/core/screen/StreamQuickSettings` | `core` | `tier0_pure_core` | `tests/qml/tst_qml_flows.cpp`, `tests/test_app_library_model.cpp`, `tests/test_d103_stream_settings.cpp` (+2 more) | 61 | L>=94.5%, B>=84.5%, R>=92.5%, F>=95.0%, MC/DC>=62.5% | - |
 | `src/core/screen/ViewerIdentity` | `core` | `tier0_pure_core` | `tests/test_allocation_laws.cpp`, `tests/test_live_satellite_e2e.cpp`, `tests/test_lock_laws.cpp` (+3 more) | 60 | L>=94.5%, B>=84.5%, R>=92.5%, F>=95.0%, MC/DC>=62.5% | - |
 | `src/core/screen/ViewerLink` | `core` | `tier0_pure_core` | `tests/fuzz/test_fuzz_corpus.cpp`, `tests/test_allocation_laws.cpp`, `tests/test_lock_laws.cpp` (+3 more) | 69 | L>=94.5%, B>=84.5%, R>=92.5%, F>=95.0%, MC/DC>=62.5% | - |
 | `src/core/screen/WindowedMinimum` | `core` | `tier0_pure_core` | `tests/test_screen_core.cpp` | 15 | L>=94.5%, B>=84.5%, R>=92.5%, F>=95.0%, MC/DC>=62.5% | - |
@@ -249,10 +249,10 @@
 | `src/core/wire/HttpFraming` | `core` | `tier0_pure_core` | `tests/fuzz/test_fuzz_corpus.cpp`, `tests/test_cross_client_golden_vectors.cpp`, `tests/test_http_framing.cpp` | 37 | L>=94.5%, B>=84.5%, R>=92.5%, F>=95.0%, MC/DC>=62.5% | - |
 | `src/core/wire/SessionCrypto` | `core` | `tier0_pure_core` | `tests/fuzz/test_fuzz_corpus.cpp`, `tests/test_allocation_laws.cpp`, `tests/test_live_satellite_e2e.cpp` (+8 more) | 190 | L>=94.5%, B>=84.5%, R>=92.5%, F>=95.0%, MC/DC>=62.5% | - |
 | `src/Models/CoreAdapters` | `Models` | `tier1_domain_engine` | `tests/test_app_view_model_bind_availability.cpp`, `tests/test_catalog_feature_gate.cpp`, `tests/test_found_visibility.cpp` (+4 more) | 95 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
-| `src/Models/Models` | `Models` | `tier1_domain_engine` | `tests/qml/tst_qml_flows.cpp`, `tests/test_app_library_model.cpp`, `tests/test_app_model_sleep.cpp` (+37 more) | 407 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
+| `src/Models/Models` | `Models` | `tier1_domain_engine` | `tests/qml/tst_qml_flows.cpp`, `tests/test_app_library_model.cpp`, `tests/test_app_model_sleep.cpp` (+37 more) | 422 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
 | `src/Models/MoonlightHost` | `Models` | `tier1_domain_engine` | `tests/test_connection_card_assembly.cpp`, `tests/test_connection_maps.cpp`, `tests/test_controller_card_maps.cpp` (+6 more) | 94 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
 | `src/Models/ScreenModels` | `Models` | `tier1_domain_engine` | `tests/test_models.cpp`, `tests/test_screen_control_plane.cpp` | 53 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
-| `src/Util/FallbackMonogram` | `Util` | `tier1_domain_engine` | `tests/qml/tst_qml_flows.cpp`, `tests/test_app_library_model.cpp`, `tests/test_cross_client_golden_vectors.cpp` | 11 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
+| `src/Util/FallbackMonogram` | `Util` | `tier1_domain_engine` | `tests/qml/tst_qml_flows.cpp`, `tests/test_app_library_model.cpp`, `tests/test_cross_client_golden_vectors.cpp` | 26 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
 | `src/Util/HostBattery` | `Util` | `tier1_domain_engine` | `tests/test_host_battery.cpp` | 8 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
 | `src/Util/Localization` | `Util` | `tier1_domain_engine` | `tests/test_translations.cpp` | 9 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
 | `src/repository/ConnectionStore` | `repository` | `tier1_domain_engine` | `tests/test_connection_store_identity.cpp`, `tests/test_connection_store_migration.cpp`, `tests/test_install_identity.cpp` (+1 more) | 52 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
@@ -275,7 +275,7 @@
 | `src/repository/TrackpadPickRepository` | `repository` | `tier1_domain_engine` | `tests/test_corrupt_json_preservation.cpp`, `tests/test_trackpad_pick_repository.cpp` | 13 | L>=80.5%, B>=61.5%, R>=75.5%, F>=83.0% | - |
 | `src/Input/ControllerShadow` | `Input` | `tier3_platform_glue` | `tests/test_controller_shadow.cpp` | 3 | L>=66.0% | - |
 | `src/Input/GamepadInputProcessor` | `Input` | `tier3_platform_glue` | `tests/test_allocation_laws.cpp`, `tests/test_app_model_lifecycle.cpp`, `tests/test_diagnostics_maps.cpp` (+11 more) | 241 | L>=66.0% | - |
-| `src/Input/GamepadNavBridge` | `Input` | `tier3_platform_glue` | `tests/qml/tst_qml_flows.cpp`, `tests/test_input_ownership_coordinator.cpp` | 1 | L>=66.0% | - |
+| `src/Input/GamepadNavBridge` | `Input` | `tier3_platform_glue` | `tests/qml/tst_qml_flows.cpp`, `tests/test_input_ownership_coordinator.cpp` | 16 | L>=66.0% | - |
 | `src/Input/JoystickMapping` | `Input` | `tier3_platform_glue` | `tests/test_controller_card_maps.cpp`, `tests/test_gamepad_mapping.cpp`, `tests/test_joystick_mapping.cpp` (+2 more) | 67 | L>=66.0% | - |
 | `src/Input/PumpWaiter` | `Input` | `tier3_platform_glue` | `tests/test_sdl_bridge_input.cpp` | 12 | L>=66.0% | - |
 | `src/Input/SDLGamepadBridge` | `Input` | `tier3_platform_glue` | `tests/test_controller_card_maps.cpp`, `tests/test_hermetic_pads.cpp`, `tests/test_performance_invariants.cpp` (+3 more) | 52 | L>=66.0% | - |
@@ -370,7 +370,7 @@
 | `src/source/system/BluetoothRadioProbe` | `source` | `tier3_platform_glue` | - | 0 | L>=66.0% | Win32 SetupAPI and BluetoothFindFirstRadio OS probe; async StateSource tested in test_bluetooth_radio_source.cpp. |
 | `src/source/system/BluetoothRadioSource` | `source` | `tier3_platform_glue` | `tests/test_bluetooth_radio_source.cpp` | 1 | L>=66.0% | - |
 | `src/source/system/CrashReportingBackend` | `source` | `tier3_platform_glue` | `tests/test_crash_reporting.cpp` | 13 | L>=66.0% | - |
-| `src/source/system/DiagnosticsHandoff` | `source` | `tier3_platform_glue` | `tests/test_diagnostics_handoff.cpp`, `tests/test_diagnostics_levels.cpp` | 18 | L>=66.0% | - |
+| `src/source/system/DiagnosticsHandoff` | `source` | `tier3_platform_glue` | `tests/test_diagnostics_handoff.cpp`, `tests/test_diagnostics_levels.cpp` | 19 | L>=66.0% | - |
 | `src/source/system/DpapiSecretCipher` | `source` | `tier3_platform_glue` | `tests/test_dpapi_secret_cipher.cpp` | 4 | L>=66.0% | - |
 | `src/source/system/MachineIdentity` | `source` | `tier3_platform_glue` | - | 0 | L>=66.0% | Win32 HKLM BIOS registry and RtlGetVersion reader; formatting tested in test_host_identity.cpp. |
 | `src/source/system/PowerStatus` | `source` | `tier3_platform_glue` | - | 0 | L>=66.0% | Thin Win32 GetSystemPowerStatus wrapper; battery parsing tested via core/diagnostics/DeviceFacts.h. |
@@ -451,11 +451,11 @@
 | `src/UI/DishTokens` | `UI` | `tier2_ui_logic` | `tests/test_dish_tokens_parity.cpp` | 8 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/UI/FontStacks` | `UI` | `tier2_ui_logic` | `tests/test_font_stacks.cpp` | 6 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/UI/SlotLiveStats` | `UI` | `tier2_ui_logic` | `tests/test_slot_live_stats.cpp` | 12 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
-| `src/UI/Theme` | `UI` | `tier2_ui_logic` | `tests/qml/tst_qml_flows.cpp`, `tests/test_dish_tokens_parity.cpp`, `tests/test_theme_contrast.cpp` (+1 more) | 28 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
+| `src/UI/Theme` | `UI` | `tier2_ui_logic` | `tests/qml/tst_qml_flows.cpp`, `tests/test_dish_tokens_parity.cpp`, `tests/test_theme_contrast.cpp` (+1 more) | 43 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/UI/common/ExternalLink` | `UI` | `tier3_platform_glue` | - | 0 | L>=66.0% | Thin OS shell URL launcher (QDesktopServices::openUrl / ShellExecuteW); pure OS shell handoff. |
 | `src/UI/licenses/LicenseManifest` | `UI` | `tier2_ui_logic` | `tests/test_app_view_model_maps.cpp`, `tests/test_license_manifest.cpp` | 42 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/qml/AppArtworkImageProvider` | `qml` | `tier3_platform_glue` | - | 0 | L>=66.0% | QQuickAsyncImageProvider bridging Qt Quick image requests to ArtworkCache; exercised end-to-end by DishQmlFlowTests. |
-| `src/qml/AppLibraryModel` | `qml` | `tier2_ui_logic` | `tests/qml/tst_qml_flows.cpp`, `tests/test_app_library_model.cpp` | 5 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
+| `src/qml/AppLibraryModel` | `qml` | `tier2_ui_logic` | `tests/qml/tst_qml_flows.cpp`, `tests/test_app_library_model.cpp` | 20 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/qml/AppLibraryViewModel` | `qml` | `tier2_ui_logic` | `tests/test_qml_facades_direct.cpp` | 2 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/qml/AppSettingsMaps` | `qml` | `tier2_ui_logic` | `tests/test_app_view_model_maps.cpp`, `tests/test_feature_settings.cpp`, `tests/test_theme_store.cpp` (+1 more) | 63 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/qml/AppViewModel` | `qml` | `tier2_ui_logic` | `tests/test_app_model_lifecycle.cpp`, `tests/test_forget_completeness.cpp`, `tests/test_install_identity.cpp` (+1 more) | 24 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
@@ -465,7 +465,7 @@
 | `src/qml/BindingSetupViewModel` | `qml` | `tier2_ui_logic` | `tests/test_qml_facades_direct.cpp` | 2 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/qml/CapabilityMaps` | `qml` | `tier2_ui_logic` | `tests/test_satellite_trust.cpp` | 10 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/qml/ConnectionCardAssembly` | `qml` | `tier2_ui_logic` | `tests/test_connection_card_assembly.cpp` | 6 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
-| `src/qml/ConnectionListModel` | `qml` | `tier2_ui_logic` | `tests/qml/tst_qml_flows.cpp`, `tests/test_connection_card_assembly.cpp`, `tests/test_connection_list_model.cpp` (+1 more) | 24 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
+| `src/qml/ConnectionListModel` | `qml` | `tier2_ui_logic` | `tests/qml/tst_qml_flows.cpp`, `tests/test_connection_card_assembly.cpp`, `tests/test_connection_list_model.cpp` (+1 more) | 39 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/qml/ConnectionMaps` | `qml` | `tier2_ui_logic` | `tests/test_connection_card_assembly.cpp`, `tests/test_connection_maps.cpp`, `tests/test_satellite_trust.cpp` | 26 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/qml/ConnectionsViewModel` | `qml` | `tier2_ui_logic` | `tests/test_forget_completeness.cpp`, `tests/test_install_identity.cpp`, `tests/test_qml_facades_direct.cpp` (+1 more) | 21 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/qml/ControllerCardAssembly` | `qml` | `tier2_ui_logic` | `tests/test_controller_card_maps.cpp` | 12 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
@@ -480,15 +480,15 @@
 | `src/qml/MultiStreamMaps` | `qml` | `tier2_ui_logic` | `tests/test_app_view_model_connections.cpp`, `tests/test_discovery_gateway.cpp`, `tests/test_multi_stream_v8.cpp` | 19 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/qml/PlayCardMaps` | `qml` | `tier2_ui_logic` | `tests/test_home_cards.cpp` | 9 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/qml/PlayTelemetryModel` | `qml` | `tier2_ui_logic` | `tests/test_qml_facades_direct.cpp` | 2 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
-| `src/qml/PlayUiController` | `qml` | `tier2_ui_logic` | `tests/qml/tst_qml_flows.cpp`, `tests/test_play_overlay_stack.cpp` | 2 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
-| `src/qml/PlayViewMaps` | `qml` | `tier2_ui_logic` | `tests/qml/tst_qml_flows.cpp`, `tests/test_connection_maps.cpp`, `tests/test_d104_rich_library.cpp` (+2 more) | 65 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
+| `src/qml/PlayUiController` | `qml` | `tier2_ui_logic` | `tests/qml/tst_qml_flows.cpp`, `tests/test_play_overlay_stack.cpp` | 17 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
+| `src/qml/PlayViewMaps` | `qml` | `tier2_ui_logic` | `tests/qml/tst_qml_flows.cpp`, `tests/test_connection_maps.cpp`, `tests/test_d104_rich_library.cpp` (+2 more) | 80 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/qml/PlayViewModel` | `qml` | `tier2_ui_logic` | `tests/test_multi_stream_controller.cpp`, `tests/test_qml_facades_direct.cpp` | 4 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/qml/PlayWindowMaps` | `qml` | `tier2_ui_logic` | `tests/test_screen_desktop_ui.cpp` | 9 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/qml/QmlEntryPoint` | `qml` | `tier3_platform_glue` | - | 0 | L>=66.0% | Live QQmlApplicationEngine window bootstrap; UI flows verified via DishQmlFlowTests. |
 | `src/qml/RenderTokens` | `qml` | `tier2_ui_logic` | `tests/test_moonlight_session_ui.cpp` | 25 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/qml/ScreenVideoItem` | `qml` | `tier3_platform_glue` | - | 0 | L>=66.0% | QQuickItem + RHI/DXGI video texture surface node; presentation policy tested in core/screen/DxgiPresenterPolicy.h. |
 | `src/qml/SettingsViewModel` | `qml` | `tier2_ui_logic` | `tests/test_qml_facades_direct.cpp` | 2 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
-| `src/qml/SlotListModel` | `qml` | `tier2_ui_logic` | `tests/qml/tst_qml_flows.cpp`, `tests/test_list_model_roles.cpp`, `tests/test_performance_invariants.cpp` (+1 more) | 38 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
+| `src/qml/SlotListModel` | `qml` | `tier2_ui_logic` | `tests/qml/tst_qml_flows.cpp`, `tests/test_list_model_roles.cpp`, `tests/test_performance_invariants.cpp` (+1 more) | 53 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/qml/StreamSettingsMaps` | `qml` | `tier2_ui_logic` | `tests/test_audio_video_settings_controller.cpp` | 1 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/qml/StreamSettingsViewModel` | `qml` | `tier2_ui_logic` | `tests/test_qml_facades_direct.cpp` | 2 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/qml/UpdateViewModel` | `qml` | `tier2_ui_logic` | `tests/test_qml_facades_direct.cpp` | 2 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
@@ -496,7 +496,7 @@
 | `src/qml/chrome/ChromeBridge` | `qml` | `tier3_platform_glue` | - | 0 | L>=66.0% | Win32 WM_NCHITTEST / DWM titlebar bridge requiring a live HWND. |
 | `src/qml/chrome/ForeignTypes` | `qml` | `tier2_ui_logic` | `tests/test_app_model_lifecycle.cpp` | 12 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/qml/chrome/FramelessWindowChrome` | `qml` | `tier3_platform_glue` | - | 0 | L>=66.0% | Win32 native event filter (DwmExtendFrameIntoClientArea / Snap Layouts) requiring a live HWND. |
-| `src/qml/chrome/ThemeBridge` | `qml` | `tier2_ui_logic` | `tests/qml/tst_qml_flows.cpp` | 0 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
-| `src/qml/chrome/TokensBridge` | `qml` | `tier2_ui_logic` | `tests/qml/tst_qml_flows.cpp` | 0 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
+| `src/qml/chrome/ThemeBridge` | `qml` | `tier2_ui_logic` | `tests/qml/tst_qml_flows.cpp` | 15 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
+| `src/qml/chrome/TokensBridge` | `qml` | `tier2_ui_logic` | `tests/qml/tst_qml_flows.cpp` | 15 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/qml/chrome/WindowHitTest` | `qml` | `tier2_ui_logic` | `tests/test_window_hit_test.cpp` | 31 | L>=54.5%, B>=38.5%, R>=46.0%, F>=46.0% | - |
 | `src/main` | `main` | `tier3_platform_glue` | - | 0 | L>=66.0% | Windows GUI application entry point (WinMain / QGuiApplication bootstrap); composition verified via test_app_model_composition.cpp and test_app_model_lifecycle.cpp. |

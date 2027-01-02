@@ -103,15 +103,37 @@ bool isAllDigitsAndDots(std::string_view sv) noexcept {
                        [](char c) { return (c >= '0' && c <= '9') || c == '.'; });
 }
 
-bool isValidHostnameViaUrl(std::string_view host) {
-    if (host.empty() || isAllDigitsAndDots(host)) {
-        return parseStrictIpv4(std::string(host)).has_value();
+bool isHexNumericLabel(std::string_view label) noexcept {
+    if (label.size() < 3U || label[0] != '0' || (label[1] != 'x' && label[1] != 'X')) {
+        return false;
     }
+    return std::all_of(label.begin() + 2, label.end(), [](char c) {
+        const auto uc = static_cast<unsigned char>(c);
+        return std::isxdigit(uc) != 0;
+    });
+}
+
+bool isValidHostnameViaUrl(std::string_view host) {
+    if (host.empty() || host.front() == '.' || host.back() == '.' ||
+        host.find('%') != std::string_view::npos) {
+        return false;
+    }
+    if (isAllDigitsAndDots(host)) { return parseStrictIpv4(std::string(host)).has_value(); }
+    // Reject hex/mixed-radix IPv4 literals ("0x7f000001", "0x7f.0.0.1", "192.168.1.0x1",
+    // "0177.0.0.0x1") and any non-canonical host that WHATWG QUrl normalizes to IPv4.
+    const std::size_t lastDot = host.rfind('.');
+    const std::string_view lastLabel =
+        (lastDot == std::string_view::npos) ? host : host.substr(lastDot + 1U);
+    if (isHexNumericLabel(lastLabel) || isAllDigitsAndDots(lastLabel)) { return false; }
+
     const QByteArray raw =
         QByteArrayLiteral("http://") + QByteArray(host.data(), static_cast<qsizetype>(host.size()));
     const QUrl url = QUrl::fromEncoded(raw, QUrl::StrictMode);
-    return url.isValid() && !url.host().isEmpty() && url.userInfo().isEmpty() && url.port() == -1 &&
-           url.path().isEmpty() && url.query().isEmpty() && url.fragment().isEmpty();
+    if (!url.isValid() || url.host().isEmpty() || !url.userInfo().isEmpty() || url.port() != -1 ||
+        !url.path().isEmpty() || !url.query().isEmpty() || !url.fragment().isEmpty()) {
+        return false;
+    }
+    return !parseStrictIpv4(url.host().toStdString()).has_value();
 }
 
 bool isLikelyLanHost(const std::string& host) {

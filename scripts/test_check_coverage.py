@@ -84,11 +84,14 @@ def base_ratchet() -> dict[str, Any]:
 
 
 class CheckCoverageTests(unittest.TestCase):
-    def _tmp_repo(self, files: dict[str, str] | None = None) -> Path:
+    def _tmp_repo(self, files: dict[str, str] | None = None, *, seed_clean_src: bool = True) -> Path:
         td = tempfile.TemporaryDirectory()
         self.addCleanup(td.cleanup)
         root = Path(td.name)
-        for rel, body in (files or {}).items():
+        entries = dict(files or {})
+        if seed_clean_src and not any(k.startswith("src/") for k in entries):
+            entries["src/core/CleanStub.cpp"] = "int cleanStub() { return 0; }\n"
+        for rel, body in entries.items():
             p = root / rel
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(body, encoding="utf-8")
@@ -301,6 +304,41 @@ class CheckCoverageTests(unittest.TestCase):
             self.assertNotIn(30, lcounts)
             self.assertEqual(lcounts[56], 7)
             self.assertEqual(lcounts[57], 7)
+
+    def test_missing_or_empty_scan_root_and_nonzero_exclusion_cap_fail_closed(self) -> None:
+        files = [
+            make_file("src/core/Foo.cpp"),
+            make_file("src/source/usb/Glue.cpp", line_cov=50, line_tot=100, mcdc_cov=0, mcdc_tot=0),
+        ]
+
+        # 1. Missing scan_root fails closed.
+        missing_root = self._tmp_repo(seed_clean_src=False)
+        ratchet_missing = base_ratchet()
+        ratchet_missing["scan_roots"] = ["nonexistent_src"]
+        rep_missing = cov.evaluate(files, ratchet_missing, missing_root)
+        self.assertFalse(rep_missing["ok"])
+        self.assertTrue(any("does not exist" in e for e in rep_missing["errors"]))
+
+        # 2. Existing scan_root with 0 matching C/C++ files fails closed.
+        empty_src_root = self._tmp_repo({"src/README.txt": "not c++\n"}, seed_clean_src=False)
+        rep_empty = cov.evaluate(files, base_ratchet(), empty_src_root)
+        self.assertFalse(rep_empty["ok"])
+        self.assertTrue(any("matched 0 source files" in e for e in rep_empty["errors"]))
+
+        # 3. Empty scan_roots list fails closed.
+        clean_root = self._tmp_repo()
+        ratchet_empty_list = base_ratchet()
+        ratchet_empty_list["scan_roots"] = []
+        rep_empty_list = cov.evaluate(files, ratchet_empty_list, clean_root)
+        self.assertFalse(rep_empty_list["ok"])
+        self.assertTrue(any("scan_roots is empty" in e for e in rep_empty_list["errors"]))
+
+        # 4. Raising max_coverage_exclusions in JSON above pinned 0 fails closed.
+        ratchet_lax = base_ratchet()
+        ratchet_lax["max_coverage_exclusions"] = 1
+        rep_lax = cov.evaluate(files, ratchet_lax, clean_root)
+        self.assertFalse(rep_lax["ok"])
+        self.assertTrue(any("pinned ceiling 0" in e for e in rep_lax["errors"]))
 
 
 if __name__ == "__main__":

@@ -318,7 +318,7 @@ class AppModel : public QObject {
     // While the Input Inspector is visible, high-rate SDL polling and 1 ms timer
     // resolution stay active even for unbound pads.
     void setInputInspectionActive(bool active);
-    bool isHighResTimerHeld() const { return highResTimer_.held(); }
+    bool isHighResTimerHeld() const { return highResTimer_ != nullptr && highResTimer_->held(); }
 
     QList<input::SDLGamepadBridge::Device> attachedDevices() const { return bridge_->devices(); }
 
@@ -959,7 +959,7 @@ class AppModel : public QObject {
     std::vector<audio::AudioPadCandidate> lastAudioPadCandidates_;
     bool audioEndpointsDirty_ = true;
     std::unique_ptr<source::SchedulerGateway> schedulerGateway_;
-    source::DynamicTimerPeriod highResTimer_;
+    std::unique_ptr<source::DynamicTimerPeriod> highResTimer_;
     bool inputInspectionActive_ = false;
     bool inputCaptureActive_ = false;
     reducer::PollRateSampler usbPollSampler_;

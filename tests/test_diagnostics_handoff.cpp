@@ -138,3 +138,14 @@ TEST_CASE("handoff: no MAPI at all opens mailto and shows the file", "[diagnosti
     CHECK(rig.revealed == std::vector<QString>{aMail().attachmentPath});
     CHECK(rig.mapiCalls.load() == 1);
 }
+
+TEST_CASE("handoff: an empty MailShell degrades safely without throwing", "[diagnostics][mail]") {
+    dish::test::ensureApp();
+    MailRig rig;
+    DiagnosticsHandoff handoff(MailShell{}, nullptr);
+    QObject::connect(&handoff, &DiagnosticsHandoff::handedOff, &handoff,
+                     [&rig](bool via, const QString& name) { rig.onHandedOff(via, name); });
+    REQUIRE(handoff.send(aMail()));
+    REQUIRE(waitForAnswer(rig));
+    CHECK_FALSE(*rig.handedOff);
+}

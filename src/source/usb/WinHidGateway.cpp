@@ -301,7 +301,7 @@ struct WinHidGateway::HidPDecode {
                 out.isRange = vc.IsRange != 0;
                 out.usageMin = out.isRange ? vc.Range.UsageMin : vc.NotRange.Usage;
                 out.usageMax = out.isRange ? vc.Range.UsageMax : vc.NotRange.Usage;
-                out.bitSize = static_cast<std::uint8_t>(vc.BitSize);
+                out.bitSize = static_cast<std::uint8_t>(std::min<unsigned int>(vc.BitSize, 255U));
                 out.logicalMin = vc.LogicalMin;
                 out.logicalMax = vc.LogicalMax;
                 pureValues.push_back(out);

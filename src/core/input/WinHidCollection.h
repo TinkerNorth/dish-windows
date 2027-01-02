@@ -271,10 +271,13 @@ struct GenericHidFieldMap {
         if (hasHat) {
             std::uint32_t raw = 0;
             if (readValue(hatPage, hatUsage, raw)) {
-                const int dir = static_cast<int>(raw) - static_cast<int>(hatLogicalMin);
-                const int range = static_cast<int>(hatLogicalMax) - static_cast<int>(hatLogicalMin);
+                const std::int64_t dir =
+                    static_cast<std::int64_t>(raw) - static_cast<std::int64_t>(hatLogicalMin);
+                const std::int64_t range = static_cast<std::int64_t>(hatLogicalMax) -
+                                           static_cast<std::int64_t>(hatLogicalMin);
                 if (dir >= 0 && dir <= range && dir <= 7) {
-                    b = static_cast<std::uint16_t>(b | usbhid::dpadBitsForDir(dir));
+                    b = static_cast<std::uint16_t>(b |
+                                                   usbhid::dpadBitsForDir(static_cast<int>(dir)));
                 }
             }
         }

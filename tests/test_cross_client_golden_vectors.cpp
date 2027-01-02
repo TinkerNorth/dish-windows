@@ -130,9 +130,13 @@ TEST_CASE("golden: HostAddressParser enforces IPv4/IPv6/Tailscale/octal/hex/zone
     CHECK(v6Bare->port == 9876);
     CHECK_FALSE(v6Bare->explicitPort);
 
-    // Malformed IPv6 (8 groups with ::), zone-IDs, CRLF, octal, hex, decimal IPv4.
-    const std::array<const char*, 18> rejectedHosts{
+    // Malformed IPv6 (8 groups with ::), zone-IDs, CRLF, octal, hex, mixed-radix,
+    // percent-encoded hosts, trailing/leading dots, +port, and decimal IPv4.
+    const std::array<const char*, 31> rejectedHosts{
         "fe80::1%eth0",
+        "fe80::1%",
+        "[fe80::1%]",
+        "fe80::1%eth0:9443",
         "[fe80::1%eth0]:9876",
         "[fe80::1%25eth0]:9876",
         "1:2:3:4:5:6:7::8",
@@ -141,24 +145,44 @@ TEST_CASE("golden: HostAddressParser enforces IPv4/IPv6/Tailscale/octal/hex/zone
         "100.064.0.1",
         "0x7f.0.0.1",
         "0x7f000001",
+        "0X7F000001",
+        "192.168.1.0x1",
+        "0177.0.0.0x1",
+        "127.0.0.%31",
+        "foo%20bar",
+        "host.local.",
+        ".host.local",
         "2130706433",
         "10.0.0.1\r\nX-Inject: 1",
         "fe80::1%eth0\r\n",
         "10.0.0.1:0",
         "10.0.0.1:65536",
         "10.0.0.1:-1",
+        "10.0.0.1:+80",
+        "[::1]:+80",
         "user@10.0.0.1",
         "10.0.0.1?k=v",
         "10.0.0.1#frag",
+        "http://10.0.0.1",
     };
     for (const char* bad : rejectedHosts) {
         CAPTURE(bad);
         CHECK_FALSE(isIpLiteral(bad));
         CHECK_FALSE(isPrivateHostLiteral(bad));
-        if (std::string_view(bad) != "0x7f000001" && std::string_view(bad) != "0x7f.0.0.1") {
-            CHECK_FALSE(parseHostPort(bad, 9876).has_value());
+        CHECK_FALSE(parseHostPort(bad, 9876).has_value());
+        if (std::string_view(bad) != "http://10.0.0.1") {
+            CHECK_FALSE(parseAddressTarget(bad).valid);
         }
     }
+    // Embedded NUL byte must also be rejected cleanly.
+    const std::string_view embeddedNul("10.0.0.1\0x", 10U);
+    CHECK_FALSE(parseHostPort(embeddedNul, 9876).has_value());
+    CHECK_FALSE(parseAddressTarget(embeddedNul).valid);
+
+    // Valid DNS/mDNS hostnames (including non-hex "0xzz" labels) remain accepted.
+    CHECK(parseHostPort("den-pc.local", 9876).has_value());
+    CHECK(parseHostPort("0xzz.local", 9876).has_value());
+    CHECK(parseHostPort("localhost:47989", 9876).has_value());
 
     // parseAddressTarget strips http(s):// and classifies Tailscale as LAN.
     const auto tsTarget = parseAddressTarget("https://100.100.10.5:47989/api");

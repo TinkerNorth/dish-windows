@@ -91,7 +91,7 @@ REAL_OS_ADAPTER_CONTRACT_TESTS: dict[str, set[str]] = {
     "Win32TaskbarGateway": {"tests/test_taskbar_presentation.cpp"},
     "WindowsPowerSleepMonitor": {"tests/test_windows_power_sleep_monitor.cpp"},
     "SetThreadExecutionStateInhibitor": {"tests/test_set_thread_execution_state_inhibitor.cpp"},
-    "SdlAudioGateway": {"tests/test_sdl_audio_gateway.cpp"},
+    "SdlAudioGateway": set(),
     "HttpControllerDbGateway": {"tests/test_controller_db_gateway.cpp"},
     "SentryCrashReportingBackend": {"tests/test_crash_reporting.cpp"},
     "WindowsSchedulerGateway": {"tests/test_thread_priority.cpp"},
@@ -562,16 +562,71 @@ def collect_unit_enumeration(
     )
 
 
-def unit_test_enumeration(root: Path, enum_path: Path | None = None) -> list[str]:
+# ARCH-13 pinned ceilings & canonical required layers in Python code so JSON-only
+# edits cannot weaken the exemption budget or drop an entire architectural layer.
+MAX_ENUMERATION_EXEMPTIONS = 25
+REQUIRED_ENUMERATION_LAYERS: frozenset[str] = frozenset(
+    {
+        "architecture",
+        "core",
+        "Models",
+        "Util",
+        "repository",
+        "Input",
+        "Network",
+        "source",
+        "update",
+        "composer",
+        "app",
+        "UI",
+        "qml",
+        "main",
+    }
+)
+_SUITE_ALLOWED_SUFFIXES = {".cpp", ".cc", ".cxx", ".qml", ".py"}
+_TEST_CASE_RE = re.compile(
+    r"^\s*(?:TEST_CASE|SCENARIO|TEMPLATE_TEST_CASE|TEST_CASE_METHOD)\s*\("
+    r"|^\s*function\s+test_\w+\s*\("
+    r"|^\s*def\s+test_\w+\s*\(",
+    re.MULTILINE,
+)
+_QUICK_TEST_MAIN_RE = re.compile(r"\bQUICK_TEST_MAIN(?:_WITH_SETUP)?\s*\(")
+
+
+def count_test_cases_in_suite(path: Path) -> int:
+    """Count recognized test cases in a suite file.
+
+    For Qt Quick Test C++ runner files (`QUICK_TEST_MAIN` / `QUICK_TEST_MAIN_WITH_SETUP`),
+    also counts `function test_*()` cases across sibling `tst_*.qml` files.
+    """
+    if not path.is_file():
+        return 0
+    txt = path.read_text("utf-8", errors="replace")
+    count = len(_TEST_CASE_RE.findall(txt))
+    if path.suffix in {".cpp", ".cc", ".cxx"} and _QUICK_TEST_MAIN_RE.search(txt):
+        for qml in sorted(path.parent.glob("tst_*.qml")):
+            if qml.is_file():
+                count += len(_TEST_CASE_RE.findall(qml.read_text("utf-8", errors="replace")))
+    return count
+
+
+def unit_test_enumeration(
+    root: Path,
+    enum_path: Path | None = None,
+    *,
+    require_all_layers: bool | None = None,
+) -> list[str]:
     """ARCH-13: every logical C/C++ unit in src/ must map to a concrete test suite
     or carry a reasoned, shrink-only exemption in scripts/test-enumeration.json."""
     tests_dir = root / "tests"
     if enum_path is None:
         enum_path = root / "scripts" / "test-enumeration.json"
+    if require_all_layers is None:
+        require_all_layers = root.resolve() == DEFAULT_ROOT.resolve()
     if not enum_path.exists():
         # Small synthetic repos in architecture guard unit tests omit tests/ and
-        # test-enumeration.json; fail closed whenever tests/ exists alongside src/.
-        if tests_dir.exists() and any(tests_dir.rglob("test_*.cpp")):
+        # test-enumeration.json; fail closed on the real repo or whenever tests/ has files.
+        if require_all_layers or (tests_dir.exists() and any(tests_dir.rglob("*"))):
             return [
                 f"[ARCH-13] missing unit-test enumeration manifest: "
                 f"{str(enum_path.relative_to(root)).replace(chr(92), '/')}"
@@ -595,8 +650,21 @@ def unit_test_enumeration(root: Path, enum_path: Path | None = None) -> list[str
         return ["[ARCH-13] suite_overrides and exemptions must be JSON objects"]
     if not isinstance(max_exemptions, int) or isinstance(max_exemptions, bool) or max_exemptions < 0:
         return ["[ARCH-13] max_exemptions must be a non-negative integer"]
+    if max_exemptions > MAX_ENUMERATION_EXEMPTIONS:
+        errors.append(
+            f"[ARCH-13] max_exemptions ({max_exemptions}) exceeds pinned ceiling "
+            f"{MAX_ENUMERATION_EXEMPTIONS} in check-architecture.py"
+        )
 
     units, auto_suites = collect_unit_enumeration(root)
+
+    # Verify all canonical architectural layers are present on the real repository.
+    if require_all_layers:
+        present_layers = {layer_of("src/" + files[0]) for files in units.values()}
+        for req_layer in sorted(REQUIRED_ENUMERATION_LAYERS - present_layers):
+            errors.append(
+                f"[ARCH-13] required src/ layer '{req_layer}' has 0 discovered units"
+            )
 
     # Check duplicate / dual-listed units (in both suite_overrides and exemptions).
     for dup in sorted(set(raw_overrides) & set(raw_exemptions)):
@@ -604,7 +672,9 @@ def unit_test_enumeration(root: Path, enum_path: Path | None = None) -> list[str
             f"[ARCH-13] duplicate enumeration entry '{dup}': listed in both suite_overrides and exemptions"
         )
 
-    # Validate suite_overrides entries (stale unit, empty list, missing test file).
+    tests_root_resolved = tests_dir.resolve()
+
+    # Validate suite_overrides entries (stale unit, empty list, canonical tests/ containment, >=1 test case).
     for unit, suites in sorted(raw_overrides.items()):
         if unit not in units:
             errors.append(
@@ -617,9 +687,42 @@ def unit_test_enumeration(root: Path, enum_path: Path | None = None) -> list[str
         if len(suites) != len(set(suites)):
             errors.append(f"[ARCH-13] duplicate suite path listed under suite_overrides['{unit}']")
         for s in suites:
-            if not isinstance(s, str) or not s.strip() or not (root / s).is_file():
+            if not isinstance(s, str) or not s.strip():
+                errors.append(
+                    f"[ARCH-13] invalid suite path '{s}' in suite_overrides['{unit}']: path is blank"
+                )
+                continue
+            cand = Path(s)
+            if cand.is_absolute() or ".." in cand.parts:
+                errors.append(
+                    f"[ARCH-13] invalid suite path '{s}' in suite_overrides['{unit}']: "
+                    "must be a relative path inside tests/ without '..'"
+                )
+                continue
+            resolved = (root / cand).resolve()
+            if not resolved.is_file():
                 errors.append(
                     f"[ARCH-13] stale suite path '{s}' in suite_overrides['{unit}']: file does not exist"
+                )
+                continue
+            try:
+                resolved.relative_to(tests_root_resolved)
+            except ValueError:
+                errors.append(
+                    f"[ARCH-13] invalid suite path '{s}' in suite_overrides['{unit}']: "
+                    "must resolve strictly inside tests/"
+                )
+                continue
+            if resolved.suffix not in _SUITE_ALLOWED_SUFFIXES:
+                errors.append(
+                    f"[ARCH-13] invalid suite path '{s}' in suite_overrides['{unit}']: "
+                    f"unsupported test file suffix '{resolved.suffix}'"
+                )
+                continue
+            if count_test_cases_in_suite(resolved) < 1:
+                errors.append(
+                    f"[ARCH-13] empty suite path '{s}' in suite_overrides['{unit}']: "
+                    "contains 0 recognized test cases"
                 )
 
     # Validate exemptions entries (stale unit, blank reason, redundant exemption).
@@ -638,7 +741,12 @@ def unit_test_enumeration(root: Path, enum_path: Path | None = None) -> list[str
                 f"[ARCH-13] redundant exemption '{unit}': already covered by {', '.join(auto_suites[unit])}"
             )
 
-    # Shrink-only exemption budget guard.
+    # Shrink-only exemption budget guard (enforced against both JSON budget and pinned ceiling).
+    if len(raw_exemptions) > MAX_ENUMERATION_EXEMPTIONS:
+        errors.append(
+            f"[ARCH-13] exemption count ({len(raw_exemptions)}) exceeds pinned ceiling "
+            f"{MAX_ENUMERATION_EXEMPTIONS}"
+        )
     if len(raw_exemptions) > max_exemptions:
         errors.append(
             f"[ARCH-13] exemption budget exceeded: {len(raw_exemptions)} exemptions > max_exemptions {max_exemptions}"

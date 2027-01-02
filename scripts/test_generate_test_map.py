@@ -97,6 +97,37 @@ class GenerateTestMapTests(unittest.TestCase):
         out.write_text(first + "\nmanual drift\n", encoding="utf-8")
         self.assertEqual(gtm.main(["--root", str(root), "--check"]), 1)
 
+    def test_missing_ratchet_fails_closed_and_quick_test_counts_sibling_qml(self) -> None:
+        root = self._make_repo()
+        # Add a QUICK_TEST_MAIN_WITH_SETUP runner with sibling tst_*.qml tests.
+        (root / "src" / "qml" / "chrome").mkdir(parents=True)
+        (root / "src" / "qml" / "chrome" / "ThemeBridge.h").write_text("struct ThemeBridge {};\n", encoding="utf-8")
+        (root / "tests" / "qml").mkdir(parents=True)
+        (root / "tests" / "qml" / "tst_qml_flows.cpp").write_text(
+            '#include "qml/chrome/ThemeBridge.h"\nQUICK_TEST_MAIN_WITH_SETUP(flows, Setup)\n',
+            encoding="utf-8",
+        )
+        (root / "tests" / "qml" / "tst_flows.qml").write_text(
+            "TestCase {\n  function test_one() {}\n  function test_two() {}\n}\n",
+            encoding="utf-8",
+        )
+        # Add tier2 coverage rule so qml/chrome/ThemeBridge classifies cleanly.
+        ratchet_path = root / "scripts" / "coverage-ratchet.json"
+        ratchet = json.loads(ratchet_path.read_text("utf-8"))
+        ratchet["tiers"]["tier2_ui_logic"] = {
+            "include": ["^src/qml/"],
+            "exclude": [],
+            "floors": {"line": 55.0},
+        }
+        ratchet_path.write_text(json.dumps(ratchet), encoding="utf-8")
+
+        rendered = gtm.render_test_map(root)
+        self.assertIn("| `src/qml/chrome/ThemeBridge` | `qml` | `tier2_ui_logic` | `tests/qml/tst_qml_flows.cpp` | 2 |", rendered)
+
+        # Removing coverage-ratchet.json must fail closed with exit code 1.
+        ratchet_path.unlink()
+        self.assertEqual(gtm.main(["--root", str(root)]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
