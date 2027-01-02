@@ -163,22 +163,18 @@ HttpParse readHead(Cursor& cursor, bool peerClosed) {
 Framing framingOf(const HttpResponse& head) {
     if (head.status == 204 || head.status == 304) { return Framing::None; }
 
-    bool sawTransferEncoding = false;
-    int chunkedCount = 0;
-    bool transferEncodingInvalid = false;
+    bool sawChunked = false;
     bool sawContentLength = false;
     for (const auto& [name, value] : head.headers) {
         if (name == "transfer-encoding") {
-            sawTransferEncoding = true;
             std::string_view rest = value;
             for (;;) {
                 const std::size_t comma = rest.find(',');
                 const std::string_view part = trimmed(rest.substr(0U, comma));
-                if (part.empty() || lowered(part) != "chunked") {
-                    transferEncodingInvalid = true;
-                } else {
-                    ++chunkedCount;
+                if (part.empty() || lowered(part) != "chunked" || sawChunked) {
+                    return Framing::Invalid;
                 }
+                sawChunked = true;
                 if (comma == std::string_view::npos) { break; }
                 rest.remove_prefix(comma + 1U);
             }
@@ -186,10 +182,7 @@ Framing framingOf(const HttpResponse& head) {
             sawContentLength = true;
         }
     }
-    if (sawTransferEncoding) {
-        return (!transferEncodingInvalid && chunkedCount == 1) ? Framing::Chunked
-                                                               : Framing::Invalid;
-    }
+    if (sawChunked) { return Framing::Chunked; }
     if (sawContentLength) { return Framing::Length; }
     return Framing::UntilClose;
 }
