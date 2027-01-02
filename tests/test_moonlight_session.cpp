@@ -12,8 +12,17 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <QAbstractSocket>
+#include <QCoreApplication>
+#include <QDeadlineTimer>
+#include <QElapsedTimer>
+#include <QEventLoop>
+#include <QHostAddress>
 #include <QString>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QUdpSocket>
+
+#include <memory>
 
 using dish::net::MoonlightSession;
 using dish::net::MoonlightSessionTestAccess;
@@ -59,4 +68,47 @@ TEST_CASE("moonlight session: a stream the host named no port for is not pinged"
     CHECK(session.findChildren<QUdpSocket*>().isEmpty());
     MoonlightSessionTestAccess::ping(session, portsNamed(47998, 0));
     CHECK(session.findChildren<QUdpSocket*>().size() == 1);
+}
+
+TEST_CASE("moonlight session: destroying or quitting during a stalling RTSP handshake never "
+          "blocks the GUI thread",
+          "[moonlight][rtsp][async]") {
+    dish::test::ensureApp();
+    QTcpServer stalling;
+    REQUIRE(stalling.listen(QHostAddress::LocalHost, 0));
+
+    dish::models::MoonlightHost host;
+    host.ip = QStringLiteral("127.0.0.1");
+    host.paired = true;
+
+    dish::net::MoonlightXmlResponse launchOk;
+    launchOk.reachable = true;
+    launchOk.statusCode = 200;
+    launchOk.values.insert(QStringLiteral("gamesession"), QStringLiteral("1"));
+    launchOk.values.insert(QStringLiteral("sessionUrl0"),
+                           QStringLiteral("rtsp://127.0.0.1:%1").arg(stalling.serverPort()));
+
+    auto session = std::make_unique<MoonlightSession>(host, dish::moonlight::Identity{}, nullptr);
+    MoonlightSessionTestAccess::settle(*session, dish::moonlight::SessionPhase::Launching);
+    MoonlightSessionTestAccess::feedLaunchReply(*session, launchOk, /*resuming=*/false);
+    REQUIRE(session->phase() == dish::moonlight::SessionPhase::RtspHandshake);
+
+    const QDeadlineTimer connectWait(1000);
+    while (!stalling.hasPendingConnections() && !connectWait.hasExpired()) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    }
+    REQUIRE(stalling.hasPendingConnections());
+    const std::unique_ptr<QTcpSocket> peer(stalling.nextPendingConnection());
+
+    // Destroying the session while RTSP is stalled on OPTIONS must return immediately (< 250 ms)
+    // instead of freezing the GUI thread for up to 5000 ms x 7 requests.
+    QElapsedTimer elapsed;
+    elapsed.start();
+    session.reset();
+    CHECK(elapsed.elapsed() < 250);
+
+    // Late bytes from the stalling server after teardown must not crash or fire anything.
+    peer->write("RTSP/1.0 200 OK\r\nCSeq: 1\r\n\r\n");
+    peer->flush();
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
 }

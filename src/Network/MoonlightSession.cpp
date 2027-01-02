@@ -18,6 +18,7 @@
 #include <QNetworkDatagram>
 #include <QSslCertificate>
 #include <QStringView>
+#include <QThreadPool>
 #include <QTimer>
 #include <QUdpSocket>
 #include <QUrl>
@@ -102,6 +103,8 @@ MoonlightSession::MoonlightSession(models::MoonlightHost host, moonlight::Identi
             << "refusing the connection. The host was reset, or something is in the middle.";
         return false;
     });
+    bridge_->session = this;
+    bridge_->motionGate = motionGate_;
     wireControlHandlers();
 }
 
@@ -114,13 +117,19 @@ void MoonlightSession::detachFromStore() {
 }
 
 MoonlightSession::~MoonlightSession() {
-    // The worker first: it may be inside the ENet handshake on control_, which
-    // the teardown below cuts. Then the wire, and only the wire. No /cancel from
-    // a destructor: the client it would go out on is a child of this object and
-    // dies in the same breath, so it never left; and closing Dish is not an
-    // unbind, so the app the host is running is left for the next session to
-    // resume, which is what the other two clients leave it for.
-    if (worker_.joinable()) { worker_.join(); }
+    // Cancel any in-flight async RTSP / ENet connect first (0 ms, never blocks GUI thread), then
+    // detach the CallbackBridge before tearing down control_ and mediaReceiver_ so no background
+    // thread can ever dereference `this`. No /cancel from a destructor: closing Dish is not an
+    // unbind, so the app the host is running is left for the next session to resume.
+    cancelInFlightHandshake();
+    {
+        const std::lock_guard<std::mutex> lock(bridge_->gateMtx);
+        bridge_->session = nullptr;
+    }
+    {
+        const std::lock_guard<std::mutex> lock(bridge_->hdrMtx);
+        bridge_->mediaReceiver = nullptr;
+    }
     if (pingTimer_ != nullptr) { pingTimer_->stop(); }
     streaming_->store(false, std::memory_order_release);
     // Disconnect ENet control (joining MoonlightRx) strictly BEFORE tearing down
@@ -129,167 +138,147 @@ MoonlightSession::~MoonlightSession() {
     closeMediaSockets();
 }
 
+void MoonlightSession::cancelInFlightHandshake() {
+    ++handshakeGeneration_;
+    if (activeControlCancel_) { activeControlCancel_->store(true, std::memory_order_release); }
+    if (rtspExchange_ != nullptr) {
+        rtspExchange_->cancel();
+        rtspExchange_ = nullptr;
+    }
+}
+
 void MoonlightSession::setDirectRumbleHandler(DirectRumbleHandler h) {
-    const std::lock_guard<thread::TrackedMutex> lock(directHandlersMtx_);
-    directHandlersDraft_.rumble = std::move(h);
-    directHandlersBox_.publish(std::make_unique<const DirectHandlers>(directHandlersDraft_));
+    const std::lock_guard<thread::TrackedMutex> lock(bridge_->directHandlersMtx);
+    bridge_->directHandlersDraft.rumble = std::move(h);
+    bridge_->directHandlersBox.publish(
+        std::make_unique<const DirectHandlers>(bridge_->directHandlersDraft));
 }
 
 void MoonlightSession::setDirectRgbLedHandler(DirectRgbLedHandler h) {
-    const std::lock_guard<thread::TrackedMutex> lock(directHandlersMtx_);
-    directHandlersDraft_.rgbLed = std::move(h);
-    directHandlersBox_.publish(std::make_unique<const DirectHandlers>(directHandlersDraft_));
+    const std::lock_guard<thread::TrackedMutex> lock(bridge_->directHandlersMtx);
+    bridge_->directHandlersDraft.rgbLed = std::move(h);
+    bridge_->directHandlersBox.publish(
+        std::make_unique<const DirectHandlers>(bridge_->directHandlersDraft));
 }
 
 void MoonlightSession::setDirectAdaptiveTriggersHandler(DirectAdaptiveTriggersHandler h) {
-    const std::lock_guard<thread::TrackedMutex> lock(directHandlersMtx_);
-    directHandlersDraft_.adaptiveTriggers = std::move(h);
-    directHandlersBox_.publish(std::make_unique<const DirectHandlers>(directHandlersDraft_));
+    const std::lock_guard<thread::TrackedMutex> lock(bridge_->directHandlersMtx);
+    bridge_->directHandlersDraft.adaptiveTriggers = std::move(h);
+    bridge_->directHandlersBox.publish(
+        std::make_unique<const DirectHandlers>(bridge_->directHandlersDraft));
 }
 
 void MoonlightSession::setDirectPlayerLedsHandler(DirectPlayerLedsHandler h) {
-    const std::lock_guard<thread::TrackedMutex> lock(directHandlersMtx_);
-    directHandlersDraft_.playerLeds = std::move(h);
-    directHandlersBox_.publish(std::make_unique<const DirectHandlers>(directHandlersDraft_));
-}
-
-const MoonlightSession::DirectHandlers* MoonlightSession::currentDirectHandlers() noexcept {
-    if (auto next = directHandlersBox_.take()) { activeDirectHandlers_ = std::move(next); }
-    return activeDirectHandlers_.get();
-}
-
-// Mixed on THIS thread, where both rumble streams land, so the two can never interleave into a
-// torn mix. When a direct lock-free handler (SlotRouter) is installed, dispatches straight to the
-// pad mailbox on MoonlightRx with zero GUI-thread hop.
-void MoonlightSession::publishRumbleMix(std::uint16_t controllerNumber,
-                                        const moonlight::BodyRumble& mixed) {
-    if (const DirectHandlers* h = currentDirectHandlers(); h != nullptr && h->rumble) {
-        h->rumble(static_cast<int>(controllerNumber), mixed.strong, mixed.weak);
-        return;
-    }
-    QMetaObject::invokeMethod(
-        this,
-        [this, n = static_cast<int>(controllerNumber), mixed] {
-            emit rumbleReceived(n, mixed.strong, mixed.weak);
-        },
-        Qt::QueuedConnection);
-}
-
-void MoonlightSession::onRumbleEvent(const moonlight::RumbleEvent& e) {
-    const auto mixed = updateRumbleMix(e.controllerNumber, [&e](moonlight::RumbleMix mix) {
-        return moonlight::withBodyRumble(mix, e.lowFreq, e.highFreq);
-    });
-    publishRumbleMix(e.controllerNumber, mixed);
-}
-
-// No pad this client can claim has trigger motors, so the host's trigger stream folds onto the
-// body motors instead of being dropped. The fold and the reason live in
-// core/moonlight/MoonlightTriggerRumble.h.
-void MoonlightSession::onRumbleTriggerEvent(const moonlight::RumbleTriggerEvent& e) {
-    const auto mixed = updateRumbleMix(e.controllerNumber, [&e](moonlight::RumbleMix mix) {
-        return moonlight::withTriggerRumble(mix, e.left, e.right);
-    });
-    publishRumbleMix(e.controllerNumber, mixed);
-}
-
-void MoonlightSession::onRgbLedEvent(const moonlight::RgbLedEvent& e) {
-    if (const DirectHandlers* h = currentDirectHandlers(); h != nullptr && h->rgbLed) {
-        h->rgbLed(static_cast<int>(e.controllerNumber), e.r, e.g, e.b);
-        return;
-    }
-    QMetaObject::invokeMethod(
-        this, [this, e] { emit rgbLedReceived(e.controllerNumber, e.r, e.g, e.b); },
-        Qt::QueuedConnection);
-}
-
-void MoonlightSession::onAdaptiveTriggersEvent(const moonlight::AdaptiveTriggersEvent& e) {
-    if (const DirectHandlers* h = currentDirectHandlers(); h != nullptr && h->adaptiveTriggers) {
-        h->adaptiveTriggers(static_cast<int>(e.controllerNumber), e.left, e.right);
-        return;
-    }
-    QByteArray left(reinterpret_cast<const char*>(e.left.data()),
-                    static_cast<qsizetype>(e.left.size()));
-    QByteArray right(reinterpret_cast<const char*>(e.right.data()),
-                     static_cast<qsizetype>(e.right.size()));
-    QMetaObject::invokeMethod(
-        this,
-        [this, ctrl = static_cast<int>(e.controllerNumber), left, right] {
-            emit adaptiveTriggersReceived(ctrl, left, right);
-        },
-        Qt::QueuedConnection);
-}
-
-void MoonlightSession::onPlayerLedsEvent(const moonlight::PlayerLedsEvent& e) {
-    if (const DirectHandlers* h = currentDirectHandlers(); h != nullptr && h->playerLeds) {
-        h->playerLeds(static_cast<int>(e.controllerNumber), e.ledMask);
-        return;
-    }
-    QMetaObject::invokeMethod(
-        this,
-        [this, ctrl = static_cast<int>(e.controllerNumber), mask = static_cast<int>(e.ledMask)] {
-            emit playerLedsReceived(ctrl, mask);
-        },
-        Qt::QueuedConnection);
-}
-
-void MoonlightSession::onHdrModeEvent(const moonlight::HdrModeEvent& e) {
-    if (mediaReceiver_ != nullptr) {
-        screen::Hdr10MasteringMetadata meta{};
-        if (e.enabled && e.hasMetadata) {
-            meta.valid = true;
-            meta.redPrimaryX = e.metadata.displayPrimaries[0];
-            meta.redPrimaryY = e.metadata.displayPrimaries[1];
-            meta.greenPrimaryX = e.metadata.displayPrimaries[2];
-            meta.greenPrimaryY = e.metadata.displayPrimaries[3];
-            meta.bluePrimaryX = e.metadata.displayPrimaries[4];
-            meta.bluePrimaryY = e.metadata.displayPrimaries[5];
-            meta.whitePointX = e.metadata.whitePointX;
-            meta.whitePointY = e.metadata.whitePointY;
-            meta.maxDisplayLuminance = e.metadata.maxDisplayLuminance;
-            meta.minDisplayLuminance = e.metadata.minDisplayLuminance;
-            meta.maxContentLightLevel = e.metadata.maxContentLightLevel;
-            meta.maxFrameAverageLightLevel = e.metadata.maxFrameAverageLightLevel;
-        }
-        mediaReceiver_->setHdrMode(e.enabled, meta);
-    }
-    QMetaObject::invokeMethod(
-        this, [this, enabled = e.enabled] { emit hdrModeChanged(enabled); }, Qt::QueuedConnection);
-}
-
-// The gate is applied on this thread, not the marshalled one: it is what stops motion going out,
-// and a queued hop would leave a window where an unsubscribe has arrived but samples still stream.
-void MoonlightSession::onMotionRequestEvent(const moonlight::MotionRequestEvent& e) {
-    motionGate_->onMotionRequest(e.controllerNumber, e.reportRateHz, e.motionType);
-    QMetaObject::invokeMethod(
-        this, [this, e] { emit motionRequested(e.controllerNumber, e.reportRateHz, e.motionType); },
-        Qt::QueuedConnection);
-}
-
-// A host that said it was ending and a link that simply went are two events, because only one of
-// them means the app on the other side is gone.
-void MoonlightSession::onControlDisconnect(bool terminated) {
-    QMetaObject::invokeMethod(
-        this,
-        [this, terminated] {
-            dispatch(terminated ? moonlight::SessionEvent::ServerTerminated
-                                : moonlight::SessionEvent::ControlDropped);
-        },
-        Qt::QueuedConnection);
+    const std::lock_guard<thread::TrackedMutex> lock(bridge_->directHandlersMtx);
+    bridge_->directHandlersDraft.playerLeds = std::move(h);
+    bridge_->directHandlersBox.publish(
+        std::make_unique<const DirectHandlers>(bridge_->directHandlersDraft));
 }
 
 void MoonlightSession::wireControlHandlers() {
-    control_->setRumbleHandler([this](const moonlight::RumbleEvent& e) { onRumbleEvent(e); });
-    control_->setRumbleTriggerHandler(
-        [this](const moonlight::RumbleTriggerEvent& e) { onRumbleTriggerEvent(e); });
-    control_->setRgbLedHandler([this](const moonlight::RgbLedEvent& e) { onRgbLedEvent(e); });
-    control_->setAdaptiveTriggersHandler(
-        [this](const moonlight::AdaptiveTriggersEvent& e) { onAdaptiveTriggersEvent(e); });
-    control_->setPlayerLedsHandler(
-        [this](const moonlight::PlayerLedsEvent& e) { onPlayerLedsEvent(e); });
-    control_->setHdrModeHandler([this](const moonlight::HdrModeEvent& e) { onHdrModeEvent(e); });
-    control_->setMotionRequestHandler(
-        [this](const moonlight::MotionRequestEvent& e) { onMotionRequestEvent(e); });
-    control_->setDisconnectHandler([this](bool terminated) { onControlDisconnect(terminated); });
+    auto bridge = bridge_;
+    control_->setRumbleHandler([bridge](const moonlight::RumbleEvent& e) {
+        const auto mixed =
+            bridge->updateRumbleMix(e.controllerNumber, [&e](moonlight::RumbleMix mix) {
+                return moonlight::withBodyRumble(mix, e.lowFreq, e.highFreq);
+            });
+        if (const DirectHandlers* h = bridge->currentDirectHandlers(); h != nullptr && h->rumble) {
+            h->rumble(static_cast<int>(e.controllerNumber), mixed.strong, mixed.weak);
+            return;
+        }
+        CallbackBridge::invokeOnSession(
+            bridge, [n = static_cast<int>(e.controllerNumber), mixed](MoonlightSession& s) {
+                emit s.rumbleReceived(n, mixed.strong, mixed.weak);
+            });
+    });
+    control_->setRumbleTriggerHandler([bridge](const moonlight::RumbleTriggerEvent& e) {
+        const auto mixed =
+            bridge->updateRumbleMix(e.controllerNumber, [&e](moonlight::RumbleMix mix) {
+                return moonlight::withTriggerRumble(mix, e.left, e.right);
+            });
+        if (const DirectHandlers* h = bridge->currentDirectHandlers(); h != nullptr && h->rumble) {
+            h->rumble(static_cast<int>(e.controllerNumber), mixed.strong, mixed.weak);
+            return;
+        }
+        CallbackBridge::invokeOnSession(
+            bridge, [n = static_cast<int>(e.controllerNumber), mixed](MoonlightSession& s) {
+                emit s.rumbleReceived(n, mixed.strong, mixed.weak);
+            });
+    });
+    control_->setRgbLedHandler([bridge](const moonlight::RgbLedEvent& e) {
+        if (const DirectHandlers* h = bridge->currentDirectHandlers(); h != nullptr && h->rgbLed) {
+            h->rgbLed(static_cast<int>(e.controllerNumber), e.r, e.g, e.b);
+            return;
+        }
+        CallbackBridge::invokeOnSession(bridge, [e](MoonlightSession& s) {
+            emit s.rgbLedReceived(e.controllerNumber, e.r, e.g, e.b);
+        });
+    });
+    control_->setAdaptiveTriggersHandler([bridge](const moonlight::AdaptiveTriggersEvent& e) {
+        if (const DirectHandlers* h = bridge->currentDirectHandlers();
+            h != nullptr && h->adaptiveTriggers) {
+            h->adaptiveTriggers(static_cast<int>(e.controllerNumber), e.left, e.right);
+            return;
+        }
+        QByteArray left(reinterpret_cast<const char*>(e.left.data()),
+                        static_cast<qsizetype>(e.left.size()));
+        QByteArray right(reinterpret_cast<const char*>(e.right.data()),
+                         static_cast<qsizetype>(e.right.size()));
+        CallbackBridge::invokeOnSession(bridge, [ctrl = static_cast<int>(e.controllerNumber), left,
+                                                 right](MoonlightSession& s) {
+            emit s.adaptiveTriggersReceived(ctrl, left, right);
+        });
+    });
+    control_->setPlayerLedsHandler([bridge](const moonlight::PlayerLedsEvent& e) {
+        if (const DirectHandlers* h = bridge->currentDirectHandlers();
+            h != nullptr && h->playerLeds) {
+            h->playerLeds(static_cast<int>(e.controllerNumber), e.ledMask);
+            return;
+        }
+        CallbackBridge::invokeOnSession(bridge,
+                                        [ctrl = static_cast<int>(e.controllerNumber),
+                                         mask = static_cast<int>(e.ledMask)](MoonlightSession& s) {
+                                            emit s.playerLedsReceived(ctrl, mask);
+                                        });
+    });
+    control_->setHdrModeHandler([bridge](const moonlight::HdrModeEvent& e) {
+        {
+            const std::lock_guard<std::mutex> lock(bridge->hdrMtx);
+            if (bridge->mediaReceiver != nullptr) {
+                screen::Hdr10MasteringMetadata meta{};
+                if (e.enabled && e.hasMetadata) {
+                    meta.valid = true;
+                    meta.redPrimaryX = e.metadata.displayPrimaries[0];
+                    meta.redPrimaryY = e.metadata.displayPrimaries[1];
+                    meta.greenPrimaryX = e.metadata.displayPrimaries[2];
+                    meta.greenPrimaryY = e.metadata.displayPrimaries[3];
+                    meta.bluePrimaryX = e.metadata.displayPrimaries[4];
+                    meta.bluePrimaryY = e.metadata.displayPrimaries[5];
+                    meta.whitePointX = e.metadata.whitePointX;
+                    meta.whitePointY = e.metadata.whitePointY;
+                    meta.maxDisplayLuminance = e.metadata.maxDisplayLuminance;
+                    meta.minDisplayLuminance = e.metadata.minDisplayLuminance;
+                    meta.maxContentLightLevel = e.metadata.maxContentLightLevel;
+                    meta.maxFrameAverageLightLevel = e.metadata.maxFrameAverageLightLevel;
+                }
+                bridge->mediaReceiver->setHdrMode(e.enabled, meta);
+            }
+        }
+        CallbackBridge::invokeOnSession(
+            bridge, [enabled = e.enabled](MoonlightSession& s) { emit s.hdrModeChanged(enabled); });
+    });
+    control_->setMotionRequestHandler([bridge](const moonlight::MotionRequestEvent& e) {
+        bridge->motionGate->onMotionRequest(e.controllerNumber, e.reportRateHz, e.motionType);
+        CallbackBridge::invokeOnSession(bridge, [e](MoonlightSession& s) {
+            emit s.motionRequested(e.controllerNumber, e.reportRateHz, e.motionType);
+        });
+    });
+    control_->setDisconnectHandler([bridge](bool terminated) {
+        CallbackBridge::invokeOnSession(bridge, [terminated](MoonlightSession& s) {
+            s.dispatch(terminated ? moonlight::SessionEvent::ServerTerminated
+                                  : moonlight::SessionEvent::ControlDropped);
+        });
+    });
 }
 
 void MoonlightSession::dispatch(moonlight::SessionEvent event) {
@@ -335,6 +324,7 @@ void MoonlightSession::runEffects(const std::vector<moonlight::SessionEffect>& e
             sendPendingArrivals();
             break;
         case moonlight::SessionEffect::Teardown:
+            cancelInFlightHandshake();
             if (pingTimer_ != nullptr) { pingTimer_->stop(); }
             streaming_->store(false, std::memory_order_release);
             // Join MoonlightRx strictly BEFORE stopping mediaReceiver_.
@@ -399,12 +389,20 @@ void MoonlightSession::onRtspNamedPorts(const RtspHandshakeResult& rtsp) {
     mediaCfg.decodeMedia = streamOptions_.decodeMedia;
     if (!mediaReceiver_->start(mediaCfg, control_, streamOptions_.externalVideoSink)) {
         startPinging();
-    } else if (streamOptions_.decodeMedia) {
-        emit mediaReceiverChanged();
+    } else {
+        {
+            const std::lock_guard<std::mutex> lock(bridge_->hdrMtx);
+            bridge_->mediaReceiver = mediaReceiver_.get();
+        }
+        if (streamOptions_.decodeMedia) { emit mediaReceiverChanged(); }
     }
 }
 
 void MoonlightSession::closeMediaSockets() {
+    {
+        const std::lock_guard<std::mutex> lock(bridge_->hdrMtx);
+        bridge_->mediaReceiver = nullptr;
+    }
     const bool hadMedia = mediaReceiver_ != nullptr && mediaReceiver_->isRunning();
     if (mediaReceiver_ != nullptr) { mediaReceiver_->stop(); }
     if (hadMedia) { emit mediaReceiverChanged(); }
@@ -649,10 +647,10 @@ void MoonlightSession::reconfigureStream(const QString& appId,
     // Graceful mid-stream reconfigure (D-103 §4.4): tear down ONLY local media
     // and control transport (no /cancel, so the running game stays intact),
     // rotate rikey, and call /resume -> RTSP ANNOUNCE with updated options.
-    // Match ~MoonlightSession() / Teardown ordering strictly: stop worker,
-    // mark not streaming, and disconnect ENet control (joining MoonlightRx)
-    // BEFORE closing mediaReceiver_ so onHdrModeEvent() can never race teardown.
-    if (worker_.joinable()) { worker_.join(); }
+    // Match ~MoonlightSession() / Teardown ordering strictly: cancel any in-flight
+    // handshake without blocking the GUI thread, mark not streaming, and disconnect
+    // ENet control (joining MoonlightRx) BEFORE closing mediaReceiver_.
+    cancelInFlightHandshake();
     if (pingTimer_ != nullptr) { pingTimer_->stop(); }
     streaming_->store(false, std::memory_order_release);
     control_->disconnect();
@@ -860,19 +858,22 @@ void MoonlightSession::onLaunchReply(const MoonlightXmlResponse& r, bool resumin
     onSessionAccepted(r);
 }
 
-// The worker thread's whole life in one closure, on purpose: what it captures, the handshake it
-// runs and the three results it hands back to the Qt thread are one sequence, and a function per
-// step would hide which thread each line runs on.
+// Asynchronous, cancellable RTSP handshake on the Qt event loop (WIN-26), followed by
+// background ENet control connect so the GUI thread never blocks waiting on slow hosts.
 void MoonlightSession::beginRtspAndControl() {
-    if (worker_.joinable()) { worker_.join(); }
-    // Captured from non-const locals, so the closure's members are non-const
-    // and std::thread moves it into place: a const std::string member would
-    // have to be copied instead, and a copy can throw where a move cannot.
-    QString target = rtspTarget_;
-    std::string ip = host_.ip.toStdString();
-    std::array<std::uint8_t, 16> rikey = rikey_;
+    cancelInFlightHandshake();
+    const std::uint64_t gen = handshakeGeneration_;
+
+    std::uint16_t rtspPort = kDefaultRtspPort;
+    const int colon = rtspTarget_.lastIndexOf(QLatin1Char(':'));
+    if (colon >= 0) {
+        const auto parsedPort = rtspTarget_.mid(colon + 1).toUShort();
+        if (parsedPort > 0) { rtspPort = parsedPort; }
+    }
+
+    const std::string ip = host_.ip.toStdString();
     const bool decodeMedia = streamOptions_.decodeMedia;
-    DisplayMode fallbackMode = requestedDisplayMode();
+    const DisplayMode fallbackMode = requestedDisplayMode();
 
     moonlight::AnnounceConfig announce{};
     if (decodeMedia) {
@@ -906,40 +907,52 @@ void MoonlightSession::beginRtspAndControl() {
     }
     activeAnnounce_ = announce;
 
-    worker_ = std::thread([this, target = std::move(target), ip = std::move(ip), rikey, decodeMedia,
-                           fallbackMode, announce] {
-        // target is "ip:port".
-        std::uint16_t rtspPort = 48010;
-        const int colon = target.lastIndexOf(QLatin1Char(':'));
-        if (colon >= 0) { rtspPort = static_cast<std::uint16_t>(target.mid(colon + 1).toUShort()); }
-
-        const ports::SystemClock clock;
-        MoonlightRtspClient rtsp(ip, rtspPort, clock);
-        const auto result =
-            decodeMedia ? rtsp.handshake(announce)
-                        : rtsp.handshake(fallbackMode.width, fallbackMode.height, fallbackMode.fps);
+    QPointer<MoonlightSession> self(this);
+    auto onRtspDone = [self, gen](std::optional<RtspHandshakeResult> result,
+                                  std::string failedStage) {
+        if (self == nullptr || gen != self->handshakeGeneration_) { return; }
+        self->rtspExchange_ = nullptr;
         if (!result.has_value() || result->controlPort == 0) {
-            const QString stage = QString::fromStdString(rtsp.lastStage());
-            QMetaObject::invokeMethod(
-                this,
-                [this, stage] {
-                    failureMessage_ = stage;
-                    onRtspFinished(false, false, RtspHandshakeResult{});
-                },
-                Qt::QueuedConnection);
+            self->failureMessage_ = QString::fromStdString(failedStage);
+            self->onRtspFinished(false, false, RtspHandshakeResult{});
             return;
         }
-        // The media ports are pinged from this moment, not from when the ENet
-        // handshake below has finished: the host counts its initial-ping
-        // deadline from its own session start. Each closure owns a non-const
-        // copy of the result, for the same reason as the thread's own captures.
-        QMetaObject::invokeMethod(
-            this, [this, handshake = *result] { onRtspNamedPorts(handshake); },
-            Qt::QueuedConnection);
-        const bool ok = control_->connect(ip, result->controlPort, rikey, result->connectData);
-        QMetaObject::invokeMethod(
-            this, [this, ok, handshake = *result] { onRtspFinished(true, ok, handshake); },
-            Qt::QueuedConnection);
+        // The media ports are pinged immediately while the ENet control handshake runs off-thread.
+        self->onRtspNamedPorts(*result);
+        self->startControlConnectAsync(gen, *result);
+    };
+
+    rtspExchange_ =
+        decodeMedia
+            ? MoonlightRtspExchange::start(this, ip, rtspPort, announce, std::move(onRtspDone))
+            : MoonlightRtspExchange::start(this, ip, rtspPort, fallbackMode.width,
+                                           fallbackMode.height, fallbackMode.fps,
+                                           std::move(onRtspDone));
+}
+
+void MoonlightSession::startControlConnectAsync(std::uint64_t gen,
+                                                const RtspHandshakeResult& handshake) {
+    auto cancelFlag = std::make_shared<std::atomic<bool>>(false);
+    activeControlCancel_ = cancelFlag;
+    auto control = control_;
+    auto bridge = bridge_;
+    std::string ip = host_.ip.toStdString();
+    std::array<std::uint8_t, 16> rikey = rikey_;
+
+    QThreadPool::globalInstance()->start([control = std::move(control), bridge = std::move(bridge),
+                                          cancelFlag = std::move(cancelFlag), gen,
+                                          ip = std::move(ip), rikey, handshake]() {
+        const std::lock_guard<std::mutex> serial(bridge->connectSerialMtx);
+        if (cancelFlag->load(std::memory_order_acquire)) { return; }
+        const bool ok = control->connect(ip, handshake.controlPort, rikey, handshake.connectData);
+        if (cancelFlag->load(std::memory_order_acquire)) {
+            if (ok) { control->disconnect(); }
+            return;
+        }
+        CallbackBridge::invokeOnSession(bridge, [gen, ok, handshake](MoonlightSession& s) {
+            if (gen != s.handshakeGeneration_) { return; }
+            s.onRtspFinished(true, ok, handshake);
+        });
     });
 }
 
@@ -1138,16 +1151,6 @@ void MoonlightSession::sendPendingArrivals() {
         control_->sendControllerArrival(number, pad.type, pad.capabilities, pad.supportedButtons);
         sendInitialState(number);
     }
-}
-
-moonlight::BodyRumble MoonlightSession::updateRumbleMix(
-    int controllerNumber, const std::function<moonlight::RumbleMix(moonlight::RumbleMix)>& apply) {
-    if (controllerNumber < 0 || static_cast<std::size_t>(controllerNumber) >= rumbleMix_.size()) {
-        return moonlight::mixRumble(apply(moonlight::RumbleMix{}));
-    }
-    auto& mix = rumbleMix_[static_cast<std::size_t>(controllerNumber)];
-    mix = apply(mix);
-    return moonlight::mixRumble(mix);
 }
 
 bool MoonlightSession::sendControllerMotion(std::uint8_t number, std::uint8_t motionType, float x,

@@ -24,16 +24,20 @@
 
 #pragma once
 
+#include "core/moonlight/MoonlightRtsp.h"
+
+#include <QByteArray>
+#include <QObject>
+
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
 
-namespace dish::moonlight {
-struct AnnounceConfig;
-struct RtspResponse;
-} // namespace dish::moonlight
+class QTcpSocket;
+class QTimer;
 
 namespace dish::ports {
 class IClock;
@@ -96,6 +100,83 @@ class MoonlightRtspClient {
     int requestMs_;
     int cseq_ = 0;
     std::string stage_ = "connect";
+};
+
+// Non-blocking, event-driven RTSP handshake (WIN-26). Runs the exact same
+// 7-step OPTIONS..PLAY exchange as MoonlightRtspClient on the caller's Qt
+// event loop without spawning a blocking worker thread. cancel() or destroying
+// the owner aborts the active socket immediately in 0 ms and suppresses `done`.
+class MoonlightRtspExchange final : public QObject {
+    Q_OBJECT
+  public:
+    using DoneCb =
+        std::function<void(std::optional<RtspHandshakeResult> result, std::string failedStage)>;
+
+    // Pad-only mode (width, height, fps).
+    static MoonlightRtspExchange* start(QObject* owner, std::string host, std::uint16_t rtspPort,
+                                        int width, int height, int fps, DoneCb done,
+                                        int requestMs = MoonlightRtspClient::kRequestMs);
+    // Full-media mode (negotiated AnnounceConfig).
+    static MoonlightRtspExchange* start(QObject* owner, std::string host, std::uint16_t rtspPort,
+                                        const moonlight::AnnounceConfig& config, DoneCb done,
+                                        int requestMs = MoonlightRtspClient::kRequestMs);
+
+    ~MoonlightRtspExchange() override;
+
+    // Immediately aborts any in-flight TCP exchange and suppresses the callback.
+    void cancel();
+
+  private:
+    enum class Step : std::uint8_t {
+        Options,
+        Describe,
+        SetupAudio,
+        SetupVideo,
+        SetupControl,
+        Announce,
+        Play,
+    };
+
+    MoonlightRtspExchange(std::string host, std::uint16_t rtspPort, bool fullMedia, int width,
+                          int height, int fps, std::optional<moonlight::AnnounceConfig> config,
+                          int requestMs, DoneCb done, QObject* parent);
+
+    void beginCurrentStep();
+    void startRequest(const std::string& command, const std::string& target,
+                      const std::map<std::string, std::string>& options,
+                      const std::string& payload = {});
+    void teardownSocket();
+    void onSocketConnected();
+    void onSocketReadyRead();
+    void onSocketDisconnected();
+    void onStepTimeout();
+    void drainResponse(bool peerClosed);
+    void handleStepResponse(const moonlight::RtspResponse& response);
+    void failCurrentStep();
+    void finish(std::optional<RtspHandshakeResult> result);
+
+    std::string host_;
+    std::uint16_t rtspPort_ = 0;
+    bool fullMedia_ = false;
+    int width_ = 0;
+    int height_ = 0;
+    int fps_ = 0;
+    std::optional<moonlight::AnnounceConfig> config_;
+    int requestMs_ = MoonlightRtspClient::kRequestMs;
+    DoneCb done_;
+
+    Step step_ = Step::Options;
+    int cseq_ = 0;
+    std::string stage_ = "connect";
+    bool finished_ = false;
+
+    QTcpSocket* socket_ = nullptr;
+    QTimer* stepTimer_ = nullptr;
+    QByteArray outbound_;
+    QByteArray buffer_;
+
+    std::optional<moonlight::RtspResponse> describeResp_;
+    RtspHandshakeResult result_{};
 };
 
 } // namespace dish::net
