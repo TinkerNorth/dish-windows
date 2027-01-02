@@ -9,6 +9,7 @@
 #include "composer/SleepCoordinator.h"
 #include "qml/AppSettingsMaps.h"
 #include "qml/AppViewModelWiring.h"
+#include "qml/UserNoticeCopy.h"
 #include "source/store/OnboardingPreferenceStore.h"
 
 #include <QDesktopServices>
@@ -68,7 +69,11 @@ AppViewModel::AppViewModel(dish::AppModel* model, QObject* parent)
     QObject::connect(model_, &dish::AppModel::stateChanged, this, &AppViewModel::onStateChanged);
     QObject::connect(model_, &dish::AppModel::slotRatesChanged, this,
                      [this] { controllers_->onSlotRatesChanged(model_->state().slotList); });
-    QObject::connect(model_, &dish::AppModel::errorMessage, this, &AppViewModel::errorMessage);
+    QObject::connect(model_, &dish::AppModel::noticeRaised, this,
+                     [this](const dish::models::UserNotice& notice) {
+                         const QString msg = formatUserNotice(notice);
+                         if (!msg.isEmpty()) { emit errorMessage(msg); }
+                     });
     QObject::connect(model_, &dish::AppModel::rawJoystickInput, controllers_.get(),
                      &ControllersViewModel::onRawJoystickInput);
     QObject::connect(model_, &dish::AppModel::catalogStateChanged, setup_.get(),
@@ -264,6 +269,13 @@ void AppViewModel::handleActivation(const QString& deepLink) {
     emit showWindowRequested();
     const QVariantMap route = deepLinkToVariantMap(deepLink);
     if (!route.isEmpty()) { emit deepLinkRequested(route); }
+}
+
+void AppViewModel::announceStartupNotices() {
+    if (model_ != nullptr && model_->identityRenewed()) {
+        postActionToast(formatUserNotice({models::UserNoticeKind::InstallIdentityRenewed}),
+                        QStringLiteral("warning"), {}, {});
+    }
 }
 
 QVariantMap AppViewModel::takePendingDeepLink() {

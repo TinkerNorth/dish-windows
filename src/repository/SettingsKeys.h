@@ -33,8 +33,12 @@ inline constexpr const char* kDeadzonePrefix = "deadzone:";
 // Absence means "never written" -> the store defaults it on.
 inline constexpr const char* kMotionEnabledPrefix = "motion_enabled:";
 
-// Stable per-install device id (machineId source for X-Device-Id). One owner.
+// Stable per-install device id (machineId source for X-Device-Id). One owner
+// (repository/InstallIdentity).
 inline constexpr const char* kDeviceIdKey = "deviceId";
+// Domain-separated SHA-256 mark binding this install to its Windows machine and
+// non-roaming local anchor (X-1 / WIN-10). One owner (repository/InstallIdentity).
+inline constexpr const char* kInstallMachineKey = "install_machine";
 
 // ── Moonlight (GameStream) path ──────────────────────────────────────────────
 // The client's persistent Moonlight identity (self-signed cert + key PEM). One

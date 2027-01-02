@@ -8,6 +8,7 @@
 #include "core/reducer/TrayPresentation.h"
 #include "source/tray/NotifyIconShell.h"
 #include "source/tray/Win32TrayIcon.h"
+#include "UI/DesktopShellCopy.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -360,12 +361,13 @@ TEST_CASE("tray window: a close sent to every window of the process keeps the wa
 }
 
 TEST_CASE("tray tooltip: the app name idle, the streaming count otherwise", "[tray][windows]") {
-    REQUIRE(Win32TrayIcon::tooltipFor(TrayPresentation{TrayActivity::Idle, 0, true}) ==
+    const auto copy = dish::ui::DesktopShellCopy::trayCopy();
+    REQUIRE(Win32TrayIcon::tooltipFor(TrayPresentation{TrayActivity::Idle, 0, true}, copy) ==
             QStringLiteral("Dish"));
     const QString one =
-        Win32TrayIcon::tooltipFor(TrayPresentation{TrayActivity::Streaming, 1, true});
+        Win32TrayIcon::tooltipFor(TrayPresentation{TrayActivity::Streaming, 1, true}, copy);
     const QString two =
-        Win32TrayIcon::tooltipFor(TrayPresentation{TrayActivity::Streaming, 2, true});
+        Win32TrayIcon::tooltipFor(TrayPresentation{TrayActivity::Streaming, 2, true}, copy);
     REQUIRE(one.startsWith(QStringLiteral("Dish")));
     REQUIRE(one.contains(QStringLiteral("1")));
     REQUIRE(two.contains(QStringLiteral("2")));
@@ -391,8 +393,9 @@ TEST_CASE("tray commands: every rich menu command emits its matching signal", "[
 
 TEST_CASE("tray menu: hides Stop streaming and mic toggle when unavailable and marks Show default",
           "[tray][windows]") {
+    const auto copy = dish::ui::DesktopShellCopy::trayCopy();
     const auto idleEntries = Win32TrayIcon::menuEntriesFor(
-        dish::reducer::deriveTrayPresentation(true, 0, 0, false, false, false));
+        dish::reducer::deriveTrayPresentation(true, 0, 0, false, false, false), copy);
     REQUIRE_FALSE(idleEntries.empty());
     CHECK_FALSE(idleEntries.front().enabled);
     CHECK(idleEntries.front().command == Win32TrayIcon::CommandNone);
@@ -419,7 +422,7 @@ TEST_CASE("tray menu: hides Stop streaming and mic toggle when unavailable and m
     CHECK(showIt->isDefault);
 
     const auto liveEntries = Win32TrayIcon::menuEntriesFor(
-        dish::reducer::deriveTrayPresentation(false, 2, 1, true, false, false));
+        dish::reducer::deriveTrayPresentation(false, 2, 1, true, false, false), copy);
     CHECK(hasCommand(liveEntries, Win32TrayIcon::CommandStopStreaming));
     CHECK(hasCommand(liveEntries, Win32TrayIcon::CommandToggleMicMute));
     CHECK_FALSE(hasCommand(liveEntries, Win32TrayIcon::CommandStopSound));
@@ -428,7 +431,7 @@ TEST_CASE("tray menu: hides Stop streaming and mic toggle when unavailable and m
     soundCtx.onlinePcs = 1;
     soundCtx.soundAlonePcName = "Den PC";
     const auto soundEntries = Win32TrayIcon::menuEntriesFor(
-        dish::reducer::deriveTrayPresentationWithContext(false, 0, soundCtx));
+        dish::reducer::deriveTrayPresentationWithContext(false, 0, soundCtx), copy);
     CHECK(hasCommand(soundEntries, Win32TrayIcon::CommandStopSound));
     const bool hasStatusLabel = std::any_of(
         soundEntries.begin(), soundEntries.end(), [](const Win32TrayIcon::MenuEntry& e) {

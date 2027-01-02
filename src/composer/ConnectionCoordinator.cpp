@@ -276,7 +276,7 @@ bool ConnectionCoordinator::addCustomConnection(const QString& transport, const 
                                          : CustomConnectionErrorKind::TransportMessage;
                 emit self->customConnectionFinished(res.ok, QStringLiteral("moonlight"), res.hostId,
                                                     res.hostLabel, res.needsPairing, kind,
-                                                    res.errorMessage);
+                                                    res.error);
             },
             timeoutMs);
     } else {
@@ -294,7 +294,7 @@ bool ConnectionCoordinator::addCustomConnection(const QString& transport, const 
                                          : CustomConnectionErrorKind::TransportMessage;
                 emit self->customConnectionFinished(res.ok, QStringLiteral("satellite"),
                                                     res.serverId, res.serverLabel, res.needsPairing,
-                                                    kind, res.errorMessage);
+                                                    kind, res.error);
             },
             udpPort, timeoutMs);
     }
@@ -306,7 +306,8 @@ bool ConnectionCoordinator::addCustomConnectionAuto(const QString& address, cons
     const auto parsed = dish::net::parseAddressTarget(address.toStdString());
     if (!parsed.valid) {
         emit customConnectionFinished(false, QStringLiteral("auto"), QString(), QString(), false,
-                                      CustomConnectionErrorKind::InvalidAddress, QString());
+                                      CustomConnectionErrorKind::InvalidAddress,
+                                      models::UserNotice{});
         return false;
     }
 
@@ -323,7 +324,8 @@ bool ConnectionCoordinator::addCustomConnectionAuto(const QString& address, cons
     const auto plan = dish::net::buildAutoProbePlan(parsed, overrideEnum);
     if (plan.empty()) {
         emit customConnectionFinished(false, QStringLiteral("auto"), QString(), QString(), false,
-                                      CustomConnectionErrorKind::InvalidAddress, QString());
+                                      CustomConnectionErrorKind::InvalidAddress,
+                                      models::UserNotice{});
         return false;
     }
     if (plan.size() == 1U) {
@@ -373,7 +375,7 @@ bool ConnectionCoordinator::addCustomConnectionAuto(const QString& address, cons
             emit self->customConnectionChanged();
             emit self->customConnectionFinished(
                 true, QStringLiteral("satellite"), st->satRes.serverId, st->satRes.serverLabel,
-                st->satRes.needsPairing, CustomConnectionErrorKind::None, QString());
+                st->satRes.needsPairing, CustomConnectionErrorKind::None, models::UserNotice{});
             return;
         }
         if (!st->satDone || !st->moonDone) { return; }
@@ -399,18 +401,18 @@ bool ConnectionCoordinator::addCustomConnectionAuto(const QString& address, cons
         if (outcome.kind == dish::net::AutoProbeOutcome::Kind::Unreachable) {
             emit self->customConnectionFinished(false, QStringLiteral("auto"), QString(), QString(),
                                                 false, CustomConnectionErrorKind::UnreachableAll,
-                                                QString());
+                                                models::UserNotice{});
             return;
         }
         if (outcome.primary.protocol == dish::net::HostProtocolKind::Satellite) {
             emit self->customConnectionFinished(
                 true, QStringLiteral("satellite"), st->satRes.serverId, st->satRes.serverLabel,
-                st->satRes.needsPairing, CustomConnectionErrorKind::None, QString());
+                st->satRes.needsPairing, CustomConnectionErrorKind::None, models::UserNotice{});
             return;
         }
         emit self->customConnectionFinished(true, QStringLiteral("moonlight"), st->moonRes.hostId,
                                             st->moonRes.hostLabel, st->moonRes.needsPairing,
-                                            CustomConnectionErrorKind::None, QString());
+                                            CustomConnectionErrorKind::None, models::UserNotice{});
     };
 
     wifi_->connectCustomAddress(

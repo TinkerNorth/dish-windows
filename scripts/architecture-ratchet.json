@@ -3,16 +3,7 @@
   "allowed_core_qt_files": [],
   "allowed_module_sccs": [],
   "allowed_async_raw_this_files": [],
-  "allowed_non_ui_tr_counts": {
-    "src/Network/MoonlightManager.cpp": 3,
-    "src/Network/PairingOutcome.cpp": 1,
-    "src/Network/WifiConnectionManager.cpp": 27,
-    "src/app/AppModel.cpp": 10,
-    "src/app/FeatureSettings.cpp": 2,
-    "src/source/store/ThemePreferenceStore.cpp": 3,
-    "src/source/system/Win32TaskbarGateway.cpp": 6,
-    "src/source/tray/Win32TrayIcon.cpp": 19
-  },
+  "allowed_non_ui_tr_counts": {},
   "file_loc_ratchet": {
     "src/qml/AppShell.qml": 1480,
     "src/qml/DiagnosticsMaps.cpp": 638,

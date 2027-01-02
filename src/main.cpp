@@ -175,6 +175,8 @@ int runMain(int argc, char* argv[]) {
             return std::pair{copy.title, copy.body};
         });
     }
+    model->setShellCopy(dish::ui::DesktopShellCopy::trayCopy(),
+                        dish::ui::DesktopShellCopy::taskbarCopy());
     model->start();
     dish::qml::StartupOptions options;
     options.initialDeepLink = std::move(initialDeepLink);

@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include "app/FeatureSettings.h"
 #include "core/reducer/KeepAwake.h"
 #include "core/reducer/TrackpadPickResolve.h"
 #include "source/store/ThemePreferenceStore.h"
@@ -47,6 +48,8 @@ namespace dish::qml {
 // enum's declaration order, so this is a real mapping and not a static_cast.
 int themeModeToInt(source::ThemeMode mode);
 source::ThemeMode themeModeFromInt(int value);
+QString themeModeLabel(source::ThemeMode mode);
+QString lightbarModeLabel(LightbarMode mode);
 
 // The contract order 0=Off, 1=WhileControllerActive, 2=WhileConnected — the
 // SettingsPage option order, and again a real mapping, not a static_cast.

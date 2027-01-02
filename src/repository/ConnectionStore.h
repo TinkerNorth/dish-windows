@@ -16,6 +16,7 @@
 #pragma once
 
 #include "Models/Models.h"
+#include "repository/InstallIdentity.h"
 #include "repository/RememberedSatelliteRepository.h"
 #include "repository/RememberedScreenGrantRepository.h"
 #include "repository/SatellitePinRepository.h"
@@ -50,12 +51,18 @@ struct RepointResult {
 
 class ConnectionStore {
   public:
-    // nullptr backs all three repos on the shared HKCU store; tests pass one
+    // nullptr backs all repos on the shared HKCU store; tests pass one
     // shared QSettings so namespace isolation and migration stay observable.
-    explicit ConnectionStore(std::shared_ptr<QSettings> settings = nullptr);
+    // `identity` is the single settled InstallIdentity owner when supplied by
+    // the composition root (AppModel).
+    explicit ConnectionStore(std::shared_ptr<QSettings> settings = nullptr,
+                             std::shared_ptr<InstallIdentity> identity = nullptr);
 
     // The stable per-install device id (the X-Device-Id machineId). One owner.
     QString getOrCreateDeviceId();
+
+    InstallIdentity& installIdentity() { return *identity_; }
+    const InstallIdentity& installIdentity() const { return *identity_; }
 
     SatellitePinRepository& pins() { return *pins_; }
     SatelliteSharedKeyRepository& sharedKeys() { return *keys_; }
@@ -112,6 +119,7 @@ class ConnectionStore {
                                    const QString& movingId);
 
     std::shared_ptr<QSettings> settings_;
+    std::shared_ptr<InstallIdentity> identity_;
     std::unique_ptr<RememberedSatelliteRepository> satellites_;
     std::unique_ptr<RememberedScreenGrantRepository> screenGrants_;
     std::unique_ptr<SatelliteSharedKeyRepository> keys_;

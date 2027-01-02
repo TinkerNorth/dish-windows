@@ -5,8 +5,6 @@
 
 #include "core/reducer/RestOutcome.h"
 
-#include <QCoreApplication>
-
 namespace dish::net {
 
 PairingOutcome::Arm PairingOutcome::classify(const models::PairResponse& response,
@@ -44,9 +42,11 @@ PairingOutcome::Arm PairingOutcome::classify(const models::PairResponse& respons
     case reducer::PairVerdict::Unreachable:
         break;
     }
-    return Unreachable{response.error.value_or(
-        // The context is spelled out, not held in a variable: lupdate reads only a literal.
-        QCoreApplication::translate("dish::net::PairingOutcome", "Server unreachable"))};
+    if (response.error.has_value() && !response.error->isEmpty()) {
+        return Unreachable{
+            models::UserNotice{models::UserNoticeKind::RawDetail, response.error->toStdString()}};
+    }
+    return Unreachable{models::UserNotice{models::UserNoticeKind::ServerUnreachable}};
 }
 
 } // namespace dish::net

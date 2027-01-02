@@ -183,6 +183,11 @@ void Win32TaskbarGateway::attachWindow(void* nativeWindow) {
     applyProgressNow();
 }
 
+void Win32TaskbarGateway::setCopy(const TaskbarCopy& copy) {
+    copy_ = copy;
+    applyOverlayNow();
+}
+
 void Win32TaskbarGateway::setOverlay(const reducer::TaskbarOverlayState& overlay) {
     lastOverlay_ = overlay;
     applyOverlayNow();
@@ -250,8 +255,8 @@ void Win32TaskbarGateway::setJumpList(const std::vector<reducer::JumpListPcEntry
             if (SUCCEEDED(pcCollection->QueryInterface(IID_PPV_ARGS(&rawArray)))) {
                 ComPtr<IObjectArray> pcArray;
                 pcArray.attach(rawArray);
-                const std::wstring category = tr("Paired PCs").toStdWString();
-                list->AppendCategory(category.c_str(), pcArray.get());
+                const std::wstring category = copy_.pairedPcsCategory.toStdWString();
+                if (!category.empty()) { list->AppendCategory(category.c_str(), pcArray.get()); }
             }
         }
     }
@@ -259,14 +264,15 @@ void Win32TaskbarGateway::setJumpList(const std::vector<reducer::JumpListPcEntry
     ComPtr<IObjectCollection> tasks = makeCollection();
     if (tasks) {
         const auto addTask = [&](const wchar_t* arg, const QString& label) {
+            if (label.isEmpty()) { return; }
             ComPtr<IShellLinkW> item =
                 createJumpListLink(exePath, std::wstring(arg), label.toStdWString());
             if (item) { tasks->AddObject(item.get()); }
         };
-        addTask(L"dish://scan", tr("Scan for PCs"));
-        addTask(L"dish://setup", tr("Set up controller"));
-        addTask(L"dish://diagnostics", tr("Diagnostics"));
-        addTask(L"dish://settings", tr("Settings"));
+        addTask(L"dish://scan", copy_.scanForPcsTask);
+        addTask(L"dish://setup", copy_.setupControllerTask);
+        addTask(L"dish://diagnostics", copy_.diagnosticsTask);
+        addTask(L"dish://settings", copy_.settingsTask);
 
         IObjectArray* rawTasks = nullptr;
         if (SUCCEEDED(tasks->QueryInterface(IID_PPV_ARGS(&rawTasks)))) {
@@ -313,8 +319,11 @@ void Win32TaskbarGateway::applyOverlayNow() {
     if (!native_->taskbar) { return; }
 
     if (lastOverlay_.active && native_->overlayIcon != nullptr) {
-        const std::wstring desc =
-            tr("Streaming (%n controllers)", "", lastOverlay_.streamingSlots).toStdWString();
+        const QString formatted =
+            copy_.streamingOverlayDescription
+                ? copy_.streamingOverlayDescription(lastOverlay_.streamingSlots)
+                : QString();
+        const std::wstring desc = formatted.toStdWString();
         native_->taskbar->SetOverlayIcon(native_->hwnd, native_->overlayIcon, desc.c_str());
     } else {
         native_->taskbar->SetOverlayIcon(native_->hwnd, nullptr, L"");

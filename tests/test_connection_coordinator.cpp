@@ -282,7 +282,7 @@ struct Outcome {
     QString label;
     bool needsPairing = false;
     CustomConnectionErrorKind kind = CustomConnectionErrorKind::None;
-    QString message;
+    dish::models::UserNotice error;
 };
 
 // A run beside a Moonlight manager whose hosts answer when the test says so.
@@ -302,8 +302,9 @@ class AddRun : public SatelliteRun {
         QObject::connect(
             &rows, &ConnectionCoordinator::customConnectionFinished, &rows,
             [this](bool ok, const QString& transport, const QString& targetId, const QString& label,
-                   bool needsPairing, CustomConnectionErrorKind kind, const QString& message) {
-                outcomes.push_back({ok, transport, targetId, label, needsPairing, kind, message});
+                   bool needsPairing, CustomConnectionErrorKind kind,
+                   const dish::models::UserNotice& error) {
+                outcomes.push_back({ok, transport, targetId, label, needsPairing, kind, error});
             });
     }
 
@@ -364,7 +365,7 @@ TEST_CASE("coordinator: a Satellite that does not answer, or cannot be one, says
     CHECK_FALSE(f.outcomes.front().ok);
     CHECK(f.outcomes.front().transport == QStringLiteral("satellite"));
     CHECK(f.outcomes.front().kind == CustomConnectionErrorKind::TransportMessage);
-    CHECK_FALSE(f.outcomes.front().message.isEmpty());
+    CHECK_FALSE(f.outcomes.front().error.empty());
     CHECK_FALSE(f.rows.customConnectionBusy());
 }
 
@@ -389,7 +390,7 @@ TEST_CASE("coordinator: a Moonlight host added by its address is asked, and no S
         REQUIRE(f.outcomes.size() == 1);
         CHECK_FALSE(f.outcomes.front().ok);
         CHECK(f.outcomes.front().kind == CustomConnectionErrorKind::TransportMessage);
-        CHECK_FALSE(f.outcomes.front().message.isEmpty());
+        CHECK_FALSE(f.outcomes.front().error.empty());
     }
     CHECK(f.outcomes.front().transport == QStringLiteral("moonlight"));
     CHECK_FALSE(f.rows.customConnectionBusy());

@@ -110,6 +110,7 @@ class AppViewModel : public QObject {
 
     void setInitialDeepLink(const QString& deepLink);
     void handleActivation(const QString& deepLink);
+    void announceStartupNotices();
     void setArtworkCache(std::shared_ptr<repository::IOfflineAppLibraryStore> cache);
 
     using ExternalOpenSink = std::function<bool(const QString& url)>;

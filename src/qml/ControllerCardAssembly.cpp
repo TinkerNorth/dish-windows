@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 #include "qml/ControllerCardMaps.h"
+#include "qml/UserNoticeCopy.h"
 
 #include "Models/CoreAdapters.h"
 #include "Models/MoonlightHost.h"
@@ -322,7 +323,7 @@ void applyMoonlightReattachments(
     QHash<QString, QString> nameOf;
     QHash<QString, bool> builtInOf;
     for (const auto& slot : slotList) {
-        nameOf.insert(slot.id, slot.name);
+        nameOf.insert(slot.id, slotDisplayName(slot));
         builtInOf.insert(slot.id, slot.hostBuiltIn);
         present.append({slot.id, slot.padIdentity, slot.bindable});
         if (!moonlight->boundHostFor(slot.id).isEmpty()) { driving.insert(slot.id); }

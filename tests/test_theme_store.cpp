@@ -4,6 +4,7 @@
 #include "UI/Theme.h"
 #include "architecture/Observable.h"
 #include "composer/ThemeController.h"
+#include "qml/AppSettingsMaps.h"
 #include "source/store/ThemePreferenceStore.h"
 
 #include "ControllerProbe.h"
@@ -21,9 +22,9 @@
 
 using dish::arch::Observable;
 using dish::composer::ThemeController;
+using dish::qml::themeModeLabel;
 using dish::source::ThemeMode;
 using dish::source::themeModeFromStorage;
-using dish::source::themeModeLabel;
 using dish::source::themeModeToStorage;
 using dish::source::ThemePreferenceStore;
 using dish::test::ControllerProbe;
@@ -69,7 +70,7 @@ TEST_CASE("themeModeFromStorage is lenient -- unknown values fall back to System
 }
 
 TEST_CASE("themeModeLabel returns the locale-aware strings", "[settings][theme]") {
-    constexpr const char* ctx = "dish::source::ThemePreferenceStore";
+    constexpr const char* ctx = "dish::qml::AppSettingsMaps";
     REQUIRE(themeModeLabel(ThemeMode::Light) == QCoreApplication::translate(ctx, "Light"));
     REQUIRE(themeModeLabel(ThemeMode::Dark) == QCoreApplication::translate(ctx, "Dark"));
     REQUIRE(themeModeLabel(ThemeMode::System) == QCoreApplication::translate(ctx, "System"));

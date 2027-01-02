@@ -563,6 +563,10 @@ struct SlotLiveRates {
     bool operator!=(const SlotLiveRates& o) const { return !(*this == o); }
 };
 
+// Identifies built-in controls on a handheld PC so the UI edge formats their
+// localized display label while AppModel stays free of tr().
+enum class BuiltInPadKind : std::uint8_t { None, SteamDeck, Handheld };
+
 // Windows exposes no virtual touch-controller slot, so android's SlotInputType
 // and physicalDeviceId have no counterpart here.
 struct ControllerSlot {
@@ -573,6 +577,7 @@ struct ControllerSlot {
     int productId = 0;
     // The controls built into the machine Dish runs on (core/reducer/HostBuiltInPad.h).
     bool hostBuiltIn = false;
+    BuiltInPadKind builtInKind = BuiltInPadKind::None;
     // The bridge's identity for the pad here, empty for a synthetic: what a standing binding
     // follows.
     QString padIdentity;

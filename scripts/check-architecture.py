@@ -93,6 +93,31 @@ _SOCKET_WRAPPER_BEFORE_RE = re.compile(
 _SOCKET_WRAPPER_AFTER_RE = re.compile(r"^\s*(?:const\s*)?>")
 PROXY_POLICY_RE = re.compile(r"\bQNetworkProxy(?:Factory)?\s*::|\bsetProxy(?:Factory)?\s*\(")
 
+# ARCH-12: One owner of this install's identity (X-1 / WIN-10).
+# Install-identity keys may only be referenced by repository/InstallIdentity (and declared in
+# repository/SettingsKeys.h); the Windows machine anchor primitives belong to WindowsMachineAnchor.
+INSTALL_IDENTITY_OWNERS = {
+    "src/repository/InstallIdentity.h",
+    "src/repository/InstallIdentity.cpp",
+    "src/repository/SettingsKeys.h",
+}
+MACHINE_ANCHOR_OWNERS = {
+    "src/source/system/WindowsMachineAnchor.h",
+    "src/source/system/WindowsMachineAnchor.cpp",
+}
+INSTALL_IDENTITY_CONST_RE = re.compile(
+    r"\b(?:kDeviceIdKey|kInstallMachineKey|kMoonlightUniqueIdKey"
+    r"|kMoonlightCertKey|kMoonlightKeyKey)\b"
+)
+INSTALL_IDENTITY_LIT_RE = re.compile(
+    r'u?"(?:install_machine|moonlight_uniqueid|moonlight_cert_pem|moonlight_key_pem)"'
+)
+DEVICE_ID_QSETTINGS_RE = re.compile(
+    r"(?:\b[A-Za-z_]\w*\s*(?:\.|->)|QSettings\s*\([^)]*\)\s*(?:\.|->))\s*"
+    r"(?:value|setValue|remove|contains)\s*\(\s*"
+    r'(?:(?:QStringLiteral|QLatin1StringView|QLatin1String)\s*\(\s*u?"deviceId"\s*\)|u?"deviceId")'
+)
+MACHINE_ANCHOR_LIT_RE = re.compile(r'(?:L|u8?)?"(?:MachineGuid|install-anchor)"')
 _HEX_DIGIT_CHARS = frozenset("0123456789abcdefABCDEF")
 _RAW_DELIM_INVALID = frozenset("()\\ \t\r\n\v\f")
 
@@ -596,6 +621,50 @@ def persisted_keys_documented_in_privacy(root: Path) -> list[str]:
     return errors
 
 
+def single_owner_of_install_identity(root: Path) -> list[str]:
+    """ARCH-12: only InstallIdentity reads/writes install identity & anchor keys, and only
+    WindowsMachineAnchor reads Windows MachineGuid / install-anchor."""
+    errors: list[str] = []
+    for p in sorted((root / "src").rglob("*")):
+        if not p.is_file() or p.suffix not in {".h", ".hpp", ".cpp", ".c"}:
+            continue
+        rel = str(p.relative_to(root)).replace("\\", "/")
+        raw = p.read_text("utf-8", errors="replace")
+        cleaned = _strip_cpp_comments_keep_strings(raw)
+        code_only = "\n".join(strip_comments_and_strings(raw))
+
+        if rel not in INSTALL_IDENTITY_OWNERS:
+            for lineno, line in enumerate(code_only.splitlines(), 1):
+                m = INSTALL_IDENTITY_CONST_RE.search(line)
+                if m:
+                    errors.append(
+                        f"[ARCH-12] {rel}:{lineno}: install-identity key '{m.group(0)}' "
+                        "may only be accessed by src/repository/InstallIdentity.{h,cpp}"
+                    )
+            for lineno, line in enumerate(cleaned.splitlines(), 1):
+                m = INSTALL_IDENTITY_LIT_RE.search(line)
+                if m:
+                    errors.append(
+                        f"[ARCH-12] {rel}:{lineno}: install-identity literal {m.group(0)} "
+                        "may only be accessed by src/repository/InstallIdentity.{h,cpp}"
+                    )
+                if DEVICE_ID_QSETTINGS_RE.search(line):
+                    errors.append(
+                        f"[ARCH-12] {rel}:{lineno}: persisted 'deviceId' QSettings access "
+                        "may only live in src/repository/InstallIdentity.{h,cpp}"
+                    )
+
+        if rel not in MACHINE_ANCHOR_OWNERS:
+            for lineno, line in enumerate(cleaned.splitlines(), 1):
+                m = MACHINE_ANCHOR_LIT_RE.search(line)
+                if m:
+                    errors.append(
+                        f"[ARCH-12] {rel}:{lineno}: machine-anchor primitive {m.group(0)} "
+                        "may only live in src/source/system/WindowsMachineAnchor.{h,cpp}"
+                    )
+    return errors
+
+
 def check_repo(root: Path, ratchet_path: Path | None = None) -> list[str]:
     src = root / "src"
     if ratchet_path is None:
@@ -789,6 +858,7 @@ def check_repo(root: Path, ratchet_path: Path | None = None) -> list[str]:
     errors.extend(takers_of_the_real_pc(root))
     errors.extend(makers_of_proxied_sockets(root))
     errors.extend(persisted_keys_documented_in_privacy(root))
+    errors.extend(single_owner_of_install_identity(root))
 
     # ARCH-4b: Module-level SCC cycle check
     seen_sccs: set[str] = set()

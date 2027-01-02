@@ -4,80 +4,31 @@
 #include "repository/MoonlightHostRepository.h"
 
 #include "repository/QSettingsJsonRows.h"
-#include "repository/SecretValue.h"
 #include "repository/SettingsKeys.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QRandomGenerator>
 
-#include <array>
+#include <utility>
 
 namespace dish::repository {
 
 MoonlightHostRepository::MoonlightHostRepository(std::shared_ptr<QSettings> settings,
-                                                 std::shared_ptr<source::SecretCipher> cipher)
+                                                 std::shared_ptr<source::SecretCipher> cipher,
+                                                 std::shared_ptr<InstallIdentity> identity)
     : settings_(settings
                     ? std::move(settings)
                     : std::make_shared<QSettings>(QStringLiteral("Dish"), QStringLiteral("Dish"))),
-      cipher_(cipher ? std::move(cipher) : source::makeDefaultSecretCipher()) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    wrapLegacyKey();
-}
-
-// One-time in-place upgrade of the plaintext PEM an older build stored.
-void MoonlightHostRepository::wrapLegacyKey() {
-    const QString stored = settings_->value(QLatin1String(keys::kMoonlightKeyKey)).toString();
-    if (stored.isEmpty() || secret::isWrapped(stored)) { return; }
-    if (const auto wrapped = secret::wrap(*cipher_, stored)) {
-        settings_->setValue(QLatin1String(keys::kMoonlightKeyKey), *wrapped);
-    }
-}
+      identity_(identity
+                    ? std::move(identity)
+                    : std::make_shared<InstallIdentity>(settings_, nullptr, std::move(cipher))) {}
 
 std::optional<moonlight::Identity> MoonlightHostRepository::getOrCreateIdentity() {
-    std::lock_guard<std::mutex> lock(mutex_);
-    const QString cert = settings_->value(QLatin1String(keys::kMoonlightCertKey)).toString();
-    const QString storedKey = settings_->value(QLatin1String(keys::kMoonlightKeyKey)).toString();
-    if (!cert.isEmpty() && !storedKey.isEmpty()) {
-        // A key this account cannot open is no identity at all: mint a fresh
-        // one below, which every remembered host will refuse until it is
-        // paired again. Better than presenting a certificate we cannot sign
-        // for and failing every request with no explanation.
-        if (const auto key = secret::unwrap(*cipher_, storedKey)) {
-            moonlight::Identity id;
-            id.certPem = cert.toStdString();
-            id.privateKeyPem = key->toStdString();
-            return id;
-        }
-    }
-    auto fresh = moonlight::generateIdentity();
-    if (!fresh) { return std::nullopt; }
-    settings_->setValue(QLatin1String(keys::kMoonlightCertKey),
-                        QString::fromStdString(fresh->certPem));
-    const QString keyPem = QString::fromStdString(fresh->privateKeyPem);
-    const auto wrapped = secret::wrap(*cipher_, keyPem);
-    settings_->setValue(QLatin1String(keys::kMoonlightKeyKey), wrapped ? *wrapped : keyPem);
-    return fresh;
+    return identity_->moonlightIdentity();
 }
 
-QString MoonlightHostRepository::getOrCreateUniqueId() {
-    std::lock_guard<std::mutex> lock(mutex_);
-    QString stored = settings_->value(QLatin1String(keys::kMoonlightUniqueIdKey)).toString();
-    if (!stored.isEmpty()) { return stored; }
-    // Sixteen uppercase hex digits, the shape every GameStream host expects.
-    // system() rather than global(): the id is long-lived identity, so it is
-    // seeded from the OS entropy pool the way the key material above is.
-    std::array<quint32, 2> words{};
-    QRandomGenerator::system()->fillRange(words.data(), static_cast<qsizetype>(words.size()));
-    const QString fresh =
-        QString::fromLatin1(QByteArray(reinterpret_cast<const char*>(words.data()),
-                                       static_cast<qsizetype>(sizeof(words)))
-                                .toHex()
-                                .toUpper());
-    settings_->setValue(QLatin1String(keys::kMoonlightUniqueIdKey), fresh);
-    return fresh;
-}
+QString MoonlightHostRepository::getOrCreateUniqueId() { return identity_->moonlightUniqueId(); }
 
 std::optional<QList<models::MoonlightHost>> MoonlightHostRepository::readHosts() const {
     const auto loaded = loadJsonArray(*settings_, QLatin1String(keys::kMoonlightHostListKey));

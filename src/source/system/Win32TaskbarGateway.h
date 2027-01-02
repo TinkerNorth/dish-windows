@@ -30,6 +30,7 @@ class Win32TaskbarGateway final : public QObject,
     Win32TaskbarGateway& operator=(const Win32TaskbarGateway&) = delete;
 
     void attachWindow(void* nativeWindow) override;
+    void setCopy(const TaskbarCopy& copy) override;
     void setOverlay(const reducer::TaskbarOverlayState& overlay) override;
     void setProgress(const reducer::TaskbarProgressState& progress) override;
     void setJumpList(const std::vector<reducer::JumpListPcEntry>& pairedPcs) override;
@@ -44,6 +45,7 @@ class Win32TaskbarGateway final : public QObject,
     void applyProgressNow();
 
     std::unique_ptr<Native> native_;
+    TaskbarCopy copy_;
     reducer::TaskbarOverlayState lastOverlay_;
     reducer::TaskbarProgressState lastProgress_;
     bool filterInstalled_ = false;

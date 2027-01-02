@@ -296,6 +296,7 @@ set(DISH_PURE_CORE_SOURCES
     src/core/model/Protocol.h
     src/core/model/Protocol7Wire.h
     src/core/model/IdentityKey.h
+    src/core/model/UserNotice.h
     src/core/net/Tofu.h
     src/core/net/Tofu.cpp
     src/core/net/AutoProbe.h
@@ -411,7 +412,9 @@ set(DISH_PURE_CORE_SOURCES
     src/core/reducer/SleepCycle.h
     src/core/reducer/LidSleep.h
     src/core/reducer/TrayPresentation.h
-    src/core/reducer/TaskbarPresentation.h)
+    src/core/reducer/TaskbarPresentation.h
+    src/core/reducer/InstallIdentityVerdict.h
+    src/core/reducer/InstallIdentityVerdict.cpp)
 
 # Target 2: dish_io (Models, Util, repository, source, Network, Input, update)
 set(DISH_IO_SOURCES
@@ -434,6 +437,9 @@ set(DISH_IO_SOURCES
     src/repository/RememberedWifiEq.h
     src/repository/SecretCipher.h
     src/repository/SecretValue.h
+    src/repository/MachineAnchorPort.h
+    src/repository/InstallIdentity.h
+    src/repository/InstallIdentity.cpp
     src/repository/OfflineAppLibraryStore.h
     src/repository/SatellitePinRepository.h
     src/repository/SatellitePinRepository.cpp
@@ -516,6 +522,8 @@ set(DISH_IO_SOURCES
     src/source/system/TaskbarGateway.h
     src/source/system/Win32TaskbarGateway.h
     src/source/system/Win32TaskbarGateway.cpp
+    src/source/system/WindowsMachineAnchor.h
+    src/source/system/WindowsMachineAnchor.cpp
     src/source/http/ConnectionSnapshotGateway.h
     src/source/http/ConnectionSnapshotGateway.cpp
     src/source/http/HttpExchange.h
@@ -798,6 +806,8 @@ set(DISH_APP_QML_SOURCES
     src/qml/StreamSettingsViewModel.h
     src/qml/StreamSettingsViewModel.cpp
     src/qml/UpdateViewModel.h
+    src/qml/UserNoticeCopy.h
+    src/qml/UserNoticeCopy.cpp
     src/qml/UpdateViewModel.cpp
     src/qml/AppViewModel.h
     src/qml/AppViewModel.cpp

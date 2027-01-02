@@ -3,6 +3,8 @@
 
 #include "qml/BindingSetupViewModel.h"
 
+#include "qml/UserNoticeCopy.h"
+
 #include "core/moonlight/MoonlightPadSlots.h"
 #include "core/moonlight/MoonlightSessionMachine.h"
 #include "core/reducer/SlotOccupancy.h"
@@ -170,7 +172,7 @@ QString BindingSetupViewModel::displacedSlotName(const QString& connectionId) co
     }
     for (const auto& s : ports_.allSlots()) {
         if (s.boundConnectionId.has_value() && *s.boundConnectionId == connectionId) {
-            return s.name;
+            return slotDisplayName(s);
         }
     }
     return {};

@@ -248,6 +248,52 @@ class CheckRepoRulesTests(unittest.TestCase):
             ["[ARCH-11] PRIVACY.md is missing while src/ persists 1 QSettings key(s)"],
         )
 
+    def test_arch12_install_identity_keys_have_one_owner(self) -> None:
+        _, errs = self._make_repo({
+            "PRIVACY.md": (
+                "`deviceId` `install_machine` `moonlight_uniqueid` "
+                "`moonlight_cert_pem` `moonlight_key_pem`\n"
+            ),
+            "src/repository/SettingsKeys.h": (
+                'inline constexpr const char* kDeviceIdKey = "deviceId";\n'
+                'inline constexpr const char* kInstallMachineKey = "install_machine";\n'
+                'inline constexpr const char* kMoonlightUniqueIdKey = "moonlight_uniqueid";\n'
+                'inline constexpr const char* kMoonlightCertKey = "moonlight_cert_pem";\n'
+                'inline constexpr const char* kMoonlightKeyKey = "moonlight_key_pem";\n'
+            ),
+            "src/repository/InstallIdentity.cpp": (
+                "#include <QSettings>\n"
+                "void ok(QSettings& s) {\n"
+                '    s.value(kDeviceIdKey);\n'
+                '    s.value(kInstallMachineKey);\n'
+                '    s.value("moonlight_uniqueid");\n'
+                "}\n"
+            ),
+            "src/source/system/WindowsMachineAnchor.cpp": (
+                'const wchar_t* v = L"MachineGuid";\n'
+                'const wchar_t* f = L"install-anchor";\n'
+            ),
+            "src/Network/HTTPClient.cpp": (
+                '// Wire JSON key "deviceId" is NOT a QSettings access and must stay allowed.\n'
+                'QJsonObject body{{"deviceId", id}};\n'
+            ),
+            "src/repository/Leak.cpp": (
+                "#include <QSettings>\n"
+                "void bad(QSettings& s) {\n"
+                "    s.value(kDeviceIdKey);\n"
+                "    s.value(kInstallMachineKey);\n"
+                "    s.value(kMoonlightUniqueIdKey);\n"
+                '    s.value("install_machine");\n'
+                '    s.setValue("deviceId", 1);\n'
+                '    const wchar_t* g = L"MachineGuid";\n'
+                '    const wchar_t* a = L"install-anchor";\n'
+                "}\n"
+            ),
+        })
+        arch12 = [e for e in errs if "[ARCH-12]" in e]
+        self.assertEqual(len(arch12), 7, msg=f"Unexpected ARCH-12 errors: {arch12}")
+        self.assertTrue(all("src/repository/Leak.cpp" in e for e in arch12))
+
     def test_stale_ratchet_checked_on_all_seven_maps(self) -> None:
         _, errs = self._make_repo(
             {

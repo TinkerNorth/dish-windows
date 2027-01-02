@@ -12,6 +12,7 @@
 #include "Network/WifiConnectionManager.h"
 #include "architecture/Observable.h"
 #include "composer/ConnectionsComposer.h"
+#include "core/model/UserNotice.h"
 
 #include <QObject>
 #include <QString>
@@ -99,7 +100,7 @@ class ConnectionCoordinator : public QObject {
     void customConnectionFinished(bool ok, const QString& transport, const QString& targetId,
                                   const QString& targetLabel, bool needsPairing,
                                   dish::composer::CustomConnectionErrorKind errorKind,
-                                  const QString& transportErrorMessage);
+                                  const dish::models::UserNotice& transportError);
 
   private:
     void refreshTrust();

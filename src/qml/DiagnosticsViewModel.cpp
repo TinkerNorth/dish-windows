@@ -3,6 +3,8 @@
 
 #include "qml/DiagnosticsViewModel.h"
 
+#include "qml/UserNoticeCopy.h"
+
 #include "Input/GamepadInputProcessor.h"
 #include "Network/WifiConnection.h"
 #include "app/SlotRouter.h"
@@ -398,7 +400,7 @@ QVariantList DiagnosticsViewModel::diagnosticsControllers() const {
     for (const models::ControllerSlot& slot : ports_.allSlots()) {
         QVariantMap row;
         row[QStringLiteral("slotId")] = slot.id;
-        row[QStringLiteral("name")] = slot.name;
+        row[QStringLiteral("name")] = slotDisplayName(slot);
         row[QStringLiteral("recordId")] = QString();
         row[QStringLiteral("chip")] = QString();
         if (ports_.attachedIdentity) {

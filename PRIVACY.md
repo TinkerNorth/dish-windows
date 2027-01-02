@@ -83,6 +83,7 @@ settings listed after the table.
 | `moonlight_binding_list` | Which controller slot and controller identity is bound to which Moonlight host, and as which controller type | Restoring your setup |
 | `moonlight_cert_pem`, `moonlight_key_pem`, `moonlight_uniqueid` | **This install's Moonlight client identity: a self-signed certificate, its private key (encrypted with DPAPI for your account, like the pairing key), and a random client id** | Proving to a Moonlight host that this is the PC it paired with. Secret material, like the pairing key above. Sent **only** to Moonlight hosts you pair with, never to us. |
 | `deviceId` | A random UUID generated on first run, with the dashes stripped | A stable per-install identifier the satellite uses to recognise this client across restarts and IP changes. It is sent **only** to satellites you pair with, never to us. |
+| `install_machine` | A domain-separated SHA-256 hash combining this Windows installation's `MachineGuid` with a random local anchor token stored under `%LOCALAPPDATA%\TinkerNorth\Dish\install-anchor` (never the raw `MachineGuid`) | Detecting when a roaming Windows profile or registry backup is copied onto another PC so the copy renews its device id and clears device-bound pairing secrets instead of colliding with the original PC. Never transmitted anywhere. |
 | `deadzone:<deviceId>` | Per-controller stick and trigger deadzone profile | Restoring your calibration |
 | `motion_enabled:<slotId>`, `motion_preferences`, `rumble_preferences`, `lightbar_preferences`, `mic_preferences`, `speaker_preferences`, `touchpad_mode_preferences`, `trackpad_pick_preferences` | Per-slot feature toggles (motion, rumble, light bar, controller mic, controller speaker, Steam trackpad pick) and per-satellite touchpad routing picks | Restoring your setup |
 | `usb_path_choices` | Per `vid:pid` choice between the SDL path and the USB-direct raw-HID path | Restoring your setup |
@@ -131,7 +132,11 @@ the `If-None-Match` of the next check.
 
 A newer controller list, when one has been downloaded, is kept under
 `%LOCALAPPDATA%\Dish\controllers\v1\`: the list, its strings in six
-languages and the manifest they came with. Cached cover artwork and offline
+languages and the manifest they came with. A random 32-character non-roaming
+installation anchor token is kept at
+`%LOCALAPPDATA%\TinkerNorth\Dish\install-anchor` so Dish can detect a copied
+or roamed registry hive and renew its device identity cleanly; it is never
+transmitted anywhere. Cached cover artwork and offline
 game-library snapshots per paired PC are kept under Qt's cache folder
 (`%LOCALAPPDATA%\TinkerNorth\Dish\cache\art\` and
 `%LOCALAPPDATA%\TinkerNorth\Dish\cache\library-cache\`) and deleted when you
@@ -172,7 +177,10 @@ uninstaller (`unins000.exe`, beside `dish.exe`) removes all three.
 
 The app also **reads** (never writes)
 `HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`
-to follow your Windows light/dark setting, and
+to follow your Windows light/dark setting,
+`HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Cryptography` (`MachineGuid`, hashed
+locally with a random anchor token into `install_machine` and never stored raw
+or transmitted), and
 `HKEY_LOCAL_MACHINE\HARDWARE\DESCRIPTION\System\BIOS` for the
 manufacturer and product names your PC's firmware gives it, which name this
 PC's model in a diagnostics file (section 2.6) and nowhere else.
@@ -602,7 +610,7 @@ apps do, so this is the equivalent list of what the app touches.
 | Windows Media Foundation and Direct3D 11 / DXGI video decoding | Hardware-accelerated and software-fallback decoding and rendering of a paired PC's screen in the Play window (`mfplat.dll` and `d3d11.dll` loaded from System32). |
 | `SetThreadExecutionState` | Preventing idle sleep while a controller is actively streaming, and keeping the display awake while the Play window is visible and receiving changing pictures (lapsing after 10 minutes of a still picture; never for sound alone). Released immediately when viewing or streaming stops. |
 | `HKEY_CURRENT_USER` registry read and write | Settings and pairing state, as listed in section 2.1. |
-| `HKEY_LOCAL_MACHINE` registry read | The firmware's manufacturer and product names (section 2.1), and the installer's three answers after an all-users install. Never written. |
+| `HKEY_LOCAL_MACHINE` registry read | The firmware's manufacturer and product names (section 2.1), `SOFTWARE\Microsoft\Cryptography\MachineGuid` (hashed locally to bind this install's identity to this PC; never stored raw or transmitted), and the installer's three answers after an all-users install. Never written. |
 | `%LOCALAPPDATA%\Dish\` file write | The crash dump and crash log, the `updates\` folder, a newer controller list under `controllers\v1\` and the diagnostics files under `diagnostics\`, as section 2.1 describes. |
 | Simple MAPI (`mapi32.dll`), the default `mailto:` handler, and Explorer | *Continue in your mail app* hands the message and its file to your mail app, or opens a `mailto:` link when none answers MAPI, then shows the file in Explorer; *Save diagnostics* shows the file it wrote. Section 2.6. Only when you click one of them. |
 | The device tree and a controller's USB hub | For a controller Dish reads directly, once when it is plugged in, its USB device, configuration and HID report descriptors, asked of the hub it is plugged into, as Windows' own USB tools do; never its serial number. Section 2.6. |

@@ -11,6 +11,7 @@
 #include "Network/HTTPClient.h"
 #include "Network/WifiConnection.h"
 #include "Network/WifiConnectionManager.h"
+#include "qml/UserNoticeCopy.h"
 #include "core/model/Protocol.h"
 #include "core/net/Tofu.h"
 #include "core/reducer/Reconcile.h"
@@ -84,7 +85,7 @@ const QString kOtherPrivateIp = QStringLiteral("10.0.0.6");
 const QString kIpv6Ip = QStringLiteral("[fd00::5]");
 // TEST-NET-3 (RFC 5737): public, and never a real host.
 const QString kPublicIp = QStringLiteral("203.0.113.5");
-const char* const kManagerContext = "dish::net::WifiConnectionManager";
+const char* const kManagerContext = "UserNoticeCopy";
 
 const QString kWireFailedMsg =
     QStringLiteral("The satellite accepted, but the controller link would not open. Try again.");
@@ -314,7 +315,8 @@ void requireGrantReleased(const ManagerFixture& f) {
 void requireOneError(const std::vector<ConnectionEvent>& events, const QString& message) {
     REQUIRE(events.size() == 1);
     REQUIRE(events.front().kind == ConnectionEventKind::Error);
-    REQUIRE(events.front().message.toStdString() == message.toStdString());
+    REQUIRE(dish::qml::formatUserNotice(events.front().error).toStdString() ==
+            message.toStdString());
 }
 
 void requireOneError(const ManagerFixture& f, const QString& message) {
@@ -1010,7 +1012,8 @@ TEST_CASE("wifi manager: custom hostname resolution validates private IPv4 post-
     f.effects.finishResolves({kPublicIp});
     REQUIRE(publicCalled);
     CHECK_FALSE(publicRes.ok);
-    CHECK(publicRes.errorMessage == kNonLocalMsg.arg(QStringLiteral("public-sat.local")));
+    CHECK(dish::qml::formatUserNotice(publicRes.error) ==
+          kNonLocalMsg.arg(QStringLiteral("public-sat.local")));
     REQUIRE(f.rest->requests().empty());
     REQUIRE(f.manager->get(kNewId) == nullptr);
 
@@ -1021,7 +1024,7 @@ TEST_CASE("wifi manager: custom hostname resolution validates private IPv4 post-
         [&](const dish::net::WifiConnectionManager::CustomSatelliteResult& r) { ipv6Res = r; });
     f.effects.finishResolves({QStringLiteral("fe80::1")});
     CHECK_FALSE(ipv6Res.ok);
-    CHECK_FALSE(ipv6Res.errorMessage.isEmpty());
+    CHECK_FALSE(ipv6Res.error.empty());
     REQUIRE(f.rest->requests().empty());
 
     // Unreachable custom target leaves NO unremembered ghost connection behind.
@@ -1035,7 +1038,7 @@ TEST_CASE("wifi manager: custom hostname resolution validates private IPv4 post-
         });
     REQUIRE(pumpUntil([&] { return unreachableDone; }));
     CHECK_FALSE(unreachableRes.ok);
-    CHECK_FALSE(unreachableRes.errorMessage.isEmpty());
+    CHECK_FALSE(unreachableRes.error.empty());
     REQUIRE(f.manager->get(kNewId) == nullptr);
 
     // Reachable hostname resolving to private IPv4 reaches pairing cleanly with needsPairing =
@@ -1080,7 +1083,7 @@ TEST_CASE("wifi manager: custom Tailscale CGNAT addresses, MagicDNS, and custom 
         0);
     REQUIRE(badPortDone);
     CHECK_FALSE(badPortRes.ok);
-    CHECK_FALSE(badPortRes.errorMessage.isEmpty());
+    CHECK_FALSE(badPortRes.error.empty());
     CHECK(f.rest->requests().empty());
     CHECK(f.effects.totalResolvesStarted() == 0);
 
@@ -1423,7 +1426,7 @@ TEST_CASE("wifi manager: hostname repoint or spoofed beacon onto a different pin
     f.effects.finishResolves({QStringLiteral("100.64.0.99")});
     REQUIRE(customDone);
     CHECK_FALSE(customRes.ok);
-    CHECK(customRes.errorMessage == kIdentityChangedMsg);
+    CHECK(dish::qml::formatUserNotice(customRes.error) == kIdentityChangedMsg);
     CHECK(f.rest->requests().empty());
 
     // 4. Spoofed discovery beacon claiming host-a at Host B's IP must not auto-dial or connect.
@@ -1973,7 +1976,7 @@ struct TlsManagerFixture {
 
     bool toldTheIdentityChanged() const {
         return std::any_of(events.begin(), events.end(), [](const ConnectionEvent& e) {
-            return e.message == kIdentityChangedMsg;
+            return dish::qml::formatUserNotice(e.error) == kIdentityChangedMsg;
         });
     }
 };

@@ -3,7 +3,6 @@
 
 #include "source/store/ThemePreferenceStore.h"
 
-#include <QCoreApplication>
 #include <QSettings>
 
 namespace dish::source {
@@ -34,21 +33,6 @@ ThemeMode themeModeFromStorage(const QString& value) {
     if (value == QLatin1String(kStorageLight)) { return ThemeMode::Light; }
     if (value == QLatin1String(kStorageDark)) { return ThemeMode::Dark; }
     return ThemeMode::System;
-}
-
-QString themeModeLabel(ThemeMode mode) {
-    // Locale-aware: routed through translate so a localized run picks the bundled
-    // form. The context literal must be passed inline (lupdate cannot resolve a
-    // context held in a variable). Mirrors android's settings_appearance_* ids.
-    switch (mode) {
-    case ThemeMode::Light:
-        return QCoreApplication::translate("dish::source::ThemePreferenceStore", "Light");
-    case ThemeMode::Dark:
-        return QCoreApplication::translate("dish::source::ThemePreferenceStore", "Dark");
-    case ThemeMode::System:
-        break;
-    }
-    return QCoreApplication::translate("dish::source::ThemePreferenceStore", "System");
 }
 
 ThemeMode ThemePreferenceStore::readInitial(QSettings& settings) {

@@ -26,6 +26,7 @@
 #include "source/system/PowerStatus.h"
 #include "source/system/UsbHostProbe.h"
 #include "source/system/Win32TaskbarGateway.h"
+#include "source/system/WindowsMachineAnchor.h"
 #include "source/usb/WinHidGateway.h"
 
 #include <algorithm>
@@ -122,18 +123,29 @@ AppModel::Surroundings AppModel::Surroundings::ofThisPc() {
                     return std::make_unique<source::usb::WinHidGateway>(models);
                 },
             .wifi = net::realWifiManagerEffects(),
-            .moonlightScan = &net::MoonlightManager::scanLan};
+            .moonlightScan = &net::MoonlightManager::scanLan,
+            .machineAnchor = std::make_shared<source::WindowsMachineAnchor>(),
+            .connectionSettings = nullptr};
 }
 
 AppModel::AppModel(Surroundings surroundings, QObject* parent)
-    : QObject(parent), store_(std::make_unique<net::ConnectionStore>()),
+    : QObject(parent),
+      connectionSettings_(
+          surroundings.connectionSettings
+              ? std::move(surroundings.connectionSettings)
+              : std::make_shared<QSettings>(QStringLiteral("Dish"), QStringLiteral("Dish"))),
+      installIdentity_(std::make_shared<repository::InstallIdentity>(
+          connectionSettings_, std::move(surroundings.machineAnchor))),
+      settledIdentity_(installIdentity_->settle()),
+      store_(std::make_unique<net::ConnectionStore>(connectionSettings_, installIdentity_)),
       wifi_(std::make_unique<net::WifiConnectionManager>(store_.get(), new net::HTTPClient,
                                                          std::move(surroundings.wifi), nullptr)),
       hub_(std::make_unique<net::ConnectionHub>(wifi_.get(), store_.get(), nullptr)),
       connections_(
           std::make_unique<composer::ConnectionCoordinator>(wifi_.get(), hub_.get(), nullptr)),
       diagnosticsRecorder_(connections_->connections(), &diagnosticsLog_, &wallClockMs),
-      moonlight_(nullptr, std::move(surroundings.moonlightScan)),
+      moonlight_(connectionSettings_, std::move(surroundings.moonlightScan), installIdentity_,
+                 nullptr),
       bridge_(std::make_unique<input::SDLGamepadBridge>(&processor_, padModels_, nullptr)),
       featureSettings_(std::make_unique<FeatureSettings>(nullptr)),
       autoReconnectTimer_(std::make_unique<QTimer>(nullptr)),
@@ -206,8 +218,8 @@ AppModel::AppModel(Surroundings surroundings, QObject* parent)
     // this the user watches their bind undo itself with no reason given.
     QObject::connect(wifi_.get(), &net::WifiConnectionManager::slotRegistrationFailed, this,
                      [this](const QString&) {
-                         emit errorMessage(
-                             tr("The satellite wouldn’t accept that controller. Binding undone."));
+                         emit noticeRaised(models::UserNotice{
+                             models::UserNoticeKind::SatelliteRejectedController});
                      });
     // The toast for this already fires from onWifiEvent; this is the typed edge
     // the pairing sheet needs to stay open and mark the field inline.
@@ -763,6 +775,11 @@ void AppModel::installRumbleHandlers() {
     }
 }
 
+void AppModel::setShellCopy(source::TrayCopy trayCopy, const source::TaskbarCopy& taskbarCopy) {
+    if (tray_ != nullptr) { tray_->setCopy(std::move(trayCopy)); }
+    if (taskbarGateway_ != nullptr) { taskbarGateway_->setCopy(taskbarCopy); }
+}
+
 void AppModel::start() {
     bridge_->start(featureSettings_->pumpPolicy());
     wifi_->autoReconnectAll();
@@ -1157,30 +1174,30 @@ void AppModel::onWifiEvent(const net::ConnectionEvent& evt) {
         emit stateChanged();
         break;
     case net::ConnectionEventKind::Error:
-        emit errorMessage(evt.message);
+        if (!evt.error.empty()) { emit noticeRaised(evt.error); }
         break;
     }
 }
 
 void AppModel::onUsbNotice(const reducer::UsbController& c, reducer::UsbNotice notice) {
-    // Fall back to a generic noun when the FSM controller has no name yet.
-    const QString name = c.name.empty() ? tr("Controller") : QString::fromStdString(c.name);
-    QString msg;
+    models::UserNoticeKind kind = models::UserNoticeKind::None;
     switch (notice) {
     case reducer::UsbNotice::SwitchToDirectFailed:
-        msg = tr("Couldn’t switch %1 to Direct mode. Keeping it on Standard.").arg(name);
+        kind = models::UserNoticeKind::UsbSwitchToDirectFailed;
         break;
     case reducer::UsbNotice::NeedsReplug:
-        msg = tr("%1 needs to be unplugged and reconnected.").arg(name);
+        kind = models::UserNoticeKind::UsbNeedsReplug;
         break;
     case reducer::UsbNotice::RolledBackToDirect:
-        msg = tr("%1 stayed on Direct mode.").arg(name);
+        kind = models::UserNoticeKind::UsbRolledBackToDirect;
         break;
     case reducer::UsbNotice::RestoreFailed:
-        msg = tr("Couldn’t return %1 to Standard mode.").arg(name);
+        kind = models::UserNoticeKind::UsbRestoreFailed;
         break;
     }
-    if (!msg.isEmpty()) { emit errorMessage(msg); }
+    if (kind != models::UserNoticeKind::None) {
+        emit noticeRaised(models::UserNotice{kind, c.name});
+    }
 }
 
 bool AppModel::patchSlotDirectPollRates() {
@@ -1480,12 +1497,11 @@ void AppModel::appendSdlSlots(const QList<input::SDLGamepadBridge::Device>& sdlD
         s.productId = d.productId;
         s.hostBuiltIn = reducer::isHostBuiltInPad(d.vendorId, d.productId);
         if (s.hostBuiltIn) {
-            s.name = reducer::isSteamDeckProductName(machine_.model.toStdString())
-                         ? tr("This Steam Deck's controls")
-                         : tr("This handheld's controls");
-        } else {
-            s.name = d.name;
+            s.builtInKind = reducer::isSteamDeckProductName(machine_.model.toStdString())
+                                ? models::BuiltInPadKind::SteamDeck
+                                : models::BuiltInPadKind::Handheld;
         }
+        s.name = d.name;
         s.padIdentity = d.identity;
         s.capabilities.hasMotion = d.motionCapable;
         s.capabilities.hasLightbar = d.hasLightbar;
@@ -2199,9 +2215,8 @@ void AppModel::applyBindingPresence() {
     // Only now, with the guard clear and the state settled: a toast is UI, and
     // whatever it reaches must be free to call back into this model.
     for (const auto& label : notices) {
-        emit errorMessage(label.isEmpty()
-                              ? tr("Controller disconnected. Binding removed.")
-                              : tr("Controller disconnected. Unbound from %1.").arg(label));
+        emit noticeRaised(models::UserNotice{models::UserNoticeKind::ControllerDisconnectedUnbound,
+                                             label.toStdString()});
     }
 }
 

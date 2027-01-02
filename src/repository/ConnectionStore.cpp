@@ -7,7 +7,6 @@
 
 #include <QSet>
 #include <QStringList>
-#include <QUuid>
 
 #include <utility>
 
@@ -50,10 +49,12 @@ void migrateLegacyNamespaces(QSettings& settings) {
 
 } // namespace
 
-ConnectionStore::ConnectionStore(std::shared_ptr<QSettings> settings)
+ConnectionStore::ConnectionStore(std::shared_ptr<QSettings> settings,
+                                 std::shared_ptr<InstallIdentity> identity)
     : settings_(settings
                     ? std::move(settings)
                     : std::make_shared<QSettings>(QStringLiteral("Dish"), QStringLiteral("Dish"))),
+      identity_(identity ? std::move(identity) : std::make_shared<InstallIdentity>(settings_)),
       satellites_(nullptr), screenGrants_(nullptr), keys_(nullptr), pins_(nullptr) {
     migrateLegacyNamespaces(*settings_);
     satellites_ = std::make_unique<RememberedSatelliteRepository>(settings_);
@@ -62,16 +63,7 @@ ConnectionStore::ConnectionStore(std::shared_ptr<QSettings> settings)
     pins_ = std::make_unique<SatellitePinRepository>(settings_);
 }
 
-QString ConnectionStore::getOrCreateDeviceId() {
-    // Non-const on purpose: const blocks the implicit move on the return below
-    // and costs a QString copy on the common hit path.
-    auto existing = settings_->value(QLatin1String(keys::kDeviceIdKey)).toString();
-    if (!existing.isEmpty()) { return existing; }
-    const auto fresh =
-        QUuid::createUuid().toString(QUuid::WithoutBraces).remove(QLatin1Char('-')).toLower();
-    settings_->setValue(QLatin1String(keys::kDeviceIdKey), fresh);
-    return fresh;
-}
+QString ConnectionStore::getOrCreateDeviceId() { return identity_->deviceId(); }
 
 QList<models::RememberedWifi> ConnectionStore::remembered() const {
     const auto all = satellites_->all();
@@ -259,10 +251,12 @@ void ConnectionStore::forgetSatellite(const QString& id) {
 }
 
 std::optional<QString> ConnectionStore::satelliteSharedKey(const QString& id) const {
+    if (identity_->isMixedStanding()) { return std::nullopt; }
     return keys_->get(id);
 }
 
 void ConnectionStore::setSatelliteSharedKey(const QString& id, const QString& keyHex) {
+    if (identity_->isMixedStanding()) { return; }
     keys_->put(id, keyHex);
 }
 

@@ -252,8 +252,13 @@ MoonlightManager::MoonlightManager(std::shared_ptr<QSettings> settings, QObject*
 
 MoonlightManager::MoonlightManager(std::shared_ptr<QSettings> settings, ScanFn scan,
                                    QObject* parent)
-    : QObject(parent),
-      repo_(std::make_unique<repository::MoonlightHostRepository>(std::move(settings))),
+    : MoonlightManager(std::move(settings), std::move(scan), nullptr, parent) {}
+
+MoonlightManager::MoonlightManager(std::shared_ptr<QSettings> settings, ScanFn scan,
+                                   std::shared_ptr<repository::InstallIdentity> identity,
+                                   QObject* parent)
+    : QObject(parent), repo_(std::make_unique<repository::MoonlightHostRepository>(
+                           std::move(settings), nullptr, std::move(identity))),
       scan_(std::move(scan)) {
     repo_->dropPadNumbers();
     bindings_ = repo_->bindings();
@@ -608,16 +613,17 @@ void MoonlightManager::probeCustomResolvedHost(std::uint64_t gen, const QString&
                     callback = std::move(cb)](const MoonlightXmlResponse& r) {
         if (gen != customProbeGeneration_) { return; }
         if (!r.reachable || !r.ok()) {
-            const QString msg =
+            const models::UserNotice error =
                 (r.reachable && !r.statusMessage.isEmpty())
-                    ? r.statusMessage
-                    : tr("Could not reach a Moonlight host at %1:%2. Check the address and try "
-                         "again.")
-                          .arg(displayHost)
-                          .arg(httpPort);
+                    ? models::UserNotice{models::UserNoticeKind::RawDetail,
+                                         r.statusMessage.toStdString()}
+                    : models::UserNotice{models::UserNoticeKind::MoonlightHostUnreachable,
+                                         displayHost.toStdString(), httpPort};
             qCWarning(lcMoonlightManager)
-                << "custom probe failed for" << resolvedIp << "port" << httpPort << ":" << msg;
-            if (callback) { callback({false, false, {}, {}, msg}); }
+                << "custom probe failed for" << resolvedIp << "port" << httpPort << ":"
+                << (r.reachable && !r.statusMessage.isEmpty() ? r.statusMessage
+                                                              : QStringLiteral("unreachable"));
+            if (callback) { callback({false, false, {}, {}, error}); }
             return;
         }
 
@@ -684,7 +690,7 @@ void MoonlightManager::probeCustomHost(const QString& address, const QString& na
                 false,
                 {},
                 {},
-                tr("Enter a valid address or hostname, such as 192.168.1.20.")});
+                models::UserNotice{models::UserNoticeKind::InvalidMoonlightAddress}});
         }
         return;
     }
@@ -712,8 +718,12 @@ void MoonlightManager::probeCustomHost(const QString& address, const QString& na
         const auto picked = pickMoonlightResolvedAddress(candidates);
         if (!picked.has_value()) {
             if (callback) {
-                callback(
-                    {false, false, {}, {}, tr("Could not find %1 on your network.").arg(hostQ)});
+                callback({false,
+                          false,
+                          {},
+                          {},
+                          models::UserNotice{models::UserNoticeKind::HostResolveFailed,
+                                             hostQ.toStdString()}});
             }
             return;
         }
