@@ -320,13 +320,16 @@ void applyMoonlightReattachments(
     QList<moonlight::PresentPadQt> present;
     QSet<QString> driving;
     QHash<QString, QString> nameOf;
+    QHash<QString, bool> builtInOf;
     for (const auto& slot : slotList) {
         nameOf.insert(slot.id, slot.name);
+        builtInOf.insert(slot.id, slot.hostBuiltIn);
         present.append({slot.id, slot.padIdentity, slot.bindable});
         if (!moonlight->boundHostFor(slot.id).isEmpty()) { driving.insert(slot.id); }
     }
     for (const auto& item : moonlight::bindingsToReattach(standing, present, driving)) {
         models::MoonlightBinding binding = item.binding;
+        const bool wasIdentityLess = binding.padIdentity.isEmpty();
         if (binding.slotId != item.slotId || binding.padIdentity != item.identity) {
             moonlight->forgetBinding(binding.slotId);
             binding.slotId = item.slotId;
@@ -334,14 +337,52 @@ void applyMoonlightReattachments(
             moonlight->rememberBinding(binding);
         }
         const QString refusal = bindSlotFn(binding.slotId, binding.hostId, binding.controllerType);
-        const auto xbox = input::xboxControllerOf(binding.padIdentity.toStdString());
-        if (!refusal.isEmpty() || !xbox.has_value()) { continue; }
-        noticeFn(binding.slotId,
-                 QCoreApplication::translate("dish::qml::ControllerCardMaps",
-                                             "%1 is Xbox controller %2, so it is bound to %3 again")
-                     .arg(nameOf.value(binding.slotId))
-                     .arg(*xbox)
-                     .arg(moonlightHostLabel(moonlight->hostRows(), binding.hostId)));
+        if (!refusal.isEmpty()) { continue; }
+
+        const bool isBuiltIn = builtInOf.value(binding.slotId, false);
+        const auto kind =
+            wasIdentityLess && !isBuiltIn
+                ? input::PadIdentityKind::SlotOnly
+                : input::classifyPadIdentity(binding.padIdentity.toStdString(), isBuiltIn);
+        if (kind == input::PadIdentityKind::Unique) { continue; }
+
+        const QString padName = nameOf.value(binding.slotId);
+        const QString hostLabel = moonlightHostLabel(moonlight->hostRows(), binding.hostId);
+        QString msg;
+        switch (kind) {
+        case input::PadIdentityKind::Unique:
+            break;
+        case input::PadIdentityKind::XInputSlot:
+            msg =
+                QCoreApplication::translate("dish::qml::ControllerCardMaps",
+                                            "%1 is Xbox controller %2, so it is bound to %3 again")
+                    .arg(padName)
+                    .arg(input::xboxControllerOf(binding.padIdentity.toStdString()).value_or(1))
+                    .arg(hostLabel);
+            break;
+        case input::PadIdentityKind::PortOnly:
+            msg = QCoreApplication::translate(
+                      "dish::qml::ControllerCardMaps",
+                      "%1 is on the saved USB port, so it is bound to %2 again")
+                      .arg(padName)
+                      .arg(hostLabel);
+            break;
+        case input::PadIdentityKind::ModelOnly:
+            msg = QCoreApplication::translate(
+                      "dish::qml::ControllerCardMaps",
+                      "%1 matches the saved controller model, so it is bound to %2 again")
+                      .arg(padName)
+                      .arg(hostLabel);
+            break;
+        case input::PadIdentityKind::SlotOnly:
+            msg = QCoreApplication::translate(
+                      "dish::qml::ControllerCardMaps",
+                      "%1 took the saved controller slot, so it is bound to %2 again")
+                      .arg(padName)
+                      .arg(hostLabel);
+            break;
+        }
+        if (!msg.isEmpty()) { noticeFn(binding.slotId, msg); }
     }
 }
 

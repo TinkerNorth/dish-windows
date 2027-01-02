@@ -22,6 +22,15 @@ namespace dish::input {
 inline constexpr std::string_view kGuidIdentity = "guid:";
 inline constexpr std::size_t kGuidDigits = 32;
 
+// How reliably a saved Moonlight binding can tell one controller apart from another (WIN-31).
+enum class PadIdentityKind : std::uint8_t {
+    Unique,     // serial number or built-in handheld controller (unambiguous)
+    XInputSlot, // external XInput controller known only by slot 1..4
+    PortOnly,   // USB/HID device path only, without a serial number
+    ModelOnly,  // model GUID only (e.g. Windows.Gaming.Input with no serial or path)
+    SlotOnly,   // identity-less (e.g. directly driven USB pad or pre-identity legacy record)
+};
+
 inline std::optional<std::uint8_t> guidHexByte(std::string_view two) noexcept {
     const auto nibble = [](char c) noexcept -> int {
         if (c >= '0' && c <= '9') { return c - '0'; }
@@ -99,6 +108,32 @@ inline std::string currentPadIdentity(const std::string& saved) {
     const auto slot = xinputSlotOfPath(rest.substr(kPath.size()));
     if (!slot.has_value()) { return saved; }
     return xinputPadIdentity(guid, *slot);
+}
+
+// Classifies how reliably a saved Moonlight binding identifies a specific physical controller
+// (WIN-31). Built-in handheld controls and serial-identified pads are Unique; everything else
+// (XInput slot, USB path, model-only WGI, or identity-less / direct slot) is surfaced with a note.
+inline PadIdentityKind classifyPadIdentity(std::string_view identity,
+                                           bool hostBuiltIn = false) noexcept {
+    if (hostBuiltIn) { return PadIdentityKind::Unique; }
+    if (identity.empty()) { return PadIdentityKind::SlotOnly; }
+    if (xboxControllerOf(identity).has_value()) { return PadIdentityKind::XInputSlot; }
+    if (identity.starts_with(kGuidIdentity) &&
+        identity.size() >= kGuidIdentity.size() + kGuidDigits) {
+        const std::string_view guid = identity.substr(kGuidIdentity.size(), kGuidDigits);
+        if (isBuiltInPadGuid(guid)) { return PadIdentityKind::Unique; }
+        const std::string_view rest = identity.substr(kGuidIdentity.size() + kGuidDigits);
+        if (rest.empty()) { return PadIdentityKind::ModelOnly; }
+        constexpr std::string_view kSerial = "/serial:";
+        if (rest.starts_with(kSerial) && rest.size() > kSerial.size()) {
+            return PadIdentityKind::Unique;
+        }
+        constexpr std::string_view kPath = "/path:";
+        if (rest.starts_with(kPath) && rest.size() > kPath.size()) {
+            return PadIdentityKind::PortOnly;
+        }
+    }
+    return PadIdentityKind::SlotOnly;
 }
 
 } // namespace dish::input

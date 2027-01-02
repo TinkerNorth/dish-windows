@@ -385,3 +385,69 @@ TEST_CASE("moonlight reattach: a handheld's built-in XInput controls keep their 
     REQUIRE(next.saved().size() == 1);
     CHECK(next.saved().front().padIdentity == legionGoModel);
 }
+
+TEST_CASE("moonlight reattach: WGI model-only, port-only, direct, and legacy identity-less "
+          "bindings surface a clear notice with Undo (WIN-31)",
+          "[moonlight][reattach][win31]") {
+    const QString wgiModel = QStringLiteral("guid:0300509d4c050000e60c000000016800");
+    const QString usbPort = wgiModel + QStringLiteral("/path:\\\\?\\hid#vid_054c&pid_0ce6#0001");
+
+    SECTION("Windows.Gaming.Input model-only pad") {
+        const auto settings = settingsWithHost();
+        Run(settings, wgiModel).bindPadTo(kHostId);
+        Run next(settings, wgiModel);
+        next.padAppears();
+        CHECK(next.hostOfPad() == kHostId);
+        REQUIRE(next.notices().size() == 1);
+        CHECK(next.notices().front().message ==
+              QStringLiteral("Xbox 360 Controller matches the saved controller model, so it is "
+                             "bound to Study PC again"));
+        CHECK(next.notices().front().actionLabel == QStringLiteral("Undo"));
+        next.notices().front().action();
+        CHECK(next.hostOfPad().isEmpty());
+        CHECK(next.saved().isEmpty());
+    }
+
+    SECTION("USB port-only pad") {
+        const auto settings = settingsWithHost();
+        Run(settings, usbPort).bindPadTo(kHostId);
+        Run next(settings, usbPort);
+        next.padAppears();
+        CHECK(next.hostOfPad() == kHostId);
+        REQUIRE(next.notices().size() == 1);
+        CHECK(next.notices().front().message ==
+              QStringLiteral("Xbox 360 Controller is on the saved USB port, so it is bound to "
+                             "Study PC again"));
+        CHECK(next.notices().front().actionLabel == QStringLiteral("Undo"));
+    }
+
+    SECTION("directly driven pad with no identity") {
+        const auto settings = settingsWithHost();
+        Run(settings, QString()).bindPadTo(kHostId);
+        Run next(settings, QString());
+        next.padAppears();
+        CHECK(next.hostOfPad() == kHostId);
+        REQUIRE(next.notices().size() == 1);
+        CHECK(next.notices().front().message ==
+              QStringLiteral("Xbox 360 Controller took the saved controller slot, so it is bound "
+                             "to Study PC again"));
+        CHECK(next.notices().front().actionLabel == QStringLiteral("Undo"));
+    }
+
+    SECTION("legacy identity-less record matching a pad that now carries a serial") {
+        const auto settings = settingsWithHost();
+        MoonlightBinding legacy;
+        legacy.slotId = QStringLiteral("sdl:4");
+        legacy.hostId = kHostId;
+        legacy.padIdentity = QString();
+        dish::repository::MoonlightHostRepository(settings).rememberBinding(legacy);
+
+        Run next(settings, kDualSense);
+        next.padAppears();
+        CHECK(next.hostOfPad() == kHostId);
+        REQUIRE(next.notices().size() == 1);
+        CHECK(next.notices().front().message ==
+              QStringLiteral("Xbox 360 Controller took the saved controller slot, so it is bound "
+                             "to Study PC again"));
+    }
+}

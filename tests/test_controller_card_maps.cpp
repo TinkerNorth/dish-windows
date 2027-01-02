@@ -430,6 +430,7 @@ TEST_CASE("controller maps: a controller's page has each fact of its slot in its
               in.touchpadMode = QStringLiteral("mouse");
               in.isMoonlight = true;
           }) == R"({"bound":true,"boundConnectionId":"mid:m1","boundHostKind":"moonlight",)"
+                R"("savedBindingNote":"Saved for this controller slot, not for this controller",)"
                 R"("touchpadMode":"mouse"})");
     CHECK(says([](In& in) { in.boundLabel = QStringLiteral("Study PC"); }) ==
           R"({"boundLabel":"Study PC"})");
@@ -462,7 +463,30 @@ TEST_CASE("controller maps: a controller's page has each fact of its slot in its
     CHECK(says([](In& in) { answered(in.slot, proto::kApplyOk); }) == "{}");
 
     // External XInput pad on Moonlight shows its Xbox controller number; built-in handheld never
-    // does.
+    // does. Port-only, model-only (WGI), and identity-less records each carry a clear note
+    // (WIN-31).
+    const auto noteFor = [](bool isMoonlight, const QString& identity, bool builtIn = false) {
+        In in;
+        in.isMoonlight = isMoonlight;
+        in.boundConnectionId = QStringLiteral("ml:ip:192.0.2.20");
+        in.slot.padIdentity = identity;
+        in.slot.hostBuiltIn = builtIn;
+        return dish::qml::buildSlotDetail(in).value(QStringLiteral("savedBindingNote")).toString();
+    };
+    const QString dualSenseGuid = QStringLiteral("guid:0300509d4c050000e60c000000016800");
+    CHECK(noteFor(true, QStringLiteral("guid:030000005e0400008e02000000007801/xinput:0")) ==
+          QStringLiteral("Saved for Xbox controller 1, not for this controller"));
+    CHECK(noteFor(true, dualSenseGuid + QStringLiteral("/path:hid#0001")) ==
+          QStringLiteral("Saved for this USB port, not for this controller"));
+    CHECK(noteFor(true, dualSenseGuid) ==
+          QStringLiteral("Saved for this controller model, not for this controller"));
+    CHECK(noteFor(true, QString()) ==
+          QStringLiteral("Saved for this controller slot, not for this controller"));
+    CHECK(noteFor(true, dualSenseGuid + QStringLiteral("/serial:7c-66-ef")).isEmpty());
+    CHECK(noteFor(true, QStringLiteral("guid:030000005e0400008e02000000007801/xinput:0"), true)
+              .isEmpty());
+    CHECK(noteFor(false, dualSenseGuid).isEmpty());
+
     In external;
     external.isMoonlight = true;
     external.slot.padIdentity = QStringLiteral("guid:030000005e0400008e02000000007801/xinput:0");
