@@ -191,6 +191,23 @@ class CheckRepoRulesTests(unittest.TestCase):
                          ["[RATCHET] Remove gateway that makes no request from INTERNET_GATEWAYS: "
                           "src/update/HttpGateways.cpp"])
 
+    def test_arch11_persisted_keys_documented_in_privacy(self) -> None:
+        _, errs = self._make_repo({
+            "PRIVACY.md": "Documented keys: `known_key`.\n",
+            "src/source/store/DemoStore.h": (
+                "#include <QSettings>\n"
+                'inline constexpr const char* kKnownKey = "known_key";\n'
+                'inline constexpr const char* kSecretNewKey = "undocumented_key";\n'
+                'constexpr const char* kFieldKey = "vk";\n'
+            ),
+        })
+        arch11 = [e for e in errs if "[ARCH-11]" in e]
+        self.assertEqual(
+            arch11,
+            ["[ARCH-11] src/source/store/DemoStore.h: persisted QSettings key 'undocumented_key' "
+             "(kSecretNewKey) is missing from PRIVACY.md"],
+        )
+
     def test_stale_ratchet_checked_on_all_seven_maps(self) -> None:
         _, errs = self._make_repo(
             {

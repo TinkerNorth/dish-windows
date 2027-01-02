@@ -250,6 +250,8 @@ class AppModel : public QObject {
     source::MicMuteStore* micMuteStore() { return &micMuteStore_; }
     source::TouchpadModeStore* touchpadModeStore() { return &touchpadModeStore_; }
     source::TrackpadPickStore* trackpadPickStore() { return &trackpadPickStore_; }
+    void forgetPerPcState(const QString& pcId);
+    void migratePerPcState(const QString& oldPcId, const QString& newPcId);
 
     // Both mute controls land here: the slot card's click and (via the
     // observer's edge upcall) the DualSense's own button. Writes the store,

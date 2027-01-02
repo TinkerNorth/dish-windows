@@ -447,6 +447,36 @@ def makers_of_proxied_sockets(root: Path) -> list[str]:
     return errors
 
 
+def persisted_keys_documented_in_privacy(root: Path) -> list[str]:
+    """ARCH-11: every persisted QSettings key constant declared in src/ is documented in PRIVACY.md."""
+    privacy_path = root / "PRIVACY.md"
+    if not privacy_path.exists():
+        return []
+    privacy_text = privacy_path.read_text("utf-8", errors="replace")
+    key_decl_re = re.compile(
+        r'(?:inline\s+|static\s+)?constexpr\s+(?:const\s+)?char\*\s+(k\w+)\s*=\s*"([^"]+)"'
+    )
+    errors: list[str] = []
+    for p in sorted((root / "src").rglob("*")):
+        if p.suffix not in {".h", ".hpp", ".cpp"}:
+            continue
+        text = p.read_text("utf-8", errors="replace")
+        if "QSettings" not in text and p.name != "SettingsKeys.h":
+            continue
+        rel = str(p.relative_to(root)).replace("\\", "/")
+        for m in key_decl_re.finditer(text):
+            name, val = m.group(1), m.group(2)
+            if name.startswith(("kField", "kSchema")):
+                continue
+            if not any(tok in name for tok in ("Key", "Prefix", "Choices", "Remaps", "List")):
+                continue
+            if val not in privacy_text:
+                errors.append(
+                    f"[ARCH-11] {rel}: persisted QSettings key '{val}' ({name}) is missing from PRIVACY.md"
+                )
+    return errors
+
+
 def check_repo(root: Path, ratchet_path: Path | None = None) -> list[str]:
     src = root / "src"
     if ratchet_path is None:
@@ -639,6 +669,7 @@ def check_repo(root: Path, ratchet_path: Path | None = None) -> list[str]:
 
     errors.extend(takers_of_the_real_pc(root))
     errors.extend(makers_of_proxied_sockets(root))
+    errors.extend(persisted_keys_documented_in_privacy(root))
 
     # ARCH-4b: Module-level SCC cycle check
     seen_sccs: set[str] = set()

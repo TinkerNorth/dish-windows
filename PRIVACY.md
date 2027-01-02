@@ -60,33 +60,46 @@ Persisted with `QSettings`, which on Windows writes to the current user's
 registry hive. The cross-client settings schema lands under
 `HKEY_CURRENT_USER\Software\Dish\Dish`. Preferences that only exist on the
 Windows desktop are written through the app's default organisation name and
-land under `HKEY_CURRENT_USER\Software\TinkerNorth\Dish` instead: the
-window-chrome preferences `ui_rail_collapsed`, `ui_play_window_x`,
-`ui_play_window_y`, `ui_play_window_width`, and `ui_play_window_height`, and
-the update settings listed after the table.
+land under `HKEY_CURRENT_USER\Software\TinkerNorth\Dish` instead: window-chrome
+and Play preferences (`ui_rail_collapsed`, `ui_scale`, `device_name`,
+`ui_layout_preference`, `play_telemetry_hud_mode`,
+`play_telemetry_hud_enabled`, `play_clipboard_sync_mode`, `ui_window_x`,
+`ui_window_y`, `ui_window_width`, `ui_window_height`, `ui_window_maximized`,
+`ui_play_window_x`, `ui_play_window_y`, `ui_play_window_width`,
+`ui_play_window_height`), keep-awake settings (`keep_awake_mode`,
+`keep_awake_timeout_minutes`, `keep_awake_display`), stream settings
+(`stream_settings/global`, `stream_settings/pc/<pcId>`,
+`stream_settings/game/<pcId>/<appId>`, and legacy
+`stream_quick_settings/<pcId>`), and the update and controller-database
+settings listed after the table.
 
 | Registry value | Holds | Used for |
 |---|---|---|
-| `satellite_list` | JSON array of remembered satellites: display name, IP, UDP port, HTTPS port, and the server's machine id | Reconnecting to hosts you already paired with |
+| `satellite_list` | JSON array of remembered satellites: display name, IP, optional hostname, UDP port, HTTPS port, MAC address, and the server's machine id | Reconnecting to hosts you already paired with and sending Wake-on-LAN |
 | `satellite_shared_key:<id>` | **The libsodium-derived pairing key for that satellite**, encrypted with the Windows Data Protection API for your account and stored base64-encoded behind a `dpapi:` prefix | Deriving the per-session ChaCha20-Poly1305 key for the gamepad wire protocol. This is secret material. Another account on this PC, or a copy of your hive taken to another machine, cannot open it; a program running as you can, because DPAPI protects it for you and not from you. A key an older build stored in plain hex is wrapped in place the first time this build runs. |
 | `satellite_cert_pin:<ip>` | SHA-256 fingerprint of the satellite's self-signed TLS certificate | Trust-on-first-use pinning, so a later HTTPS call is talking to the same box |
-| `moonlight_host_list` | JSON array of remembered Moonlight hosts: display name, IP, HTTP and HTTPS ports, the host's id, the app last launched there, and whether pairing completed | Reconnecting to Moonlight (Sunshine, Apollo, Wolf) hosts you paired with |
+| `moonlight_host_list` | JSON array of remembered Moonlight hosts: display name, IP, HTTP and HTTPS ports, MAC address, the host's id and capabilities, the app last launched there, and whether pairing completed | Reconnecting to Moonlight (Sunshine, Apollo, Wolf) hosts you paired with and sending Wake-on-LAN |
 | `moonlight_server_cert:<id>` | That Moonlight host's certificate, PEM | Pinning, so a later call is talking to the same host |
-| `moonlight_binding_list` | Which controller slot is bound to which Moonlight host, and as which controller type | Restoring your setup |
+| `moonlight_binding_list` | Which controller slot and controller identity is bound to which Moonlight host, and as which controller type | Restoring your setup |
 | `moonlight_cert_pem`, `moonlight_key_pem`, `moonlight_uniqueid` | **This install's Moonlight client identity: a self-signed certificate, its private key (encrypted with DPAPI for your account, like the pairing key), and a random client id** | Proving to a Moonlight host that this is the PC it paired with. Secret material, like the pairing key above. Sent **only** to Moonlight hosts you pair with, never to us. |
 | `deviceId` | A random UUID generated on first run, with the dashes stripped | A stable per-install identifier the satellite uses to recognise this client across restarts and IP changes. It is sent **only** to satellites you pair with, never to us. |
 | `deadzone:<deviceId>` | Per-controller stick and trigger deadzone profile | Restoring your calibration |
-| `motion_enabled:<slotId>`, `motion_preferences`, `touchpad_mode_preferences` | Per-slot motion and touchpad routing toggles | Restoring your setup |
+| `motion_enabled:<slotId>`, `motion_preferences`, `rumble_preferences`, `lightbar_preferences`, `mic_preferences`, `speaker_preferences`, `touchpad_mode_preferences`, `trackpad_pick_preferences` | Per-slot feature toggles (motion, rumble, light bar, controller mic, controller speaker, Steam trackpad pick) and per-satellite touchpad routing picks | Restoring your setup |
 | `usb_path_choices` | Per `vid:pid` choice between the SDL path and the USB-direct raw-HID path | Restoring your setup |
 | `joystick_remaps` | Per-device button, stick, and trigger remapping | Restoring your setup |
-| `feature_lightbar_mode` | `followGame` or `off` | Light-bar behaviour |
+| `feature_lightbar_mode`, `feature_motion_enabled`, `feature_rumble_enabled`, `feature_touchpad_enabled` | Global light-bar mode (`followGame` or `off`) and global motion, rumble, and touchpad forwarding switches | Restoring global controller feature switches |
+| `input/pumpSpin`, `input/pumpPeriodUs` | Optional local input-pump scheduling overrides (read-only unless explicitly configured in your registry) | Advanced local input timing tuning |
 | `theme_mode` | `system`, `light`, or `dark` | Appearance |
 | `onboarding_welcome_completed`, `onboarding_dashboard_hint_dismissed` | Booleans | Not showing first-run screens again |
 | `crashlytics_collection_enabled` | Boolean, default `false` | The *Share crash reports* switch (opt-in); section 3. The key name is inherited from the Android client for schema continuity; this client reports to Sentry, not Crashlytics. |
-| `ui_rail_collapsed` | Boolean | Navigation-rail width |
+| `ui_rail_collapsed`, `ui_scale`, `ui_layout_preference`, `device_name` | Navigation-rail width, interface scale, desktop/handheld layout preference, and custom device display name | Restoring your window layout and the device label shown to paired PCs |
+| `ui_window_x`, `ui_window_y`, `ui_window_width`, `ui_window_height`, `ui_window_maximized` | Main window coordinates, size, and maximised state | Restoring the main window position and size |
+| `ui_play_window_x`, `ui_play_window_y`, `ui_play_window_width`, `ui_play_window_height` | Window coordinates and size | Restoring the Play window's last clamped windowed size |
+| `play_telemetry_hud_mode`, `play_telemetry_hud_enabled`, `play_clipboard_sync_mode` | Stream performance HUD display mode and manual/off clipboard sync preference | Restoring your Play window overlay and clipboard choices |
+| `keep_awake_mode`, `keep_awake_timeout_minutes`, `keep_awake_display` | Sleep-prevention mode (`off`, `whilePlaying`, `whileConnected`), inactivity timeout, and display-awake switch | Holding the PC awake while streaming |
 | `background_run_enabled`, `background_notice_shown` | Booleans, default `true` and `false` | The *Keep running in the background* switch, and whether the one-time "Dish is still running" notice has been shown |
 | `screen_grants` | JSON map of paired satellite ids to whether each last allowed screen and sound, plus its last known app names and ids | Showing Play cards on Home before a PC finishes connecting |
-| `ui_play_window_x`, `ui_play_window_y`, `ui_play_window_width`, `ui_play_window_height` | Window coordinates and size | Restoring the Play window's last clamped windowed size |
+| `stream_settings/global`, `stream_settings/pc/<pcId>`, `stream_settings/game/<pcId>/<appId>`, `stream_quick_settings/<pcId>` | Sparse global, per-PC, and per-game stream resolution, frame-rate, bitrate, codec, HDR, display, and audio overrides (plus legacy per-PC key migrated on save) | Restoring your streaming quality settings |
 
 Legacy values `wifi_list` and `wifi_shared_key/<id>` from older builds are
 migrated in place on first run so you do not have to re-pair.
@@ -118,7 +131,11 @@ the `If-None-Match` of the next check.
 
 A newer controller list, when one has been downloaded, is kept under
 `%LOCALAPPDATA%\Dish\controllers\v1\`: the list, its strings in six
-languages and the manifest they came with. A diagnostics file you save or
+languages and the manifest they came with. Cached cover artwork and offline
+game-library snapshots per paired PC are kept under Qt's cache folder
+(`%LOCALAPPDATA%\TinkerNorth\Dish\cache\art\` and
+`%LOCALAPPDATA%\TinkerNorth\Dish\cache\library-cache\`) and deleted when you
+forget that PC. A diagnostics file you save or
 send is kept under `%LOCALAPPDATA%\Dish\diagnostics\` until you delete it
 (section 2.6).
 
@@ -140,9 +157,10 @@ estimated size that Windows shows you in Installed apps. It creates the
 shortcuts you asked for: a Start Menu entry and, if you turned it on, a
 desktop one. And it records the three choices its Privacy page asks for, under
 `HKEY_CURRENT_USER\Software\TinkerNorth\Dish\InstallDefaults` (or the
-`HKEY_LOCAL_MACHINE` equivalent for an all-users install): `UpdateCheck`,
-`CrashReports` and `ControllerUpdates`, each `1` or `0`, plus a `Stamp` naming
-that installer run. The app reads the key at its next start and applies the
+`HKEY_LOCAL_MACHINE` equivalent for an all-users install):
+`InstallDefaults/UpdateCheck`, `InstallDefaults/CrashReports`, and
+`InstallDefaults/ControllerUpdates`, each `1` or `0`, plus
+`InstallDefaults/Stamp` naming that installer run. The app reads the key at its next start and applies the
 choices exactly once, remembering the stamp as `install_defaults_stamp` under
 `HKEY_CURRENT_USER\Software\TinkerNorth\Dish`, so a choice you make in
 Settings afterwards is never undone by it. The key is written on a first
@@ -607,12 +625,16 @@ version running. A per-user install, which is the default, never prompts.
 
 ## 5. Your choices
 
-- **Forget a satellite.** Removing a satellite deletes its remembered row,
-  its stored pairing key, and its certificate pin from the registry, and
-  unpairs on the server so any live session is closed there too.
-- **Forget a Moonlight host.** Removing it deletes its row, its pinned
-  certificate and its bindings from the registry. The host keeps its own
-  list of paired clients; clear it in that host's settings.
+- **Forget a satellite.** Removing a satellite deletes its remembered row
+  (including MAC address and hostname), its stored pairing key, its certificate
+  pin, its remembered screen grants, its per-PC touchpad mode pick, its per-PC
+  and per-game stream settings, and its cached artwork and offline library
+  files, and unpairs on the server so any live session is closed there too.
+- **Forget a Moonlight host.** Removing it deletes its remembered row
+  (including MAC address), its pinned certificate, its standing bindings, its
+  per-PC and per-game stream settings, and its cached artwork and offline
+  library files. The host keeps its own list of paired clients; clear it in
+  that host's settings.
 - **Stop crash reports being sent.** Settings, *Share crash reports*, off.
   The local files under `%LOCALAPPDATA%\Dish\` are still written; delete the
   folder whenever you like.
