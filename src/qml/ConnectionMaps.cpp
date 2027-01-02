@@ -62,7 +62,7 @@ QVariantMap basePcDetail(const QString& id, const QString& kind) {
         {QStringLiteral("remembered"), false},
         {QStringLiteral("udpPort"), 0},
         {QStringLiteral("linkState"), QString()},
-        {QStringLiteral("trust"), QStringLiteral("notPaired")},
+        {QStringLiteral("trust"), QString()},
         {QStringLiteral("pairing"), false},
         {QStringLiteral("chip"), QString()},
         {QStringLiteral("liveLink"), false},
@@ -196,6 +196,7 @@ QVariantMap buildDiscoveredSatellitePcDetail(const QString& pcId,
     m[QStringLiteral("httpPort")] = target.httpPort;
     m[QStringLiteral("udpPort")] = target.udpPort;
     m[QStringLiteral("linkState")] = QStringLiteral("found");
+    m[QStringLiteral("trust")] = QStringLiteral("notPaired");
     m[QStringLiteral("chip")] = QStringLiteral("found");
     m[QStringLiteral("maxControllers")] = reducer::kDefaultSatelliteMaxControllers;
     m[QStringLiteral("discovered")] = true;

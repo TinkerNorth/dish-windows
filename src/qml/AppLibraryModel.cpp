@@ -9,6 +9,7 @@
 
 #include <QAbstractListModel>
 #include <QHash>
+#include <QSignalBlocker>
 #include <QTimer>
 #include <QUrl>
 
@@ -391,7 +392,7 @@ AppLibraryModel::AppLibraryModel(QObject* parent)
     : QSortFilterProxyModel(parent),
       source_(std::make_unique<AppLibrarySourceModel>(
           [this](const QList<int>& rows, const QList<int>& roles) { notifyArtRows(rows, roles); },
-          this)) {
+          nullptr)) {
     setSourceModel(source_.get());
     setDynamicSortFilter(true);
     sort(0, Qt::AscendingOrder);
@@ -408,11 +409,22 @@ AppLibraryModel::AppLibraryModel(QObject* parent)
                      &AppLibraryModel::countsChanged);
 }
 
-AppLibraryModel::~AppLibraryModel() = default;
+AppLibraryModel::~AppLibraryModel() {
+    const QSignalBlocker blocker(this);
+    QObject::disconnect(this, &QAbstractItemModel::rowsInserted, this,
+                        &AppLibraryModel::countsChanged);
+    QObject::disconnect(this, &QAbstractItemModel::rowsRemoved, this,
+                        &AppLibraryModel::countsChanged);
+    QObject::disconnect(this, &QAbstractItemModel::modelReset, this,
+                        &AppLibraryModel::countsChanged);
+    if (source_) { QObject::disconnect(source_.get(), nullptr, this, nullptr); }
+    setSourceModel(nullptr);
+    source_.reset();
+}
 
-int AppLibraryModel::totalCount() const noexcept { return source_->totalCount(); }
+int AppLibraryModel::totalCount() const noexcept { return source_ ? source_->totalCount() : 0; }
 
-QString AppLibraryModel::pcId() const { return source_->pcId(); }
+QString AppLibraryModel::pcId() const { return source_ ? source_->pcId() : QString(); }
 
 void AppLibraryModel::setPcId(const QString& pcId) { source_->setPcId(pcId); }
 
@@ -489,6 +501,7 @@ void AppLibraryModel::setCustomSettingsAppIds(const QSet<QString>& appIds) {
 }
 
 QVariantMap AppLibraryModel::get(int row) const {
+    if (!source_) { return {}; }
     const QModelIndex proxyIdx = index(row, 0);
     if (!proxyIdx.isValid()) { return {}; }
     return source_->mapAt(mapToSource(proxyIdx).row());
@@ -552,6 +565,7 @@ bool AppLibraryModel::lessThan(const QModelIndex& sourceLeft,
 }
 
 void AppLibraryModel::notifyArtRows(const QList<int>& sourceRows, const QList<int>& roles) {
+    if (!source_) { return; }
     // Emit art-only role changes straight on proxy indices so dynamicSortFilter
     // never re-evaluates filterAcceptsRow()/lessThan() for artwork refreshes.
     for (const int srcRow : sourceRows) {

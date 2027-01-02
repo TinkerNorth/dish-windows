@@ -167,6 +167,18 @@ TEST_CASE("connection maps: a Moonlight host's page has each fact of its row in 
           }) == R"({"httpPort":48000,"remembered":true})");
     CHECK(says([](In& in) { in.sessionToken = QStringLiteral("busyOther"); }) ==
           R"({"moonlightSessionState":"busyOther","serverBusy":true})");
+
+    // Paired Moonlight PCs must not inherit Satellite's "notPaired" trust token,
+    // which would override PcDetailPage.qml's paired fallback via JS `||`.
+    In paired;
+    paired.row.id = QStringLiteral("ml:ip:10.0.0.2");
+    paired.row.paired = true;
+    paired.trustToken = QStringLiteral("paired");
+    const QVariantMap pairedMap = dish::qml::buildMoonlightPcDetail(paired);
+    CHECK(pairedMap.value(QStringLiteral("paired")).toBool());
+    CHECK(text(pairedMap, "moonlightTrust") == QStringLiteral("paired"));
+    CHECK(text(pairedMap, "trust").isEmpty());
+    CHECK(text(pairedMap, "trust") != QStringLiteral("notPaired"));
 }
 
 TEST_CASE("connection maps: a Moonlight host is live by its session or by its phase",
@@ -217,6 +229,7 @@ TEST_CASE("connection maps: a PC that was only found has a page with what a scan
     CHECK(map.value(QStringLiteral("httpPort")) == 9444);
     CHECK(map.value(QStringLiteral("udpPort")) == 9900);
     CHECK(text(map, "linkState") == QStringLiteral("found"));
+    CHECK(text(map, "trust") == QStringLiteral("notPaired"));
     CHECK_FALSE(map.value(QStringLiteral("paired")).toBool());
     CHECK_FALSE(map.value(QStringLiteral("remembered")).toBool());
     CHECK(map.contains(QStringLiteral("retrying")));

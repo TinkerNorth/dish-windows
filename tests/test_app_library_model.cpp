@@ -124,6 +124,10 @@ TEST_CASE("Fallback monogram matches the 34 golden vectors, on a Turkish PC too"
 TEST_CASE("AppLibraryModel emits surgical dataChanged without resetting on live state & favorites",
           "[library][model]") {
     dish::test::ensureApp();
+    int resetCount = 0;
+    int layoutChangedCount = 0;
+    int dataChangedCount = 0;
+    int countsChangedCount = 0;
     dish::qml::AppLibraryModel model;
     model.setGamesOnly(true);
 
@@ -156,10 +160,6 @@ TEST_CASE("AppLibraryModel emits surgical dataChanged without resetting on live 
     model.setApps(QStringLiteral("pc-1"), apps);
     REQUIRE(model.rowCount() == 2);
 
-    int resetCount = 0;
-    int layoutChangedCount = 0;
-    int dataChangedCount = 0;
-    int countsChangedCount = 0;
     QObject::connect(&model, &QAbstractItemModel::modelReset, [&] { ++resetCount; });
     QObject::connect(&model, &QAbstractItemModel::layoutChanged, [&] { ++layoutChangedCount; });
     QObject::connect(&model, &QAbstractItemModel::dataChanged, [&] { ++dataChangedCount; });
@@ -217,6 +217,51 @@ TEST_CASE("AppLibraryModel emits surgical dataChanged without resetting on live 
     CHECK(model.get(0).value(QStringLiteral("appId")).toString() == QStringLiteral("gog:balatro"));
     CHECK(model.get(1).value(QStringLiteral("appId")).toString() ==
           QStringLiteral("steam:1091500"));
+}
+
+TEST_CASE("AppLibraryModel teardown emits zero reset or count signals", "[library][model]") {
+    dish::test::ensureApp();
+    int aboutToBeResetCount = 0;
+    int resetCount = 0;
+    int countsChangedCount = 0;
+    int destroyedCount = 0;
+    {
+        dish::qml::AppLibraryModel model;
+        dish::models::ScreenAppDto game;
+        game.id = QStringLiteral("steam:1091500");
+        game.kind = QStringLiteral("game");
+        game.category = QStringLiteral("game");
+        game.source = QStringLiteral("steam");
+        game.name = QStringLiteral("Cyberpunk 2077");
+        game.installed = true;
+        model.setApps(QStringLiteral("pc-1"), {game});
+        REQUIRE(model.rowCount() == 1);
+        REQUIRE(model.totalCount() == 1);
+        REQUIRE(model.pcId() == QStringLiteral("pc-1"));
+
+        QObject::connect(&model, &QAbstractItemModel::modelAboutToBeReset, [&] {
+            ++aboutToBeResetCount;
+            (void)model.totalCount();
+            (void)model.pcId();
+        });
+        QObject::connect(&model, &QAbstractItemModel::modelReset, [&] {
+            ++resetCount;
+            (void)model.totalCount();
+            (void)model.pcId();
+        });
+        QObject::connect(&model, &dish::qml::AppLibraryModel::countsChanged, [&] {
+            ++countsChangedCount;
+            (void)model.totalCount();
+            (void)model.pcId();
+        });
+        QObject::connect(&model, &QObject::destroyed, [&] { ++destroyedCount; });
+        model.notifyArtReady(QStringLiteral("steam:1091500"));
+    }
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+    CHECK(aboutToBeResetCount == 0);
+    CHECK(resetCount == 0);
+    CHECK(countsChangedCount == 0);
+    CHECK(destroyedCount == 1);
 }
 
 TEST_CASE("Canonical 11-stop bitrate ladder, soundStrategy, HostDeduplication, and AutoProbe",
