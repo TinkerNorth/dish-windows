@@ -7,11 +7,14 @@
 
 #include "update/HttpGateways.h"
 
+#include "InstalledCatalog.h"
 #include "RecordingHttpServer.h"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <QByteArray>
+#include <QNetworkAccessManager>
+#include <QNetworkProxy>
 
 #include <algorithm>
 #include <optional>
@@ -58,4 +61,17 @@ TEST_CASE("update request: it carries these headers and no others", "[update][ht
                                             "cache-control", "connection", "host", "pragma",
                                             "user-agent"});
     CHECK(server.linesNamed("Accept") == std::vector<std::string>{"Accept: application/json"});
+}
+
+TEST_CASE("update request: the check and the download go through the system's proxy",
+          "[update][http][proxy]") {
+    dish::test::ensureApp();
+    const HttpManifestGateway check;
+    const dish::update::HttpDownloadGateway download;
+    for (const QObject* gateway :
+         {static_cast<const QObject*>(&check), static_cast<const QObject*>(&download)}) {
+        const auto* const manager = gateway->findChild<QNetworkAccessManager*>();
+        REQUIRE(manager != nullptr);
+        CHECK(manager->proxy().type() == QNetworkProxy::DefaultProxy);
+    }
 }

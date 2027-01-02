@@ -14,6 +14,7 @@
 #include <SDL.h>
 
 #include <algorithm>
+#include <string_view>
 
 namespace {
 
@@ -49,4 +50,10 @@ TEST_CASE("A measurement gets SDL's drivers back when it asks", "[hermetic]") {
     dish::test::leaveRealPadsAlone();
     CHECK(back);
     CHECK(std::ranges::none_of(kDrivers, isOn));
+}
+
+TEST_CASE("An assertion of SDL's ends the run, and asks nobody", "[hermetic]") {
+    const char* const answer = SDL_getenv("SDL_ASSERT"); // where it looks before it asks
+    REQUIRE(answer != nullptr);
+    CHECK(std::string_view(answer) == "abort");
 }

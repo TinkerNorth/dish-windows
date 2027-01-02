@@ -292,17 +292,13 @@ Kit.Page {
     }
 
     function destinationBadgeText(row) {
-        if (Boolean(row.isOwnBinding))
-            return qsTr("Bound");
-        if (Boolean(row.boundElsewhere))
-            return qsTr("In use");
-        if (String(row.kind) === "satellite" && !Boolean(row.liveLink))
-            return qsTr("Offline");
-        if (String(row.kind) === "moonlight" && !Boolean(row.paired))
-            return qsTr("Pair needed");
-        if (page.autoPreselected && page.draftHostId === String(row.id || "")
-                && !page.userEditedDestination)
-            return qsTr("Ready");
+        if (Boolean(row.isOwnBinding)) return qsTr("Bound");
+        if (Boolean(row.boundElsewhere)) return qsTr("In use");
+        if (String(row.trust || "") === "refused" || String(row.moonlightSessionState || "") === "trustLost" || String(row.moonlightSessionState || "") === "hostReplaced")
+            return qsTr("Needs pairing");
+        if (!Boolean(row.paired)) return qsTr("Not paired yet");
+        if (String(row.kind) === "satellite" && !Boolean(row.liveLink)) return qsTr("Offline");
+        if (page.autoPreselected && page.draftHostId === String(row.id || "") && !page.userEditedDestination) return qsTr("Ready");
         return "";
     }
 
@@ -311,7 +307,7 @@ Kit.Page {
             return Kit.CapabilityChip.Ok;
         if (Boolean(row.boundElsewhere))
             return Kit.CapabilityChip.Warn;
-        if (String(row.kind) === "moonlight" && !Boolean(row.paired))
+        if (!Boolean(row.paired))
             return Kit.CapabilityChip.Warn;
         if (String(row.kind) === "satellite" && !Boolean(row.liveLink))
             return Kit.CapabilityChip.Neutral;

@@ -21,6 +21,7 @@
 #include "core/moonlight/MoonlightTelemetry.h"
 #include "core/moonlight/MoonlightTouchDiffer.h"
 #include "core/thread/GraceEpoch.h"
+#include "source/net/HostLookup.h"
 
 #include <QHash>
 #include <QList>
@@ -203,8 +204,6 @@ class MoonlightManager : public QObject {
         QString errorMessage;
     };
     using CustomProbeCb = std::function<void(const CustomMoonlightResult&)>;
-    using HostResolveFn = std::function<void(const QString& host, QObject* context,
-                                             std::function<void(const QStringList&)> done)>;
     using PlainServerInfoProbeFn =
         std::function<void(const QString& ip, int httpPort, QObject* context,
                            std::function<void(const MoonlightXmlResponse&)> done)>;
@@ -214,7 +213,7 @@ class MoonlightManager : public QObject {
     // reachability / pairing readiness to `cb`.
     void probeCustomHost(const QString& address, const QString& name, CustomProbeCb cb);
     void cancelCustomProbe();
-    void setCustomProbeEffectsForTest(HostResolveFn resolveFn, PlainServerInfoProbeFn probeFn);
+    void setCustomProbeEffectsForTest(HostLookup lookup, PlainServerInfoProbeFn probeFn);
 
     // Run PIN pairing against the host; pairingFinished(id, ok) reports the end.
     void pairHost(const QString& id, const QString& pin);
@@ -377,6 +376,7 @@ class MoonlightManager : public QObject {
         std::string hostId;
         int controllerNumber = 0;
         QString slotId;
+        bool live = false;
     };
     std::vector<ActiveBinding> activeBindings() const;
 
@@ -572,7 +572,7 @@ class MoonlightManager : public QObject {
 
     std::uint64_t customProbeGeneration_ = 0;
     MoonlightHttpClient* customProbeHttp_ = nullptr;
-    HostResolveFn customResolveHost_;
+    HostLookup lookUpHost_ = &net::lookUpHost;
     PlainServerInfoProbeFn customServerInfoProbe_;
 
     // GUI-thread-only authoritative map of active Moonlight routes. Hot threads never lock this;

@@ -7,6 +7,7 @@
 // ScreenMediaControls safe unattached lifecycle, and ScreenViewer
 // bind/identity/close.
 
+#include "HermeticNetwork.h"
 #include "Network/WinsockInit.h"
 #include "core/screen/AspectFit.h"
 #include "core/screen/DxgiPresenterPolicy.h"
@@ -63,6 +64,7 @@ TEST_CASE(
     REQUIRE(a.localPort() != 0U);
     REQUIRE(b.localPort() != 0U);
     REQUIRE(a.localPort() != b.localPort());
+    CHECK(dish::test::askedForEveryAddress(a.localPort())); // the satellite is another PC
 
     const auto dst = scr::ScreenMediaSocket::parseIpv4("127.0.0.1", b.localPort());
     REQUIRE(dst.valid());

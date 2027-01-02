@@ -7,10 +7,9 @@
 #include "source/connection/DiscoveryGateway.h"
 #include "source/connection/LANDiscovery.h"
 #include "source/connection/MdnsDiscovery.h"
+#include "source/net/HostLookup.h"
 
 #include <QFutureWatcher>
-#include <QHostAddress>
-#include <QHostInfo>
 #include <QObject>
 #include <QTimer>
 #include <QtConcurrent/QtConcurrent>
@@ -67,19 +66,6 @@ void scanOnThreadPool(QObject* context, WifiManagerEffects::ScanDone done) {
     scanOnThreadPoolCancellable(context, {}, std::move(done));
 }
 
-void resolveHostOnQtPool(const QString& host, QObject* context,
-                         WifiManagerEffects::ResolveDone done) {
-    QHostInfo::lookupHost(host, context, [cb = std::move(done)](const QHostInfo& info) {
-        QStringList ips;
-        if (info.error() == QHostInfo::NoError) {
-            const auto addrs = info.addresses();
-            ips.reserve(addrs.size());
-            for (const QHostAddress& a : addrs) { ips.append(a.toString()); }
-        }
-        cb(ips);
-    });
-}
-
 std::shared_ptr<SatelliteClient> openUdpLink(const std::string& ip, int port) {
     auto client = std::make_shared<SatelliteClient>();
     if (!client->openSocket(ip, port)) { return nullptr; }
@@ -93,7 +79,7 @@ WifiManagerEffects realWifiManagerEffects() {
     effects.after = &afterOnQtTimer;
     effects.scan = &scanOnThreadPool;
     effects.scanCancellable = &scanOnThreadPoolCancellable;
-    effects.resolveHost = &resolveHostOnQtPool;
+    effects.resolveHost = &net::lookUpHost;
     effects.openLink = &openUdpLink;
     return effects;
 }

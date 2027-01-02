@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Dish contributors.
 //
 // Derives the flat connections list the UI renders from five upstream snapshots
-// (session presence, discovered ids, remembered satellites, bindings, stale
-// ids). Everything stays Qt-free and unlocalized — row text is carried as a
+// (session presence, discovered ids, remembered satellites, bindings, each
+// one's trust). Everything stays Qt-free and unlocalized — row text is carried as a
 // render key plus args, so localization happens at the UI edge only.
 
 #pragma once
@@ -17,6 +17,7 @@
 #include "core/reducer/SlotOccupancy.h"
 
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -44,6 +45,8 @@ struct SessionSnapshot {
     bool pointerRefused = false;
     bool serverBusy = false;
     bool identityChanged = false;
+    // The last attempt failed that nobody asked for.
+    bool silentlyFailed = false;
     bool backendAvailable = true;
     int lastCloseReason = -1;
     std::string serverVersion;
@@ -57,8 +60,9 @@ struct SessionSnapshot {
                otherSlots == o.otherSlots && settledProtocol == o.settledProtocol &&
                mouseControlStatus == o.mouseControlStatus && pointerRefused == o.pointerRefused &&
                serverBusy == o.serverBusy && identityChanged == o.identityChanged &&
-               backendAvailable == o.backendAvailable && lastCloseReason == o.lastCloseReason &&
-               serverVersion == o.serverVersion && backendName == o.backendName;
+               silentlyFailed == o.silentlyFailed && backendAvailable == o.backendAvailable &&
+               lastCloseReason == o.lastCloseReason && serverVersion == o.serverVersion &&
+               backendName == o.backendName;
     }
     bool operator!=(const SessionSnapshot& o) const { return !(*this == o); }
 };
@@ -82,6 +86,9 @@ struct ConnectionRow {
     std::string id;
     std::string label; // server name, or ip when the name is empty
     reducer::UiLinkState live = reducer::UiLinkState::Saved;
+    reducer::SatelliteTrust trust = reducer::SatelliteTrust::NotPaired;
+    bool remembered = false;
+    bool discovered = false;
     reducer::ConnectionKind kind = reducer::ConnectionKind::Satellite;
     // Detail line as data, not localized text (UI formats "<ip> • UDP <port>").
     reducer::RowDetailKey detailKey = reducer::RowDetailKey::DiscoveredRow;
@@ -109,13 +116,16 @@ struct ConnectionRow {
     bool pointerRefused = false;
     bool serverBusy = false;
     bool identityChanged = false;
+    // Dish lost it, or never reached it, and goes on trying.
+    bool retrying = false;
     bool backendAvailable = true;
     int lastCloseReason = -1;
     std::string serverVersion;
     std::string backendName;
 
     bool operator==(const ConnectionRow& o) const {
-        return id == o.id && label == o.label && live == o.live && kind == o.kind &&
+        return id == o.id && label == o.label && live == o.live && trust == o.trust &&
+               remembered == o.remembered && discovered == o.discovered && kind == o.kind &&
                detailKey == o.detailKey && ip == o.ip && udpPort == o.udpPort &&
                boundSlotId == o.boundSlotId && glyph == o.glyph && dotColor == o.dotColor &&
                chip == o.chip && latencyOneWayMs == o.latencyOneWayMs &&
@@ -124,8 +134,9 @@ struct ConnectionRow {
                otherSlots == o.otherSlots && settledProtocol == o.settledProtocol &&
                mouseControlStatus == o.mouseControlStatus && pointerRefused == o.pointerRefused &&
                serverBusy == o.serverBusy && identityChanged == o.identityChanged &&
-               backendAvailable == o.backendAvailable && lastCloseReason == o.lastCloseReason &&
-               serverVersion == o.serverVersion && backendName == o.backendName;
+               retrying == o.retrying && backendAvailable == o.backendAvailable &&
+               lastCloseReason == o.lastCloseReason && serverVersion == o.serverVersion &&
+               backendName == o.backendName;
     }
     bool operator!=(const ConnectionRow& o) const { return !(*this == o); }
 };
@@ -140,12 +151,16 @@ struct Binding {
     }
 };
 
+// How each satellite stands with this device. One that is missing never paired.
+using TrustById = std::map<std::string, reducer::SatelliteTrust>;
+
 // One row per id in (remembered ∪ live), sorted by label so the output is stable
 // enough for distinct-until-changed. Pure.
-std::vector<ConnectionRow> buildConnectionSummaries(
-    const std::vector<SessionSnapshot>& sessions, const std::vector<RememberedSnapshot>& remembered,
-    const std::vector<std::string>& discoveredIds, const std::vector<Binding>& bindings,
-    const std::vector<std::string>& staleIds);
+std::vector<ConnectionRow>
+buildConnectionSummaries(const std::vector<SessionSnapshot>& sessions,
+                         const std::vector<RememberedSnapshot>& remembered,
+                         const std::vector<std::string>& discoveredIds,
+                         const std::vector<Binding>& bindings, const TrustById& trust);
 
 // ── The Composer (combines the 5 upstreams via the pure transform) ───────────
 
@@ -153,22 +168,20 @@ std::vector<ConnectionRow> buildConnectionSummaries(
 class ConnectionsComposer
     : public arch::Composer<std::vector<ConnectionRow>, std::vector<SessionSnapshot>,
                             std::vector<RememberedSnapshot>, std::vector<std::string>,
-                            std::vector<Binding>, std::vector<std::string>> {
+                            std::vector<Binding>, TrustById> {
   public:
     ConnectionsComposer(const arch::Observable<std::vector<SessionSnapshot>>& sessions,
                         const arch::Observable<std::vector<RememberedSnapshot>>& remembered,
                         const arch::Observable<std::vector<std::string>>& discoveredIds,
                         const arch::Observable<std::vector<Binding>>& bindings,
-                        const arch::Observable<std::vector<std::string>>& staleIds)
+                        const arch::Observable<TrustById>& trust)
         : arch::Composer<std::vector<ConnectionRow>, std::vector<SessionSnapshot>,
                          std::vector<RememberedSnapshot>, std::vector<std::string>,
-                         std::vector<Binding>, std::vector<std::string>>(
-              sessions, remembered, discoveredIds, bindings, staleIds,
+                         std::vector<Binding>, TrustById>(
+              sessions, remembered, discoveredIds, bindings, trust,
               [](const std::vector<SessionSnapshot>& s, const std::vector<RememberedSnapshot>& r,
                  const std::vector<std::string>& d, const std::vector<Binding>& b,
-                 const std::vector<std::string>& st) {
-                  return buildConnectionSummaries(s, r, d, b, st);
-              }) {}
+                 const TrustById& t) { return buildConnectionSummaries(s, r, d, b, t); }) {}
 };
 
 } // namespace dish::composer

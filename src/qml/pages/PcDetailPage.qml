@@ -79,27 +79,22 @@ Kit.Page {
         const secs = total % 60;
         return mins + ":" + (secs < 10 ? "0" : "") + secs;
     }
-    readonly property bool isUnpairedSatellite: !page.isMoonlight
-        && !Boolean(page.detail.paired)
-        && !Boolean(page.detail.remembered)
-    readonly property bool isPairing: page.linkState === "pairing"
-        || page.moonlightSessionState === "pairingPin"
-        || page.satelliteReversePairingActive
+    readonly property string trust: String(page.detail.trust || (Boolean(page.detail.paired) ? "paired" : (page.linkState === "stale" ? "refused" : "notPaired")))
+    readonly property bool isRefusedSatellite: !page.isMoonlight && page.trust === "refused"
+    readonly property bool isUnpairedSatellite: !page.isMoonlight && page.trust === "notPaired"
+    readonly property bool isPairing: page.linkState === "pairing" || Boolean(page.detail.pairing)
+        || (page.isUnpairedSatellite && page.linkState === "connecting")
+        || page.moonlightSessionState === "pairingPin" || page.satelliteReversePairingActive
     readonly property bool isUnpairedMoonlight: page.isMoonlight && !Boolean(page.detail.paired)
-    readonly property bool moonlightNeedsPairing: page.isMoonlight
-        && !page.isPairing
-        && (page.isUnpairedMoonlight
-            || page.moonlightSessionState === "trustLost"
-            || page.moonlightSessionState === "notPaired")
+    readonly property bool moonlightRefused: page.isMoonlight && !page.isPairing
+        && (page.moonlightSessionState === "trustLost" || page.moonlightSessionState === "hostReplaced")
+    readonly property bool moonlightNeedsPairing: page.isMoonlight && !page.isPairing && !page.moonlightRefused
+        && (page.isUnpairedMoonlight || page.moonlightSessionState === "notPaired")
     readonly property string pcLabel: String(page.detail.label || qsTr("PC"))
     readonly property bool isLive: Boolean(page.detail.liveLink)
-    readonly property bool isConnecting: !page.isLive
-        && (page.linkState === "connecting"
-            || page.linkState === "launching"
-            || page.isPairing
-            || (page.isMoonlight
-                && (page.moonlightSessionState === "joining"
-                    || page.moonlightSessionState === "appsLoading")))
+    readonly property bool isConnecting: !page.isLive && (page.linkState === "connecting"
+        || page.linkState === "launching" || page.isPairing
+        || (page.isMoonlight && (page.moonlightSessionState === "joining" || page.moonlightSessionState === "appsLoading")))
     readonly property var boundControllers: page.detail.boundControllers || []
 
     readonly property string headerTitle: page.pcLabel
@@ -113,11 +108,8 @@ Kit.Page {
             return qsTr("%1 · %2 · %3").arg(kindWord).arg(ip).arg(lat);
         return ip.length > 0 ? qsTr("%1 · %2").arg(kindWord).arg(ip) : kindWord;
     }
-    readonly property string headerDot: (page.isLive && !page.isMoonlight
-                                         && page.detail.backendAvailable === false) ? "warning"
-                                      : page.isLive ? "success"
-                                      : String(page.detail.linkState) === "stale" ? "error"
-                                      : "muted"
+    readonly property string headerDot: (page.isLive && !page.isMoonlight && page.detail.backendAvailable === false) ? "warning"
+        : page.isLive ? "success" : (page.isRefusedSatellite || page.moonlightRefused) ? "error" : "muted"
 
     readonly property var shellStack: StackView.view
     readonly property var shellApi: shellStack ? shellStack.shellApi : null
@@ -518,9 +510,11 @@ Kit.Page {
                                       : page.isLive ? "live"
                                       : page.detail.serverBusy === true ? "warning"
                                       : page.isPairing ? "connecting"
-                                      : page.moonlightNeedsPairing ? "warning"
-                                      : page.linkState === "stale" ? "error"
+                                      : (page.isRefusedSatellite || page.moonlightRefused) ? "error"
+                                      : (page.moonlightNeedsPairing
+                                         || (page.isUnpairedSatellite && Boolean(page.detail.discovered))) ? "warning"
                                       : page.isConnecting ? "connecting"
+                                      : (page.isUnpairedSatellite && !Boolean(page.detail.discovered)) ? "muted"
                                       : "ready"
                         }
 
@@ -532,10 +526,11 @@ Kit.Page {
                                 text: page.isLive ? qsTr("Connected")
                                     : page.detail.serverBusy === true ? qsTr("PC is busy")
                                     : page.isPairing ? qsTr("Pairing…")
-                                    : (page.moonlightNeedsPairing
-                                       || page.linkState === "stale")
-                                      ? qsTr("Needs pairing")
+                                    : (page.moonlightRefused || page.isRefusedSatellite) ? qsTr("Needs pairing")
+                                    : (page.moonlightNeedsPairing || page.isUnpairedSatellite)
+                                      ? (Boolean(page.detail.discovered) ? qsTr("Found · Not paired yet") : qsTr("Offline"))
                                     : page.isConnecting ? qsTr("Connecting…")
+                                    : page.linkState === "ready" ? qsTr("Ready")
                                     : qsTr("Offline")
                                 font.pixelSize: Tokens.textHeading
                                 font.weight: Font.DemiBold
@@ -605,7 +600,8 @@ Kit.Page {
                         }
 
                         Kit.DishButton {
-                            visible: !page.moonlightNeedsPairing && !page.isUnpairedSatellite
+                            visible: !page.moonlightNeedsPairing && !page.moonlightRefused
+                                     && !page.isUnpairedSatellite && !page.isRefusedSatellite
                             text: page.isLive ? qsTr("Disconnect")
                                 : page.isConnecting ? qsTr("Cancel")
                                 : qsTr("Connect")
@@ -630,11 +626,15 @@ Kit.Page {
                         }
 
                         Kit.DishButton {
-                            visible: !page.isMoonlight && !page.isUnpairedSatellite
+                            visible: (!page.isMoonlight && !page.isUnpairedSatellite) || page.moonlightRefused
                             text: qsTr("Pair again")
-                            variant: Kit.DishButton.Outline
+                            variant: (page.isRefusedSatellite || page.moonlightRefused)
+                                     ? Kit.DishButton.Primary : Kit.DishButton.Outline
                             onClicked: {
-                                if (page.shellApi)
+                                if (!page.shellApi) return;
+                                if (page.isMoonlight)
+                                    page.shellApi.openMoonlightPairing(page.pcId, page.pcLabel);
+                                else
                                     page.shellApi.openSatellitePairing(page.pcId, page.pcLabel);
                             }
                         }

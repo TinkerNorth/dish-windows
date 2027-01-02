@@ -149,11 +149,17 @@ TEST_CASE("All 10 QML_FOREIGN sub-facades construct and serve domain state witho
         online.id = QStringLiteral("mid:desk-1");
         online.label = QStringLiteral("Desk PC");
         online.live = dish::models::LinkState::Connected;
+        online.trust = dish::reducer::SatelliteTrust::Paired;
+        dish::models::ConnectionSummary keyless;
+        keyless.id = QStringLiteral("mid:keyless-1");
+        keyless.label = QStringLiteral("Backup PC");
+        keyless.live = dish::models::LinkState::Saved;
+        keyless.trust = dish::reducer::SatelliteTrust::NotPaired;
         dish::models::DiscoveredServer target;
         target.name = QStringLiteral("Living Room");
         target.machineId = QStringLiteral("living-1");
 
-        vm.onModelStateChanged({online}, target);
+        vm.onModelStateChanged({online, keyless}, target);
         CHECK(vm.onlineCount() == 1);
         CHECK(vm.connectionCount() == 1);
         CHECK(vm.firstOnlineName() == QStringLiteral("Desk PC"));

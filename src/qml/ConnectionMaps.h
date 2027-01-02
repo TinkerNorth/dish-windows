@@ -36,8 +36,6 @@ class ConnectionListModel;
 
 namespace dish::qml {
 
-QString dotColorToken(models::LinkState state);
-QString glyphToken(models::LinkState state);
 bool isMoonlightRowLive(const QString& sessionToken, const net::MoonlightHostRow& row);
 QString normalizedMoonlightLinkState(bool isLive, const net::MoonlightHostRow& row);
 QString moonlightHostLabel(const QList<net::MoonlightHostRow>& rows, const QString& hostId);
@@ -61,12 +59,12 @@ struct SatellitePcDetailInput {
     int ownSlots = 0;
     QVariantList boundControllers;
     bool isRemembered = false;
+    bool pairing = false;
     QString rememberedHostname;
     int rememberedHttpPort = models::kDefaultHttpPort;
     bool hostMic = false;
     bool hostSpeaker = false;
     bool hostHapticAudio = false;
-    bool hasPersistedPairing = false;
     QString macAddress;
     bool canWake = false;
 };
@@ -88,8 +86,10 @@ QVariantList buildPcContextMenuItems(bool paired, bool liveLink, bool connecting
                                      bool needsPairing, bool serverBusy, bool isMoonlight,
                                      bool canOpenDetail);
 QVariantList buildMoonlightHostRows(const QList<net::MoonlightHostRow>& rows);
-QVariantList buildDiscoveredServerRows(const QList<models::DiscoveredServer>& discovered,
-                                       const QSet<QString>& persistedRowIds);
+QVariantList buildDiscoveredServerRows(
+    const QList<models::DiscoveredServer>& discovered, const QSet<QString>& pairedRowIds,
+    const std::vector<composer::ConnectionRow>& rememberedUnpaired = {},
+    const QSet<QString>& pairingIds = {}, const QSet<QString>& rememberedIds = {});
 
 struct PcDetailLookupContext {
     const composer::ConnectionCoordinator* connections = nullptr;
@@ -109,8 +109,7 @@ struct PcDetailLookupContext {
 QVariantMap buildPcDetailFor(const QString& pcId, const PcDetailLookupContext& ctx);
 QVariantList buildUnifiedPcCardsFor(const PcDetailLookupContext& ctx);
 QVariantList buildSavedConnectionCardsFor(
-    const ConnectionListModel& connectionModel, const net::WifiConnectionManager* wifi,
-    const net::MoonlightManager* moonlight,
+    const ConnectionListModel& connectionModel, const net::MoonlightManager* moonlight,
     const std::function<QString(const QString&, const QString&)>& moonlightSessionState,
     bool availableOnly);
 

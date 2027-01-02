@@ -281,6 +281,8 @@ set(DISH_PURE_CORE_SOURCES
     src/core/input/DirtySet.h
     src/core/input/OutputMailbox.h
     src/core/input/OutputCadence.h
+    src/core/input/PadIdentity.h
+    src/core/input/PadTransport.h
     src/core/input/UsbReportParsers.h
     src/core/input/UsbHidLayout.h
     src/core/input/WinUsbTopology.h
@@ -581,8 +583,11 @@ set(DISH_IO_SOURCES
     src/source/net/DeepLinkCodec.cpp
     src/source/net/HostAddressParser.h
     src/source/net/HostAddressParser.cpp
+    src/source/net/HostLookup.h
+    src/source/net/HostLookup.cpp
     src/source/net/LinkKindProbe.h
     src/source/net/LinkKindProbe.cpp
+    src/source/net/LanSocket.h
     src/source/net/WakeOnLanSender.h
     src/source/net/WakeOnLanSender.cpp
     src/source/library/AppArtworkCache.h
@@ -697,8 +702,6 @@ set(DISH_COMPOSER_SOURCES
     src/composer/WakeStateComposer.h
     src/composer/WakeStateController.h
     src/composer/WakeStateController.cpp
-    src/composer/RumbleSwitchController.h
-    src/composer/RumbleSwitchController.cpp
     src/composer/BenchActuators.h
     src/composer/FeedbackBenchCoordinator.h
     src/composer/FeedbackBenchCoordinator.cpp
@@ -934,6 +937,7 @@ target_link_libraries(dish_io
         runtimeobject
         ws2_32
         winmm
+        powrprof
         avrt
         setupapi
         hid

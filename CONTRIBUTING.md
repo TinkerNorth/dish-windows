@@ -391,8 +391,11 @@ is known to work at all.
   `tests/HermeticPads.cpp` hides your controllers from SDL; a test plugs in
   virtual ones. `tests/HermeticNetwork.cpp` lets a test talk to its own
   listeners on loopback; an RFC 5737 address (`192.0.2.x`) is a host that never
-  answers, and trying any other ends the run. Every executable below `tests/`
-  gets all three; one that needs less is named in `tests/CMakeLists.txt`.
+  answers, and trying any other ends the run. It keeps those listeners to
+  loopback too, whatever address the code asks for, or Windows would ask you
+  about the test program and keep a firewall rule for it. Every executable below
+  `tests/` gets all three; one that needs less is named in
+  `tests/CMakeLists.txt`.
   `isolatedModel()` in `tests/IsolatedModel.h` is a whole model without the
   network, the notification area, Dish's Jump List or the pads on your USB
   ports. The real ones are asked for by name (`ofThisPc()`), in `main()` alone.

@@ -21,6 +21,7 @@ using tokens::compatToken;
 using tokens::dotToken;
 using tokens::glyphToken;
 using tokens::linkStateToken;
+using tokens::satelliteTrustToken;
 using tokens::tierToken;
 
 QList<int> changedConnectionRoles(const composer::ConnectionRow& a,
@@ -34,6 +35,7 @@ QList<int> changedConnectionRoles(const composer::ConnectionRow& a,
         roles.push_back(ConnectionListModel::LinkStateRole);
         roles.push_back(ConnectionListModel::LiveLinkRole);
     }
+    if (a.trust != b.trust) { roles.push_back(ConnectionListModel::TrustRole); }
     if (a.chip != b.chip) { roles.push_back(ConnectionListModel::ChipRole); }
     if (a.dotColor != b.dotColor) { roles.push_back(ConnectionListModel::DotColorRole); }
     if (a.glyph != b.glyph) { roles.push_back(ConnectionListModel::GlyphRole); }
@@ -99,6 +101,8 @@ QVariant ConnectionListModel::data(const QModelIndex& index, int role) const {
         return r.udpPort;
     case LinkStateRole:
         return linkStateToken(r.live);
+    case TrustRole:
+        return satelliteTrustToken(r.trust);
     case ChipRole:
         return chipToken(r.chip);
     case DotColorRole:
@@ -155,6 +159,7 @@ QHash<int, QByteArray> ConnectionListModel::roleNames() const {
         {IpRole, "ip"},
         {UdpPortRole, "udpPort"},
         {LinkStateRole, "linkState"},
+        {TrustRole, "trust"},
         {ChipRole, "chip"},
         {DotColorRole, "dotColor"},
         {GlyphRole, "glyph"},

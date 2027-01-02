@@ -209,7 +209,13 @@ class ConnectionsViewModel : public QObject {
 
     ConnectionsPorts ports_;
     ConnectionListModel connectionModel_;
-    QSet<QString> connectionRowIds_;
+    // The satellites in Paired (trust != NotPaired). Those without a key sit in
+    // discoveredServers().
+    std::vector<composer::ConnectionRow> listedRows() const;
+    QSet<QString> pairedRowIds() const;
+
+    QSet<QString> pairedRowIds_;
+    std::vector<composer::ConnectionRow> unpairedRows_;
     int onlineCount_ = 0;
     int connectionCount_ = 0;
     QString firstOnlineName_;

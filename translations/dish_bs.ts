@@ -943,10 +943,6 @@
         <translation>Veze</translation>
     </message>
     <message>
-        <source>Found</source>
-        <translation>Pronađen</translation>
-    </message>
-    <message>
         <source>Connecting…</source>
         <translation>Povezivanje…</translation>
     </message>
@@ -1059,6 +1055,10 @@
         <translation>Instaliraj Satellite na računar na istoj mreži ili koristi Prilagođenu vezu iznad.</translation>
     </message>
     <message>
+        <source>Found · Not paired yet</source>
+        <translation>Pronađen · Još nije uparen</translation>
+    </message>
+    <message>
         <source>Moonlight</source>
         <translation>Moonlight</translation>
     </message>
@@ -1157,6 +1157,10 @@
     <message>
         <source>Forget</source>
         <translation>Zaboravi</translation>
+    </message>
+    <message>
+        <source>Not paired yet</source>
+        <translation>Još nije uparen</translation>
     </message>
     <message>
         <source>Forget PC</source>
@@ -1453,6 +1457,10 @@
     <message>
         <source>Waiting · %1</source>
         <translation>Čekanje · %1</translation>
+    </message>
+    <message>
+        <source>Saved for Xbox controller %1, not for this controller</source>
+        <translation>Sačuvano za Xbox kontroler %1, a ne za ovaj kontroler</translation>
     </message>
     <message>
         <source>Emulated as %1</source>
@@ -2938,12 +2946,16 @@
         <translation>U upotrebi</translation>
     </message>
     <message>
-        <source>Offline</source>
-        <translation>Van veze</translation>
+        <source>Needs pairing</source>
+        <translation>Potrebno uparivanje</translation>
     </message>
     <message>
-        <source>Pair needed</source>
-        <translation>Potrebno uparivanje</translation>
+        <source>Not paired yet</source>
+        <translation>Još nije uparen</translation>
+    </message>
+    <message>
+        <source>Offline</source>
+        <translation>Van veze</translation>
     </message>
     <message>
         <source>Ready</source>
@@ -3351,6 +3363,10 @@
     <message>
         <source>Unbind</source>
         <translation>Odveži</translation>
+    </message>
+    <message>
+        <source>Not paired yet</source>
+        <translation>Još nije uparen</translation>
     </message>
     <message>
         <source>PC</source>
@@ -5347,6 +5363,10 @@
     <message>
         <source>Offline</source>
         <translation>Van veze</translation>
+    </message>
+    <message>
+        <source>Found · Not paired yet</source>
+        <translation>Pronađen · Još nije uparen</translation>
     </message>
     <message>
         <source>Protocol v%1 · %2</source>
@@ -8246,10 +8266,6 @@
         </translation>
     </message>
     <message>
-        <source>Needs pairing, PIN</source>
-        <translation>Potrebno uparivanje, PIN</translation>
-    </message>
-    <message>
         <source>No PCs found yet</source>
         <translation>Još nema pronađenih PC-a</translation>
     </message>
@@ -8272,6 +8288,10 @@
     <message>
         <source>Moonlight hosts</source>
         <translation>Moonlight hostovi</translation>
+    </message>
+    <message>
+        <source>Not paired yet</source>
+        <translation>Još nije uparen</translation>
     </message>
     <message>
         <source>Moonlight host · %1</source>
@@ -9160,6 +9180,20 @@
     <message>
         <source>Could not reach Dish Satellite, Sunshine, Apollo, or Punktfunk at that address.</source>
         <translation>Nije moguće dosegnuti Dish Satellite, Sunshine, Apollo ili Punktfunk na toj adresi.</translation>
+    </message>
+</context>
+<context>
+    <name>dish::qml::ControllerCardMaps</name>
+    <message>
+        <source>%1 is Xbox controller %2, so it is bound to %3 again</source>
+        <translation>%1 je Xbox kontroler %2, pa je ponovo povezan s %3</translation>
+    </message>
+</context>
+<context>
+    <name>dish::qml::ControllersViewModel</name>
+    <message>
+        <source>Undo</source>
+        <translation>Poništi</translation>
     </message>
 </context>
 <context>

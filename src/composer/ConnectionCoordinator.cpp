@@ -14,43 +14,25 @@
 
 namespace dish::composer {
 
-namespace {
-
-// Kept at the Qt boundary so the composer and reducers carry no Network
-// dependency.
-reducer::SessionPresence presenceOf(net::SessionState state) {
-    switch (state) {
-    case net::SessionState::Idle:
-        return reducer::SessionPresence::Idle;
-    case net::SessionState::Linking:
-        return reducer::SessionPresence::Linking;
-    case net::SessionState::Live:
-        return reducer::SessionPresence::Live;
-    case net::SessionState::Faltering:
-        return reducer::SessionPresence::Faltering;
-    case net::SessionState::Stale:
-    default:
-        return reducer::SessionPresence::Stale;
-    }
-}
-
-} // namespace
-
 ConnectionCoordinator::ConnectionCoordinator(net::WifiConnectionManager* wifi,
                                              net::ConnectionHub* hub, QObject* parent)
     : QObject(parent), wifi_(wifi), hub_(hub), sessions_({}), remembered_({}), discoveredIds_({}),
-      bindings_({}), staleIds_({}) {
+      bindings_({}), trust_({}) {
     composer_ = std::make_unique<ConnectionsComposer>(sessions_, remembered_, discoveredIds_,
-                                                      bindings_, staleIds_);
+                                                      bindings_, trust_);
     composerSub_ = composer_->state().subscribe(
         [this](const std::vector<ConnectionRow>&) { emit connectionsChanged(); },
         /*emitCurrent=*/false);
 
+    // Trust first: a session that ends because the satellite refused the key
+    // must not read "Ready" on the way to "Needs pairing".
     QObject::connect(wifi_, &net::WifiConnectionManager::poolChanged, this, [this] {
+        refreshTrust();
         refreshSessions();
         refreshRemembered();
     });
     QObject::connect(wifi_, &net::WifiConnectionManager::discoveredChanged, this, [this] {
+        refreshTrust();
         refreshDiscovered();
         refreshRemembered();
     });
@@ -64,6 +46,7 @@ ConnectionCoordinator::ConnectionCoordinator(net::WifiConnectionManager* wifi,
 
     // Eager, so a subscriber attached right after construction sees the current
     // world rather than waiting for the first signal.
+    refreshTrust();
     refreshSessions();
     refreshRemembered();
     refreshDiscovered();
@@ -72,9 +55,18 @@ ConnectionCoordinator::ConnectionCoordinator(net::WifiConnectionManager* wifi,
 
 ConnectionCoordinator::~ConnectionCoordinator() = default;
 
+void ConnectionCoordinator::refreshTrust() {
+    TrustById next;
+    const auto put = [this, &next](const QString& id) {
+        next[id.toStdString()] = wifi_->trust(id);
+    };
+    for (const QString& id : wifi_->connections().keys()) { put(id); }
+    for (const auto& r : wifi_->remembered()) { put(r.id); }
+    trust_.set(std::move(next));
+}
+
 void ConnectionCoordinator::refreshSessions() {
     std::vector<SessionSnapshot> next;
-    std::vector<std::string> stale;
     const auto& conns = wifi_->connections();
     next.reserve(static_cast<std::size_t>(conns.size()));
     for (auto it = conns.begin(); it != conns.end(); ++it) {
@@ -83,7 +75,8 @@ void ConnectionCoordinator::refreshSessions() {
         const auto& server = conn->server();
         SessionSnapshot s;
         s.id = conn->id().toStdString();
-        s.presence = presenceOf(conn->state());
+        s.presence = net::presenceOf(conn->state());
+        s.silentlyFailed = conn->state() == net::SessionState::Stale;
         s.name = server.name.toStdString();
         s.ip = server.ip.toStdString();
         s.udpPort = server.udpPort;
@@ -108,17 +101,10 @@ void ConnectionCoordinator::refreshSessions() {
             s.backendName = caps->backendId.toStdString();
         }
         next.push_back(std::move(s));
-        // Mark the id stale too, so a remembered row at the same id keeps
-        // reading "Needs pairing" after the live row is gone.
-        if (conn->state() == net::SessionState::Stale) {
-            stale.push_back(conn->id().toStdString());
-        }
     }
     std::sort(next.begin(), next.end(),
               [](const SessionSnapshot& a, const SessionSnapshot& b) { return a.id < b.id; });
-    std::sort(stale.begin(), stale.end());
     sessions_.set(std::move(next));
-    staleIds_.set(std::move(stale));
 }
 
 void ConnectionCoordinator::refreshRemembered() {
@@ -219,7 +205,7 @@ void ConnectionCoordinator::resumeFromSleep() { wifi_->resumeFromSleep(); }
 
 void ConnectionCoordinator::cancelCustomConnection() {
     ++customConnGeneration_;
-    if (wifi_ != nullptr) { wifi_->cancelCustomConnect(); }
+    wifi_->cancelCustomConnect();
     if (moonlight_ != nullptr) { moonlight_->cancelCustomProbe(); }
     if (customConnectionBusy_) {
         customConnectionBusy_ = false;
@@ -266,11 +252,6 @@ bool ConnectionCoordinator::addCustomConnection(const QString& transport, const 
                                                     res.errorMessage);
             });
     } else {
-        if (wifi_ == nullptr) {
-            customConnectionBusy_ = false;
-            emit customConnectionChanged();
-            return false;
-        }
         wifi_->connectCustomAddress(
             address, name,
             [self, gen, sync](const net::WifiConnectionManager::CustomSatelliteResult& res) {
@@ -361,30 +342,20 @@ bool ConnectionCoordinator::addCustomConnectionAuto(const QString& address, cons
             st->finished = true;
             self->customConnectionBusy_ = false;
             emit self->customConnectionChanged();
-            if (st->moonRes.ok) {
-                emit self->customConnectionFinished(
-                    true, QStringLiteral("moonlight"), st->moonRes.hostId, st->moonRes.hostLabel,
-                    st->moonRes.needsPairing, CustomConnectionErrorKind::None, QString());
-            } else {
-                emit self->customConnectionFinished(
-                    false, QStringLiteral("auto"), QString(), QString(), false,
-                    CustomConnectionErrorKind::UnreachableAll, QString());
-            }
+            emit self->customConnectionFinished(false, QStringLiteral("auto"), QString(), QString(),
+                                                false, CustomConnectionErrorKind::UnreachableAll,
+                                                QString());
         }
     };
 
-    if (wifi_ != nullptr) {
-        wifi_->connectCustomAddress(
-            address, name,
-            [st, settle](const net::WifiConnectionManager::CustomSatelliteResult& res) {
-                st->satDone = true;
-                st->satRes = res;
-                settle();
-            },
-            udpPort);
-    } else {
-        st->satDone = true;
-    }
+    wifi_->connectCustomAddress(
+        address, name,
+        [st, settle](const net::WifiConnectionManager::CustomSatelliteResult& res) {
+            st->satDone = true;
+            st->satRes = res;
+            settle();
+        },
+        udpPort);
 
     if (!st->finished) {
         if (moonlight_ != nullptr) {

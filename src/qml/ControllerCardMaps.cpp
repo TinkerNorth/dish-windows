@@ -8,6 +8,7 @@
 #include "Network/WifiConnection.h"
 #include "UI/SlotLiveStats.h"
 #include "composer/StreamingSlotCount.h"
+#include "core/input/PadIdentity.h"
 #include "core/moonlight/MoonlightBindingReattach.h"
 #include "core/moonlight/MoonlightPadSlots.h"
 #include "core/reducer/CardContextMenu.h"
@@ -299,8 +300,10 @@ QVariantMap buildBindingCard(const BindingCardInput& in) {
         } else if (mSt == QLatin1String("refused") || mSt == QLatin1String("setupFailed")) {
             statusKey = QStringLiteral("failed");
             primaryToken = QStringLiteral("tryAgain");
-        } else if (mSt == QLatin1String("trustLost") || mSt == QLatin1String("notPaired") ||
-                   mSt == QLatin1String("hostReplaced")) {
+        } else if (mSt == QLatin1String("notPaired")) {
+            statusKey = QStringLiteral("notPaired");
+            fixToken = QStringLiteral("pair");
+        } else if (mSt == QLatin1String("trustLost") || mSt == QLatin1String("hostReplaced")) {
             statusKey = QStringLiteral("needsPairing");
             fixToken = QStringLiteral("pair");
         } else if (mSt == QLatin1String("dropped") || mSt == QLatin1String("endedByHost")) {
@@ -324,8 +327,10 @@ QVariantMap buildBindingCard(const BindingCardInput& in) {
         const auto registration = slot.bindingStatus();
         const bool satUnstable =
             in.satRow != nullptr && in.satRow->live == reducer::UiLinkState::Unstable;
-        const bool satStale =
-            in.satRow != nullptr && in.satRow->live == reducer::UiLinkState::Stale;
+        const bool satRefused =
+            in.satRow != nullptr && in.satRow->trust == reducer::SatelliteTrust::Refused;
+        const bool satNotPaired =
+            in.satRow != nullptr && in.satRow->trust == reducer::SatelliteTrust::NotPaired;
         const bool satBackendDown = in.satRow != nullptr && !in.satRow->backendAvailable;
         slotFull = registration == reducer::BindingStatus::Full ||
                    (in.satRow != nullptr && in.satRow->serverBusy);
@@ -345,8 +350,11 @@ QVariantMap buildBindingCard(const BindingCardInput& in) {
                    (satBackendDown && !checking)) {
             statusKey = QStringLiteral("failed");
             primaryToken = QStringLiteral("tryAgain");
-        } else if (satStale) {
+        } else if (satRefused) {
             statusKey = QStringLiteral("needsPairing");
+            fixToken = QStringLiteral("pair");
+        } else if (satNotPaired) {
+            statusKey = QStringLiteral("notPaired");
             fixToken = QStringLiteral("pair");
         } else if (satUnstable) {
             statusKey = QStringLiteral("stoppedResponding");
@@ -535,6 +543,12 @@ QVariantMap buildSlotDetail(const SlotDetailInput& in) {
                             registration == reducer::BindingStatus::BackendUnavailable ||
                             registration == reducer::BindingStatus::ReplugFailed);
     m[QStringLiteral("emulateName")] = slot.emulateName;
+    // A Moonlight binding is kept for the next run; for an external pad on XInput that is its
+    // place, 1 to 4. A handheld's built-in controls are unique on the machine and carry no note.
+    m[QStringLiteral("savedForXboxController")] =
+        in.isMoonlight && !slot.hostBuiltIn
+            ? input::xboxControllerOf(slot.padIdentity.toStdString()).value_or(0)
+            : 0;
     m[QStringLiteral("batteryLevel")] = slot.capabilities.batteryLevel;
     m[QStringLiteral("batteryStatus")] = slot.capabilities.batteryStatus;
     m[QStringLiteral("hasMotion")] = slot.capabilities.hasMotion;

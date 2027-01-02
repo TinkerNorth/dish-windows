@@ -56,6 +56,35 @@ TEST_CASE("The uniqueid is minted once per install and never shared between inst
     REQUIRE(MoonlightHostRepository(other).getOrCreateUniqueId() != first);
 }
 
+TEST_CASE("Everything learned about a host is there after a restart", "[moonlight][repo]") {
+    auto settings = dish::test::makeSharedSettings();
+    MoonlightHost learned;
+    learned.name = QStringLiteral("Study PC");
+    learned.ip = QStringLiteral("192.168.0.2");
+    learned.httpPort = 47999;
+    learned.httpsPort = 47994;
+    learned.uuid = QStringLiteral("uuid-1");
+    learned.paired = true;
+    learned.lastAppId = QStringLiteral("7");
+    learned.lastAppName = QStringLiteral("Desktop");
+    learned.deviceType = dish::models::kMoonlightDevicePlayStation;
+    learned.macAddress = QStringLiteral("AA:BB:CC:DD:EE:FF");
+    learned.vendorToken = QStringLiteral("sunshine");
+    learned.codecModeSupport = 0x01010101U;
+    learned.maxControllers = 8;
+    learned.supportsOtpPairing = true;
+    learned.supportsVirtualDisplay = true;
+    learned.supportsDoubleRefresh = true;
+    learned.supportsClipboard = true;
+    MoonlightHostRepository(settings).rememberHost(learned);
+
+    const auto hosts = MoonlightHostRepository(settings).hosts();
+    REQUIRE(hosts.size() == 1);
+    CHECK(hosts.first().toJson() == learned.toJson());
+    CHECK(hosts.first().macAddress == learned.macAddress);
+    CHECK(hosts.first().codecModeSupport == learned.codecModeSupport);
+}
+
 TEST_CASE("Host list upserts, forgets, and survives a corrupt blob", "[moonlight][repo]") {
     auto settings = dish::test::makeSharedSettings();
     MoonlightHostRepository repo(settings);
@@ -307,4 +336,37 @@ TEST_CASE("a binding keeps the pad's identity, and a record from before it exist
     const auto legacy = dish::models::MoonlightBinding::fromJson(old);
     CHECK(legacy.isValid());
     CHECK(legacy.padIdentity.isEmpty());
+}
+
+TEST_CASE("dropPadNumbers moves identity-bearing records off run-scoped slot ids",
+          "[moonlight][repo]") {
+    auto settings = dish::test::makeSharedSettings();
+    MoonlightHostRepository repo(settings);
+
+    dish::models::MoonlightBinding namedA;
+    namedA.slotId = QStringLiteral("sdl:0");
+    namedA.hostId = QStringLiteral("ml:ip:192.168.0.2");
+    namedA.padIdentity = QStringLiteral("guid:0300aabb/serial:11:22:33");
+    repo.rememberBinding(namedA);
+
+    dish::models::MoonlightBinding legacy;
+    legacy.slotId = QStringLiteral("sdl:1");
+    legacy.hostId = QStringLiteral("ml:ip:192.168.0.3");
+    repo.rememberBinding(legacy);
+
+    dish::models::MoonlightBinding namedB;
+    namedB.slotId = QStringLiteral("sdl:2");
+    namedB.hostId = QStringLiteral("ml:ip:192.168.0.4");
+    namedB.padIdentity = QStringLiteral("guid:0300aabb/serial:11:22:33"); // same identity allowed
+    repo.rememberBinding(namedB);
+
+    repo.dropPadNumbers();
+
+    const auto after = MoonlightHostRepository(settings).bindings();
+    REQUIRE(after.size() == 3);
+    CHECK(after[0].slotId == QStringLiteral("saved:0"));
+    CHECK(after[0].padIdentity == namedA.padIdentity);
+    CHECK(after[1].slotId == QStringLiteral("sdl:1")); // slot-only legacy record untouched
+    CHECK(after[2].slotId == QStringLiteral("saved:2"));
+    CHECK(after[2].padIdentity == namedB.padIdentity);
 }

@@ -280,6 +280,9 @@ struct ManagerFixture {
         return dish::wire::computeHmacProof(key.data(), deviceId);
     }
 
+    // No key on file, and nobody refused one.
+    void loseKey() { store->facade().sharedKeys().remove(id); }
+
     // Lets the silent retry armed now fall due, and its reply land.
     void retryAfter(int ms) {
         effects.advance(ms);
@@ -492,7 +495,7 @@ TEST_CASE("wifi manager: a connect's pair that lands after a forget does not key
           "[manager][forget]") {
     ManagerFixture f;
     // No key on file, so the connect starts with a PIN-less pair.
-    f.store->forgetKey(f.id);
+    f.loseKey();
     f.rest->answer("POST", kPairPath, CannedAnswer{200, kPairGranted});
     f.rest->answer("PUT", kSessionsPath, CannedAnswer{200, kGrant});
     f.rest->hold();
@@ -609,7 +612,7 @@ TEST_CASE("wifi manager: a connect's pair from before a Forget does not key the 
           "[manager][forget]") {
     ManagerFixture f;
     // No key on file, so the connect starts with a PIN-less pair.
-    f.store->forgetKey(f.id);
+    f.loseKey();
     f.rest->answerOnce("POST", kPairPath, CannedAnswer{200, kPairGranted});
     f.rest->hold();
     f.manager->connectTo(f.server, ConnectIntent::UserInitiated);
@@ -720,7 +723,7 @@ TEST_CASE("wifi manager: a user connect whose pair meets a changed certificate s
           "[manager][identity]") {
     ManagerFixture f;
     // No key on file, so the connect starts with a pair.
-    f.store->forgetKey(f.id);
+    f.loseKey();
     f.presentChangedCertificate();
 
     f.manager->connectTo(f.server, ConnectIntent::UserInitiated);
@@ -728,21 +731,6 @@ TEST_CASE("wifi manager: a user connect whose pair meets a changed certificate s
 
     REQUIRE(f.state() == SessionState::Idle);
     requireOneError(f, kIdentityChangedMsg);
-}
-
-TEST_CASE("wifi manager: a silent connect whose pair meets a changed certificate stops without a "
-          "word",
-          "[manager][identity]") {
-    ManagerFixture f;
-    f.store->forgetKey(f.id);
-    f.presentChangedCertificate();
-
-    f.manager->connectTo(f.server, ConnectIntent::AutoReconnect);
-    REQUIRE(pumpUntil([&f] { return !f.manager->isPairingInFlight(f.id); }));
-
-    // Idle, not Stale: Stale reads "Needs pairing", and no PIN gets past a changed certificate.
-    REQUIRE(f.state() == SessionState::Idle);
-    REQUIRE(f.events.empty());
 }
 
 TEST_CASE("wifi manager: a user connect to a satellite whose certificate changed says so and does "
@@ -1215,7 +1203,7 @@ TEST_CASE("wifi manager: cancelling pairing drops transient custom probe without
 
     // 3. Actually-remembered host is NOT dropped on pairing cancel.
     f.store->remember(f.server);
-    f.store->forgetKey(f.id);
+    f.loseKey();
     done = false;
     f.manager->connectCustomAddress(
         f.server.ip, QString(),
@@ -1573,6 +1561,46 @@ TEST_CASE("wifi manager: a sleep and resume is not a user disconnect", "[manager
     REQUIRE(f.sessionPutsTo(kPrivateIp) == 2);
 }
 
+TEST_CASE("wifi manager: from the suspend to the resume nothing dials by itself",
+          "[manager][sleep]") {
+    // Windows leaves a program seconds between the notice and the sleep. A session opened then is
+    // held by the satellite for a PC that is asleep, and is dead on the way back.
+    ManagerFixture f;
+    f.store->remember(f.server);
+    f.failSilently();
+    f.manager->startDiscovery();
+    REQUIRE(f.sessionPutsTo(kPrivateIp) == 1);
+
+    f.manager->prepareForSleep();
+    f.manager->autoReconnectAll();
+    f.effects.advance(kPastSecondBackoffMs);
+    f.effects.finishScans({f.server});
+    CHECK(f.sessionPutsTo(kPrivateIp) == 1);
+    CHECK(f.state() == SessionState::Idle);
+
+    f.manager->resumeFromSleep();
+    CHECK(f.sessionPutsTo(kPrivateIp) == 2);
+}
+
+TEST_CASE("wifi manager: a user who connects after a suspend that came to nothing is connected",
+          "[manager][sleep]") {
+    ManagerFixture f;
+    f.manager->prepareForSleep();
+    f.manager->connectTo(f.server, ConnectIntent::UserInitiated);
+    CHECK(f.sessionPutsTo(kPrivateIp) == 1);
+}
+
+TEST_CASE("wifi manager: a resume scans the network afresh, not on with the scan it cut off",
+          "[manager][sleep][discovery]") {
+    // The laptop may wake on another network.
+    ManagerFixture f;
+    f.manager->startDiscovery();
+    f.manager->prepareForSleep();
+    CHECK_FALSE(f.manager->isScanning());
+    f.manager->resumeFromSleep();
+    CHECK(f.effects.scansStarted() == 2);
+}
+
 // ---- A 409 with overlapping ranges re-offers the lower version at once ----
 
 TEST_CASE("wifi manager: a user connect re-offers the satellite's version at once after a 409",
@@ -1655,7 +1683,7 @@ TEST_CASE("wifi manager: a connect with no key re-offers the satellite's version
           "409 and goes on at it",
           "[manager][protocol]") {
     ManagerFixture f;
-    f.store->forgetKey(f.id);
+    f.loseKey();
     f.rest->answerOnce("POST", kPairPath, CannedAnswer{409, versionConflict(kOneBehind)});
     f.rest->answer("POST", kPairPath, CannedAnswer{200, kPairGranted});
     f.rest->answer("PUT", kSessionsPath, CannedAnswer{503, kShuttingDown});

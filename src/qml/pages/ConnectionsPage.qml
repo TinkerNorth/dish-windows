@@ -93,7 +93,8 @@ Kit.Page {
 
     function syncMoonlightPcs() {
         const raw = App.connections.moonlightHosts;
-        const foundDetails = [];
+        const seenDetails = [];
+        const offlineDetails = [];
         for (let i = 0; i < raw.length; ++i) {
             const pcId = String(raw[i].id || "");
             if (pcId.length === 0)
@@ -103,6 +104,7 @@ Kit.Page {
                 pcId: pcId,
                 kind: "moonlight",
                 paired: Boolean(raw[i].paired),
+                discovered: Boolean(raw[i].discovered),
                 label: String(d.label || raw[i].name || raw[i].ip || ""),
                 ip: String(d.ip || raw[i].ip || ""),
                 linkState: String(d.linkState || raw[i].phase || "idle"),
@@ -119,10 +121,14 @@ Kit.Page {
                 maxControllers: Number(d.maxControllers || 4),
                 moonlightSessionState: String(d.moonlightSessionState || "")
             };
-            if (!entry.paired)
-                foundDetails.push(entry);
+            if (!entry.paired) {
+                if (entry.discovered)
+                    seenDetails.push(entry);
+                else
+                    offlineDetails.push(entry);
+            }
         }
-        page.syncListModel(discoveredMoonlightModel, foundDetails, "pcId");
+        page.syncListModel(discoveredMoonlightModel, seenDetails.concat(offlineDetails), "pcId");
     }
 
     function syncDiscoveredSatellites() {
@@ -137,7 +143,9 @@ Kit.Page {
             details.push({
                 satId: satId,
                 label: rawName.length > 0 ? rawName : rawIp,
-                ip: rawIp
+                ip: rawIp,
+                discovered: raw[i].discovered !== false,
+                pairing: Boolean(raw[i].pairing)
             });
         }
         page.syncListModel(discoveredSatelliteModel, details, "satId");
@@ -328,10 +336,14 @@ Kit.Page {
                         required property string satId
                         required property string label
                         required property string ip
+                        required property bool discovered
+                        required property bool pairing
 
-                        readonly property bool isPairing:
+                        readonly property bool reversePairing:
                             App.connections.reversePairingPhase === "awaiting"
                             && App.connections.reversePairingServerId === foundSatCell.satId
+                        readonly property bool isPairing:
+                            foundSatCell.pairing || foundSatCell.reversePairing
 
                         Kit.PcCard {
                             id: foundSatCard
@@ -341,12 +353,15 @@ Kit.Page {
                             label: foundSatCell.label
                             kindBadge: qsTr("Satellite")
                             metaText: foundSatCell.ip
-                            statusToken: foundSatCell.isPairing ? "connecting" : "ready"
-                            statusLabel: foundSatCell.isPairing && App.connections.reversePairingPin.length > 0
+                            statusToken: foundSatCell.isPairing ? "connecting"
+                                         : (foundSatCell.discovered ? "ready" : "muted")
+                            statusLabel: foundSatCell.reversePairing && App.connections.reversePairingPin.length > 0
                                          ? qsTr("Pairing… · %1").arg(App.connections.reversePairingPin)
-                                         : (foundSatCell.isPairing ? qsTr("Pairing…") : qsTr("Found"))
+                                         : (foundSatCell.isPairing ? qsTr("Pairing…")
+                                            : (foundSatCell.discovered ? qsTr("Found · Not paired yet")
+                                               : qsTr("Offline")))
                             showSlotMeter: false
-                            primaryActionLabel: foundSatCell.isPairing ? qsTr("Show pairing") : qsTr("Pair")
+                            primaryActionLabel: foundSatCell.reversePairing ? qsTr("Show pairing") : qsTr("Pair")
                             primaryEmphasized: !foundSatCell.isPairing
                             secondaryActionLabel: ""
                             contextMenuItemsProvider: function () {
@@ -388,6 +403,7 @@ Kit.Page {
                         required property string pcId
                         required property string label
                         required property string ip
+                        required property bool discovered
                         required property string linkState
                         required property string moonlightSessionState
 
@@ -402,8 +418,11 @@ Kit.Page {
                             label: foundMoonCell.label
                             kindBadge: qsTr("Moonlight")
                             metaText: foundMoonCell.ip
-                            statusToken: foundMoonCell.pairing ? "connecting" : "ready"
-                            statusLabel: foundMoonCell.pairing ? qsTr("Pairing…") : qsTr("Found")
+                            statusToken: foundMoonCell.pairing ? "connecting"
+                                         : (foundMoonCell.discovered ? "ready" : "muted")
+                            statusLabel: foundMoonCell.pairing ? qsTr("Pairing…")
+                                         : (foundMoonCell.discovered ? qsTr("Found · Not paired yet")
+                                            : qsTr("Offline"))
                             showSlotMeter: false
                             primaryActionLabel: foundMoonCell.pairing ? qsTr("Cancel") : qsTr("Pair")
                             primaryEmphasized: !foundMoonCell.pairing

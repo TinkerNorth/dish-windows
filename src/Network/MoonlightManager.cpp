@@ -12,8 +12,6 @@
 #include "source/connection/PunktfunkDiscovery.h"
 
 #include <QFutureWatcher>
-#include <QHostAddress>
-#include <QHostInfo>
 #include <QLoggingCategory>
 #include <QRandomGenerator>
 #include <QSet>
@@ -257,6 +255,7 @@ MoonlightManager::MoonlightManager(std::shared_ptr<QSettings> settings, ScanFn s
     : QObject(parent),
       repo_(std::make_unique<repository::MoonlightHostRepository>(std::move(settings))),
       scan_(std::move(scan)) {
+    repo_->dropPadNumbers();
     bindings_ = repo_->bindings();
 }
 
@@ -476,9 +475,9 @@ MoonlightManager::EditAddressResult MoonlightManager::editHostAddress(const QStr
 
 void MoonlightManager::cancelCustomProbe() { ++customProbeGeneration_; }
 
-void MoonlightManager::setCustomProbeEffectsForTest(HostResolveFn resolveFn,
+void MoonlightManager::setCustomProbeEffectsForTest(HostLookup lookup,
                                                     PlainServerInfoProbeFn probeFn) {
-    customResolveHost_ = std::move(resolveFn);
+    lookUpHost_ = std::move(lookup);
     customServerInfoProbe_ = std::move(probeFn);
 }
 
@@ -604,21 +603,7 @@ void MoonlightManager::probeCustomHost(const QString& address, const QString& na
                                 trimmedName, std::move(callback));
     };
 
-    if (customResolveHost_) {
-        customResolveHost_(hostQ, this, std::move(onResolved));
-        return;
-    }
-
-    QHostInfo::lookupHost(hostQ, this,
-                          [done = std::move(onResolved)](const QHostInfo& info) mutable {
-                              QStringList ips;
-                              if (info.error() == QHostInfo::NoError) {
-                                  const auto addrs = info.addresses();
-                                  ips.reserve(addrs.size());
-                                  for (const QHostAddress& a : addrs) { ips.append(a.toString()); }
-                              }
-                              done(ips);
-                          });
+    lookUpHost_(hostQ, this, std::move(onResolved));
 }
 
 std::optional<models::MoonlightHost> MoonlightManager::hostById(const QString& id) const {
@@ -1570,9 +1555,13 @@ std::vector<MoonlightManager::ActiveBinding> MoonlightManager::activeBindings() 
     std::vector<ActiveBinding> out;
     out.reserve(routes_.size());
     for (const auto& [slotId, route] : routes_) {
+        MoonlightSession* const session = sessions_.value(route.hostId, nullptr);
+        const bool live =
+            session != nullptr && (session->phase() == moonlight::SessionPhase::Streaming ||
+                                   session->phase() == moonlight::SessionPhase::Faltering);
         out.push_back(ActiveBinding{route.hostId.toStdString(),
                                     static_cast<int>(route.controllerNumber),
-                                    QString::fromStdString(slotId)});
+                                    QString::fromStdString(slotId), live});
     }
     return out;
 }

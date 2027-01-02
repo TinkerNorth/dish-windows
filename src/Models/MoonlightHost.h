@@ -90,7 +90,8 @@ struct MoonlightBinding {
     QString slotId;
     QString hostId;
     int controllerType = kMoonlightDeviceAuto;
-    // The pad as the bridge identifies it; empty in a record written before it existed.
+    // The pad as the bridge identifies it (core/input/PadIdentity.h); empty in a record written
+    // before it existed.
     QString padIdentity;
 
     bool isValid() const { return !slotId.isEmpty() && !hostId.isEmpty(); }

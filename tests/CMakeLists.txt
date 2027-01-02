@@ -29,6 +29,9 @@ set(DISH_TEST_SOURCES
     test_bench_support.cpp
     test_session_crypto.cpp
     test_http_framing.cpp
+    test_host_lookup.cpp
+    test_lan_socket.cpp
+    test_wake_on_lan_sender.cpp
     # Moonlight (GameStream) path.
     test_moonlight_control.cpp
     test_moonlight_touch_differ.cpp
@@ -37,6 +40,9 @@ set(DISH_TEST_SOURCES
     test_moonlight_crypto.cpp
     test_moonlight_pairing.cpp
     test_moonlight_rtsp.cpp
+    test_moonlight_rtsp_client.cpp
+    test_controllers_moonlight_reattach.cpp
+    test_moonlight_session.cpp
     test_moonlight_session_machine.cpp
     test_moonlight_session_ui.cpp
     test_moonlight_host_repository.cpp
@@ -90,7 +96,6 @@ set(DISH_TEST_SOURCES
     test_motion_enabled_store.cpp
     test_rumble_preference_repository.cpp
     test_rumble_enabled_store.cpp
-    test_rumble_switch_controller.cpp
     test_slot_switch_carry.cpp
     test_motion_backend_status_store.cpp
     test_motion_capability_composer.cpp
@@ -116,6 +121,10 @@ set(DISH_TEST_SOURCES
     test_udp_opcodes.cpp
     test_session_reconcile.cpp
     test_satellite_link_state.cpp
+    test_satellite_trust.cpp
+    test_connection_maps.cpp
+    test_connection_card_assembly.cpp
+    test_controller_card_maps.cpp
     test_connection_rows.cpp
     test_link_tier.cpp
     test_resend_pacer.cpp
@@ -130,6 +139,7 @@ set(DISH_TEST_SOURCES
     test_session_lifecycle.cpp
     test_session_manager.cpp
     test_wifi_connection_manager.cpp
+    test_wifi_manager_effects.cpp
     test_catalog_repository.cpp
     test_catalog_dto.cpp
     test_controller_type_store.cpp
@@ -176,6 +186,8 @@ set(DISH_TEST_SOURCES
     test_output_mailbox.cpp
     test_output_worker.cpp
     test_sdl_bridge_devices.cpp
+    test_sdl_bridge_feedback.cpp
+    test_sdl_bridge_input.cpp
     test_lightbar_routing.cpp
     test_feature_settings.cpp
     test_host_battery.cpp
@@ -206,6 +218,8 @@ set(DISH_TEST_SOURCES
     test_usb_output_reports.cpp
     test_steam_triton.cpp
     test_output_cadence.cpp
+    test_pad_identity.cpp
+    test_pad_transport.cpp
     test_usb_gamepad_manager_feedback.cpp
     test_usb_receiver_slots.cpp
     test_usb_same_model_devices.cpp
@@ -328,6 +342,7 @@ set(DISH_TEST_SOURCES
     test_gamepad_ui_routing.cpp
     test_handheld_detection.cpp
     test_app_model_lifecycle.cpp
+    test_app_model_sleep.cpp
     test_screen_transient_clock.cpp
     test_cast_target_poller.cpp
     test_screen_session_registry.cpp

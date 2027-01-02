@@ -4,6 +4,7 @@
 #include "SDLGamepadBridge.h"
 
 #include "core/input/HidTransport.h"
+#include "core/input/PadIdentity.h"
 #include "core/input/UsbOutputReports.h"
 #include "core/input/UsbReportParsers.h"
 #include "core/input/VirtualPadFilter.h"
@@ -26,6 +27,7 @@
 #include <cstdint>
 #include <cstring>
 #include <optional>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -130,20 +132,21 @@ XInputSetStateFn resolveXInputSetState() noexcept {
     return kFn;
 }
 
-bool tryDirectXInputRumble(int userIndex, std::uint16_t strong, std::uint16_t weak) noexcept {
-    if (userIndex < 0 || userIndex >= 4) { return false; }
-    const XInputSetStateFn fn = resolveXInputSetState();
-    if (fn == nullptr) { return false; }
-    RawXInputVibration vib{strong, weak};
-    return fn(static_cast<DWORD>(userIndex), &vib) == ERROR_SUCCESS;
-}
-#else
-bool tryDirectXInputRumble(int, std::uint16_t, std::uint16_t) noexcept { return false; }
 #endif
 
-QString padIdentity(SDL_Joystick* js) {
+PadTransport transportOf(SDL_Joystick* js) {
+    constexpr std::size_t kDriverSignature = 14;
+    const char* path = SDL_JoystickPath(js);
+    return padTransportOf(SDL_JoystickGetGUID(js).data[kDriverSignature],
+                          path != nullptr ? std::string_view(path) : std::string_view{});
+}
+
+QString padIdentity(SDL_Joystick* js, const PadTransport& transport) {
     char guid[64] = {0};
     SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(js), guid, sizeof(guid));
+    if (transport.xinputSlot.has_value()) {
+        return QString::fromStdString(xinputPadIdentity(guid, *transport.xinputSlot));
+    }
     QString model = QStringLiteral("guid:") + QString::fromLatin1(guid);
     if (const char* serial = SDL_JoystickGetSerial(js); serial != nullptr && serial[0] != '\0') {
         return model + QStringLiteral("/serial:") + QString::fromUtf8(serial);
@@ -155,6 +158,20 @@ QString padIdentity(SDL_Joystick* js) {
 }
 
 } // namespace
+
+#ifdef _WIN32
+bool SDLGamepadBridge::vibrateXInputPad(std::uint8_t slot, std::uint16_t strong,
+                                        std::uint16_t weak) noexcept {
+    const XInputSetStateFn fn = resolveXInputSetState();
+    if (fn == nullptr) { return false; }
+    RawXInputVibration vib{strong, weak};
+    return fn(slot, &vib) == ERROR_SUCCESS;
+}
+#else
+bool SDLGamepadBridge::vibrateXInputPad(std::uint8_t, std::uint16_t, std::uint16_t) noexcept {
+    return false;
+}
+#endif
 
 // The family a pad's USB identity resolves to through the database in force when it attaches.
 usbparse::HidParser SDLGamepadBridge::resolvedFamily(int vendorId, int productId) const {
@@ -350,7 +367,7 @@ void SDLGamepadBridge::detachFeedbackTarget(const Pad& pad) noexcept {
     target.kind = PadKind::Free;
     target.gc = nullptr;
     target.js = nullptr;
-    target.xinputUserIndex = -1;
+    target.directRumble = {};
     target.parser = usbparse::HidParser::None;
     target.effectState = {};
     target.hasLastRumble = false;
@@ -369,7 +386,15 @@ void SDLGamepadBridge::registerPad(Pad& pad) {
         target.kind = pad.kind;
         target.gc = pad.gc;
         target.js = pad.js;
-        target.xinputUserIndex = pad.xinputUserIndex;
+        const auto slot = directRumbleSlot(pad.transport);
+        if (slot.has_value()) {
+#ifdef _WIN32
+            if (xinputRumble_ == &vibrateXInputPad) { static_cast<void>(resolveXInputSetState()); }
+#endif
+            target.directRumble = DirectRumble{xinputRumble_, *slot};
+        } else {
+            target.directRumble = {};
+        }
         target.parser = pad.device.parser;
         target.effectState = {};
         target.hasLastRumble = false;
@@ -449,26 +474,16 @@ void SDLGamepadBridge::onControllerAdded(const SDL_Event& ev) {
     // "no identity".
     d.vendorId = SDL_GameControllerGetVendor(gc);
     d.productId = SDL_GameControllerGetProduct(gc);
-    // SDL's device path is the Win32 HID interface path for HIDAPI and RawInput pads, so the
-    // marker check spots a Bluetooth link. A null path (the XInput fallback) reads as
-    // not-Bluetooth, which fails safe to the wired presentation.
+    pad->transport = transportOf(js);
+    // SDL's device path is the Win32 HID interface path for HIDAPI, RawInput and DirectInput pads,
+    // so the marker check spots a Bluetooth link. XInput's names a slot and WGI has none: both read
+    // as not-Bluetooth, which fails safe to the wired presentation.
     const char* devPath = SDL_GameControllerPath(gc);
     d.bluetooth = devPath != nullptr && dish::input::isBluetoothHidDevicePath(devPath);
     d.bluetoothLink = devPath != nullptr ? dish::input::bluetoothLinkOfHidPath(devPath)
                                          : dish::input::BluetoothLink::None;
-    // On Windows with SDL_HINT_JOYSTICK_RAWINPUT=0, SDL's XInput driver exposes
-    // no HID path and reports the exact XInput dwUserIndex (0..3) via player index.
-    // Recording it lets feedbackThread_ call XInputSetState directly without ever
-    // acquiring SDL2's global SDL_joystick_lock.
-    pad->xinputUserIndex = -1;
-#ifdef _WIN32
-    if (devPath == nullptr) {
-        const int xIdx = SDL_GameControllerGetPlayerIndex(gc);
-        if (xIdx >= 0 && xIdx < 4) { pad->xinputUserIndex = xIdx; }
-    }
-#endif
     d.parser = resolvedFamily(d.vendorId, d.productId);
-    d.identity = padIdentity(js);
+    d.identity = padIdentity(js, pad->transport);
     pad->shadow.seed(gc);
 
     // One-shot capability dump: type, ids and GUID together pin which mapping SDL applied, so a
@@ -476,6 +491,7 @@ void SDLGamepadBridge::onControllerAdded(const SDL_Event& ev) {
     char guidBuf[64] = {0};
     SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(js), guidBuf, sizeof(guidBuf));
     qCInfo(lcDishInput) << "DEVCAPS id=" << d.id << "name=" << d.name
+                        << "driver=" << QByteArrayView(padDriverName(pad->transport.driver))
                         << "type=" << static_cast<int>(SDL_GameControllerGetType(gc))
                         << "vid=" << QString::number(d.vendorId, 16)
                         << "pid=" << QString::number(d.productId, 16) << "guid=" << guidBuf
@@ -548,7 +564,8 @@ void SDLGamepadBridge::onJoystickAdded(const SDL_Event& ev) {
     d.parser = resolvedFamily(d.vendorId, d.productId);
     d.hasRumble = SDL_JoystickHasRumble(js) == SDL_TRUE;
     d.isRawJoystick = true;
-    d.identity = padIdentity(js);
+    pad->transport = transportOf(js);
+    d.identity = padIdentity(js, pad->transport);
     char guidBuf[64] = {0};
     SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(js), guidBuf, sizeof(guidBuf));
     qCInfo(lcDishInput) << "DEVCAPS(joystick) id=" << d.id << "name=" << d.name
@@ -730,19 +747,18 @@ void SDLGamepadBridge::feedbackLoop() {
                 sleepMs);
             feedbackPending_.store(false, std::memory_order_seq_cst);
         }
-        hasDeferred = drainFeedbackWorker();
+        hasDeferred = drainFeedbackWorker(std::chrono::steady_clock::now(), /*forceFlush=*/false);
     }
     // Final forced flush so bench give-back rumbles and lightbar resets posted
     // just before stop() always land before SdlInput tears down the handles.
-    static_cast<void>(drainFeedbackWorker(/*forceFlush=*/true));
+    static_cast<void>(drainFeedbackWorker(std::chrono::steady_clock::now(), /*forceFlush=*/true));
     SDL_TLSCleanup();
 }
 
-bool SDLGamepadBridge::drainFeedbackWorker(bool forceFlush) {
-    const TimePoint now = std::chrono::steady_clock::now();
+bool SDLGamepadBridge::drainFeedbackWorker(TimePoint now, bool forceFlush) {
     bool anyDeferred = false;
     for (std::size_t idx = 0U; idx < mailboxes_.size(); ++idx) {
-        const auto taken = mailboxes_[idx].take();
+        const auto taken = forceFlush ? mailboxes_[idx].takeLast() : mailboxes_[idx].take();
         const thread::GraceGuard<thread::GraceEpoch<1>> guard(feedbackEpoch_, 0U);
         FeedbackTarget& target = feedbackTargets_[idx];
         if (!target.active.load(std::memory_order_acquire)) { continue; }
@@ -1057,6 +1073,12 @@ void SDLGamepadBridge::postMicLed(GamepadInputProcessor::DeviceIndex device, std
     }
 }
 
+void SDLGamepadBridge::stopMotors(GamepadInputProcessor::DeviceIndex device, bool releaseTriggers) {
+    if (device < mailboxes_.size() && mailboxes_[device].stopMotors(releaseTriggers)) {
+        markMailboxWork();
+    }
+}
+
 bool SDLGamepadBridge::applyFeedbackTarget(FeedbackTarget& target,
                                            const OutputMailbox::Taken& taken, TimePoint now,
                                            bool forceFlush) {
@@ -1102,10 +1124,9 @@ bool SDLGamepadBridge::flushDeferredTarget(FeedbackTarget& target, TimePoint now
             target.lastStrong = target.deferredStrong;
             target.lastWeak = target.deferredWeak;
             target.lastRumbleAt = now;
-            if (tryDirectXInputRumble(target.xinputUserIndex, target.deferredStrong,
-                                      target.deferredWeak)) {
+            if (target.directRumble(target.deferredStrong, target.deferredWeak)) {
                 const bool isZero = (target.deferredStrong == 0U && target.deferredWeak == 0U);
-                if (!isZero && target.deferredDurationMs > 0U && !forceFlush) {
+                if (!isZero && target.deferredDurationMs > 0U) {
                     target.xinputRumbleHasExpiry = true;
                     target.xinputRumbleExpiresAt =
                         now + std::chrono::milliseconds(target.deferredDurationMs);
@@ -1129,7 +1150,7 @@ bool SDLGamepadBridge::flushDeferredTarget(FeedbackTarget& target, TimePoint now
             target.lastStrong = 0U;
             target.lastWeak = 0U;
             target.lastRumbleAt = now;
-            static_cast<void>(tryDirectXInputRumble(target.xinputUserIndex, 0U, 0U));
+            static_cast<void>(target.directRumble(0U, 0U));
         } else {
             stillDeferred = true;
         }
@@ -1166,8 +1187,7 @@ bool SDLGamepadBridge::applyControllerTarget(FeedbackTarget& target,
         if (unchanged && (isZero || s.durationMs == 0U)) {
             target.deferredRumble = false;
             if (isZero) { target.xinputRumbleHasExpiry = false; }
-        } else if (target.xinputUserIndex >= 0 &&
-                   tryDirectXInputRumble(target.xinputUserIndex, s.strong, s.weak)) {
+        } else if (target.directRumble(s.strong, s.weak)) {
             // Direct XInput bypasses SDL_joystick_lock completely; track
             // durationMs so motors stop automatically when the timer expires.
             target.deferredRumble = false;
@@ -1175,7 +1195,7 @@ bool SDLGamepadBridge::applyControllerTarget(FeedbackTarget& target,
             target.lastStrong = s.strong;
             target.lastWeak = s.weak;
             target.lastRumbleAt = now;
-            if (!isZero && s.durationMs > 0U && !forceFlush) {
+            if (!isZero && s.durationMs > 0U) {
                 target.xinputRumbleHasExpiry = true;
                 target.xinputRumbleExpiresAt = now + std::chrono::milliseconds(s.durationMs);
                 anyDeferred = true;

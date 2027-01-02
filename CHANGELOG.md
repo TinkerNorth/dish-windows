@@ -61,6 +61,36 @@ share a version number.
 - A game without cover art shows the right initials in every language: accented
   letters are upper-cased, a letter keeps its accent, and every kind of space
   separates two words.
+- On a PC with Modern Standby, which most laptops and handhelds have, Dish now
+  closes its sessions before the PC sleeps and reconnects when it wakes, as it
+  already did with classic sleep. Dish waits up to one second on sleep so
+  session goodbyes can leave before the PC goes down.
+- Dish reaches the PCs on your network directly. It used to ask Windows for a
+  proxy first, which could hold the window still for up to a second and sent
+  the traffic to the proxy when there was one. Update checks still use it.
+- Each step of the Moonlight handshake takes five seconds at most, also when
+  the host stalls halfway through an answer. Finding a PC by its name when
+  connecting to a Satellite or adding a PC by address takes five seconds at
+  most, too, where it could take ten.
+- "Needs pairing" is only for a PC that no longer accepts this device, and that
+  PC's page leads with Pair again, as its card does. A paired PC that is
+  switched off is offline now, a paired PC that is there but not connected is
+  ready, and a PC this device holds no key for, after a restored backup for
+  example, stays in Found on network (online or offline) and can be paired.
+  Dish also stops asking such a PC for a pairing every 15 seconds.
+- In French a PC is "Trouvé", "Connecté" or "Prêt" on every page. Some had the
+  feminine form.
+- A Moonlight binding kept for an external Xbox controller says what it is kept
+  for. Windows does not let Dish tell two Xbox controllers of one model apart,
+  so the binding belongs to a place, Xbox controller 1 to 4, and any controller
+  of that model that takes the place gets it. The controller's page now says
+  so, and a notice with Undo appears when Dish binds a controller this way.
+  Built-in handheld controls are recognized by their model alone without that
+  notice, and saved Moonlight bindings stay attached to each controller's own
+  identity rather than connection order.
+- Controller rumble motors and adaptive trigger resistance now stop reliably
+  when Dish quits, a session ends, a controller is unbound, or rumble is turned
+  off.
 
 ### Changed
 

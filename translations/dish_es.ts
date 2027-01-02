@@ -939,10 +939,6 @@
         <translation>Conexiones</translation>
     </message>
     <message>
-        <source>Found</source>
-        <translation>Encontrado</translation>
-    </message>
-    <message>
         <source>Connecting…</source>
         <translation>Conectando…</translation>
     </message>
@@ -1051,6 +1047,10 @@
         <translation>Instala Satellite en un PC de la misma red o usa Conexión personalizada arriba.</translation>
     </message>
     <message>
+        <source>Found · Not paired yet</source>
+        <translation>Encontrado · Todavía sin emparejar</translation>
+    </message>
+    <message>
         <source>Moonlight</source>
         <translation>Moonlight</translation>
     </message>
@@ -1149,6 +1149,10 @@
     <message>
         <source>Forget</source>
         <translation>Olvidar</translation>
+    </message>
+    <message>
+        <source>Not paired yet</source>
+        <translation>Todavía sin emparejar</translation>
     </message>
     <message>
         <source>Forget PC</source>
@@ -1445,6 +1449,10 @@
     <message>
         <source>Waiting · %1</source>
         <translation>Esperando · %1</translation>
+    </message>
+    <message>
+        <source>Saved for Xbox controller %1, not for this controller</source>
+        <translation>Guardado para el mando de Xbox %1, no para este mando</translation>
     </message>
     <message>
         <source>Emulated as %1</source>
@@ -2926,12 +2934,16 @@
         <translation>En uso</translation>
     </message>
     <message>
-        <source>Offline</source>
-        <translation>Desconectado</translation>
+        <source>Needs pairing</source>
+        <translation>Emparejar</translation>
     </message>
     <message>
-        <source>Pair needed</source>
-        <translation>Requiere emparejamiento</translation>
+        <source>Not paired yet</source>
+        <translation>Todavía sin emparejar</translation>
+    </message>
+    <message>
+        <source>Offline</source>
+        <translation>Desconectado</translation>
     </message>
     <message>
         <source>Ready</source>
@@ -3338,6 +3350,10 @@
     <message>
         <source>Unbind</source>
         <translation>Desenlazar</translation>
+    </message>
+    <message>
+        <source>Not paired yet</source>
+        <translation>Todavía sin emparejar</translation>
     </message>
     <message>
         <source>PC</source>
@@ -5326,6 +5342,10 @@
     <message>
         <source>Offline</source>
         <translation>Desconectado</translation>
+    </message>
+    <message>
+        <source>Found · Not paired yet</source>
+        <translation>Encontrado · Todavía sin emparejar</translation>
     </message>
     <message>
         <source>Protocol v%1 · %2</source>
@@ -8215,10 +8235,6 @@
         </translation>
     </message>
     <message>
-        <source>Needs pairing, PIN</source>
-        <translation>Emparejar, PIN</translation>
-    </message>
-    <message>
         <source>No PCs found yet</source>
         <translation>Aún no se encontró ningún PC</translation>
     </message>
@@ -8241,6 +8257,10 @@
     <message>
         <source>Moonlight hosts</source>
         <translation>Hosts de Moonlight</translation>
+    </message>
+    <message>
+        <source>Not paired yet</source>
+        <translation>Todavía sin emparejar</translation>
     </message>
     <message>
         <source>Moonlight host · %1</source>
@@ -9126,6 +9146,20 @@
     <message>
         <source>Could not reach Dish Satellite, Sunshine, Apollo, or Punktfunk at that address.</source>
         <translation>No se pudo conectar con Dish Satellite, Sunshine, Apollo ni Punktfunk en esa dirección.</translation>
+    </message>
+</context>
+<context>
+    <name>dish::qml::ControllerCardMaps</name>
+    <message>
+        <source>%1 is Xbox controller %2, so it is bound to %3 again</source>
+        <translation>%1 es el mando de Xbox %2, así que vuelve a estar vinculado a %3</translation>
+    </message>
+</context>
+<context>
+    <name>dish::qml::ControllersViewModel</name>
+    <message>
+        <source>Undo</source>
+        <translation>Deshacer</translation>
     </message>
 </context>
 <context>

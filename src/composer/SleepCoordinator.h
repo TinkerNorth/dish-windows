@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// Turns the machine's suspend edge into connection commands, and remembers the
-// lid across it so a stream that a lid-closed sleep paused is announced once
-// after the resume. The effect sink and the streaming probe are seams so the
-// reduction can be pinned without a power event or a live satellite.
+// Carries the PC's power facts into the sleep machine and its effects out to one
+// sink, and remembers the lid across a sleep so a stream that a lid-closed sleep
+// paused is announced once after the resume. The sink applies the whole effect,
+// in its own order.
 
 #pragma once
 
@@ -21,8 +21,6 @@ class SleepMonitor;
 
 namespace dish::composer {
 
-class ConnectionCoordinator;
-
 class SleepCoordinator : public QObject {
     Q_OBJECT
   public:
@@ -31,8 +29,6 @@ class SleepCoordinator : public QObject {
     // teardown closes it. An empty probe reads as nothing streaming.
     using StreamingProbe = std::function<bool()>;
 
-    SleepCoordinator(source::SleepMonitor* monitor, ConnectionCoordinator* connections,
-                     StreamingProbe isStreaming, QObject* parent = nullptr);
     SleepCoordinator(source::SleepMonitor* monitor, EffectSink sink,
                      StreamingProbe isStreaming = {}, QObject* parent = nullptr);
     ~SleepCoordinator() override = default;
@@ -44,10 +40,9 @@ class SleepCoordinator : public QObject {
     // Once per resume, after a sleep that began (or went on) with the lid
     // closed while a slot was streaming.
     void pausedWhileLidClosed();
-    void sleepEffectApplied(dish::reducer::SleepEffect effect);
 
   private:
-    void onPreparingForSleep(bool starting);
+    void onPowerChanged(reducer::PowerFact fact);
     void onLidPositionChanged(reducer::LidPosition position);
     void announce(reducer::LidNotice notice);
 

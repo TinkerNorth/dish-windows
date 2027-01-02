@@ -24,6 +24,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -33,6 +34,10 @@ namespace dish::moonlight {
 struct AnnounceConfig;
 struct RtspResponse;
 } // namespace dish::moonlight
+
+namespace dish::ports {
+class IClock;
+} // namespace dish::ports
 
 namespace dish::net {
 
@@ -53,14 +58,21 @@ struct RtspHandshakeResult {
 
 class MoonlightRtspClient {
   public:
-    MoonlightRtspClient(std::string host, std::uint16_t rtspPort, int timeoutMs = 5000);
+    // What one request may take in all: the dial, the question and every piece of the answer.
+    static constexpr int kRequestMs = 5000;
+    // Upper bound on one RTSP response so a misbehaving host cannot grow the buffer unboundedly.
+    static constexpr std::size_t kMaxResponseBytes = std::size_t{64} * std::size_t{1024};
+
+    // `clock` must outlive the client.
+    MoonlightRtspClient(std::string host, std::uint16_t rtspPort, const ports::IClock& clock,
+                        int requestMs = kRequestMs);
 
     // Runs the full handshake. The display mode rides the ANNOUNCE SDP. Returns
     // the negotiated ports on success, nullopt on the first step that fails.
     std::optional<RtspHandshakeResult> handshake(int width, int height, int fps);
     std::optional<RtspHandshakeResult> handshake(const moonlight::AnnounceConfig& config);
 
-    // The step the handshake died on, as it appears in the log ("SETUP video
+    // The step the handshake died on, as it appears in the log ("SETUP
     // (CSeq 4)"). A host that hangs up mid-handshake reaches us as a bare write
     // or read failure with no reply attached, so the step is the only thing that
     // identifies it.
@@ -80,7 +92,8 @@ class MoonlightRtspClient {
 
     std::string host_;
     std::uint16_t rtspPort_;
-    int timeoutMs_;
+    const ports::IClock& clock_;
+    int requestMs_;
     int cseq_ = 0;
     std::string stage_ = "connect";
 };

@@ -34,6 +34,9 @@ class SatelliteClientTestAccess {
         return client.sendEncrypted(msgType, payload, len);
     }
 
+    // The heartbeat thread's next beat now, instead of in two seconds.
+    static void beatNow(SatelliteClient& client) { client.heartbeatWake_.notify(); }
+
     // Stamps an in-flight heartbeat ping the way the heartbeat thread does, so
     // an ack fed through processIncoming lands a round trip in the window.
     static void armPing(SatelliteClient& client, std::int64_t sentUs) {
