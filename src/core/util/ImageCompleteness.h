@@ -127,24 +127,25 @@ inline bool isCompleteWebp(std::span<const std::uint8_t> bytes) noexcept {
     }
     const std::uint32_t riffSize = detail::readLe32(bytes, 4U);
     if (riffSize < 12U) { return false; }
-    const std::size_t totalSize = 8U + static_cast<std::size_t>(riffSize);
-    if (totalSize < 20U || bytes.size() < totalSize) { return false; }
+    const std::uint64_t totalSize64 = std::uint64_t{8U} + riffSize;
+    if (bytes.size() < totalSize64) { return false; }
+    const auto totalSize = static_cast<std::size_t>(totalSize64);
 
     std::size_t pos = 12U;
     bool hasImageChunk = false;
     while (pos < totalSize) {
         if (totalSize - pos < 8U) { return false; }
         const std::uint32_t chunkSize = detail::readLe32(bytes, pos + 4U);
-        const std::size_t paddedSize =
-            static_cast<std::size_t>(chunkSize) + (static_cast<std::size_t>(chunkSize) & 1U);
-        if (paddedSize < chunkSize || totalSize - pos < 8U + paddedSize) { return false; }
+        const std::uint64_t paddedSize = std::uint64_t{chunkSize} + (chunkSize & 1U);
+        const std::uint64_t entrySize = std::uint64_t{8U} + paddedSize;
+        if (totalSize - pos < entrySize) { return false; }
         if (detail::tagEquals(bytes, pos, "VP8 ") || detail::tagEquals(bytes, pos, "VP8L") ||
             detail::tagEquals(bytes, pos, "VP8X")) {
             hasImageChunk = true;
         }
-        pos += 8U + paddedSize;
+        pos += static_cast<std::size_t>(entrySize);
     }
-    return hasImageChunk && pos == totalSize;
+    return hasImageChunk;
 }
 
 // GIF: GIF87a/GIF89a header + logical screen descriptor + optional GCT, ending with trailer 0x3B.
