@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 #include "Network/SatelliteClient.h"
+#include "Network/WinsockInit.h"
 #include "ServerPacket.h"
 #include "core/model/Protocol.h"
 #include "satellite_client_test_access.h"
@@ -10,7 +11,9 @@
 
 #include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <semaphore>
 #include <vector>
 
 using dish::net::SatelliteClient;
@@ -28,6 +31,9 @@ std::array<std::uint8_t, 32> key32() {
 // The ping's age when its ack is fed in, so the round trip is at least this.
 constexpr std::int64_t kPingAgeUs = 12'000;
 constexpr double kPingAgeMs = 12.0;
+
+// A socket needs somewhere to send to; nothing is sent there.
+constexpr int kUnusedPort = 9;
 
 std::int64_t steadyNowUs() {
     return std::chrono::duration_cast<std::chrono::microseconds>(
@@ -86,6 +92,29 @@ TEST_CASE("an acked ping lands its round trip in the latency summary", "[satelli
     REQUIRE(summary.samples == 1);
     REQUIRE(summary.rttP50Ms >= kPingAgeMs);
     REQUIRE(summary.rttP99Ms == summary.rttP50Ms);
+}
+
+TEST_CASE("an ack that is back before its ping's send returns answers that ping",
+          "[satellite][latency]") {
+    const dish::net::WinsockInit winsock;
+    SatelliteClient* self = nullptr;
+    std::uint32_t pings = 0;
+    std::counting_semaphore<> answered{0};
+    SatelliteClient c([&](SOCKET, const std::uint8_t*, std::size_t size, const sockaddr_in&) {
+        const auto ack = dish::test::sealServerPacket(
+            token4(), key32(), dish::proto::kMsgHeartbeatAck, ackBody(), ++pings);
+        SatelliteClientTestAccess::processIncoming(*self, ack.data(), ack.size());
+        answered.release();
+        return static_cast<int>(size);
+    });
+    self = &c;
+    c.setConnectionParams(token4(), key32(), dish::proto::kProtocolVersion);
+    REQUIRE(c.openSocket("127.0.0.1", kUnusedPort));
+    c.startHeartbeat();
+    answered.acquire();
+    c.stopHeartbeat();
+    CHECK(c.latencySummary().samples == static_cast<int>(pings));
+    CHECK(c.missedAcks() == 0);
 }
 
 TEST_CASE("a re-key empties the latency summary", "[satellite][latency]") {

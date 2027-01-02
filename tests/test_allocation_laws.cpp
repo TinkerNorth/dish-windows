@@ -11,7 +11,8 @@
 //   5. AudioJitterWindow out-of-order push/drain (fixed std::array slot storage)
 //   6. USB raw-HID report parsers & output report builders
 //   7. GamepadInputProcessor + SlotRouter steady-state input/motion/touch/battery
-//   8. SatelliteClient TX MpscQueue + ChaCha20-Poly1305 AEAD TX/RX
+//   8. SatelliteClient direct seal-and-send (TurnQueue + ChaCha20-Poly1305 AEAD TX/RX)
+//   8b. SatelliteClient direct-send & zero-sender-thread-wakeup law (idle + contended)
 //   9. SpeakerPlayoutEngine steady-state deliver/decodeAndQueue (4-ch spread + Opus)
 
 #include "HotPathRig.h"
@@ -19,6 +20,7 @@
 #include "Input/GamepadInputProcessor.h"
 #include "Network/SatelliteClient.h"
 #include "Network/WinsockInit.h"
+#include "satellite_client_test_access.h"
 #include "core/audio/AudioJitter.h"
 #include "core/input/UsbOutputReports.h"
 #include "core/input/UsbReportParsers.h"
@@ -51,15 +53,19 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <latch>
 #include <memory>
 #include <new>
 #include <string>
+#include <thread>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -726,8 +732,7 @@ TEST_CASE("alloc law 7b: 4-pad interleaved GamepadInputProcessor zero-leak chord
     CHECK(sentReports > 0U);
 }
 
-TEST_CASE("alloc law 8: SatelliteClient TX MpscQueue enqueue and ChaCha20-Poly1305 AEAD TX/RX "
-          "perform zero steady-state heap allocations",
+TEST_CASE("alloc law 8: SatelliteClient seals and sends with zero steady-state heap allocations",
           "[alloc][laws][network]") {
     REQUIRE(dish::screen::initMediaCrypto());
     const dish::net::WinsockInit winsock;
@@ -749,7 +754,7 @@ TEST_CASE("alloc law 8: SatelliteClient TX MpscQueue enqueue and ChaCha20-Poly13
     key.fill(0xA5U);
     client.setConnectionParams(token, key, dish::proto::kProtocolVersion);
 
-    // Warm up TX thread before measuring steady-state enqueue + AEAD seal/open.
+    // Warm up direct seal and send before arming the allocation guard.
     client.sendReport(0, 0x0001U, 0, 0, 100, 0, 0, 0, 0);
 
     const std::array<std::uint8_t, 40> micOpus{0xF8U, 0x10U, 0x20U, 0x30U};
@@ -790,6 +795,126 @@ TEST_CASE("alloc law 8: SatelliteClient TX MpscQueue enqueue and ChaCha20-Poly13
 
     CHECK(allocs == 0U);
     CHECK(aeadOk == 100U);
+}
+
+TEST_CASE("alloc law 8b: idle reports leave on the calling thread with zero sender-thread wakes, "
+          "and contended reports return with zero sends or allocations",
+          "[alloc][laws][network]") {
+    using namespace std::chrono_literals;
+    REQUIRE(dish::screen::initMediaCrypto());
+    const dish::net::WinsockInit winsock;
+    const std::array<std::uint8_t, 4> token{1U, 2U, 3U, 4U};
+    std::array<std::uint8_t, dish::wire::kCryptoKeySize> key{};
+    key.fill(0x42U);
+    const std::array<std::uint8_t, 60> opus{0xF8U};
+    constexpr int kRounds = 50;
+    constexpr int kReportsPerRound = 4;
+    constexpr int kTotalReports = kRounds * kReportsPerRound;
+
+    SECTION("uncontended reports seal and send on the calling thread; sender thread stays asleep") {
+        const auto callerId = std::this_thread::get_id();
+        std::atomic<int> onCaller{0};
+        std::atomic<int> onOther{0};
+        dish::net::SatelliteClient client(
+            [&](SOCKET, const std::uint8_t*, std::size_t size, const sockaddr_in&) -> int {
+                if (std::this_thread::get_id() == callerId) {
+                    onCaller.fetch_add(1, std::memory_order_relaxed);
+                } else {
+                    onOther.fetch_add(1, std::memory_order_relaxed);
+                }
+                return static_cast<int>(size);
+            });
+        REQUIRE(client.openSocket("127.0.0.1", 9));
+        client.setConnectionParams(token, key, dish::proto::kProtocolVersion);
+
+#ifdef _WIN32
+        void* const senderHandle = dish::net::SatelliteClientTestAccess::senderThreadHandle(client);
+        REQUIRE(senderHandle != nullptr);
+        ULONG64 asleepAt = 0;
+        const auto deadline = std::chrono::steady_clock::now() + 5s;
+        for (;;) {
+            ULONG64 nowCycles = 0;
+            REQUIRE(::QueryThreadCycleTime(static_cast<HANDLE>(senderHandle), &nowCycles) != FALSE);
+            const ULONG64 prev = std::exchange(asleepAt, nowCycles);
+            if (asleepAt > 0 && asleepAt == prev) { break; }
+            REQUIRE(std::chrono::steady_clock::now() < deadline);
+            std::this_thread::sleep_for(20ms);
+        }
+#endif
+
+        std::uint64_t allocs = 0U;
+        {
+            const ZeroAllocScope guard;
+            for (int i = 0; i < kRounds; ++i) {
+                const auto n = static_cast<std::int16_t>(i);
+                client.sendReport(0, 0x1000U, 0, 0, n, 0, 0, 0, 0);
+                client.sendMotion(0, n, 0, 0, 0, 0, 0, 1000U);
+                client.sendTouchpad(0, true, 1, n, 0, false, 0, 0, 0, false, 1U);
+                static_cast<void>(client.sendMicAudio(0, static_cast<std::uint16_t>(i), opus.data(),
+                                                      opus.size()));
+            }
+            allocs = guard.count();
+        }
+        CHECK(allocs == 0U);
+        CHECK(onCaller.load() == kTotalReports);
+        CHECK(onOther.load() == 0);
+#ifdef _WIN32
+        std::this_thread::sleep_for(200ms);
+        ULONG64 afterCycles = 0;
+        REQUIRE(::QueryThreadCycleTime(static_cast<HANDLE>(senderHandle), &afterCycles) != FALSE);
+        CHECK(afterCycles == asleepAt);
+#endif
+        client.closeSocket();
+    }
+
+    SECTION("contended producer leaves reports with zero sends and zero allocations") {
+        std::latch holderInside{1};
+        std::latch releaseHolder{1};
+        std::atomic<bool> holdFirst{true};
+        std::atomic<int> delivered{0};
+        std::atomic<int> onProducer{0};
+        const auto producerId = std::this_thread::get_id();
+
+        dish::net::SatelliteClient client(
+            [&](SOCKET, const std::uint8_t*, std::size_t size, const sockaddr_in&) -> int {
+                delivered.fetch_add(1, std::memory_order_relaxed);
+                if (std::this_thread::get_id() == producerId) {
+                    onProducer.fetch_add(1, std::memory_order_relaxed);
+                }
+                if (holdFirst.exchange(false, std::memory_order_acq_rel)) {
+                    holderInside.count_down();
+                    releaseHolder.wait();
+                }
+                return static_cast<int>(size);
+            });
+        REQUIRE(client.openSocket("127.0.0.1", 9));
+        client.setConnectionParams(token, key, dish::proto::kProtocolVersion);
+
+        std::thread holder([&client] { client.sendReport(0, 0x1000U, 0, 0, 1, 0, 0, 0, 0); });
+        holderInside.wait();
+
+        std::uint64_t allocs = 0U;
+        {
+            const ZeroAllocScope guard;
+            for (int i = 0; i < kRounds; ++i) {
+                const auto n = static_cast<std::int16_t>(i);
+                client.sendReport(0, 0x1000U, 0, 0, n, 0, 0, 0, 0);
+                client.sendMotion(0, n, 0, 0, 0, 0, 0, 1000U);
+                client.sendTouchpad(0, true, 1, n, 0, false, 0, 0, 0, false, 1U);
+                static_cast<void>(client.sendMicAudio(0, static_cast<std::uint16_t>(i), opus.data(),
+                                                      opus.size()));
+            }
+            allocs = guard.count();
+        }
+        CHECK(allocs == 0U);
+        CHECK(onProducer.load() == 0);
+
+        releaseHolder.count_down();
+        holder.join();
+        client.closeSocket();
+
+        CHECK(delivered.load() == 1 + kTotalReports);
+    }
 }
 
 TEST_CASE("alloc law 9: SpeakerPlayoutEngine performs zero steady-state heap allocations on "

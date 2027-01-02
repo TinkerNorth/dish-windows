@@ -173,10 +173,10 @@ if ($builds) {
     & ctest --preset debug --parallel
     if ($LASTEXITCODE -ne 0) { throw 'ctest failed' }
 
-    Step 'Measurements report tests'
+    Step 'Measurements script tests'
     if (Have 'python') {
-        & python -m unittest discover -s tests -p 'test_measurements_report.py'
-        if ($LASTEXITCODE -ne 0) { throw 'measurements report tests failed' }
+        & python -m unittest discover -s tests -p 'test_measurements_*.py'
+        if ($LASTEXITCODE -ne 0) { throw 'measurements script tests failed' }
     }
 
     Step 'qmllint (QML static analysis)'

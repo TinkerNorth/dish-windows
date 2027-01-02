@@ -332,13 +332,14 @@ The threads in the app:
 | USB direct | `UsbGamepadManager` per claimed device | Raw-HID reads, feeding the same publish path |
 | USB output | [`OutputWorker`](../src/source/usb/OutputWorker.h) per claimed device | The claim's OUT reports, built and written (overlapped, 250 ms cap) from its mailbox |
 | Heartbeat | [`SatelliteClient`](../src/Network/SatelliteClient.h) | Per-session keepalive sends and ping arming |
+| Sender | [`SatelliteSender`](../src/Network/SatelliteSender.h), one per session | The datagrams a sending thread left past its bound, or cold deferred pings; asleep otherwise |
 | Receive | `SatelliteClient` | Ack decode, RTT sampling, the feedback callbacks (rumble, lightbar, trigger effects, player LEDs, mic LED), the hand-off of speaker and haptics frames to the playout thread, close-notify |
 | MoonlightRx | [`MoonlightControlChannel`](../src/Network/MoonlightControlChannel.h) | Exclusive owner of ENet host/peer, AES-GCM seal/open, draining the lock-free outbound `MpscRing` (woken via loopback UDP + `WSAPoll`) and dispatching inbound rumble/RGB LED directly through `SlotRouter`'s lock-free feedback table |
 | Playout | [`SpeakerPlayoutEngine`](../src/source/audio/SpeakerPlayoutEngine.h) | The reorder window, the Opus decode and the capped queue to the pad's own endpoint, off the receive thread |
 | Mic capture | [`SdlAudioGateway`](../src/source/audio/SdlAudioGateway.h), one per open capture | The 20 ms window, the Opus encode and the send through the slot's mic sender, which reads the published table |
 | `dish-update` | [`UpdateCoordinator`](../src/update/UpdateCoordinator.h) | The update payload download, its incremental hash, and every staging-directory write. Progress is marshalled back queued and throttled. Nothing here touches the input path. |
 
-The SDL input, USB direct, Satellite receive, and Moonlight receive threads ask
+The SDL input, USB direct, Satellite receive, Satellite sender, and Moonlight receive threads ask
 Windows for game priority (MMCSS "Games", falling back to
 `THREAD_PRIORITY_TIME_CRITICAL`,
 [`ThreadPriority`](../src/source/system/ThreadPriority.h)). System timer
@@ -349,11 +350,11 @@ immediately on `>0 -> 0` so an idle or tray-minimized process causes zero
 1 ms global timer ticks.
 
 **The input hot path is intentionally not routed through the kernel.** The
-input, decode, encode, `sendto` path is plain C++ with no queue, no Qt event
-hop and no cross-thread signal, and the SDL input, USB direct and receive
-threads take no lock and allocate nothing per report or message; the mic
-capture thread sends its frames without a lock too. What another thread
-changes reaches them in one of four ways, each with one owner:
+input, decode, encode, `sendto` path is plain C++ on one thread, with no other
+thread to wake, no Qt event hop and no cross-thread signal, and the SDL input,
+USB direct and receive threads take no lock and allocate nothing per report or
+message; the mic capture thread sends its frames without a lock too. What
+another thread changes reaches them in one of five ways, each with one owner:
 
 - **A published table.** [`SlotRouter`](../src/SlotRouter.h) is the routing:
   the GUI builds one immutable table per rebuild (by device index, the session
@@ -364,17 +365,18 @@ changes reaches them in one of four ways, each with one owner:
   GUI frees the table it replaced once no bracket can hold it. A mic sender
   brackets on a participant of its own in an epoch it shares with the router,
   so one kept past the router reads no table and sends nothing.
-- **A seqlock.** A session's key and token
+- **A seqlock.** The key and token the receive thread opens datagrams with
   ([`SatelliteClient`](../src/Network/SatelliteClient.h)), a device's record in
   the processor (which the inspector copies), a pad's
   [`OutputMailbox`](../src/core/input/OutputMailbox.h), and a slot's
   [`SurfaceLedger`](../src/core/reducer/BenchSurfaces.h), the game's last light
   bar, player LEDs, trigger effect and mic lamp, which the receive thread writes
   on its way to the pad and the Diagnostics bench reads to give a surface back.
-  A sender draws its counter inside a compare-and-swap gate held to `sendto`'s
-  return, so counter order is wire order; the socket never blocks. The
-  mailbox's and the ledger's writers take turns the same way, on a flag held for
-  a few stores.
+  The mailbox's and the ledger's writers take turns on a flag held for a few
+  stores.
+- **A turn.** What a session sends with, its socket, key and counter
+  ([`SatelliteSender`](../src/Network/SatelliteSender.h), over
+  [`TurnQueue`](../src/core/thread/TurnQueue.h)): the next section.
 - **A single-consumer handoff.** The bridge's device list goes to the GUI and
   the GUI's suppressed ids and remaps go to the SDL thread through
   [`LatestValue`](../src/core/thread/LatestValue.h); a session's handlers reach
@@ -382,13 +384,13 @@ changes reaches them in one of four ways, each with one owner:
 - **A bounded queue.** Speaker and haptic frames go to the playout thread
   through [`MpscQueue`](../src/core/thread/MpscQueue.h), outbound Moonlight
   control commands go from the input threads to `MoonlightRx` through a
-  cache-line-aligned Vyukov [`MpscRing`](../src/core/thread/MpscRing.h), round
+  cache-line-aligned Vyukov [`MpscQueue`](../src/core/thread/MpscQueue.h), round
   trips to the latency readers go through
   [`SpscRing`](../src/core/thread/SpscRing.h), and a worker sleeps on
   [`WorkerWake`](../src/core/thread/WorkerWake.h). `GraceEpoch::Slot`,
-  `SpscRing::Position`, `MpscRing` positions, and `SatelliteClient::sendGate_`
-  carry explicit 64-byte cache-line padding to prevent cross-core false sharing
-  without triggering MSVC C4324.
+  `SpscRing::Position`, `MpscQueue` cells and positions, and `TurnQueue`'s turn
+  word carry explicit 64-byte cache-line padding to prevent cross-core false
+  sharing without triggering MSVC C4324.
 
 [`tests/test_lock_laws.cpp`](../tests/test_lock_laws.cpp) runs every hot thread
 at once (Satellite and Moonlight alike) over the production objects and fails if
@@ -396,6 +398,40 @@ at once (Satellite and Moonlight alike) over the production objects and fails if
 send takes any tracked lock; [`tools/bench`](../tools/bench/README.md) measures
 the path, and `measurements.yml` reads the same rule off the shipped
 configuration's bench before every release and attaches the record to it.
+
+### Sending a report: one thread, and nobody waits
+
+A session's datagrams have to leave in the order their counters are drawn, or
+the satellite's replay guard drops them, so one thread at a time may send. It is
+whichever thread has something to send while nobody else does:
+
+1. The thread that made a report writes it into the session's ring.
+2. It tries to take the turn, one atomic exchange.
+3. If the turn was free, it seals and sends what the ring holds, its own report
+   included, gives the turn back with another exchange, and looks at the ring
+   once more.
+4. If the turn was taken, it goes on at once. The thread that has the turn sees
+   the report in the ring, at the latest in that second look.
+
+So a report leaves on the thread that made it, with one non-blocking `sendto`
+and no other thread to wake. A thread held up inside its `sendto` holds up no
+other thread, only the reports left with it, which the counter order would hold
+back anyway. One call sends at most `kMostPerCall` datagrams; what is left past
+that goes to the session's sender thread, which sleeps until then. Cold
+low-priority callers (the heartbeat thread's keepalive pings) use
+`sendDeferred()` instead of taking the turn, so a normal-priority thread never
+holds the turn across `sendto` ahead of MMCSS-elevated input threads. A re-key,
+a socket change and a close wait for the turn and keep it for the change, so
+none of them falls inside a send, and a report made before a re-key or close is
+discarded rather than sealed under a different session key. Every `sendto` runs
+on a non-blocking (`FIONBIO`) Winsock socket.
+
+[`tests/test_turn_queue.cpp`](../tests/test_turn_queue.cpp) and
+[`tests/test_satellite_sender.cpp`](../tests/test_satellite_sender.cpp) pin each
+sentence above, and Law 8b of
+[`tests/test_allocation_laws.cpp`](../tests/test_allocation_laws.cpp) pins that
+an uncontended report leaves on the calling thread with zero sender-thread CPU
+cycles and a contended report makes zero `sendto` calls and zero allocations.
 
 ### Performance, idle-power, and UI reactivity invariants
 
@@ -444,15 +480,16 @@ Every invariant below is enforced structurally and pinned by deterministic tests
   coalescing. `ControllerDbStore::load()` peeks the bundled manifest first and
   loads a valid newer cache in a single pass without parsing/hashing the 390 KB
   bundled database.
-- **Audio & UDP send-path discipline.** `SatelliteClient::sendEncrypted()` uses
-  an uninitialized 96-byte stack fast-path buffer for small control packets
-  (eliminating 1.4 KB zero-fills) and a TTAS `YieldProcessor()` spin inside
-  `sendGate_` while keeping the counter-draw + AEAD + `sendto()` sequence atomic
-  so Satellite's strict monotonic replay window and `closeSocket()` socket-handle
-  lifetime remain provably sound. `SpeakerPlayoutEngine` restricts `mtx_` to
-  sub-microsecond voice-table lookups (never held across blocking WASAPI
-  open/close or per-frame Opus decode), uses transparent `std::string_view`
-  lookup, and reuses pre-allocated silence and channel-spread buffers.
+- **Audio & UDP send-path discipline.** [`SatelliteSender`](../src/Network/SatelliteSender.h)
+  writes each outbound payload once directly into its cache-line-aligned ring
+  and seals it in-place on the calling thread through
+  [`TurnQueue`](../src/core/thread/TurnQueue.h) (zero full-MTU zero-fills, zero
+  spin waiting on contended producers, strict monotonic counter order, and
+  synchronized `open()`/`rekey()`/`close()` socket and key lifetimes).
+  `SpeakerPlayoutEngine` restricts `mtx_` to sub-microsecond voice-table
+  lookups (never held across blocking WASAPI open/close or per-frame Opus
+  decode), uses transparent `std::string_view` lookup, and reuses pre-allocated
+  silence and channel-spread buffers.
 - **Release build optimization.** MSVC Release builds unconditionally enable
   `/Gw /Gy /Zc:inline`, `/OPT:REF /OPT:ICF`, and LTO/IPO (for both single-config
   and multi-config CMake generators), independent of whether Sentry is linked.

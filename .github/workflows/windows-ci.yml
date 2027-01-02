@@ -85,10 +85,10 @@ jobs:
         run: ./scripts/check-translations.ps1 -LinguistBin "$env:QT_ROOT_DIR/bin"
 
       # measurements.yml turns the bench's JSON into a release's report and
-      # runs these tests against what its bench wrote; this lane builds no
-      # bench, so the one test that reads a real bench file skips here.
-      - name: Measurements report tests
-        run: python -m unittest discover -s tests -p "test_measurements_report.py"
+      # compares two builds of the bench; this lane builds no bench, so the one
+      # report test that reads a real bench file skips here.
+      - name: Measurements script tests
+        run: python -m unittest discover -s tests -p "test_measurements_*.py"
 
       # The base configure line lives in CMakePresets.json (preset debug).
       # CI layers sccache (/Z7 Embedded debug info, required for MSVC caching),

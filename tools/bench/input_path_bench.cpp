@@ -81,6 +81,9 @@ constexpr int kPadASession = 0;
 constexpr int kPadBSession = 1;
 constexpr int kDirectSession = 2;
 constexpr int kToggleSession = 3;
+constexpr std::size_t kPadsPerSession = 2;
+constexpr std::uint16_t kNoController = 0;
+constexpr std::uint16_t kBothControllers = 0b11;
 constexpr std::size_t kSlots = 4096;
 constexpr std::size_t kMsgTypes = 0x20;
 constexpr std::size_t kInputPayloadBytes = 13;
@@ -204,7 +207,7 @@ std::optional<Options> parseOptions(const QCoreApplication& app, QString& helpOu
                                     QStringLiteral("S5 mic frames per second (default 50)"),
                                     QStringLiteral("hz"));
     const QCommandLineOption scenariosOpt(QStringLiteral("scenarios"),
-                                          QStringLiteral("comma-separated subset of S1..S7"),
+                                          QStringLiteral("comma-separated subset of S1..S8"),
                                           QStringLiteral("list"));
     const QCommandLineOption receiverOpt(
         QStringLiteral("receiver"), QStringLiteral("loopback satellite wait mode (default spin)"),
@@ -365,44 +368,52 @@ class StreamTap {
     std::uint64_t duplicates_ = 0;
 };
 
-// What one session's loopback satellite records while a window is open: every datagram by type,
-// and the timing of the stream whose reports the session carries.
+// What one session's loopback satellite records while a window is open: every datagram by type and
+// controller, and the timing of the streams whose reports the session carries.
 class SessionTap {
   public:
     void onDatagram(std::uint16_t msgType, const std::uint8_t* body, std::size_t len,
                     Clock::time_point arrived) {
         if (!gate_.enter()) { return; }
-        if (msgType < kMsgTypes) { ++datagrams_[msgType]; }
-        if (msgType == dish::proto::kMsgInput && stream_ != nullptr && len >= kInputPayloadBytes) {
+        const std::size_t controller = len > 0 && body[0] < kPadsPerSession ? body[0] : 0;
+        if (msgType < kMsgTypes) { ++datagrams_[controller][msgType]; }
+        StreamTap* const stream = streams_[controller];
+        if (msgType == dish::proto::kMsgInput && stream != nullptr && len >= kInputPayloadBytes) {
             const auto low = static_cast<std::uint16_t>(body[kRxOffset]);
             const auto high = static_cast<std::uint16_t>(body[kRxOffset + 1]);
             const auto rx =
                 static_cast<std::int16_t>(static_cast<std::uint16_t>(low | (high << 8)));
             if (const auto sequence = bench::decodeSequence(rx)) {
-                stream_->arrived(*sequence, nanosOf(arrived));
+                stream->arrived(*sequence, nanosOf(arrived));
             }
         }
         gate_.leave();
     }
 
-    void arm(StreamTap* stream) {
-        datagrams_.fill(0);
-        stream_ = stream;
+    // The streams of the session's first controller and of its second.
+    void arm(StreamTap* first, StreamTap* second = nullptr) {
+        datagrams_ = {};
+        streams_ = {first, second};
     }
 
     void open() { gate_.open(); }
     void close() { gate_.close(); }
-    std::uint64_t count(std::uint16_t msgType) const { return datagrams_[msgType]; }
 
-    std::uint64_t reportDatagrams() const {
-        return count(dish::proto::kMsgInput) + count(dish::proto::kMsgMotion) +
-               count(dish::proto::kMsgTouchpad) + count(dish::proto::kMsgBattery);
+    std::uint64_t count(std::uint16_t msgType, std::size_t controller = 0) const {
+        return datagrams_[controller][msgType];
+    }
+
+    std::uint64_t reportDatagrams(std::size_t controller = 0) const {
+        return count(dish::proto::kMsgInput, controller) +
+               count(dish::proto::kMsgMotion, controller) +
+               count(dish::proto::kMsgTouchpad, controller) +
+               count(dish::proto::kMsgBattery, controller);
     }
 
   private:
     bench::RecordingGate gate_;
-    std::array<std::uint64_t, kMsgTypes> datagrams_{};
-    StreamTap* stream_ = nullptr;
+    std::array<std::array<std::uint64_t, kMsgTypes>, kPadsPerSession> datagrams_{};
+    std::array<StreamTap*, kPadsPerSession> streams_{};
 };
 
 struct StreamResult {
@@ -514,6 +525,7 @@ struct Scenario {
     bool heartbeatAndMic = false;
     bool direct = false;
     bool toggle = false;
+    bool padD = false;
 };
 
 constexpr std::array kScenarios{
@@ -524,6 +536,7 @@ constexpr std::array kScenarios{
     Scenario{.id = "S5", .padB = true, .gui = true, .feedback = true, .heartbeatAndMic = true},
     Scenario{.id = "S6", .direct = true},
     Scenario{.id = "S7", .padB = true, .gui = true, .feedback = true, .toggle = true},
+    Scenario{.id = "S8", .heartbeatAndMic = true, .direct = true, .padD = true},
 };
 
 std::string scenarioLabel(const Scenario& sc, const Options& o) {
@@ -613,7 +626,12 @@ class SyntheticBench {
     explicit SyntheticBench(const Options& options)
         : options_(options), rig_(static_cast<int>(kSessions), tapHandlers(taps_), true),
           padA_("A", options.rateHz, false), padB_("B", kPadBRateHz, false),
-          direct_("DualSense", options.rateHz, false) {}
+          direct_("DualSense", options.rateHz, false), padD_("D", options.rateHz, false) {
+        // What each satellite's acks report has to be what the dish registers there, or the dish
+        // reconnects the session at its next look.
+        rig_.satellite(kDirectSession).setActiveControllers(kBothControllers);
+        rig_.satellite(kToggleSession).setActiveControllers(kNoController);
+    }
 
     SyntheticBench(const SyntheticBench&) = delete;
     SyntheticBench& operator=(const SyntheticBench&) = delete;
@@ -622,6 +640,7 @@ class SyntheticBench {
 
     // The virtual pads leave while SDL is still up, before the rig stops the bridge.
     ~SyntheticBench() {
+        virtualD_.reset();
         virtualC_.reset();
         virtualB_.reset();
         virtualA_.reset();
@@ -633,18 +652,20 @@ class SyntheticBench {
         virtualA_.emplace("Bench pad A");
         virtualB_.emplace("Bench pad B");
         virtualC_.emplace("Bench pad C");
+        virtualD_.emplace("Bench pad D");
         slotA_ = virtualA_->deviceId();
         slotB_ = virtualB_->deviceId();
         slotC_ = virtualC_->deviceId();
+        slotD_ = virtualD_->deviceId();
         const bool opened = hp::pumpUntil(
             [this] {
                 const auto devices = rig_.bridge().devices();
                 return hasDevice(devices, slotA_) && hasDevice(devices, slotB_) &&
-                       hasDevice(devices, slotC_);
+                       hasDevice(devices, slotC_) && hasDevice(devices, slotD_);
             },
             kSetupTimeoutMs);
         if (!opened) { return "the bridge never opened the virtual pads"; }
-        constexpr int kOwnPads = 3;
+        constexpr int kOwnPads = 4;
         if (options_.smoke && (SDL_GetHintBoolean(SDL_HINT_XINPUT_ENABLED, SDL_TRUE) == SDL_TRUE ||
                                rig_.bridge().devices().size() != kOwnPads)) {
             return "the smoke let SDL look for the controllers of this PC";
@@ -652,31 +673,37 @@ class SyntheticBench {
         if (!rig_.claimDualSense()) { return "the USB manager never claimed the DualSense"; }
         if (!rig_.connectAll()) { return "a session never went live"; }
         if (!rig_.bind(slotA_, kPadASession) || !rig_.bind(slotB_, kPadBSession) ||
-            !rig_.bind(hp::FakeDualSenseGateway::slotId(), kDirectSession)) {
+            !rig_.bind(hp::FakeDualSenseGateway::slotId(), kDirectSession) ||
+            !rig_.bind(slotD_, kDirectSession)) {
             return "a slot was never applied";
         }
         for (int s = 0; s < rig_.sessionCount(); ++s) {
             rig_.connection(s)->client()->stopHeartbeat();
         }
         mic_ = rig_.router().micSenderForSlot(slotA_);
-        if (!mic_) { return "pad A has no mic sender"; }
+        micD_ = rig_.router().micSenderForSlot(slotD_);
+        if (!mic_ || !micD_) { return "a pad has no mic sender"; }
         republish();
         return {};
     }
 
     ScenarioRun run(const Scenario& sc, double secs) {
+        // Whose session the microphone and the heartbeats join: pad A's, or the one two pads share.
+        const int shared = sc.padD ? kDirectSession : kPadASession;
+        const bool padA = !sc.direct;
         padA_.reset(expectedFrames(options_.rateHz, secs));
         padB_.reset(expectedFrames(kPadBRateHz, secs));
         direct_.reset(expectedFrames(options_.rateHz, secs));
-        tap(kPadASession).arm(sc.direct ? nullptr : &padA_);
+        padD_.reset(expectedFrames(options_.rateHz, secs));
+        tap(kPadASession).arm(padA ? &padA_ : nullptr);
         tap(kPadBSession).arm(sc.padB ? &padB_ : nullptr);
-        tap(kDirectSession).arm(sc.direct ? &direct_ : nullptr);
+        tap(kDirectSession).arm(sc.direct ? &direct_ : nullptr, sc.padD ? &padD_ : nullptr);
         tap(kToggleSession).arm(nullptr);
         const bool spin = options_.spinReceivers;
-        rig_.satellite(kPadASession).setSpinning(spin && !sc.direct);
+        rig_.satellite(kPadASession).setSpinning(spin && padA);
         rig_.satellite(kPadBSession).setSpinning(spin && sc.padB);
         rig_.satellite(kDirectSession).setSpinning(spin && sc.direct);
-        if (sc.heartbeatAndMic) { rig_.connection(kPadASession)->client()->startHeartbeat(); }
+        if (sc.heartbeatAndMic) { rig_.connection(shared)->client()->startHeartbeat(); }
         const std::uint64_t routedBefore = routed();
         std::atomic<std::uint64_t> rumblesSent{0};
         std::atomic<std::uint64_t> lightbarsSent{0};
@@ -687,15 +714,14 @@ class SyntheticBench {
         const std::int64_t start = nowNs() + kStartDelayNs;
         const std::int64_t end = windowEnd(start, secs);
         std::vector<std::thread> producers;
-        if (sc.direct) {
-            producers.push_back(usbReaderProducer(start, end));
-        } else {
-            producers.push_back(sdlInputProducer(sc, start, end));
-        }
+        if (padA || sc.padD) { producers.push_back(sdlInputProducer(sc, start, end)); }
+        if (sc.direct) { producers.push_back(usbReaderProducer(start, end)); }
         if (sc.feedback) {
             producers.push_back(feedbackProducer(rumblesSent, lightbarsSent, start, end));
         }
-        if (sc.heartbeatAndMic) { producers.push_back(micProducer(micSent, start, end)); }
+        if (sc.heartbeatAndMic) {
+            producers.push_back(micProducer(sc.padD ? micD_ : mic_, micSent, start, end));
+        }
         const GuiTally gui = guiLoop(sc, start, end);
         for (std::thread& t : producers) { t.join(); }
         pumpBetween(end, end + kSettleNs);
@@ -705,25 +731,22 @@ class SyntheticBench {
         ScenarioRun out;
         out.scenario = scenarioLabel(sc, options_);
         out.locks = endLockWindow();
-        if (sc.heartbeatAndMic) { rig_.connection(kPadASession)->client()->stopHeartbeat(); }
+        if (sc.heartbeatAndMic) { rig_.connection(shared)->client()->stopHeartbeat(); }
         if (toggleBound_) { toggle(); }
-        if (sc.direct) {
-            out.streams.push_back(resultOf(direct_, direct_.name(), direct_.latency(),
-                                           tap(kDirectSession).reportDatagrams()));
-        } else {
-            out.streams.push_back(resultOf(padA_, padA_.name(), padA_.latency(),
-                                           tap(kPadASession).reportDatagrams()));
-            if (sc.padB) {
-                out.streams.push_back(resultOf(padB_, padB_.name(), padB_.latency(),
-                                               tap(kPadBSession).reportDatagrams()));
-            }
-        }
+        const auto report = [&](const StreamTap& stream, int session, std::size_t controller) {
+            out.streams.push_back(resultOf(stream, stream.name(), stream.latency(),
+                                           tap(session).reportDatagrams(controller)));
+        };
+        if (padA) { report(padA_, kPadASession, 0); }
+        if (sc.padB) { report(padB_, kPadBSession, 0); }
+        if (sc.padD) { report(padD_, kDirectSession, 1); }
+        if (sc.direct) { report(direct_, kDirectSession, 0); }
         out.extras.rumblesSent = rumblesSent.load();
         out.extras.lightbarsSent = lightbarsSent.load();
         out.extras.feedbackRouted = routed() - routedBefore;
         out.extras.micSent = micSent.load();
-        out.extras.micReceived = tap(kPadASession).count(dish::proto::kMsgMicAudio);
-        out.extras.pingsReceived = tap(kPadASession).count(dish::proto::kMsgHeartbeat);
+        out.extras.micReceived = tap(shared).count(dish::proto::kMsgMicAudio, sc.padD ? 1 : 0);
+        out.extras.pingsReceived = tap(shared).count(dish::proto::kMsgHeartbeat);
         out.extras.toggles = gui.toggles;
         out.extras.guiReads = gui.reads;
         out.problems = accountingProblems(sc, out);
@@ -740,7 +763,11 @@ class SyntheticBench {
 
     std::thread sdlInputProducer(const Scenario& sc, std::int64_t start, std::int64_t end) {
         std::vector<Paced> streams;
-        streams.push_back(padStream(padA_, slotA_.toStdString()));
+        if (sc.padD) {
+            streams.push_back(padStream(padD_, slotD_.toStdString()));
+        } else {
+            streams.push_back(padStream(padA_, slotA_.toStdString()));
+        }
         if (sc.padB) { streams.push_back(padStream(padB_, slotB_.toStdString())); }
         return std::thread(runPaced, dt::ThreadRole::SdlInput, std::move(streams), start, end);
     }
@@ -804,9 +831,9 @@ class SyntheticBench {
         return std::thread(runPaced, dt::ThreadRole::Other, std::move(streams), start, end);
     }
 
-    std::thread micProducer(std::atomic<std::uint64_t>& sent, std::int64_t start,
-                            std::int64_t end) {
-        const MicSender* mic = &mic_;
+    std::thread micProducer(const MicSender& sender, std::atomic<std::uint64_t>& sent,
+                            std::int64_t start, std::int64_t end) {
+        const MicSender* mic = &sender;
         std::vector<Paced> streams;
         streams.push_back(
             Paced{bench::Cadence(options_.micHz), [mic, &sent](std::uint64_t frame, std::int64_t) {
@@ -872,7 +899,7 @@ class SyntheticBench {
     }
 
     QStringList boundSlots() const {
-        QStringList slotIds{slotA_, slotB_, hp::FakeDualSenseGateway::slotId()};
+        QStringList slotIds{slotA_, slotB_, slotD_, hp::FakeDualSenseGateway::slotId()};
         if (toggleBound_) { slotIds.append(slotC_); }
         return slotIds;
     }
@@ -913,13 +940,17 @@ class SyntheticBench {
     std::optional<hp::VirtualPad> virtualA_;
     std::optional<hp::VirtualPad> virtualB_;
     std::optional<hp::VirtualPad> virtualC_;
+    std::optional<hp::VirtualPad> virtualD_;
     QString slotA_;
     QString slotB_;
     QString slotC_;
+    QString slotD_;
     StreamTap padA_;
     StreamTap padB_;
     StreamTap direct_;
+    StreamTap padD_;
     MicSender mic_;
+    MicSender micD_;
     bool toggleBound_ = false;
 };
 

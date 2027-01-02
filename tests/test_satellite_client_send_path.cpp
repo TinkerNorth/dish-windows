@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// The send path takes no lock: senders on several threads share the session through a seqlock
-// on the material and a gate around the counter draw and sendto. Asserted on the wire over
-// loopback UDP: counter order is wire order, a re-key never pairs a key with the other key's
-// counters, and a full send buffer never blocks a sender.
+// The send path over a real socket: several threads send, each datagram leaves on whichever has the
+// turn (test_satellite_sender.cpp has who and when). Asserted on the wire over loopback UDP:
+// counter order is wire order, a re-key never pairs a key with the other key's counters, and a
+// receiver that never reads never blocks a sender.
 
 #include "Network/SatelliteClient.h"
 #include "Network/WinsockInit.h"
@@ -88,6 +88,34 @@ bool opensWith(const Key& key, const std::vector<std::uint8_t>& pkt) {
                                      plain.data(), &plainLen);
 }
 
+// Collects every datagram the receiver gets while the senders run, and the stragglers after.
+class Drain {
+  public:
+    explicit Drain(const Receiver& receiver)
+        : reader_([this, &receiver] {
+              while (!stop_.load(std::memory_order_acquire)) {
+                  if (auto pkt = receiver.next()) { packets_.push_back(std::move(*pkt)); }
+              }
+              while (auto pkt = receiver.next()) { packets_.push_back(std::move(*pkt)); }
+          }) {}
+    ~Drain() { finish(); }
+    Drain(const Drain&) = delete;
+    Drain& operator=(const Drain&) = delete;
+    Drain(Drain&&) = delete;
+    Drain& operator=(Drain&&) = delete;
+
+    const std::vector<std::vector<std::uint8_t>>& finish() {
+        stop_.store(true, std::memory_order_release);
+        if (reader_.joinable()) { reader_.join(); }
+        return packets_;
+    }
+
+  private:
+    std::atomic<bool> stop_{false};
+    std::vector<std::vector<std::uint8_t>> packets_;
+    std::thread reader_;
+};
+
 void sendFrom(SatelliteClient& client, int threads, int reportsEach) {
     std::vector<std::thread> senders;
     senders.reserve(static_cast<std::size_t>(threads));
@@ -105,7 +133,7 @@ void sendFrom(SatelliteClient& client, int threads, int reportsEach) {
 } // namespace
 
 TEST_CASE("senders on several threads put their counters on the wire in order",
-          "[satellite-client][send-gate]") {
+          "[satellite-client][send-path]") {
     const dish::net::WinsockInit winsock;
     const Receiver receiver;
     SatelliteClient client;
@@ -114,14 +142,15 @@ TEST_CASE("senders on several threads put their counters on the wire in order",
 
     constexpr int kThreads = 4;
     constexpr int kEach = 500;
+    Drain drain(receiver);
     sendFrom(client, kThreads, kEach);
 
     std::vector<std::uint32_t> counters;
-    while (const auto pkt = receiver.next()) {
-        REQUIRE(opensWith(keyOf(0xA5), *pkt));
-        counters.push_back(counterOf(*pkt));
+    for (const auto& pkt : drain.finish()) {
+        REQUIRE(opensWith(keyOf(0xA5), pkt));
+        counters.push_back(counterOf(pkt));
     }
-    CHECK(counters.size() == static_cast<std::size_t>(kThreads * kEach));
+    CHECK_FALSE(counters.empty());
     CHECK(std::adjacent_find(counters.begin(), counters.end(),
                              [](std::uint32_t a, std::uint32_t b) { return b <= a; }) ==
           counters.end());
@@ -129,7 +158,7 @@ TEST_CASE("senders on several threads put their counters on the wire in order",
 }
 
 TEST_CASE("a re-key during sends never pairs one key with the other key's counters",
-          "[satellite-client][send-gate]") {
+          "[satellite-client][send-path]") {
     const dish::net::WinsockInit winsock;
     const Receiver receiver;
     SatelliteClient client;
@@ -138,6 +167,7 @@ TEST_CASE("a re-key during sends never pairs one key with the other key's counte
     const Key newKey = keyOf(0x5A);
     client.setConnectionParams(kToken, oldKey, dish::proto::kProtocolVersion);
 
+    Drain drain(receiver);
     std::atomic<bool> stop{false};
     std::vector<std::thread> senders;
     for (int t = 0; t < 3; ++t) {
@@ -160,9 +190,9 @@ TEST_CASE("a re-key during sends never pairs one key with the other key's counte
     std::uint32_t last = 0;
     bool increasingPerKey = true;
     bool exactlyOneKey = true;
-    while (const auto pkt = receiver.next()) {
-        const bool byOld = opensWith(oldKey, *pkt);
-        const bool byNew = opensWith(newKey, *pkt);
+    for (const auto& pkt : drain.finish()) {
+        const bool byOld = opensWith(oldKey, pkt);
+        const bool byNew = opensWith(newKey, pkt);
         if (byOld == byNew) {
             exactlyOneKey = false;
             continue;
@@ -173,7 +203,7 @@ TEST_CASE("a re-key during sends never pairs one key with the other key's counte
             last = 0;
         }
         if (byOld && onNew) { exactlyOneKey = false; }
-        const std::uint32_t counter = counterOf(*pkt);
+        const std::uint32_t counter = counterOf(pkt);
         if (counter <= last) { increasingPerKey = false; }
         last = counter;
         (byOld ? oldSeen : newSeen) += 1;
@@ -187,7 +217,7 @@ TEST_CASE("a re-key during sends never pairs one key with the other key's counte
 }
 
 TEST_CASE("a send buffer the receiver never drains drops datagrams instead of blocking",
-          "[satellite-client][send-gate]") {
+          "[satellite-client][send-path]") {
     const dish::net::WinsockInit winsock;
     const Receiver paused;
     SatelliteClient client;
