@@ -36,7 +36,7 @@ class MoonlightFakeControlHost {
   public:
     explicit MoonlightFakeControlHost(const std::array<std::uint8_t, 16>& sessionKey)
         : key_(sessionKey) {
-        net::moonlightEnetRef();
+        if (!net::ensureEnetInitialized()) { return; }
         ENetAddress address{};
         if (enet_address_set_host(&address, "127.0.0.1") != 0) { return; }
         enet_address_set_port(&address, 0);
@@ -51,7 +51,6 @@ class MoonlightFakeControlHost {
         running_.store(false, std::memory_order_relaxed);
         if (thread_.joinable()) { thread_.join(); }
         if (host_ != nullptr) { enet_host_destroy(host_); }
-        net::moonlightEnetUnref();
     }
 
     MoonlightFakeControlHost(const MoonlightFakeControlHost&) = delete;

@@ -58,7 +58,7 @@ class MoonlightWolfControlHost {
     };
 
     explicit MoonlightWolfControlHost(const Key& key) : key_(key) {
-        net::moonlightEnetRef();
+        if (!net::ensureEnetInitialized()) { return; }
         ENetAddress address{};
         if (enet_address_set_host(&address, "127.0.0.1") != 0) { return; }
         enet_address_set_port(&address, 0);
@@ -75,7 +75,6 @@ class MoonlightWolfControlHost {
         running_.store(false, std::memory_order_relaxed);
         if (thread_.joinable()) { thread_.join(); }
         if (host_ != nullptr) { enet_host_destroy(host_); }
-        net::moonlightEnetUnref();
     }
 
     MoonlightWolfControlHost(const MoonlightWolfControlHost&) = delete;

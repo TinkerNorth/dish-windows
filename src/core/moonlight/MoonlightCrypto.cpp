@@ -23,6 +23,8 @@ using MdCtx = std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)>;
 using PkeyPtr = std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)>;
 using BioPtr = std::unique_ptr<BIO, decltype(&BIO_free)>;
 
+constexpr std::size_t kMaxControlCipherPlaintext = 1024U;
+
 CipherCtx newCipherCtx() { return {EVP_CIPHER_CTX_new(), &EVP_CIPHER_CTX_free}; }
 
 // The 16-byte control-stream IV: all zero except byte[0] = low byte of seq. This
@@ -231,6 +233,107 @@ std::optional<Bytes> openControl(const std::array<std::uint8_t, kAesKey128>& key
     }
     plain.resize(static_cast<std::size_t>(outLen) + static_cast<std::size_t>(finalLen));
     return plain;
+}
+
+ControlCipher::ControlCipher() = default;
+
+ControlCipher::~ControlCipher() {
+    clearKey();
+    if (encCtx_ != nullptr) { EVP_CIPHER_CTX_free(encCtx_); }
+    if (decCtx_ != nullptr) { EVP_CIPHER_CTX_free(decCtx_); }
+}
+
+void ControlCipher::clearKey() noexcept {
+    keySet_ = false;
+    if (encCtx_ != nullptr) { EVP_CIPHER_CTX_reset(encCtx_); }
+    if (decCtx_ != nullptr) { EVP_CIPHER_CTX_reset(decCtx_); }
+}
+
+bool ControlCipher::setKey(const std::array<std::uint8_t, kAesKey128>& key) {
+    clearKey();
+    if (encCtx_ == nullptr) { encCtx_ = EVP_CIPHER_CTX_new(); }
+    if (decCtx_ == nullptr) { decCtx_ = EVP_CIPHER_CTX_new(); }
+    if (encCtx_ == nullptr || decCtx_ == nullptr) { return false; }
+
+    constexpr int kIvLen = 16;
+    if (EVP_EncryptInit_ex(encCtx_, EVP_aes_128_gcm(), nullptr, nullptr, nullptr) != 1 ||
+        EVP_CIPHER_CTX_ctrl(encCtx_, EVP_CTRL_GCM_SET_IVLEN, kIvLen, nullptr) != 1 ||
+        EVP_EncryptInit_ex(encCtx_, nullptr, nullptr, key.data(), nullptr) != 1 ||
+        EVP_CIPHER_CTX_set_padding(encCtx_, 0) != 1) {
+        clearKey();
+        return false;
+    }
+    if (EVP_DecryptInit_ex(decCtx_, EVP_aes_128_gcm(), nullptr, nullptr, nullptr) != 1 ||
+        EVP_CIPHER_CTX_ctrl(decCtx_, EVP_CTRL_GCM_SET_IVLEN, kIvLen, nullptr) != 1 ||
+        EVP_DecryptInit_ex(decCtx_, nullptr, nullptr, key.data(), nullptr) != 1 ||
+        EVP_CIPHER_CTX_set_padding(decCtx_, 0) != 1) {
+        clearKey();
+        return false;
+    }
+    keySet_ = true;
+    return true;
+}
+
+std::size_t ControlCipher::seal(std::uint32_t seq, const std::uint8_t* plaintext, std::size_t ptLen,
+                                std::uint8_t* out) noexcept {
+    if (!keySet_ || encCtx_ == nullptr || plaintext == nullptr || out == nullptr || ptLen == 0U ||
+        ptLen > kMaxControlCipherPlaintext) {
+        return 0U;
+    }
+
+    const auto iv = controlIv(seq);
+    if (EVP_EncryptInit_ex(encCtx_, nullptr, nullptr, nullptr, iv.data()) != 1) { return 0U; }
+
+    std::uint8_t* ct = out + kOverhead;
+    int ctLen = 0;
+    if (EVP_EncryptUpdate(encCtx_, ct, &ctLen, plaintext, static_cast<int>(ptLen)) != 1) {
+        return 0U;
+    }
+    int finalLen = 0;
+    if (EVP_EncryptFinal_ex(encCtx_, ct + ctLen, &finalLen) != 1) { return 0U; }
+    const auto cipherLen = static_cast<std::size_t>(ctLen) + static_cast<std::size_t>(finalLen);
+    if (EVP_CIPHER_CTX_ctrl(encCtx_, EVP_CTRL_GCM_GET_TAG, static_cast<int>(kTagSize),
+                            out + kHeaderSize + kSeqSize) != 1) {
+        return 0U;
+    }
+
+    bits::storeLe16(out, 0x0001U);
+    bits::storeLe16(out + 2, static_cast<std::uint16_t>(kSeqSize + kTagSize + cipherLen));
+    bits::storeLe32(out + kHeaderSize, seq);
+    return kOverhead + cipherLen;
+}
+
+std::optional<std::size_t> ControlCipher::open(const std::uint8_t* packet, std::size_t len,
+                                               std::uint8_t* out, std::size_t outCap) noexcept {
+    if (!keySet_ || decCtx_ == nullptr || packet == nullptr || out == nullptr || len < kOverhead) {
+        return std::nullopt;
+    }
+    if (bits::loadLe16(packet) != 0x0001U) { return std::nullopt; }
+    const std::size_t declared = bits::loadLe16(packet + 2);
+    if (declared < kSeqSize + kTagSize || declared + kHeaderSize > len) { return std::nullopt; }
+    const std::uint32_t seq = bits::loadLe32(packet + kHeaderSize);
+    const std::uint8_t* tag = packet + kHeaderSize + kSeqSize;
+    const std::uint8_t* ct = tag + kTagSize;
+    const std::size_t ctLen = declared - kSeqSize - kTagSize;
+    if (ctLen > outCap) { return std::nullopt; }
+
+    const auto iv = controlIv(seq);
+    if (EVP_DecryptInit_ex(decCtx_, nullptr, nullptr, nullptr, iv.data()) != 1) {
+        return std::nullopt;
+    }
+    int ptLen = 0;
+    if (ctLen > 0U && EVP_DecryptUpdate(decCtx_, out, &ptLen, ct, static_cast<int>(ctLen)) != 1) {
+        return std::nullopt;
+    }
+    std::array<std::uint8_t, kTagSize> tagCopy{};
+    std::memcpy(tagCopy.data(), tag, kTagSize);
+    if (EVP_CIPHER_CTX_ctrl(decCtx_, EVP_CTRL_GCM_SET_TAG, static_cast<int>(kTagSize),
+                            tagCopy.data()) != 1) {
+        return std::nullopt;
+    }
+    int finalLen = 0;
+    if (EVP_DecryptFinal_ex(decCtx_, out + ptLen, &finalLen) != 1) { return std::nullopt; }
+    return static_cast<std::size_t>(ptLen) + static_cast<std::size_t>(finalLen);
 }
 
 ControlSealer::ControlSealer(const std::array<std::uint8_t, kAesKey128>& key) {

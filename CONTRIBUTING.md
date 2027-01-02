@@ -333,8 +333,10 @@ alike.
     reads it is constructed by the engine and cannot be handed it;
   - the crash handler's state in `src/UI/CrashHandler.cpp`, because the
     exception filter Windows calls takes no context and must not allocate;
-  - the ENet reference count in `src/Network/MoonlightControlChannel.cpp`,
-    because `enet_initialize` is process-wide.
+  - the ENet process-wide initialization and lock-free hot-path slab pool in
+    `src/Network/MoonlightControlChannel.cpp`, because libenet's
+    `enet_initialize_with_callbacks` is process-wide and carries no userData
+    pointer.
 
   A function-local `static` of any other kind is a singleton with the
   constructor hidden, and does not belong here.
@@ -674,7 +676,8 @@ you are modifying `SDLGamepadBridge`, `GamepadInputProcessor`,
 - A report is sent by the thread that made it. Handing it to another thread
   costs a wake-up, which is dearer than the send itself. Where only one thread
   at a time may do something, the one that is doing it does it for the others
-  too, and they go on (`TurnQueue`, as `SatelliteSender` uses it).
+  too, and they go on (`TurnQueue`, as `SatelliteSender` and
+  `MoonlightControlChannel` use it).
 - Buffers live on the stack or in fixed records; nothing on the path allocates.
 - No `QObject::connect` cross-thread signals on the send path.
 - Both rules are enforced, not hoped for: `tests/test_lock_laws.cpp`
