@@ -16,6 +16,7 @@
 #include "source/system/WakeInhibitor.h"
 #include "source/tray/NotifyIconShell.h"
 #include "source/tray/Win32TrayIcon.h"
+#include "repository/MachineAnchorPort.h"
 
 #include <QString>
 
@@ -84,17 +85,42 @@ inline QList<models::MoonlightHost> scanUntilCancelled(const std::atomic<bool>* 
     return {};
 }
 
+class InMemoryMachineAnchor final : public repository::MachineAnchorPort {
+  public:
+    explicit InMemoryMachineAnchor(std::string guid = "11111111-2222-3333-4444-555555555555")
+        : machineGuid_{reducer::AnchorReadStatus::Ok, std::move(guid)} {}
+
+    reducer::AnchorRead readMachineGuid() const override { return machineGuid_; }
+    reducer::AnchorRead readLocalAnchor() const override { return localAnchor_; }
+    bool writeLocalAnchor(const std::string& token) override {
+        if (!allowWrite) { return false; }
+        localAnchor_ = {reducer::AnchorReadStatus::Ok, token};
+        return true;
+    }
+
+    reducer::AnchorRead machineGuid_;
+    reducer::AnchorRead localAnchor_{reducer::AnchorReadStatus::Missing, {}};
+    bool allowWrite = true;
+};
+
 // `wifi` must outlive the model.
+// Each call gets a fresh per-instance InMemoryMachineAnchor unless the caller
+// passes a shared one explicitly, so test cases in the same shard never couple
+// through a process-wide mutable anchor singleton.
 inline std::unique_ptr<AppModel>
 isolatedModel(FakeWifiEffects& wifi,
               std::unique_ptr<source::SleepMonitor> power = std::make_unique<AlwaysAwake>(),
-              std::chrono::milliseconds goodbyeWait = std::chrono::milliseconds{0}) {
+              std::chrono::milliseconds goodbyeWait = std::chrono::milliseconds{0},
+              std::shared_ptr<repository::MachineAnchorPort> anchor = nullptr,
+              std::shared_ptr<QSettings> connectionSettings = nullptr) {
+    if (anchor == nullptr) { anchor = std::make_shared<InMemoryMachineAnchor>(); }
     return std::make_unique<AppModel>(AppModel::Surroundings{
         std::make_unique<NoopWakeInhibitor>(), std::move(power),
         std::make_unique<source::Win32TrayIcon>(std::make_unique<NoNotificationArea>()),
         std::make_unique<NoTaskbar>(),
         [](const controllerdb::PadModelResolver& m) { return std::make_unique<NoUsbPads>(m); },
-        wifi.effects(), &scanUntilCancelled, goodbyeWait});
+        wifi.effects(), &scanUntilCancelled, std::move(anchor), std::move(connectionSettings),
+        goodbyeWait});
 }
 
 } // namespace dish::test

@@ -8,6 +8,8 @@
 #pragma once
 
 #include "core/model/BackgroundNoticeKind.h"
+#include "source/system/TaskbarGateway.h"
+#include "source/tray/Win32TrayIcon.h"
 
 #include <QCoreApplication>
 #include <QString>
@@ -24,6 +26,8 @@ class DesktopShellCopy {
 
   public:
     static ShellNoticeCopy backgroundNotice(composer::BackgroundNoticeKind kind);
+    static source::TrayCopy trayCopy();
+    static source::TaskbarCopy taskbarCopy();
 };
 
 } // namespace dish::ui

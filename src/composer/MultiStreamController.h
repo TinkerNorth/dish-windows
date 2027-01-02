@@ -119,7 +119,9 @@ class MultiStreamController : public QObject {
     void changed();
     void raisePlayWindowRequested();
     void autoBindCompleted(const QString& pcId, const QString& pcLabel, const QStringList& slotIds,
-                           const QStringList& slotNames, bool pictureOpensHere);
+                           const QStringList& slotNames,
+                           const QList<models::BuiltInPadKind>& slotBuiltInKinds,
+                           bool pictureOpensHere);
     void multiStreamError(const QString& pcId, const QString& code, const QString& message,
                           const QString& fallbackAttachDisplayId);
 

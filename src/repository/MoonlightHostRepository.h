@@ -16,6 +16,7 @@
 
 #include "Models/MoonlightHost.h"
 #include "core/moonlight/MoonlightIdentity.h"
+#include "repository/InstallIdentity.h"
 #include "repository/SecretCipher.h"
 
 #include <QList>
@@ -32,7 +33,8 @@ class MoonlightHostRepository {
   public:
     // nullptr backs it on the shared HKCU store; tests pass a temp QSettings.
     explicit MoonlightHostRepository(std::shared_ptr<QSettings> settings = nullptr,
-                                     std::shared_ptr<source::SecretCipher> cipher = nullptr);
+                                     std::shared_ptr<source::SecretCipher> cipher = nullptr,
+                                     std::shared_ptr<InstallIdentity> identity = nullptr);
 
     // The client's Moonlight identity, generated and persisted on first call.
     // nullopt only if generation failed (an OpenSSL error).
@@ -80,10 +82,8 @@ class MoonlightHostRepository {
     std::optional<QList<models::MoonlightBinding>> readBindings() const; // assumes mutex_ held
     void writeBindings(const QList<models::MoonlightBinding>& bindings);
 
-    void wrapLegacyKey(); // assumes mutex_ held
-
     std::shared_ptr<QSettings> settings_;
-    std::shared_ptr<source::SecretCipher> cipher_;
+    std::shared_ptr<InstallIdentity> identity_;
     mutable std::mutex mutex_;
 };
 

@@ -190,7 +190,7 @@ TEST_CASE(
                                 });
     REQUIRE(invalidCalled);
     REQUIRE_FALSE(invalidRes.ok);
-    REQUIRE_FALSE(invalidRes.errorMessage.isEmpty());
+    REQUIRE(invalidRes.error.kind == dish::models::UserNoticeKind::InvalidMoonlightAddress);
     REQUIRE(fx.store->hosts().isEmpty());
 
     // Hostname DNS failure fails without persisting any stub.
@@ -224,7 +224,8 @@ TEST_CASE(
         QStringLiteral("missing-host.local"), QString(),
         [&](const dish::net::MoonlightManager::CustomMoonlightResult& res) { missingDns = res; });
     REQUIRE_FALSE(missingDns.ok);
-    REQUIRE_FALSE(missingDns.errorMessage.isEmpty());
+    REQUIRE(missingDns.error.kind == dish::models::UserNoticeKind::HostResolveFailed);
+    REQUIRE(missingDns.error.arg1 == "missing-host.local");
     REQUIRE(probedIp.isEmpty());
     REQUIRE(fx.store->hosts().isEmpty());
 

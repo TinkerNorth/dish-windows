@@ -27,12 +27,31 @@
 #include <QString>
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <vector>
 
 namespace dish::source {
 
 class NotifyIconShell;
+
+// Localized copy injected from the UI edge (UI/DesktopShellCopy) so the Win32
+// tray adapter holds zero tr()/translate() calls.
+struct TrayCopy {
+    std::function<QString(const reducer::TrayPresentation&)> tooltip;
+    std::function<QString(const reducer::TrayPresentation&)> statusHeader;
+    QString showDish;
+    QString stopStreaming;
+    std::function<QString(const QString& pcName)> soundOnPc;
+    QString stopSound;
+    QString muteMic;
+    QString unmuteMic;
+    QString scanningForPcs;
+    QString scanForPcs;
+    QString diagnostics;
+    QString settings;
+    QString quit;
+};
 
 class Win32TrayIcon final : public TrayIcon {
     Q_OBJECT
@@ -44,6 +63,7 @@ class Win32TrayIcon final : public TrayIcon {
     void hide() override;
     bool isAvailable() const override;
     void setPresentation(const reducer::TrayPresentation& presentation) override;
+    void setCopy(TrayCopy copy);
 
     // A balloon hung off the item, which Windows 10 and 11 render as a toast.
     // Only lands while the item is shown; the shell drops it otherwise, which
@@ -83,9 +103,12 @@ class Win32TrayIcon final : public TrayIcon {
     void runCommand(MenuCommand command);
 
     // The tooltip and native menu entries, pure for unit testing.
-    static QString tooltipFor(const reducer::TrayPresentation& presentation);
-    static QString statusHeaderFor(const reducer::TrayPresentation& presentation);
-    static std::vector<MenuEntry> menuEntriesFor(const reducer::TrayPresentation& presentation);
+    static QString tooltipFor(const reducer::TrayPresentation& presentation,
+                              const TrayCopy& copy = {});
+    static QString statusHeaderFor(const reducer::TrayPresentation& presentation,
+                                   const TrayCopy& copy = {});
+    static std::vector<MenuEntry> menuEntriesFor(const reducer::TrayPresentation& presentation,
+                                                 const TrayCopy& copy = {});
 
     bool isShown() const { return shown_; }
 
@@ -100,6 +123,7 @@ class Win32TrayIcon final : public TrayIcon {
     void setAvailable(bool available);
 
     std::unique_ptr<Native> native_;
+    TrayCopy copy_;
     reducer::TrayPresentation presentation_;
     bool shown_ = false;
     bool available_ = false;

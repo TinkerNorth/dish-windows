@@ -21,6 +21,8 @@ namespace dish::net {
 class ConnectionStore {
   public:
     explicit ConnectionStore(std::unique_ptr<QSettings> settings = nullptr);
+    ConnectionStore(std::shared_ptr<QSettings> settings,
+                    std::shared_ptr<repository::InstallIdentity> identity);
 
     QString getOrCreateDeviceId() { return facade_->getOrCreateDeviceId(); }
 

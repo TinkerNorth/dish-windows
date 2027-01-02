@@ -6,6 +6,7 @@
 
 #include "Models/Models.h"
 #include "Network/PairingOutcome.h"
+#include "qml/UserNoticeCopy.h"
 
 #include "InstalledCatalog.h"
 
@@ -117,7 +118,9 @@ TEST_CASE("classify: unreachable surfaces a network message", "[pairing]") {
     r.error = QStringLiteral("connect timeout");
     const auto o = PairingOutcome::classify(r);
     REQUIRE(holds<PairingOutcome::Unreachable>(o));
-    REQUIRE(std::get<PairingOutcome::Unreachable>(o).message == "connect timeout");
+    const auto& arm = std::get<PairingOutcome::Unreachable>(o);
+    REQUIRE(arm.error.kind == dish::models::UserNoticeKind::RawDetail);
+    REQUIRE(dish::qml::formatUserNotice(arm.error) == "connect timeout");
 }
 
 TEST_CASE("classify: unreachable without error falls back to default", "[pairing]") {
@@ -126,10 +129,11 @@ TEST_CASE("classify: unreachable without error falls back to default", "[pairing
     r.reachable = false;
     const auto o = PairingOutcome::classify(r);
     REQUIRE(holds<PairingOutcome::Unreachable>(o));
-    // Pin against the same translate() call the production code makes, so this
-    // stays green under every bundled translator.
-    REQUIRE(std::get<PairingOutcome::Unreachable>(o).message ==
-            QCoreApplication::translate("dish::net::PairingOutcome", "Server unreachable"));
+    const auto& arm = std::get<PairingOutcome::Unreachable>(o);
+    REQUIRE(arm.error.kind == dish::models::UserNoticeKind::ServerUnreachable);
+    // Pin against the UI formatter's translate() call, so this stays green under every translator.
+    REQUIRE(dish::qml::formatUserNotice(arm.error) ==
+            QCoreApplication::translate("UserNoticeCopy", "Server unreachable"));
 }
 
 TEST_CASE("PairResponse::fromJson sets reachable=true on a parsed body", "[pairing]") {
@@ -143,8 +147,7 @@ TEST_CASE("classify: the unreachable fallback reads in the user's language", "[p
     if (!dish::test::catalogsBuilt()) { SKIP("built without Qt LinguistTools"); }
     const dish::test::InstalledCatalog german(QStringLiteral("de_DE"));
     REQUIRE(german.loaded);
-    const QString inGerman =
-        german.lookup("dish::net::PairingOutcome", QStringLiteral("Server unreachable"));
+    const QString inGerman = german.lookup("UserNoticeCopy", QStringLiteral("Server unreachable"));
     REQUIRE_FALSE(inGerman.isEmpty());
     PairResponse r;
     r.httpStatus = 0;
@@ -152,6 +155,7 @@ TEST_CASE("classify: the unreachable fallback reads in the user's language", "[p
 
     const auto o = PairingOutcome::classify(r);
 
-    REQUIRE(std::get<PairingOutcome::Unreachable>(o).message.toStdString() ==
-            inGerman.toStdString());
+    REQUIRE(
+        dish::qml::formatUserNotice(std::get<PairingOutcome::Unreachable>(o).error).toStdString() ==
+        inGerman.toStdString());
 }

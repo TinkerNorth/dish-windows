@@ -2089,6 +2089,114 @@
         <source>Controllers keep streaming. Quit from the tray icon.</source>
         <translation>Kontroleri nastavljaju strimati. Izađite preko ikone u traci.</translation>
     </message>
+    <message>
+        <source>Paired PCs</source>
+        <translation>Upareni računari</translation>
+    </message>
+    <message>
+        <source>Scan for PCs</source>
+        <translation>Potraži računare</translation>
+    </message>
+    <message>
+        <source>Set up controller</source>
+        <translation>Postavi kontroler</translation>
+    </message>
+    <message>
+        <source>Diagnostics</source>
+        <translation>Dijagnostika</translation>
+    </message>
+    <message>
+        <source>Settings</source>
+        <translation>Podešavanja</translation>
+    </message>
+    <message numerus="yes">
+        <source>Streaming (%n controllers)</source>
+        <translation>
+            <numerusform>Striming (%n kontroler)</numerusform>
+            <numerusform>Striming (%n kontrolera)</numerusform>
+            <numerusform>Striming (%n kontrolera)</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Dish · %n controllers streaming</source>
+        <extracomment>The tray item&apos;s tooltip while controllers stream; %n is the count.</extracomment>
+        <translation>
+            <numerusform>Dish · %n kontroler strima</numerusform>
+            <numerusform>Dish · %n kontrolera strimaju</numerusform>
+            <numerusform>Dish · %n kontrolera strima</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Show Dish</source>
+        <translation>Prikaži Dish</translation>
+    </message>
+    <message>
+        <source>Quit</source>
+        <translation>Izađi</translation>
+    </message>
+    <message numerus="yes">
+        <source>Streaming · %n controllers</source>
+        <extracomment>Disabled status line at the top of the tray menu while streaming; %n is the count.</extracomment>
+        <translation>
+            <numerusform>Striming · %n kontroler</numerusform>
+            <numerusform>Striming · %n kontrolera</numerusform>
+            <numerusform>Striming · %n kontrolera</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <source>Connected · %n PCs</source>
+        <extracomment>Disabled status line at the top of the tray menu when PCs are online; %n is the count.</extracomment>
+        <translation>
+            <numerusform>Povezano · %n računar</numerusform>
+            <numerusform>Povezano · %n računara</numerusform>
+            <numerusform>Povezano · %n računara</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Scanning for PCs…</source>
+        <translation>Pretraga računara…</translation>
+    </message>
+    <message>
+        <source>Idle</source>
+        <translation>Neaktivan</translation>
+    </message>
+    <message>
+        <source>Stop streaming</source>
+        <translation>Zaustavi striming</translation>
+    </message>
+    <message>
+        <source>Unmute microphone</source>
+        <translation>Uključi mikrofon</translation>
+    </message>
+    <message>
+        <source>Mute microphone</source>
+        <translation>Utišaj mikrofon</translation>
+    </message>
+    <message>
+        <source>Sound on %1</source>
+        <translation>Zvuk na %1</translation>
+    </message>
+    <message>
+        <source>Stop playing the sound</source>
+        <translation>Zaustavi reprodukciju zvuka</translation>
+    </message>
+    <message>
+        <source>Dish · Sound on %1</source>
+        <translation>Dish · Zvuk na %1</translation>
+    </message>
+    <message numerus="yes">
+        <source>Dish · %n PCs connected</source>
+        <extracomment>The tray item&apos;s tooltip when PCs are online; %n is the count.</extracomment>
+        <translation>
+            <numerusform>Dish · %n računar povezan</numerusform>
+            <numerusform>Dish · %n računara povezana</numerusform>
+            <numerusform>Dish · %n računara povezano</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Dish · Scanning for PCs…</source>
+        <translation>Dish · Traženje računara…</translation>
+    </message>
 </context>
 <context>
     <name>DiagnosticsPage</name>
@@ -3171,17 +3279,6 @@
     <message>
         <source>Retry</source>
         <translation>Pokušaj ponovo</translation>
-    </message>
-</context>
-<context>
-    <name>FeatureSettings</name>
-    <message>
-        <source>Off</source>
-        <translation>Isključeno</translation>
-    </message>
-    <message>
-        <source>Follow game</source>
-        <translation>Prati igru</translation>
     </message>
 </context>
 <context>
@@ -8127,6 +8224,173 @@
     </message>
 </context>
 <context>
+    <name>UserNoticeCopy</name>
+    <message>
+        <source>Server unreachable</source>
+        <translation>Server nije dostupan</translation>
+    </message>
+    <message>
+        <source>Could not reach a Moonlight host at %1:%2. Check the address and try again.</source>
+        <translation>Nije moguće dosegnuti Moonlight host na %1:%2. Provjerite adresu pa pokušajte ponovo.</translation>
+    </message>
+    <message>
+        <source>Enter a valid address or hostname, such as 192.168.1.20.</source>
+        <translation>Unesite ispravnu adresu ili ime hosta, kao što je 192.168.1.20.</translation>
+    </message>
+    <message>
+        <source>Could not find %1 on your network.</source>
+        <translation>Nije moguće pronaći %1 na tvojoj mreži.</translation>
+    </message>
+    <message>
+        <source>PC unreachable. Check that it is powered on and on the same network.</source>
+        <translation>Računar nije dostupan. Provjerite je li uključen i na istoj mreži.</translation>
+    </message>
+    <message>
+        <source>That machine is reachable, but no satellite is listening on it. Start Satellite there, then try again.</source>
+        <translation>Taj računar je dostupan, ali na njemu nijedan satelit ne osluškuje. Pokrenite Satellite tamo, pa pokušajte ponovo.</translation>
+    </message>
+    <message>
+        <source>The satellite stopped responding. It may have gone to sleep or left the network.</source>
+        <translation>Satelit je prestao odgovarati. Možda je u mirovanju ili je napustio mrežu.</translation>
+    </message>
+    <message>
+        <source>Could not set up a secure connection to the satellite.</source>
+        <translation>Nije moguće uspostaviti sigurnu vezu sa satelitom.</translation>
+    </message>
+    <message>
+        <source>This satellite no longer recognizes this device. Re-pair needed.</source>
+        <translation>Ovaj satelit više ne prepoznaje ovaj uređaj. Potrebno je ponovo upariti.</translation>
+    </message>
+    <message>
+        <source>This app and the satellite speak different protocol versions.</source>
+        <translation>Ova aplikacija i satelit koriste različite verzije protokola.</translation>
+    </message>
+    <message>
+        <source>This satellite needs a newer version of Dish. Update the app and retry.</source>
+        <translation>Ovaj satelit traži noviju verziju aplikacije Dish. Ažurirajte aplikaciju i pokušajte ponovo.</translation>
+    </message>
+    <message>
+        <source>This satellite is too old for this version of Dish. Update the satellite.</source>
+        <translation>Ovaj satelit je prestar za ovu verziju aplikacije Dish. Ažurirajte satelit.</translation>
+    </message>
+    <message>
+        <source>This satellite&apos;s security identity changed. If it was reinstalled, forget it here and pair again.</source>
+        <translation>Sigurnosni identitet ovog satelita se promijenio. Ako je ponovo instaliran, zaboravite ga ovdje i uparite ponovo.</translation>
+    </message>
+    <message>
+        <source>That PIN wasn&apos;t accepted. Check the code on the satellite and try again.</source>
+        <translation>Taj PIN nije prihvaćen. Provjerite kod na satelitu i pokušajte ponovo.</translation>
+    </message>
+    <message>
+        <source>The satellite hasn&apos;t confirmed pairing yet. Try again in a moment.</source>
+        <translation>Satelit još nije potvrdio uparivanje. Pokušajte ponovo za trenutak.</translation>
+    </message>
+    <message>
+        <source>The satellite declined this device. Pairing was not approved.</source>
+        <translation>Satelit je odbio ovaj uređaj. Uparivanje nije odobreno.</translation>
+    </message>
+    <message>
+        <source>Timed out waiting for approval on the satellite. Try again.</source>
+        <translation>Isteklo je vrijeme čekanja na odobrenje na satelitu. Pokušajte ponovo.</translation>
+    </message>
+    <message>
+        <source>Too many pairing attempts. Wait %1 seconds, then try again.</source>
+        <translation>Previše pokušaja uparivanja. Sačekajte %1 sekundi, pa pokušajte ponovo.</translation>
+    </message>
+    <message>
+        <source>Too many pairing attempts. Wait a moment, then try again.</source>
+        <translation>Previše pokušaja uparivanja. Sačekajte trenutak, pa pokušajte ponovo.</translation>
+    </message>
+    <message>
+        <source>Refusing to connect to a non-local address (%1).</source>
+        <translation>Odbijeno povezivanje na nelokalnu adresu (%1).</translation>
+    </message>
+    <message>
+        <source>Satellite can only be reached over IPv4, and this address (%1) is IPv6. Scan again to find its IPv4 address.</source>
+        <translation>Satellite je dostupan samo preko IPv4, a ova adresa (%1) je IPv6. Skenirajte ponovo da pronađete njegovu IPv4 adresu.</translation>
+    </message>
+    <message>
+        <source>Satellite can only be reached over IPv4, and %1 only resolved to IPv6.</source>
+        <translation>Satellite je dostupan samo preko IPv4, a %1 se razriješio samo u IPv6.</translation>
+    </message>
+    <message>
+        <source>Enter a valid address or hostname, such as 192.168.1.50.</source>
+        <translation>Unesite ispravnu adresu ili ime hosta, kao što je 192.168.1.50.</translation>
+    </message>
+    <message>
+        <source>Enter a valid UDP port between 1 and 65535.</source>
+        <translation>Unesite ispravan UDP port između 1 i 65535.</translation>
+    </message>
+    <message>
+        <source>The satellite accepted, but the controller link would not open. Try again.</source>
+        <translation>Satelit je prihvatio, ali veza kontrolera se nije otvorila. Pokušajte ponovo.</translation>
+    </message>
+    <message>
+        <source>Too many pairing attempts. Generate a fresh code on your PC and try again in %1 seconds.</source>
+        <translation>Previše pokušaja uparivanja. Generišite novi kod na računaru i pokušajte ponovo za %1 sekundi.</translation>
+    </message>
+    <message>
+        <source>Too many pairing attempts. Generate a fresh code on your PC and try again.</source>
+        <translation>Previše pokušaja uparivanja. Generišite novi kod na računaru i pokušajte ponovo.</translation>
+    </message>
+    <message>
+        <source>PC is busy. Try again in a moment.</source>
+        <translation>Računar je zauzet. Pokušajte ponovo za trenutak.</translation>
+    </message>
+    <message>
+        <source>Disconnected on %1.</source>
+        <translation>Prekinuta veza na %1.</translation>
+    </message>
+    <message>
+        <source>Controller</source>
+        <translation>Kontroler</translation>
+    </message>
+    <message>
+        <source>%1 needs to be unplugged and reconnected.</source>
+        <translation>%1 treba isključiti i ponovo povezati.</translation>
+    </message>
+    <message>
+        <source>%1 stayed on Direct mode.</source>
+        <translation>%1 je ostao na Brzom načinu.</translation>
+    </message>
+    <message>
+        <source>Couldn’t return %1 to Standard mode.</source>
+        <translation>Nije moguće vratiti %1 na Standardni način.</translation>
+    </message>
+    <message>
+        <source>This PC was set up as a new device so it won’t conflict with another PC. Pair your PCs again.</source>
+        <translation>Ovaj računar je podešen kao novi uređaj kako ne bi bio u sukobu s drugim računarom. Ponovo uparite svoje računare.</translation>
+    </message>
+    <message>
+        <source>Dish couldn’t finish resetting this PC’s device identity. Restart Dish before pairing PCs.</source>
+        <translation>Dish nije mogao završiti resetovanje identiteta uređaja ovog računara. Ponovo pokrenite Dish prije uparivanja računara.</translation>
+    </message>
+    <message>
+        <source>This Steam Deck&apos;s controls</source>
+        <translation>Kontrole ovog Steam Decka</translation>
+    </message>
+    <message>
+        <source>The satellite wouldn’t accept that controller. Binding undone.</source>
+        <translation>Satelit nije prihvatio taj kontroler. Povezivanje je poništeno.</translation>
+    </message>
+    <message>
+        <source>Couldn’t switch %1 to Direct mode. Keeping it on Standard.</source>
+        <translation>Nije moguće prebaciti %1 u Direktni način. Ostaje na Standardnom.</translation>
+    </message>
+    <message>
+        <source>Controller disconnected. Binding removed.</source>
+        <translation>Kontroler je isključen. Povezivanje je uklonjeno.</translation>
+    </message>
+    <message>
+        <source>Controller disconnected. Unbound from %1.</source>
+        <translation>Kontroler je isključen. Odvojen od %1.</translation>
+    </message>
+    <message>
+        <source>This handheld&apos;s controls</source>
+        <translation>Kontrole ove ručne konzole</translation>
+    </message>
+</context>
+<context>
     <name>WelcomeScreen</name>
     <message>
         <source>Welcome</source>
@@ -8974,175 +9238,26 @@
     </message>
 </context>
 <context>
-    <name>dish::AppModel</name>
+    <name>dish::qml::AppSettingsMaps</name>
     <message>
-        <source>Controller</source>
-        <translation>Kontroler</translation>
+        <source>Light</source>
+        <translation>Svijetlo</translation>
     </message>
     <message>
-        <source>%1 needs to be unplugged and reconnected.</source>
-        <translation>%1 treba isključiti i ponovo povezati.</translation>
+        <source>Dark</source>
+        <translation>Tamno</translation>
     </message>
     <message>
-        <source>%1 stayed on Direct mode.</source>
-        <translation>%1 je ostao na Brzom načinu.</translation>
+        <source>System</source>
+        <translation>Sustav</translation>
     </message>
     <message>
-        <source>Couldn’t return %1 to Standard mode.</source>
-        <translation>Nije moguće vratiti %1 na Standardni način.</translation>
+        <source>Off</source>
+        <translation>Isključeno</translation>
     </message>
     <message>
-        <source>This Steam Deck&apos;s controls</source>
-        <translation>Kontrole ovog Steam Decka</translation>
-    </message>
-    <message>
-        <source>The satellite wouldn’t accept that controller. Binding undone.</source>
-        <translation>Satelit nije prihvatio taj kontroler. Povezivanje je poništeno.</translation>
-    </message>
-    <message>
-        <source>Couldn’t switch %1 to Direct mode. Keeping it on Standard.</source>
-        <translation>Nije moguće prebaciti %1 u Direktni način. Ostaje na Standardnom.</translation>
-    </message>
-    <message>
-        <source>Controller disconnected. Binding removed.</source>
-        <translation>Kontroler je isključen. Povezivanje je uklonjeno.</translation>
-    </message>
-    <message>
-        <source>Controller disconnected. Unbound from %1.</source>
-        <translation>Kontroler je isključen. Odvojen od %1.</translation>
-    </message>
-    <message>
-        <source>This handheld&apos;s controls</source>
-        <translation>Kontrole ove ručne konzole</translation>
-    </message>
-</context>
-<context>
-    <name>dish::net::MoonlightManager</name>
-    <message>
-        <source>Could not reach a Moonlight host at %1:%2. Check the address and try again.</source>
-        <translation>Nije moguće dosegnuti Moonlight host na %1:%2. Provjerite adresu pa pokušajte ponovo.</translation>
-    </message>
-    <message>
-        <source>Enter a valid address or hostname, such as 192.168.1.20.</source>
-        <translation>Unesite ispravnu adresu ili ime hosta, kao što je 192.168.1.20.</translation>
-    </message>
-    <message>
-        <source>Could not find %1 on your network.</source>
-        <translation>Nije moguće pronaći %1 na tvojoj mreži.</translation>
-    </message>
-</context>
-<context>
-    <name>dish::net::PairingOutcome</name>
-    <message>
-        <source>Server unreachable</source>
-        <translation>Server nije dostupan</translation>
-    </message>
-</context>
-<context>
-    <name>dish::net::WifiConnectionManager</name>
-    <message>
-        <source>PC unreachable. Check that it is powered on and on the same network.</source>
-        <translation>Računar nije dostupan. Provjerite je li uključen i na istoj mreži.</translation>
-    </message>
-    <message>
-        <source>That machine is reachable, but no satellite is listening on it. Start Satellite there, then try again.</source>
-        <translation>Taj računar je dostupan, ali na njemu nijedan satelit ne osluškuje. Pokrenite Satellite tamo, pa pokušajte ponovo.</translation>
-    </message>
-    <message>
-        <source>The satellite stopped responding. It may have gone to sleep or left the network.</source>
-        <translation>Satelit je prestao odgovarati. Možda je u mirovanju ili je napustio mrežu.</translation>
-    </message>
-    <message>
-        <source>Could not set up a secure connection to the satellite.</source>
-        <translation>Nije moguće uspostaviti sigurnu vezu sa satelitom.</translation>
-    </message>
-    <message>
-        <source>This satellite no longer recognizes this device. Re-pair needed.</source>
-        <translation>Ovaj satelit više ne prepoznaje ovaj uređaj. Potrebno je ponovo upariti.</translation>
-    </message>
-    <message>
-        <source>This app and the satellite speak different protocol versions.</source>
-        <translation>Ova aplikacija i satelit koriste različite verzije protokola.</translation>
-    </message>
-    <message>
-        <source>This satellite needs a newer version of Dish. Update the app and retry.</source>
-        <translation>Ovaj satelit traži noviju verziju aplikacije Dish. Ažurirajte aplikaciju i pokušajte ponovo.</translation>
-    </message>
-    <message>
-        <source>This satellite is too old for this version of Dish. Update the satellite.</source>
-        <translation>Ovaj satelit je prestar za ovu verziju aplikacije Dish. Ažurirajte satelit.</translation>
-    </message>
-    <message>
-        <source>This satellite&apos;s security identity changed. If it was reinstalled, forget it here and pair again.</source>
-        <translation>Sigurnosni identitet ovog satelita se promijenio. Ako je ponovo instaliran, zaboravite ga ovdje i uparite ponovo.</translation>
-    </message>
-    <message>
-        <source>That PIN wasn&apos;t accepted. Check the code on the satellite and try again.</source>
-        <translation>Taj PIN nije prihvaćen. Provjerite kod na satelitu i pokušajte ponovo.</translation>
-    </message>
-    <message>
-        <source>The satellite hasn&apos;t confirmed pairing yet. Try again in a moment.</source>
-        <translation>Satelit još nije potvrdio uparivanje. Pokušajte ponovo za trenutak.</translation>
-    </message>
-    <message>
-        <source>The satellite declined this device. Pairing was not approved.</source>
-        <translation>Satelit je odbio ovaj uređaj. Uparivanje nije odobreno.</translation>
-    </message>
-    <message>
-        <source>Timed out waiting for approval on the satellite. Try again.</source>
-        <translation>Isteklo je vrijeme čekanja na odobrenje na satelitu. Pokušajte ponovo.</translation>
-    </message>
-    <message>
-        <source>Too many pairing attempts. Wait %1 seconds, then try again.</source>
-        <translation>Previše pokušaja uparivanja. Sačekajte %1 sekundi, pa pokušajte ponovo.</translation>
-    </message>
-    <message>
-        <source>Too many pairing attempts. Wait a moment, then try again.</source>
-        <translation>Previše pokušaja uparivanja. Sačekajte trenutak, pa pokušajte ponovo.</translation>
-    </message>
-    <message>
-        <source>Refusing to connect to a non-local address (%1).</source>
-        <translation>Odbijeno povezivanje na nelokalnu adresu (%1).</translation>
-    </message>
-    <message>
-        <source>Satellite can only be reached over IPv4, and this address (%1) is IPv6. Scan again to find its IPv4 address.</source>
-        <translation>Satellite je dostupan samo preko IPv4, a ova adresa (%1) je IPv6. Skenirajte ponovo da pronađete njegovu IPv4 adresu.</translation>
-    </message>
-    <message>
-        <source>Satellite can only be reached over IPv4, and %1 only resolved to IPv6.</source>
-        <translation>Satellite je dostupan samo preko IPv4, a %1 se razriješio samo u IPv6.</translation>
-    </message>
-    <message>
-        <source>Could not find %1 on your network.</source>
-        <translation>Nije moguće pronaći %1 na tvojoj mreži.</translation>
-    </message>
-    <message>
-        <source>Enter a valid address or hostname, such as 192.168.1.50.</source>
-        <translation>Unesite ispravnu adresu ili ime hosta, kao što je 192.168.1.50.</translation>
-    </message>
-    <message>
-        <source>Enter a valid UDP port between 1 and 65535.</source>
-        <translation>Unesite ispravan UDP port između 1 i 65535.</translation>
-    </message>
-    <message>
-        <source>The satellite accepted, but the controller link would not open. Try again.</source>
-        <translation>Satelit je prihvatio, ali veza kontrolera se nije otvorila. Pokušajte ponovo.</translation>
-    </message>
-    <message>
-        <source>Too many pairing attempts. Generate a fresh code on your PC and try again in %1 seconds.</source>
-        <translation>Previše pokušaja uparivanja. Generišite novi kod na računaru i pokušajte ponovo za %1 sekundi.</translation>
-    </message>
-    <message>
-        <source>Too many pairing attempts. Generate a fresh code on your PC and try again.</source>
-        <translation>Previše pokušaja uparivanja. Generišite novi kod na računaru i pokušajte ponovo.</translation>
-    </message>
-    <message>
-        <source>PC is busy. Try again in a moment.</source>
-        <translation>Računar je zauzet. Pokušajte ponovo za trenutak.</translation>
-    </message>
-    <message>
-        <source>Disconnected on %1.</source>
-        <translation>Prekinuta veza na %1.</translation>
+        <source>Follow game</source>
+        <translation>Prati igru</translation>
     </message>
 </context>
 <context>
@@ -9353,147 +9468,6 @@
     <message>
         <source>Applies on next launch.</source>
         <translation>Primjenjuje se pri sljedećem pokretanju.</translation>
-    </message>
-</context>
-<context>
-    <name>dish::source::ThemePreferenceStore</name>
-    <message>
-        <source>Light</source>
-        <translation>Svijetlo</translation>
-    </message>
-    <message>
-        <source>Dark</source>
-        <translation>Tamno</translation>
-    </message>
-    <message>
-        <source>System</source>
-        <translation>Sustav</translation>
-    </message>
-</context>
-<context>
-    <name>dish::source::Win32TaskbarGateway</name>
-    <message>
-        <source>Paired PCs</source>
-        <translation>Upareni računari</translation>
-    </message>
-    <message>
-        <source>Scan for PCs</source>
-        <translation>Potraži računare</translation>
-    </message>
-    <message>
-        <source>Set up controller</source>
-        <translation>Postavi kontroler</translation>
-    </message>
-    <message>
-        <source>Diagnostics</source>
-        <translation>Dijagnostika</translation>
-    </message>
-    <message>
-        <source>Settings</source>
-        <translation>Podešavanja</translation>
-    </message>
-    <message numerus="yes">
-        <source>Streaming (%n controllers)</source>
-        <translation>
-            <numerusform>Striming (%n kontroler)</numerusform>
-            <numerusform>Striming (%n kontrolera)</numerusform>
-            <numerusform>Striming (%n kontrolera)</numerusform>
-        </translation>
-    </message>
-</context>
-<context>
-    <name>dish::source::Win32TrayIcon</name>
-    <message numerus="yes">
-        <source>Dish · %n controllers streaming</source>
-        <extracomment>The tray item&apos;s tooltip while controllers stream; %n is the count.</extracomment>
-        <translation>
-            <numerusform>Dish · %n kontroler strima</numerusform>
-            <numerusform>Dish · %n kontrolera strimaju</numerusform>
-            <numerusform>Dish · %n kontrolera strima</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>Show Dish</source>
-        <translation>Prikaži Dish</translation>
-    </message>
-    <message>
-        <source>Quit</source>
-        <translation>Izađi</translation>
-    </message>
-    <message numerus="yes">
-        <source>Streaming · %n controllers</source>
-        <extracomment>Disabled status line at the top of the tray menu while streaming; %n is the count.</extracomment>
-        <translation>
-            <numerusform>Striming · %n kontroler</numerusform>
-            <numerusform>Striming · %n kontrolera</numerusform>
-            <numerusform>Striming · %n kontrolera</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>Connected · %n PCs</source>
-        <extracomment>Disabled status line at the top of the tray menu when PCs are online; %n is the count.</extracomment>
-        <translation>
-            <numerusform>Povezano · %n računar</numerusform>
-            <numerusform>Povezano · %n računara</numerusform>
-            <numerusform>Povezano · %n računara</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>Scanning for PCs…</source>
-        <translation>Pretraga računara…</translation>
-    </message>
-    <message>
-        <source>Idle</source>
-        <translation>Neaktivan</translation>
-    </message>
-    <message>
-        <source>Stop streaming</source>
-        <translation>Zaustavi striming</translation>
-    </message>
-    <message>
-        <source>Unmute microphone</source>
-        <translation>Uključi mikrofon</translation>
-    </message>
-    <message>
-        <source>Mute microphone</source>
-        <translation>Utišaj mikrofon</translation>
-    </message>
-    <message>
-        <source>Scan for PCs</source>
-        <translation>Potraži računare</translation>
-    </message>
-    <message>
-        <source>Diagnostics</source>
-        <translation>Dijagnostika</translation>
-    </message>
-    <message>
-        <source>Settings</source>
-        <translation>Podešavanja</translation>
-    </message>
-    <message>
-        <source>Sound on %1</source>
-        <translation>Zvuk na %1</translation>
-    </message>
-    <message>
-        <source>Stop playing the sound</source>
-        <translation>Zaustavi reprodukciju zvuka</translation>
-    </message>
-    <message>
-        <source>Dish · Sound on %1</source>
-        <translation>Dish · Zvuk na %1</translation>
-    </message>
-    <message numerus="yes">
-        <source>Dish · %n PCs connected</source>
-        <extracomment>The tray item&apos;s tooltip when PCs are online; %n is the count.</extracomment>
-        <translation>
-            <numerusform>Dish · %n računar povezan</numerusform>
-            <numerusform>Dish · %n računara povezana</numerusform>
-            <numerusform>Dish · %n računara povezano</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>Dish · Scanning for PCs…</source>
-        <translation>Dish · Traženje računara…</translation>
     </message>
 </context>
 </TS>

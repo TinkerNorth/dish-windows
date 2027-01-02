@@ -644,6 +644,7 @@ int runQmlApp(dish::AppModel& model, const StartupOptions& options) {
 
     engine.loadFromModule(QStringLiteral("Dish.Chrome"), QStringLiteral("Main"));
     if (engine.rootObjects().isEmpty()) { return 1; }
+    appVm.announceStartupNotices();
 
     return QGuiApplication::exec();
 }

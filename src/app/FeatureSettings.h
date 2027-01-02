@@ -26,7 +26,6 @@ enum class LightbarMode : std::uint8_t {
 // FollowGame.
 QString lightbarModeToKey(LightbarMode mode);
 LightbarMode lightbarModeFromKey(const QString& key);
-QString lightbarModeLabel(LightbarMode mode);
 
 // User-facing on/off preferences for the forwarded features Dish acts on from the
 // host game, persisted to QSettings.

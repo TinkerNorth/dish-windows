@@ -4,9 +4,11 @@
 #pragma once
 
 #include "Models/Models.h"
+#include "core/model/UserNotice.h"
 
 #include <QString>
 
+#include <optional>
 #include <variant>
 
 namespace dish::net {
@@ -36,7 +38,7 @@ struct PairingOutcome {
     };
     struct IdentityChanged {}; // TOFU pin mismatch - terminal, forget and pair again
     struct Unreachable {
-        QString message;
+        models::UserNotice error;
     };
     using Arm =
         std::variant<Success, Pending, AuthRequired, VersionMismatch, Unreachable, IdentityChanged>;

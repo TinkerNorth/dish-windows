@@ -8,6 +8,7 @@
 #include "core/reducer/SlotPathFields.h"
 #include "qml/ModelListDiff.h"
 #include "qml/RenderTokens.h"
+#include "qml/UserNoticeCopy.h"
 
 namespace dish::qml {
 
@@ -181,7 +182,7 @@ std::optional<QVariant> SlotListModel::identityFieldFor(const models::Controller
     case IdRole:
         return s.id;
     case NameRole:
-        return s.name;
+        return slotDisplayName(s);
     case BoundRole:
         return s.boundConnectionId.has_value();
     case BoundConnectionIdRole:

@@ -562,7 +562,8 @@ void MultiStreamController::triggerAutoBind(const QString& pcId, bool pictureOpe
     const AutoBindResult bound = autoBindCb_(pcId);
     if (!bound.slotIds.isEmpty()) {
         const QString label = transport_ != nullptr ? transport_->pcLabelFor(pcId) : pcId;
-        emit autoBindCompleted(pcId, label, bound.slotIds, bound.slotNames, pictureOpensHere);
+        emit autoBindCompleted(pcId, label, bound.slotIds, bound.slotNames, bound.slotBuiltInKinds,
+                               pictureOpensHere);
     }
 }
 

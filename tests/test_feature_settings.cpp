@@ -5,6 +5,7 @@
 // the real user configuration.
 
 #include "app/FeatureSettings.h"
+#include "qml/AppSettingsMaps.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -19,8 +20,8 @@
 using dish::FeatureSettings;
 using dish::LightbarMode;
 using dish::lightbarModeFromKey;
-using dish::lightbarModeLabel;
 using dish::lightbarModeToKey;
+using dish::qml::lightbarModeLabel;
 
 namespace {
 
@@ -63,9 +64,9 @@ TEST_CASE("lightbarModeLabel returns the user-facing strings", "[featuresettings
     // same call rather than the English literal: it must pass under every
     // bundled translator.
     REQUIRE(lightbarModeLabel(LightbarMode::FollowGame) ==
-            QCoreApplication::translate("FeatureSettings", "Follow game"));
+            QCoreApplication::translate("dish::qml::AppSettingsMaps", "Follow game"));
     REQUIRE(lightbarModeLabel(LightbarMode::Off) ==
-            QCoreApplication::translate("FeatureSettings", "Off"));
+            QCoreApplication::translate("dish::qml::AppSettingsMaps", "Off"));
 }
 
 TEST_CASE("FeatureSettings defaults to Follow game on a fresh store",

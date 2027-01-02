@@ -13,4 +13,9 @@ ConnectionStore::ConnectionStore(std::unique_ptr<QSettings> settings) {
     facade_ = std::make_unique<repository::ConnectionStore>(std::move(shared));
 }
 
+ConnectionStore::ConnectionStore(std::shared_ptr<QSettings> settings,
+                                 std::shared_ptr<repository::InstallIdentity> identity)
+    : facade_(std::make_unique<repository::ConnectionStore>(std::move(settings),
+                                                            std::move(identity))) {}
+
 } // namespace dish::net

@@ -12,6 +12,7 @@
 #include "qml/AppSettingsMaps.h"
 #include "qml/ConnectionMaps.h"
 #include "qml/RenderTokens.h"
+#include "qml/UserNoticeCopy.h"
 
 #include <QPointer>
 
@@ -36,8 +37,8 @@ ConnectionsViewModel::ConnectionsViewModel(ConnectionsPorts ports, QObject* pare
             [this](bool ok, const QString& transport, const QString& targetId,
                    const QString& targetLabel, bool needsPairing,
                    composer::CustomConnectionErrorKind errorKind,
-                   const QString& transportErrorMessage) {
-                QString err = transportErrorMessage;
+                   const models::UserNotice& transportError) {
+                QString err = formatUserNotice(transportError);
                 if (errorKind == composer::CustomConnectionErrorKind::InvalidAddress) {
                     err = tr("Enter an IP address or host name.");
                 } else if (errorKind == composer::CustomConnectionErrorKind::UnreachableAll) {

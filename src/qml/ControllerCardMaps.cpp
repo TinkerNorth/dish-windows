@@ -21,6 +21,7 @@
 #include "qml/AppSettingsMaps.h"
 #include "qml/ConnectionMaps.h"
 #include "qml/RenderTokens.h"
+#include "qml/UserNoticeCopy.h"
 
 #include <QCoreApplication>
 #include <QSet>
@@ -386,7 +387,7 @@ QVariantMap buildBindingCard(const BindingCardInput& in) {
 
     QVariantMap row = buildBindingRates(slot);
     row[QStringLiteral("slotId")] = slot.id;
-    row[QStringLiteral("name")] = slot.name;
+    row[QStringLiteral("name")] = slotDisplayName(slot);
     row[QStringLiteral("boundConnectionId")] = in.boundConnectionId;
     row[QStringLiteral("hostKind")] =
         in.isMoonlight ? QStringLiteral("moonlight") : QStringLiteral("satellite");
@@ -477,7 +478,7 @@ QVariantMap buildControllerCard(const ControllerCardInput& in) {
 
     QVariantMap row;
     row[QStringLiteral("slotId")] = slot.id;
-    row[QStringLiteral("name")] = slot.name;
+    row[QStringLiteral("name")] = slotDisplayName(slot);
     row[QStringLiteral("bluetooth")] = slot.bluetooth;
     row[QStringLiteral("usbDirect")] = slot.usbDirect;
     row[QStringLiteral("pathSupported")] = slot.pathSupported;
@@ -516,7 +517,7 @@ QVariantMap buildSlotDetail(const SlotDetailInput& in) {
     QVariantMap m;
     m[QStringLiteral("slotId")] = slot.id;
     m[QStringLiteral("resolvedSlotId")] = slot.id;
-    m[QStringLiteral("name")] = slot.name;
+    m[QStringLiteral("name")] = slotDisplayName(slot);
     m[QStringLiteral("vendorId")] = slot.vendorId;
     m[QStringLiteral("productId")] = slot.productId;
     m[QStringLiteral("usbDirect")] = slot.usbDirect;

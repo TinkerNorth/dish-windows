@@ -15,6 +15,7 @@
 #include "core/screen/ScreenDecisions.h"
 #include "qml/MultiStreamMaps.h"
 #include "qml/PlayViewMaps.h"
+#include "qml/UserNoticeCopy.h"
 #include "source/store/UiPreferenceStore.h"
 
 #include <QClipboard>
@@ -75,14 +76,17 @@ PlayViewModel::PlayViewModel(PlayViewModelPorts ports, QObject* parent)
         QObject::connect(
             ports_.multiStream, &composer::MultiStreamController::autoBindCompleted, this,
             [this](const QString&, const QString& pcLabel, const QStringList& slotIds,
-                   const QStringList& slotNames, bool pictureOpensHere) {
+                   const QStringList& slotNames, const QList<models::BuiltInPadKind>& kinds,
+                   bool pictureOpensHere) {
                 if (!dish::screen::shouldShowAutoBindToast(
                         pictureOpensHere, static_cast<std::size_t>(slotIds.size()))) {
                     return;
                 }
+                const QString firstName = slotDisplayName(
+                    slotNames.first(), kinds.value(0, models::BuiltInPadKind::None));
                 const QString msg =
                     slotIds.size() == 1
-                        ? tr("%1 bound to %2").arg(slotNames.first(), pcLabel)
+                        ? tr("%1 bound to %2").arg(firstName, pcLabel)
                         : tr("%n controllers bound to %1", "", static_cast<int>(slotIds.size()))
                               .arg(pcLabel);
                 if (ports_.postActionToast) {

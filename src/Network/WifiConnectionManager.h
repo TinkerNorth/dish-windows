@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "core/model/UserNotice.h"
 #include "core/reducer/Reconcile.h"
 #include "core/reducer/RestOutcome.h"
 #include "core/reducer/ReversePairing.h"
@@ -59,7 +60,7 @@ enum class ReversePairingPhase : quint8 {
 struct ConnectionEvent {
     ConnectionEventKind kind;
     models::DiscoveredServer server; // only meaningful for PairingRequired
-    QString message;                 // only meaningful for Error
+    models::UserNotice error;        // only meaningful for Error
 };
 
 // Only UserInitiated may toast on failure, or pair. The two background intents must
@@ -107,7 +108,7 @@ class WifiConnectionManager : public QObject {
         bool needsPairing = false;
         QString serverId;
         QString serverLabel;
-        QString errorMessage;
+        models::UserNotice error;
     };
     using CustomConnectCb = std::function<void(const CustomSatelliteResult&)>;
     // Parses `host[:port]`, resolves hostnames asynchronously off the GUI thread,
@@ -437,7 +438,7 @@ class WifiConnectionManager : public QObject {
     QObject* retryScopeFor(const QString& id);
     void cancelPendingRetries(const QString& id);
 
-    void emitErrorIfUserInitiated(ConnectIntent intent, const QString& message,
+    void emitErrorIfUserInitiated(ConnectIntent intent, const models::UserNotice& error,
                                   const QString& serverId = QString());
     bool isRemembered(const QString& id) const;
     void probeCustomResolvedSatellite(std::uint64_t gen, const QString& resolvedIp,
@@ -446,7 +447,7 @@ class WifiConnectionManager : public QObject {
                                       int timeoutMs = 0);
     int customProbeTimeoutMsFor(const QString& id) const;
     bool settleCustomSuccess(const QString& id, bool needsPairing);
-    bool consumeCustomError(const QString& id, const QString& message);
+    bool consumeCustomError(const QString& id, const models::UserNotice& error);
     void dropTemporaryCustomConnection(const QString& id);
     void retireReplacedConnectionId(const QString& id);
     void stopReversePairingState();

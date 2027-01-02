@@ -11,6 +11,7 @@
 #include "source/store/SlotToggleStore.h"
 #include "UI/licenses/LicenseManifest.h"
 
+#include <QCoreApplication>
 #include <QVariantMap>
 
 #include <iterator>
@@ -67,6 +68,28 @@ source::ThemeMode themeModeFromInt(int value) {
         // unknown -> System default.
         return source::ThemeMode::System;
     }
+}
+
+QString themeModeLabel(source::ThemeMode mode) {
+    switch (mode) {
+    case source::ThemeMode::Light:
+        return QCoreApplication::translate("dish::qml::AppSettingsMaps", "Light");
+    case source::ThemeMode::Dark:
+        return QCoreApplication::translate("dish::qml::AppSettingsMaps", "Dark");
+    case source::ThemeMode::System:
+        break;
+    }
+    return QCoreApplication::translate("dish::qml::AppSettingsMaps", "System");
+}
+
+QString lightbarModeLabel(LightbarMode mode) {
+    switch (mode) {
+    case LightbarMode::Off:
+        return QCoreApplication::translate("dish::qml::AppSettingsMaps", "Off");
+    case LightbarMode::FollowGame:
+        break;
+    }
+    return QCoreApplication::translate("dish::qml::AppSettingsMaps", "Follow game");
 }
 
 int keepAwakeModeToInt(reducer::KeepAwakeMode mode) {

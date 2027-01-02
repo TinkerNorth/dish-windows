@@ -3,7 +3,6 @@
 
 #include "app/FeatureSettings.h"
 
-#include <QCoreApplication>
 #include <QVariant>
 
 #include <cstdint>
@@ -40,18 +39,6 @@ LightbarMode lightbarModeFromKey(const QString& key) {
     // value from a first launch or a newer config falls back to the default.
     if (key == QLatin1String(kLightbarOff)) { return LightbarMode::Off; }
     return LightbarMode::FollowGame;
-}
-
-QString lightbarModeLabel(LightbarMode mode) {
-    // Routed through translate() so lupdate picks the labels up under the
-    // "FeatureSettings" context.
-    switch (mode) {
-    case LightbarMode::Off:
-        return QCoreApplication::translate("FeatureSettings", "Off");
-    case LightbarMode::FollowGame:
-        break;
-    }
-    return QCoreApplication::translate("FeatureSettings", "Follow game");
 }
 
 FeatureSettings::FeatureSettings(QObject* parent)

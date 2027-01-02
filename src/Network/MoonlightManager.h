@@ -13,6 +13,7 @@
 
 #include "Models/MoonlightHost.h"
 #include "Network/MoonlightHttpClient.h"
+#include "core/model/UserNotice.h"
 #include "core/moonlight/MoonlightControl.h"
 #include "core/moonlight/MoonlightIdentity.h"
 #include "core/moonlight/MoonlightPadSlots.h"
@@ -43,8 +44,9 @@
 class QSettings;
 
 namespace dish::repository {
+class InstallIdentity;
 class MoonlightHostRepository;
-}
+} // namespace dish::repository
 
 namespace dish::source::screen {
 class ScreenVideoSink;
@@ -157,6 +159,9 @@ class MoonlightManager : public QObject {
                               QObject* parent = nullptr);
     // A test hands in its own sweep, so a manager that scans asks nobody on the network.
     MoonlightManager(std::shared_ptr<QSettings> settings, ScanFn scan, QObject* parent = nullptr);
+    MoonlightManager(std::shared_ptr<QSettings> settings, ScanFn scan,
+                     std::shared_ptr<repository::InstallIdentity> identity,
+                     QObject* parent = nullptr);
     ~MoonlightManager() override;
 
     // The merged host rows for the UI.
@@ -213,7 +218,7 @@ class MoonlightManager : public QObject {
         bool needsPairing = false;
         QString hostId;
         QString hostLabel;
-        QString errorMessage;
+        models::UserNotice error;
     };
     using CustomProbeCb = std::function<void(const CustomMoonlightResult&)>;
     using PlainServerInfoProbeFn =

@@ -9,6 +9,7 @@
 
 #include "Models/Models.h"
 #include "architecture/Repository.h"
+#include "repository/InstallIdentity.h"
 
 #include <QMap>
 #include <QSettings>
@@ -24,7 +25,8 @@ namespace dish::repository {
 class RememberedScreenGrantRepository
     : public arch::KeyedRepository<QString, models::RememberedScreenGrant> {
   public:
-    explicit RememberedScreenGrantRepository(std::shared_ptr<QSettings> settings = nullptr);
+    explicit RememberedScreenGrantRepository(std::shared_ptr<QSettings> settings = nullptr,
+                                             std::shared_ptr<InstallIdentity> identity = nullptr);
 
     QString keyOf(const models::RememberedScreenGrant& value) const override { return value.id; }
 
@@ -46,6 +48,7 @@ class RememberedScreenGrantRepository
     void writeEntries(const QMap<QString, models::RememberedScreenGrant>& entries);
 
     std::shared_ptr<QSettings> settings_;
+    std::shared_ptr<InstallIdentity> identity_;
     mutable std::mutex mutex_;
 };
 

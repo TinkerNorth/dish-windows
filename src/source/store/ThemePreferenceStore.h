@@ -30,13 +30,12 @@ namespace dish::source {
 // DARK pin it.
 enum class ThemeMode : std::uint8_t { System, Light, Dark };
 
-// Pure mappings between ThemeMode and its persisted storage token / display
-// label. Free functions (no QObject) so tests pin them without a store.
+// Pure mappings between ThemeMode and its persisted storage token. Free
+// functions (no QObject) so tests pin them without a store.
 // `themeModeFromStorage` is lenient: null / empty / unknown / forward-newer ->
 // System (matches android's fromStorageValue default).
 QString themeModeToStorage(ThemeMode mode);
 ThemeMode themeModeFromStorage(const QString& value);
-QString themeModeLabel(ThemeMode mode);
 
 class ThemePreferenceStore : public arch::StateSource<ThemeMode> {
   public:

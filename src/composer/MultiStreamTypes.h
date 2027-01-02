@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include "Models/Models.h"
 #include "Models/ScreenModels.h"
 #include "core/reducer/MultiStreamSessionReducer.h"
 #include "core/screen/ScreenDecisions.h"
@@ -109,6 +110,7 @@ struct PlayWindowView {
 struct AutoBindResult {
     QStringList slotIds;
     QStringList slotNames;
+    QList<models::BuiltInPadKind> slotBuiltInKinds;
 };
 
 struct CastTargetView {

@@ -190,6 +190,11 @@ void Win32TrayIcon::setPresentation(const reducer::TrayPresentation& presentatio
     if (shown_ && available_) { applyPresentation(); }
 }
 
+void Win32TrayIcon::setCopy(TrayCopy copy) {
+    copy_ = std::move(copy);
+    if (shown_ && available_) { applyPresentation(); }
+}
+
 void Win32TrayIcon::showBalloon(const QString& title, const QString& body) {
     if (native_ == nullptr || !shown_ || !available_) { return; }
     NOTIFYICONDATAW nid = native_->data();
@@ -253,68 +258,48 @@ void Win32TrayIcon::runCommand(MenuCommand command) {
     }
 }
 
-QString Win32TrayIcon::tooltipFor(const reducer::TrayPresentation& presentation) {
-    if (presentation.activity == reducer::TrayActivity::Streaming) {
-        //: The tray item's tooltip while controllers stream; %n is the count.
-        return tr("Dish · %n controllers streaming", "", presentation.streamingSlots);
-    }
-    if (!presentation.soundAlonePcName.empty()) {
-        return tr("Dish · Sound on %1").arg(QString::fromStdString(presentation.soundAlonePcName));
-    }
-    if (presentation.onlinePcs > 0) {
-        //: The tray item's tooltip when PCs are online; %n is the count.
-        return tr("Dish · %n PCs connected", "", presentation.onlinePcs);
-    }
-    if (presentation.scanning) { return tr("Dish · Scanning for PCs…"); }
+QString Win32TrayIcon::tooltipFor(const reducer::TrayPresentation& presentation,
+                                  const TrayCopy& copy) {
+    if (copy.tooltip) { return copy.tooltip(presentation); }
     return QStringLiteral("Dish");
 }
 
-QString Win32TrayIcon::statusHeaderFor(const reducer::TrayPresentation& presentation) {
-    if (presentation.activity == reducer::TrayActivity::Streaming) {
-        //: Disabled status line at the top of the tray menu while streaming; %n is the count.
-        return tr("Streaming · %n controllers", "", presentation.streamingSlots);
-    }
-    if (presentation.onlinePcs > 0) {
-        //: Disabled status line at the top of the tray menu when PCs are online; %n is the count.
-        return tr("Connected · %n PCs", "", presentation.onlinePcs);
-    }
-    if (presentation.scanning) { return tr("Scanning for PCs…"); }
-    return tr("Idle");
+QString Win32TrayIcon::statusHeaderFor(const reducer::TrayPresentation& presentation,
+                                       const TrayCopy& copy) {
+    if (copy.statusHeader) { return copy.statusHeader(presentation); }
+    return {};
 }
 
 std::vector<Win32TrayIcon::MenuEntry>
-Win32TrayIcon::menuEntriesFor(const reducer::TrayPresentation& presentation) {
+Win32TrayIcon::menuEntriesFor(const reducer::TrayPresentation& presentation, const TrayCopy& copy) {
     std::vector<MenuEntry> entries;
-    entries.push_back(MenuEntry{CommandNone, statusHeaderFor(presentation), false, false, false});
+    entries.push_back(
+        MenuEntry{CommandNone, statusHeaderFor(presentation, copy), false, false, false});
     entries.push_back(MenuEntry{CommandNone, {}, true, false, false});
-    entries.push_back(MenuEntry{CommandShowWindow, tr("Show Dish"), false, true, true});
+    entries.push_back(MenuEntry{CommandShowWindow, copy.showDish, false, true, true});
 
     if (presentation.activity == reducer::TrayActivity::Streaming) {
-        entries.push_back(
-            MenuEntry{CommandStopStreaming, tr("Stop streaming"), false, true, false});
+        entries.push_back(MenuEntry{CommandStopStreaming, copy.stopStreaming, false, true, false});
     }
     if (!presentation.soundAlonePcName.empty()) {
-        entries.push_back(
-            MenuEntry{CommandNone,
-                      tr("Sound on %1").arg(QString::fromStdString(presentation.soundAlonePcName)),
-                      false, false, false});
-        entries.push_back(
-            MenuEntry{CommandStopSound, tr("Stop playing the sound"), false, true, false});
+        const QString pcName = QString::fromStdString(presentation.soundAlonePcName);
+        const QString soundLabel = copy.soundOnPc ? copy.soundOnPc(pcName) : pcName;
+        entries.push_back(MenuEntry{CommandNone, soundLabel, false, false, false});
+        entries.push_back(MenuEntry{CommandStopSound, copy.stopSound, false, true, false});
     }
     if (presentation.micArmed) {
-        const QString micLabel =
-            presentation.micMuted ? tr("Unmute microphone") : tr("Mute microphone");
+        const QString& micLabel = presentation.micMuted ? copy.unmuteMic : copy.muteMic;
         entries.push_back(MenuEntry{CommandToggleMicMute, micLabel, false, true, false});
     }
 
     entries.push_back(MenuEntry{CommandNone, {}, true, false, false});
-    entries.push_back(MenuEntry{
-        CommandScanForPcs, presentation.scanning ? tr("Scanning for PCs…") : tr("Scan for PCs"),
-        false, !presentation.scanning, false});
-    entries.push_back(MenuEntry{CommandOpenDiagnostics, tr("Diagnostics"), false, true, false});
-    entries.push_back(MenuEntry{CommandOpenSettings, tr("Settings"), false, true, false});
+    entries.push_back(MenuEntry{CommandScanForPcs,
+                                presentation.scanning ? copy.scanningForPcs : copy.scanForPcs,
+                                false, !presentation.scanning, false});
+    entries.push_back(MenuEntry{CommandOpenDiagnostics, copy.diagnostics, false, true, false});
+    entries.push_back(MenuEntry{CommandOpenSettings, copy.settings, false, true, false});
     entries.push_back(MenuEntry{CommandNone, {}, true, false, false});
-    entries.push_back(MenuEntry{CommandQuit, tr("Quit"), false, true, false});
+    entries.push_back(MenuEntry{CommandQuit, copy.quit, false, true, false});
     return entries;
 }
 
@@ -326,7 +311,7 @@ bool Win32TrayIcon::addIcon() {
                         native_->streamingIcon != nullptr
                     ? native_->streamingIcon
                     : native_->idleIcon;
-    const std::wstring tip = tooltipFor(presentation_).toStdWString();
+    const std::wstring tip = tooltipFor(presentation_, copy_).toStdWString();
     wcsncpy_s(nid.szTip, tip.c_str(), _TRUNCATE);
     // NIM_ADD fails when the icon is already there (a re-add on TaskbarCreated
     // that raced the shell's own restore); a modify is the same outcome then.
@@ -356,7 +341,7 @@ void Win32TrayIcon::applyPresentation() {
                         native_->streamingIcon != nullptr
                     ? native_->streamingIcon
                     : native_->idleIcon;
-    const std::wstring tip = tooltipFor(presentation_).toStdWString();
+    const std::wstring tip = tooltipFor(presentation_, copy_).toStdWString();
     wcsncpy_s(nid.szTip, tip.c_str(), _TRUNCATE);
     if (!native_->shell->notify(NIM_MODIFY, nid)) {
         qCDebug(lcDishTray) << "Shell_NotifyIcon modify failed:" << GetLastError();
@@ -366,7 +351,7 @@ void Win32TrayIcon::applyPresentation() {
 void Win32TrayIcon::openMenu() {
     HMENU menu = CreatePopupMenu();
     if (menu == nullptr) { return; }
-    const auto entries = menuEntriesFor(presentation_);
+    const auto entries = menuEntriesFor(presentation_, copy_);
     UINT defaultCmd = 0U;
     for (const MenuEntry& entry : entries) {
         if (entry.separator) {

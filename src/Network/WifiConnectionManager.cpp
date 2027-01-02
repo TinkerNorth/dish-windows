@@ -44,7 +44,12 @@ namespace {
 // Info, so a retry's change of cause is logged and the ticks that only repeat it are not.
 Q_LOGGING_CATEGORY(lcNet, "dish.net", QtInfoMsg)
 
-ConnectionEvent makeError(const QString& msg) { return {ConnectionEventKind::Error, {}, msg}; }
+ConnectionEvent makeError(const models::UserNotice& error) {
+    return {ConnectionEventKind::Error, {}, error};
+}
+ConnectionEvent makeRawError(const QString& msg) {
+    return makeError({models::UserNoticeKind::RawDetail, msg.toStdString()});
+}
 
 ConnectionEvent pairingRequired(const models::DiscoveredServer& s) {
     return {ConnectionEventKind::PairingRequired, s, {}};
@@ -97,20 +102,15 @@ reducer::RestReply restReplyOf(const models::SessionResponse& resp, bool pinMism
     return rr;
 }
 
-QString unreachableMsg() {
-    return WifiConnectionManager::tr(
-        "PC unreachable. Check that it is powered on and on the same network.");
-}
-QString unreachableMsgFor(reducer::TransportFailure failure) {
+models::UserNotice unreachableMsg() { return {models::UserNoticeKind::PcUnreachable}; }
+models::UserNotice unreachableMsgFor(reducer::TransportFailure failure) {
     switch (failure) {
     case reducer::TransportFailure::Refused:
-        return WifiConnectionManager::tr("That machine is reachable, but no satellite is listening "
-                                         "on it. Start Satellite there, then try again.");
+        return {models::UserNoticeKind::SatelliteNotListening};
     case reducer::TransportFailure::TimedOut:
-        return WifiConnectionManager::tr("The satellite stopped responding. It may have gone to "
-                                         "sleep or left the network.");
+        return {models::UserNoticeKind::SatelliteTimedOut};
     case reducer::TransportFailure::Tls:
-        return WifiConnectionManager::tr("Could not set up a secure connection to the satellite.");
+        return {models::UserNoticeKind::SatelliteTlsFailed};
     case reducer::TransportFailure::None:
     case reducer::TransportFailure::Unreachable:
     case reducer::TransportFailure::Aborted:
@@ -138,25 +138,17 @@ const char* failureName(reducer::TransportFailure failure) {
     }
     return "other";
 }
-QString rePairMsg() {
-    return WifiConnectionManager::tr(
-        "This satellite no longer recognizes this device. Re-pair needed.");
-}
-QString versionMsg() {
-    return WifiConnectionManager::tr(
-        "This app and the satellite speak different protocol versions.");
-}
+models::UserNotice rePairMsg() { return {models::UserNoticeKind::SatelliteRePairNeeded}; }
+models::UserNotice versionMsg() { return {models::UserNoticeKind::ProtocolVersionMismatch}; }
 // The 409 body names the satellite's range, so the message can say which end is
 // behind instead of leaving the user to guess. An unusable body falls back to
 // the neutral wording above rather than blaming the wrong side.
-QString versionMsgFor(reducer::ProtocolVerdict verdict) {
+models::UserNotice versionMsgFor(reducer::ProtocolVerdict verdict) {
     switch (verdict) {
     case reducer::ProtocolVerdict::UpdateDish:
-        return WifiConnectionManager::tr(
-            "This satellite needs a newer version of Dish. Update the app and retry.");
+        return {models::UserNoticeKind::ProtocolUpdateDish};
     case reducer::ProtocolVerdict::UpdateSatellite:
-        return WifiConnectionManager::tr(
-            "This satellite is too old for this version of Dish. Update the satellite.");
+        return {models::UserNoticeKind::ProtocolUpdateSatellite};
     case reducer::ProtocolVerdict::Settled:
     case reducer::ProtocolVerdict::RetryLower:
     case reducer::ProtocolVerdict::Unusable:
@@ -164,59 +156,34 @@ QString versionMsgFor(reducer::ProtocolVerdict verdict) {
     }
     return versionMsg();
 }
-QString identityChangedMsg() {
-    return WifiConnectionManager::tr("This satellite's security identity changed. If it was "
-                                     "reinstalled, forget it here and pair again.");
+models::UserNotice identityChangedMsg() {
+    return {models::UserNoticeKind::SatelliteIdentityChanged};
 }
-QString wrongPinMsg() {
-    return WifiConnectionManager::tr(
-        "That PIN wasn't accepted. Check the code on the satellite and try again.");
+models::UserNotice wrongPinMsg() { return {models::UserNoticeKind::WrongPin}; }
+models::UserNotice pairPendingMsg() { return {models::UserNoticeKind::PairPending}; }
+models::UserNotice reverseDeclinedMsg() { return {models::UserNoticeKind::ReversePairingDeclined}; }
+models::UserNotice reverseTimedOutMsg() { return {models::UserNoticeKind::ReversePairingTimedOut}; }
+models::UserNotice reverseRateLimitedMsg(int retryAfterSec) {
+    return {models::UserNoticeKind::ReversePairingRateLimited, {}, retryAfterSec};
 }
-QString pairPendingMsg() {
-    return WifiConnectionManager::tr(
-        "The satellite hasn't confirmed pairing yet. Try again in a moment.");
+models::UserNotice nonLocalMsg(const QString& ip) {
+    return {models::UserNoticeKind::NonLocalAddress, ip.toStdString()};
 }
-QString reverseDeclinedMsg() {
-    return WifiConnectionManager::tr(
-        "The satellite declined this device. Pairing was not approved.");
+models::UserNotice ipv6Msg(const QString& ip) {
+    return {models::UserNoticeKind::Ipv6NotSupported, ip.toStdString()};
 }
-QString reverseTimedOutMsg() {
-    return WifiConnectionManager::tr("Timed out waiting for approval on the satellite. Try again.");
+models::UserNotice ipv6OnlyHostMsg(const QString& host) {
+    return {models::UserNoticeKind::Ipv6OnlyHost, host.toStdString()};
 }
-QString reverseRateLimitedMsg(int retryAfterSec) {
-    if (retryAfterSec > 0) {
-        return WifiConnectionManager::tr(
-                   "Too many pairing attempts. Wait %1 seconds, then try again.")
-            .arg(retryAfterSec);
-    }
-    return WifiConnectionManager::tr("Too many pairing attempts. Wait a moment, then try again.");
+models::UserNotice resolveFailedMsg(const QString& host) {
+    return {models::UserNoticeKind::HostResolveFailed, host.toStdString()};
 }
-QString nonLocalMsg(const QString& ip) {
-    return WifiConnectionManager::tr("Refusing to connect to a non-local address (%1).").arg(ip);
+models::UserNotice invalidCustomAddressMsg() {
+    return {models::UserNoticeKind::InvalidSatelliteAddress};
 }
-QString ipv6Msg(const QString& ip) {
-    return WifiConnectionManager::tr("Satellite can only be reached over IPv4, and this address "
-                                     "(%1) is IPv6. Scan again to find its IPv4 address.")
-        .arg(ip);
-}
-QString ipv6OnlyHostMsg(const QString& host) {
-    return WifiConnectionManager::tr(
-               "Satellite can only be reached over IPv4, and %1 only resolved to IPv6.")
-        .arg(host);
-}
-QString resolveFailedMsg(const QString& host) {
-    return WifiConnectionManager::tr("Could not find %1 on your network.").arg(host);
-}
-QString invalidCustomAddressMsg() {
-    return WifiConnectionManager::tr("Enter a valid address or hostname, such as 192.168.1.50.");
-}
-QString invalidCustomUdpPortMsg() {
-    return WifiConnectionManager::tr("Enter a valid UDP port between 1 and 65535.");
-}
-QString wireFailedMsg() {
-    return WifiConnectionManager::tr(
-        "The satellite accepted, but the controller link would not open. Try again.");
-}
+models::UserNotice invalidCustomUdpPortMsg() { return {models::UserNoticeKind::InvalidUdpPort}; }
+models::UserNotice wireFailedMsg() { return {models::UserNoticeKind::WireLinkFailed}; }
+models::UserNotice pcBusyMsg() { return {models::UserNoticeKind::PcBusy}; }
 
 // The window an operator needs to read the PIN and approve on the satellite. The
 // elapsed clock accumulates from these intervals rather than a wall-clock read,
@@ -444,7 +411,7 @@ WifiConnection* WifiConnectionManager::ensureConnection(const models::Discovered
     QObject::connect(conn, &WifiConnection::screenStateEpochChanged, this,
                      [this, id](std::uint32_t epoch) { emit screenStateEpochChanged(id, epoch); });
     QObject::connect(conn, &WifiConnection::errorOccurred, this,
-                     [this](const QString& msg) { emit connectionEvent(makeError(msg)); });
+                     [this](const QString& msg) { emit connectionEvent(makeRawError(msg)); });
     wireSlotSync(conn);
     emit poolChanged();
     return conn;
@@ -555,7 +522,7 @@ bool WifiConnectionManager::settleCustomSuccess(const QString& id, bool needsPai
     return true;
 }
 
-bool WifiConnectionManager::consumeCustomError(const QString& id, const QString& message) {
+bool WifiConnectionManager::consumeCustomError(const QString& id, const models::UserNotice& error) {
     if (id.isEmpty() || !pendingCustomProbe_.has_value() ||
         pendingCustomProbe_->server.id() != id) {
         return false;
@@ -567,7 +534,7 @@ bool WifiConnectionManager::consumeCustomError(const QString& id, const QString&
         dropTemporaryCustomConnection(id);
     }
     const QString label = probe.server.name.isEmpty() ? probe.server.ip : probe.server.name;
-    if (probe.callback) { probe.callback({false, false, id, label, message}); }
+    if (probe.callback) { probe.callback({false, false, id, label, error}); }
     return true;
 }
 
@@ -653,10 +620,10 @@ void WifiConnectionManager::probeCustomResolvedSatellite(std::uint64_t gen,
     const auto verdict = classifySatelliteHost(server.ip.toStdString());
     if (verdict != SatelliteHostVerdict::Reachable) {
         if (cb) {
-            const QString msg = (verdict == SatelliteHostVerdict::NotIpv4)
-                                    ? ipv6Msg(displayHost)
-                                    : nonLocalMsg(displayHost);
-            cb({false, false, id, server.name, msg});
+            const models::UserNotice err = (verdict == SatelliteHostVerdict::NotIpv4)
+                                               ? ipv6Msg(displayHost)
+                                               : nonLocalMsg(displayHost);
+            cb({false, false, id, server.name, err});
         }
         return;
     }
@@ -893,6 +860,11 @@ void WifiConnectionManager::connectTo(const models::DiscoveredServer& server,
 
 void WifiConnectionManager::pairWithPin(const models::DiscoveredServer& server,
                                         const QString& pin) {
+    if (store_->facade().installIdentity().isMixedStanding()) {
+        emit connectionEvent(
+            makeError(models::UserNotice{models::UserNoticeKind::InstallIdentityResetIncomplete}));
+        return;
+    }
     if (refusesHost(server, ConnectIntent::UserInitiated)) {
         emit pairingFailed(WifiConnection::idFor(server), QStringLiteral("unreachable"));
         return;
@@ -940,6 +912,12 @@ void WifiConnectionManager::onPinPairReply(const QString& id,
         [&](auto&& arm) {
             using T = std::decay_t<decltype(arm)>;
             if constexpr (std::is_same_v<T, PairingOutcome::Success>) {
+                if (store_->facade().installIdentity().isMixedStanding()) {
+                    conn->markDisconnected();
+                    emit connectionEvent(makeError(models::UserNotice{
+                        models::UserNoticeKind::InstallIdentityResetIncomplete}));
+                    return;
+                }
                 transientCustomPairingIds_.remove(id);
                 store_->setSharedKey(arm.sharedKeyHex, id);
                 openSession(conn, server, ConnectIntent::UserInitiated);
@@ -963,14 +941,8 @@ void WifiConnectionManager::onPinPairReply(const QString& id,
                 // wrong, expired, or burned by rate limiting (HTTP 429).
                 conn->markDisconnected();
                 if (arm.pinBurned) {
-                    const QString msg =
-                        arm.retryAfterSec > 0
-                            ? tr("Too many pairing attempts. Generate a fresh code on your PC and "
-                                 "try again in %1 seconds.")
-                                  .arg(arm.retryAfterSec)
-                            : tr("Too many pairing attempts. Generate a fresh code on your PC and "
-                                 "try again.");
-                    emit connectionEvent(makeError(msg));
+                    emit connectionEvent(makeError(models::UserNotice{
+                        models::UserNoticeKind::PinBurnedRateLimited, {}, arm.retryAfterSec}));
                     emit pairingFailed(id, QStringLiteral("pinBurned"));
                 } else {
                     emit connectionEvent(makeError(wrongPinMsg()));
@@ -1062,6 +1034,12 @@ void WifiConnectionManager::startReversePoll() {
 // Found or made by server rather than carried over, since a round trip lies behind either arm.
 void WifiConnectionManager::adoptReverseGrant(const models::DiscoveredServer& server,
                                               const QString& sharedKeyHex) {
+    if (store_->facade().installIdentity().isMixedStanding()) {
+        if (reverseTimer_ != nullptr) { reverseTimer_->stop(); }
+        emit connectionEvent(
+            makeError(models::UserNotice{models::UserNoticeKind::InstallIdentityResetIncomplete}));
+        return;
+    }
     const QString id = WifiConnection::idFor(server);
     transientCustomPairingIds_.remove(id);
     auto* conn = ensureConnection(server);
@@ -1110,7 +1088,12 @@ void WifiConnectionManager::applyReverseOutcome(const models::DiscoveredServer& 
                     emit connectionEvent(makeError(reverseRateLimitedMsg(arm.retryAfterSec)));
                     finishReverse(ReversePairingPhase::RateLimited);
                 } else {
-                    emit connectionEvent(makeError(pair.error.value_or(unreachableMsg())));
+                    const models::UserNotice err =
+                        (pair.error.has_value() && !pair.error->isEmpty())
+                            ? models::UserNotice{models::UserNoticeKind::RawDetail,
+                                                 pair.error->toStdString()}
+                            : unreachableMsg();
+                    emit connectionEvent(makeError(err));
                     finishReverse(ReversePairingPhase::TimedOut);
                 }
             }
@@ -1135,6 +1118,11 @@ void WifiConnectionManager::requestReversePairing(const models::DiscoveredServer
     const QString prevPin = reversePin_;
     stopReversePairingState();
     if (!prevReverseId.isEmpty() && prevReverseId != server.id()) { abandonPairing(prevReverseId); }
+    if (store_->facade().installIdentity().isMixedStanding()) {
+        emit connectionEvent(
+            makeError(models::UserNotice{models::UserNoticeKind::InstallIdentityResetIncomplete}));
+        return;
+    }
     if (refusesHost(server, ConnectIntent::UserInitiated)) { return; }
     const QString id = WifiConnection::idFor(server);
     if (hasConflictingPinForRememberedRow(id, server.ip)) {
@@ -1299,6 +1287,13 @@ void WifiConnectionManager::setReversePhase(ReversePairingPhase phase) {
 
 void WifiConnectionManager::pairAndConnect(WifiConnection* conn,
                                            const models::DiscoveredServer& server) {
+    if (store_->facade().installIdentity().isMixedStanding()) {
+        conn->markDisconnected();
+        emitErrorIfUserInitiated(
+            ConnectIntent::UserInitiated,
+            models::UserNotice{models::UserNoticeKind::InstallIdentityResetIncomplete}, conn->id());
+        return;
+    }
     pairingInFlight_.insert(conn->id());
     emit pairingInFlightChanged();
     const int offered = conn->offeredProtocolVersion();
@@ -1325,6 +1320,14 @@ void WifiConnectionManager::onConnectPairReply(const QString& id,
         [&](auto&& arm) {
             using T = std::decay_t<decltype(arm)>;
             if constexpr (std::is_same_v<T, PairingOutcome::Success>) {
+                if (store_->facade().installIdentity().isMixedStanding()) {
+                    conn->markDisconnected();
+                    emitErrorIfUserInitiated(
+                        kIntent,
+                        models::UserNotice{models::UserNoticeKind::InstallIdentityResetIncomplete},
+                        id);
+                    return;
+                }
                 transientCustomPairingIds_.remove(id);
                 store_->setSharedKey(arm.sharedKeyHex, id);
                 openSession(conn, server, kIntent);
@@ -1487,13 +1490,10 @@ void WifiConnectionManager::onSessionRefused(WifiConnection* conn,
         conn->setServerBusy(true);
         if (intent == ConnectIntent::UserInitiated) {
             conn->markDisconnected();
-            emitErrorIfUserInitiated(
-                intent, WifiConnectionManager::tr("PC is busy. Try again in a moment."),
-                conn->id());
+            emitErrorIfUserInitiated(intent, pcBusyMsg(), conn->id());
         } else {
             conn->markStale();
-            consumeCustomError(conn->id(),
-                               WifiConnectionManager::tr("PC is busy. Try again in a moment."));
+            consumeCustomError(conn->id(), pcBusyMsg());
         }
         scheduleRetry(server, intent, resp.failure);
         return;
@@ -2151,7 +2151,9 @@ void WifiConnectionManager::handleServerClose(WifiConnection* conn,
             const QString label = displayName.isEmpty() ? id : displayName;
             emit sessionKicked(id, label);
             emit connectionEvent(
-                {ConnectionEventKind::Error, server, tr("Disconnected on %1.").arg(label)});
+                {ConnectionEventKind::Error,
+                 server,
+                 {models::UserNoticeKind::DisconnectedOnHost, label.toStdString()}});
         }
         break;
     case reducer::CloseAction::RetryBackoff:
@@ -2241,11 +2243,12 @@ void WifiConnectionManager::onTerminalAuthFailure(WifiConnection* conn, const QS
     emitErrorIfUserInitiated(intent, rePairMsg(), id);
 }
 
-void WifiConnectionManager::emitErrorIfUserInitiated(ConnectIntent intent, const QString& message,
+void WifiConnectionManager::emitErrorIfUserInitiated(ConnectIntent intent,
+                                                     const models::UserNotice& error,
                                                      const QString& serverId) {
-    if (consumeCustomError(serverId, message)) { return; }
+    if (consumeCustomError(serverId, error)) { return; }
     if (intent != ConnectIntent::UserInitiated) { return; }
-    emit connectionEvent(makeError(message));
+    emit connectionEvent(makeError(error));
 }
 
 void WifiConnectionManager::disconnect(const QString& id) {

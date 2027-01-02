@@ -250,3 +250,42 @@ TEST_CASE("card assembly: the saved PCs are the paired hosts of either kind",
     satellites.setRows(rows);
     CHECK(each(saved(false), "label") == QStringList{"Study PC", "Den PC"});
 }
+
+TEST_CASE("card assembly: built-in handheld bound controllers use localized display names on both "
+          "Satellite and Moonlight PC Detail pages (B1)",
+          "[maps][connections][assembly][i18n]") {
+    House house;
+    house.moonlight.applyDiscoverySweep({hostAt(QStringLiteral("Den PC"), kDenAddress)});
+    house.moonlight.rememberProvenTrust(kDenHost);
+
+    ControllerSlot deck;
+    deck.id = QStringLiteral("sdl:deck");
+    deck.name = QStringLiteral("Steam Virtual Gamepad");
+    deck.hostBuiltIn = true;
+    deck.builtInKind = dish::models::BuiltInPadKind::SteamDeck;
+    deck.boundConnectionId = kStudyPc;
+
+    ControllerSlot handheld;
+    handheld.id = QStringLiteral("sdl:ally");
+    handheld.name = QStringLiteral("Xbox 360 Controller");
+    handheld.hostBuiltIn = true;
+    handheld.builtInKind = dish::models::BuiltInPadKind::Handheld;
+
+    house.moonlight.bindSlot(handheld.id, kDenHost, dish::models::kMoonlightDeviceAuto, false,
+                             false, false, false, false);
+
+    auto ctx = house.lookup();
+    ctx.slotList = {deck, handheld};
+
+    const QVariantMap satPage = dish::qml::buildPcDetailFor(kStudyPc, ctx);
+    const QVariantList satBound = satPage.value(QStringLiteral("boundControllers")).toList();
+    REQUIRE(satBound.size() == 1);
+    CHECK(satBound.front().toMap().value(QStringLiteral("name")).toString() ==
+          QStringLiteral("This Steam Deck's controls"));
+
+    const QVariantMap mlPage = dish::qml::buildPcDetailFor(kDenHost, ctx);
+    const QVariantList mlBound = mlPage.value(QStringLiteral("boundControllers")).toList();
+    REQUIRE(mlBound.size() == 1);
+    CHECK(mlBound.front().toMap().value(QStringLiteral("name")).toString() ==
+          QStringLiteral("This handheld's controls"));
+}

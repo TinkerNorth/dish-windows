@@ -34,10 +34,13 @@
 #include "composer/WakeStateComposer.h"
 #include "composer/WakeStateController.h"
 #include "repository/DeadzoneRepository.h"
+#include "repository/InstallIdentity.h"
+#include "repository/MachineAnchorPort.h"
 #include "repository/SettingsKeys.h"
 #include "repository/SlotToggleRepository.h"
 #include "core/input/UsbReportParsers.h"
 #include "core/model/Protocol.h"
+#include "core/model/UserNotice.h"
 #include "core/ports/IClock.h"
 #include "core/reducer/BindingPresence.h"
 #include "core/reducer/BatteryRouting.h"
@@ -156,6 +159,12 @@ class AppModel : public QObject {
             usb;
         net::WifiManagerEffects wifi;
         net::MoonlightManager::ScanFn moonlightScan;
+        // Machine-anchor seam for device-bound install identity (X-1 / WIN-10).
+        // Tests pass an in-memory fake so they never touch HKLM or %LOCALAPPDATA%.
+        std::shared_ptr<repository::MachineAnchorPort> machineAnchor;
+        // Optional injected QSettings for connection/identity tests; nullptr uses
+        // the default HKCU\Software\Dish\Dish store.
+        std::shared_ptr<QSettings> connectionSettings;
         // How long a suspend waits for session goodbyes to leave before answering Windows.
         std::chrono::milliseconds goodbyeWait{1000};
 
@@ -167,6 +176,12 @@ class AppModel : public QObject {
     ~AppModel() override;
 
     net::ConnectionStore* store() { return store_.get(); }
+    const repository::SettledIdentity& settledIdentity() const noexcept { return settledIdentity_; }
+    bool identityRenewed() const noexcept { return settledIdentity_.renewed; }
+    bool identityMixed() const noexcept {
+        return settledIdentity_.standing == repository::InstallStanding::Mixed;
+    }
+    void setShellCopy(source::TrayCopy trayCopy, const source::TaskbarCopy& taskbarCopy);
     net::WifiConnectionManager* wifi() { return wifi_.get(); }
     net::ConnectionHub* hub() { return hub_.get(); }
     // The reactive/command surface the UI binds to. Hot-path binding and
@@ -435,8 +450,8 @@ class AppModel : public QObject {
     // SlotRouter rebuild or deadzone refresh.
     void slotRatesChanged();
 
-    // Transient one-shot: errors are events, not state.
-    void errorMessage(const QString& msg);
+    // Transient one-shot: errors and notices are typed events formatted at the UI edge.
+    void noticeRaised(const dish::models::UserNotice& notice);
 
     void catalogStateChanged();
 
@@ -679,6 +694,9 @@ class AppModel : public QObject {
     // the user's behalf, so it owes them the reason.
     void applyBindingPresence();
 
+    std::shared_ptr<QSettings> connectionSettings_;
+    std::shared_ptr<repository::InstallIdentity> installIdentity_;
+    repository::SettledIdentity settledIdentity_;
     std::unique_ptr<net::ConnectionStore> store_;
     std::unique_ptr<net::WifiConnectionManager> wifi_;
     std::unique_ptr<net::ConnectionHub> hub_;

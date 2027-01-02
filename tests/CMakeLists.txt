@@ -84,6 +84,9 @@ set(DISH_TEST_SOURCES
     test_remembered_wifi_eq.cpp
     test_connection_store_identity.cpp
     test_connection_store_migration.cpp
+    test_install_identity_verdict.cpp
+    test_install_identity.cpp
+    test_user_notice_copy.cpp
     test_remembered_reconnect.cpp
     test_gamepad_input_processor.cpp
     test_sdl_motion_convert.cpp
@@ -396,7 +399,8 @@ add_executable(DishCoreTests
     test_turn_queue.cpp
     test_fixed_slab_pool.cpp
     test_wake_session_machine.cpp
-    test_image_completeness.cpp)
+    test_image_completeness.cpp
+    test_install_identity_verdict.cpp)
 set_target_properties(DishCoreTests PROPERTIES
     AUTOMOC OFF
     AUTORCC OFF
