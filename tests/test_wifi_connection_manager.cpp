@@ -2485,3 +2485,44 @@ TEST_CASE("wifi manager: Path B GET /api/pair/status 403 or 429 stops polling im
     while (!quiet.hasExpired()) { QCoreApplication::processEvents(QEventLoop::AllEvents, 20); }
     CHECK(f.rest->count("GET", QStringLiteral("/api/pair/status")) == pollsAtStop);
 }
+
+TEST_CASE("wifi manager: capabilities MAC address is persisted to the remembered row and survives "
+          "reload",
+          "[manager][wol]") {
+    ManagerFixture f;
+    f.effects.allowLinks();
+    f.rest->answer("PUT", kSessionsPath, CannedAnswer{200, kGrant});
+    f.rest->answer("DELETE", kGrantedSessionPath, CannedAnswer{200, "{}"});
+    f.rest->answer(
+        "GET", QStringLiteral("/api/server/capabilities"),
+        CannedAnswer{200, R"({"protocolVersion":6,"serverVersion":"2.9.0","maxControllers":16,)"
+                          R"("macAddress":"aa-bb-cc-dd-ee-ff"})"});
+
+    f.manager->connectTo(f.server, ConnectIntent::UserInitiated);
+    REQUIRE(pumpUntil(
+        [&f] { return f.manager->macAddressFor(f.id) == QStringLiteral("AA:BB:CC:DD:EE:FF"); }));
+
+    // Stored on the remembered row in canonical uppercase colon form, surviving a store reload.
+    const auto rows = f.store->remembered();
+    REQUIRE(rows.size() == 1);
+    CHECK(rows[0].macAddress == QStringLiteral("AA:BB:CC:DD:EE:FF"));
+
+    // Invalid / broadcast MAC values are rejected without clobbering the stored valid MAC.
+    f.manager->rememberMacAddress(f.id, QStringLiteral("FF:FF:FF:FF:FF:FF"));
+    f.manager->rememberMacAddress(f.id, QStringLiteral("not-a-mac"));
+    CHECK(f.manager->macAddressFor(f.id) == QStringLiteral("AA:BB:CC:DD:EE:FF"));
+
+    // Fallback to macAddresses array when scalar macAddress is absent or invalid.
+    f.rest->answer(
+        "GET", QStringLiteral("/api/server/capabilities"),
+        CannedAnswer{200, R"({"protocolVersion":6,"serverVersion":"2.9.0","maxControllers":16,)"
+                          R"("macAddress":"00:00:00:00:00:00",)"
+                          R"("macAddresses":["00:00:00:00:00:00","11:22:33:44:55:66"]})"});
+    f.manager->disconnect(f.id);
+    f.manager->connectTo(f.server, ConnectIntent::UserInitiated);
+    REQUIRE(pumpUntil(
+        [&f] { return f.manager->macAddressFor(f.id) == QStringLiteral("11:22:33:44:55:66"); }));
+    REQUIRE(f.store->remembered().size() == 1);
+    CHECK(f.store->remembered()[0].macAddress == QStringLiteral("11:22:33:44:55:66"));
+    f.manager->disconnect(f.id);
+}

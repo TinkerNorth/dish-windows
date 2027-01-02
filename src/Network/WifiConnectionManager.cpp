@@ -8,6 +8,7 @@
 #include "source/net/HostAddressParser.h"
 #include "source/http/SatelliteTlsVerifier.h"
 #include "core/util/Hex.h"
+#include "core/net/WakeOnLan.h"
 #include "core/reducer/Backoff.h"
 #include "core/reducer/CloseNotify.h"
 #include "core/reducer/ForegroundDiscovery.h"
@@ -403,6 +404,11 @@ void WifiConnectionManager::onDiscoveryFinished(const QList<models::DiscoveredSe
                 connectTo(server, ConnectIntent::AutoReconnect);
             }
         }
+    }
+    // Persist any MAC address discovered over mDNS TXT even when the visible server list did not
+    // change shape (for example, a remembered PC already present without a MAC).
+    for (const auto& server : found) {
+        if (!server.macAddress.isEmpty()) { rememberMacAddress(server.id(), server.macAddress); }
     }
     if (listChanged) { emit discoveredChanged(); }
     emit scanningChanged();
@@ -1764,6 +1770,20 @@ void WifiConnectionManager::onCapabilitiesReply(const SessionRequest& request,
     conn->setMaxControllers(caps.maxControllers);
     const auto verdict = reducer::resolveHostControllerAudio(caps);
     conn->setHostControllerAudio(verdict.mic, verdict.speaker, verdict.hapticAudio);
+    // Zero-config Wake-on-LAN MAC learning (WIN-25, D-101): persist the primary LAN MAC
+    // advertised by /api/server/capabilities (falling back to the first valid macAddresses entry).
+    QString learnedMac = caps.macAddress.trimmed();
+    if (!dish::net::parseMacAddress(learnedMac.toStdString()).has_value()) {
+        learnedMac.clear();
+        for (const QString& candidate : caps.macAddresses) {
+            const QString trimmed = candidate.trimmed();
+            if (dish::net::parseMacAddress(trimmed.toStdString()).has_value()) {
+                learnedMac = trimmed;
+                break;
+            }
+        }
+    }
+    if (!learnedMac.isEmpty()) { rememberMacAddress(conn->id(), learnedMac); }
     // Ask for hostFeatures.screen once per session when a protocol 6+ host
     // first advertises host.screen.supported; a denial is settled and never
     // re-asked on this session.
@@ -2402,6 +2422,73 @@ void WifiConnectionManager::autoReconnectAll() {
             reconnectRemembered(r, ConnectIntent::AutoReconnect);
         }
     }
+}
+
+QString WifiConnectionManager::macAddressFor(const QString& id) const {
+    if (id.isEmpty()) { return {}; }
+    if (const auto* conn = connections_.value(id, nullptr)) {
+        if (!conn->server().macAddress.isEmpty()) { return conn->server().macAddress; }
+        if (const auto& caps = conn->lastCapabilities(); caps.has_value()) {
+            if (!caps->macAddress.trimmed().isEmpty()) { return caps->macAddress.trimmed(); }
+            for (const QString& candidate : caps->macAddresses) {
+                if (!candidate.trimmed().isEmpty()) { return candidate.trimmed(); }
+            }
+        }
+    }
+    for (const auto& r : store_->remembered()) {
+        if (r.id == id && !r.macAddress.isEmpty()) { return r.macAddress; }
+    }
+    for (const auto& d : discovered_) {
+        if (d.id() == id && !d.macAddress.isEmpty()) { return d.macAddress; }
+    }
+    if (const auto it = lastSeenDiscovered_.constFind(id);
+        it != lastSeenDiscovered_.constEnd() && !it->macAddress.isEmpty()) {
+        return it->macAddress;
+    }
+    return {};
+}
+
+void WifiConnectionManager::rememberMacAddress(const QString& id, const QString& macAddress) {
+    if (id.isEmpty()) { return; }
+    const auto parsed = dish::net::parseMacAddress(macAddress.trimmed().toStdString());
+    if (!parsed.has_value()) { return; }
+    const QString canonical = QString::fromStdString(dish::net::formatMacAddress(*parsed));
+
+    bool changed = false;
+    if (auto* conn = connections_.value(id, nullptr)) {
+        auto srv = conn->server();
+        if (srv.macAddress != canonical) {
+            srv.macAddress = canonical;
+            conn->updateServer(srv);
+            changed = true;
+        }
+        if (isRemembered(id)) {
+            bool storedMatches = false;
+            for (const auto& r : store_->remembered()) {
+                if (r.id == id && r.macAddress == canonical) {
+                    storedMatches = true;
+                    break;
+                }
+            }
+            if (!storedMatches) {
+                store_->remember(srv);
+                changed = true;
+            }
+        }
+    } else if (isRemembered(id)) {
+        for (const auto& r : store_->remembered()) {
+            if (r.id == id) {
+                if (r.macAddress != canonical) {
+                    auto srv = r.toDiscovered();
+                    srv.macAddress = canonical;
+                    store_->remember(srv);
+                    changed = true;
+                }
+                break;
+            }
+        }
+    }
+    if (changed) { emit poolChanged(); }
 }
 
 void WifiConnectionManager::prepareForSleep() {

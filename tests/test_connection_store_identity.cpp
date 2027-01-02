@@ -460,3 +460,41 @@ TEST_CASE("repointRememberedAddress updates hostname and custom HTTP/pair/UDP po
     CHECK(store.pins().pinnedFingerprint("10.0.0.11") == QStringLiteral("fp-rig"));
     CHECK(store.pins().pinnedFingerprint("100.64.0.25") == QStringLiteral("fp-desk"));
 }
+
+TEST_CASE("macAddress is persisted, preserved across refreshes, and inherited across legacy "
+          "upgrades",
+          "[cstore][wol]") {
+    const auto settings = makeSharedSettings();
+    {
+        ConnectionStore store(settings);
+        auto legacy = server("", "10.0.0.5", QStringLiteral("Desk"));
+        legacy.macAddress = QStringLiteral("AA:BB:CC:DD:EE:FF");
+        store.rememberSatellite(legacy);
+        REQUIRE(store.remembered().size() == 1);
+        CHECK(store.remembered()[0].macAddress == QStringLiteral("AA:BB:CC:DD:EE:FF"));
+
+        // Upgrading to a machineId row without a MAC inherits the legacy row's MAC.
+        store.rememberSatellite(server("m1", "10.0.0.5", QStringLiteral("Desk")));
+        REQUIRE(store.remembered().size() == 1);
+        CHECK(store.remembered()[0].id == midId("m1"));
+        CHECK(store.remembered()[0].macAddress == QStringLiteral("AA:BB:CC:DD:EE:FF"));
+
+        // A later beacon without machineId or MAC refreshes name without wiping MAC.
+        store.rememberSatellite(server("", "10.0.0.5", QStringLiteral("Desk Renamed")));
+        REQUIRE(store.remembered().size() == 1);
+        CHECK(store.remembered()[0].name == QStringLiteral("Desk Renamed"));
+        CHECK(store.remembered()[0].macAddress == QStringLiteral("AA:BB:CC:DD:EE:FF"));
+
+        // A scan with a newer MAC updates the stored row.
+        auto updated = server("m1", "10.0.0.5", QStringLiteral("Desk Renamed"));
+        updated.macAddress = QStringLiteral("11:22:33:44:55:66");
+        store.refreshFromDiscovery({updated});
+        REQUIRE(store.remembered().size() == 1);
+        CHECK(store.remembered()[0].macAddress == QStringLiteral("11:22:33:44:55:66"));
+    }
+
+    // Reopening from the same QSettings keeps the MAC address across restart.
+    ConnectionStore reopened(settings);
+    REQUIRE(reopened.remembered().size() == 1);
+    CHECK(reopened.remembered()[0].macAddress == QStringLiteral("11:22:33:44:55:66"));
+}

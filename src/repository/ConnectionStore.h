@@ -95,10 +95,15 @@ class ConnectionStore {
     bool isSatelliteSharedKeyRefused(const QString& id) const;
 
   private:
+    struct InheritedFields {
+        QString hostname;
+        QString macAddress;
+    };
+
     // Refresh an existing STABLE row at the server's address in place. Returns
     // true if it handled the server.
     bool refreshKnownBox(const models::DiscoveredServer& server);
-    QString collapseLegacyGhosts(const models::DiscoveredServer& server, const QString& id);
+    InheritedFields collapseLegacyGhosts(const models::DiscoveredServer& server, const QString& id);
     bool anotherRowUsesIp(const QString& ip, const QString& excludeId) const;
     // The cert pin is keyed by IP, so it has to follow the box to a new address.
     // Returns false (leaving both pins intact) when `newIp` already trusts a

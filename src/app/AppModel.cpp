@@ -357,8 +357,8 @@ AppModel::AppModel(Surroundings surroundings, QObject* parent)
     if (powerBridge_ != nullptr) {
         composer::HostPowerPort hostPower;
         hostPower.macAddressForPc = [this](const QString& pcId) -> QString {
-            for (const auto& rem : wifi_->remembered()) {
-                if (rem.id == pcId && !rem.macAddress.isEmpty()) { return rem.macAddress; }
+            if (const QString satMac = wifi_->macAddressFor(pcId); !satMac.isEmpty()) {
+                return satMac;
             }
             if (const auto moon = moonlight_.rememberedHostInfo(pcId);
                 moon.has_value() && !moon->macAddress.isEmpty()) {

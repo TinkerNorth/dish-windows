@@ -67,11 +67,13 @@ HostCapabilityDto hostCapabilityFromJson(const QJsonObject& obj) {
 } // namespace
 
 QJsonObject DiscoveredServer::toJson() const {
-    return QJsonObject{
+    QJsonObject o{
         {"name", name},         {"ip", ip},
         {"udpPort", udpPort},   {"pairPort", pairPort},
         {"httpPort", httpPort}, {"machineId", machineId},
     };
+    if (!macAddress.isEmpty()) { o.insert(QStringLiteral("macAddress"), macAddress); }
+    return o;
 }
 
 DiscoveredServer DiscoveredServer::fromJson(const QJsonObject& obj) {
@@ -85,6 +87,8 @@ DiscoveredServer DiscoveredServer::fromJson(const QJsonObject& obj) {
     // both discovery transports populate the keying identity.
     s.machineId = optString(obj, "machineId");
     if (s.machineId.isEmpty()) { s.machineId = optString(obj, "mid"); }
+    s.macAddress = optString(obj, "macAddress");
+    if (s.macAddress.isEmpty()) { s.macAddress = optString(obj, "mac"); }
     return s;
 }
 
@@ -597,6 +601,7 @@ DiscoveredServer RememberedWifi::toDiscovered() const {
     s.httpPort = httpPort;
     s.machineId = machineId;
     s.hostname = hostname;
+    s.macAddress = macAddress;
     return s;
 }
 

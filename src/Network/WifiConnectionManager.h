@@ -190,6 +190,9 @@ class WifiConnectionManager : public QObject {
     void stopEverySession();
 
     QList<models::RememberedWifi> remembered() const { return store_->remembered(); }
+    // Auto-learned primary LAN NIC MAC address for Wake-on-LAN (WIN-25, D-101).
+    QString macAddressFor(const QString& id) const;
+    void rememberMacAddress(const QString& id, const QString& macAddress);
 
     // The support report's GET of one live session's own snapshot, through the same pin gate and
     // proof as every session route, within `timeoutMs`. False, and no request, when the link is not

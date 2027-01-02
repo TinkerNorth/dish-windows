@@ -38,6 +38,7 @@ RememberedWifi populated() {
     r.httpPort = 41236;
     r.machineId = QStringLiteral("4d2c0f1e");
     r.hostname = QStringLiteral("living-room.ts.net");
+    r.macAddress = QStringLiteral("AA:BB:CC:DD:EE:FF");
     return r;
 }
 

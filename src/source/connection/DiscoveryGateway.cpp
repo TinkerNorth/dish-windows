@@ -49,6 +49,9 @@ DiscoveryGateway::mergeDiscovered(const QList<models::DiscoveredServer>& broadca
                                                    : models::DiscoverySource::Mdns;
         server.source = source;
         if (it != indexByKey.constEnd()) {
+            if (server.macAddress.isEmpty() && !ordered[it.value()].macAddress.isEmpty()) {
+                server.macAddress = ordered[it.value()].macAddress;
+            }
             ordered[it.value()] = server;
         } else {
             indexByKey.insert(key, static_cast<int>(ordered.size()));
