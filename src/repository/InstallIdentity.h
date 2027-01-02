@@ -78,6 +78,7 @@ class InstallIdentity {
 
     InstallStanding standing() const;
     bool isMixedStanding() const { return standing() == InstallStanding::Mixed; }
+    bool isDeferringPersistence() const;
     std::optional<SettledIdentity> lastSettled() const;
 
     static QString defaultMintDeviceId();

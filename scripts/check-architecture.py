@@ -109,15 +109,36 @@ INSTALL_IDENTITY_CONST_RE = re.compile(
     r"\b(?:kDeviceIdKey|kInstallMachineKey|kMoonlightUniqueIdKey"
     r"|kMoonlightCertKey|kMoonlightKeyKey)\b"
 )
-INSTALL_IDENTITY_LIT_RE = re.compile(
-    r'u?"(?:install_machine|moonlight_uniqueid|moonlight_cert_pem|moonlight_key_pem)"'
+INSTALL_IDENTITY_EXACT_KEYS = frozenset(
+    {
+        "install_machine",
+        "moonlight_uniqueid",
+        "moonlight_cert_pem",
+        "moonlight_key_pem",
+    }
 )
-DEVICE_ID_QSETTINGS_RE = re.compile(
-    r"(?:\b[A-Za-z_]\w*\s*(?:\.|->)|QSettings\s*\([^)]*\)\s*(?:\.|->))\s*"
-    r"(?:value|setValue|remove|contains)\s*\(\s*"
-    r'(?:(?:QStringLiteral|QLatin1StringView|QLatin1String)\s*\(\s*u?"deviceId"\s*\)|u?"deviceId")'
+MACHINE_ANCHOR_EXACT_KEYS = frozenset(
+    {
+        "MachineGuid",
+        "install-anchor",
+        r"SOFTWARE\Microsoft\Cryptography",
+    }
 )
-MACHINE_ANCHOR_LIT_RE = re.compile(r'(?:L|u8?)?"(?:MachineGuid|install-anchor)"')
+QSETTINGS_TOKEN_RE = re.compile(r"\bQSettings\b")
+_QT_STR_WRAPPER_PREFIX = (
+    r"(?:(?:QStringLiteral|QLatin1StringView|QLatin1String|"
+    r"QString::fromLatin1|QString::fromUtf8|QString|QAnyStringView)\s*\(\s*)?"
+)
+DEVICE_ID_QSETTINGS_CALL_PREFIX_RE = re.compile(
+    r"(?:\.|->)\s*(?:value|setValue|remove|contains)\s*\(\s*" + _QT_STR_WRAPPER_PREFIX + r"$",
+    re.DOTALL,
+)
+DEVICE_ID_CONST_DECL_PREFIX_RE = re.compile(
+    r"(?:constexpr|const|static)\b[^;{}]*\b[A-Za-z_]\w*\s*(?:=|\{)\s*"
+    + _QT_STR_WRAPPER_PREFIX
+    + r"$",
+    re.DOTALL,
+)
 _HEX_DIGIT_CHARS = frozenset("0123456789abcdefABCDEF")
 _RAW_DELIM_INVALID = frozenset("()\\ \t\r\n\v\f")
 
@@ -621,6 +642,77 @@ def persisted_keys_documented_in_privacy(root: Path) -> list[str]:
     return errors
 
 
+def _iter_cpp_string_literals(cleaned: str):
+    """Yield `(start, end, raw_token, decoded_value)` for every C++ string literal in
+    comment-stripped source text, covering normal (`"..."`, `L"..."`, `u"..."`, `U"..."`,
+    `u8"..."`) and C++11 raw (`R"d(...)d"`, `LR"d(...)d"`, `u8R"d(...)d"`, etc.) literals."""
+    i, n = 0, len(cleaned)
+    while i < n:
+        ch = cleaned[i]
+        # Skip char literals (while preserving C++14 digit separators like 15'000).
+        if ch == "'":
+            if i > 0 and i + 1 < n and cleaned[i - 1] in _HEX_DIGIT_CHARS and cleaned[i + 1] in _HEX_DIGIT_CHARS:
+                i += 1
+                continue
+            i += 1
+            while i < n and cleaned[i] != "'":
+                if cleaned[i] == "\\" and i + 1 < n:
+                    i += 2
+                else:
+                    i += 1
+            if i < n:
+                i += 1
+            continue
+
+        # Check C++11 raw string literals first (R, LR, uR, UR, u8R).
+        if ch in ("R", "u", "U", "L"):
+            raw_match = _match_raw_string_prefix(cleaned, i)
+            if raw_match is not None:
+                content_start, delim = raw_match
+                closing = f"){delim}\""
+                end_idx = cleaned.find(closing, content_start)
+                if end_idx == -1:
+                    yield (i, n, cleaned[i:n], cleaned[content_start:n])
+                    return
+                stop = end_idx + len(closing)
+                yield (i, stop, cleaned[i:stop], cleaned[content_start:end_idx])
+                i = stop
+                continue
+
+        # Check prefixed normal string literals (L"...", u"...", U"...", u8"...").
+        start = i
+        quote_pos = -1
+        if ch == '"':
+            quote_pos = i
+        elif ch in ("L", "u", "U") and (i == 0 or not (cleaned[i - 1].isalnum() or cleaned[i - 1] == "_")):
+            if ch == "u" and i + 2 < n and cleaned[i + 1] == "8" and cleaned[i + 2] == '"':
+                quote_pos = i + 2
+            elif i + 1 < n and cleaned[i + 1] == '"':
+                quote_pos = i + 1
+
+        if quote_pos != -1:
+            j = quote_pos + 1
+            decoded_chars: list[str] = []
+            while j < n and cleaned[j] != '"':
+                if cleaned[j] == "\\" and j + 1 < n:
+                    nxt = cleaned[j + 1]
+                    if nxt in ("\\", '"', "'"):
+                        decoded_chars.append(nxt)
+                    else:
+                        decoded_chars.append("\\")
+                        decoded_chars.append(nxt)
+                    j += 2
+                else:
+                    decoded_chars.append(cleaned[j])
+                    j += 1
+            stop = j + 1 if j < n else n
+            yield (start, stop, cleaned[start:stop], "".join(decoded_chars))
+            i = stop
+            continue
+
+        i += 1
+
+
 def single_owner_of_install_identity(root: Path) -> list[str]:
     """ARCH-12: only InstallIdentity reads/writes install identity & anchor keys, and only
     WindowsMachineAnchor reads Windows MachineGuid / install-anchor."""
@@ -633,35 +725,51 @@ def single_owner_of_install_identity(root: Path) -> list[str]:
         cleaned = _strip_cpp_comments_keep_strings(raw)
         code_only = "\n".join(strip_comments_and_strings(raw))
 
-        if rel not in INSTALL_IDENTITY_OWNERS:
-            for lineno, line in enumerate(code_only.splitlines(), 1):
-                m = INSTALL_IDENTITY_CONST_RE.search(line)
-                if m:
-                    errors.append(
-                        f"[ARCH-12] {rel}:{lineno}: install-identity key '{m.group(0)}' "
-                        "may only be accessed by src/repository/InstallIdentity.{h,cpp}"
+        uses_qsettings = bool(QSETTINGS_TOKEN_RE.search(code_only))
+        if not uses_qsettings and p.suffix == ".cpp":
+            for hdr_ext in (".h", ".hpp"):
+                hdr = p.with_suffix(hdr_ext)
+                if hdr.exists():
+                    hdr_code = "\n".join(
+                        strip_comments_and_strings(hdr.read_text("utf-8", errors="replace"))
                     )
-            for lineno, line in enumerate(cleaned.splitlines(), 1):
-                m = INSTALL_IDENTITY_LIT_RE.search(line)
-                if m:
-                    errors.append(
-                        f"[ARCH-12] {rel}:{lineno}: install-identity literal {m.group(0)} "
-                        "may only be accessed by src/repository/InstallIdentity.{h,cpp}"
-                    )
-                if DEVICE_ID_QSETTINGS_RE.search(line):
-                    errors.append(
-                        f"[ARCH-12] {rel}:{lineno}: persisted 'deviceId' QSettings access "
-                        "may only live in src/repository/InstallIdentity.{h,cpp}"
-                    )
+                    if QSETTINGS_TOKEN_RE.search(hdr_code):
+                        uses_qsettings = True
+                        break
 
-        if rel not in MACHINE_ANCHOR_OWNERS:
-            for lineno, line in enumerate(cleaned.splitlines(), 1):
-                m = MACHINE_ANCHOR_LIT_RE.search(line)
-                if m:
+        if rel not in INSTALL_IDENTITY_OWNERS:
+            for m in INSTALL_IDENTITY_CONST_RE.finditer(code_only):
+                lineno = code_only.count("\n", 0, m.start()) + 1
+                errors.append(
+                    f"[ARCH-12] {rel}:{lineno}: install-identity key '{m.group(0)}' "
+                    "may only be accessed by src/repository/InstallIdentity.{h,cpp}"
+                )
+
+        for start, _end, raw_tok, decoded in _iter_cpp_string_literals(cleaned):
+            lineno = cleaned.count("\n", 0, start) + 1
+            if rel not in INSTALL_IDENTITY_OWNERS:
+                if decoded in INSTALL_IDENTITY_EXACT_KEYS:
                     errors.append(
-                        f"[ARCH-12] {rel}:{lineno}: machine-anchor primitive {m.group(0)} "
-                        "may only live in src/source/system/WindowsMachineAnchor.{h,cpp}"
+                        f"[ARCH-12] {rel}:{lineno}: install-identity literal {raw_tok} "
+                        "may only be accessed by src/repository/InstallIdentity.{h,cpp}"
                     )
+                elif decoded == "deviceId":
+                    prefix = cleaned[max(0, start - 256) : start]
+                    if (
+                        uses_qsettings
+                        or DEVICE_ID_QSETTINGS_CALL_PREFIX_RE.search(prefix)
+                        or DEVICE_ID_CONST_DECL_PREFIX_RE.search(prefix)
+                    ):
+                        errors.append(
+                            f"[ARCH-12] {rel}:{lineno}: persisted 'deviceId' key literal "
+                            f"{raw_tok} may only live in src/repository/InstallIdentity.{{h,cpp}}"
+                        )
+
+            if rel not in MACHINE_ANCHOR_OWNERS and decoded in MACHINE_ANCHOR_EXACT_KEYS:
+                errors.append(
+                    f"[ARCH-12] {rel}:{lineno}: machine-anchor primitive {raw_tok} "
+                    "may only live in src/source/system/WindowsMachineAnchor.{h,cpp}"
+                )
     return errors
 
 

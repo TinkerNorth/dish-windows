@@ -57,11 +57,15 @@ void MoonlightHostRepository::writeHosts(const QList<models::MoonlightHost>& hos
 
 QList<models::MoonlightHost> MoonlightHostRepository::hosts() const {
     std::lock_guard<std::mutex> lock(mutex_);
-    return readHosts().value_or(QList<models::MoonlightHost>{});
+    auto list = readHosts().value_or(QList<models::MoonlightHost>{});
+    if (identity_->isMixedStanding()) {
+        for (auto& h : list) { h.paired = false; }
+    }
+    return list;
 }
 
 void MoonlightHostRepository::rememberHost(const models::MoonlightHost& host) {
-    if (!host.isValid()) { return; }
+    if (!host.isValid() || identity_->isMixedStanding()) { return; }
     std::lock_guard<std::mutex> lock(mutex_);
     auto list = readHosts();
     if (!list.has_value()) { return; } // preserve corrupt JSON blob on disk (X-15)

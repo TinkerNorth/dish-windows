@@ -15,13 +15,16 @@ Q_LOGGING_CATEGORY(lcDishKeys, "dish.keys")
 } // namespace
 
 SatelliteSharedKeyRepository::SatelliteSharedKeyRepository(
-    std::shared_ptr<QSettings> settings, std::shared_ptr<source::SecretCipher> cipher)
+    std::shared_ptr<QSettings> settings, std::shared_ptr<source::SecretCipher> cipher,
+    bool wrapLegacyOnInit)
     : settings_(settings
                     ? std::move(settings)
                     : std::make_shared<QSettings>(QStringLiteral("Dish"), QStringLiteral("Dish"))),
       cipher_(cipher ? std::move(cipher) : source::makeDefaultSecretCipher()) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    wrapLegacyValues();
+    if (wrapLegacyOnInit) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        wrapLegacyValues();
+    }
 }
 
 // One-time in-place upgrade of the plaintext an older build stored. Idempotent:

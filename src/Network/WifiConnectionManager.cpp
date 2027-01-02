@@ -860,6 +860,11 @@ void WifiConnectionManager::connectTo(const models::DiscoveredServer& server,
 
 void WifiConnectionManager::pairWithPin(const models::DiscoveredServer& server,
                                         const QString& pin) {
+    if (store_->facade().installIdentity().isMixedStanding()) {
+        emit connectionEvent(
+            makeError(models::UserNotice{models::UserNoticeKind::InstallIdentityResetIncomplete}));
+        return;
+    }
     if (refusesHost(server, ConnectIntent::UserInitiated)) {
         emit pairingFailed(WifiConnection::idFor(server), QStringLiteral("unreachable"));
         return;
@@ -907,6 +912,12 @@ void WifiConnectionManager::onPinPairReply(const QString& id,
         [&](auto&& arm) {
             using T = std::decay_t<decltype(arm)>;
             if constexpr (std::is_same_v<T, PairingOutcome::Success>) {
+                if (store_->facade().installIdentity().isMixedStanding()) {
+                    conn->markDisconnected();
+                    emit connectionEvent(makeError(models::UserNotice{
+                        models::UserNoticeKind::InstallIdentityResetIncomplete}));
+                    return;
+                }
                 transientCustomPairingIds_.remove(id);
                 store_->setSharedKey(arm.sharedKeyHex, id);
                 openSession(conn, server, ConnectIntent::UserInitiated);
@@ -1023,6 +1034,12 @@ void WifiConnectionManager::startReversePoll() {
 // Found or made by server rather than carried over, since a round trip lies behind either arm.
 void WifiConnectionManager::adoptReverseGrant(const models::DiscoveredServer& server,
                                               const QString& sharedKeyHex) {
+    if (store_->facade().installIdentity().isMixedStanding()) {
+        if (reverseTimer_ != nullptr) { reverseTimer_->stop(); }
+        emit connectionEvent(
+            makeError(models::UserNotice{models::UserNoticeKind::InstallIdentityResetIncomplete}));
+        return;
+    }
     const QString id = WifiConnection::idFor(server);
     transientCustomPairingIds_.remove(id);
     auto* conn = ensureConnection(server);
@@ -1101,6 +1118,11 @@ void WifiConnectionManager::requestReversePairing(const models::DiscoveredServer
     const QString prevPin = reversePin_;
     stopReversePairingState();
     if (!prevReverseId.isEmpty() && prevReverseId != server.id()) { abandonPairing(prevReverseId); }
+    if (store_->facade().installIdentity().isMixedStanding()) {
+        emit connectionEvent(
+            makeError(models::UserNotice{models::UserNoticeKind::InstallIdentityResetIncomplete}));
+        return;
+    }
     if (refusesHost(server, ConnectIntent::UserInitiated)) { return; }
     const QString id = WifiConnection::idFor(server);
     if (hasConflictingPinForRememberedRow(id, server.ip)) {
@@ -1265,6 +1287,13 @@ void WifiConnectionManager::setReversePhase(ReversePairingPhase phase) {
 
 void WifiConnectionManager::pairAndConnect(WifiConnection* conn,
                                            const models::DiscoveredServer& server) {
+    if (store_->facade().installIdentity().isMixedStanding()) {
+        conn->markDisconnected();
+        emitErrorIfUserInitiated(
+            ConnectIntent::UserInitiated,
+            models::UserNotice{models::UserNoticeKind::InstallIdentityResetIncomplete}, conn->id());
+        return;
+    }
     pairingInFlight_.insert(conn->id());
     emit pairingInFlightChanged();
     const int offered = conn->offeredProtocolVersion();
@@ -1291,6 +1320,14 @@ void WifiConnectionManager::onConnectPairReply(const QString& id,
         [&](auto&& arm) {
             using T = std::decay_t<decltype(arm)>;
             if constexpr (std::is_same_v<T, PairingOutcome::Success>) {
+                if (store_->facade().installIdentity().isMixedStanding()) {
+                    conn->markDisconnected();
+                    emitErrorIfUserInitiated(
+                        kIntent,
+                        models::UserNotice{models::UserNoticeKind::InstallIdentityResetIncomplete},
+                        id);
+                    return;
+                }
                 transientCustomPairingIds_.remove(id);
                 store_->setSharedKey(arm.sharedKeyHex, id);
                 openSession(conn, server, kIntent);

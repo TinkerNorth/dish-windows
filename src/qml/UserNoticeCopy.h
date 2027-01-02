@@ -21,6 +21,7 @@ class UserNoticeCopy {
   public:
     static QString format(const models::UserNotice& notice);
     static QString slotDisplayName(const models::ControllerSlot& slot);
+    static QString slotDisplayName(const QString& rawName, models::BuiltInPadKind builtInKind);
 };
 
 inline QString formatUserNotice(const models::UserNotice& notice) {
@@ -29,6 +30,10 @@ inline QString formatUserNotice(const models::UserNotice& notice) {
 
 inline QString slotDisplayName(const models::ControllerSlot& slot) {
     return UserNoticeCopy::slotDisplayName(slot);
+}
+
+inline QString slotDisplayName(const QString& rawName, models::BuiltInPadKind builtInKind) {
+    return UserNoticeCopy::slotDisplayName(rawName, builtInKind);
 }
 
 } // namespace dish::qml

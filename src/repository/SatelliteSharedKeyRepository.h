@@ -45,7 +45,8 @@ namespace dish::repository {
 class SatelliteSharedKeyRepository : public arch::Repository<QString, QString> {
   public:
     explicit SatelliteSharedKeyRepository(std::shared_ptr<QSettings> settings = nullptr,
-                                          std::shared_ptr<source::SecretCipher> cipher = nullptr);
+                                          std::shared_ptr<source::SecretCipher> cipher = nullptr,
+                                          bool wrapLegacyOnInit = true);
 
     std::optional<QString> get(const QString& id) const override;
     std::vector<QString> all() const override;

@@ -21,11 +21,11 @@ constexpr const char* kSchemaVal = "v";
 } // namespace
 
 RememberedScreenGrantRepository::RememberedScreenGrantRepository(
-    std::shared_ptr<QSettings> settings)
+    std::shared_ptr<QSettings> settings, std::shared_ptr<InstallIdentity> identity)
     : settings_(settings
                     ? std::move(settings)
-                    : std::make_shared<QSettings>(QStringLiteral("Dish"), QStringLiteral("Dish"))) {
-}
+                    : std::make_shared<QSettings>(QStringLiteral("Dish"), QStringLiteral("Dish"))),
+      identity_(std::move(identity)) {}
 
 std::optional<QMap<QString, models::RememberedScreenGrant>>
 RememberedScreenGrantRepository::readEntries() const {
@@ -59,6 +59,7 @@ void RememberedScreenGrantRepository::writeEntries(
 
 std::optional<models::RememberedScreenGrant>
 RememberedScreenGrantRepository::get(const QString& id) const {
+    if (identity_ != nullptr && identity_->isMixedStanding()) { return std::nullopt; }
     std::lock_guard<std::mutex> lock(mutex_);
     const auto entries = readEntries();
     if (!entries.has_value()) { return std::nullopt; }
@@ -68,6 +69,7 @@ RememberedScreenGrantRepository::get(const QString& id) const {
 }
 
 std::vector<models::RememberedScreenGrant> RememberedScreenGrantRepository::all() const {
+    if (identity_ != nullptr && identity_->isMixedStanding()) { return {}; }
     std::lock_guard<std::mutex> lock(mutex_);
     const auto entries = readEntries();
     if (!entries.has_value()) { return {}; }
@@ -79,6 +81,7 @@ std::vector<models::RememberedScreenGrant> RememberedScreenGrantRepository::all(
 
 void RememberedScreenGrantRepository::put(const QString& id,
                                           const models::RememberedScreenGrant& value) {
+    if (identity_ != nullptr && identity_->isMixedStanding()) { return; }
     std::lock_guard<std::mutex> lock(mutex_);
     auto entries = readEntries();
     if (!entries.has_value()) { return; } // preserve corrupt JSON blob on disk (X-15)
@@ -87,6 +90,7 @@ void RememberedScreenGrantRepository::put(const QString& id,
 }
 
 void RememberedScreenGrantRepository::remove(const QString& id) {
+    if (identity_ != nullptr && identity_->isMixedStanding()) { return; }
     std::lock_guard<std::mutex> lock(mutex_);
     auto entries = readEntries();
     if (!entries.has_value()) { return; } // preserve corrupt JSON blob on disk (X-15)
@@ -95,6 +99,7 @@ void RememberedScreenGrantRepository::remove(const QString& id) {
 
 void RememberedScreenGrantRepository::move(const QString& fromId, const QString& toId) {
     if (fromId == toId) { return; }
+    if (identity_ != nullptr && identity_->isMixedStanding()) { return; }
     std::lock_guard<std::mutex> lock(mutex_);
     auto entries = readEntries();
     if (!entries.has_value()) { return; } // preserve corrupt JSON blob on disk (X-15)
@@ -110,6 +115,7 @@ void RememberedScreenGrantRepository::move(const QString& fromId, const QString&
 }
 
 void RememberedScreenGrantRepository::clear() {
+    if (identity_ != nullptr && identity_->isMixedStanding()) { return; }
     std::lock_guard<std::mutex> lock(mutex_);
     settings_->remove(QLatin1String(keys::kScreenGrantsKey));
 }

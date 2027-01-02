@@ -616,6 +616,7 @@ apps do, so this is the equivalent list of what the app touches.
 | The device tree and a controller's USB hub | For a controller Dish reads directly, once when it is plugged in, its USB device, configuration and HID report descriptors, asked of the hub it is plugged into, as Windows' own USB tools do; never its serial number. Section 2.6. |
 | SetupAPI and Windows' power status | Whether Windows lists a USB host controller, and this PC's battery level, charging state and battery saver (`GetSystemPowerStatus`), read when a diagnostics file is prepared and, for the battery, while a controller streams (section 2.1). |
 | SetupAPI and the Bluetooth API | Whether this PC has a Bluetooth radio and whether it is on, for the Diagnostics page and the setup wizard. Nothing is read about the devices paired with it. |
+| `%LOCALAPPDATA%\TinkerNorth\Dish\install-anchor` file write | The random machine-local token combined with `MachineGuid` to bind this install's identity to this PC and detect a copied profile or cloned VM (section 2.1). Never leaves this PC. |
 | `%LOCALAPPDATA%\TinkerNorth\Dish\sentry\` file write | The crash reporter's run state and any report not yet sent (section 3), only while *Share crash reports* is on. |
 | Default browser launch | Opening the links listed in section 2.3, only when you click one. |
 

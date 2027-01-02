@@ -294,6 +294,64 @@ class CheckRepoRulesTests(unittest.TestCase):
         self.assertEqual(len(arch12), 7, msg=f"Unexpected ARCH-12 errors: {arch12}")
         self.assertTrue(all("src/repository/Leak.cpp" in e for e in arch12))
 
+    def test_arch12_catches_multiline_wrappers_alt_constants_and_raw_literals(self) -> None:
+        _, errs = self._make_repo({
+            "src/Network/HTTPClient.cpp": (
+                "void wire(const QString& deviceId) {\n"
+                '    const QJsonObject body{{"deviceId", deviceId}};\n'
+                "}\n"
+            ),
+            "src/repository/Bypass1_Multiline.cpp": (
+                "#include <QSettings>\n"
+                "void f(QSettings* settings_) {\n"
+                "    settings_->setValue(\n"
+                '        QStringLiteral("deviceId"), QStringLiteral("abc"));\n'
+                "}\n"
+            ),
+            "src/repository/Bypass2_AltConst.h": (
+                'constexpr const char* kAltDevKey = "deviceId";\n'
+            ),
+            "src/repository/Bypass3_Wrappers.cpp": (
+                "template <typename S>\n"
+                "void f(S* settings_) {\n"
+                '    settings_->value(QString::fromLatin1("deviceId"));\n'
+                '    settings_->value(QString::fromUtf8("deviceId"));\n'
+                '    settings_->value(QString("deviceId"));\n'
+                '    settings_->value(QAnyStringView("deviceId"));\n'
+                '    (*settings_).value("deviceId");\n'
+                "}\n"
+            ),
+            "src/repository/Bypass4_RawIdentity.cpp": (
+                'const char* a = R"(moonlight_key_pem)";\n'
+                'const char* b = R"delim(install_machine)delim";\n'
+                'const char* c = u8R"(moonlight_uniqueid)";\n'
+                'const char* d = LR"(moonlight_cert_pem)";\n'
+            ),
+            "src/repository/Bypass5_RawMachineGuid.cpp": (
+                'const wchar_t* g1 = LR"(MachineGuid)";\n'
+                'const char* g2 = R"(MachineGuid)";\n'
+                'const wchar_t* sub = LR"(SOFTWARE\\Microsoft\\Cryptography)";\n'
+            ),
+            "src/repository/Bypass6_RawAnchor.cpp": (
+                'const wchar_t* a1 = LR"(install-anchor)";\n'
+                'const char* a2 = u8R"(install-anchor)";\n'
+            ),
+        })
+        arch12 = [e for e in errs if "[ARCH-12]" in e]
+        # Zero false positives on HTTPClient.cpp wire JSON.
+        self.assertFalse(any("HTTPClient.cpp" in e for e in arch12), msg=f"False positive: {arch12}")
+        # Every single bypass (1 + 1 + 5 + 4 + 3 + 2 = 16) must trigger [ARCH-12].
+        for name, expected in [
+            ("Bypass1_Multiline.cpp", 1),
+            ("Bypass2_AltConst.h", 1),
+            ("Bypass3_Wrappers.cpp", 5),
+            ("Bypass4_RawIdentity.cpp", 4),
+            ("Bypass5_RawMachineGuid.cpp", 3),
+            ("Bypass6_RawAnchor.cpp", 2),
+        ]:
+            hits = [e for e in arch12 if name in e]
+            self.assertEqual(len(hits), expected, msg=f"Expected {expected} hit(s) in {name}, got: {hits}")
+
     def test_stale_ratchet_checked_on_all_seven_maps(self) -> None:
         _, errs = self._make_repo(
             {

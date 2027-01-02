@@ -8362,6 +8362,10 @@
         <translation>Ovaj računar je podešen kao novi uređaj kako ne bi bio u sukobu s drugim računarom. Ponovo uparite svoje računare.</translation>
     </message>
     <message>
+        <source>Dish couldn’t finish resetting this PC’s device identity. Restart Dish before pairing PCs.</source>
+        <translation>Dish nije mogao završiti resetovanje identiteta uređaja ovog računara. Ponovo pokrenite Dish prije uparivanja računara.</translation>
+    </message>
+    <message>
         <source>This Steam Deck&apos;s controls</source>
         <translation>Kontrole ovog Steam Decka</translation>
     </message>

@@ -103,20 +103,17 @@ class InMemoryMachineAnchor final : public repository::MachineAnchorPort {
     bool allowWrite = true;
 };
 
-// Shared process-local in-memory anchor for isolatedModel() so repeated test startups
-// on the private hive stay on one fake machine without touching HKLM or %LOCALAPPDATA%.
-inline std::shared_ptr<InMemoryMachineAnchor> defaultTestMachineAnchor() {
-    static auto anchor = std::make_shared<InMemoryMachineAnchor>();
-    return anchor;
-}
-
 // `wifi` must outlive the model.
+// Each call gets a fresh per-instance InMemoryMachineAnchor unless the caller
+// passes a shared one explicitly, so test cases in the same shard never couple
+// through a process-wide mutable anchor singleton.
 inline std::unique_ptr<AppModel>
 isolatedModel(FakeWifiEffects& wifi,
               std::unique_ptr<source::SleepMonitor> power = std::make_unique<AlwaysAwake>(),
               std::chrono::milliseconds goodbyeWait = std::chrono::milliseconds{0},
-              std::shared_ptr<repository::MachineAnchorPort> anchor = defaultTestMachineAnchor(),
+              std::shared_ptr<repository::MachineAnchorPort> anchor = nullptr,
               std::shared_ptr<QSettings> connectionSettings = nullptr) {
+    if (anchor == nullptr) { anchor = std::make_shared<InMemoryMachineAnchor>(); }
     return std::make_unique<AppModel>(AppModel::Surroundings{
         std::make_unique<NoopWakeInhibitor>(), std::move(power),
         std::make_unique<source::Win32TrayIcon>(std::make_unique<NoNotificationArea>()),

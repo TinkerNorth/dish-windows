@@ -8328,6 +8328,10 @@
         <translation>Este PC foi configurado como um novo dispositivo para não entrar em conflito com outro PC. Pareie seus PCs novamente.</translation>
     </message>
     <message>
+        <source>Dish couldn’t finish resetting this PC’s device identity. Restart Dish before pairing PCs.</source>
+        <translation>O Dish não conseguiu concluir a redefinição da identidade de dispositivo deste PC. Reinicie o Dish antes de parear PCs.</translation>
+    </message>
+    <message>
         <source>This Steam Deck&apos;s controls</source>
         <translation>Os controles deste Steam Deck</translation>
     </message>

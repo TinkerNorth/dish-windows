@@ -8,6 +8,7 @@
 #include "fakes/FakeClock.h"
 #include "fakes/FakeMediaViewerPort.h"
 #include "fakes/FakeScreenControlTransport.h"
+#include "qml/PlayViewModel.h"
 #include "source/screen/CastTargetPoller.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -58,12 +59,14 @@ TEST_CASE("MultiStreamController orchestrates v6 play/cast/auto-bind and v8 mult
         AutoBindResult r;
         r.slotIds = {QStringLiteral("slot-1")};
         r.slotNames = {QStringLiteral("DualSense")};
+        r.slotBuiltInKinds = {dish::models::BuiltInPadKind::None};
         return r;
     });
     QObject::connect(&ctrl, &MultiStreamController::autoBindCompleted, &ctrl,
                      [&](const QString&, const QString&, const QStringList& ids, const QStringList&,
-                         bool picHere) {
+                         const QList<dish::models::BuiltInPadKind>& kinds, bool picHere) {
                          CHECK(ids.size() == 1);
+                         CHECK(kinds.size() == 1);
                          CHECK(picHere);
                          ++autoBindSignals;
                      });
@@ -179,4 +182,41 @@ TEST_CASE("MultiStreamController orchestrates v6 play/cast/auto-bind and v8 mult
     ctrl.leaveOwnStream(QStringLiteral("pc-a"));
     REQUIRE(transport.deleteV8Calls_.size() == 3U);
     CHECK(ctrl.activeV8StreamId().isEmpty());
+}
+
+TEST_CASE("PlayViewModel formats single-slot auto-bind toast with built-in handheld labels (B1)",
+          "[composer][screen][multistream][i18n]") {
+    dish::test::ensureApp();
+    FakeClock clock;
+    FakeTimerScheduler scheduler;
+    FakeScreenControlTransport transport;
+    CastTargetPoller castPoller(&transport, &scheduler);
+    ScreenSessionRegistry registry(&transport, &castPoller, &clock, &scheduler);
+    MediaPipelineSupervisor media(&transport, std::make_unique<FakeMediaViewerPort>(),
+                                  std::make_unique<FakeSystemMediaControlsPort>(), nullptr, nullptr,
+                                  &clock, &scheduler);
+    MultiStreamController ctrl(&transport, &registry, &media, &castPoller);
+
+    QString lastToast;
+    dish::qml::PlayViewModelPorts ports;
+    ports.multiStream = &ctrl;
+    ports.postActionToast = [&](const QString& msg, const QString&, const QString&,
+                                std::function<void()>) { lastToast = msg; };
+    dish::qml::PlayViewModel playVm(std::move(ports));
+
+    emit ctrl.autoBindCompleted(QStringLiteral("pc-a"), QStringLiteral("Desk PC"),
+                                {QStringLiteral("sdl:0")},
+                                {QStringLiteral("Steam Virtual Gamepad")},
+                                {dish::models::BuiltInPadKind::SteamDeck}, false);
+    CHECK(lastToast == QStringLiteral("This Steam Deck's controls bound to Desk PC"));
+
+    emit ctrl.autoBindCompleted(QStringLiteral("pc-a"), QStringLiteral("Desk PC"),
+                                {QStringLiteral("sdl:1")}, {QStringLiteral("Xbox 360 Controller")},
+                                {dish::models::BuiltInPadKind::Handheld}, false);
+    CHECK(lastToast == QStringLiteral("This handheld's controls bound to Desk PC"));
+
+    emit ctrl.autoBindCompleted(QStringLiteral("pc-a"), QStringLiteral("Desk PC"),
+                                {QStringLiteral("sdl:2")}, {QStringLiteral("DualSense")},
+                                {dish::models::BuiltInPadKind::None}, false);
+    CHECK(lastToast == QStringLiteral("DualSense bound to Desk PC"));
 }

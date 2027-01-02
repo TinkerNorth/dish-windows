@@ -61,6 +61,7 @@ enum class UserNoticeKind : std::uint8_t {
 
     // Device-bound install identity (X-1 / WIN-10).
     InstallIdentityRenewed,
+    InstallIdentityResetIncomplete,
 };
 
 struct UserNotice {

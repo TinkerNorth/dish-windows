@@ -10,15 +10,19 @@
 //   4. Transient unreadable anchor / corrupt store: never wipes pairings (X-15).
 //   5. Real WindowsMachineAnchor contract over temp folder + Win32 exclusive lock.
 
+#include "FakeSatelliteRest.h"
 #include "FakeWifiEffects.h"
 #include "InstalledCatalog.h"
 #include "IsolatedModel.h"
 #include "Models/Models.h"
 #include "Models/MoonlightHost.h"
 #include "Network/ConnectionStore.h"
+#include "Network/HTTPClient.h"
+#include "Network/WifiConnectionManager.h"
 #include "QSettingsFixture.h"
 #include "qml/AppViewModel.h"
 #include "qml/ConnectionsViewModel.h"
+#include "qml/UserNoticeCopy.h"
 #include "repository/ConnectionStore.h"
 #include "repository/InstallIdentity.h"
 #include "repository/MoonlightHostRepository.h"
@@ -29,6 +33,7 @@
 
 #include <QCoreApplication>
 #include <QFile>
+#include <QMap>
 #include <QSettings>
 #include <QString>
 #include <QTemporaryDir>
@@ -238,10 +243,11 @@ TEST_CASE("InstallIdentity Case 3: copied install renews ids, clears secrets, ke
         bool verifiedOrder = false;
         anchorPcB->onWrite = [&](const std::string&) {
             CHECK(settings->value(QLatin1String(keys::kInstallMachineKey)).toString() == markPcA);
-            CHECK(settings->value(QLatin1String(keys::kDeviceIdKey)).toString() !=
-                  settledA.deviceId);
+            CHECK_FALSE(settings->contains(QLatin1String(keys::kDeviceIdKey)));
+            CHECK_FALSE(settings->contains(QLatin1String(keys::kMoonlightUniqueIdKey)));
             CHECK_FALSE(settings->contains(QLatin1String(keys::kMoonlightCertKey)));
             CHECK_FALSE(settings->contains(QLatin1String(keys::kMoonlightKeyKey)));
+            CHECK_FALSE(settings->contains(QLatin1String(keys::kScreenGrantsKey)));
             CHECK_FALSE(
                 settings->contains(QLatin1String(keys::kSharedKeyPrefix) + deskSatellite().id()));
             verifiedOrder = true;
@@ -295,7 +301,8 @@ TEST_CASE("InstallIdentity Case 3: copied install renews ids, clears secrets, ke
         CHECK(settledB.deviceId != settledA.deviceId);
     }
 
-    SECTION("anchor write failure during renewal enters Mixed standing and retries next launch") {
+    SECTION("anchor write failure during renewal enters Mixed standing, does not claim renewed, "
+            "blocks pairing/writes, and retries next launch (B3)") {
         const auto anchorFail =
             std::make_shared<ScriptedAnchor>(AnchorRead{AnchorReadStatus::Ok, kGuidPcB});
         anchorFail->allowWrite = false;
@@ -304,14 +311,55 @@ TEST_CASE("InstallIdentity Case 3: copied install renews ids, clears secrets, ke
         const SettledIdentity mixed = mixedId->settle();
         CHECK(mixed.standing == InstallStanding::Mixed);
         CHECK(mixed.verdict == InstallIdentityVerdict::Renew);
-        CHECK(mixed.renewed);
+        CHECK_FALSE(mixed.renewed);
         CHECK(settings->value(QLatin1String(keys::kInstallMachineKey)).toString() == markPcA);
+        CHECK_FALSE(settings->contains(QLatin1String(keys::kDeviceIdKey)));
+        CHECK_FALSE(settings->contains(QLatin1String(keys::kMoonlightUniqueIdKey)));
         CHECK_FALSE(mixedId->moonlightIdentity().has_value());
 
-        // ConnectionStore blocks reading/writing Satellite pairing keys while Mixed.
+        // ConnectionStore blocks pairing keys, refusals, and screen grants while Mixed.
         ConnectionStore guarded(settings, mixedId);
         guarded.setSatelliteSharedKey(deskSatellite().id(), kSatKeyHex);
         CHECK_FALSE(guarded.satelliteSharedKey(deskSatellite().id()).has_value());
+        guarded.refuseSatelliteSharedKey(deskSatellite().id());
+        CHECK_FALSE(guarded.isSatelliteSharedKeyRefused(deskSatellite().id()));
+        guarded.screenGrants().put(deskSatellite().id(), {deskSatellite().id(), true, {}});
+        CHECK_FALSE(guarded.screenGrants().get(deskSatellite().id()).has_value());
+        CHECK(guarded.screenGrants().all().empty());
+
+        // MoonlightHostRepository hides paired state and refuses host writes while Mixed.
+        MoonlightHostRepository guardedMl(settings, cipher, mixedId);
+        auto extra = couchMoonlight();
+        extra.ip = QStringLiteral("10.0.0.99");
+        extra.uuid = QStringLiteral("ml-extra-uuid");
+        extra.paired = true;
+        guardedMl.rememberHost(extra);
+        CHECK(guardedMl.hosts().size() == 1);
+        CHECK_FALSE(guardedMl.hosts().front().paired);
+
+        // WifiConnectionManager blocks PIN, reverse, and user connect pairing attempts with
+        // ZERO HTTP /api/pair traffic and an honest InstallIdentityResetIncomplete error.
+        dish::test::ensureApp();
+        dish::net::ConnectionStore netStore(settings, mixedId);
+        auto* rest = new dish::test::FakeSatelliteRest;
+        dish::test::FakeWifiEffects fx;
+        dish::net::WifiConnectionManager wifi(&netStore, new dish::net::HTTPClient(rest, nullptr),
+                                              fx.effects(), nullptr);
+        std::vector<dish::models::UserNoticeKind> notices;
+        QObject::connect(&wifi, &dish::net::WifiConnectionManager::connectionEvent, &wifi,
+                         [&](const dish::net::ConnectionEvent& ev) {
+                             if (ev.kind == dish::net::ConnectionEventKind::Error) {
+                                 notices.push_back(ev.error.kind);
+                             }
+                         });
+        wifi.pairWithPin(deskSatellite(), QStringLiteral("1234"));
+        wifi.requestReversePairing(deskSatellite());
+        wifi.connectTo(deskSatellite(), dish::net::ConnectIntent::UserInitiated);
+        CHECK(rest->requests().empty());
+        REQUIRE(notices.size() == 3);
+        for (const auto kind : notices) {
+            CHECK(kind == dish::models::UserNoticeKind::InstallIdentityResetIncomplete);
+        }
 
         // Once anchor writes succeed, next start completes renewal to Own.
         anchorFail->allowWrite = true;
@@ -319,7 +367,64 @@ TEST_CASE("InstallIdentity Case 3: copied install renews ids, clears secrets, ke
         const SettledIdentity ok = recovered->settle();
         CHECK(ok.standing == InstallStanding::Own);
         CHECK(ok.verdict == InstallIdentityVerdict::Renew);
+        CHECK(ok.renewed);
         CHECK(settings->value(QLatin1String(keys::kInstallMachineKey)).toString() != markPcA);
+    }
+
+    SECTION("clear failure (read-only settings) enters Mixed Path A and hides surviving copied "
+            "secrets, refusals, grants, and Moonlight paired flags (B3)") {
+        // Seed a refusal on another host and flush everything to the temp INI file.
+        settings->setValue(QLatin1String(keys::kSharedKeyPrefix) + QStringLiteral("mid:refused"),
+                           QString());
+        settings->sync();
+
+        const std::wstring iniPath = settings->fileName().toStdWString();
+        std::shared_ptr<InstallIdentity> mixedId;
+        {
+            const DWORD origAttrs = ::GetFileAttributesW(iniPath.c_str());
+            REQUIRE(origAttrs != INVALID_FILE_ATTRIBUTES);
+            REQUIRE(::SetFileAttributesW(iniPath.c_str(), origAttrs | FILE_ATTRIBUTE_READONLY) !=
+                    FALSE);
+            struct RestoreAttrs {
+                std::wstring path;
+                DWORD attrs;
+                ~RestoreAttrs() { ::SetFileAttributesW(path.c_str(), attrs); }
+            } restore{iniPath, origAttrs};
+
+            auto roSettings =
+                std::make_shared<QSettings>(settings->fileName(), QSettings::IniFormat);
+            const auto anchorPcB =
+                std::make_shared<ScriptedAnchor>(AnchorRead{AnchorReadStatus::Ok, kGuidPcB});
+            mixedId = std::make_shared<InstallIdentity>(roSettings, anchorPcB, cipher);
+            const SettledIdentity mixed = mixedId->settle();
+            CHECK(mixed.standing == InstallStanding::Mixed);
+            CHECK(mixed.verdict == InstallIdentityVerdict::Renew);
+            CHECK_FALSE(mixed.renewed);
+            CHECK_FALSE(mixedId->moonlightIdentity().has_value());
+        }
+
+        // Copy the untouched on-disk INI to a fresh path so QSettings opens an independent clean
+        // QConfFile (NoError) holding the exact copied secrets, grants, refusals, and paired=true
+        // Moonlight row that survived the failed clear — yet Mixed standing hides every single one.
+        QTemporaryDir copyDir;
+        REQUIRE(copyDir.isValid());
+        const QString iniCopy = copyDir.filePath(QStringLiteral("copied-state.ini"));
+        REQUIRE(QFile::copy(settings->fileName(), iniCopy));
+        auto readableOnDisk = std::make_shared<QSettings>(iniCopy, QSettings::IniFormat);
+        REQUIRE(readableOnDisk->status() == QSettings::NoError);
+        REQUIRE(
+            readableOnDisk->contains(QLatin1String(keys::kSharedKeyPrefix) + deskSatellite().id()));
+        REQUIRE(readableOnDisk->contains(QLatin1String(keys::kScreenGrantsKey)));
+
+        ConnectionStore guarded(readableOnDisk, mixedId);
+        CHECK_FALSE(guarded.satelliteSharedKey(deskSatellite().id()).has_value());
+        CHECK_FALSE(guarded.isSatelliteSharedKeyRefused(QStringLiteral("mid:refused")));
+        CHECK_FALSE(guarded.screenGrants().get(deskSatellite().id()).has_value());
+        CHECK(guarded.screenGrants().all().empty());
+
+        MoonlightHostRepository guardedMl(readableOnDisk, cipher, mixedId);
+        REQUIRE(guardedMl.hosts().size() == 1);
+        CHECK_FALSE(guardedMl.hosts().front().paired);
     }
 }
 
@@ -387,6 +492,52 @@ TEST_CASE("InstallIdentity Case 4: transient unreadable anchor or corrupt mark n
     CHECK(certStill->certPem == certA->certPem);
 }
 
+TEST_CASE("InstallIdentity DeferUnreadable performs zero QSettings mutations even with legacy "
+          "plaintext keys and retired namespaces (X-15 / B3)",
+          "[identity][win10][x15]") {
+    const auto settings = makeSharedSettings();
+    const auto cipher = std::make_shared<ReversibleCipher>();
+    const QString legacyCert = QStringLiteral("legacy-cert-placeholder");
+    const QString legacyKey = QStringLiteral("legacy-plaintext-key-placeholder");
+    const QString legacySatKey = QString(64, QLatin1Char('c'));
+
+    settings->setValue(QLatin1String(keys::kMoonlightCertKey), legacyCert);
+    settings->setValue(QLatin1String(keys::kMoonlightKeyKey), legacyKey);
+    settings->setValue(QLatin1String(keys::kLegacyWifiListKey), QStringLiteral("[]"));
+    settings->setValue(QLatin1String(keys::kLegacySharedKeyPrefix) + QStringLiteral("mid:legacy"),
+                       legacySatKey);
+    settings->setValue(QLatin1String(keys::kSharedKeyPrefix) + QStringLiteral("mid:plain"),
+                       legacySatKey);
+    settings->sync();
+
+    auto snapshotSettings = [&]() {
+        QMap<QString, QVariant> snap;
+        for (const QString& k : settings->allKeys()) { snap.insert(k, settings->value(k)); }
+        return snap;
+    };
+    const auto before = snapshotSettings();
+
+    const auto unreadableAnchor = std::make_shared<ScriptedAnchor>(
+        AnchorRead{AnchorReadStatus::Unreadable, {}}, AnchorRead{AnchorReadStatus::Missing, {}});
+    auto id = std::make_shared<InstallIdentity>(settings, unreadableAnchor, cipher);
+    const SettledIdentity deferred = id->settle();
+    REQUIRE(deferred.verdict == InstallIdentityVerdict::DeferUnreadable);
+    REQUIRE(id->isDeferringPersistence());
+
+    ConnectionStore satStore(settings, id);
+    MoonlightHostRepository mlRepo(settings, cipher, id);
+    (void)satStore.remembered();
+    (void)mlRepo.hosts();
+    settings->sync();
+
+    CHECK(snapshotSettings() == before);
+    CHECK(settings->value(QLatin1String(keys::kMoonlightKeyKey)).toString() == legacyKey);
+    CHECK(settings->contains(QLatin1String(keys::kLegacySharedKeyPrefix) +
+                             QStringLiteral("mid:legacy")));
+    CHECK(settings->value(QLatin1String(keys::kSharedKeyPrefix) + QStringLiteral("mid:plain"))
+              .toString() == legacySatKey);
+}
+
 TEST_CASE("InstallIdentity cold-start reconciliation: renewed install puts remembered Satellite "
           "in Found, never auto-dials, and emits startup renewal notice (X-1 + X-11)",
           "[identity][win10][x11][appmodel]") {
@@ -438,8 +589,33 @@ TEST_CASE("InstallIdentity cold-start reconciliation: renewed install puts remem
                          toastSeverity = sev;
                      });
     vm.announceStartupNotices();
-    CHECK_FALSE(toastMsg.isEmpty());
+    CHECK(toastMsg ==
+          dish::qml::formatUserNotice({dish::models::UserNoticeKind::InstallIdentityRenewed}));
     CHECK(toastSeverity == QStringLiteral("warning"));
+
+    // Startup under Mixed standing posts the reset-incomplete notice, NEVER the renewed notice.
+    const auto anchorFail =
+        std::make_shared<ScriptedAnchor>(AnchorRead{AnchorReadStatus::Ok, kGuidPcA});
+    anchorFail->allowWrite = false;
+    dish::test::FakeWifiEffects wifiMixed;
+    auto modelMixed =
+        dish::test::isolatedModel(wifiMixed, std::make_unique<dish::test::AlwaysAwake>(),
+                                  std::chrono::milliseconds{0}, anchorFail, settings);
+    CHECK_FALSE(modelMixed->identityRenewed());
+    CHECK(modelMixed->identityMixed());
+
+    dish::qml::AppViewModel vmMixed(modelMixed.get());
+    QString mixedToast;
+    QString mixedSeverity;
+    QObject::connect(&vmMixed, &dish::qml::AppViewModel::actionToast, &vmMixed,
+                     [&](const QString& msg, const QString& sev, const QString&, const QString&) {
+                         mixedToast = msg;
+                         mixedSeverity = sev;
+                     });
+    vmMixed.announceStartupNotices();
+    CHECK(mixedToast == dish::qml::formatUserNotice(
+                            {dish::models::UserNoticeKind::InstallIdentityResetIncomplete}));
+    CHECK(mixedSeverity == QStringLiteral("warning"));
 }
 
 TEST_CASE("WindowsMachineAnchor contract: Missing, atomic write/read, corrupt, and Win32 lock",
@@ -475,6 +651,21 @@ TEST_CASE("WindowsMachineAnchor contract: Missing, atomic write/read, corrupt, a
         out << "corrupted-garbage-bytes";
     }
     CHECK(anchor.readLocalAnchor().status == AnchorReadStatus::Unreadable);
+
+    // Replace failure (target is a directory) returns false and leaks ZERO .tmp* files (B4).
+    const std::filesystem::path dirTarget =
+        std::filesystem::path(dir.path().toStdWString()) / L"blocked" / L"install-anchor";
+    std::error_code ec;
+    REQUIRE(std::filesystem::create_directories(dirTarget, ec));
+    dish::source::WindowsMachineAnchor blockedAnchor(dirTarget,
+                                                     AnchorRead{AnchorReadStatus::Ok, kGuidPcA});
+    CHECK_FALSE(blockedAnchor.writeLocalAnchor(anchorHex));
+    int leakedTmpCount = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(dirTarget.parent_path(), ec)) {
+        const std::wstring name = entry.path().filename().wstring();
+        if (name.find(L".tmp.") != std::wstring::npos) { ++leakedTmpCount; }
+    }
+    CHECK(leakedTmpCount == 0);
 
     // Default HKLM MachineGuid read succeeds on Windows without elevation.
     const dish::source::WindowsMachineAnchor realAnchor;

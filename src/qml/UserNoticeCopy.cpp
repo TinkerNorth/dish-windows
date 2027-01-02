@@ -104,12 +104,20 @@ QString UserNoticeCopy::format(const models::UserNotice& notice) {
     case K::InstallIdentityRenewed:
         return tr("This PC was set up as a new device so it won’t conflict with another PC. "
                   "Pair your PCs again.");
+    case K::InstallIdentityResetIncomplete:
+        return tr("Dish couldn’t finish resetting this PC’s device identity. Restart Dish "
+                  "before pairing PCs.");
     }
     return {};
 }
 
 QString UserNoticeCopy::slotDisplayName(const models::ControllerSlot& slot) {
-    switch (slot.builtInKind) {
+    return slotDisplayName(slot.name, slot.builtInKind);
+}
+
+QString UserNoticeCopy::slotDisplayName(const QString& rawName,
+                                        models::BuiltInPadKind builtInKind) {
+    switch (builtInKind) {
     case models::BuiltInPadKind::SteamDeck:
         return tr("This Steam Deck's controls");
     case models::BuiltInPadKind::Handheld:
@@ -117,7 +125,7 @@ QString UserNoticeCopy::slotDisplayName(const models::ControllerSlot& slot) {
     case models::BuiltInPadKind::None:
         break;
     }
-    return slot.name;
+    return rawName;
 }
 
 } // namespace dish::qml

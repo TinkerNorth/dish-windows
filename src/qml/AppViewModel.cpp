@@ -272,8 +272,12 @@ void AppViewModel::handleActivation(const QString& deepLink) {
 }
 
 void AppViewModel::announceStartupNotices() {
-    if (model_ != nullptr && model_->identityRenewed()) {
+    if (model_ == nullptr) { return; }
+    if (model_->identityRenewed()) {
         postActionToast(formatUserNotice({models::UserNoticeKind::InstallIdentityRenewed}),
+                        QStringLiteral("warning"), {}, {});
+    } else if (model_->identityMixed()) {
+        postActionToast(formatUserNotice({models::UserNoticeKind::InstallIdentityResetIncomplete}),
                         QStringLiteral("warning"), {}, {});
     }
 }

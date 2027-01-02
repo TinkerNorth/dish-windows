@@ -5,6 +5,7 @@
 
 #include <QByteArray>
 #include <QLoggingCategory>
+#include <QRandomGenerator>
 #include <QString>
 
 #include <array>
@@ -34,14 +35,26 @@ constexpr std::size_t kMaxAnchorFileBytes = 128;
 class ScopedHandle {
   public:
     explicit ScopedHandle(HANDLE handle) noexcept : handle_(handle) {}
-    ~ScopedHandle() {
-        if (handle_ != INVALID_HANDLE_VALUE && handle_ != nullptr) { ::CloseHandle(handle_); }
-    }
+    ~ScopedHandle() { reset(); }
 
     ScopedHandle(const ScopedHandle&) = delete;
     ScopedHandle& operator=(const ScopedHandle&) = delete;
-    ScopedHandle(ScopedHandle&&) = delete;
-    ScopedHandle& operator=(ScopedHandle&&) = delete;
+    ScopedHandle(ScopedHandle&& other) noexcept
+        : handle_(std::exchange(other.handle_, INVALID_HANDLE_VALUE)) {}
+    ScopedHandle& operator=(ScopedHandle&& other) noexcept {
+        if (this != &other) {
+            reset();
+            handle_ = std::exchange(other.handle_, INVALID_HANDLE_VALUE);
+        }
+        return *this;
+    }
+
+    void reset() noexcept {
+        if (handle_ != INVALID_HANDLE_VALUE && handle_ != nullptr) {
+            ::CloseHandle(handle_);
+            handle_ = INVALID_HANDLE_VALUE;
+        }
+    }
 
     HANDLE get() const noexcept { return handle_; }
     bool valid() const noexcept { return handle_ != INVALID_HANDLE_VALUE && handle_ != nullptr; }
@@ -153,16 +166,32 @@ bool WindowsMachineAnchor::writeLocalAnchor(const std::string& token) {
         }
     }
 
-    const std::filesystem::path tmpPath =
-        path.parent_path() /
-        (path.filename().wstring() + L".tmp." + std::to_wstring(::GetCurrentProcessId()));
-
+    std::filesystem::path tmpPath;
+    bool writeAndFlushOk = false;
     {
-        const ScopedHandle file(::CreateFileW(tmpPath.c_str(), GENERIC_WRITE, 0, nullptr,
-                                              CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
+        ScopedHandle file(INVALID_HANDLE_VALUE);
+        for (int attempt = 0; attempt < 4; ++attempt) {
+            const quint64 nonce = QRandomGenerator::system()->generate64();
+            const QString nonceHex =
+                QStringLiteral("%1").arg(nonce, 16, 16, QLatin1Char('0')).toLower();
+            tmpPath = path.parent_path() /
+                      (path.filename().wstring() + L".tmp." +
+                       std::to_wstring(::GetCurrentProcessId()) + L"." + nonceHex.toStdWString());
+            ScopedHandle candidate(::CreateFileW(tmpPath.c_str(), GENERIC_WRITE, 0, nullptr,
+                                                 CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
+            if (candidate.valid()) {
+                file = std::move(candidate);
+                break;
+            }
+            if (::GetLastError() != ERROR_FILE_EXISTS) {
+                qCWarning(lcDishMachineAnchor)
+                    << "CreateFileW(install-anchor temp) failed:" << ::GetLastError();
+                return false;
+            }
+        }
         if (!file.valid()) {
             qCWarning(lcDishMachineAnchor)
-                << "CreateFileW(install-anchor temp) failed:" << ::GetLastError();
+                << "CreateFileW(install-anchor temp) failed after retries";
             return false;
         }
         const std::string content = token + "\n";
@@ -171,13 +200,17 @@ bool WindowsMachineAnchor::writeLocalAnchor(const std::string& token) {
             ::WriteFile(file.get(), content.data(), static_cast<DWORD>(content.size()), &written,
                         nullptr) != FALSE &&
             written == static_cast<DWORD>(content.size());
-        const bool flushOk = writeOk && ::FlushFileBuffers(file.get()) != FALSE;
-        if (!flushOk) {
+        writeAndFlushOk = writeOk && ::FlushFileBuffers(file.get()) != FALSE;
+        if (!writeAndFlushOk) {
             qCWarning(lcDishMachineAnchor)
                 << "WriteFile/FlushFileBuffers(install-anchor) failed:" << ::GetLastError();
-            std::filesystem::remove(tmpPath, ec);
-            return false;
         }
+    }
+
+    // `file` is now closed, so removing the temporary file cannot hit ERROR_SHARING_VIOLATION.
+    if (!writeAndFlushOk) {
+        std::filesystem::remove(tmpPath, ec);
+        return false;
     }
 
     if (::MoveFileExW(tmpPath.c_str(), path.c_str(),

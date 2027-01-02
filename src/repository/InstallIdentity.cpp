@@ -63,8 +63,12 @@ InstallIdentity::InstallIdentity(std::shared_ptr<QSettings> settings,
         generators_.mintMoonlightUniqueId = &defaultMintMoonlightUniqueId;
     }
     if (!generators_.mintAnchorToken) { generators_.mintAnchorToken = &defaultMintAnchorToken; }
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (settings_->status() == QSettings::NoError) { wrapLegacyMoonlightKeyLocked(); }
+    // When backed by a MachineAnchorPort, wait until settle() confirms Keep or Adopt
+    // before touching QSettings so DeferUnreadable (X-15) and Mixed perform zero writes.
+    if (anchor_ == nullptr) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (settings_->status() == QSettings::NoError) { wrapLegacyMoonlightKeyLocked(); }
+    }
 }
 
 void InstallIdentity::wrapLegacyMoonlightKeyLocked() {
@@ -151,7 +155,8 @@ bool InstallIdentity::clearDeviceBoundStateLocked() {
     if (settings_->contains(QLatin1String(keys::kDeviceIdKey)) ||
         settings_->contains(QLatin1String(keys::kMoonlightUniqueIdKey)) ||
         settings_->contains(QLatin1String(keys::kMoonlightCertKey)) ||
-        settings_->contains(QLatin1String(keys::kMoonlightKeyKey))) {
+        settings_->contains(QLatin1String(keys::kMoonlightKeyKey)) ||
+        settings_->contains(QLatin1String(keys::kScreenGrantsKey))) {
         return false;
     }
     for (const QString& key : settings_->allKeys()) {
@@ -196,6 +201,7 @@ QString InstallIdentity::readOrMintMoonlightUniqueIdLocked(bool allowPersist) {
 }
 
 SettledIdentity InstallIdentity::settleKeepLocked() {
+    if (settings_->status() == QSettings::NoError) { wrapLegacyMoonlightKeyLocked(); }
     SettledIdentity result;
     result.standing = InstallStanding::Own;
     result.renewed = false;
@@ -217,6 +223,7 @@ SettledIdentity InstallIdentity::settleDeferUnreadableLocked() {
 }
 
 SettledIdentity InstallIdentity::settleAdoptLocked(const reducer::InstallIdentitySnapshot& snap) {
+    if (settings_->status() == QSettings::NoError) { wrapLegacyMoonlightKeyLocked(); }
     SettledIdentity result;
     result.standing = InstallStanding::Own;
     result.renewed = false;
@@ -262,7 +269,7 @@ InstallIdentity::settleMintFreshLocked(const reducer::InstallIdentitySnapshot& s
 
 SettledIdentity InstallIdentity::settleRenewLocked(const reducer::InstallIdentitySnapshot& snap) {
     SettledIdentity result;
-    result.renewed = true;
+    result.renewed = false;
     // Clear old device-bound names and secrets FIRST. `install_machine` stays mismatched
     // until every secret is cleared and the new local anchor is written.
     if (!clearDeviceBoundStateLocked()) {
@@ -282,8 +289,6 @@ SettledIdentity InstallIdentity::settleRenewLocked(const reducer::InstallIdentit
     const QString freshMl = generators_.mintMoonlightUniqueId();
     cachedDeviceId_ = freshDev;
     cachedMoonlightUniqueId_ = freshMl;
-    settings_->setValue(QLatin1String(keys::kDeviceIdKey), freshDev);
-    settings_->setValue(QLatin1String(keys::kMoonlightUniqueIdKey), freshMl);
 
     const std::string anchorToken = generators_.mintAnchorToken();
     if (anchor_ == nullptr || !anchor_->writeLocalAnchor(anchorToken) ||
@@ -291,23 +296,29 @@ SettledIdentity InstallIdentity::settleRenewLocked(const reducer::InstallIdentit
         qCWarning(lcDishIdentity) << "copied install detected, but writing new local anchor "
                                      "failed; entering mixed standing and retrying next start";
         standing_ = InstallStanding::Mixed;
+        deferPersistence_ = true;
         result.standing = InstallStanding::Mixed;
         result.deviceId = freshDev;
         result.moonlightUniqueId = freshMl;
         return result;
     }
 
+    settings_->setValue(QLatin1String(keys::kDeviceIdKey), freshDev);
+    settings_->setValue(QLatin1String(keys::kMoonlightUniqueIdKey), freshMl);
     const std::string newMark =
         reducer::computeInstallMachineMark(snap.machineGuid.value, anchorToken);
     settings_->setValue(QLatin1String(keys::kInstallMachineKey), QString::fromStdString(newMark));
     settings_->sync();
     if (settings_->status() != QSettings::NoError) {
         standing_ = InstallStanding::Mixed;
+        deferPersistence_ = true;
         result.standing = InstallStanding::Mixed;
+        result.renewed = false;
     } else {
         qCInfo(lcDishIdentity) << "copied install detected; renewed device identity cleanly";
         standing_ = InstallStanding::Own;
         result.standing = InstallStanding::Own;
+        result.renewed = true;
     }
     result.deviceId = freshDev;
     result.moonlightUniqueId = freshMl;
@@ -414,6 +425,11 @@ std::optional<moonlight::Identity> InstallIdentity::moonlightIdentity() {
 InstallStanding InstallIdentity::standing() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return standing_;
+}
+
+bool InstallIdentity::isDeferringPersistence() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return deferPersistence_;
 }
 
 std::optional<SettledIdentity> InstallIdentity::lastSettled() const {

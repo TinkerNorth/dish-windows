@@ -178,6 +178,9 @@ class AppModel : public QObject {
     net::ConnectionStore* store() { return store_.get(); }
     const repository::SettledIdentity& settledIdentity() const noexcept { return settledIdentity_; }
     bool identityRenewed() const noexcept { return settledIdentity_.renewed; }
+    bool identityMixed() const noexcept {
+        return settledIdentity_.standing == repository::InstallStanding::Mixed;
+    }
     void setShellCopy(source::TrayCopy trayCopy, const source::TaskbarCopy& taskbarCopy);
     net::WifiConnectionManager* wifi() { return wifi_.get(); }
     net::ConnectionHub* hub() { return hub_.get(); }

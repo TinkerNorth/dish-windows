@@ -51,6 +51,7 @@ TEST_CASE("UserNoticeCopy formats every UserNoticeKind non-empty with expected s
         UserNoticeKind::InvalidMoonlightAddress,
         UserNoticeKind::SatelliteRejectedController,
         UserNoticeKind::InstallIdentityRenewed,
+        UserNoticeKind::InstallIdentityResetIncomplete,
     };
     for (const UserNoticeKind kind : simpleKinds) {
         CAPTURE(static_cast<int>(kind));
@@ -95,6 +96,12 @@ TEST_CASE("slotDisplayName formats built-in handheld labels and preserves normal
 
     pad.builtInKind = BuiltInPadKind::Handheld;
     CHECK(slotDisplayName(pad) == QStringLiteral("This handheld's controls"));
+    CHECK(slotDisplayName(QStringLiteral("Steam Virtual Gamepad"), BuiltInPadKind::SteamDeck) ==
+          QStringLiteral("This Steam Deck's controls"));
+    CHECK(slotDisplayName(QStringLiteral("Xbox 360 Controller"), BuiltInPadKind::Handheld) ==
+          QStringLiteral("This handheld's controls"));
+    CHECK(slotDisplayName(QStringLiteral("DualSense"), BuiltInPadKind::None) ==
+          QStringLiteral("DualSense"));
 }
 
 TEST_CASE("DesktopShellCopy provides complete localized tray and taskbar copy", "[i18n][shell]") {
@@ -132,5 +139,8 @@ TEST_CASE("UserNoticeCopy and DesktopShellCopy translate under German catalog", 
     CHECK(formatUserNotice({UserNoticeKind::InstallIdentityRenewed}) !=
           QStringLiteral("This PC was set up as a new device so it won’t conflict with another PC. "
                          "Pair your PCs again."));
+    CHECK(formatUserNotice({UserNoticeKind::InstallIdentityResetIncomplete}) !=
+          QStringLiteral("Dish couldn’t finish resetting this PC’s device identity. Restart Dish "
+                         "before pairing PCs."));
     CHECK(dish::ui::DesktopShellCopy::taskbarCopy().settingsTask != QStringLiteral("Settings"));
 }

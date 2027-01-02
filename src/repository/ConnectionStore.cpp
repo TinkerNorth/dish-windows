@@ -56,10 +56,12 @@ ConnectionStore::ConnectionStore(std::shared_ptr<QSettings> settings,
                     : std::make_shared<QSettings>(QStringLiteral("Dish"), QStringLiteral("Dish"))),
       identity_(identity ? std::move(identity) : std::make_shared<InstallIdentity>(settings_)),
       satellites_(nullptr), screenGrants_(nullptr), keys_(nullptr), pins_(nullptr) {
-    migrateLegacyNamespaces(*settings_);
+    const bool allowInitMutation =
+        !identity_->isMixedStanding() && !identity_->isDeferringPersistence();
+    if (allowInitMutation) { migrateLegacyNamespaces(*settings_); }
     satellites_ = std::make_unique<RememberedSatelliteRepository>(settings_);
-    screenGrants_ = std::make_unique<RememberedScreenGrantRepository>(settings_);
-    keys_ = std::make_unique<SatelliteSharedKeyRepository>(settings_);
+    screenGrants_ = std::make_unique<RememberedScreenGrantRepository>(settings_, identity_);
+    keys_ = std::make_unique<SatelliteSharedKeyRepository>(settings_, nullptr, allowInitMutation);
     pins_ = std::make_unique<SatellitePinRepository>(settings_);
 }
 
@@ -260,9 +262,13 @@ void ConnectionStore::setSatelliteSharedKey(const QString& id, const QString& ke
     keys_->put(id, keyHex);
 }
 
-void ConnectionStore::refuseSatelliteSharedKey(const QString& id) { keys_->refuse(id); }
+void ConnectionStore::refuseSatelliteSharedKey(const QString& id) {
+    if (identity_->isMixedStanding()) { return; }
+    keys_->refuse(id);
+}
 
 bool ConnectionStore::isSatelliteSharedKeyRefused(const QString& id) const {
+    if (identity_->isMixedStanding()) { return false; }
     return keys_->isRefused(id);
 }
 

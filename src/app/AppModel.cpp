@@ -984,6 +984,7 @@ composer::AutoBindResult AppModel::autoBindUnboundControllers(const QString& pcI
 
     std::vector<dish::screen::AutoBindCandidate> candidates;
     QHash<QString, QString> namesBySlot;
+    QHash<QString, models::BuiltInPadKind> builtInKindsBySlot;
     candidates.reserve(static_cast<std::size_t>(state_.slotList.size()));
     for (const auto& s : state_.slotList) {
         dish::screen::AutoBindCandidate c;
@@ -994,6 +995,7 @@ composer::AutoBindResult AppModel::autoBindUnboundControllers(const QString& pcI
         c.waitingForController = s.waitingForController;
         candidates.push_back(std::move(c));
         namesBySlot.insert(s.id, s.name);
+        builtInKindsBySlot.insert(s.id, s.builtInKind);
     }
 
     const auto selected = dish::screen::selectAutoBindSlots(candidates);
@@ -1006,6 +1008,8 @@ composer::AutoBindResult AppModel::autoBindUnboundControllers(const QString& pcI
         toBind.append(slotId);
         result.slotIds.append(slotId);
         result.slotNames.append(namesBySlot.value(slotId, slotId));
+        result.slotBuiltInKinds.append(
+            builtInKindsBySlot.value(slotId, models::BuiltInPadKind::None));
         --remaining;
     }
     if (!toBind.isEmpty()) {

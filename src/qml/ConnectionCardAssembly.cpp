@@ -21,6 +21,7 @@
 #include "qml/HomeCards.h"
 #include "qml/MultiStreamMaps.h"
 #include "qml/RenderTokens.h"
+#include "qml/UserNoticeCopy.h"
 
 #include <QSet>
 
@@ -49,7 +50,7 @@ QVariantMap buildPcDetailFor(const QString& pcId, const PcDetailLookupContext& c
                 if (ctx.moonlight->boundHostFor(s.id) == pcId) {
                     QVariantMap b;
                     b[QStringLiteral("slotId")] = s.id;
-                    b[QStringLiteral("name")] = s.name;
+                    b[QStringLiteral("name")] = slotDisplayName(s);
                     b[QStringLiteral("emulateName")] = s.emulateName;
                     b[QStringLiteral("usbDirect")] = s.usbDirect;
                     b[QStringLiteral("bluetooth")] = s.bluetooth;
@@ -74,7 +75,7 @@ QVariantMap buildPcDetailFor(const QString& pcId, const PcDetailLookupContext& c
                 if (s.boundConnectionId.has_value() && *s.boundConnectionId == pcId) {
                     QVariantMap b;
                     b[QStringLiteral("slotId")] = s.id;
-                    b[QStringLiteral("name")] = s.name;
+                    b[QStringLiteral("name")] = slotDisplayName(s);
                     b[QStringLiteral("emulateName")] = s.emulateName;
                     b[QStringLiteral("usbDirect")] = s.usbDirect;
                     b[QStringLiteral("bluetooth")] = s.bluetooth;
